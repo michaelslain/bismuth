@@ -105,9 +105,14 @@ export function createInvalidation(deps: InvalidationDeps) {
     // listing comes from an async walkDir (dot-entries skipped, as the watcher drops them) that runs
     // off the boot path; createPresenceTracker treats every event before it lands as structural.
     const otherFiles = createPresenceTracker()
-    // Folders seen under the vault. A moved or deleted folder arrives as its own path alone, so
-    // this is what tells that a path which is gone was a folder.
-    const folders = new Set<string>()
+    // Folders seen under the vault, each with which folder it is, apart from its name. A moved or
+    // deleted folder arrives as its own path alone, so this is what tells that a path which is gone
+    // was a folder, and that a path which is still one is another folder now. '' is not known.
+    const folders = new Map<string, string>()
+    const folderId = (rel: string): string | null => {
+        const st = statSync(join(cfg.vault, rel), { throwIfNoEntry: false })
+        return st?.isDirectory() ? `${st.dev}-${st.ino}-${st.birthtimeMs}` : null
+    }
     let foldersSeeded = false
     walkDir(cfg.vault, (d, rel) => d.isDirectory() || !rel.endsWith('.md'))
         .then(entries => {
@@ -115,10 +120,41 @@ export function createInvalidation(deps: InvalidationDeps) {
                 entries.map(e => e.rel),
                 bootStartedMs,
             )
-            for (const e of entries) if (e.isDir) folders.add(e.rel)
+            for (const e of entries) {
+                if (!e.isDir || folders.has(e.rel)) continue
+                const st = statSync(join(cfg.vault, e.rel), { throwIfNoEntry: false })
+                // one touched since boot may have been swapped after a cache read the old one
+                const untouched = !!st && st.ctimeMs < bootStartedMs
+                folders.set(e.rel, untouched ? (folderId(e.rel) ?? '') : '')
+            }
             foldersSeeded = true
         })
         .catch(() => otherFiles.seed([], bootStartedMs))
+
+    /** Whether one of `paths` is a folder that took the place of another of the same name since it was last
+     *  seen. Nothing says what either holds, so the caller has every index rebuilt. */
+    function swapsFolder(paths: string[]): boolean {
+        let swapped = false
+        for (const p of paths) {
+            const was = folders.get(p)
+            if (was === undefined) continue
+            const now = folderId(p)
+            if (now === null || now === was) continue
+            swapped = true
+            folders.set(p, now)
+            forgetUnder(p)
+            otherFiles.classify(p, { exists: false, bornMs: 0 })
+            otherFiles.classify(p, pathStat(p))
+        }
+        return swapped
+    }
+
+    /** What was under the folder `p` is not what a later change there names. */
+    function forgetUnder(p: string): void {
+        for (const f of folders.keys()) if (f.startsWith(`${p}/`)) folders.delete(f)
+        tracker.forgetFolder(p)
+        bases.forgetFolder(p)
+    }
 
     // The visibility rules in `.settings`, as last read. A chat's rules are fixed when it starts, so an edit
     // of them that no route made (by hand, or a `bismuth move` that took a folder's rule along) has to
@@ -148,18 +184,18 @@ export function createInvalidation(deps: InvalidationDeps) {
             if (st) {
                 if (st.isDirectory() && !folders.has(p)) {
                     moved = true
-                    folders.add(p)
+                    folders.set(p, folderId(p) ?? '')
                 }
                 for (let i = 1; i < segs.length; i++)
                     parents.push(segs.slice(0, i).join('/'))
             } else if (folders.delete(p)) {
                 moved = true
-                for (const f of folders)
+                for (const f of folders.keys())
                     if (f.startsWith(`${p}/`)) folders.delete(f)
             } else if (!foldersSeeded && !isTreeListedName(p)) moved = true
         }
         // Added last, so a note listed beside its new folder does not make the folder look known.
-        for (const f of parents) folders.add(f)
+        for (const f of parents) if (!folders.has(f)) folders.set(f, folderId(f) ?? '')
         return moved
     }
     const themeFiles = createThemeFileTracker(
@@ -181,6 +217,7 @@ export function createInvalidation(deps: InvalidationDeps) {
         paths: string[],
         dirty: { graph: boolean; tree: boolean },
         vaultTouched = true,
+        swapped = false,
     ) {
         if (dirty.graph) graphCache.invalidate()
         if (dirty.tree) treeCache.invalidate()
@@ -190,7 +227,8 @@ export function createInvalidation(deps: InvalidationDeps) {
         if (paths.length > 0 && ofNotes.length === 0) vaultTouched = false
         // The notes an index can patch one by one; empty when the extent is unknown, which makes
         // each of them rebuild.
-        const changed = vaultTouched && !movesFolder(ofNotes) ? ofNotes : []
+        const moved = vaultTouched && movesFolder(ofNotes)
+        const changed = vaultTouched && !moved && !swapped ? ofNotes : []
         // Search index, rows, and tasks are all built purely from vault notes, so a batch that
         // touched only the memory dir (3rd brain, no vault paths) has nothing for them to react
         // to — skip the drop/rebuild entirely so a daemon memory write doesn't force the next
@@ -238,6 +276,8 @@ export function createInvalidation(deps: InvalidationDeps) {
         const version = deps.bumpVersion()
         invalidateRecallDenyPlans(cfg.vault)
         sse.publish({ version, paths, dirty })
+        // A swapped folder changes files nobody named, beside the ones named above.
+        if (swapped) sse.publish({ version: deps.bumpVersion(), paths: [], dirty })
     }
 
     // Re-fingerprint changed vault notes; report whether the graph and/or tree
@@ -332,7 +372,7 @@ export function createInvalidation(deps: InvalidationDeps) {
                 // existing file (a pdf highlight save, a `.draw` autosave) rides the SSE `paths`, but
                 // the tree and graph are unchanged.
                 const now = pathStat(p)
-                if (!now.exists) tracker.forgetFolder(p) // a moved or deleted folder names only itself
+                if (!now.exists) forgetUnder(p) // a moved or deleted folder names only itself
                 if (otherFiles.classify(p, now)) {
                     graph = true
                     tree = true
@@ -352,15 +392,17 @@ export function createInvalidation(deps: InvalidationDeps) {
     // Single entry point for vault content/structure changes (API mutations +
     // file-watch). With no paths the change extent is unknown, so refresh both.
     async function invalidate(...paths: string[]) {
+        const swapped = swapsFolder(paths)
         // The write that triggered this may land inside the parse cache's racy window or keep its
         // mtime and size, so drop the changed notes before anything below reads them.
-        forgetParsedNotes(cfg.vault, paths.length ? paths : undefined)
+        forgetParsedNotes(cfg.vault, paths.length && !swapped ? paths : undefined)
         if (paths.length === 0) await followRules()
         const dirty =
             paths.length === 0
                 ? { graph: true, tree: true }
                 : await classifyVault(paths)
-        await applyDirty(paths, dirty)
+        if (swapped) dirty.graph = dirty.tree = true
+        await applyDirty(paths, dirty, true, swapped)
     }
 
     /** Schedule vault changes for debounced processing. */
@@ -389,6 +431,7 @@ export function createInvalidation(deps: InvalidationDeps) {
                 debounceTimer = null
                 firstPendingAt = 0
                 const vaultPaths = [...pendingVault]
+                const swapped = swapsFolder(vaultPaths)
                 const unknown = pendingVaultUnknown
                 const memory = pendingMemory
                 pendingVault.clear()
@@ -399,7 +442,7 @@ export function createInvalidation(deps: InvalidationDeps) {
                     // An external delete, rename or edit may keep its mtime and size, or leave a
                     // dead key behind; drop every flushed path (all of them when the extent is
                     // unknown) before anything reads the notes again.
-                    if (unknown) forgetParsedNotes(cfg.vault)
+                    if (unknown || swapped) forgetParsedNotes(cfg.vault)
                     else if (vaultPaths.length)
                         forgetParsedNotes(cfg.vault, vaultPaths)
                     if (unknown) {
@@ -407,6 +450,7 @@ export function createInvalidation(deps: InvalidationDeps) {
                         dirty = { graph: true, tree: true }
                     } else if (vaultPaths.length) {
                         dirty = await classifyVault(vaultPaths)
+                        if (swapped) dirty.graph = dirty.tree = true
                     }
                     // This dedicated memory watcher only ever feeds the graph — it has no
                     // per-path info to classify a tree change from. In production cfg.memory
@@ -430,6 +474,7 @@ export function createInvalidation(deps: InvalidationDeps) {
                         unknown ? [] : vaultPaths,
                         dirty,
                         vaultTouched,
+                        swapped && !unknown,
                     )
                 })()
             },

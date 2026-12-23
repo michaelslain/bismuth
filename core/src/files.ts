@@ -21,7 +21,7 @@ import type { TreeEntry } from './graph'
 import { mapWithConcurrency } from './concurrency'
 import { BASE_EXT, isBasePath, readBaseConfigRaw } from './bases/baseFile'
 import { createFileAtomic, replaceFileAtomic, renameWithRetrySync } from './atomicWrite'
-import { forgetNote, noteMoved, noteWritten } from './noteIdentity'
+import { fileKey, forgetNote, noteMoved, noteWritten } from './noteIdentity'
 import { toPosix } from './posixPath'
 import {
     isTreeListedName,
@@ -414,8 +414,9 @@ export async function writeNote(
     await access(full, constants.W_OK).catch(e => {
         if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
     })
+    const before = fileKey(full)
     await replaceFileAtomic(full, contents, opts)
-    noteWritten(full)
+    noteWritten(full, before)
 }
 
 /** Resolve an EMBED target (`![[target]]`) to an absolute file path, FILENAME-FIRST —
@@ -464,8 +465,9 @@ export async function writeBinaryAtomic(
 ): Promise<void> {
     const full = resolveInVault(root, rel)
     mkdirSync(dirname(full), { recursive: true })
+    const before = fileKey(full)
     await replaceFileAtomic(full, bytes)
-    noteWritten(full)
+    noteWritten(full, before)
 }
 
 const LOCK_STALE_MS = 10_000

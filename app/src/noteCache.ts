@@ -56,14 +56,17 @@ onServerChange(c => {
 // api.move, so by the time the editor remounts at `to` the body is already here.
 if (typeof window !== 'undefined') {
     window.addEventListener('bismuth-moved', e => {
-        const { from, to } = (e as CustomEvent).detail as {
+        // `outside`: renamed outside the app, so the body last read at the old name may be another
+        // file's that took it.
+        const { from, to, outside } = (e as CustomEvent).detail as {
             from: string
             to: string
+            outside?: boolean
         }
         const body = cache.get(from)
         if (body !== undefined) {
             cache.delete(from)
-            setEntry(to, body)
+            if (!outside) setEntry(to, body)
         }
     })
 }

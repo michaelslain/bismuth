@@ -1,5 +1,5 @@
-// A git process that dies leaves its `index.lock` behind, and every later `git add` refuses to run.
-// The lock is removed only when both hold: it is older than STALE_LOCK_MS, and no git process is
+// A git process that dies leaves its locks behind: `index.lock` makes every later `git add` refuse to run,
+// and `HEAD.lock` or the lock of the branch every later `git commit`. A lock is removed only when both hold: it is older than STALE_LOCK_MS, and no git process is
 // working in the vault. git works from the top of its work tree, so that covers our own calls,
 // another Bismuth process and a git the person runs (a commit waiting in their editor holds the
 // lock for as long as they type). When that cannot be told, the lock stays.
@@ -40,7 +40,7 @@ function gitRunsIn(dir: string): boolean {
     return gitWorkingDirs().some(cwd => cwd === real || cwd.startsWith(real + sep))
 }
 
-/** Remove `lock`, the index lock of the work tree at `dir`, when it is provably left over. */
+/** Remove `lock`, a git lock of the work tree at `dir`, when it is provably left over. */
 export function removeStaleLock(dir: string, lock: string): void {
     try {
         if (Date.now() - statSync(lock).mtimeMs < STALE_LOCK_MS) return

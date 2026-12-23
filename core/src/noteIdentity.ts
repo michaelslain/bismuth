@@ -4,6 +4,10 @@
 // or saves for the editor, and a save that finds its note gone, or another file at its name, looks for that file
 // under another name.
 //
+// What the server remembers of a name is the file read there last, which is the wrong one once another file has
+// the name and anything (the save itself, another pane) has read it. So a reader is told which file its text is
+// (`fileKey`, sent as `X-Bismuth-File`) and says so when it saves (`from`); that wins over what is remembered.
+//
 // Inode numbers are used again after a delete on some disks, so a file counts as the same one only when its
 // creation date matches as well.
 //
@@ -16,7 +20,7 @@ import { extname, join, relative, resolve, sep } from 'node:path'
 import { mapWithConcurrency } from './concurrency'
 import { isCompanionable } from './fileKinds'
 
-type FileId = { dev: number; ino: number; born: number }
+type FileId = string
 /** `owner`: the file an ink or companion file belongs to (`paper.pdf` for `paper.pdf.draw`). */
 type Identity = {
     file?: FileId
@@ -27,20 +31,38 @@ type Identity = {
     blank?: Set<string>
 }
 
+/** The file a write made here put in the place of another: a note keeps its identity through our own saves, so
+ *  text read before one of them still names its note. Kept at most `KEEP_WRITES`, the oldest go first. */
+const rewritten = new Map<FileId, FileId>()
+const KEEP_WRITES = 5000
+
 /** Notes remembered at most; the one seen longest ago goes first. */
 const KEEP = 2000
 const known = new Map<string, Identity>()
 
-function read(abs: string): FileId | null {
+const idOf = (st: { dev: number; ino: number; birthtimeMs: number }): FileId => `${st.dev}-${st.ino}-${st.birthtimeMs}`
+
+/** Which file is at `abs`, apart from its name; null for none. */
+export function fileKey(abs: string): FileId | null {
     try {
         const st = statSync(abs)
-        return st.isFile() ? { dev: st.dev, ino: st.ino, born: st.birthtimeMs } : null
+        return st.isFile() ? idOf(st) : null
     } catch {
         return null
     }
 }
 
-const same = (a: FileId, b: FileId): boolean => a.dev === b.dev && a.ino === b.ino && a.born === b.born
+/** The file `id` has become through the saves made here. */
+function latest(id: FileId): FileId {
+    for (let hops = 0; hops < KEEP_WRITES; hops++) {
+        const next = rewritten.get(id)
+        if (next === undefined) break
+        id = next
+    }
+    return id
+}
+
+const same = (a: FileId, b: FileId): boolean => latest(a) === latest(b)
 
 function ownerOf(abs: string): string | null {
     if (abs.endsWith('.draw')) return extname(abs.slice(0, -'.draw'.length)) ? abs.slice(0, -'.draw'.length) : null
@@ -50,10 +72,10 @@ function ownerOf(abs: string): string | null {
 
 /** The editor holds this note now. */
 export function rememberNote(abs: string): void {
-    const file = read(abs)
+    const file = fileKey(abs)
     if (!file) return
     const owner = ownerOf(abs)
-    remember(abs, { file, owner: (owner !== null && read(owner)) || undefined })
+    remember(abs, { file, owner: (owner !== null && fileKey(owner)) || undefined })
 }
 
 function remember(abs: string, id: Identity): void {
@@ -62,8 +84,13 @@ function remember(abs: string, id: Identity): void {
     if (known.size > KEEP) known.delete(known.keys().next().value!)
 }
 
-/** A write gives a note a new inode: keep up for the notes that are remembered. */
-export function noteWritten(abs: string): void {
+/** A write gives a note a new inode: keep up. `before`: the file that was there. */
+export function noteWritten(abs: string, before: FileId | null): void {
+    const now = fileKey(abs)
+    if (before && now && before !== now) {
+        rewritten.set(before, now)
+        if (rewritten.size > KEEP_WRITES) rewritten.delete(rewritten.keys().next().value!)
+    }
     if (known.has(abs)) rememberNote(abs)
 }
 
@@ -116,33 +143,39 @@ function movedHere(root: string, abs: string): string | null {
 
 /** Where the note remembered at `rel` lies now, vault-relative: null while it is still there, when it was
  *  never remembered, and when it left the vault or went to the trash. `holds`: the save was made from a file
- *  with something in it, not from a blank page. */
-export async function renamedTo(root: string, rel: string, holds: boolean): Promise<string | null> {
+ *  with something in it, not from a blank page. `from`: the file the saved text was read from, when the caller
+ *  says so; the name may have been read again since, with another file at it. */
+export async function renamedTo(root: string, rel: string, holds: boolean, from?: string): Promise<string | null> {
     const abs = resolve(root, rel)
-    const id = known.get(abs)
+    const last = known.get(abs)
+    const id: Identity | undefined = from === undefined || (last?.file && same(last.file, from)) ? last : { file: from }
     if (!id) return null
-    const here = read(abs)
+    const here = fileKey(abs)
     if (here && id.file && same(here, id.file)) return null
     // a blank page at the name of another PDF's ink is drawing on the PDF that is there now
-    const owner = id.owner && !holds ? read(ownerOf(abs)!) : null
+    const owner = id.owner && !holds ? fileKey(ownerOf(abs)!) : null
     if (owner && !same(owner, id.owner!)) return null
-    if (id.at !== undefined) {
+    const followMove = async (): Promise<string | null> => {
         const at = movedHere(resolve(root), abs)
         if (at === null) return null
         // renamed again since, outside the app
-        return (await renamedTo(root, at, holds)) ?? (read(resolve(root, at)) ? at : null)
+        return (await renamedTo(root, at, holds, from)) ?? (fileKey(resolve(root, at)) ? at : null)
     }
+    if (id.at !== undefined) return followMove()
     const { file } = id
     if (!file) return null
     const { walkDir } = await import('./files') // files.ts imports this module
     // with another file at the name, a program that rewrote the note may have kept the old one as a backup
     // (`a.md~`), which is no rename
     const files = await walkDir(root, d => d.isFile() && (!here || extname(d.name) === extname(abs)))
+    const now = latest(file)
     let found: string | null = null
     await mapWithConcurrency(files, 32, async f => {
         const st = found === null ? await stat(join(root, f.rel)).catch(() => null) : null
-        if (st && same({ dev: st.dev, ino: st.ino, born: st.birthtimeMs }, file)) found = f.rel
+        if (st && idOf(st) === now) found = f.rel
     })
+    // another program rewrote the file the caller names, and the app has moved the note since
+    if (found === null && last?.at !== undefined) return followMove()
     // rewritten where it lay: remember the new file, so the next save does not search again
     if (found === null && here) rememberNote(abs)
     return found
@@ -151,4 +184,5 @@ export async function renamedTo(root: string, rel: string, holds: boolean): Prom
 /** Tests only. */
 export function forgetNotes(): void {
     known.clear()
+    rewritten.clear()
 }

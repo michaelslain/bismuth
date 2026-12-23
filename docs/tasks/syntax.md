@@ -189,7 +189,7 @@ Completed tasks sink, fold and can be archived, per block. A block is a run of c
 
 - **Sink.** Checking a task moves resolved items below the open ones in the same block, keeping the relative order of each group. A resolved parent moves with its children.
 - **Fold.** In the editor's live preview, a block that has both open and resolved items shows a `▾ N completed` toggle above the trailing run of resolved items. Collapsing hides that run as `▸ N completed`. The run never hides while the caret is inside it, and folding never changes the file.
-- **Archive.** Two commands permanently remove resolved items (and their children): "Archive completed tasks (this note)" and "Archive completed tasks (all notes)". The same is available as `bismuth task archive [<file>]`. Archiving from the app takes a git snapshot of the vault first, as does `bismuth task archive` with no file; if the snapshot fails or git is not installed, nothing is removed and the message says why, with backups on or off.
+- **Archive.** Two commands permanently remove resolved items (and their children): "Archive completed tasks (this note)" and "Archive completed tasks (all notes)". The same is available as `bismuth task archive [<file>]`. Archiving takes a git snapshot of the vault first, from the app and the command alike; if the snapshot fails or git is not installed, nothing is removed and the message says why, with backups on or off.
 
 ```markdown
 - [ ] a                          - [ ] a

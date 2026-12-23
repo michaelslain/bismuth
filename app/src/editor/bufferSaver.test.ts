@@ -302,3 +302,52 @@ describe('a save still writing when its note moves', () => {
         expect('a.md' in v.files).toBe(true)
     })
 })
+
+describe('which file the text came from', () => {
+    test('a write names the file its anchor was read from, not the one the save read', async () => {
+        const seen: (string | undefined)[] = []
+        const files: Record<string, string> = { 'a.md': 'another note\n', 'b.md': 'one\n' }
+        const saver = createBufferSaver({
+            read: async path => files[path] ?? '',
+            write: async () => {},
+            writeChecked: async (path, contents, _base, from) => {
+                seen.push(from)
+                if (path === 'a.md') return { conflict: true, current: files['a.md']!, movedTo: 'b.md', file: 'other' }
+                files[path] = contents
+                return { conflict: false, file: 'mine-saved' }
+            },
+        })
+        saver.switchBuffer()
+        saver.setBase('one\n', 'mine')
+        const renamed: string[] = []
+        const hooks = { onRenamed: (from: string, to: string) => void renamed.push(`${from} ${to}`) }
+        const out = await saver.save('a.md', 'one\ntyped\n', hooks)
+        expect(out).toMatchObject({ path: 'b.md', finalText: 'one\ntyped\n', conflicted: false })
+        expect(files).toEqual({ 'a.md': 'another note\n', 'b.md': 'one\ntyped\n' })
+        expect(renamed).toEqual(['a.md b.md'])
+        // the next save names the file as the last one left it
+        await saver.save('b.md', 'one\ntyped\nmore\n')
+        expect(seen).toEqual(['mine', 'mine', 'mine-saved'])
+    })
+
+    test('a note rewritten where it lies is that file from then on', async () => {
+        const seen: (string | undefined)[] = []
+        let disk = 'one\nagent\n'
+        const saver = createBufferSaver({
+            read: async () => 'one\n',
+            write: async () => {},
+            writeChecked: async (_path, contents, base, from) => {
+                seen.push(from)
+                if (base !== disk) return { conflict: true, current: disk, file: 'rewritten' }
+                disk = contents
+                return { conflict: false, file: 'saved' }
+            },
+        })
+        saver.switchBuffer()
+        saver.setBase('one\n', 'mine')
+        await saver.save('a.md', 'typed\none\n')
+        expect(seen).toEqual(['mine', 'rewritten'])
+        expect(disk).toBe('typed\none\nagent\n')
+        expect(saver.baseFile()).toBe('saved')
+    })
+})

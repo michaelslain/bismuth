@@ -20,14 +20,16 @@
 // that finds its file gone where a move is known writes to where the note went, never back to the
 // old path, which would bring it back with the typing and leave the moved note without it. A rename
 // made outside the app is announced by nobody: the refused write names the new path, and `onRenamed`
-// tells the app before the save follows it.
+// tells the app before the save follows it. Another file may have the old name by then, and reading it
+// tells nothing, so the anchor carries which file it was read from (`setBase`) and the write names it.
 
 import { threeWayMerge } from './saveReconcile'
 
 export type CheckedWrite =
-    | { conflict: false }
-    /** `movedTo`: the note was renamed outside the app and lives there now. */
-    | { conflict: true; current: string; movedTo?: string }
+    /** `file`: which file the note is now, apart from its name (fileOrigin.ts). */
+    | { conflict: false; file?: string }
+    /** `movedTo`: the note was renamed outside the app and lives there now. `file`: the one `current` is. */
+    | { conflict: true; current: string; movedTo?: string; file?: string }
 
 export interface SaveIO {
     read(path: string): Promise<string>
@@ -36,6 +38,8 @@ export interface SaveIO {
         path: string,
         contents: string,
         baseText: string,
+        /** The file the merge anchor was read from. */
+        from?: string,
     ): Promise<CheckedWrite>
 }
 
@@ -68,18 +72,21 @@ const MAX_MERGE_ATTEMPTS = 5
 export function createBufferSaver(io: SaveIO) {
     let generation = 0
     let base: string | undefined
+    let baseFile: string | undefined
     let chain: Promise<unknown> = Promise.resolve()
 
     async function run(
         path: string,
         text: string,
         baseAtCall: string | undefined,
+        fileAtCall: string | undefined,
         gen: number,
         hooks: SaveHooks,
     ): Promise<SaveOutcome> {
         // The buffer still current: its anchor may have moved since the call (an earlier save of
         // it finished). Another buffer now: the anchor from the call is the only right one.
         const anchor = gen === generation ? base : baseAtCall
+        let file = gen === generation ? baseFile : fileAtCall
         let target = path
         let disk: string
         try {
@@ -115,17 +122,26 @@ export function createBufferSaver(io: SaveIO) {
             if (gen === generation) hooks.onMerged?.(finalText)
             if (attempt >= MAX_MERGE_ATTEMPTS) {
                 await io.write(target, finalText)
+                file = undefined
                 break
             }
-            const res = await io.writeChecked(target, finalText, disk)
-            if (!res.conflict) break
+            const res = await io.writeChecked(target, finalText, disk, file)
+            if (!res.conflict) {
+                file = res.file
+                break
+            }
             disk = res.current // disk moved again between the read and the write: retry against it
             if (res.movedTo !== undefined) hooks.onRenamed?.(target, res.movedTo)
+            // not renamed: the note was rewritten where it lies, and is this file now
+            else file = res.file
             const to = res.movedTo ?? movedTo()
             if (to !== null) await follow(to)
         }
         const live = gen === generation
-        if (live) base = hooks.nextBase ? hooks.nextBase(text, finalText) : finalText
+        if (live) {
+            base = hooks.nextBase ? hooks.nextBase(text, finalText) : finalText
+            baseFile = file
+        }
         return { path: target, finalText, conflicted, live }
     }
 
@@ -134,17 +150,22 @@ export function createBufferSaver(io: SaveIO) {
         switchBuffer(): void {
             generation++
             base = undefined
+            baseFile = undefined
             chain = Promise.resolve()
         },
         base: (): string | undefined => base,
-        setBase(text: string | undefined): void {
+        baseFile: (): string | undefined => baseFile,
+        /** `file`: which file `text` was read from. */
+        setBase(text: string | undefined, file?: string): void {
             base = text
+            baseFile = file
         },
         /** Merge `text` into the file at `path` and write it. Never rejects the saves queued behind it. */
         save(path: string, text: string, hooks: SaveHooks = {}): Promise<SaveOutcome> {
             const baseAtCall = base
+            const fileAtCall = baseFile
             const gen = generation
-            const result = chain.then(() => run(path, text, baseAtCall, gen, hooks))
+            const result = chain.then(() => run(path, text, baseAtCall, fileAtCall, gen, hooks))
             chain = result.catch(() => {})
             return result
         },

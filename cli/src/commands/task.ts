@@ -4,6 +4,7 @@
 // see taskDsl.ts), and the toggle edit (applyTaskToggle). The toggle command
 // mutates a vault file directly — the app's file watcher picks up the write live —
 // mirroring server.ts's POST /tasks/toggle handler.
+import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { CommandMap } from '../types'
 import { bool, fail, flag, out, positionals, requireVault } from '../args'
 import { todayISO } from '../../../core/src/dates'
@@ -124,23 +125,16 @@ export const commands: CommandMap = {
     },
     'task archive': {
         summary:
-            'Permanently remove completed/cancelled tasks — mirrors POST /tasks/archive. With <file>, only that note; omitted, the whole vault. Removal is permanent (a whole-vault run takes a git snapshot first)',
+            'Permanently remove completed/cancelled tasks — mirrors POST /tasks/archive. With <file>, only that note; omitted, the whole vault. Removal is permanent; a git snapshot is taken first',
         usage: '[<file>]',
         run: async args => {
             const vault = requireVault(args)
-            const [file] = positionals(args)
+            const [named] = positionals(args)
+            const file = named && isAbsolute(named) ? relative(resolve(vault), named).split(sep).join('/') : named
+            if (file === '') fail(`not a note: ${named}`) // the vault itself, which must not read as no file
             const deny = await agentDenyEntries(vault)
-            if (file) {
-                if (isDeniedPath(deny, file)) fail(`not available: ${file}`)
-                const removed = await holdNote(vault, file, async () => {
-                    const res = archiveResolvedTasks(await readNote(vault, file))
-                    if (res.removed > 0) await writeNote(vault, file, res.content)
-                    return res.removed
-                })
-                out({ removed, files: removed > 0 ? 1 : 0 }, args)
-                return
-            }
-            const rels = filterByPath(await listMarkdown(vault), deny, r => r)
+            if (file && isDeniedPath(deny, file)) fail(`not available: ${file}`)
+            const rels = file ? [file] : filterByPath(await listMarkdown(vault), deny, r => r)
             try {
                 await snapshotBeforeArchive(vault)
             } catch (e) {
@@ -149,8 +143,10 @@ export const commands: CommandMap = {
             let removed = 0
             let files = 0
             const skipped: Array<{ file: string; error: string }> = []
-            const skip = (file: string, err: unknown) =>
-                skipped.push({ file, error: err instanceof Error ? err.message : String(err) })
+            const skip = (rel: string, err: unknown) => {
+                if (file) throw err // the one note asked for: nothing else to go on with
+                skipped.push({ file: rel, error: err instanceof Error ? err.message : String(err) })
+            }
             const due: string[] = []
             for (const rel of rels) {
                 try {

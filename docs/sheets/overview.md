@@ -75,11 +75,11 @@ After `createWorkbook`, every sheet gets the default cell style `{ ff: "Monaspac
 
 1. On mount it reads the file with `api.read`, parses it, and mounts. Right after mounting it sets `lastWrittenText` to `serializeSnapshot(handle.getSnapshot())`. Univer fires commands during its own mount (selection setup, render pass); with the baseline set, they compare equal and cause no write.
 2. Every data-mutating Univer command sets `dirty` and calls a 750 ms debounced `save()`. The save serialises the snapshot; if the text equals `lastWrittenText` it clears `dirty` and skips the write; otherwise it calls `api.write`, updates `lastWrittenText`, clears `dirty` and calls `onSaved`. Clearing `dirty` on a skipped write matters: a flag left `true` would block every later external reload.
-3. `onServerChange` is registered synchronously, not inside the async `onMount`, so the component's `onCleanup` owns its cleanup. On a change that names the file while clean, it reads the disk text and calls `isExternalChange`. A `true` result disposes the old instance and mounts a fresh one.
+3. `onServerChange` is registered synchronously, not inside the async `onMount`, so the component's `onCleanup` owns its cleanup. On a change that names the file, or names none, while clean, it reads the disk text and calls `isExternalChange`. A `true` result disposes the old instance and mounts a fresh one.
 4. A `createEffect` over `settings.appearance` calls `handle.setDark(!resolveAppearance(settings.appearance).isLight)`.
 5. Cleanup unsubscribes the listener, cancels the pending save and disposes Univer.
 
-`isExternalChange({ path, changedPaths, isDirty, diskText, lastWrittenText })` in `sync.ts` is pure. It returns `true` only when `changedPaths` includes `path`, `isDirty` is `false`, and `diskText !== lastWrittenText` (or nothing has been written yet). The last test filters the echo: every `api.write` comes back over SSE, and without it the sheet would reload after each save.
+`isExternalChange({ path, changedPaths, isDirty, diskText, lastWrittenText, lastReadText })` in `sync.ts` is pure. It returns `true` only when `changedPaths` includes `path` or is empty (any file may have changed), `isDirty` is `false`, and `diskText` is neither `lastWrittenText` nor `lastReadText`, the file's text as the pane read it. The `lastWrittenText` test filters the echo: every `api.write` comes back over SSE, and without it the sheet would reload after each save.
 
 ### Theme
 

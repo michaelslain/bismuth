@@ -18,6 +18,8 @@ afterEach(() => {
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
+type Sent = { paths: string[]; dirty: { graph: boolean; tree: boolean } }
+
 async function fixture() {
     const vault = tempDir('vault-')
     const put = (rel: string, body: string) => {
@@ -37,17 +39,19 @@ async function fixture() {
     configureVaultEmbed({ channel, vectorsDir: tempDir('vv-'), syncDebounceMs: 10, storeDebounceMs: 10 })
     const rowsCache = createAsyncCache(() => buildVaultRows(vault))
     const tasksCache = createAsyncCache(() => buildTaskRows(vault))
+    const sent: Sent[] = []
+    const configs = { n: 0 }
     const nothing = { invalidate() {} }
-    const { invalidate } = createInvalidation({
+    const { invalidate, scheduleVault } = createInvalidation({
         cfg: { vault },
-        sse: { publish() {} },
+        sse: { publish: (e: Sent) => void sent.push(e) },
         graphCache: nothing,
         treeCache: nothing,
         rowsCache,
         tasksCache,
         startedMs: Date.now(),
-        getAppConfig: () => ({}),
-        setAppConfig() {},
+        getAppConfig: () => ({ server: { fileWatchDebounceMs: 20 } }),
+        setAppConfig: () => void configs.n++,
         effectiveMemoryDir: () => undefined,
         bumpVersion: () => 1,
     } as unknown as InvalidationDeps)
@@ -59,11 +63,13 @@ async function fixture() {
         const r = await vaultSemanticSearch(vault, 'zebra', { waitMs: 2000, build: true })
         return isSemanticUnavailable(r) ? r : r.map(h => h.path)
     }
-    const all = async () => [await found(), await rows(), await tasks(), await meaning()]
-    return { vault, put, invalidate, all }
+    // no index promises an order
+    const all = async () =>
+        [await found(), await rows(), await tasks(), await meaning()].map(r => (Array.isArray(r) ? r.toSorted() : r))
+    return { vault, put, invalidate, scheduleVault, all, sent, configs }
 }
 
-const everywhere = (paths: string[]) => [paths, paths, paths, paths]
+const everywhere = (paths: string[]) => Array(4).fill(paths.toSorted())
 
 /** The embedding sync is debounced, so the meaning index follows a moment later. */
 async function settles(all: () => Promise<unknown>, want: unknown) {
@@ -95,4 +101,57 @@ test('a folder made after boot is known when it goes', async () => {
     rmSync(join(f.vault, 'late'), { recursive: true })
     await f.invalidate('late')
     await settles(f.all, everywhere(['old/a.md']))
+})
+
+test('a folder swapped for another of the same name in one batch is noticed', async () => {
+    const f = await fixture()
+    f.put('next/b.md', '- [ ] zebra other')
+    await f.invalidate('next', 'next/b.md')
+    await settles(f.all, everywhere(['old/a.md', 'next/b.md']))
+    for (const [away, came, want] of [
+        ['gone', 'next', ['gone/a.md', 'old/b.md']],
+        ['back', 'gone', ['back/b.md', 'old/a.md']],
+    ] as const) {
+        f.sent.length = 0
+        renameSync(join(f.vault, 'old'), join(f.vault, away))
+        renameSync(join(f.vault, came), join(f.vault, 'old'))
+        // the watcher names the folders, never the files in them
+        for (const p of ['old', away, came]) f.scheduleVault(p)
+        await settles(f.all, everywhere([...want]))
+        // the names, then that any other file may have changed too
+        const dirty = { graph: true, tree: true }
+        expect(f.sent).toEqual([
+            expect.objectContaining({ paths: ['old', away, came], dirty }),
+            expect.objectContaining({ paths: [], dirty }),
+        ])
+    }
+    // the folder that stayed is not taken for another
+    f.sent.length = 0
+    await f.invalidate('old')
+    expect(f.sent[0]!.dirty).toEqual({ graph: false, tree: false })
+})
+
+test('a swap alone, with the old folder deleted, is noticed', async () => {
+    const f = await fixture()
+    await f.all()
+    rmSync(join(f.vault, 'old'), { recursive: true })
+    f.put('old/c.md', '- [ ] zebra third')
+    f.scheduleVault('old')
+    await settles(f.all, everywhere(['old/c.md']))
+})
+
+test('what else changed in the batch of a swap is still taken in', async () => {
+    const f = await fixture()
+    f.put('next/b.md', '- [ ] zebra other')
+    await f.invalidate('next', 'next/b.md')
+    renameSync(join(f.vault, 'old'), join(f.vault, 'old-1'))
+    renameSync(join(f.vault, 'next'), join(f.vault, 'old'))
+    f.put('.settings', 'embeddings:\n  enabled: true\n')
+    for (const p of ['old', 'old-1', 'next', '.settings']) f.scheduleVault(p)
+    await settles(f.all, everywhere(['old-1/a.md', 'old/b.md']))
+    await settles(async () => f.configs.n, 1)
+    // the folder that was set aside is known, so its removal is noticed
+    rmSync(join(f.vault, 'old-1'), { recursive: true })
+    f.scheduleVault('old-1')
+    await settles(f.all, everywhere(['old/b.md']))
 })

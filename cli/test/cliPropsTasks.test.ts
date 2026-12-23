@@ -593,10 +593,15 @@ test('`bismuth update switch` POSTs /update/apply with toRelease and prints the 
     }
 })
 
-test('`bismuth update switch` is refused to an agent before any request', async () => {
+test('starting, switching or cancelling an update is refused to an agent before any request', async () => {
     const mockSrv = mockUpdateServer({ apply: { phase: 'downloading' } })
     try {
-        for (const extra of [{ BISMUTH_AGENT_CHANNEL: 'chat' }, { BISMUTH_MCP_CHANNEL: 'daemon' }]) {
+        for (const [command, extra] of [
+            ['switch', { BISMUTH_AGENT_CHANNEL: 'chat' }],
+            ['switch', { BISMUTH_MCP_CHANNEL: 'daemon' }],
+            ['apply', { BISMUTH_AGENT_CHANNEL: 'chat' }],
+            ['cancel', { BISMUTH_AGENT_CHANNEL: 'daemon' }],
+        ] as const) {
             // No running core's vault and no BISMUTH_VAULT, so the visibility gate cannot refuse
             // `update` first with its own message.
             const env: Record<string, string | undefined> = {
@@ -605,7 +610,7 @@ test('`bismuth update switch` is refused to an agent before any request', async 
                 BISMUTH_RUN_DIR: mkdtempSync(join(tmpdir(), 'bismuth-update-run-')),
             }
             delete env.BISMUTH_VAULT
-            const proc = Bun.spawn(['bun', 'run', 'cli/src/index.ts', 'update', 'switch', '--api', mockSrv.url], {
+            const proc = Bun.spawn(['bun', 'run', 'cli/src/index.ts', 'update', command, '--api', mockSrv.url], {
                 stdout: 'pipe',
                 stderr: 'pipe',
                 env,

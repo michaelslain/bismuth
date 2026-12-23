@@ -50,6 +50,9 @@ export interface FakeBackend {
     change(path: string, text: string): void
     /** Move a file on disk and report both paths, as a rename does. */
     rename(from: string, to: string): void
+    /** In Finder: `from` is renamed to `to` and another file, holding `text`, takes its old name. Nothing is
+     *  reported yet (`h.echo` does that). */
+    swap(from: string, to: string, text: string): void
 }
 
 export interface EditorHarness {
@@ -101,7 +104,7 @@ const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, m
 
 /** The happy-dom window every harness shares. Created once: a document per mount would split the
  *  listeners the app registers on `window` and `document`. */
-let dom: { window: GlobalWindow; installed: string[] } | undefined
+let dom: { window: GlobalWindow; installed: string[]; customEvent: unknown } | undefined
 
 async function installDom(): Promise<void> {
     if (dom) return
@@ -128,7 +131,9 @@ async function installDom(): Promise<void> {
     }
     installed.push('document')
     g.document = win.document
-    dom = { window: win, installed }
+    // the window dispatches only its own events, and Bun has a `CustomEvent` too
+    dom = { window: win, installed, customEvent: g.CustomEvent }
+    g.CustomEvent = w.CustomEvent
 }
 
 /** Remove what `installDom` added, for the file's `afterAll`. */
@@ -136,6 +141,7 @@ export function removeDom(): void {
     if (!dom) return
     const g = globalThis as Record<string, unknown>
     for (const key of dom.installed) delete g[key]
+    g.CustomEvent = dom.customEvent
     dom = undefined
 }
 
@@ -151,7 +157,7 @@ export async function mountEditor(opts: MountOptions): Promise<EditorHarness> {
     await installDom()
     installSolidRuntime()
 
-    const [{ createSignal, createComponent }, { render }, api, serverVersion, settingsModule, toastStore, editorModule, view] =
+    const [{ createSignal, createComponent }, { render }, api, serverVersion, settingsModule, toastStore, editorModule, view, { keepOrigin }] =
         await Promise.all([
             import('solid-js'),
             import('solid-js/web'),
@@ -161,11 +167,19 @@ export async function mountEditor(opts: MountOptions): Promise<EditorHarness> {
             import('../ui/toastStore'),
             import('../Editor'),
             import('@codemirror/view'),
+            import('../fileOrigin'),
         ])
 
     // ── The backend: a disk and a watcher ────────────────────────────────────────────────────
     const files = new Map<string, string>(Object.entries(opts.files ?? {}))
     if (!files.has(opts.path)) files.set(opts.path, opts.initialText ?? '')
+    // Which file is at a path, apart from its name, as core's `X-Bismuth-File`: a save keeps it.
+    const ids = new Map<string, string>()
+    let made = 0
+    const idOf = (path: string): string | undefined => {
+        if (files.has(path) && !ids.has(path)) ids.set(path, `file-${++made}`)
+        return ids.get(path)
+    }
     const writes: WriteRecord[] = []
     const keepalives: { url: string; body: unknown }[] = []
     const reads: string[] = []
@@ -206,6 +220,7 @@ export async function mountEditor(opts: MountOptions): Promise<EditorHarness> {
             if (!path.startsWith('/file')) throw new Error(`editor harness: unhandled GET(text) ${path}`)
             const p = pathOf(path)
             reads.push(p)
+            keepOrigin(p, files.get(p) ?? '', idOf(p))
             return files.get(p) ?? ''
         },
         post: async () => respond(),
@@ -221,13 +236,17 @@ export async function mountEditor(opts: MountOptions): Promise<EditorHarness> {
         postJson: async <T>(path: string): Promise<T> => {
             throw new Error(`editor harness: unhandled POST(json) ${path}`)
         },
-        writeFileChecked: async (path, contents, baseText) => {
+        writeFileChecked: async (path, contents, baseText, opts) => {
             return landing(() => {
                 const current = files.get(path) ?? ''
-                if (current !== baseText) return { conflict: true as const, current }
+                const from = opts?.from
+                const movedTo = from && idOf(path) !== from ? [...files.keys()].find(p => idOf(p) === from) : undefined
+                if (current !== baseText || movedTo !== undefined)
+                    return { conflict: true as const, current, movedTo, file: idOf(path) }
                 files.set(path, contents)
                 writes.push({ path, contents, baseText })
-                return { conflict: false as const }
+                keepOrigin(path, contents, idOf(path))
+                return { conflict: false as const, file: idOf(path) }
             })
         },
         uploadAsset: async () => {
@@ -317,6 +336,12 @@ export async function mountEditor(opts: MountOptions): Promise<EditorHarness> {
             files.delete(from)
             files.set(to, text)
             emit(from, to)
+        },
+        swap: (from, to, text) => {
+            ids.set(to, idOf(from)!)
+            ids.delete(from)
+            files.set(to, files.get(from)!)
+            files.set(from, text)
         },
     }
 

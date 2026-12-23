@@ -29,7 +29,7 @@ import { stageTmpFile } from '../tmpFiles'
 import { getFileAccess } from '../fileAccess'
 import { besidePages, settlePagesFor } from '../pdfPagesSave'
 import { holdNote } from '../noteWriteLock'
-import { openedBlank, rememberNote, renamedTo, startedBlank } from '../noteIdentity'
+import { fileKey, openedBlank, rememberNote, renamedTo, startedBlank } from '../noteIdentity'
 import {
     editPdfHighlights,
     highlightIOFor,
@@ -135,6 +135,14 @@ export default function vaultRoutes(
             throw e
         }
     }
+    /** A note's text and which file it is; no file when another took the name during the read. */
+    const readWithFile = async (path: string): Promise<{ text: string; file: string | null }> => {
+        const abs = resolveInVault(cfg.vault, path)
+        const file = fileKey(abs)
+        const text = await readNote(cfg.vault, path)
+        return { text, file: fileKey(abs) === file ? file : null }
+    }
+    const fileHeader = (file: string | null): Record<string, string> => (file ? { 'X-Bismuth-File': file } : {})
     const resolvedVaultRel = (rel: string): string | null => vaultRealRel(cfg.vault, rel)
     const readDenied = (denied: DenyEntry[], rel: string): boolean =>
         readDeniedPath(denied, rel, resolvedVaultRel)
@@ -218,8 +226,9 @@ export default function vaultRoutes(
             // client as "nothing here", and a drawing page then opens an editable blank doc whose
             // next autosave overwrites the real file.
             let noteText: string
+            let file: string | null = null
             try {
-                noteText = await readNote(cfg.vault, path)
+                ;({ text: noteText, file } = await readWithFile(path))
                 rememberNote(resolveInVault(cfg.vault, path)) // so a save can follow a rename
             } catch (e) {
                 if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
@@ -228,7 +237,7 @@ export default function vaultRoutes(
                 const window = url.searchParams.get('fresh')
                 if (window) openedBlank(resolveInVault(cfg.vault, path), window)
             }
-            return new Response(noteText, { status: 200 })
+            return new Response(noteText, { status: 200, headers: fileHeader(file) })
         },
 
         // An epub's table of contents: the reader's chapter count and titles. The book is read from
@@ -288,7 +297,7 @@ export default function vaultRoutes(
         // settings import, template creation, …) — none of those have a meaningful "expected prior
         // content" to compare against, and widening the check to all of them is out of scope here.
         'PUT /file': async (req, __) => {
-            const { path, contents, baseText, window, fresh } = (await req.json()) as {
+            const { path, contents, baseText, window, fresh, from } = (await req.json()) as {
                 path: string
                 contents: string
                 baseText?: string
@@ -296,6 +305,8 @@ export default function vaultRoutes(
                 window?: string
                 /** A note being made at a free name, never an older note's save. */
                 fresh?: boolean
+                /** The `X-Bismuth-File` of the text these contents were edited from. */
+                from?: string
             }
             if (typeof path !== 'string') return error('path is required', 400)
             // An agent channel writes only what it may read, and never a config area an owner-only
@@ -303,24 +314,32 @@ export default function vaultRoutes(
             if ((await ctx.writeRefusedFor(req))(path)) return error('forbidden', 403)
             // checked and written as one step beside a save of the pdf's pages, which moves its side files
             // and as one step beside a jot appended to the same note (routes/jot.ts)
+            let written: string | null = null
             const write = async (): Promise<Response | void> => {
                 if (baseText !== undefined) {
                     const onDisk = await readNoteOrEmpty(cfg.vault, path)
                     // The note may have been renamed outside the app since it was read. An agent is not
                     // told of a name it may not read.
+                    const source = typeof from === 'string' && from !== '' ? from : undefined
                     const isNew =
                         baseText === '' &&
+                        source === undefined &&
                         (fresh === true || (!!window && startedBlank(resolveInVault(cfg.vault, path), window)))
-                    const moved = isNew ? null : await renamedTo(cfg.vault, path, baseText !== '')
+                    const moved = isNew ? null : await renamedTo(cfg.vault, path, baseText !== '', source)
                     const movedTo =
                         moved !== null && !readDenied(await denyEntriesForRequest(req), moved) ? moved : undefined
                     if (onDisk !== baseText || movedTo !== undefined) {
                         // Nothing is written on a 409 — do NOT mark, there's no write to echo.
                         // A rename landing since the read above has taken `onDisk` along.
-                        const current = movedTo === undefined ? onDisk : await readNoteOrEmpty(cfg.vault, path)
-                        return new Response(JSON.stringify({ current, movedTo }), {
+                        const now = await readWithFile(path).catch(e => {
+                            if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
+                            return { text: '', file: null }
+                        })
+                        // The path can come to point at another note while the vault was walked.
+                        if ((await ctx.writeRefusedFor(req))(path)) return error('forbidden', 403)
+                        return new Response(JSON.stringify({ current: now.text, movedTo }), {
                             status: 409,
-                            headers: { 'Content-Type': 'application/json' },
+                            headers: { 'Content-Type': 'application/json', ...fileHeader(now.file) },
                         })
                     }
                 }
@@ -335,6 +354,7 @@ export default function vaultRoutes(
                 markSelfWritten([path])
                 try {
                     await writeNote(cfg.vault, path, contents, { mustExist: !!baseText })
+                    written = fileKey(resolveInVault(cfg.vault, path))
                 } catch (e) {
                     unmarkSelfWritten([path])
                     throw e
@@ -354,7 +374,7 @@ export default function vaultRoutes(
             if (refused) return refused
             rearmSelfWritten([path])
             await invalidate(path)
-            return ok()
+            return new Response('ok', { headers: fileHeader(written) })
         },
 
         // The PDF's highlights through the light reader, so the viewer never asks pdf.js for every

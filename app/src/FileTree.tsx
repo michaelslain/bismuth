@@ -971,10 +971,13 @@ export function FileTree(props: {
     // commit) — they already called it before dispatching, and renameEntries only rewrites entries
     // still sitting at `from`.
     const onMoved = (e: Event) => {
-        const { from, to } = (e as CustomEvent).detail as {
+        const { from, to, outside } = (e as CustomEvent).detail as {
             from: string
             to: string
+            outside?: boolean
         }
+        // Renamed outside the app: another file may already sit at the old name, so only disk knows the rows.
+        if (outside) return void refetch()
         optimisticRename(from, to) // instant; the reconciling refetch still lands once settled
     }
     window.addEventListener('bismuth-moved', onMoved)

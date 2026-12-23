@@ -25,7 +25,7 @@ export interface UnloadResult {
 
 export function flushForUnload(io: UnloadIO, edit: PendingEdit): UnloadResult {
     const stashed = stashPendingEdit(io.store, io.key, edit)
-    const init = keepaliveSaveInit(edit.path, edit.text, edit.base)
+    const init = keepaliveSaveInit(edit.path, edit.text, edit.base, edit.file)
     // A body past the keep-alive limit is refused by the browser; the stash carries it.
     const keepalive = keepaliveFits(init)
     const body: RequestInit = keepalive ? init : { ...init, keepalive: false }

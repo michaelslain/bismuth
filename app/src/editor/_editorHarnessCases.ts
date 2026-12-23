@@ -104,7 +104,7 @@ describe('recovery', () => {
         h.backend.hold() // the page is gone before any write finishes
         h.windowEvent('beforeunload')
         expect(h.backend.keepalives).toHaveLength(1)
-        expect(h.backend.keepalives[0]!.body).toEqual({ path: 'a.md', contents: 'hello world', baseText: 'hello' })
+        expect(h.backend.keepalives[0]!.body).toMatchObject({ path: 'a.md', contents: 'hello world', baseText: 'hello' })
         expect(stashKeys()).toHaveLength(1)
         h.dispose()
 
@@ -203,6 +203,67 @@ describe('a write in flight', () => {
         await h.settle()
         expect(h.backend.files.has('a.md')).toBe(false)
         expect(h.text()).toBe('helloA')
+    })
+
+    test('typing waiting to be saved goes to its note, not to the file that took its name in Finder', async () => {
+        // no `initialText`: the editor reads the note, as the note cache does for it in the app
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': 'hello\n' } })
+        await h.until(() => h!.text() === 'hello\n', 'the note')
+        const win = document.defaultView!
+        const follow = (e: Event) => {
+            const d = (e as unknown as CustomEvent<{ from: string; to: string }>).detail
+            if (d.from === 'a.md') h!.setPath(d.to) // what the tab does
+        }
+        win.addEventListener('bismuth-moved', follow as never)
+        try {
+            h.type('typed\n')
+            h.backend.swap('a.md', 'b.md', 'another note\n')
+            h.echo('a.md', 'b.md')
+            await h.until(() => h!.backend.files.get('b.md') === 'hello\ntyped\n', 'the typing to land in b.md')
+            await h.settle()
+            expect(h.backend.files.get('a.md')).toBe('another note\n')
+            await h.until(() => h!.text() === 'hello\ntyped\n', 'the tab to show its note')
+            // and the next typing too
+            h.type('more\n')
+            await h.until(() => h!.backend.files.get('b.md') === 'hello\ntyped\nmore\n', 'the next save')
+            expect(h.backend.files.get('a.md')).toBe('another note\n')
+        } finally {
+            win.removeEventListener('bismuth-moved', follow as never)
+        }
+    })
+
+    test('typing left by a closed window goes to its note when another file took the name meanwhile', async () => {
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': 'hello\n' } })
+        await h.until(() => h!.text() === 'hello\n', 'the note')
+        h.type('typed\n')
+        h.windowEvent('beforeunload')
+        const id = (h.backend.keepalives.at(-1)!.body as { from?: string }).from!
+        expect(typeof id).toBe('string')
+        h.backend.swap('a.md', 'b.md', 'another note\n')
+        const { files } = h.backend
+        const key = stashKeys()[0]!
+        const stash = localStorage.getItem(key)!
+        expect(JSON.parse(stash).file).toBe(id)
+        const moved: unknown[] = []
+        const win = document.defaultView!
+        const hear = (e: Event) => void moved.push((e as unknown as CustomEvent).detail)
+        win.addEventListener('bismuth-moved', hear as never)
+        try {
+            h.setPath(null)
+            await h.settle()
+            files.set('b.md', 'hello\n') // the window closed before any save landed
+            files.set('a.md', 'another note\n')
+            localStorage.setItem(key, stash)
+            moved.length = 0
+            h.setPath('a.md')
+            await h.until(() => moved.length > 0, 'the rename to be found')
+            expect(moved).toEqual([{ from: 'a.md', to: 'b.md', outside: true }])
+            h.setPath('b.md')
+            await h.until(() => h!.text() === 'hello\ntyped\n', 'the typing to come back in b.md')
+            expect(files.get('a.md')).toBe('another note\n')
+        } finally {
+            win.removeEventListener('bismuth-moved', hear as never)
+        }
     })
 
     test('a note that changes path keeps the guard until the write lands', async () => {

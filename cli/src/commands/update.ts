@@ -1,7 +1,6 @@
 // The `update` command group: thin wrappers over core's git-based self-update routes
 // (core/src/selfUpdate.ts, wired at `GET /update/status` / `POST /update/apply` in
-// core/src/server.ts). Those routes carry NO owner-token gate and were already reachable via
-// `bismuth api GET /update/status` — but nothing told an agent they existed.
+// core/src/server.ts). Only a person starts or cancels an update; `status` answers an agent too.
 //
 // Self-update applies to two kinds of bundled build. A SOURCE build (BISMUTH_INSTALL_SRC +
 // BISMUTH_APP_PATH set on the running core) pulls origin/main and rebuilds; a RELEASE build (a
@@ -9,8 +8,7 @@
 // the app. Anywhere else `status` reports `{available:false, reason:"not-a-source-build"}` and
 // `apply` reports `{phase:"error", message:"self-update unavailable …"}`. A release build's status
 // carries a `release` object (current, latest, page, and `manual` when the copy cannot replace
-// itself). `switch` replaces a source build with the newest release (owner only, like the route's
-// `toRelease`). All are read/trigger-only: `apply` starts in the BACKGROUND and returns
+// itself). `switch` replaces a source build with the newest release. All are read/trigger-only: `apply` starts in the BACKGROUND and returns
 // immediately (poll `bismuth api GET /update/progress` for the phase).
 // API base resolution is `resolveCore` (http.ts, already shared by app.ts/chat.ts/gcal.ts/
 // relay.ts): --api <url> → BISMUTH_API → CLAUDE_RELAY_URL → the run registry → localhost:4321.
@@ -18,6 +16,12 @@ import type { CommandMap } from '../types'
 import { fail, out } from '../args'
 import { call, resolveCore } from '../http'
 import { cliIsAgentHand } from '../../../core/src/visibilityCliGate'
+
+/** The routes refuse a non-owner channel, but an agent's CLI can carry the owner token (it reads
+ *  ~/.bismuth/run), so the hand is checked here as well. */
+function personOnly(command: string, instead: string): void {
+    if (cliIsAgentHand()) fail(`${command} is owner-only: ask the person to ${instead}`)
+}
 
 export const commands: CommandMap = {
     'update status': {
@@ -37,9 +41,10 @@ export const commands: CommandMap = {
     },
     'update apply': {
         summary:
-            'Update and relaunch: pull + rebuild (source build) or download + install (release build); returns immediately, poll `bismuth api GET /update/progress` for the phase',
+            'Update and relaunch: pull + rebuild (source build) or download + install (release build); returns immediately, poll `bismuth api GET /update/progress` for the phase; owner only',
         usage: '[--api <url>] [--pretty]',
-        run: async args =>
+        run: async args => {
+            personOnly('update apply', 'run "Update Bismuth…" from the command palette')
             out(
                 await call(
                     resolveCore(args),
@@ -48,19 +53,15 @@ export const commands: CommandMap = {
                     undefined,
                 ),
                 args,
-            ),
+            )
+        },
     },
     'update switch': {
         summary:
             'Switch a build from source to downloaded releases: installs the newest GitHub release in its place and relaunches, once the clone shows that release holds every commit of this build; owner only; poll `bismuth api GET /update/progress` for the phase',
         usage: '[--api <url>] [--pretty]',
         run: async args => {
-            // The route refuses a non-owner channel, but an agent's CLI can carry the owner token
-            // (it reads ~/.bismuth/run), so the hand is checked here as well.
-            if (cliIsAgentHand())
-                fail(
-                    'update switch is owner-only: ask the person to run "Switch to release updates…" from the command palette',
-                )
+            personOnly('update switch', 'run "Switch to release updates…" from the command palette')
             out(
                 await call(
                     resolveCore(args),
@@ -74,9 +75,10 @@ export const commands: CommandMap = {
     },
     'update cancel': {
         summary:
-            'Cancel a running update (answers once it has stopped: phase `cancelled`, or `ready` if too late; a download can be cancelled until it starts installing)',
+            'Cancel a running update (answers once it has stopped: phase `cancelled`, or `ready` if too late; a download can be cancelled until it starts installing); owner only',
         usage: '[--api <url>] [--pretty]',
-        run: async args =>
+        run: async args => {
+            personOnly('update cancel', 'click cancel on the update')
             out(
                 await call(
                     resolveCore(args),
@@ -85,6 +87,7 @@ export const commands: CommandMap = {
                     undefined,
                 ),
                 args,
-            ),
+            )
+        },
     },
 }

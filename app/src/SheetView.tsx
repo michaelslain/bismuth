@@ -21,6 +21,7 @@ export function SheetView(props: { path: string; onSaved?: () => void }) {
     const [error, setError] = createSignal<string | null>(null)
     let handle: SheetHandle | undefined
     let lastWrittenText: string | null = null
+    let lastReadText: string | null = null
     let dirty = false
 
     // Persist the workbook on change. Debounced so a burst of edits writes once;
@@ -37,6 +38,7 @@ export function SheetView(props: { path: string; onSaved?: () => void }) {
             return
         }
         lastWrittenText = text
+        lastReadText = null
         await api.write(props.path, text)
         dirty = false
         props.onSaved?.()
@@ -71,7 +73,9 @@ export function SheetView(props: { path: string; onSaved?: () => void }) {
     // that would clobber in-progress edits. Registered synchronously (not inside the
     // async onMount) so its cleanup is owned by this component.
     const unsub = onServerChange(async change => {
-        if (!handle || dirty || !change.paths.includes(props.path)) return
+        if (!handle || dirty) return
+        // no paths: any file may have changed
+        if (change.paths.length > 0 && !change.paths.includes(props.path)) return
         let diskText: string
         try {
             diskText = await api.read(props.path)
@@ -85,6 +89,7 @@ export function SheetView(props: { path: string; onSaved?: () => void }) {
                 isDirty: dirty,
                 diskText,
                 lastWrittenText,
+                lastReadText,
             })
         )
             return
@@ -92,6 +97,7 @@ export function SheetView(props: { path: string; onSaved?: () => void }) {
             const data = parseSnapshot(diskText)
             handle.dispose()
             await mount(data)
+            lastReadText = diskText
         } catch {
             // external write left invalid JSON; keep showing the last good workbook
         }
@@ -108,6 +114,7 @@ export function SheetView(props: { path: string; onSaved?: () => void }) {
         }
         try {
             await mount(parseSnapshot(raw))
+            lastReadText = raw
         } catch (e) {
             recordError(`sheet: open ${props.path}`, e)
             setError(e instanceof SheetParseError ? e.message : String(e))

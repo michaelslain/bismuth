@@ -858,8 +858,7 @@ A line number below 1 or past the end fails.
 `task toggle` takes a 1-based line, but the `line` field in `task list` output is 0-indexed, so add 1 when passing it on; the HTTP task routes take the 0-indexed value.
 
 `task archive` has no confirmation prompt.
-A whole-vault run takes a git snapshot first and removes nothing if that fails, or if, with `vault.backupOnSave` on, the snapshot does not hold a note it would change.
-`task archive <file>` takes no snapshot.
+It takes a git snapshot of the vault first, for one note too, and removes nothing if that fails, or if, with `vault.backupOnSave` on, the snapshot does not hold a note it would change.
 
 `task migrate` handles each file separately, so an unreadable file is reported under `skipped` and the rest proceed.
 A line whose date cannot round-trip (such as `2026-02-30`) is rewritten with the date left as description text and listed under `flagged`.
@@ -918,11 +917,11 @@ Checks for and applies a self-update. A build from source pulls `origin/main` an
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
 | `update status` | `[--api <url>]` | Reports whether this build is behind `origin/main`, or for a downloaded copy whether a newer release exists (in a `release` object). Always asks fresh. | yes |
-| `update apply` | `[--api <url>]` | Updates and relaunches in the background, then returns immediately. Poll `bismuth api GET /update/progress` for progress. | yes |
+| `update apply` | `[--api <url>]` | Updates and relaunches in the background, then returns immediately. Poll `bismuth api GET /update/progress` for progress. Owner only. | yes |
 | `update switch` | `[--api <url>]` | Turns a build from source into a downloaded copy that updates from GitHub Releases, once the newest release holds this build's commit, then relaunches into it in the background. Owner only. | yes |
-| `update cancel` | `[--api <url>]` | Cancels a running update and prints the progress once it has stopped: phase `cancelled`, or `installing` or `ready` when it was too late. | yes |
+| `update cancel` | `[--api <url>]` | Cancels a running update and prints the progress once it has stopped: phase `cancelled`, or `installing` or `ready` when it was too late. Owner only. | yes |
 
-An agent is refused `update` in a restricted vault. The flow is described in [self-update](../overview/self-update.md).
+Only a person starts, switches or cancels an update: an agent may ask for `update status`, except in a restricted vault, where all of `update` is refused. The flow is described in [self-update](../overview/self-update.md).
 
 ## How it works
 

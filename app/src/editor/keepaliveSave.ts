@@ -6,7 +6,8 @@
 // nobody can observe, the tab already closing.
 //
 // `baseText`, when given, is the disk text the buffer was edited from: core writes only while the
-// file still holds it, so an unload save never overwrites lines another writer added since.
+// file still holds it, so an unload save never overwrites lines another writer added since. `from` is
+// the file that text was read from (fileOrigin.ts).
 //
 // Pulled out of Editor.tsx so the request shape — body, headers, keepalive — is one plain object
 // a test can inspect without a DOM or a real `fetch`.
@@ -17,14 +18,14 @@ import { ownerTokenHeaders } from '../api'
  *  the cap is rejected outright. Kept under it with room for the other requests of the page. */
 export const KEEPALIVE_BODY_LIMIT = 48 * 1024
 
-export function keepaliveSaveInit(path: string, contents: string, baseText?: string): RequestInit {
+export function keepaliveSaveInit(path: string, contents: string, baseText?: string, from?: string): RequestInit {
     return {
         method: 'PUT',
         headers: {
             'Content-Type': 'application/json',
             ...ownerTokenHeaders(),
         },
-        body: JSON.stringify(baseText === undefined ? { path, contents } : { path, contents, baseText }),
+        body: JSON.stringify(baseText === undefined ? { path, contents } : { path, contents, baseText, from }),
         keepalive: true,
     }
 }

@@ -125,6 +125,7 @@ export const ownerToken = (): string | undefined =>
             .__BISMUTH_OWNER_TOKEN__,
     )
 
+import { keepOrigin } from './fileOrigin'
 import { buildAssetUrl } from './preview/assetUrl'
 import { signUrl } from './signedUrl'
 import type { UiWindowInfo } from '../../core/src/uiControl'
@@ -279,13 +280,15 @@ export interface Transport {
      *  if the file still holds exactly `baseText`; on mismatch resolves `{ conflict: true, current }`
      *  (the fresh on-disk content) instead of throwing, so the caller can merge instead of losing an
      *  edit. Bypasses the generic `put()` verb (which always throws on a non-2xx response) the same
-     *  way `uploadAsset` below does, since a 409 here is an expected, handled outcome — not an error. */
+     *  way `uploadAsset` below does, since a 409 here is an expected, handled outcome — not an error.
+     *  `from` and `file`: which file a text is, apart from its name (fileOrigin.ts): the one these contents
+     *  were edited from, and the one written or, on a conflict, `current`'s. */
     writeFileChecked(
         path: string,
         contents: string,
         baseText: string,
-        opts?: { fresh?: boolean },
-    ): Promise<{ conflict: false } | { conflict: true; current: string; movedTo?: string }>
+        opts?: { fresh?: boolean; from?: string },
+    ): Promise<{ conflict: false; file?: string } | { conflict: true; current: string; movedTo?: string; file?: string }>
     /** Upload attachment bytes to `targetPath`; returns the path actually written. */
     uploadAsset(targetPath: string, bytes: ArrayBuffer): Promise<string>
     /** Download a remote image at `url` into the vault at (or near) `targetPath`; returns the
@@ -422,8 +425,13 @@ export function httpTransport(base: string): Transport {
     return {
         getJson: <T>(path: string) =>
             request<T>('GET', path, undefined, 'json') as Promise<T>,
-        getText: (path: string) =>
-            request('GET', path, undefined, 'text') as Promise<string>,
+        getText: async (path: string) => {
+            const r = (await request('GET', path)) as Response
+            const text = await r.text()
+            const note = path.startsWith('/file?') && new URLSearchParams(path.slice('/file?'.length)).get('path')
+            if (note) keepOrigin(note, text, r.headers.get('X-Bismuth-File'))
+            return text
+        },
         post: (path: string, body: unknown) =>
             request('POST', path, body) as Promise<Response>,
         put: (path: string, body: unknown) =>
@@ -434,7 +442,7 @@ export function httpTransport(base: string): Transport {
             path: string,
             contents: string,
             baseText: string,
-            opts?: { fresh?: boolean },
+            opts?: { fresh?: boolean; from?: string },
         ) => {
             const r = await send(
                 '/file',
@@ -442,11 +450,13 @@ export function httpTransport(base: string): Transport {
                 JSON.stringify({ path, contents, baseText, window: WINDOW_ID, ...opts }),
                 { method: 'PUT', expected: 409 },
             )
+            const file = r.headers.get('X-Bismuth-File') ?? undefined
             if (r.status === 409) {
                 const { current, movedTo } = (await r.json()) as { current: string; movedTo?: string }
-                return { conflict: true as const, current, movedTo }
+                return { conflict: true as const, current, movedTo, file }
             }
-            return { conflict: false as const }
+            keepOrigin(path, contents, file)
+            return { conflict: false as const, file }
         },
         uploadAsset: async (targetPath: string, bytes: ArrayBuffer) =>
             pathOf(
@@ -663,7 +673,7 @@ export const api = {
     // two edits (see app/src/editor/saveReconcile.ts) rather than silently overwrite a concurrent
     // external write. Used by Editor.tsx's autosave; every other write site keeps using `write`.
     // `fresh`: a note being made at a free name, never sent on to a note that had the name before.
-    writeChecked: (path: string, contents: string, baseText: string, opts?: { fresh?: boolean }) =>
+    writeChecked: (path: string, contents: string, baseText: string, opts?: { fresh?: boolean; from?: string }) =>
         opts
             ? transport.writeFileChecked(path, contents, baseText, opts)
             : transport.writeFileChecked(path, contents, baseText),

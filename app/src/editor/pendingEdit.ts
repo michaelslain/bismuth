@@ -20,6 +20,8 @@ export interface PendingEdit {
     text: string
     /** The disk text this buffer's edits are a delta from: the merge anchor. */
     base: string
+    /** Which file `base` was read from (fileOrigin.ts), where known. */
+    file?: string
     /** `Date.now()` at the stash. */
     at: number
 }
@@ -71,7 +73,8 @@ export function readPendingEdit(
             typeof v.at === 'number' &&
             now - v.at <= STASH_MAX_AGE_MS
         ) {
-            return { path: v.path, text: v.text, base: v.base, at: v.at }
+            const file = typeof v.file === 'string' ? { file: v.file } : {}
+            return { path: v.path, text: v.text, base: v.base, ...file, at: v.at }
         }
         store.removeItem(key)
     } catch {
@@ -142,6 +145,31 @@ export function planRecovery(edit: PendingEdit, disk: string): Recovery {
     // Nothing of the stash is missing from the file.
     if (merge.text === disk) return { action: 'drop' }
     return { action: 'apply', text: merge.text, conflict: merge.conflict }
+}
+
+/** Writes a stash into the note it is for, which was renamed to `to` outside the app, merged into the file as it
+ *  is there. Answers where the note lies by then, or null when the typing reached no file. */
+export async function landStash(
+    stash: PendingEdit,
+    to: string,
+    io: {
+        read(path: string): Promise<string>
+        write(path: string, text: string, base: string): Promise<{ conflict: boolean; movedTo?: string }>
+    },
+): Promise<{ path: string; conflict: boolean } | null> {
+    try {
+        for (let tries = 0; tries < 5; tries++) {
+            const disk = await io.read(to)
+            const plan = planRecovery(stash, disk)
+            if (plan.action === 'drop') return { path: to, conflict: false }
+            const r = await io.write(to, plan.text, disk)
+            if (!r.conflict) return { path: to, conflict: plan.conflict }
+            to = r.movedTo ?? to
+        }
+    } catch {
+        /* the stash is still there */
+    }
+    return null
 }
 
 /** Which stash a finished save may clear. A save carries the buffer as it stood when it was asked

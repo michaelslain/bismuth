@@ -142,9 +142,11 @@ import {
 import { baseAfterSave, threeWayMerge } from './editor/saveReconcile'
 import { createBufferSaver } from './editor/bufferSaver'
 import { followMoves, moveMark } from './editor/moveTrail'
+import { originOf } from './fileOrigin'
 import {
     clearPendingEdit,
     createStashLedger,
+    landStash,
     pendingEditKey,
     planRecovery,
     readPendingEdit,
@@ -830,7 +832,7 @@ export function Editor(props: {
     const saver = createBufferSaver({
         read: path => api.read(path),
         write: (path, contents) => api.write(path, contents),
-        writeChecked: (path, contents, baseText) => api.writeChecked(path, contents, baseText),
+        writeChecked: (path, contents, baseText, from) => api.writeChecked(path, contents, baseText, { from }),
     })
     // The moves a save of this buffer follows are those made since it opened (editor/moveTrail.ts):
     // a save still writing when its note moves lands where the note went, not at the old path.
@@ -958,13 +960,15 @@ export function Editor(props: {
             if (--savesInFlight === 0) setTimeout(() => savesInFlight === 0 && setSavesLanded(n => n + 1))
         }
     }
+    /** A note renamed outside the app: told like any other move, so the open tabs and the trail follow it. */
+    const renamedOutside = (from: string, to: string): void =>
+        void window.dispatchEvent(new CustomEvent('bismuth-moved', { detail: { from, to, outside: true } }))
     const saveNow = async (path: string, text: string): Promise<string> => {
         const stashMark = stashes.mark() // a stash made after this point holds a newer buffer than `text`
         const movesFrom = bufferMoveMark // read now: a note switch moves the mark on before this save lands
         const { path: landed, finalText, conflicted, live } = await saver.save(path, text, {
             where: p => followMoves(p, movesFrom),
-            // Told like any other move, so the open tabs and the trail above follow it.
-            onRenamed: (from, to) => window.dispatchEvent(new CustomEvent('bismuth-moved', { detail: { from, to } })),
+            onRenamed: renamedOutside,
             onMerged: merged => {
                 lastSavedText = merged // record before the write so a fast SSE echo still matches
             },
@@ -1014,9 +1018,12 @@ export function Editor(props: {
     const stashBuffer = (path: string, text: string, base: string): void => {
         const key = pendingKeyFor(path)
         stashes.stamp(key)
-        stashPendingEdit(editStore(), key, { path, text, base, at: Date.now() })
+        stashPendingEdit(editStore(), key, { path, text, base, file: saver.baseFile(), at: Date.now() })
     }
     void ensureStashScope()
+
+    const RECOVERY_OVERLAP =
+        'Typing from before the window reloaded overlaps a change made to this note meanwhile — your typing was kept, but check nearby content.'
 
     // Opens the stash of `path`, if any, into the live `v` that was built from `opened`.
     const recoverStash = async (path: string, opened: string, v: EditorView): Promise<void> => {
@@ -1030,6 +1037,27 @@ export function Editor(props: {
         } catch {
             return // the file cannot be read now: the stash stays for the next open
         }
+        const diskFile = originOf(path, disk)
+        // Another file is at the name now, or none: ask core whether the note the typing is for was renamed
+        // outside the app. The save is checked against the text the typing started from, so it changes nothing.
+        if (stash.file && stash.file !== diskFile && disk !== stash.text) {
+            const probe = await api.writeChecked(path, stash.base, stash.base, { from: stash.file }).catch(() => null)
+            if (probe?.conflict && probe.movedTo !== undefined) {
+                const done = await landStash(stash, probe.movedTo, {
+                    read: api.read,
+                    write: (p, text, base) => api.writeChecked(p, text, base, { from: stash.file }),
+                })
+                if (!done) {
+                    pushToast(
+                        `Typing from before the window closed belongs to ${probe.movedTo} and could not be saved there. Open this note again to retry.`,
+                    )
+                    return
+                }
+                clearPendingEdit(editStore(), key)
+                if (done.conflict) pushToast(RECOVERY_OVERLAP)
+                return renamedOutside(path, done.path) // the tab follows its note
+            }
+        }
         if (view !== v) return // the buffer went away while the file was read: the stash stays
         const plan = planRecovery(stash, disk)
         if (plan.action === 'drop') {
@@ -1038,16 +1066,14 @@ export function Editor(props: {
         }
         const doc = v.state.doc.toString()
         // The merge anchor becomes the file as it is, so the recovered edit is a delta from it.
-        if (saver.base() === opened) saver.setBase(disk)
+        if (saver.base() === opened) saver.setBase(disk, diskFile)
         // Typing since the note opened is a local change too: merge it with the recovered text.
         const merged = doc === opened ? null : threeWayMerge(opened, doc, plan.text)
         const target = merged ? merged.text : plan.text
         stashes.stamp(key) // a save asked for from here on carries the recovered edit
         if (target !== doc) v.dispatch({ changes: minimalChange(doc, target) }) // not an ExternalReload: the autosave must write it
         if (plan.conflict || merged?.conflict) {
-            pushToast(
-                'Typing from before the window reloaded overlaps a change made to this note meanwhile — your typing was kept, but check nearby content.',
-            )
+            pushToast(RECOVERY_OVERLAP)
         }
     }
 
@@ -1119,7 +1145,7 @@ export function Editor(props: {
                     fetch: (url, init) => fetch(url, init),
                     url: `${apiBase()}/file`,
                 },
-                { path, text, base, at: Date.now() },
+                { path, text, base, file: saver.baseFile(), at: Date.now() },
             )
             return
         }
@@ -1744,6 +1770,7 @@ export function Editor(props: {
         // anything, write the reformat back so the file self-heals on disk. The editor doc
         // equals what we write, so the reconcile effect sees `current === onDisk` and the SSE
         // echo is a clean no-op. Notes only — config buffers (settings.yaml) aren't markdown.
+        const file = originOf(path, text)
         if (!isYaml) {
             const normalized = normalizeFrontmatterSpacing(text)
             if (normalized !== text) {
@@ -1755,7 +1782,7 @@ export function Editor(props: {
                 }
                 // Only while the file still holds the seed: a seed older than the file (a cached
                 // body, an edit not yet announced) must not be written over it.
-                void api.writeChecked(path, normalized, seeded).then(
+                void api.writeChecked(path, normalized, seeded, { from: file }).then(
                     res => {
                         if (res.conflict) notWritten()
                     },
@@ -1773,7 +1800,7 @@ export function Editor(props: {
         // claiming it as the base is what tells the merge those edits were never made.
         // A blank page opened on this name: whatever note had it before, what is typed here is not that one's.
         if (saver.base() === undefined && text === '') void api.read(path, { fresh: true }).catch(() => {})
-        if (saver.base() === undefined) saver.setBase(text)
+        if (saver.base() === undefined) saver.setBase(text, file)
         // Warm the path/template completion caches on settings open (async fetch) so the
         // FIRST `path`-typed popup has data instead of an empty list while it loads.
         if (isYaml && isSettingsBuffer(path)) {
@@ -2276,13 +2303,16 @@ export function Editor(props: {
         } catch {
             return // file may have been deleted; another flow handles tab cleanup
         }
+        const onDiskFile = originOf(path, onDisk)
         // The note is gone, or was emptied. When it was renamed outside the app, follow it instead of
         // showing a blank page: a save checked against the buffer's own text writes nothing to a note
         // that no longer holds it, and its refusal names where the note went.
         if (onDisk === '' && docBeforeRead !== '') {
-            const probe = await api.writeChecked(path, docBeforeRead, docBeforeRead).catch(() => null)
+            const probe = await api
+                .writeChecked(path, docBeforeRead, docBeforeRead, { from: saver.baseFile() })
+                .catch(() => null)
             if (probe?.conflict && probe.movedTo !== undefined) {
-                window.dispatchEvent(new CustomEvent('bismuth-moved', { detail: { from: path, to: probe.movedTo } }))
+                renamedOutside(path, probe.movedTo)
                 return
             }
         }
@@ -2313,7 +2343,7 @@ export function Editor(props: {
             // effect against fresh state once it lands.
             return
         }
-        saver.setBase(onDisk) // buffer has no pending edits here, so this IS (or is about to become) its base
+        saver.setBase(onDisk, onDiskFile) // buffer has no pending edits here, so this IS (or is about to become) its base
         if (decision === 'noop') {
             // No-op refresh (e.g., our own debounced save echoed back). Record so
             // future identical events don't even trigger the read.

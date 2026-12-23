@@ -174,6 +174,7 @@ These routes read, write and organise notes. Paths are vault-relative.
 When the body also carries `baseText`, the write proceeds only if the file still holds exactly that text.
 On a mismatch nothing is written and the response is `409` with the JSON body `{current}`, the file's text on disk, so the caller can merge.
 When the note was renamed outside the app since the server last read or saved it, the same `409` also carries `movedTo`, its path now: write there instead. `current` is the text at the old path, empty unless another file has taken the name. A caller is not told of a path hidden from its channel.
+`GET /file` and `PUT /file` answer with an `X-Bismuth-File` header naming the file behind the text, whatever its path; on a `409` it is `current`'s, and a missing file has none. Send it back as `from` in the body of the save made from that text. Without `from`, the note is the file the server last read or saved at `path`, so a note whose old name another file has taken and been read at is not followed. A save through the server keeps the note's identity, so an older `from` stays valid.
 After a move made through the server, or announced by a `path-moved` app command, a save under the old name is answered the same way, because another window may still hold the note under it. A new note at that name says so: a view that opens on a name sends `GET /file?fresh=<window id>` and repeats the id as `window` in its save, and a caller making a note sends `fresh: true`. With an empty `baseText`, neither is sent on to the older note. A file made at the name through the server, or read there, also ends the redirect. The ink file or companion note of an image or PDF is also not followed when another file has taken the image's or PDF's name and `baseText` is empty.
 Without `baseText` the write is unconditional.
 
@@ -734,9 +735,9 @@ These routes act on the machine rather than the vault. They never invalidate vau
 | `GET /feedback/errors` | | `{errors: [{ts, kind, message, stack?, source?, where?, build?}]}` | owner only; this machine's newest saved errors, newest first, without their vault, clipped to what a report may attach |
 | `POST /app-errors` | `{kind: "error"\|"rejection"\|"caught", message, stack?, source?, where?}` | The entry as written | owner only; appends to the app error log, stamped with this vault and this build. An invalid body is `400` |
 | `GET /update/status` | `?fresh=1` skips a downloaded copy's 30-minute release cache | `{available, behind, localSha, remoteSha, builtSha, dirty, reason?, release?, auto, busy}` | open; none |
-| `POST /update/apply` | `{reset?: true, toRelease?: true, notice?: number}` | The initial `UpdateProgress`. | open; starts an update. `reset` and `toRelease` are owner only |
+| `POST /update/apply` | `{reset?: true, toRelease?: true, notice?: number}` | The initial `UpdateProgress`. | owner only; starts an update |
 | `GET /update/progress` | none | `{phase, message?, log?, diverged?, backupBranch?, cancelling?, percent?}` | open; none |
-| `POST /update/cancel` | none | The `UpdateProgress` once the run has stopped. | open; stops a running update |
+| `POST /update/cancel` | none | The `UpdateProgress` once the run has stopped. | owner only; stops a running update |
 
 `POST /bismuth/install` runs the idempotent, version-gated install of the CLI and MCP server from `BISMUTH_INSTALL_SRC`.
 `action` is `up-to-date`, `installed`, `updated`, `would-install`, `would-update` or `skipped-no-src`; the last means the source is unset, as in a dev run.
@@ -752,8 +753,8 @@ It reports `available: false` with a `reason` when this is not a source build (`
 
 `POST /update/apply` starts the update in the background and returns at once; poll `GET /update/progress`, whose `phase` is `idle`, `pulling`, `building`, `downloading`, `installing`, `ready`, `error` or `cancelled`. A source build pulls and rebuilds; a downloaded copy downloads, verifies and installs the release, and `percent` is a whole 0 to 100 while it downloads with a known size.
 It answers with an error phase for a dev run, a dirty working tree or a copy that cannot update itself (`this copy can't update itself`), and `idle` when already up to date.
-When the clone and `origin/main` have diverged, the run ends in an error phase carrying `diverged: {ahead, behind}`; `POST /update/apply` with `{reset: true}` then saves the clone's HEAD on a `backup/pre-update-<stamp>` branch, resets to `origin/main` and rebuilds, and `backupBranch` names that branch in later progress. `reset` from any caller but the owner is `403`.
-`POST /update/apply` with `{toRelease: true}` turns a build from source into a downloaded copy: it checks that the newest release's tag holds the build's commit, then downloads, verifies and installs that release like a release update. A copy that is already a release build, or a build newer than the release, ends in an error phase; `toRelease` from any caller but the owner is `403`.
+When the clone and `origin/main` have diverged, the run ends in an error phase carrying `diverged: {ahead, behind}`; `POST /update/apply` with `{reset: true}` then saves the clone's HEAD on a `backup/pre-update-<stamp>` branch, resets to `origin/main` and rebuilds, and `backupBranch` names that branch in later progress.
+`POST /update/apply` with `{toRelease: true}` turns a build from source into a downloaded copy: it checks that the newest release's tag holds the build's commit, then downloads, verifies and installs that release like a release update. A copy that is already a release build, or a build newer than the release, ends in an error phase.
 `POST /update/cancel` kills a running install, build or download, lets a git step finish, and answers once the run has stopped, with phase `cancelled`; `progress` reports `cancelling: true` meanwhile. With nothing running, or once the phase is `installing` or `ready`, it answers with the current state unchanged.
 See [self-update](../overview/self-update.md).
 

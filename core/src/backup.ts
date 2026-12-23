@@ -290,8 +290,12 @@ async function commitNow(dir: string, message: string): Promise<string | null> {
             `git ${what} failed: ${saidBy(r.err || r.out).join('\n') || `exit code ${r.code}`}`,
         )
 
-    const lock = (await git('rev-parse', '--git-path', 'index.lock')).out.trim()
-    if (lock) removeStaleLock(dir, resolve(dir, lock))
+    // The locks a commit takes: the index, HEAD, and the branch HEAD is on (none when detached).
+    const branch = (await git('symbolic-ref', '-q', 'HEAD')).out.trim()
+    for (const name of ['index', 'HEAD', ...(branch ? [branch] : [])]) {
+        const lock = (await git('rev-parse', '--git-path', `${name}.lock`)).out.trim()
+        if (lock) removeStaleLock(dir, resolve(dir, lock))
+    }
 
     // Exit 1 with --ignore-errors: some path was left out and the rest is staged.
     const add = await git('add', '-A', '--ignore-errors', '--', '.')

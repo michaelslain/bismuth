@@ -1,5 +1,4 @@
-// POST /update/apply: a plain apply stays open to every caller, `{ reset: true }` (which moves the
-// clone's branch) and `{ toRelease: true }` (which replaces a source build with a release) are owner-only.
+// POST /update/apply and /update/cancel are owner-only: an agent neither updates the app nor stops an update.
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { createServer } from '../src/server'
 import { makeVault, tempDir } from './helpers'
@@ -31,7 +30,7 @@ afterEach(() => {
         else process.env[k] = saved[k]
 })
 
-test('reset to upstream is owner-only; a plain apply is not gated', async () => {
+test('a reset and a plain apply are owner-only', async () => {
     const server = createServer({ vault: makeVault({ 'a.md': '# a\n' }), port: 0 })
     const post = (body: unknown, headers: Record<string, string>) =>
         (headers['X-Bismuth-Token'] === TOKEN ? ownerFetch : agentFetch)(`http://localhost:${server.port}/update/apply`, {
@@ -48,7 +47,9 @@ test('reset to upstream is owner-only; a plain apply is not gated', async () => 
         const owner = await post({ reset: true }, { 'X-Bismuth-Token': TOKEN })
         expect(owner.status).toBe(200)
         expect((await owner.json()).phase).toBe('error')
-        const plain = await post({}, {})
+        expect((await post({}, {})).status).toBe(403)
+        expect((await post({}, { 'X-Bismuth-Channel': 'daemon' })).status).toBe(403)
+        const plain = await post({}, { 'X-Bismuth-Token': TOKEN })
         expect(plain.status).toBe(200)
         expect((await plain.json()).message).toContain('self-update unavailable')
     } finally {
@@ -70,6 +71,16 @@ test('switching to releases is owner-only', async () => {
             phase: 'error',
             message: 'self-update unavailable (not a bundled source build)',
         })
+    } finally {
+        server.stop(true)
+    }
+})
+
+test('cancel is owner-only', async () => {
+    const server = createServer({ vault: makeVault({ 'a.md': '# a\n' }), port: 0 })
+    try {
+        const r = await agentFetch(`http://localhost:${server.port}/update/cancel`, { method: 'POST' })
+        expect(r.status).toBe(403)
     } finally {
         server.stop(true)
     }

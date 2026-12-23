@@ -2,7 +2,7 @@ import { test, expect } from 'bun:test'
 import { isExternalChange } from './sync'
 
 const path = 'Notes/Budget.sheet'
-const base = { path, isDirty: false, diskText: 'B', lastWrittenText: 'A' }
+const base = { path, isDirty: false, diskText: 'B', lastWrittenText: 'A', lastReadText: null }
 
 test("ignores changes that don't touch our file", () => {
     expect(isExternalChange({ ...base, changedPaths: ['other.md'] })).toBe(
@@ -46,4 +46,12 @@ test('reloads when we have never written (lastWrittenText null) and disk changed
             lastWrittenText: null,
         }),
     ).toBe(true)
+})
+
+test('reloads when any file may have changed and ours did', () => {
+    expect(isExternalChange({ ...base, changedPaths: [] })).toBe(true)
+})
+
+test('ignores a file that still reads as it did when the pane opened it', () => {
+    expect(isExternalChange({ ...base, changedPaths: [], diskText: '', lastReadText: '' })).toBe(false)
 })

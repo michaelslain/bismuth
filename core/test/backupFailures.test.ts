@@ -12,9 +12,9 @@ const logged = (vault: string) => readAppErrors({ vault: resolve(vault) })
 const tracked = async (vault: string) =>
     (await $`git -C ${vault} ls-files`.env(gitEnv()).text()).split('\n').filter(Boolean).sort()
 
-async function leaveLock(vault: string, ageMs: number): Promise<string> {
+async function leaveLock(vault: string, ageMs: number, name = 'index.lock'): Promise<string> {
     await ensureRepo(vault)
-    const lock = join(vault, '.git', 'index.lock')
+    const lock = join(vault, '.git', name)
     writeFileSync(lock, '')
     const then = new Date(Date.now() - ageMs)
     utimesSync(lock, then, then)
@@ -65,6 +65,22 @@ test('an old index.lock nothing holds is removed', async () => {
     expect(await autosave(vault)).toBe(true)
     expect(existsSync(lock)).toBe(false)
     expect(logged(vault)).toEqual([])
+})
+
+test('an old HEAD.lock or branch lock nothing holds is removed', async () => {
+    const vault = tempDir('bismuth-bk-refs-')
+    await ensureRepo(vault)
+    const branch = (await $`git -C ${vault} symbolic-ref HEAD`.env(gitEnv()).text()).trim()
+    for (const name of ['HEAD.lock', `${branch}.lock`]) {
+        // a fresh one may be another git's: it stays, and the commit is refused
+        const lock = await leaveLock(vault, 0, name)
+        writeFileSync(join(vault, 'a.md'), name)
+        await expect(commitVault(vault, 'snap')).rejects.toThrow('.lock')
+        expect(existsSync(lock)).toBe(true)
+        await leaveLock(vault, STALE_LOCK_MS + 60_000, name)
+        expect(await commitVault(vault, 'snap')).toBe(true)
+        expect(existsSync(lock)).toBe(false)
+    }
 })
 
 test('a fresh index.lock stays, and the failing autosave is recorded once', async () => {

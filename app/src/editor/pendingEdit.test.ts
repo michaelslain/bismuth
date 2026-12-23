@@ -15,6 +15,7 @@ const {
     STASH_MAX_AGE_MS,
     clearPendingEdit,
     createStashLedger,
+    landStash,
     pendingEditKey,
     planRecovery,
     readPendingEdit,
@@ -275,5 +276,44 @@ describe('which stash a finished save clears', () => {
         stashPendingEdit(store, key, edit)
         createStashLedger().clearCovered(store, key, 5)
         expect(store.getItem(key)).not.toBeNull()
+    })
+})
+
+describe('the stash of a note renamed outside the app', () => {
+    const stash = { path: 'a.md', text: 'one typed\n\ntwo\n', base: 'one\n\ntwo\n', at: 0 }
+    const disk = (files: Record<string, string>) => ({
+        files,
+        read: async (p: string) => files[p]!,
+        write: async (p: string, text: string, base: string) => {
+            if (files[p] !== base) return { conflict: true }
+            files[p] = text
+            return { conflict: false }
+        },
+    })
+
+    test('is merged into the note at its new name', async () => {
+        const d = disk({ 'a.md': 'another\n', 'b.md': 'one\n\ntwo more\n' })
+        expect(await landStash(stash, 'b.md', d)).toEqual({ path: 'b.md', conflict: false })
+        expect(d.files).toEqual({ 'a.md': 'another\n', 'b.md': 'one typed\n\ntwo more\n' })
+    })
+
+    test('keeps what another writer adds between the read and the write', async () => {
+        const d = disk({ 'b.md': stash.base })
+        const { read } = d
+        let reads = 0
+        d.read = async p => {
+            const text = await read(p)
+            if (reads++ === 0) d.files[p] += 'three\n'
+            return text
+        }
+        expect(await landStash(stash, 'b.md', d)).toEqual({ path: 'b.md', conflict: false })
+        expect(d.files['b.md']).toBe('one typed\n\ntwo\nthree\n')
+    })
+
+    test('says so when the write fails', async () => {
+        const d = disk({ 'b.md': stash.base })
+        d.write = async () => Promise.reject(new Error('gone'))
+        expect(await landStash(stash, 'b.md', d)).toBeNull()
+        expect(d.files['b.md']).toBe(stash.base)
     })
 })

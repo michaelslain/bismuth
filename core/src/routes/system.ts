@@ -21,7 +21,7 @@ const enc = new TextEncoder()
 export default function systemRoutes(
     ctx: RouteContext,
 ): Record<string, Handler> {
-    const { requestChannel, sse, cfg } = ctx
+    const { sse, cfg } = ctx
     return {
         'GET /version': async (_, __) => {
             return ok({ version: ctx.version })
@@ -119,32 +119,31 @@ export default function systemRoutes(
         },
 
         // `{ reset: true }` moves the clone's branch (its old HEAD kept on a backup branch), and
-        // `{ toRelease: true }` replaces a source build with the newest release, so only the owner
-        // may send either; a plain apply stays open as before.
-        'POST /update/apply': async req => {
+        // `{ toRelease: true }` replaces a source build with the newest release. Owner-only, a plain
+        // apply included: the relaunch closes the app the person is working in, as the palette's
+        // `update-app` is closed to app control (UI_CONTROL_BLOCKLIST).
+        'POST /update/apply': ownerOnly(ctx, async req => {
             const body = await req.json().catch(() => ({}))
             const obj = !!body && typeof body === 'object'
             const reset = obj && body.reset === true
             const toRelease = obj && body.toRelease === true
-            if ((reset || toRelease) && requestChannel(req) !== 'owner')
-                return error('forbidden', 403)
             const notice = noticeSeconds(
                 body && typeof body === 'object' ? (body as { notice?: unknown }).notice : undefined,
             )
             return ok(
                 await startUpdate({ resetToUpstream: reset, toRelease, ...(notice ? { notice } : {}) }),
             )
-        },
+        }),
 
         'GET /update/progress': async (_, __) => {
             return ok(getUpdateProgress())
         },
 
         // Stops a run in flight and answers once it has stopped (`cancelled`, or `ready` when the
-        // relauncher already ran). Open like apply: a cancel only ever leaves the app as it is.
-        'POST /update/cancel': async (_, __) => {
+        // relauncher already ran). Owner-only like apply: it ends automatic updating for the session.
+        'POST /update/cancel': ownerOnly(ctx, async () => {
             return ok(await cancelUpdate())
-        },
+        }),
 
         // Feedback to Bismuth's developer (core/src/feedback.ts): validated here, forwarded to the
         // hosted relay, emailed on from there. Owner-only — it sends text off the machine, so an

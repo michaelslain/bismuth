@@ -128,7 +128,7 @@ An ordinary command replies `{ "ok": true }`. Read `result.interactive` to tell 
 
 | Refused | Why |
 |---|---|
-| `app run` with `new-window`, `open-folder`, `update-app`, `switch-to-release`, `daemon-update`, `new-chat`, `quick-ask` or `dictate` | Heavy or system-level actions, a live agent session or the microphone, none of which an unattended caller should start. A quick ask opens a live agent session |
+| `app run` with `new-window`, `open-folder`, `update-app`, `switch-to-release`, `cancel-update`, `daemon-update`, `new-chat`, `quick-ask` or `dictate` | Heavy or system-level actions, a live agent session or the microphone, none of which an unattended caller should start. A quick ask opens a live agent session |
 | `app open` or `app split` with any `::chat:` content | A chat is a live agent session, a different trust boundary from opening a note |
 | `app open` or `app split` with a path that names no file in the vault (404) | A tab for a missing file opens blank, and the caller would read the reply as success |
 

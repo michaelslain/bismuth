@@ -194,6 +194,7 @@ export const UI_CONTROL_BLOCKLIST: string[] = [
     'open-folder',
     'update-app',
     'switch-to-release',
+    'cancel-update',
     'daemon-update',
     'new-chat',
     'quick-ask',

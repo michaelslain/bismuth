@@ -104,6 +104,10 @@ describe('ui control gate', () => {
         expect(isUiControlAllowed('daemon-update')).toBe(false)
     })
 
+    it('refuses every command that starts or stops an app update', () => {
+        for (const id of ['update-app', 'switch-to-release', 'cancel-update']) expect(isUiControlAllowed(id)).toBe(false)
+    })
+
     it('refuses quick-ask via app control', () => {
         expect(isUiControlAllowed('quick-ask')).toBe(false)
     })

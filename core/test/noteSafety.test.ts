@@ -349,3 +349,81 @@ test.skipIf(process.platform === 'win32')('an attachment whose name is a link to
     const r = await ownerFetch(url('/asset?path=shot.png'), { method: 'POST', body: new Uint8Array([1]) })
     expect(await r.json()).toEqual({ path: 'shot 1.png' })
 })
+
+/** Read a note as the app does: its text, and which file it is. */
+const openFile = async (rel: string) => {
+    const r = await ownerFetch(url(`/file?path=${encodeURIComponent(rel)}`))
+    return { text: await r.text(), file: r.headers.get('X-Bismuth-File')! }
+}
+const saveFrom = (path: string, contents: string, baseText: string, from: string) =>
+    send('PUT', '/file', { path, contents, baseText, from, window: 'one' })
+
+test('typing goes to its note when the file that took its name has been read since', async () => {
+    write('a.md', 'one\n')
+    const mine = await openFile('a.md')
+    rename('a.md', 'b.md')
+    write('a.md', 'another note\n')
+    // the save itself reads the name before it writes
+    const other = await openFile('a.md')
+    expect(other.file).not.toBe(mine.file)
+    const r = await saveFrom('a.md', 'another note\ntyped\n', other.text, mine.file)
+    expect(r.status).toBe(409)
+    expect(await r.json()).toEqual({ current: 'another note\n', movedTo: 'b.md' })
+    // the renamed note takes it, and the other file its own typing
+    expect((await saveFrom('b.md', 'one\ntyped\n', 'one\n', mine.file)).status).toBe(200)
+    expect((await saveFrom('a.md', 'another note\nmine\n', other.text, other.file)).status).toBe(200)
+    expect([read('a.md'), read('b.md')]).toEqual(['another note\nmine\n', 'one\ntyped\n'])
+})
+
+test('text read before other saves of the app still names its note', async () => {
+    write('a.md', 'one\n')
+    const old = await openFile('a.md')
+    const first = await saveFrom('a.md', 'two\n', 'one\n', old.file)
+    expect(first.headers.get('X-Bismuth-File')).toBe((await openFile('a.md')).file)
+    expect((await send('POST', '/set-property', { path: 'a.md', key: 'k', value: 'v' })).status).toBe(200)
+    // still there: saved in place
+    const now = await openFile('a.md')
+    expect((await saveFrom('a.md', 'three\n', now.text, old.file)).status).toBe(200)
+    rename('a.md', 'b.md')
+    write('a.md', 'another note\n')
+    await openFile('a.md')
+    expect(await (await saveFrom('a.md', 'x\n', 'another note\n', old.file)).json()).toMatchObject({ movedTo: 'b.md' })
+})
+
+test('a note another program rewrote is saved where it lies, whichever file its text came from', async () => {
+    write('a.md', 'one\n')
+    const old = await openFile('a.md')
+    write('.tmp', 'rewritten\n')
+    rename('.tmp', 'a.md')
+    const now = await openFile('a.md')
+    expect((await saveFrom('a.md', 'rewritten\ntyped\n', now.text, old.file)).status).toBe(200)
+    expect(names()).toEqual(['a.md'])
+    // refused, it says which file the text it answers with is
+    const r = await saveFrom('a.md', 'x', 'stale', old.file)
+    expect(r.headers.get('X-Bismuth-File')).toBe((await openFile('a.md')).file)
+})
+
+test('an agent that names the file is not told where a note it may not read went', async () => {
+    write('a.md', '---\nvisibility: hidden\n---\none\n')
+    const mine = await openFile('a.md')
+    rename('a.md', 'b.md')
+    write('a.md', 'another note\n')
+    const r = await agentFetch(url('/file'), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: 'a.md', contents: 'x', baseText: 'stale', from: mine.file }),
+    })
+    expect(await r.json()).toEqual({ current: 'another note\n' })
+})
+
+test('a save from a file another program replaced follows the note the app moved since', async () => {
+    write('a.md', 'one\n')
+    const old = await openFile('a.md')
+    write('.tmp', 'rewritten\n')
+    rename('.tmp', 'a.md')
+    await openFile('a.md')
+    expect((await send('POST', '/move', { from: 'a.md', to: 'b.md' })).status).toBe(200)
+    for (const from of [old.file, 'garbage'])
+        expect(await (await saveFrom('a.md', 'typed\n', '', from)).json()).toMatchObject({ movedTo: 'b.md' })
+    expect(names()).toEqual(['b.md'])
+})

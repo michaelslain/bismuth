@@ -33,6 +33,8 @@ export interface BaseIndex {
     isStructural(path: string, read: ReadFingerprint): Promise<boolean>
     /** An edit of a known base: only line 1's icon/visibility reach the tree. */
     classifyEdits(paths: string[], read: ReadFingerprint): Promise<Dirty>
+    /** The folder is gone or replaced: a base that later appears under it is a new one. */
+    forgetFolder(folder: string): void
 }
 
 export interface BaseIndexOptions {
@@ -79,6 +81,10 @@ export function createBaseIndex(opts: BaseIndexOptions): BaseIndex {
         },
         classifyEdits(paths, read) {
             return fingerprints.classify(paths, read)
+        },
+        forgetFolder(folder) {
+            files.classify(folder, { exists: false, bornMs: 0 })
+            fingerprints.forgetFolder(folder)
         },
     }
 }
