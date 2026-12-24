@@ -405,8 +405,9 @@ function resolveRef(
     name: string,
     folder?: string,
 ): { folder?: string; name: string } {
-    if (folder !== undefined) return { folder: folder || undefined, name }
     const parsed = parseNoteRef(name)
+    // a name may carry the folder it is given beside: `fo/n` in `fo` is one note, not `fo/fo-n`
+    if (folder !== undefined) return { folder: folder || undefined, name: folder && parsed.folder === folder ? parsed.name : name }
     if (parsed.folder && !sanitizeFolder(parsed.folder)) return { name }
     return parsed
 }
@@ -487,14 +488,38 @@ export async function readNote(
     const path = notePath(dir, ref.name, ref.folder)
     const file = Bun.file(path)
     if (!(await file.exists())) return null
-    const raw = await file.text()
+    const raw = noMark(await file.text())
     return parseNoteFile(toPosix(relative(dir, path)).replace(/\.md$/, ''), raw)
+}
+
+/** `raw` without a leading byte order mark, which would hide the frontmatter behind it. */
+const noMark = (raw: string) => raw.replace(/^\uFEFF/, '')
+
+/** A note file's body as it stands on the disk: everything under the frontmatter, `---` rules and
+ *  blank lines included (`readNote` trims its copy). */
+function rawBody(raw: string): string {
+    if (frontmatterBlock(raw) === null) return raw
+    const fences = raw.matchAll(/^---[^\S\n]*(?:\n|$)/gm)
+    fences.next()
+    const end = fences.next().value
+    return end ? raw.slice(end.index + end[0].length) : raw
+}
+
+const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/
+
+/** `added` under `body`: the next line of a list it continues, else a paragraph of its own. */
+function appendBody(body: string, added: string): string {
+    const old = body.replace(/^\s*\n/, '').trimEnd()
+    if (!old) return added
+    const last = old.slice(old.lastIndexOf('\n') + 1)
+    return `${old}${LIST_ITEM.test(last) && LIST_ITEM.test(added) ? '\n' : '\n\n'}${added}`
 }
 
 /**
  * Write (create or overwrite) a note. `name` may be folder-prefixed; pass
- * `folder` explicitly to override. An overwrite keeps the frontmatter keys `NoteFrontmatter`
- * does not hold, and a write that fails leaves the old file whole.
+ * `folder` explicitly to override. With `append` the old body stays as it is and `content` goes under
+ * it. An overwrite keeps the frontmatter keys `NoteFrontmatter` does not hold, and a write that fails
+ * leaves the old file whole.
  */
 export async function writeNote(
     name: string,
@@ -502,15 +527,17 @@ export async function writeNote(
     content: string,
     dir: string = getMemoryDir(),
     folder?: string,
+    opts: { append?: boolean } = {},
 ): Promise<void> {
     await ensureDir(dir)
     const ref = resolveRef(name, folder)
     const path = notePath(dir, ref.name, ref.folder)
-    const old = await readFile(path, 'utf8').catch(e => {
+    const old = await readFile(path, 'utf8').then(noMark, e => {
         if ((e as NodeJS.ErrnoException).code === 'ENOENT') return ''
         throw e
     })
-    const serialized = `${serializeFrontmatter(frontmatter, unknownFrontmatter(old))}\n\n${content}\n`
+    const body = opts.append ? appendBody(rawBody(old), content) : content
+    const serialized = `${serializeFrontmatter(frontmatter, unknownFrontmatter(old))}\n\n${body}\n`
     await replaceFile(path, serialized)
 }
 

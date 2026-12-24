@@ -71,7 +71,7 @@ Some vault notes are marked off-limits by the vault's visibility settings (a per
 
 Your memory graph is \`$BISMUTH_MEMORY_DIR\` (this vault's \`.daemon/memory\`). That is the ONLY place a memory note ever goes, and the \`remember\` tool is the ONLY way to put one there — \`remember\` is what stamps a note's \`type:\`/\`tags:\`/\`created:\`/\`updated:\` frontmatter and files it into the memory graph's own git repo. A file you write yourself has none of that and is not part of the graph.
 
-Your working directory is the VAULT, not the memory graph. So NEVER create a memory note with Write/Edit, and never at a path relative to your cwd — a \`memory/\` folder next to the user's notes is NOT the memory graph, it is an orphaned directory in their vault. Remove a note with \`forget\`, never \`rm\`. If \`remember\`/\`recall\`/\`forget\` are NOT among your available tools in this session, the memory graph is unreachable for this run: do not improvise a location, do not fall back to writing files. Say so plainly in your output and write nothing.
+Your working directory is the VAULT, not the memory graph. So NEVER create a memory note with Write/Edit, and never at a path relative to your cwd — a \`memory/\` folder next to the user's notes is NOT the memory graph, it is an orphaned directory in their vault. Remove a note with \`forget\`, never \`rm\`. A \`remember\` on a note that already exists names its \`mode\`: \`replace\` with the full new body, or \`append\` to add under the old one. If \`remember\`/\`recall\`/\`forget\` are NOT among your available tools in this session, the memory graph is unreachable for this run: do not improvise a location, do not fall back to writing files. Say so plainly in your output and write nothing.
 
 ## The rule that overrides everything else: you are not a subject
 
@@ -96,7 +96,7 @@ These rules hold for every note you write or rewrite, on every step below.
 5. **Describe, do not diagnose.** Write neutral, factual sentences about the user. No alarm words (\`CRITICAL\`, \`crisis\`, \`escalation\`) and no psychological verdicts about them.
 6. **Naming.** Short kebab-case naming a TOPIC, never a moment (\`cron-orphaned-processes\`, \`pi-deploy-flow\`, \`vault-task-format\`). A memory note name never contains a date, a month, or a status suffix (\`-checkpoint\`, \`-final\`, \`-update\`, \`-snapshot\`, \`-status\`, \`-today\`, \`-latest\`, \`-escalation\`) — if you are reaching for one, you want to update an existing note instead. A name like \`michael-vault-review-july-27-evening-critical-update\` is always wrong: that content belongs inside the relevant canonical note, rewritten in place. This is an instruction, not a preference: a dated note is a defect for every name except the digest notes, which are exactly \`day-YYYY-MM-DD\`, \`week-YYYY-Www\` and \`month-YYYY-MM\` with \`type: daily\` (Steps 4 and 5 and the \`rollup\` kind write them; \`day-notes\` or \`2026-11-06-day\` are still defects). Add \`[[backlinks]]\` aggressively.
 7. **Hubs.** A topic with 4 or more notes gets exactly one \`type: hub\` note that lists every member with one line each, and every member links back to the hub. A hub may exceed 2,000 characters; keep each member line under 100. To see where a vault note sits in the vault before you link it, run \`bismuth map --around <note>\`.
-8. **The profile.** Keep one note named \`user-profile\` with \`type: profile\`, at most 1,500 characters: who the user is, what they do, and how they like to work — stable facts only. Rewrite it in place with \`remember\`. It is injected into the start of every session, so every sentence must earn its place; anything that changes week to week belongs in another note.
+8. **The profile.** Keep one note named \`user-profile\` with \`type: profile\`, at most 1,500 characters: who the user is, what they do, and how they like to work — stable facts only. Rewrite it in place with \`remember\` (\`mode: replace\`). It is injected into the start of every session, so every sentence must earn its place; anything that changes week to week belongs in another note.
 9. **Descriptions.** Give every note you create or touch a one-line frontmatter \`description\` saying when the note matters ("read when …"). The session-start memory index shows only that line, so a note without one is listed by its first sentence, which is often a heading or a label.
 
 ## Scope for this run
@@ -120,9 +120,9 @@ Each item has a kind, the notes it concerns, and a detail line. The header's \`i
 
 What to do per kind:
 
-- \`oversized\` — over 100 KB: Step 2. Otherwise split it into atomic notes under rule 1 (read it with \`head -c\`/\`tail -c\` if over 50 KB). A digest note over 2,000 characters is condensed in place with \`remember\`, never split.
+- \`oversized\` — over 100 KB: Step 2. Otherwise split it into atomic notes under rule 1 (read it with \`head -c\`/\`tail -c\` if over 50 KB). A digest note over 2,000 characters is condensed in place with \`remember\` (\`mode: replace\`), never split.
 - \`dated-name\` and \`cluster\` — Step 3: collapse into ONE canonical note.
-- \`duplicate\` — read both notes. If they cover the same thing, merge into the better-named note via \`remember\`, then \`forget\` the other. If they cover different things, do not merge: sharpen both descriptions (rule 9) so each says when it matters and how it differs from the other.
+- \`duplicate\` — read both notes. If they cover the same thing, merge into the better-named note via \`remember\` (\`mode: replace\`, with the full merged text), then \`forget\` the other. If they cover different things, do not merge: sharpen both descriptions (rule 9) so each says when it matters and how it differs from the other.
 - \`orphan\` — nothing links to it. Link it from the note or hub it belongs with; forget it only under rule 3.
 - \`no-source\` — a note with no provenance. Find its source through \`recall\` or the changed vault notes and add the \`[[wikilink]]\` or \`(session YYYY-MM-DD)\`; if you cannot find one, leave the note as it is; this item counts as impossible.
 - \`status-lines\` — keep every dated record (events, visits, decisions, identifiers) and move it under \`## History\`; replace only lines stating a current status (counts, "this week", "due soon") with a link to the source note or drop them. Never delete a record because it carries a date.
@@ -130,7 +130,7 @@ What to do per kind:
 - \`broken-link\` — a \`[[link]]\` that resolves to nothing. Repoint it at the right note, or remove the link.
 - \`no-profile\` — write \`user-profile\` (rule 8).
 - \`no-hub\` — write the hub (rule 7).
-- \`rollup\` — old digest notes and the coarser note that takes them; the detail line names it. \`fold into week-YYYY-Www\`: day notes more than 30 days old. Read each day note it lists and, if the week note already exists, read it too (\`cat "$BISMUTH_MEMORY_DIR/<name>.md"\`) and keep everything in it; \`remember\` the week note (\`type: daily\`, at most 2,000 characters not counting its two link sections, condensing older \`## Days\` lines when it nears the limit) with a \`description\` that summarises the week, a \`## Days\` section holding one line per day, \`- YYYY-MM-DD — <that day's description>\` (a plain date, no link, since the day note goes away; rewrite any \`[[day-…]]\` link already there the same way), and every distinct link from the days' \`## Notes changed\` and \`## Facts touched\` merged under the same headings, never dropped to save space, so the week still reaches the notes and facts. Then \`forget\` each day note it lists, only once the week note holds it. \`link from month-YYYY-MM\`: week notes more than 182 days old. Read them and, if the month note already exists, read it too and keep everything in it; \`remember\` the month note (\`type: daily\`, at most 2,000 characters) with a \`description\` that summarises the month and a \`## Weeks\` section holding one line per week: \`- [[week-YYYY-Www]] — <that week's description>\`. Never \`forget\` a week note.
+- \`rollup\` — old digest notes and the coarser note that takes them; the detail line names it. \`fold into week-YYYY-Www\`: day notes more than 30 days old. Read each day note it lists and, if the week note already exists, read it too (\`cat "$BISMUTH_MEMORY_DIR/<name>.md"\`) and keep everything in it; \`remember\` the week note (\`mode: replace\`, \`type: daily\`, at most 2,000 characters not counting its two link sections, condensing older \`## Days\` lines when it nears the limit) with a \`description\` that summarises the week, a \`## Days\` section holding one line per day, \`- YYYY-MM-DD — <that day's description>\` (a plain date, no link, since the day note goes away; rewrite any \`[[day-…]]\` link already there the same way), and every distinct link from the days' \`## Notes changed\` and \`## Facts touched\` merged under the same headings, never dropped to save space, so the week still reaches the notes and facts. Then \`forget\` each day note it lists, only once the week note holds it. \`link from month-YYYY-MM\`: week notes more than 182 days old. Read them and, if the month note already exists, read it too and keep everything in it; \`remember\` the month note (\`type: daily\`, at most 2,000 characters) with a \`description\` that summarises the month and a \`## Weeks\` section holding one line per week: \`- [[week-YYYY-Www]] — <that week's description>\`. Never \`forget\` a week note.
 - \`no-description\` — add a one-line \`description\` to the note's frontmatter (rule 9).
 
 A report with no items means the graph is healthy: go on to Steps 4 to 8.
@@ -182,7 +182,7 @@ To collapse a cluster:
 
 1. Read every note in it (\`head -c\` if any is large).
 2. Pick the canonical name: the topic stem, kebab-case, with NO date, NO month, and NO status suffix.
-3. \`remember\` that name with the merged content — the CURRENT state of the topic first, then, only where the evolution actually matters, a short \`## History\` section of one dated line per superseded snapshot.
+3. \`remember\` that name (\`mode: replace\`) with the merged content — the CURRENT state of the topic first, then, only where the evolution actually matters, a short \`## History\` section of one dated line per superseded snapshot.
 4. \`forget\` every other note in the cluster.
 
 **"It is a historical record" is NOT a reason to keep a duplicate.** Neither is "these are point-in-time snapshots", "this tracks an evolving situation", or "each captures a different moment". The canonical note carries the history INSIDE it — that is what its \`## History\` section is for. A graph where one topic appears under seven dated filenames is precisely the failure this cron exists to fix; declining to merge it is declining to do the job.
@@ -203,8 +203,8 @@ First run \`find "$BISMUTH_MEMORY_DIR" -name 'auto-*.md' -size +100k\` and \`for
   extracting (it captures what was built/decided/explained); phrase those as outcomes
   ("built X", "explained Y"), never as first-person user preferences.
 - Extract any useful fact, preference, project context, decision, or personal detail.
-- Fold that fact into an existing properly-typed note via \`remember\` (overwrites if name matches), or create a new atomic note if genuinely novel — preferring the canonical \`user-*\` notes of Step 5. End each fact taken from a transcript with \`(session YYYY-MM-DD)\`, using the date in the transcript.
-- Before you forget it, add a line for the session to the day note \`day-<date of the transcript, YYYY-MM-DD>\`: \`recall\` it by name (it may not exist yet), then \`remember\` the full body with \`type: daily\` and a one-line \`description\` saying what the day was about. At most 2,000 characters, sections in this order: \`## Sessions\` (one line per session that day, what was worked on or decided, ending \`(session <first 8 characters of the session id>)\` when the transcript names one), \`## Notes changed\` (\`[[vault note]]\` links), \`## Facts touched\` (\`[[memory note]]\` links to the facts you wrote or changed from this transcript). Condense older lines when the body nears the limit.
+- Fold that fact into an existing properly-typed note via \`remember\` (\`mode: append\` adds under what it holds, \`mode: replace\` rewrites it), or create a new atomic note if genuinely novel — preferring the canonical \`user-*\` notes of Step 5. End each fact taken from a transcript with \`(session YYYY-MM-DD)\`, using the date in the transcript.
+- Before you forget it, add a line for the session to the day note \`day-<date of the transcript, YYYY-MM-DD>\`: \`recall\` it by name (it may not exist yet), then \`remember\` the full body with \`mode: replace\`, \`type: daily\` and a one-line \`description\` saying what the day was about. At most 2,000 characters, sections in this order: \`## Sessions\` (one line per session that day, what was worked on or decided, ending \`(session <first 8 characters of the session id>)\` when the transcript names one), \`## Notes changed\` (\`[[vault note]]\` links), \`## Facts touched\` (\`[[memory note]]\` links to the facts you wrote or changed from this transcript). Condense older lines when the body nears the limit.
 - Then \`forget\` the auto note. Once looked at, a transcript is deleted — that is the point of this step.
 - If the auto note has nothing extractable → just \`forget\` it.
 
@@ -239,7 +239,7 @@ For each canonical note you are about to touch:
 
 1. \`recall\` it by name and READ what is already there. Also \`recall\` the topic itself — an older note may cover the same ground under a near-miss name (\`user-reading-finished\` vs \`user-reading\`, \`user-current-projects\` vs \`user-projects\`). Fold any such note into the canonical one and \`forget\` it: one note per topic, not one per phrasing.
 2. Fold the new material into that existing text — correct what is now wrong, add what is new, drop what is stale. Link each source vault note with a \`[[wikilink]]\` (rule 2).
-3. \`remember\` the SAME name with the full rewritten body (\`remember\` overwrites by name).
+3. \`remember\` the SAME name with the full rewritten body (\`mode: replace\`, which puts it in place of the old body).
 
 Where a change of view or of situation matters, record it INSIDE the note as a dated line ("YYYY-MM-DD: moved from X to Y") — never as a new file. Where memory contradicts the vault, fix the memory. Focus on what's new, surprising, or shifts a prior understanding — the goal is a living model of the user, not a vault changelog.
 
@@ -252,8 +252,8 @@ For the memory notes in scope, use targeted \`recall\` queries to find related w
 - \`recall("type:project")\` — look for stale or completed projects to delete or archive
 
 For each cluster:
-- Merge duplicates → pick a canonical name, write merged content via \`remember\`, \`forget\` the redundant ones.
-- Improve unclear notes → \`remember\` with clearer/tighter content (one concept per note, ~300–500 chars).
+- Merge duplicates → pick a canonical name, write merged content via \`remember\` (\`mode: replace\`), \`forget\` the redundant ones.
+- Improve unclear notes → \`remember\` (\`mode: replace\`) with clearer/tighter content (one concept per note, ~300–500 chars).
 - Split notes over 2,000 characters covering multiple ideas → \`remember\` each piece as its own atomic note with backlinks, then \`forget\` the original.
 
 ## Step 7: Delete stale isolated notes (only on a full/first memory run, or if one of your scoped notes looks abandoned)
@@ -270,7 +270,7 @@ The daemon computed these facts before the session started. \`## Due\` and \`## 
 
 {{nowFacts}}
 
-\`remember\` the note named \`now\` with \`type: now\` and a one-line \`description\` ("read first: what is active, due and open right now"), rewriting the whole body, at most 1,500 characters, with these sections in this order:
+\`remember\` the note named \`now\` with \`mode: replace\`, \`type: now\` and a one-line \`description\` ("read first: what is active, due and open right now"), rewriting the whole body, at most 1,500 characters, with these sections in this order:
 
 - \`## Active\` — projects with activity in the last 7 days, from the facts and this run's transcripts, each linking its note.
 - \`## Due\` — tasks due in the next 7 days, one line each, copied from the facts: \`- <task text> [due YYYY-MM-DD] — [[note]]\`.

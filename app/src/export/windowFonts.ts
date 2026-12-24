@@ -20,8 +20,7 @@ export function usedFonts(faces: Iterable<Face>): string[] {
 /** Load the faces `doc` used into this window. `doc`'s own must be loaded first. */
 export async function loadIntoWindow(doc: Document): Promise<void> {
     if (!doc.fonts || !document.fonts) return
-    // No text is named, so of a family split by script only the latin file loads: the one the document
-    // embeds. The frame lays other scripts out in a fallback, so a file for them must not be loaded here.
-    // One the window has already shown is loaded all the same, and those words then sit wrong.
-    await Promise.all(usedFonts(doc.fonts).map(font => document.fonts.load(font).catch(() => [])))
+    // A family split by script loads the files `text` has letters in: the ones the document embeds.
+    const text = doc.body.textContent ?? ''
+    await Promise.all(usedFonts(doc.fonts).map(font => document.fonts.load(font, text).catch(() => [])))
 }

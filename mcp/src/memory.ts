@@ -2,9 +2,11 @@
 // server ONLY when the daemon is enabled for this vault. They delegate to the shared
 // @bismuth/memory graph, so these tools, the daemon writer, and the relay collect-hook all
 // read/write ONE note format against <vault>/.daemon/memory.
-import { join, resolve } from 'node:path'
+import { mkdir, realpath } from 'node:fs/promises'
+import { join, relative, resolve } from 'node:path'
 import { findVaultRoot } from '../../core/src/findVaultRoot'
 import { readDaemonEnabledSync } from '../../core/src/settings'
+import { holdNote } from '../../core/src/noteWriteLock'
 import {
     writeNote,
     deleteNote,
@@ -83,29 +85,81 @@ function assertNoteVisible(
         throw new Error(MEMORY_NOTE_REFUSED)
 }
 
+/** What `remember` does with a note that is already there. */
+export const REMEMBER_MODES = ['append', 'replace'] as const
+export type RememberMode = (typeof REMEMBER_MODES)[number]
+
+/** The refusal for a `remember` on an existing note that does not say what becomes of its text. */
+const modeNeeded = (name: string) =>
+    `a memory note named "${name}" already exists, so nothing was written: pass mode "append" to keep its text and add this under it, or mode "replace" to put this in place of all its text (recall it first)`
+
+/** The vault `dir` is the memory graph of, by its place in it; null for a graph kept anywhere else. */
+function vaultOf(dir: string): string | null {
+    const vault = resolve(dir, '..', '..')
+    return dir === join(vault, '.daemon', 'memory') ? vault : null
+}
+
+/** Run `work` as the only writer of the note at `path` in the graph at `dir`. The lock belongs to the
+ *  folder on the disk, so two spellings of it (a symlink, `--memory`) wait for each other. A graph
+ *  linked into a vault from elsewhere takes the vault's lock too, the one the app holds. */
+async function holdMemoryNote<T>(dir: string, path: string, work: () => Promise<T>): Promise<T> {
+    const given = resolve(dir)
+    // A folder that is not there yet has no real path, and would lock under two names at once.
+    await mkdir(given, { recursive: true })
+    const real = await realpath(given).catch(() => given)
+    const note = relative(given, resolve(path))
+    const hold = (root: string, folder: string, run: () => Promise<T>) =>
+        holdNote(root, join(relative(root, folder), note), run)
+    const own = () => hold(vaultOf(real) ?? real, real, work)
+    const vault = vaultOf(given)
+    if (!vault) return own()
+    const realVault = await realpath(vault).catch(() => vault)
+    return vaultOf(real) === realVault ? own() : hold(realVault, join(realVault, '.daemon', 'memory'), own)
+}
+
+type RememberArgs = {
+    name: string
+    type?: string
+    tags?: string[]
+    content: string
+    folder?: string
+    description?: string
+    mode?: string
+}
+
 export async function remember(
-    args: {
-        name: string
-        type?: string
-        tags?: string[]
-        content: string
-        folder?: string
-        description?: string
-    },
+    args: RememberArgs,
     dir: string,
     opts?: MemoryCallOpts,
 ): Promise<{ ok: true; name: string }> {
-    // The MCP server does not enforce a tool's input schema, and this call overwrites a note.
+    // The MCP server does not enforce a tool's input schema, and this call can overwrite a note.
     if (typeof args.name !== 'string' || typeof args.content !== 'string')
         throw new Error('remember needs `name` and `content` as text')
     if (args.tags !== undefined && !(Array.isArray(args.tags) && args.tags.every(t => typeof t === 'string')))
         throw new Error('remember needs `tags` as a list of text')
+    if (args.mode !== undefined && !REMEMBER_MODES.some(m => m === args.mode))
+        throw new Error('remember needs `mode` as "append" or "replace"')
+    const path = memoryNotePath(args.name, dir, args.folder || undefined)
+    // Two calls at once each build on what the other wrote.
+    return holdMemoryNote(dir, path, () => save(args, dir, opts))
+}
+
+async function save(
+    args: RememberArgs,
+    dir: string,
+    opts?: MemoryCallOpts,
+): Promise<{ ok: true; name: string }> {
     const folder = args.folder || undefined
     const date = todayISO()
     // Preserve an existing note's type/created/visibility when overwriting. Dropping `visibility`
     // here silently un-hid a hidden note; an agent may not overwrite a note it cannot see at all.
     const existing = await readNote(args.name, dir, folder)
     assertNoteVisible(existing?.frontmatter.visibility, opts?.channel)
+    const name = folder && parseNoteRef(args.name).folder !== folder ? `${folder}/${args.name}` : args.name
+    // An empty note has no text to lose.
+    if (existing?.content && !args.mode) throw new Error(modeNeeded(name))
+    const append = args.mode === 'append'
+    const oldTags = existing?.frontmatter.tags ?? []
     // Like type/visibility, an overwrite without a description keeps the existing one.
     const description = args.description?.trim() || existing?.frontmatter.description
     await writeNote(
@@ -113,7 +167,9 @@ export async function remember(
         {
             type:
                 (args.type as NoteType) ?? existing?.frontmatter.type ?? 'fact',
-            tags: args.tags ?? existing?.frontmatter.tags ?? [],
+            tags: append
+                ? [...new Set([...oldTags, ...(args.tags ?? [])])]
+                : (args.tags ?? oldTags),
             created: existing?.frontmatter.created ?? date,
             updated: date,
             ...(description ? { description } : {}),
@@ -124,8 +180,9 @@ export async function remember(
         args.content,
         dir,
         folder,
+        { append },
     )
-    return { ok: true, name: folder ? `${folder}/${args.name}` : args.name }
+    return { ok: true, name }
 }
 
 /** What a recall says when matches were left out of both the whole notes and the pointers. */
@@ -183,8 +240,11 @@ export async function forget(
     opts?: MemoryCallOpts,
 ): Promise<{ ok: boolean; name: string }> {
     const ref = parseNoteRef(args.name)
-    const existing = await readNote(ref.name, dir, ref.folder)
-    assertNoteVisible(existing?.frontmatter.visibility, opts?.channel)
-    const deleted = await deleteNote(ref.name, dir, ref.folder)
-    return { ok: deleted, name: args.name }
+    // Held like a write: an append under way would otherwise put the deleted note back.
+    return holdMemoryNote(dir, memoryNotePath(ref.name, dir, ref.folder), async () => {
+        const existing = await readNote(ref.name, dir, ref.folder)
+        assertNoteVisible(existing?.frontmatter.visibility, opts?.channel)
+        const deleted = await deleteNote(ref.name, dir, ref.folder)
+        return { ok: deleted, name: args.name }
+    })
 }

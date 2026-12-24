@@ -251,7 +251,7 @@ export const Exported: Story = {
                     typed.html,
                     'callouts',
                     palette,
-                    `<style>${docFontInlineCss(palette.proseFont)}${katexInlineCss()}${typed.css}</style>`,
+                    `<style>${await docFontInlineCss(palette.proseFont, typed.html)}${katexInlineCss()}${typed.css}</style>`,
                     undefined,
                     false,
                     true,

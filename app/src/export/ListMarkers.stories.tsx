@@ -49,8 +49,8 @@ const deps = {
     htmlToPdf,
     drawingToPng,
     katexCss: async () => (await import('./katexCss')).katexInlineCss(),
-    docFontCss: async (stack: string) =>
-        (await import('./docFontCss')).docFontInlineCss(stack),
+    docFontCss: async (stack: string, html: string) =>
+        (await import('./docFontCss')).docFontInlineCss(stack, html),
 } as unknown as ExportDeps
 
 const COL_W = 560

@@ -88,8 +88,8 @@ function unconfinedMemoryDir(args: string[]): string {
 
 export const commands: CommandMap = {
     'memory remember': {
-        summary: "Save a note to this vault's memory graph (the 3rd brain); overwrites by name",
-        usage: '--name <n> --content <md> [--type <t>] [--tags a,b] [--folder <f>] [--description <text>] [--memory <dir>] [--vault <dir>]',
+        summary: "Save a note to this vault's memory graph (the 3rd brain); --mode says whether to add to an existing note or replace it",
+        usage: '--name <n> --content <md> [--type <t>] [--tags a,b] [--folder <f>] [--description <text>] [--mode append|replace] [--memory <dir>] [--vault <dir>]',
         args: {
             flags: {
                 name: 'value',
@@ -98,6 +98,7 @@ export const commands: CommandMap = {
                 tags: 'value',
                 folder: 'value',
                 description: 'value',
+                mode: 'value',
                 memory: 'value',
                 vault: 'value',
                 pretty: 'bool',
@@ -126,6 +127,7 @@ export const commands: CommandMap = {
                             : undefined,
                         folder: flag(args, 'folder'),
                         description: flag(args, 'description'),
+                        mode: flag(args, 'mode'),
                     },
                     dir,
                     { channel: agentChannel() },

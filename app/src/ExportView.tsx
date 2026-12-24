@@ -145,8 +145,8 @@ const BASE_DEPS: Omit<ExportDeps, 'htmlToPdf'> = {
     // between them and must not land in the boot bundle. Without them a standalone export — and
     // the PDF rasterised from it — falls through to Georgia, since a saved document cannot resolve
     // the app's node_modules faces.
-    docFontCss: async proseStack =>
-        (await import('./export/docFontCss')).docFontInlineCss(proseStack),
+    docFontCss: async (proseStack, html) =>
+        (await import('./export/docFontCss')).docFontInlineCss(proseStack, html),
     // A "light" export is print paper under a dark app, so its grid mixes the paper's own inks the
     // way --table-edge mixes the app's (muted over border, readable at 3:1 on the sheet); a "dark"
     // one mirrors the app chrome and keeps the app's --table-edge.

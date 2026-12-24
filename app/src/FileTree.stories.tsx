@@ -32,7 +32,10 @@ import { setTransport } from './api'
 import { fakeTransport } from './ui/_fakeTransport'
 import { hoverProps } from './ui/_hoverRules'
 import { settings, setSettings } from './settings'
-import { toasts } from './ui/toastStore'
+import { toasts, dismissToast } from './ui/toastStore'
+import { ToastHost } from './ui/ToastHost'
+import { createViewDrag } from './dnd/viewDrag'
+import { renameEntries } from './fileTreeOps'
 import { SETTINGS_FILE } from './tabIds'
 import type { TreeEntry } from '../../core/src/graph'
 import type { NativeDragDetail } from './nativeDrop'
@@ -484,12 +487,13 @@ export const RebindingUndoDeleteMovesIt: Story = {
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
         const restore = settings.keybindings['undo-delete']
+        // a real key lands on an element, never on the window itself
         setSettings('keybindings', 'undo-delete', 'Mod+Shift+R')
         try {
             fireEvent.click(await canvas.findByText(/Housing/), {
                 metaKey: true,
             })
-            window.dispatchEvent(
+            document.body.dispatchEvent(
                 new KeyboardEvent('keydown', {
                     key: 'Delete',
                     code: 'Delete',
@@ -499,7 +503,7 @@ export const RebindingUndoDeleteMovesIt: Story = {
             await waitFor(() => expect(canvas.queryByText(/Housing/)).toBeNull())
 
             // The OLD combo (Mod+Z) no longer restores.
-            window.dispatchEvent(
+            document.body.dispatchEvent(
                 new KeyboardEvent('keydown', {
                     key: 'z',
                     code: 'KeyZ',
@@ -511,7 +515,7 @@ export const RebindingUndoDeleteMovesIt: Story = {
             expect(canvas.queryByText(/Housing/)).toBeNull()
 
             // The NEW combo (Mod+Shift+R) does.
-            window.dispatchEvent(
+            document.body.dispatchEvent(
                 new KeyboardEvent('keydown', {
                     key: 'r',
                     code: 'KeyR',
@@ -693,6 +697,127 @@ export const PartialDeleteFailure: Story = {
             },
             { timeout: 3000 },
         )
+    },
+}
+
+/** The tree with the app's own drag, on a disk that keeps what is moved: drag a row onto a folder. */
+function DraggableTree() {
+    let tree = TREE
+    const fake = fakeTransport({ tree: TREE })
+    setTransport({
+        ...fake,
+        getJson: <T,>(path: string): Promise<T> =>
+            path.startsWith('/tree') ? Promise.resolve([...tree] as unknown as T) : fake.getJson<T>(path),
+        post: (path, body) => {
+            if (path === '/move') {
+                const { from, to } = body as { from: string; to: string }
+                tree = renameEntries(tree, from, to)
+            }
+            return fake.post(path, body)
+        },
+    })
+    const drag = createViewDrag((d, target) => {
+        if (d.kind !== 'note' && d.kind !== 'folder') return
+        if (target.kind !== 'folder' && target.kind !== 'root') return
+        const targetDir = target.kind === 'folder' ? target.path : ''
+        window.dispatchEvent(new CustomEvent('bismuth-move-into', { detail: { from: d.path, targetDir } }))
+    })
+    const over = () => {
+        const { active, target } = drag.state()
+        if (!active || !target) return null
+        return target.kind === 'folder' ? target.path : target.kind === 'root' ? '' : null
+    }
+    return (
+        <div style={{ height: '420px' }}>
+            <Sidebar>
+                <FileTree
+                    onOpen={noop}
+                    startItemDrag={(e, kind, path, label) =>
+                        kind === 'note' ? drag.startNote(e, path, label) : drag.startFolder(e, path, label)
+                    }
+                    dropHighlight={over}
+                />
+            </Sidebar>
+            <ToastHost />
+        </div>
+    )
+}
+
+/** Dragging a folder into another says where it went and how much went with it, and `undo` puts it
+ *  back. A top-level folder's line stays until it is dismissed. */
+export const MoveFolderUndo: Story = {
+    render: () => <DraggableTree />,
+    play: async ({ canvasElement }) => {
+        toasts().forEach(t => dismissToast(t.id))
+        const row = (path: string) => canvasElement.querySelector<HTMLElement>(`[data-ft-path="${path}"]`)
+        const shown = (path: string) =>
+            waitFor(() => {
+                const el = row(path)
+                if (!el) throw new Error(`${path} row not rendered`)
+                return el
+            })
+        const dragInto = async (from: string, to: string) => {
+            const a = (await shown(from)).getBoundingClientRect()
+            const b = (await shown(to)).getBoundingClientRect()
+            const at = (r: DOMRect) => ({ clientX: r.left + 60, clientY: r.top + r.height / 2 })
+            const press = { button: 0, buttons: 1, pointerId: 1, isPrimary: true }
+            fireEvent.pointerDown(row(from)!, { ...press, ...at(a) })
+            fireEvent.pointerMove(window, { ...press, clientX: at(a).clientX + 20, clientY: at(a).clientY })
+            fireEvent.pointerMove(window, { ...press, ...at(b) })
+            fireEvent.pointerUp(window, { ...press, buttons: 0, ...at(b) })
+        }
+        const message = 'Moved projects (3 files) into reading'
+        const moved = () => toasts().find(t => t.message === message)
+
+        await dragInto('projects', 'reading')
+        await waitFor(() => expect(moved()?.persistent).toBe(true), { timeout: 3000 })
+        await shown('reading/projects')
+        expect(row('projects')).toBeNull()
+
+        // the toast's button
+        await userEvent.click(within(canvasElement).getByText('undo'))
+        await shown('projects')
+        await waitFor(() => expect(row('reading/projects')).toBeNull())
+        expect(moved()).toBeUndefined()
+
+        // the key, which takes the toast down too
+        await dragInto('projects', 'reading')
+        await waitFor(() => expect(moved()).toBeDefined(), { timeout: 3000 })
+        const restore = settings.keybindings['undo-delete']
+        setSettings('keybindings', 'undo-delete', 'Mod+Z')
+        try {
+            // claimed, so the engine's own undo leaves typed text alone
+            expect(fireEvent.keyDown(canvasElement, { key: 'z', code: 'KeyZ', metaKey: true })).toBe(false)
+            await shown('projects')
+            expect(moved()).toBeUndefined()
+        } finally {
+            setSettings('keybindings', 'undo-delete', restore)
+        }
+        toasts().forEach(t => dismissToast(t.id))
+
+        // focus in another pane: the move stays, and the key is still claimed
+        await dragInto('projects', 'reading')
+        await shown('reading/projects')
+        const other = document.createElement('div')
+        other.tabIndex = -1
+        canvasElement.append(other)
+        setSettings('keybindings', 'undo-delete', 'Mod+Z')
+        try {
+            other.focus()
+            expect(fireEvent.keyDown(other, { key: 'z', code: 'KeyZ', metaKey: true })).toBe(false)
+            await new Promise(r => setTimeout(r, 200))
+            expect(row('reading/projects')).not.toBeNull()
+        } finally {
+            other.remove()
+            setSettings('keybindings', 'undo-delete', restore)
+        }
+        await userEvent.click(within(canvasElement).getByText('undo'))
+        await shown('projects')
+        toasts().forEach(t => dismissToast(t.id))
+
+        // left moved, with its line up, for whoever opens the story
+        await dragInto('projects', 'reading')
+        await waitFor(() => expect(moved()).toBeDefined(), { timeout: 3000 })
     },
 }
 

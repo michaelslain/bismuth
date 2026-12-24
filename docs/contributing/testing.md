@@ -58,20 +58,23 @@ Both hooks live in `.githooks/`. A fresh clone enables them with `bun run hooks:
 
 | Hook | Runs | Scope |
 |---|---|---|
-| `pre-commit` | `scripts/gate.ts` | Typecheck of every workspace and the fast tests your change can reach, then the design-system steps; less for [one piece of a larger change](#commit-one-piece-of-a-larger-change) |
+| `pre-commit` | `scripts/gate.ts` | The design-system steps and guard tests, then the typecheck of every workspace and the fast tests your change can reach; less for [one piece of a larger change](#commit-one-piece-of-a-larger-change) |
 | `pre-push` | `scripts/check-docs.ts --pre-push`, then `bun run gate:tree --full` | Docs check (links, anchors, history lint, cited commands, workspace parity), then the typecheck and every test the push can reach, slow suites included; a tree that already passed the fast tier runs only its slow suites |
 
 A push that moves only `gate/<branch>` refs skips the local test run: that ref asks CI to run the gate on a merge (`.github/workflows/gate.yml` runs `bun run gate:tree` on a macOS runner and removes the ref when it ends), so the suite runs there. That run has no `--full`, so CI's gate runs the fast tier. A push that also moves any other ref is tested as usual.
 
 The commit gate runs these steps and stops at the first failure:
 
-1. **Typecheck** across all workspaces and the root tooling folders (`scripts/`, `bench/`, `services/`), whenever a code, config or stylesheet file changed. The workspaces import each other's source, so it is the step that catches a change in one breaking another's types. Each one's typecheck includes its test files, and `scripts/tsconfigCoversTests.test.ts` fails when a `tsconfig.json` leaves one out. It runs at the same time as step 2, and a failed typecheck stops the tests so the next run gets the test lock.
-2. **Fast tests** (`BISMUTH_FAST_TESTS=1`) the change can reach, in any workspace: see [Which tests does a change run?](#which-tests-does-a-change-run). Touching `package.json`, `bun.lock`, `tsconfig.base.json`, `bunfig.toml`, `scripts/`, `.githooks/` or `patches/` runs every test.
-3. **Design-system gate and `tokenLint`** when a staged path is under `app/src/`, `design/` or `scripts/designSystem/`, or is `DESIGN.md`. See [Visual checks](visual-checks.md#how-do-the-design-system-gate-and-tokenlint-work).
-4. **`bench/moduleClassCheck.ts`** when a staged path is an `app/src/**/*.css` file. It builds the app, so it is the slowest step. A change to a `.tsx` file alone does not trigger it, so run it by hand after editing class names in TSX.
+1. **Design-system gate and `tokenLint`** when a staged path is under `app/src/`, `design/` or `scripts/designSystem/`, or is `DESIGN.md`. See [Visual checks](visual-checks.md#how-do-the-design-system-gate-and-tokenlint-work).
+2. **Guard tests** when a code, config or stylesheet file changed: the tests that only read the source for a broken house rule, such as icons, tokens, tab stops and keybindings (`GUARD_TESTS` in `scripts/gate.ts`).
+3. **`bench/moduleClassCheck.ts`** when a staged path is an `app/src/**/*.css` file. It builds the app, so it is the slowest of the first three. A change to a `.tsx` file alone does not trigger it, so run it by hand after editing class names in TSX.
+4. **Typecheck** across all workspaces and the root tooling folders (`scripts/`, `bench/`, `services/`), whenever a code, config or stylesheet file changed. The workspaces import each other's source, so it is the step that catches a change in one breaking another's types. Each one's typecheck includes its test files, and `scripts/tsconfigCoversTests.test.ts` fails when a `tsconfig.json` leaves one out. It runs at the same time as step 5, and a failed typecheck stops the tests so the next run gets the test lock.
+5. **Fast tests** (`BISMUTH_FAST_TESTS=1`) the change can reach, in any workspace: see [Which tests does a change run?](#which-tests-does-a-change-run). Touching `package.json`, `bun.lock`, `tsconfig.base.json`, `bunfig.toml`, `scripts/`, `.githooks/` or `patches/` runs every test.
+
+Steps 1 to 3 take seconds and need no test lock, so a commit that breaks a design, token or icon rule hears it before it waits in line for the tests.
 
 The gate reads the working tree, not the staged snapshot, and selects tests from every path that differs from `HEAD`, staged or not.
-When the tree the commit records has already passed, steps 1 and 2 print `already passed` and are skipped: see [Skip a tree that already passed](#skip-a-tree-that-already-passed).
+When the tree the commit records has already passed, steps 4 and 5 print `already passed` and are skipped, and step 2 does not run: see [Skip a tree that already passed](#skip-a-tree-that-already-passed).
 
 ### Commit one piece of a larger change
 
@@ -81,8 +84,8 @@ A change built in pieces that are merged into one integration branch later commi
 BISMUTH_GATE=piece git commit …    # typecheck of the touched workspaces + the piece's own tests
 ```
 
-Steps 1 and 2 shrink to the typecheck of the workspaces holding a changed code file, and to the test files the change adds or changes plus the tests named after a changed file: the same name up to the first dot, in the file's own folder, its `src/` → `test/` mirror or its workspace's `test/` folder (`core/src/files.ts` selects `core/test/files.test.ts`; `core/src/server/access.ts` selects `core/test/server/access.test.ts`; `PaneLeaf.module.css` selects `PaneLeaf.contain.test.ts` beside it).
-A root config file such as `package.json` still typechecks every workspace, and steps 3 and 4 run as in the full gate.
+Steps 4 and 5 shrink to the typecheck of the workspaces holding a changed code file, and to the test files the change adds or changes plus the tests named after a changed file: the same name up to the first dot, in the file's own folder, its `src/` → `test/` mirror or its workspace's `test/` folder (`core/src/files.ts` selects `core/test/files.test.ts`; `core/src/server/access.ts` selects `core/test/server/access.test.ts`; `PaneLeaf.module.css` selects `PaneLeaf.contain.test.ts` beside it).
+A root config file such as `package.json` still typechecks every workspace, and steps 1 to 3 run as in the full gate.
 The piece typecheck does not see another workspace's use of a changed file: a renamed `core` export that `cli` calls fails at the merge's `gate:tree`, not at the piece commit.
 A repository's first commit runs the full gate whatever the mode.
 A piece commit records no pass, so the `gate:tree` run at the merge that joins it runs every test the piece can reach, and pre-push runs them again before the push.

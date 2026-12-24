@@ -15,6 +15,7 @@ import {
     recall,
     forget,
     MEMORY_UNAVAILABLE,
+    REMEMBER_MODES,
 } from './memory'
 import { mcpChannel } from '../../core/src/visibilityCliGate'
 
@@ -62,7 +63,7 @@ const memoryTools = [
     {
         name: 'remember',
         description:
-            "Save a note to THIS VAULT'S Bismuth memory graph (the '3rd brain') — a store SEPARATE from your own native memory. Overwrites by name.",
+            "Save a note to THIS VAULT'S Bismuth memory graph (the '3rd brain') — a store SEPARATE from your own native memory. When the name exists, `mode` says whether to add to that note or replace its text.",
         inputSchema: {
             type: 'object',
             properties: {
@@ -94,6 +95,12 @@ const memoryTools = [
                     type: 'string',
                     description:
                         'One line (≤160 chars) saying when this note matters; shown in the always-on memory index at session start. Overwriting without it keeps the existing one.',
+                },
+                mode: {
+                    type: 'string',
+                    enum: [...REMEMBER_MODES],
+                    description:
+                        'For a note that already exists (without it the call is refused): append keeps its text and adds `content` under it; replace puts `content` in place of all of it.',
                 },
             },
             required: ['name', 'content'],
@@ -190,6 +197,7 @@ const memoryHandlers: Record<
                 content: string
                 folder?: string
                 description?: string
+                mode?: string
             },
             dir,
             { channel: mcpChannel() },

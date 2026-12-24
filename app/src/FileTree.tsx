@@ -14,7 +14,8 @@ import { lastChange } from './serverVersion'
 import { refreshVaultTree } from './treeStore'
 import { ContextMenu, type MenuItem } from './ui/ContextMenu'
 import { plural } from './plural'
-import { pushToast, pushFailureToast } from './ui/ToastHost'
+import { pushToast, pushFailureToast, dismissToast } from './ui/ToastHost'
+import { isFolder, moveMessage, retargetUndo, undoTarget, type TreeUndo } from './treeUndo'
 import {
     renameEntries,
     removeEntries,
@@ -361,11 +362,11 @@ export function FileTree(props: {
                 deleteMany(targets, p => api.del(p)),
             )
             if (entries.length > 0) {
-                setUndoStack(s => [...entries, ...s])
+                const undos = pushUndo(...entries.map(en => ({ kind: 'delete' as const, ...en })))
                 pushToast(`Deleted ${entries.length} item${entries.length === 1 ? '' : 's'}`, {
                     action: {
                         label: 'Undo',
-                        onClick: () => entries.forEach(en => restoreDeleted(en)),
+                        onClick: () => undos.forEach(id => void undoEntry(id)),
                     },
                 })
             }
@@ -478,19 +479,86 @@ export function FileTree(props: {
     const optimisticAdd = (path: string, kind: 'file' | 'dir') =>
         applyOptimistic(cur => addEntry(cur, path, kind))
 
-    // LIFO stack of undoable deletes (most-recent first).
-    const [undoStack, setUndoStack] = createSignal<
-        { trashPath: string; to: string; name: string }[]
-    >([])
+    // LIFO stack of undoable deletes and moves (most-recent first).
+    const [undoStack, setUndoStack] = createSignal<TreeUndo[]>([])
+    let nextUndoId = 1
+    // A move's toast can stay up until it is dismissed, so taking the move back takes it down.
+    const moveToasts = new Map<number, number>()
+    // What each move changed on the stack, so one that fails gives the entries back as they were.
+    const beforeMove = new Map<string, TreeUndo[]>()
+    // Moves still on their way to the disk: taking one back waits for it to land.
+    const landings = new Map<number, Promise<boolean>>()
+    // Undos that were refused, and whether the tree shows what is in the way: the key goes past them
+    // while it is there, and for good when only the disk knows why. The toast can always try again.
+    const blocked = new Map<number, boolean>()
+    const moveKey = (from: string, to: string) => `${from}\0${to}`
 
-    // Restore one trashed entry (drop it from the undo stack, move it back, refetch, toast).
-    // Shared by the Cmd+Z handler and the delete toast's "Undo" button.
-    async function restoreDeleted(entry: {
-        trashPath: string
-        to: string
-        name: string
-    }) {
-        setUndoStack(s => s.filter(u => u.trashPath !== entry.trashPath))
+    function retargetStack(from: string, to: string) {
+        const changed: TreeUndo[] = []
+        setUndoStack(s =>
+            s.map(u => {
+                const next = retargetUndo(u, from, to)
+                if (JSON.stringify(next) === JSON.stringify(u)) return u
+                changed.push(u)
+                return next
+            }),
+        )
+        if (changed.length) beforeMove.set(moveKey(from, to), changed)
+        else beforeMove.delete(moveKey(from, to))
+    }
+
+    function restoreStack(from: string, to: string) {
+        const was = beforeMove.get(moveKey(from, to))
+        beforeMove.delete(moveKey(from, to))
+        if (was) setUndoStack(s => s.map(u => was.find(w => w.id === u.id) ?? u))
+    }
+
+    /** Say where a move went, with the undo that takes it back. */
+    function announceMove(id: number, message: string, stays: boolean) {
+        const toast = pushToast(message, {
+            action: { label: 'Undo', onClick: () => void undoEntry(id) },
+            ...(stays ? { ttl: 0 } : {}),
+        })
+        moveToasts.set(id, toast)
+    }
+
+    /** Put `items` on the undo stack; returns the ids `undoEntry` takes. */
+    function pushUndo(
+        ...items: (TreeUndo extends infer U ? (U extends TreeUndo ? Omit<U, 'id'> : never) : never)[]
+    ): number[] {
+        const entries = items.map(u => ({ ...u, id: nextUndoId++ }) as TreeUndo)
+        setUndoStack(s => [...entries, ...s])
+        return entries.map(u => u.id)
+    }
+
+    /** Take one delete or move back, once: restore from the trash, or move to where it was. Shared by
+     *  the Cmd+Z handler and the toasts' "Undo" buttons. */
+    async function undoEntry(id: number) {
+        if (landings.has(id) && !(await landings.get(id))) return
+        const entry = undoStack().find(u => u.id === id)
+        if (!entry) return
+        const at = undoStack().indexOf(entry)
+        setUndoStack(s => s.filter(u => u.id !== id))
+        const toast = moveToasts.get(id)
+        if (toast !== undefined) dismissToast(toast)
+        moveToasts.delete(id)
+        if (entry.kind === 'move') {
+            const back = undoTarget(entry)
+            if (back === entry.to) return // it is back where it was already
+            const name = back.split('/').pop()!
+            if (await movePath(entry.to, back)) {
+                pushToast(`Moved ${name} back`)
+                return
+            }
+            // Still undoable once what is in the way is cleared, unless the item is gone for good.
+            const inTrash = undoStack().some(u => u.kind === 'delete' && isUnder(entry.to, u.to))
+            if (!findNode(entry.to) && !inTrash) return
+            setUndoStack(s => [...s.slice(0, at), entry, ...s.slice(at)])
+            blocked.set(id, !!findNode(back))
+            const folder = parentOf(entry.to)
+            announceMove(id, `${name} is still in ${folder || 'the top level'}`, true)
+            return
+        }
         try {
             await api.restore(entry.trashPath, entry.to)
             await refetch()
@@ -500,28 +568,41 @@ export function FileTree(props: {
         }
     }
 
-    function undoLastDelete() {
-        const last = undoStack()[0]
-        if (last) restoreDeleted(last)
+    function undoLast() {
+        const open = undoStack().filter(u => u.kind === 'delete' || undoTarget(u) !== u.to)
+        const stuck = (u: TreeUndo) =>
+            u.kind === 'move' && blocked.has(u.id) && (!blocked.get(u.id) || !!findNode(undoTarget(u)))
+        const last = open.find(u => !stuck(u)) ?? open[0]
+        if (last) void undoEntry(last.id)
     }
+
+    // The undo key outside a text field is the tree's when it holds focus. With no focus anywhere,
+    // whatever is on screen answers first (a book's last highlight), then the tree: a listener added
+    // in the capture phase runs after every other one on the window. It claims the key wherever focus
+    // is, or the engine's own undo would take back the last words typed in a note nobody is in.
+    // `matchesKeybinding` matches modifiers exactly, so a redo (Mod+Shift+Z) is never taken for it.
+    const onKeyCapture = (e: KeyboardEvent) => {
+        if (isTypingTarget(e.target) || !matchesKeybinding(e, settings.keybindings['undo-delete'])) return
+        const focus = document.activeElement
+        if (focus && rootEl?.contains(focus)) {
+            e.preventDefault()
+            undoLast()
+            return
+        }
+        const unfocused = !focus || focus === document.body
+        const last = (ev: KeyboardEvent) => {
+            if (ev !== e || ev.defaultPrevented) return
+            ev.preventDefault()
+            if (unfocused) undoLast()
+        }
+        window.addEventListener('keydown', last, { once: true })
+    }
+    window.addEventListener('keydown', onKeyCapture, true)
+    onCleanup(() => window.removeEventListener('keydown', onKeyCapture, true))
 
     const onKey = (e: KeyboardEvent) => {
         const typing = isTypingTarget(e.target)
         const kb = settings.keybindings
-        // CodeMirror's own historyKeymap bindings set `preventDefault` but not `stopPropagation`
-        // on Mod-z/Mod-Shift-z, so the keydown still bubbles all the way to this window-level
-        // listener after CM has already handled it. `matchesKeybinding` matches modifiers
-        // EXACTLY, so the `undo-delete` combo (default `Mod+Z`) does not match a Mod-Shift-Z
-        // event — that exact-modifier matching is what keeps this listener from also treating a
-        // REDO keystroke as a (usually no-op) "restore last deleted file" whenever focus wasn't on
-        // an editable element (e.g. between two panes, or right after a table-cell edit commits
-        // and blurs without refocusing the editor) (#44). Mod-Shift-Z has never been this app's
-        // redo-a-delete shortcut, only Mod-Z is.
-        if (!typing && matchesKeybinding(e, kb['undo-delete'])) {
-            e.preventDefault()
-            undoLastDelete()
-            return
-        }
         // Delete/Backspace removes the current multi-selection (undoable via the toast / Cmd+Z).
         if (
             !typing &&
@@ -575,10 +656,9 @@ export function FileTree(props: {
                 new CustomEvent('bismuth-deleted', { detail: node.path }),
             )
             const { trashPath } = await trackPending(() => api.del(node.path))
-            const entry = { trashPath, to: node.path, name: node.name }
-            setUndoStack(s => [entry, ...s])
+            const [undo] = pushUndo({ kind: 'delete', trashPath, to: node.path, name: node.name })
             pushToast(`Deleted ${node.name}`, {
-                action: { label: 'Undo', onClick: () => restoreDeleted(entry) },
+                action: { label: 'Undo', onClick: () => void undoEntry(undo) },
             })
         } catch (e) {
             await refetch()
@@ -956,7 +1036,33 @@ export function FileTree(props: {
         if (!from) return
         if (parentOf(from) === targetDir) return // already there
         if (isUnder(targetDir, from)) return // into itself/descendant
-        const to = joinPath(targetDir, from.split('/').pop()!)
+        const name = from.split('/').pop()!
+        const to = joinPath(targetDir, name)
+        const before = files() ?? []
+        // On the stack before the move lands, so a rename made meanwhile reaches it.
+        const [undo] = pushUndo({ kind: 'move', from, to, name })
+        const landing = movePath(from, to)
+        landings.set(undo, landing)
+        const landed = await landing
+        landings.delete(undo)
+        if (!landed) {
+            setUndoStack(s => s.filter(u => u.id !== undo))
+            return
+        }
+        if (!undoStack().some(u => u.id === undo)) return // already taken back
+        // A top-level folder carries the most and is the easiest to miss once it is gone from its
+        // place, so its line stays until it is dismissed.
+        announceMove(undo, moveMessage(before, from, targetDir), isFolder(before, from) && !parentOf(from))
+    }
+
+    /** Move `from` to `to` on disk, in the tree and in every open tab. False when it failed, with the
+     *  tree and the tabs back as they were and a toast saying why. */
+    async function movePath(from: string, to: string): Promise<boolean> {
+        // Refused before anything is retargeted: a tab open on the item already there stays on it.
+        if (findNode(to)) {
+            pushFailureToast(`Move failed: ${to} already exists`)
+            return false
+        }
         // Persist any unsaved edits to the OLD path(s) and AWAIT it BEFORE moving — a folder drag
         // can carry many open notes underneath `from`, so this flushes every one of them, not just
         // an exact match — or the editor's path-change cleanup stray-writes to the old path AFTER
@@ -964,28 +1070,35 @@ export function FileTree(props: {
         // event is what retargets the tab and triggers the Editor's path-change cleanup. ALSO
         // flush non-CodeMirror sidecar writers registered under `from` (chunk-1 review) — same
         // hazard, for PageInk's ink and CompanionFrontmatter's tags.
-        await Promise.all([
-            flushEditorsAtOrUnder(from),
-            flushSidecarsAtOrUnder(from),
-        ])
+        try {
+            await Promise.all([
+                flushEditorsAtOrUnder(from),
+                flushSidecarsAtOrUnder(from),
+            ])
+        } catch (e) {
+            pushFailureToast(`Move failed: ${(e as Error).message}`, e)
+            return false
+        }
         optimisticRename(from, to) // instant; reverted via refresh() on failure
         // Keep any open tab pointing at the moved path (incl. files under a moved folder).
         window.dispatchEvent(
             new CustomEvent('bismuth-moved', { detail: { from, to } }),
         )
-        if (targetDir) setOpen(prev => new Set(prev).add(targetDir))
+        if (parentOf(to)) setOpen(prev => new Set(prev).add(parentOf(to)))
         try {
             await trackPending(() => api.move(from, to))
+            return true
         } catch (e) {
             // Reverse the optimistic retarget so panes pointing at the now-nonexistent `to` path
             // are rewritten back to `from` (App.tsx's renamePath) before refetch reverts the tree.
             window.dispatchEvent(
                 new CustomEvent('bismuth-moved', {
-                    detail: { from: to, to: from },
+                    detail: { from: to, to: from, failed: true },
                 }),
             )
             await refetch()
             pushFailureToast(`Move failed: ${(e as Error).message}`, e)
+            return false
         }
     }
 
@@ -1007,11 +1120,15 @@ export function FileTree(props: {
     // commit) — they already called it before dispatching, and renameEntries only rewrites entries
     // still sitting at `from`.
     const onMoved = (e: Event) => {
-        const { from, to, outside } = (e as CustomEvent).detail as {
+        const { from, to, outside, failed } = (e as CustomEvent).detail as {
             from: string
             to: string
             outside?: boolean
+            /** The reverse of a move that did not land. */
+            failed?: boolean
         }
+        if (failed) restoreStack(to, from)
+        else retargetStack(from, to)
         // Renamed outside the app: another file may already sit at the old name, so only disk knows the rows.
         if (outside) return void refetch()
         optimisticRename(from, to) // instant; the reconciling refetch still lands once settled

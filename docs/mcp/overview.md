@@ -26,7 +26,7 @@ Then `bismuth docs read daemon/setup.md --section "Approve or dismiss an inbox p
 | Tool | Listed | Arguments | Returns |
 |---|---|---|---|
 | `bismuth_cli` | always | `args: string[]` | stdout, stderr and exit code of the `bismuth` CLI |
-| `remember` | daemon on | `name`, `content`, `type?`, `tags?`, `folder?`, `description?` | `{ok, name}` |
+| `remember` | daemon on | `name`, `content`, `type?`, `tags?`, `folder?`, `description?`, `mode?` (`append` or `replace`) | `{ok, name}` |
 | `recall` | daemon on | `query`, `folder?` | `{ok, count, notes, more, matched?, hint?}` |
 | `forget` | daemon on | `name` | `{ok, name}` |
 
@@ -65,7 +65,7 @@ In a vault whose daemon is on, the server lists `remember`, `recall` and `forget
 
 | Tool | Does |
 |---|---|
-| `remember` | Creates or overwrites a note and keeps an existing note's `type`, `created`, `description` and `visibility` |
+| `remember` | Creates a note, or on an existing one adds to it (`mode: append`) or replaces its text (`mode: replace`), refusing a call that says neither, and keeps an existing note's `type`, `created`, `description` and `visibility` |
 | `recall` | Runs a query such as `type:person tag:climbing` or `after:2026-04-01 auth`; returns the best matches whole and the rest as pointers with a `path` |
 | `forget` | Deletes a note; the name may be `folder/name` |
 

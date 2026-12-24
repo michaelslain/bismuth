@@ -643,7 +643,7 @@ Saves, searches and removes notes in the vault's memory graph (the 3rd brain). T
 
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
-| `memory remember` | `--name <n> --content <md> [--type <t>] [--tags a,b] [--folder <f>] [--description <text>] [--memory <dir>] [--vault <dir>]` | Saves a note. Overwrites any note with the same name. | no |
+| `memory remember` | `--name <n> --content <md> [--type <t>] [--tags a,b] [--folder <f>] [--description <text>] [--mode append\|replace] [--memory <dir>] [--vault <dir>]` | Saves a note. On a note that exists, `--mode append` adds to it and `--mode replace` replaces its text; without one the command fails and writes nothing. | no |
 | `memory recall` | `<query…> [--folder <f>] [--memory <dir>] [--vault <dir>]` | Searches the graph. Queries accept `tag:`, `type:`, `keyword:`, `link:`, `after:` and `before:` filters. Prints the best matches whole and the next ones under `more` as pointers, up to about 6,000 characters or 40 pointers. `omitted` counts the matches in neither; when it is above zero a `hint` says to narrow the query. When no note holds every word, returns notes holding any of them, marked `matched: any word`; an empty result carries a `hint` naming `bismuth search`. | no |
 | `memory forget` | `<name> [--memory <dir>] [--vault <dir>]` | Removes a note. The name may be folder-prefixed. | no |
 

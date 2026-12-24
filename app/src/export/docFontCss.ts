@@ -22,60 +22,94 @@
 // Browser build only: `?inline` is a Vite transform. Headless/bun consumers get the same
 // stylesheet from cli/src/docFontCss.ts, which is why this is threaded through ExportDeps rather
 // than imported directly by exporters.ts.
-import libron400 from '../assets/fonts/libron/Libron-Regular.woff2?inline'
-import libron400i from '../assets/fonts/libron/Libron-Italic.woff2?inline'
-import libron700 from '../assets/fonts/libron/Libron-Bold.woff2?inline'
-import libron700i from '../assets/fonts/libron/Libron-BoldItalic.woff2?inline'
-import plex400 from '@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-400-normal.woff2?inline'
-import plex400i from '@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-400-italic.woff2?inline'
-import plex500 from '@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-500-normal.woff2?inline'
-import plex500i from '@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-500-italic.woff2?inline'
-import plex600 from '@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-600-normal.woff2?inline'
-import plex600i from '@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-600-italic.woff2?inline'
-import plex700 from '@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-700-normal.woff2?inline'
-import plex700i from '@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-700-italic.woff2?inline'
-import loraNormal from '@fontsource-variable/lora/files/lora-latin-wght-normal.woff2?inline'
-import loraItalic from '@fontsource-variable/lora/files/lora-latin-wght-italic.woff2?inline'
-import monaspace400 from '@fontsource/monaspace-xenon/files/monaspace-xenon-latin-400-normal.woff2?inline'
-import monaspace400i from '@fontsource/monaspace-xenon/files/monaspace-xenon-latin-400-italic.woff2?inline'
-import monaspace700 from '@fontsource/monaspace-xenon/files/monaspace-xenon-latin-700-normal.woff2?inline'
-import { DOC_FACES, faceCss, proseFacesFor, type DocFace } from './fontFaceCss'
+import { DOC_FACES, faceCss, facesFor } from './fontFaceCss'
 
-// One inlined file per DOC_FACES entry, in the same order — the list is the shared half, only
-// how the bytes arrive differs from cli/src/docFontCss.ts.
-const SRCS = [
-    libron400,
-    libron400i,
-    libron700,
-    libron700i,
-    plex400,
-    plex400i,
-    plex500,
-    plex500i,
-    plex600,
-    plex600i,
-    plex700,
-    plex700i,
-    loraNormal,
-    loraItalic,
-    monaspace400,
-    monaspace400i,
-    monaspace700,
-]
-const FACES: DocFace[] = DOC_FACES.map((f, i) => ({ ...f, src: SRCS[i]! }))
+type FontFile = () => Promise<{ default: string }>
 
-const cache = new Map<string, string>()
+// One loader per DOC_FACES `file`. The list is the shared half; only how the bytes arrive differs from
+// cli/src/docFontCss.ts. Each is a chunk of its own, so an export reads the few files it embeds.
+const FILES: Record<string, FontFile> = {
+    'Libron-Regular': () => import('../assets/fonts/libron/Libron-Regular.woff2?inline'),
+    'Libron-Italic': () => import('../assets/fonts/libron/Libron-Italic.woff2?inline'),
+    'Libron-Bold': () => import('../assets/fonts/libron/Libron-Bold.woff2?inline'),
+    'Libron-BoldItalic': () => import('../assets/fonts/libron/Libron-BoldItalic.woff2?inline'),
+    'ibm-plex-serif-cyrillic-ext-400-normal': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-cyrillic-ext-400-normal.woff2?inline'),
+    'ibm-plex-serif-cyrillic-400-normal': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-cyrillic-400-normal.woff2?inline'),
+    'ibm-plex-serif-vietnamese-400-normal': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-vietnamese-400-normal.woff2?inline'),
+    'ibm-plex-serif-latin-ext-400-normal': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-ext-400-normal.woff2?inline'),
+    'ibm-plex-serif-latin-400-normal': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-400-normal.woff2?inline'),
+    'ibm-plex-serif-cyrillic-ext-400-italic': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-cyrillic-ext-400-italic.woff2?inline'),
+    'ibm-plex-serif-cyrillic-400-italic': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-cyrillic-400-italic.woff2?inline'),
+    'ibm-plex-serif-vietnamese-400-italic': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-vietnamese-400-italic.woff2?inline'),
+    'ibm-plex-serif-latin-ext-400-italic': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-ext-400-italic.woff2?inline'),
+    'ibm-plex-serif-latin-400-italic': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-400-italic.woff2?inline'),
+    'ibm-plex-serif-cyrillic-ext-500-normal': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-cyrillic-ext-500-normal.woff2?inline'),
+    'ibm-plex-serif-cyrillic-500-normal': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-cyrillic-500-normal.woff2?inline'),
+    'ibm-plex-serif-vietnamese-500-normal': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-vietnamese-500-normal.woff2?inline'),
+    'ibm-plex-serif-latin-ext-500-normal': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-ext-500-normal.woff2?inline'),
+    'ibm-plex-serif-latin-500-normal': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-500-normal.woff2?inline'),
+    'ibm-plex-serif-cyrillic-ext-500-italic': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-cyrillic-ext-500-italic.woff2?inline'),
+    'ibm-plex-serif-cyrillic-500-italic': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-cyrillic-500-italic.woff2?inline'),
+    'ibm-plex-serif-vietnamese-500-italic': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-vietnamese-500-italic.woff2?inline'),
+    'ibm-plex-serif-latin-ext-500-italic': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-ext-500-italic.woff2?inline'),
+    'ibm-plex-serif-latin-500-italic': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-500-italic.woff2?inline'),
+    'ibm-plex-serif-cyrillic-ext-600-normal': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-cyrillic-ext-600-normal.woff2?inline'),
+    'ibm-plex-serif-cyrillic-600-normal': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-cyrillic-600-normal.woff2?inline'),
+    'ibm-plex-serif-vietnamese-600-normal': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-vietnamese-600-normal.woff2?inline'),
+    'ibm-plex-serif-latin-ext-600-normal': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-ext-600-normal.woff2?inline'),
+    'ibm-plex-serif-latin-600-normal': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-600-normal.woff2?inline'),
+    'ibm-plex-serif-cyrillic-ext-600-italic': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-cyrillic-ext-600-italic.woff2?inline'),
+    'ibm-plex-serif-cyrillic-600-italic': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-cyrillic-600-italic.woff2?inline'),
+    'ibm-plex-serif-vietnamese-600-italic': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-vietnamese-600-italic.woff2?inline'),
+    'ibm-plex-serif-latin-ext-600-italic': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-ext-600-italic.woff2?inline'),
+    'ibm-plex-serif-latin-600-italic': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-600-italic.woff2?inline'),
+    'ibm-plex-serif-cyrillic-ext-700-normal': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-cyrillic-ext-700-normal.woff2?inline'),
+    'ibm-plex-serif-cyrillic-700-normal': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-cyrillic-700-normal.woff2?inline'),
+    'ibm-plex-serif-vietnamese-700-normal': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-vietnamese-700-normal.woff2?inline'),
+    'ibm-plex-serif-latin-ext-700-normal': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-ext-700-normal.woff2?inline'),
+    'ibm-plex-serif-latin-700-normal': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-700-normal.woff2?inline'),
+    'ibm-plex-serif-cyrillic-ext-700-italic': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-cyrillic-ext-700-italic.woff2?inline'),
+    'ibm-plex-serif-cyrillic-700-italic': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-cyrillic-700-italic.woff2?inline'),
+    'ibm-plex-serif-vietnamese-700-italic': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-vietnamese-700-italic.woff2?inline'),
+    'ibm-plex-serif-latin-ext-700-italic': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-ext-700-italic.woff2?inline'),
+    'ibm-plex-serif-latin-700-italic': () => import('@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-700-italic.woff2?inline'),
+    'lora-cyrillic-ext-wght-normal': () => import('@fontsource-variable/lora/files/lora-cyrillic-ext-wght-normal.woff2?inline'),
+    'lora-cyrillic-wght-normal': () => import('@fontsource-variable/lora/files/lora-cyrillic-wght-normal.woff2?inline'),
+    'lora-math-wght-normal': () => import('@fontsource-variable/lora/files/lora-math-wght-normal.woff2?inline'),
+    'lora-symbols-wght-normal': () => import('@fontsource-variable/lora/files/lora-symbols-wght-normal.woff2?inline'),
+    'lora-vietnamese-wght-normal': () => import('@fontsource-variable/lora/files/lora-vietnamese-wght-normal.woff2?inline'),
+    'lora-latin-ext-wght-normal': () => import('@fontsource-variable/lora/files/lora-latin-ext-wght-normal.woff2?inline'),
+    'lora-latin-wght-normal': () => import('@fontsource-variable/lora/files/lora-latin-wght-normal.woff2?inline'),
+    'lora-cyrillic-ext-wght-italic': () => import('@fontsource-variable/lora/files/lora-cyrillic-ext-wght-italic.woff2?inline'),
+    'lora-cyrillic-wght-italic': () => import('@fontsource-variable/lora/files/lora-cyrillic-wght-italic.woff2?inline'),
+    'lora-math-wght-italic': () => import('@fontsource-variable/lora/files/lora-math-wght-italic.woff2?inline'),
+    'lora-symbols-wght-italic': () => import('@fontsource-variable/lora/files/lora-symbols-wght-italic.woff2?inline'),
+    'lora-vietnamese-wght-italic': () => import('@fontsource-variable/lora/files/lora-vietnamese-wght-italic.woff2?inline'),
+    'lora-latin-ext-wght-italic': () => import('@fontsource-variable/lora/files/lora-latin-ext-wght-italic.woff2?inline'),
+    'lora-latin-wght-italic': () => import('@fontsource-variable/lora/files/lora-latin-wght-italic.woff2?inline'),
+    'monaspace-xenon-latin-400-normal': () => import('@fontsource/monaspace-xenon/files/monaspace-xenon-latin-400-normal.woff2?inline'),
+    'monaspace-xenon-latin-400-italic': () => import('@fontsource/monaspace-xenon/files/monaspace-xenon-latin-400-italic.woff2?inline'),
+    'monaspace-xenon-latin-700-normal': () => import('@fontsource/monaspace-xenon/files/monaspace-xenon-latin-700-normal.woff2?inline'),
+}
+
+const cache = new Map<string, Promise<string>>()
 
 /**
  * `@font-face` declarations for the note faces with every file inlined — safe in a standalone
  * export document with no font files alongside it, and readable by the headless Chrome the PDF
- * path rasterises in. `proseStack` is the document's prose font stack; only the serif it names is
- * embedded (proseFacesFor). Cached per stack.
+ * path rasterises in. `proseStack` is the document's prose font stack and `html` its body: only the
+ * serif it names is embedded, and only the scripts it holds (facesFor). Cached per set of files.
  */
-export function docFontInlineCss(proseStack: string): string {
-    const hit = cache.get(proseStack)
-    if (hit !== undefined) return hit
-    const css = faceCss(proseFacesFor(FACES, proseStack))
-    cache.set(proseStack, css)
+export function docFontInlineCss(proseStack: string, html: string): Promise<string> {
+    const faces = facesFor(DOC_FACES, proseStack, html)
+    const key = faces.map(f => f.file).join()
+    let css = cache.get(key)
+    if (!css) {
+        css = Promise.all(
+            faces.map(async f => ({ ...f, src: (await FILES[f.file]!()).default })),
+        ).then(faceCss)
+        css.catch(() => cache.delete(key))
+        cache.set(key, css)
+    }
     return css
 }

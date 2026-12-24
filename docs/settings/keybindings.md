@@ -171,7 +171,7 @@ Each id below is a key under `keybindings:`, with its default combo and the acti
 
 | id | default | action |
 |---|---|---|
-| `undo-delete` | `Mod+Z` | Undo file-tree delete |
+| `undo-delete` | `Mod+Z` | Undo file-tree delete or move |
 | `delete-selection` | `Delete, Backspace, Mod+Delete, Mod+Backspace` | Delete selected file |
 
 ### Flashcards
@@ -226,7 +226,7 @@ Notes on individual actions:
 - `indent` runs only while no autocomplete popup is open to accept the suggestion instead, because both default to Tab.
 - `toggle-draw-mode` is Ctrl+Shift+I on Linux and Windows, which collides with browser developer tools; rebind it if you hit that.
 - `chat-send` includes `Mod+Enter` as well as Enter, because that sent a message before the binding was rebindable.
-- `delete-selection` moves the selected file or folder to the trash, and `undo-delete` restores it.
+- `delete-selection` moves the selected file or folder to the trash. `undo-delete` takes back the last delete or drag in the tree: the item returns from the trash, or to the folder it was in.
 - `graph-focus-node` resets the view when no node is hovered. It is bound to both `Z` and `Shift+Z` because a bare `Z` would not match Shift+Z.
 - `graph-zoom-in` lists three alternatives for keyboards where the labelled plus needs Shift.
 - `zoom-in`, `zoom-out` and `zoom-reset` zoom the whole app window, not a note. The level is a per-machine preference, not a `.settings` value.

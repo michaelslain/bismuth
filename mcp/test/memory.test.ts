@@ -5,7 +5,9 @@ import {
     writeFileSync,
     readFileSync,
     existsSync,
+    readdirSync,
     realpathSync,
+    symlinkSync,
 } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -167,7 +169,7 @@ describe('remember/forget and memory-note visibility', () => {
 
     test('owner remember over a hidden note keeps visibility: hidden', async () => {
         seed('secret', 'hidden')
-        await remember({ name: 'secret', content: 'NEWBODY' }, memDir)
+        await remember({ name: 'secret', content: 'NEWBODY', mode: 'replace' }, memDir)
         const raw = readFileSync(noteFile('secret'), 'utf8')
         expect(raw).toContain('visibility: hidden')
         expect(raw).toContain('NEWBODY')
@@ -176,7 +178,7 @@ describe('remember/forget and memory-note visibility', () => {
     test('owner remember over a chat-only note keeps visibility: chat-only', async () => {
         seed('chatty', 'chat-only')
         await remember(
-            { name: 'chatty', content: 'NEWBODY' },
+            { name: 'chatty', content: 'NEWBODY', mode: 'replace' },
             memDir,
             { channel: null },
         )
@@ -203,7 +205,7 @@ describe('remember/forget and memory-note visibility', () => {
         }
         for (const name of ['secret', 'chatty'] as const) {
             await expect(
-                remember({ name, content: 'NEWBODY' }, memDir, {
+                remember({ name, content: 'NEWBODY', mode: 'replace' }, memDir, {
                     channel: 'daemon',
                 }),
             ).rejects.toThrow(
@@ -217,14 +219,14 @@ describe('remember/forget and memory-note visibility', () => {
         seed('secret', 'hidden')
         seed('chatty', 'chat-only')
         await expect(
-            remember({ name: 'secret', content: 'NEWBODY' }, memDir, {
+            remember({ name: 'secret', content: 'NEWBODY', mode: 'replace' }, memDir, {
                 channel: 'chat',
             }),
         ).rejects.toThrow('refused:')
         expect(readFileSync(noteFile('secret'), 'utf8')).toContain(
             'ORIGINALBODY',
         )
-        await remember({ name: 'chatty', content: 'NEWBODY' }, memDir, {
+        await remember({ name: 'chatty', content: 'NEWBODY', mode: 'replace' }, memDir, {
             channel: 'chat',
         })
         const raw = readFileSync(noteFile('chatty'), 'utf8')
@@ -234,7 +236,7 @@ describe('remember/forget and memory-note visibility', () => {
 
     test('agent remember over a visible note still works', async () => {
         seed('open')
-        await remember({ name: 'open', content: 'NEWBODY' }, memDir, {
+        await remember({ name: 'open', content: 'NEWBODY', mode: 'replace' }, memDir, {
             channel: 'daemon',
         })
         expect(readFileSync(noteFile('open'), 'utf8')).toContain('NEWBODY')
@@ -304,9 +306,9 @@ describe('remember description', () => {
 
     test('overwrite without a description keeps the old one; with one replaces it', async () => {
         await remember({ name: 'd2', content: 'a', description: 'old one' }, memDir)
-        await remember({ name: 'd2', content: 'b' }, memDir)
+        await remember({ name: 'd2', content: 'b', mode: 'replace' }, memDir)
         expect((await recall({ query: '' }, memDir)).notes[0].frontmatter.description).toBe('old one')
-        await remember({ name: 'd2', content: 'c', description: 'new one' }, memDir)
+        await remember({ name: 'd2', content: 'c', mode: 'replace', description: 'new one' }, memDir)
         expect((await recall({ query: '' }, memDir)).notes[0].frontmatter.description).toBe('new one')
     })
 
@@ -316,7 +318,7 @@ describe('remember description', () => {
         const base = ['--name', 'cli1', '--content', 'x', '--memory', memDir]
         await run([...base, '--description', 'from the cli'])
         expect(readFileSync(join(memDir, 'cli1.md'), 'utf8')).toContain('description: from the cli')
-        await run(base)
+        await run([...base, '--mode', 'replace'])
         expect(readFileSync(join(memDir, 'cli1.md'), 'utf8')).toContain('description: from the cli')
     })
 })
@@ -412,7 +414,123 @@ test('remember refuses a call without content and leaves the note as it was', as
         { content: 'x' },
         { name: 'user-profile', content: 'x', tags: 'a,b' },
         { name: 'user-profile', content: 'x', tags: [{}] },
+        { name: 'user-profile', content: 'x', mode: 'add' },
     ])
         await expect(remember(args as never, dir)).rejects.toThrow(/remember needs/)
     expect(readFileSync(join(dir, 'user-profile.md'), 'utf8')).toBe(before)
+})
+
+describe('remember on a note that is already there', () => {
+    const OLD =
+        '---\ntype: person\ntags: [friend]\ncreated: 2026-01-01\nupdated: 2026-01-01\nsource: letter\n---\n\n# Alice\n\nFirst part.\n\n---\n\n\nSecond part, with a rule above.\n\n- climbs\n- paints\n'
+    let vault: string
+    let dir: string
+    const file = () => join(dir, 'alice.md')
+    const body = () => readFileSync(file(), 'utf8').split('---\n\n').slice(1).join('---\n\n')
+    beforeEach(() => {
+        vault = realpathSync(tempDir('mem-mode-'))
+        dir = join(vault, '.daemon', 'memory')
+        mkdirSync(dir, { recursive: true })
+        writeFileSync(file(), OLD)
+    })
+
+    test('without a mode nothing is written, and the refusal names both ways on', async () => {
+        await expect(remember({ name: 'alice', content: '- sings' }, dir)).rejects.toThrow(
+            /already exists.*"append".*"replace"/,
+        )
+        expect(readFileSync(file(), 'utf8')).toBe(OLD)
+    })
+
+    test('append keeps every line, and the frontmatter, and adds the new one', async () => {
+        const old = body()
+        await remember({ name: 'alice', content: '- sings', tags: ['music'], mode: 'append' }, dir)
+        expect(body()).toBe(`${old}- sings\n`)
+        const raw = readFileSync(file(), 'utf8')
+        expect(raw).toContain('type: person')
+        expect(raw).toContain('source: letter')
+        expect(raw).toMatch(/tags: \[friend, music\]/)
+        expect(raw).toContain('created: 2026-01-01')
+    })
+
+    test('appended prose starts a paragraph of its own', async () => {
+        const old = body()
+        await remember({ name: 'alice', content: 'Moved in May.', mode: 'append' }, dir)
+        expect(body()).toBe(`${old}\nMoved in May.\n`)
+    })
+
+    test('replace puts the new text in place of the old', async () => {
+        await remember({ name: 'alice', content: 'Only this.', mode: 'replace' }, dir)
+        expect(body()).toBe('Only this.\n')
+    })
+
+    test('appends made at once all land', async () => {
+        const lines = Array.from({ length: 8 }, (_, i) => `- line ${i}`)
+        await Promise.all(lines.map(content => remember({ name: 'alice', content, mode: 'append' }, dir)))
+        for (const l of ['- climbs', '- paints', ...lines]) expect(body()).toContain(`${l}\n`)
+    })
+
+    test('a note forgotten while an append runs does not come back with its old text', async () => {
+        for (let i = 0; i < 40; i++) {
+            writeFileSync(file(), OLD)
+            await Promise.all([
+                remember({ name: 'alice', content: '- sings', mode: 'append' }, dir),
+                forget({ name: 'alice' }, dir),
+            ])
+            if (existsSync(file())) expect(body()).toBe('- sings\n')
+        }
+    })
+
+    test('two spellings of one folder wait for each other', async () => {
+        const link = join(realpathSync(tempDir('mem-link-')), '.daemon', 'memory')
+        mkdirSync(join(link, '..'), { recursive: true })
+        symlinkSync(dir, link)
+        const lines = Array.from({ length: 12 }, (_, i) => `- line ${i}`)
+        await Promise.all(
+            lines.map((content, i) => remember({ name: 'alice', content, mode: 'append' }, i % 2 ? dir : link)),
+        )
+        for (const l of lines) expect(body()).toContain(`${l}\n`)
+    })
+
+    test('the first note through a linked vault does not wait for itself', async () => {
+        const fresh = realpathSync(tempDir('mem-fresh-'))
+        const link = join(realpathSync(tempDir('mem-link-')), 'vault')
+        symlinkSync(fresh, link)
+        await remember({ name: 'bo', content: 'New.' }, join(link, '.daemon', 'memory'))
+        expect(existsSync(join(fresh, '.daemon', 'memory', 'bo.md'))).toBe(true)
+    })
+
+    test('a byte order mark does not turn the frontmatter into text', async () => {
+        writeFileSync(file(), `\uFEFF${OLD}`)
+        const old = body()
+        await remember({ name: 'alice', content: '- sings', mode: 'append' }, dir)
+        expect(body()).toBe(`${old}- sings\n`)
+        expect(readFileSync(file(), 'utf8')).toMatch(/^---\ntype: person\n/)
+    })
+
+    test('a name that carries its folder is the same note', async () => {
+        await remember({ name: 'n1', folder: 'fo', content: '- one' }, dir)
+        await expect(remember({ name: 'fo/n1', folder: 'fo', content: '- two' }, dir)).rejects.toThrow(/"fo\/n1" already exists/)
+        expect(await remember({ name: 'fo/n1', folder: 'fo', content: '- two', mode: 'append' }, dir)).toEqual({ ok: true, name: 'fo/n1' })
+        expect(readdirSync(join(dir, 'fo'))).toEqual(['n1.md'])
+    })
+
+    test('append to a name that is not there makes the note', async () => {
+        await remember({ name: 'bo', content: 'New.', mode: 'append' }, dir)
+        expect(readFileSync(join(dir, 'bo.md'), 'utf8')).toMatch(/\n---\n\nNew\.\n$/)
+    })
+
+    test('a hidden note is refused as hidden, before the mode is asked for', async () => {
+        writeFileSync(file(), OLD.replace('source: letter', 'visibility: hidden'))
+        await expect(
+            remember({ name: 'alice', content: 'x' }, dir, { channel: 'daemon' }),
+        ).rejects.toThrow('refused: that memory note is not visible to this agent')
+    })
+
+    test('the CLI twin takes --mode', async () => {
+        const { commands } = await import('../../cli/src/commands/memory')
+        const run = commands['memory remember'].run
+        const old = body()
+        await run(['--name', 'alice', '--content', '- sings', '--mode', 'append', '--memory', dir])
+        expect(body()).toBe(`${old}- sings\n`)
+    })
 })

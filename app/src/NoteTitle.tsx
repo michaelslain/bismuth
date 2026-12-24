@@ -135,7 +135,7 @@ export function NoteTitle(props: {
             // `to` path are rewritten back to `from` (App.tsx's renamePath).
             window.dispatchEvent(
                 new CustomEvent('bismuth-moved', {
-                    detail: { from: to, to: from },
+                    detail: { from: to, to: from, failed: true },
                 }),
             )
             revert()

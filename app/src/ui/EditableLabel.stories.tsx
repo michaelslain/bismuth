@@ -177,7 +177,7 @@ export const RenameFailureRevertsTab: Story = {
         await waitFor(() =>
             expect(movedEvents).toEqual([
                 { from: 'Housing.md', to: 'Renamed.md' },
-                { from: 'Renamed.md', to: 'Housing.md' },
+                { from: 'Renamed.md', to: 'Housing.md', failed: true },
             ]),
         )
     },

@@ -44,7 +44,7 @@ for (const opts of AGENT_PATHS) {
             seed('secret', 'hidden')
             const before = readFileSync(file('secret'), 'utf8')
             const r = await runCli(
-                ['memory', 'remember', '--name', 'secret', '--content', 'OVERWRITTEN', '--memory', mem],
+                ['memory', 'remember', '--name', 'secret', '--content', 'OVERWRITTEN', '--mode', 'replace', '--memory', mem],
                 opts,
             )
             expect(r.code).not.toBe(0)
@@ -114,7 +114,7 @@ for (const opts of AGENT_PATHS) {
                 expect(rec.stdout).not.toContain('MEMSECRET')
 
                 const rem = await runCli(
-                    ['memory', 'remember', '--name', 'hq', '--content', 'OVERWRITTEN', '--memory', mem],
+                    ['memory', 'remember', '--name', 'hq', '--content', 'OVERWRITTEN', '--mode', 'replace', '--memory', mem],
                     opts,
                 )
                 expect(rem.code).not.toBe(0)
@@ -136,7 +136,7 @@ test(
     async () => {
         seed('open', undefined, 'OPENTOKEN')
         const r = await runCli(
-            ['memory', 'remember', '--name', 'open', '--content', 'UPDATED', '--memory', mem],
+            ['memory', 'remember', '--name', 'open', '--content', 'UPDATED', '--mode', 'replace', '--memory', mem],
             { channel: 'daemon', via: 'cli' },
         )
         expect(r.code).toBe(0)
@@ -150,7 +150,7 @@ test(
     async () => {
         seed('secret', 'hidden')
         const r = await runCli(
-            ['memory', 'remember', '--name', 'secret', '--content', 'OWNEREDIT', '--memory', mem],
+            ['memory', 'remember', '--name', 'secret', '--content', 'OWNEREDIT', '--mode', 'replace', '--memory', mem],
             { channel: 'owner' },
         )
         expect(r.code).toBe(0)
@@ -219,7 +219,7 @@ for (const opts of AGENT_PATHS) {
             const target = join(vault, 'Vault Hidden', 'inner.md')
             const before = readFileSync(target, 'utf8')
             const r = await runCli(
-                ['memory', 'remember', '--name', 'inner', '--folder', 'Vault Hidden', '--content', 'X', '--memory', vault],
+                ['memory', 'remember', '--name', 'inner', '--folder', 'Vault Hidden', '--content', 'X', '--mode', 'replace', '--memory', vault],
                 opts,
             )
             expect(r.code).not.toBe(0)

@@ -92,7 +92,7 @@ export function EditableLabel(props: {
             // are rewritten back to `from` (App.tsx's renamePath) before refresh() reverts the tree.
             window.dispatchEvent(
                 new CustomEvent('bismuth-moved', {
-                    detail: { from: to, to: from },
+                    detail: { from: to, to: from, failed: true },
                 }),
             )
             props.refresh()

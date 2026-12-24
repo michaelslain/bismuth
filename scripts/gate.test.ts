@@ -1,11 +1,12 @@
 import { test, expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { touchedWorkspaces, WORKSPACES } from './treeGate'
 import {
     gateMode,
+    GUARD_TESTS,
     pieceTests,
     plan,
     sanitizeGitEnv,
@@ -47,6 +48,7 @@ test('plan: a design-system-only change (DESIGN.md) runs the design-system step 
         typecheck: false,
         tests: true,
         designSystem: true,
+        guards: false,
         moduleClassCheck: false,
     })
 })
@@ -56,6 +58,7 @@ test('plan: a docs-only change runs only the tests, which select what reads docs
         typecheck: false,
         tests: true,
         designSystem: false,
+        guards: false,
         moduleClassCheck: false,
     })
 })
@@ -65,6 +68,7 @@ test('plan: an app/src .tsx change runs typecheck, tests AND the design-system s
         typecheck: true,
         tests: true,
         designSystem: true,
+        guards: true,
         moduleClassCheck: false,
     })
 })
@@ -75,9 +79,15 @@ test('plan: design-system routing follows the STAGED paths, tests follow every c
             typecheck: true,
             tests: true,
             designSystem: false,
+            guards: true,
             moduleClassCheck: false,
         },
     )
+})
+
+test('every guard test the gate runs first is a file in the repo', () => {
+    const root = join(import.meta.dir, '..')
+    expect(GUARD_TESTS.filter(f => !existsSync(join(root, f)))).toEqual([])
 })
 
 // --- moduleClassCheck routing ------------------------------------------------------------------

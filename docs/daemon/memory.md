@@ -64,11 +64,11 @@ These tools edit memory. Agents get them as MCP tools named `remember`, `recall`
 
 | Tool | CLI | Effect |
 |---|---|---|
-| `remember` | `memory remember --name <n> --content <md> [--type] [--tags a,b] [--folder] [--description]` | Create or overwrite a note by name |
+| `remember` | `memory remember --name <n> --content <md> [--type] [--tags a,b] [--folder] [--description] [--mode append\|replace]` | Create a note, add to one or replace its text |
 | `recall` | `memory recall <query…> [--folder]` | Return notes matching a query |
 | `forget` | `memory forget <name>` | Delete a note; the name may be `folder/name` |
 
-`remember` overwrites the whole body. When you overwrite a note and leave out `type`, `tags` or `description`, it keeps the existing values, and it always keeps the note's `created` date and any `visibility`. It sets `updated` to today. `remember` is the only supported way to write a note: it stamps the frontmatter and files the note where every reader looks. A note written with a plain file tool at another path is not part of the graph.
+On a name that already holds a note, `remember` needs a `mode`: `append` keeps the body as it is and adds the content under it (a list item goes on as the list's next line), and its tags join the ones there; `replace` puts the content in place of the whole body. Without a `mode` the call is refused and nothing is written. When you leave out `type`, `tags` or `description`, an existing note keeps its values, and it always keeps the note's `created` date and any `visibility`. It sets `updated` to today. `remember` is the only supported way to write a note: it stamps the frontmatter and files the note where every reader looks. A note written with a plain file tool at another path is not part of the graph.
 
 The tools print JSON. This is `bismuth memory recall "type:person tag:climbing" --vault ~/vault --pretty`:
 

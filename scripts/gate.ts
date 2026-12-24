@@ -1,28 +1,32 @@
 // scripts/gate.ts
 //
 // The pre-commit gate, run by .githooks/pre-commit. It checks the working tree that `git commit`
-// is about to record, in four steps:
+// is about to record. The checks that take seconds come first, because the tests can wait many
+// minutes for the test lock, and a commit that breaks a token rule should not wait to hear it:
 //
-//   1. TYPECHECK across every workspace (they import each other's source), when a code file
-//      changed, at the same time as step 2.
-//   2. TESTS the change can reach. scripts/testGraph.ts selects every test file that loads, names
-//      or reads a changed file, in any workspace, plus the always-run tests; slow suites are
-//      skipped (BISMUTH_FAST_TESTS=1, see core/test/slowGate.ts) and pre-push runs them. When the
-//      index's tree already passed (scripts/passCache.ts), steps 1 and 2 are skipped, and a pass
-//      here is recorded for the next gate on the same tree.
-//   3. DESIGN SYSTEM, whenever a staged path touches app/src/, DESIGN.md, design/ or
+//   1. DESIGN SYSTEM, whenever a staged path touches app/src/, DESIGN.md, design/ or
 //      scripts/designSystem/: scripts/designSystem/gate.mjs (component/story/token conformance
 //      against DESIGN.md's governance block, ratcheted by design/baseline.json) and
 //      bench/tokenLint.ts (the literal-px/blurred-shadow/backdrop-filter sweep) as one step.
-//   4. bench/moduleClassCheck.ts, whenever a staged path is an app/src/**/*.css file. It builds the
+//   2. GUARD TESTS (GUARD_TESTS below), when a code file changed: the tests that read the source for
+//      a broken house rule (icons, tokens, tab stops, keybindings). They need no lock: together they
+//      take about a second. Step 5 runs the ones the change can reach again.
+//   3. bench/moduleClassCheck.ts, whenever a staged path is an app/src/**/*.css file. It builds the
 //      app (~11s) and cross-checks emitted CSS-Module class names against the emitted JS, catching
 //      a call site left holding an old plain-string class literal. A .tsx-only change that
 //      reintroduces one is not caught here; run bench/moduleClassCheck.ts by hand for that case.
+//   4. TYPECHECK across every workspace (they import each other's source), when a code file
+//      changed, at the same time as step 5.
+//   5. TESTS the change can reach, once the run holds the test lock. scripts/testGraph.ts selects
+//      every test file that loads, names or reads a changed file, in any workspace, plus the
+//      always-run tests; slow suites are skipped (BISMUTH_FAST_TESTS=1, see core/test/slowGate.ts)
+//      and pre-push runs them. When the index's tree already passed (scripts/passCache.ts), steps 2,
+//      4 and 5 are skipped, and a pass here is recorded for the next gate on the same tree.
 //
 // Piece mode (`BISMUTH_GATE=piece git commit …`), for the commits of one piece of a larger change
-// that is joined into an integration branch later: steps 1 and 2 shrink to the typecheck of the
+// that is joined into an integration branch later: steps 4 and 5 shrink to the typecheck of the
 // workspaces the change touches and the test files it adds or changes, plus the tests named after
-// its changed files (`pieceTests`). Steps 3 and 4 are unchanged. A piece commit records no pass, so
+// its changed files (`pieceTests`). Steps 1 to 3 are unchanged. A piece commit records no pass, so
 // the `gate:tree` run at the merge that joins it, and before every push, still runs every test the
 // change can reach.
 //
@@ -83,11 +87,37 @@ export type GatePlan = {
     typecheck: boolean
     /** Run the selected tests: anything changed. */
     tests: boolean
-    /** Run the design-system gate + tokenLint as step three. */
+    /** Run the design-system gate + tokenLint, first. */
     designSystem: boolean
-    /** Run bench/moduleClassCheck.ts (builds the app) as step four. */
+    /** Run GUARD_TESTS before the test lock. */
+    guards: boolean
+    /** Run bench/moduleClassCheck.ts (builds the app) before the test lock. */
     moduleClassCheck: boolean
 }
+
+/** The tests that only read the source, for a house rule a compiler cannot see. A new one of the
+ *  same kind belongs here, so a commit that breaks its rule is told at once. */
+export const GUARD_TESTS = [
+    'app/src/PaneLeaf.contain.test.ts',
+    'app/src/cssComments.test.ts',
+    'app/src/cssLayering.test.ts',
+    'app/src/icons/iconCallSites.test.ts',
+    'app/src/icons/iconUsage.test.ts',
+    'app/src/keybindingCoverage.test.ts',
+    'app/src/themeGuard.test.ts',
+    'app/src/tokenRegistry.test.ts',
+    'app/src/ui/barDropLevels.test.ts',
+    'app/src/ui/chipToggleSpecificity.test.ts',
+    'app/src/ui/iconBrackets.test.ts',
+    'app/src/ui/iconSizeLint.test.ts',
+    'app/src/ui/negatedHas.test.ts',
+    'app/src/ui/oneButton.test.ts',
+    'app/src/ui/tabStops.test.ts',
+    'app/src/ui/uiLint.test.ts',
+    'core/test/theme/designTokens.test.ts',
+    'core/test/theme/tokensDoc.test.ts',
+    'core/test/upgrade/schemaSnapshot.test.ts',
+]
 
 /** What a run of the gate does for these changed paths (working tree vs HEAD) and staged paths.
  *  Pure. */
@@ -96,6 +126,7 @@ export function plan(changed: string[], staged: string[] = changed): GatePlan {
         typecheck: needsTypecheck(changed),
         tests: changed.length > 0,
         designSystem: touchesDesignSystem(staged),
+        guards: needsTypecheck(changed),
         moduleClassCheck: touchesStylesheets(staged),
     }
 }
@@ -200,7 +231,7 @@ function run(label: string, cmd: string, args: string[]): boolean {
     const r = spawnSync(cmd, args, {
         stdio: ['ignore', 'pipe', 'pipe'],
         encoding: 'utf8',
-        env: sanitizeGitEnv(process.env) as NodeJS.ProcessEnv,
+        env: { ...sanitizeGitEnv(process.env), BISMUTH_FAST_TESTS: '1' } as NodeJS.ProcessEnv,
     })
     const secs = ((Date.now() - started) / 1000).toFixed(1)
     if (r.status === 0) {
@@ -210,6 +241,31 @@ function run(label: string, cmd: string, args: string[]): boolean {
     process.stdout.write(`\x1b[31mFAILED\x1b[0m (${secs}s)\n\n`)
     process.stdout.write((r.stdout ?? '') + (r.stderr ?? '') + '\n')
     return false
+}
+
+/** The steps that take seconds and need no test lock, in order; false at the first that fails.
+ *  `passed`: this tree's tests are already green, the guard tests among them. */
+function quickChecks(steps: GatePlan, passed: boolean): boolean {
+    // The manifest/story/token gate and tokenLint's literal-px/shadow/backdrop-filter sweep are one
+    // design-system step. gate.mjs reads design/baseline.json on its own when it exists.
+    if (
+        steps.designSystem &&
+        !(
+            run('design system (manifest + stories + tokens)', process.execPath, [
+                'scripts/designSystem/gate.mjs',
+                '--root',
+                '.',
+            ]) && run('design system (tokenLint)', 'bun', ['bench/tokenLint.ts'])
+        )
+    )
+        return false
+    const guards = GUARD_TESTS.filter(f => existsSync(f))
+    if (steps.guards && !passed && guards.length && !run('guard tests', 'bun', ['test', ...guards.map(f => `./${f}`)]))
+        return false
+    return (
+        !steps.moduleClassCheck ||
+        run('moduleClassCheck (emitted CSS ↔ JS)', 'bun', ['bench/moduleClassCheck.ts'])
+    )
 }
 
 async function main(): Promise<void> {
@@ -241,12 +297,13 @@ async function main(): Promise<void> {
     const exact = workingTreeMatchesIndex()
     // the piece plan needs a HEAD to diff against: a first commit runs the full gate
     const piece = mode === 'piece' && !!head
+    const passed = exact && !!tree && isGreen(tree, 'fast', readPasses())
     let piecePlanRan = false
-    let ok = true
-    if (steps.tests || steps.typecheck) {
-        if (exact && tree && isGreen(tree, 'fast', readPasses()))
+    let ok = quickChecks(steps, passed)
+    if (ok && (steps.tests || steps.typecheck)) {
+        if (passed)
             process.stdout.write(
-                `\x1b[2m[gate] tree ${tree.slice(0, 10)} already passed — typecheck and tests skipped\x1b[0m\n`,
+                `\x1b[2m[gate] tree ${tree!.slice(0, 10)} already passed — typecheck and tests skipped\x1b[0m\n`,
             )
         else {
             piecePlanRan = piece
@@ -255,7 +312,7 @@ async function main(): Promise<void> {
                 : planTests(head ? changed : 'all', 'fast', 'first commit')
             const workspaces = piece ? touchedWorkspaces(changed) : WORKSPACES
             process.stdout.write(
-                `\x1b[2m[gate] ${changed.length} changed file(s) → ${tests.summary}${piece && steps.typecheck ? ` + typecheck of ${workspaces.join(', ') || 'no workspace'}` : ''}${steps.designSystem ? ' + design system' : ''}${steps.moduleClassCheck ? ' + moduleClassCheck' : ''}\x1b[0m\n`,
+                `\x1b[2m[gate] ${changed.length} changed file(s) → ${tests.summary}${piece && steps.typecheck ? ` + typecheck of ${workspaces.join(', ') || 'no workspace'}` : ''}\x1b[0m\n`,
             )
             ok = await runChecks(
                 'gate',
@@ -272,26 +329,6 @@ async function main(): Promise<void> {
                     ...(head && !tests.selection.all ? { base: head } : {}),
                 })
         }
-    }
-
-    // One combined design-system step: the manifest/story/token gate AND tokenLint's literal-px/
-    // shadow/backdrop-filter sweep, so there is one design-system gate in pre-commit, not two.
-    if (ok && steps.designSystem) {
-        // gate.mjs reads design/baseline.json on its own when it exists
-        const gateArgs = ['scripts/designSystem/gate.mjs', '--root', '.']
-        ok = run(
-            'design system (manifest + stories + tokens)',
-            process.execPath,
-            gateArgs,
-        )
-        if (ok)
-            ok = run('design system (tokenLint)', 'bun', ['bench/tokenLint.ts'])
-    }
-
-    if (ok && steps.moduleClassCheck) {
-        ok = run('moduleClassCheck (emitted CSS ↔ JS)', 'bun', [
-            'bench/moduleClassCheck.ts',
-        ])
     }
 
     if (!ok) {

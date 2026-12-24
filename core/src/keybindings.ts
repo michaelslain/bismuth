@@ -293,9 +293,9 @@ export const KEYBINDING_CATALOG = [
     },
     {
         id: 'undo-delete',
-        label: 'Undo file-tree delete',
+        label: 'Undo file-tree delete or move',
         default: 'Mod+Z',
-        doc: 'Undo the most recent file-tree delete, restoring the file or folder from trash.',
+        doc: 'Undo the most recent delete or drag in the file tree: the file or folder comes back from the trash, or moves back to where it was.',
     },
     {
         id: 'delete-selection',
