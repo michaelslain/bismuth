@@ -345,6 +345,29 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
         if (unsub) onCleanup(unsub)
     })
 
+    // The list gets shorter when something over the composer grows (the running agents unfold, a draft
+    // wraps). A list that sat on the live tail stays on it instead of losing its last lines. Judged
+    // from where the list sat at its last height, not from `following`: that is only re-judged on a
+    // scroll, so it still holds for someone who opened a tool row at the tail and is reading above the
+    // end, and its slack would swallow a small scroll up made while the list is still shrinking. A new
+    // width rewraps the rows, so the old height says nothing and `following` decides.
+    onMount(() => {
+        let height = list.clientHeight
+        let width = list.clientWidth
+        const observer = new ResizeObserver(() => {
+            if (list.clientHeight === 0) return
+            const gap = list.scrollHeight - list.scrollTop - height
+            const onTail =
+                list.clientWidth === width ? Math.abs(gap) <= 2 : following()
+            height = list.clientHeight
+            width = list.clientWidth
+            if (onTail && !restoring && !glide)
+                list.scrollTop = list.scrollHeight
+        })
+        observer.observe(list)
+        onCleanup(() => observer.disconnect())
+    })
+
     // A new notice (a refused send or attach, a lost connection) is brought into view: it answers
     // what the person just did, so it must not sit below the fold where they scrolled away from it.
     createEffect(

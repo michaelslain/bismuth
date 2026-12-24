@@ -64,9 +64,6 @@ export const Compact: Story = { render: () => <Row size="compact" /> }
 /** Beside the name on a chat reply. */
 export const Avatar: Story = { render: () => <Row size="avatar" /> }
 
-/** On the chat composer's edge, one per running subagent: the avatar's size. */
-export const Peek: Story = { render: () => <Row size="peek" /> }
-
 /** Inside a line of UI text: a comment, an inbox message. Dozens show at once, so its colours hold still. */
 export const Inline: Story = {
     render: () => <Row size="inline" />,

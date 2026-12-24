@@ -1,20 +1,20 @@
-// Visual spec for <ChatAgentPeek> — the subagents as crystals standing on the chat composer. Each
-// story hosts it above the real ChatComposerBar, with a scrap of transcript so a bubble is seen over
-// text. Hover a crystal to open its bubble; the `*Open` stories focus one so it shows without a pointer.
+// Visual spec for <ChatAgentList>: the running subagents over the chat composer, one crystal and a
+// count that unfolds into a typed list. Each story hosts it above the real ChatComposerBar, under a
+// scrap of transcript.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { expect, within } from 'storybook/test'
+import { expect, userEvent, within } from 'storybook/test'
 import { For } from 'solid-js'
-import ChatAgentPeek from './ChatAgentPeek'
+import ChatAgentList from './ChatAgentList'
 import ChatComposerBar from './ChatComposerBar'
 import { makeStubChatSession } from './_stubChatSession'
 import type { ChatSubagent } from '../../../core/src/chatSubagentTypes'
 import Text from '../ui/Text'
 
 const meta = {
-    title: 'Chat/ChatAgentPeek',
-    component: ChatAgentPeek,
+    title: 'Chat/ChatAgentList',
+    component: ChatAgentList,
     parameters: { layout: 'padded' },
-} satisfies Meta<typeof ChatAgentPeek>
+} satisfies Meta<typeof ChatAgentList>
 
 export default meta
 type Story = StoryObj<typeof meta>
@@ -34,7 +34,7 @@ const RUNNING: ChatSubagent[] = [
 
 const noNames = () => []
 
-/** A full transcript: rows run right down to the crystals, so an open bubble is seen over text. */
+/** A full transcript: its rows run right down to the agents' line. */
 const TRANSCRIPT = [
     "I'll split this up: one agent maps the transcript pipeline, one finds the callers of deliver,",
     'and one drafts the migration.',
@@ -48,7 +48,7 @@ const TRANSCRIPT = [
     'Agent Plan order the migration steps by risk',
 ]
 
-/** The bottom of a chat column: transcript text, the crystals, the real composer box. */
+/** The bottom of a chat column: transcript text, the agents, the real composer box. */
 function Host(props: { agents: ChatSubagent[] }) {
     const session = makeStubChatSession({ subagents: props.agents })
     return (
@@ -75,7 +75,7 @@ function Host(props: { agents: ChatSubagent[] }) {
                 )}
             </For>
             <div>
-                <ChatAgentPeek agents={props.agents} />
+                <ChatAgentList agents={props.agents} />
                 <ChatComposerBar
                     session={session}
                     placeholder="Message Claude"
@@ -88,44 +88,58 @@ function Host(props: { agents: ChatSubagent[] }) {
     )
 }
 
-const focusCrystal = async (canvasElement: HTMLElement, index: number) => {
-    const crystals = within(canvasElement).getAllByRole('listitem')
-    crystals[index]!.focus()
-    await expect(within(canvasElement).getByRole('tooltip')).toBeTruthy()
+const unfold = async (canvasElement: HTMLElement) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: /\d+ agents?$/ }))
+    return c.findByRole('list', { name: 'subagents' })
 }
 
-/** Running crystals at rest: no bubble until one is hovered or focused. */
+/** At rest: the crystal and the count. The list shows on a click. */
 export const Running: Story = {
     args: { agents: RUNNING },
     render: args => <Host agents={args.agents} />,
     play: async ({ canvasElement }) => {
-        await expect(within(canvasElement).queryByRole('tooltip')).toBeNull()
+        const c = within(canvasElement)
+        await expect(c.getByText('3 agents')).toBeTruthy()
+        await expect(c.queryByRole('list', { name: 'subagents' })).toBeNull()
     },
 }
 
-/** A running agent's bubble: dim header, the task, a blinking caret, a hairline frame. */
+/** Unfolded: every agent's type and task, the tasks in one column. */
 export const RunningOpen: Story = {
     args: { agents: RUNNING },
     render: args => <Host agents={args.agents} />,
-    play: async ({ canvasElement }) => focusCrystal(canvasElement, 0),
+    play: async ({ canvasElement }) => {
+        const rows = within(await unfold(canvasElement)).getAllByRole('listitem')
+        await expect(rows.length).toBe(3)
+        const taskLeft = (r: HTMLElement) =>
+            (r.lastElementChild as HTMLElement).getBoundingClientRect().left
+        for (const r of rows)
+            await expect(Math.abs(taskLeft(r) - taskLeft(rows[0]!))).toBeLessThan(1)
+    },
 }
 
-/** A crowd: eight agents on the box's edge at the composer's width. */
+/** One agent: the count is singular. */
+export const Single: Story = {
+    args: { agents: RUNNING.slice(0, 1) },
+    render: args => <Host agents={args.agents} />,
+    play: async ({ canvasElement }) => {
+        await expect(within(canvasElement).getByText('1 agent')).toBeTruthy()
+    },
+}
+
+/** A crowd, unfolded: past eight rows the list scrolls. */
 export const Crowd: Story = {
     args: {
-        agents: Array.from({ length: 8 }, (_, i) =>
+        agents: Array.from({ length: 12 }, (_, i) =>
             agent(String(i), 'Explore', `survey part ${i + 1} of the vault`, 'running'),
         ),
     },
     render: args => <Host agents={args.agents} />,
     play: async ({ canvasElement }) => {
-        const row = within(canvasElement).getByRole('list', { name: 'subagents' })
-        const crystals = within(row).getAllByRole('listitem')
-        await expect(crystals.length).toBe(8)
-        // Every crystal stays inside the row: none spills past the box's right edge.
-        const right = row.getBoundingClientRect().right
-        for (const f of crystals)
-            await expect(f.getBoundingClientRect().right).toBeLessThanOrEqual(right)
+        const list = await unfold(canvasElement)
+        await expect(within(list).getAllByRole('listitem').length).toBe(12)
+        await expect(list.scrollHeight).toBeGreaterThan(list.clientHeight)
     },
 }
 
@@ -134,6 +148,6 @@ export const Empty: Story = {
     args: { agents: [] },
     render: args => <Host agents={args.agents} />,
     play: async ({ canvasElement }) => {
-        await expect(within(canvasElement).queryByRole('list', { name: 'subagents' })).toBeNull()
+        await expect(within(canvasElement).queryByRole('button', { name: /\d+ agents?$/ })).toBeNull()
     },
 }

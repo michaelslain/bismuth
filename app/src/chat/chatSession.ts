@@ -236,7 +236,7 @@ export type ChatSession = {
     streaming: Accessor<boolean>
     awaitingReply: Accessor<boolean>
     /** The subagents running now, in dispatch order, whichever turn dispatched them: a sent message
-     *  keeps them, and each leaves when its own agent ends. Feeds the subagent crystals over the
+     *  keeps them, and each leaves when its own agent ends. Feeds the subagent list over the
      *  composer. */
     subagents: Accessor<ChatSubagent[]>
     manifest: Accessor<ChatManifest | null>

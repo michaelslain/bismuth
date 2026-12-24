@@ -1,0 +1,49 @@
+/* ChatAgentList.module.css — ChatAgentList.tsx is the ONLY importer.
+   The box is the composer's (ChatComposerBar's `.box`: capped to --chat-column, centred), so the
+   crystal starts on the message box's left edge, under the crystal beside the reply. */
+.agents {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: var(--chat-column);
+    margin: 0 auto;
+    padding-bottom: var(--sp-3);
+}
+
+.head {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-4);
+    height: var(--h-control);
+}
+
+/* One grid for every row, so the tasks start in one column whatever the types are called. Past eight
+   rows the list scrolls rather than pushing the conversation out of the pane; the half row at its end
+   shows that it does. */
+.list {
+    display: grid;
+    grid-template-columns: auto fit-content(40%) minmax(0, 1fr);
+    max-height: calc(8.5 * var(--row-h));
+    overflow-y: auto;
+    /* The trunk runs down from the middle of the 16px crystal. */
+    padding-left: calc(8px - 0.5ch);
+    font-family: var(--ui-font-stack);
+    font-size: var(--fs-ui);
+}
+
+.row {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    min-height: var(--row-h);
+}
+
+.wire,
+.cell {
+    line-height: var(--row-h);
+}
+.wire {
+    white-space: pre;
+}
+.cell + .cell {
+    padding-left: 2ch;
+}

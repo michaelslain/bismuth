@@ -2,10 +2,10 @@
 // "column") share. Each story hosts it in the same kind of flex column its real host provides,
 // over a stub session (chat/_stubChatSession.ts).
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { expect, within } from 'storybook/test'
+import { expect, userEvent, within } from 'storybook/test'
 import ChatSessionBody from './ChatSessionBody'
 import { makeStubChatSession } from './_stubChatSession'
-import { CONVERSATION_ITEMS, QUEUED_ITEMS } from './_transcriptFixtures'
+import { CONVERSATION_ITEMS, QUEUED_ITEMS, TOOL_CALL_ITEMS } from './_transcriptFixtures'
 import ChatTurnColumn from './ChatTurnColumn'
 import EmptyState from '../ui/EmptyState'
 import TextButton from '../ui/TextButton'
@@ -226,7 +226,14 @@ const SUBAGENTS = [
     },
 ]
 
-/** The subagent crystals stand on the composer box, their row edge to edge with it. */
+/** Unfold the running subagents over the composer. */
+const openAgents = async (canvasElement: HTMLElement) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: /\d+ agents?$/ }))
+    return c.findByRole('list', { name: 'subagents' })
+}
+
+/** The running subagents over the composer: the crystal starts on the box's left edge. */
 export const PaneWithSubagents: Story = {
     render: () => {
         const session = makeStubChatSession({
@@ -251,21 +258,91 @@ export const PaneWithSubagents: Story = {
     },
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
-        await expect(
-            c.getByLabelText(/find every caller of deliver/),
-        ).toBeTruthy()
-        const strip = c.getByRole('list', { name: 'subagents' })
+        const head = c.getByRole('button', { name: /2 agents$/ })
         const box = c.getByTestId('pane-composer').lastElementChild as HTMLElement
         await expect(
             Math.abs(
-                strip.getBoundingClientRect().left -
+                head.getBoundingClientRect().left -
                     box.getBoundingClientRect().left,
             ),
         ).toBeLessThan(1)
     },
 }
 
-/** A send leaves the crystals alone: both running agents stay beside the queued message. */
+/** The transcript once it has stopped holding its opening spot (ChatTranscript's restore, which
+ *  re-applies the bottom every frame for a while after mount). */
+const settledTranscript = async (canvasElement: HTMLElement) => {
+    await new Promise(r => setTimeout(r, 1200))
+    return canvasElement.querySelector<HTMLElement>('[data-chat-list]')!
+}
+const gapBelow = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight
+/** Unfold the agents and wait until the transcript above them has stopped shrinking. */
+const unfoldAndSettle = async (canvasElement: HTMLElement, transcript: HTMLElement) => {
+    const before = transcript.clientHeight
+    await openAgents(canvasElement)
+    await new Promise(r => setTimeout(r, 500))
+    await expect(transcript.clientHeight).toBeLessThan(before)
+}
+
+/** Unfolding the list shortens the transcript, which stays on its last message. */
+export const PaneSubagentsUnfolded: Story = {
+    render: PaneWithSubagents.render,
+    play: async ({ canvasElement }) => {
+        const transcript = await settledTranscript(canvasElement)
+        await unfoldAndSettle(canvasElement, transcript)
+        await expect(gapBelow(transcript)).toBeLessThanOrEqual(2)
+    },
+}
+
+/** Someone who opened a tool call at the tail is reading above the end: unfolding the agents leaves
+ *  them where they are. */
+export const PaneUnfoldKeepsReadingPlace: Story = {
+    render: () => (
+        <Host>
+            <ChatSessionBody
+                variant="pane"
+                session={makeStubChatSession({
+                    transcript: [...CONVERSATION_ITEMS, ...TOOL_CALL_ITEMS],
+                    subagents: SUBAGENTS,
+                })}
+                placeholder="Message Claude"
+                persona="Claude"
+                empty={greeting()}
+                noteNames={noNames}
+                memoryNames={noNames}
+                tagNames={noNames}
+            />
+        </Host>
+    ),
+    play: async ({ canvasElement }) => {
+        const transcript = await settledTranscript(canvasElement)
+        await expect(gapBelow(transcript)).toBeLessThanOrEqual(2)
+        within(transcript).getByRole('button', { name: /Bash/ }).click()
+        await new Promise(r => setTimeout(r, 500))
+        await expect(gapBelow(transcript)).toBeGreaterThan(40)
+        const top = transcript.scrollTop
+        await unfoldAndSettle(canvasElement, transcript)
+        await expect(Math.abs(transcript.scrollTop - top)).toBeLessThanOrEqual(1)
+    },
+}
+
+/** Narrowing the pane rewraps the transcript, which stays on its last message. */
+export const PaneNarrowedKeepsTail: Story = {
+    render: PaneUnfoldKeepsReadingPlace.render,
+    play: async ({ canvasElement }) => {
+        const transcript = await settledTranscript(canvasElement)
+        const host = transcript.parentElement!
+        const before = transcript.scrollHeight
+        for (const w of [560, 480, 400]) {
+            host.style.width = `${w}px`
+            await new Promise(r => setTimeout(r, 100))
+        }
+        await expect(transcript.scrollHeight).toBeGreaterThan(before)
+        await expect(gapBelow(transcript)).toBeLessThanOrEqual(2)
+    },
+}
+
+/** A send leaves the running agents alone: both running agents stay beside the queued message. */
 export const PaneRunningRowSurvivesSend: Story = {
     render: () => {
         const session = makeStubChatSession({
@@ -291,10 +368,9 @@ export const PaneRunningRowSurvivesSend: Story = {
     },
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
-        await expect(
-            c.getByLabelText(/find every caller of deliver/),
-        ).toBeTruthy()
-        await expect(c.getByLabelText(/map the chat transcript/)).toBeTruthy()
+        await openAgents(canvasElement)
+        await expect(c.getByText(/find every caller of deliver/)).toBeTruthy()
+        await expect(c.getByText(/map the chat transcript/)).toBeTruthy()
         await expect(
             c.getByText('Also check the daemon logs for errors.'),
         ).toBeTruthy()
@@ -310,10 +386,10 @@ const JOBS = [
     ['Explore', 'check which panes host a chat transcript'],
 ] as const
 
-/** Crystals track the agents running now. Four agents from two replies are running; send a message in
+/** The list tracks the agents running now. Four agents from two replies are running; send a message in
  *  the composer and they all stay. `[ finish oldest ]` ends the longest-running agent and only its
- *  crystal leaves; `[ dispatch agent ]` starts another. Each button feeds the backend's own frame. */
-export const PaneCrystalsTrackRunningAgents: Story = {
+ *  row leaves; `[ dispatch agent ]` starts another. Each button feeds the backend's own frame. */
+export const PaneListTracksRunningAgents: Story = {
     render: () => {
         let next = 0
         const start = (): ChatSubagent => {
@@ -353,16 +429,16 @@ export const PaneCrystalsTrackRunningAgents: Story = {
     },
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
-        const crystals = () =>
-            within(c.getByRole('list', { name: 'subagents' })).getAllByRole('listitem')
-        await expect(crystals().length).toBe(4)
+        const list = await openAgents(canvasElement)
+        const rows = () => within(list).getAllByRole('listitem')
+        await expect(rows().length).toBe(4)
         c.getByRole('button', { name: /finish oldest/ }).click()
-        await expect(crystals().length).toBe(3)
-        await expect(c.queryByLabelText(/map the chat transcript/)).toBeNull()
-        await expect(c.getByLabelText(/find every caller of deliver/)).toBeTruthy()
+        await expect(rows().length).toBe(3)
+        await expect(c.queryByText(/map the chat transcript/)).toBeNull()
+        await expect(c.getByText(/find every caller of deliver/)).toBeTruthy()
         c.getByRole('button', { name: /dispatch agent/ }).click()
-        await expect(crystals().length).toBe(4)
-        await expect(c.getByLabelText(/list the tokens the chat column reads/)).toBeTruthy()
+        await expect(rows().length).toBe(4)
+        await expect(c.getByText(/list the tokens the chat column reads/)).toBeTruthy()
     },
 }
 

@@ -26,13 +26,12 @@ import {
 import styles from './DaemonCrystal.module.css'
 
 /** Whole pixels, so every 1px line lands on the pixel grid. */
-const PX = { hero: 112, compact: 22, avatar: 16, peek: 16, inline: 14 } as const
+const PX = { hero: 112, compact: 22, avatar: 16, inline: 14 } as const
 
 export type DaemonCrystalProps = {
     mood: DaemonMood
     /** `hero` (default): the intro's art. `compact`: the head of the menu bar panel. `avatar`: beside
-     *  a name on a chat reply. `inline`: inside a line of UI text. `peek`: on the chat composer's
-     *  edge, one per running subagent. */
+     *  a name on a chat reply, and over the composer while subagents run. `inline`: inside a line of UI text. */
     size?: keyof typeof PX
     /** Whose mark it is, for its accessible name. Default `daemon`. */
     label?: string

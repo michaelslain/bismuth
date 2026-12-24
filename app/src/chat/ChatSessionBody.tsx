@@ -27,7 +27,7 @@ import type { ChatSession } from './chatSession'
 import ChatTranscript from './ChatTranscript'
 import { slashCommandState } from './chatSlashCommands'
 import ChatComposerBar from './ChatComposerBar'
-import ChatAgentPeek from './ChatAgentPeek'
+import ChatAgentList from './ChatAgentList'
 import ChatControls from './ChatControls'
 import ChatHistoryModal from './ChatHistoryModal'
 import ChatSetupGate from './ChatSetupGate'
@@ -102,8 +102,9 @@ const ChatSessionBody: Component<ChatSessionBodyProps> = props => {
             class={column() ? styles.columnComposer : styles.paneComposer}
             data-testid={props.composerTestId}
         >
-            <Show when={props.session}>
-                {s => <ChatAgentPeek agents={s().subagents()} />}
+            {/* Keyed, so a list unfolded in one chat is not unfolded in the next one shown here. */}
+            <Show when={props.session} keyed>
+                {s => <ChatAgentList agents={s.subagents()} />}
             </Show>
             <ChatComposerBar
                 session={props.session}

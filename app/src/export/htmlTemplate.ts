@@ -261,6 +261,8 @@ ${exportListCss(p, rule, codePx, bodySizePx)}
                   min-width: round(up, 12px - var(--ascii-corner-w, 10px) / 2 + (var(--callout-word, 4) + .75) * 1ch, var(--ascii-pitch, 14px));
                   background: ${p.bg}; color: var(--callout-color); font-family: ${p.monoFont}; font-size: 12px; font-weight: 400;
                   line-height: var(--ascii-tile-h, 18px); }
+  /* the frame lies over the callout's text, so it lets clicks through to the links in it */
+  .callout-edges, .callout-title::before { pointer-events: none; }
   .callout-edges { position: absolute; inset: 0; border: 0 solid transparent;
                    border-width: calc(var(--ascii-tile-h, 18px) / 2) calc(var(--ascii-corner-w, 10px) / 2); }
   .callout-title::before { content: ''; position: absolute; inset: 9px 5px; border: 1px dashed ${p.border}; }

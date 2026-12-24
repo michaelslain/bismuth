@@ -144,6 +144,13 @@ describe('pre / .callout stay on the RULE_PX baseline grid (GitHub issue #9 foll
         ).toBe(1)
     })
 
+    test('the frame over a callout lets clicks through to its links', () => {
+        const out = wrapHtmlDocument('<p>x</p>', 'N')
+        expect(out).toMatch(
+            /\.callout-edges, \.callout-title::before \{ pointer-events: none; \}/,
+        )
+    })
+
     test("a callout type's word takes the palette's colour on the page's own ground", () => {
         const p = DEFAULT_PALETTE.light
         const out = wrapHtmlDocument('<p>x</p>', 'N', p)
