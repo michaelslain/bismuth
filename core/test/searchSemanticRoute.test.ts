@@ -45,8 +45,10 @@ function fixture(opts: { restricted?: boolean; chat?: boolean } = {}) {
         },
     })
     const channel = createSemanticChannel({ makeEmbedder, vectorsDir: tempDir('rc-') })
+    // Without this the chat half of the search loads the real model, which a fresh home has to download.
+    process.env.CLAUDE_CONFIG_DIR = tempDir('claude-')
+    configureChatEmbed({ channel, vectorsDir: tempDir('cv-'), syncDebounceMs: 10, storeDebounceMs: 10 })
     if (opts.chat) {
-        process.env.CLAUDE_CONFIG_DIR = tempDir('claude-')
         const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', encodeProjectDir(vault))
         const at = '2026-10-20T10:00:00'
         const lines = [
@@ -55,7 +57,6 @@ function fixture(opts: { restricted?: boolean; chat?: boolean } = {}) {
         ]
         mkdirSync(dir, { recursive: true })
         writeFileSync(join(dir, 'sess-1.jsonl'), lines.join('\n') + '\n')
-        configureChatEmbed({ channel, vectorsDir: tempDir('cv-'), syncDebounceMs: 10, storeDebounceMs: 10 })
     }
     configureVaultEmbed({ channel, vectorsDir: tempDir('vv-'), syncDebounceMs: 10, storeDebounceMs: 10 })
     return { vault, memory: tempDir('mem-') }
