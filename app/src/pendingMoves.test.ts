@@ -5,7 +5,7 @@ import { moveOpen, moveOver } from './pendingMoves'
 const originalBase = apiBase()
 const g = globalThis as { window?: unknown }
 const originalWindow = g.window
-let told: { from: string; to: string; failed?: boolean }[] = []
+let told: { from: string; to: string; failed?: boolean; asked?: unknown }[] = []
 let onTold: () => void = () => {}
 
 beforeEach(() => {
@@ -49,7 +49,7 @@ describe('a move that has not landed', () => {
         await Promise.all([moving, all])
         expect(core.asked).toEqual(['read /file?path=b/a/n.md', 'save b/a/n.md', 'write b/a/m.md'])
         expect(moveOver('b/a/n.md')).toBeUndefined()
-        expect(told).toEqual([{ from: 'a', to: 'b/a' }])
+        expect(told).toEqual([{ from: 'a', to: 'b/a', asked: { from: 'a', to: 'b/a' } }])
     })
 
     test('holds a read made while the tabs are being told', async () => {
@@ -79,8 +79,41 @@ describe('a move that has not landed', () => {
         core.fail(new Error('taken'))
         await expect(moving).rejects.toThrow('taken')
         await write
-        expect(told[1]).toEqual({ from: 'b/a', to: 'a', failed: true })
+        expect(told[1]).toEqual({ from: 'b/a', to: 'a', failed: true, asked: { from: 'a', to: 'b/a' } })
         expect(core.asked).toEqual(['write a/s.sheet'])
+    })
+})
+
+describe('the tags note and the ink of a file that moves', () => {
+    const rename = (from: string, to: string) => moveOpen(from, to, () => api.move(from, to))
+
+    test('wait for it, and other names do not', async () => {
+        const core = slowMove()
+        const moving = rename('a.png', 'b.png')
+        const all = Promise.all([api.read('b.png.md'), api.read('b.png.draw')])
+        await api.read('b.md')
+        expect(core.asked).toEqual(['read /file?path=b.md'])
+        core.land()
+        await Promise.all([moving, all])
+        expect(core.asked).toHaveLength(3)
+    })
+
+    test('a drawing beside a folder of its name is no part of it', async () => {
+        const core = slowMove()
+        const moving = rename('a', 'b')
+        await api.read('b.draw')
+        core.land()
+        await moving
+    })
+
+    test('a save that follows lands on the old name when the move fails', async () => {
+        const core = slowMove()
+        const moving = rename('a.png', 'b.png')
+        const save = api.writeCheckedFollowing('b.png.md', 'x', '')
+        core.fail(new Error('no'))
+        await expect(moving).rejects.toThrow('no')
+        await save
+        expect(core.asked).toEqual(['save a.png.md'])
     })
 })
 
@@ -125,6 +158,54 @@ describe('a held write when moves overlap', () => {
         answers.a!.fail()
         await Promise.all([outer, write])
         expect(log).toEqual(['landed c', 'write b/a/c/s.sheet'])
+    })
+
+    test('goes on to where the old folder was sent, when its own move fails', async () => {
+        const own = go('a/s.sheet', 'b/s.sheet')
+        const folder = go('a', 'c')
+        const write = api.write('b/s.sheet', 'x')
+        answers.a!.land()
+        await folder
+        answers['a/s.sheet']!.fail()
+        await Promise.all([own, write])
+        expect(log).toEqual(['landed a', 'write c/s.sheet'])
+        // and the tab goes there too, not to the folder that is gone
+        expect(told.at(-1)).toMatchObject({ from: 'b/s.sheet', to: 'c/s.sheet', failed: true })
+    })
+
+    test('the same, asked for once the folder has already gone', async () => {
+        const own = go('a/s.sheet', 'b/s.sheet')
+        const folder = go('a', 'c')
+        answers.a!.land()
+        await folder
+        const write = api.write('b/s.sheet', 'x')
+        answers['a/s.sheet']!.fail()
+        await Promise.all([own, write])
+        expect(log).toEqual(['landed a', 'write c/s.sheet'])
+    })
+
+    test('a folder that was refused too keeps the sheet where it was', async () => {
+        const own = go('a/s.sheet', 'b/s.sheet')
+        const folder = go('a', 'c')
+        const write = api.write('b/s.sheet', 'x')
+        answers['a/s.sheet']!.fail()
+        await own
+        answers.a!.fail()
+        await Promise.all([folder, write])
+        expect(log).toEqual(['write a/s.sheet'])
+        expect(told.slice(-2)).toMatchObject([{ to: 'c/s.sheet' }, { from: 'c', to: 'a', failed: true }])
+    })
+
+    test('a file that takes the folder name after it does not draw the write along', async () => {
+        const own = go('a/s.sheet', 'b/s.sheet')
+        const away = go('c', 'd')
+        const folder = go('a', 'c')
+        const write = api.write('b/s.sheet', 'x')
+        answers['a/s.sheet']!.fail()
+        answers.c!.land()
+        answers.a!.land()
+        await Promise.all([own, away, folder, write])
+        expect(log.at(-1)).toBe('write c/s.sheet')
     })
 
     test('follows a move asked for after it', async () => {

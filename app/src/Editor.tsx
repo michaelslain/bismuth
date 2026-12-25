@@ -1216,7 +1216,19 @@ export function Editor(props: {
     // Awaitable flush, for the rename flows: callers (NoteTitle / file-tree rename) await this so the
     // current buffer is on disk at the OLD path BEFORE the move runs — otherwise the path-change
     // cleanup below would write it to the old path AFTER the move and re-create it as an orphan (B6).
+    // One asked for while another is still writing waits for it, and tries again what it could not save.
+    let flushing: Promise<void> | undefined
     const flushSaveAsync = async (): Promise<void> => {
+        while (flushing) await flushing.catch(() => {})
+        const mine = flushPending()
+        flushing = mine
+        try {
+            await mine
+        } finally {
+            if (flushing === mine) flushing = undefined
+        }
+    }
+    const flushPending = async (): Promise<void> => {
         if (!pendingSave || !view || !activePath) return
         clearTimeout(saveTimer)
         const path = activePath

@@ -63,9 +63,8 @@ import type {
 } from '../../../core/src/drawing/pdfHighlights'
 import { pushFailureToast } from '../ui/ToastHost'
 import { registerSidecarFlush } from '../editorRegistry'
-import { followMoves, moveMark } from '../editor/moveTrail'
+import { deletedSince, followMoves, moveMark, type MoveMark } from '../editor/moveTrail'
 import { originOf } from '../fileOrigin'
-import { isUnder } from '../fileTreeOps'
 import { onServerChange } from '../serverVersion'
 import { mergeDoc, mergeInk } from './mergeInk'
 import { cancelSelfWrite, expectSelfWrite, pdfReplaced } from './pdfDocCache'
@@ -82,18 +81,9 @@ const SAVE_DELAY = 600
 /** A save that keeps failing retries at 600ms, doubling, up to this. */
 const RETRY_CAP = 30000
 
-/** What the app has deleted, in order: a save still waiting to be sent must not bring it back. */
-const deletions: string[] = []
-if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-    window.addEventListener('bismuth-deleted', e => {
-        const path = (e as CustomEvent<unknown>).detail
-        if (typeof path === 'string') deletions.push(path)
-    })
-}
-
 /** Where `path` is after the moves since `mark`. `<file>.<ext>.draw` also moves with `<file>.<ext>`,
  *  which is the only path such a move names. */
-function followInk(path: string, mark: number): string {
+function followInk(path: string, mark: MoveMark): string {
     const moved = followMoves(path, mark)
     if (moved !== path || !/\.[^./]+\.draw$/.test(path)) return moved
     return `${followMoves(path.slice(0, -'.draw'.length), mark)}.draw`
@@ -270,9 +260,10 @@ type Session = {
     pdfOnly: Highlight[][] | null
     /** Moved from the sidecar on open; the first PDF report afterwards is merged with them. */
     migrated: Migrated | null
-    /** The moves and deletions already taken into `sidecar` and `binary`. */
-    moveMark: number
-    deletedMark: number
+    /** When the files had the paths in `sidecar` and `binary`. */
+    moveMark: MoveMark
+    /** They were deleted in the app. */
+    gone?: boolean
     /** The store has switched away from this file or closed. */
     left?: boolean
     /** The save running now, or the last one, did not land. */
@@ -343,8 +334,7 @@ export default function createAnnotationStore(
         fileIds: new Map(),
         pdfOnly: null,
         migrated: null,
-        moveMark: 0,
-        deletedMark: 0,
+        moveMark: moveMark(),
     }
     // Saves run one after another: two overlapping read-modify-writes of one PDF would lose edits.
     let saveChain: Promise<void> = Promise.resolve()
@@ -407,11 +397,13 @@ export default function createAnnotationStore(
     }
     /** The file is at `path` now, holding `onDisk`. */
     const goTo = (sess: Session, path: string, onDisk: string) => {
+        settle(sess)
         if (standalone(sess)) {
             sess.toldAt ??= sess.sidecar
             sess.binary = path
         }
         sess.sidecar = path
+        sess.moveMark = moveMark()
         sess.onDisk = onDisk
     }
     /** A standalone drawing found renamed outside the app is told like any other move, so its tab follows
@@ -590,10 +582,12 @@ export default function createAnnotationStore(
     const settle = (sess: Session): boolean => {
         const sidecar = followInk(sess.sidecar, sess.moveMark)
         const binary = followMoves(sess.binary, sess.moveMark)
-        sess.moveMark = moveMark()
+        sess.gone ||= deletedSince(sess.sidecar, sess.moveMark) || deletedSince(sess.binary, sess.moveMark)
+        // a new mark only with a new path: one made while another file is asked to take this name would mix them up
+        if (sidecar !== sess.sidecar || binary !== sess.binary) sess.moveMark = moveMark()
         sess.sidecar = sidecar
         sess.binary = binary
-        return !deletions.slice(sess.deletedMark).some(gone => isUnder(sidecar, gone) || isUnder(binary, gone))
+        return !sess.gone
     }
 
     /** One save of `d`. Never rejects. */
@@ -927,7 +921,6 @@ export default function createAnnotationStore(
                 pdfOnly: null,
                 migrated: null,
                 moveMark: moveMark(),
-                deletedMark: deletions.length,
             }
             session = sess
             setHighlightStore('sidecar')

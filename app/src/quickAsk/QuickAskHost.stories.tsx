@@ -17,8 +17,11 @@ import { getChatInstruction } from '../chat/chatContext'
 import { makeStubChatSession } from '../chat/_stubChatSession'
 import type { ChatSession } from '../chat/chatSession'
 import { applyChatFrame, type TurnItem } from '../chat/chatTranscriptLogic'
+import { setEditorFlush, unregisterEditor } from '../editorRegistry'
+import { notePathFacet } from '../editor/tableState'
 import Text from '../ui/Text'
 import TextButton from '../ui/TextButton'
+import { dismissToast, ToastHost, toasts } from '../ui/ToastHost'
 import QuickAskHost from './QuickAskHost'
 import { applyMessage, QUICK_ASK_INSTRUCTION } from './quickAskLogic'
 import {
@@ -178,7 +181,7 @@ function closeLikeHost(): void {
 }
 
 function stage(
-    opts: { trusted?: boolean; auto?: boolean; connected?: boolean } = {},
+    opts: { trusted?: boolean; auto?: boolean; connected?: boolean; diskFull?: boolean } = {},
 ): JSX.Element {
     fakes.clear()
     const [note, setNote] = createSignal<NotePath>('notes/fox.md')
@@ -206,11 +209,14 @@ function stage(
     }
     onMount(() => {
         view = new EditorView({
-            state: EditorState.create({ doc: NOTES[note()] }),
+            state: EditorState.create({ doc: NOTES[note()], extensions: notePathFacet.of('notes/fox.md') }),
             parent: host,
         })
+        const shown = view
+        if (opts.diskFull) setEditorFlush(shown, () => Promise.reject(new Error('disk full')))
         window.addEventListener('keydown', onKey)
         onCleanup(() => {
+            unregisterEditor(shown)
             window.removeEventListener('keydown', onKey)
             closeQuickAsk()
             view?.destroy()
@@ -274,6 +280,7 @@ function stage(
                 }}
                 isTrusted={opts.trusted ? () => true : undefined}
             />
+            <ToastHost />
         </div>
     )
 }
@@ -379,6 +386,30 @@ export const AskThenApply: Story = {
         fake().token('Changed "quick" to "swift" in notes/fox.md.')
         fake().done()
         await waitFor(() => expect(fake().order[4]).toBe('mode:default'))
+    },
+}
+
+/** The note cannot be saved, so the file lacks what was typed and the agent would edit the wrong text: a
+ *  toast says nothing was applied, nothing is sent, and `[ apply ]` stays there to try again. */
+export const ApplyCannotSave: Story = {
+    name: 'apply cannot save the note',
+    render: () => stage({ trusted: true, auto: false, diskFull: true }),
+    play: async ({ canvasElement }) => {
+        const body = within(document.body)
+        for (const t of [...toasts()]) dismissToast(t.id)
+        await mounted(canvasElement)
+        showNote!('notes/fox.md')
+        cmdK()
+        await waitFor(() => expect(fake()?.order).toEqual(['mode:default']))
+        fake().ask('synonym for quick?')
+        fake().token('**swift** reads best: "the swift brown fox".')
+        fake().done()
+        const apply = await body.findByRole('button', { name: 'apply' })
+        await waitFor(() => expect(apply).toBeEnabled())
+        await userEvent.click(apply)
+        await body.findByText(/Couldn't save fox\.md, so nothing was applied/)
+        await expect(fake().order).toEqual(['mode:default'])
+        await expect(apply).toBeEnabled()
     },
 }
 

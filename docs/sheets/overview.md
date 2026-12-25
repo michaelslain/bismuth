@@ -26,7 +26,7 @@ Right-click a folder in the file tree and choose **New Spreadsheet** to make `Un
 
 The editor has the usual ribbon and formula bar, with cell editing, formulas, formatting, sorting and column filters. Cell text uses Monaspace Xenon, and the editor's colours follow your app theme, switching live when you change it.
 
-Edits save by themselves 750 ms after you stop typing. Opening a sheet and clicking around without changing anything writes nothing.
+Edits save by themselves 750 ms after you stop typing, and at once when you close the tab, or move, rename or delete the sheet or a folder it is in. Closing the tab or moving the sheet also saves what is still being typed in a cell. An edit that cannot be saved shows a message, stays in the open sheet and is tried again with the next edit; a move or a delete asked for meanwhile is refused. Quitting sends the last finished edit without waiting for it to land, so give a sheet a second before you quit. Opening a sheet and clicking around without changing anything writes nothing.
 
 If another program changes the file while you have it open and you have no unsaved edits, the sheet reloads from disk. The reload is skipped while you have edits in flight, so your changes are never overwritten. If the new content is not valid JSON, or the file is deleted, the sheet keeps showing the last good workbook.
 
@@ -57,7 +57,7 @@ Univer writes more fields (`id`, `name`, styles and so on), and the file holds w
 
 ## How it works
 
-`SheetView.tsx` owns the Solid lifecycle, `sheet/univerSheet.ts` adapts Univer, `sheet/snapshot.ts` parses and serialises, and `sheet/sync.ts` guards reloads. `snapshot.ts` has no Univer, canvas or DOM dependency, so Bun tests it directly.
+`SheetView.tsx` owns the Solid lifecycle, `sheet/univerSheet.ts` adapts Univer, `sheet/snapshot.ts` parses and serialises, `sheet/sheetSaver.ts` decides when an edit is written, and `sheet/sync.ts` guards reloads. `snapshot.ts` has no Univer, canvas or DOM dependency, so Bun tests it directly.
 
 ### Code-split bundle
 
@@ -65,7 +65,7 @@ The editor uses `@univerjs/presets` 0.25 and is large, so `SheetView` loads it w
 
 ### Mount and remount
 
-`mountSheet({ container, data?, onChange, dark? })` returns a `SheetHandle` with `getSnapshot()` (the active workbook's `save()`), `setDark(dark)` and `dispose()` (safe to call repeatedly). Univer rendered blank when it was disposed and re-created into the same node, so each mount creates a fresh child `<div class="bismuth-sheet">` inside the caller's stable container and removes it on dispose. External-reload remounts depend on this.
+`mountSheet({ container, data?, onChange, dark? })` returns a `SheetHandle` with `getSnapshot()` (the active workbook's `save()`), `commitEdit()` (puts what is being typed in a cell into the workbook), `setDark(dark)` and `dispose()` (safe to call repeatedly). Univer rendered blank when it was disposed and re-created into the same node, so each mount creates a fresh child `<div class="bismuth-sheet">` inside the caller's stable container and removes it on dispose. External-reload remounts depend on this.
 
 After `createWorkbook`, every sheet gets the default cell style `{ ff: "Monaspace Xenon" }`. This happens before `onChange` is wired, so it counts as part of the baseline and is not a user edit.
 
@@ -73,11 +73,12 @@ After `createWorkbook`, every sheet gets the default cell style `{ ff: "Monaspac
 
 `SheetView` props are `{ path: string; onSaved?: () => void }`.
 
-1. On mount it reads the file with `api.read`, parses it, and mounts. Right after mounting it sets `lastWrittenText` to `serializeSnapshot(handle.getSnapshot())`. Univer fires commands during its own mount (selection setup, render pass); with the baseline set, they compare equal and cause no write.
-2. Every data-mutating Univer command sets `dirty` and calls a 750 ms debounced `save()`. The save serialises the snapshot; if the text equals `lastWrittenText` it clears `dirty` and skips the write; otherwise it calls `api.write`, updates `lastWrittenText`, clears `dirty` and calls `onSaved`. Clearing `dirty` on a skipped write matters: a flag left `true` would block every later external reload.
-3. `onServerChange` is registered synchronously, not inside the async `onMount`, so the component's `onCleanup` owns its cleanup. On a change that names the file, or names none, while clean, it reads the disk text and calls `isExternalChange`. A `true` result disposes the old instance and mounts a fresh one.
-4. A `createEffect` over `settings.appearance` calls `handle.setDark(!resolveAppearance(settings.appearance).isLight)`.
-5. Cleanup unsubscribes the listener, cancels the pending save and disposes Univer.
+1. On mount it reads the file with `api.read`, parses it, and mounts. Right after mounting it calls the saver's `baseline` with `serializeSnapshot(handle.getSnapshot())`. Univer fires commands during its own mount (selection setup, render pass); with the baseline set, they compare equal and cause no write.
+2. Every data-mutating Univer command calls the saver's `changed()`, which saves 750 ms after the last one. A save serialises the snapshot and skips the write when the text equals the last one on disk; otherwise it calls `api.write` and `onSaved`. Writes run one at a time, and an edit counts as unsaved until its write lands, so a failed one is sent again by the next edit or flush.
+3. A move or a delete made in the app first awaits the sheet's `flush`, registered with `registerSidecarFlush` in `editorRegistry.ts`. It commits the cell being edited, saves, and rejects when it cannot, which stops the move. When the pane's path then changes, `holdFile` in `editor/moveTrail.ts` tells the same file moved, whose workbook stays as it is, from another file, for which the pane saves the first and opens the second. A write at the new path waits for the move and lands where the file is afterwards (`api.write` with the held file's mark, resolved by `settledPath`): the log of moves is replayed from when the sheet was opened, so a refused move of another file to the sheet's name does not draw the edit away.
+4. `onServerChange` is registered synchronously, not inside the async `onMount`, so the component's `onCleanup` owns its cleanup. On a change that names the file, or names none, while nothing is unsaved, it reads the disk text, ignores a blank one (a missing file reads as blank) and calls `isExternalChange`. A `true` result disposes the old instance and mounts a fresh one.
+5. A `createEffect` over `settings.appearance` calls `handle.setDark(!resolveAppearance(settings.appearance).isLight)`.
+6. Cleanup unsubscribes the listener, commits the cell being edited, takes the last snapshot, disposes Univer and saves. A sheet deleted in the app is not written, so the delete holds.
 
 `isExternalChange({ path, changedPaths, isDirty, diskText, lastWrittenText, lastReadText })` in `sync.ts` is pure. It returns `true` only when `changedPaths` includes `path` or is empty (any file may have changed), `isDirty` is `false`, and `diskText` is neither `lastWrittenText` nor `lastReadText`, the file's text as the pane read it. The `lastWrittenText` test filters the echo: every `api.write` comes back over SSE, and without it the sheet would reload after each save.
 
@@ -91,4 +92,4 @@ The toolbar icons are re-skinned with Lucide glyphs through a second, generated 
 
 `snapshotToHtmlTable()` in `export/sheetHtml.ts` picks the first id in `sheetOrder` that exists in `sheets` (falling back to key order), finds the largest populated row and column, and writes a `<table>` whose empty cells are empty `<td>`. Each value goes through `renderCellHtml` (inline markdown and math, sanitised).
 
-Source: `app/src/SheetView.tsx`, `app/src/sheet/snapshot.ts`, `app/src/sheet/sync.ts`, `app/src/sheet/univerSheet.ts`, `app/src/global.css`, `app/src/export/sheetHtml.ts`, `app/src/export/formats.ts`, `app/src/PaneContent.tsx`, `app/src/FileTree.tsx`, `app/src/App.tsx`
+Source: `app/src/SheetView.tsx`, `app/src/sheet/snapshot.ts`, `app/src/sheet/sync.ts`, `app/src/sheet/sheetSaver.ts`, `app/src/sheet/univerSheet.ts`, `app/src/global.css`, `app/src/export/sheetHtml.ts`, `app/src/export/formats.ts`, `app/src/PaneContent.tsx`, `app/src/FileTree.tsx`, `app/src/App.tsx`

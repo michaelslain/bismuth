@@ -171,7 +171,8 @@ import type { GcalStatus } from '../../core/src/gcal'
 import type { SyncResult } from '../../core/src/gcal/sync'
 import type { PdfHighlightEdits } from '../../core/src/pdfHighlightStore'
 import type { PdfHighlightRead } from '../../core/src/drawing/pdfHighlights'
-import { moveOver, writeOver } from './pendingMoves'
+import { moveMark, settledPath, type MoveMark } from './editor/moveTrail'
+import { moveOver } from './pendingMoves'
 import { plural } from './plural'
 import { sleep } from './debounce'
 import type {
@@ -528,6 +529,11 @@ const onceMoved = <T>(path: string, run: () => Promise<T>): Promise<T> => {
     const over = moveOver(path)
     return over ? over.then(run) : run()
 }
+/** Run a write where the file that had `path` at `mark` is once its moves are over. */
+const whereItIs = <T>(path: string, mark: MoveMark, write: (at: string) => Promise<T>): Promise<T> => {
+    const at = settledPath(path, mark)
+    return typeof at === 'string' ? write(at) : at.then(write)
+}
 const postJson = <T>(path: string, body: unknown) =>
     transport.postJson<T>(path, body)
 
@@ -672,10 +678,10 @@ export const api = {
         transport.stageTmpFile(name, bytes),
     // The server exposes file writes as PUT /file (POST /file 404s) — use PUT so
     // editor autosave + .settings persistence actually reach disk.
-    write: (path: string, contents: string) => {
-        const save = (at: string) => put('/file', { path: at, contents }).then(() => {})
-        return writeOver(path)?.then(save) ?? save(path)
-    },
+    /** Held by a move, it lands where the file is when the move is over, back at the old path when it failed.
+     *  `mark`: when the file had `path`, for a writer that has held it since (moveTrail.ts `holdFile`). */
+    write: (path: string, contents: string, mark = moveMark()) =>
+        whereItIs(path, mark, at => put('/file', { path: at, contents }).then(() => {})),
     // Optimistic-concurrency write (#46): only writes if the file still holds `baseText`; a
     // mismatch resolves a conflict instead of throwing, so the note editor's autosave can merge the
     // two edits (see app/src/editor/saveReconcile.ts) rather than silently overwrite a concurrent
@@ -687,6 +693,9 @@ export const api = {
                 ? transport.writeFileChecked(path, contents, baseText, opts)
                 : transport.writeFileChecked(path, contents, baseText),
         ),
+    /** `writeChecked` that goes where the file is, as `write` does. */
+    writeCheckedFollowing: (path: string, contents: string, baseText: string, mark = moveMark()) =>
+        whereItIs(path, mark, at => transport.writeFileChecked(at, contents, baseText)),
     backup: () => post('/backup', {}).then(() => {}),
     // `snippetLimit` caps snippets PER NOTE (the switcher sends 3); results themselves are
     // uncapped — every matching note comes back. Omitted when undefined so the server's own

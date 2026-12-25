@@ -8,14 +8,15 @@
 // frontmatter half only: `api.read` on path change, debounced by `settings.editor.autoSaveDelay`,
 // `api.writeChecked` against the last-known disk text, conflict -> reload + toast,
 // `registerSidecarFlush` so FileTree's move/delete protocol can await a pending save, flush on
-// path switch / window blur / beforeunload / pagehide / cleanup. This store keeps that shape and
+// path switch / window blur / beforeunload / pagehide / cleanup. A move of the file is no switch: what is
+// shown and typed stays and is saved at the new path, or at the old one again when the move fails. This store keeps that shape and
 // adds the scratch-block half: the file's BODY (everything after the frontmatter fence,
 // companionDoc.ts's splitCompanion) is parsed/serialized by core/src/scratchNotes.ts, and a save
 // writes frontmatter + blocks together — never two separate writes racing each other.
 //
 // Must be called under a Solid owner (a component body, or createRoot) — it registers effects and
 // cleanup that need somewhere to be disposed.
-import { createEffect, createSignal, on, onCleanup } from 'solid-js'
+import { createEffect, createSignal, on, onCleanup, untrack } from 'solid-js'
 import type { Accessor } from 'solid-js'
 import { api } from '../api'
 import { companionPathFor } from '../../../core/src/fileKinds'
@@ -35,6 +36,7 @@ import type { AnnotationLoadState, CompanionStore } from './annotationTypes'
 import { pushToast, pushFailureToast } from '../ui/ToastHost'
 import { settings } from '../settings'
 import { registerSidecarFlush } from '../editorRegistry'
+import { holdFile } from '../editor/moveTrail'
 import { onServerChange } from '../serverVersion'
 
 export default function createCompanionStore(
@@ -47,7 +49,6 @@ export default function createCompanionStore(
         createSignal<AnnotationLoadState>('loading')
     const [revision, setRevision] = createSignal(0)
 
-    let companionPath = ''
     // The RAW frontmatter as actually read from disk — '' when the file has none, never coerced
     // to EMPTY_FRONTMATTER the way `frontmatterText` (the display/edit signal) is. Used at write
     // time so a companion whose frontmatter was genuinely absent doesn't gain the template fence
@@ -62,6 +63,11 @@ export default function createCompanionStore(
     // which matters for the missing-frontmatter case above. Reset on every load.
     let frontmatterEdited = false
     let loadToken = 0
+    /** Why the last write failed. */
+    let saveError: unknown
+    let file = holdFile(untrack(binaryPath))
+    const companionPath = () => companionPathFor(file.at())
+    let unregister = () => {}
     let saveTimer: ReturnType<typeof setTimeout> | undefined
     // The write-ordering chain: resolves to the text NOW on disk, best as this store knows it — the
     // one signal `flushSave` reads for both "does a companion already exist" and a write's
@@ -92,9 +98,9 @@ export default function createCompanionStore(
     // protocol (registered below via registerSidecarFlush) and a consumer's own cleanup — rather
     // than merely scheduled.
     //
-    // `path` and this flush's BODY content (`nextFrontmatter`, `nextBlocks`, `serializedBody`) are
+    // `file` and this flush's BODY content (`nextFrontmatter`, `nextBlocks`, `serializedBody`) are
     // captured SYNCHRONOUSLY, right here — that is what makes the path-switch flush
-    // (registerSidecarFlush's onCleanup call, below) correct: `companionPath`/`frontmatterText()`/
+    // (registerSidecarFlush's onCleanup call, below) correct: `file`/`frontmatterText()`/
     // `blocks()` are single shared variables the NEXT binary's load effect reassigns synchronously
     // and immediately after cleanup runs, so capturing them any later would risk this flush
     // silently writing the wrong (new) binary's edit to the wrong (old) path, or vice versa. Only
@@ -106,13 +112,13 @@ export default function createCompanionStore(
     const flushSave = (): Promise<void> => {
         clearTimeout(saveTimer)
         saveTimer = undefined
-        if (!dirty) return Promise.resolve()
+        if (!dirty) return pendingBaseText.then(() => undefined) // one may still be writing
         // A read that failed (403, network error — NOT a missing file, which GET /file answers
         // with 200 + '' and is the ordinary "no companion yet" case) never writes: risking a
         // clobber of a file this session never actually saw is worse than dropping the edit.
         if (loadState() !== 'ready') return Promise.resolve()
         dirty = false
-        const path = companionPath
+        const of = file
         const token = loadToken
         const nextFrontmatter = frontmatterText()
         const nextBlocks = blocks()
@@ -129,6 +135,7 @@ export default function createCompanionStore(
         const serializedBody = serializeScratch(bodyRest, nextBlocks)
 
         const run: Promise<string> = pendingBaseText.then(baseText => {
+            if (of.deleted()) return baseText // a write would bring its note back
             if (!shouldWriteCompanionDoc(baseText, nextFrontmatter, nextBlocks))
                 return baseText
             // A companion missing until now, written only because a block carries text, still
@@ -149,8 +156,17 @@ export default function createCompanionStore(
             // bytes this save would write are identical to what's already on disk, so skip the
             // round trip rather than sending a write (and touching mtime/history) for nothing.
             if (joined === baseText) return baseText
-            return api.writeChecked(path, joined, baseText).then(
+            const write = async () => {
+                for (;;) {
+                    const at = of.at()
+                    const res = await api.writeCheckedFollowing(companionPathFor(of.path), joined, baseText, of.mark)
+                    // moved while the write was out, so it was refused at a name that is gone
+                    if (!res.conflict || of.at() === at) return res
+                }
+            }
+            return write().then(
                 async res => {
+                    saveError = undefined
                     // A different binary loaded meanwhile: still report what THIS write produced
                     // so the chain stays coherent for anyone still awaiting it, but never let a
                     // stale result touch the CURRENT load's displayed state.
@@ -159,17 +175,18 @@ export default function createCompanionStore(
                     if (res.conflict) {
                         // renamed outside the app: start over on what is at this file's name now
                         const now =
-                            res.movedTo === undefined ? res.current : await api.read(path, { fresh: true })
+                            res.movedTo === undefined ? res.current : await api.read(companionPath(), { fresh: true })
                         if (token !== loadToken) return now
                         applyLoadedText(now)
                         pushToast(
-                            `${path.split('/').pop()} changed elsewhere — reloaded its notes.`,
+                            `${companionPath().split('/').pop()} changed elsewhere — reloaded its notes.`,
                         )
                         return now
                     }
                     return joined
                 },
                 (e: unknown) => {
+                    saveError = e
                     if (token === loadToken) {
                         dirty = true // the edit is still live in memory — retry on next debounce
                         pushFailureToast(`Couldn't save notes: ${(e as Error).message}`, e)
@@ -181,18 +198,38 @@ export default function createCompanionStore(
         pendingBaseText = run
         return run.then(() => undefined)
     }
+    /** What a move or a delete waits for (registerSidecarFlush): everything typed, meanwhile too, is on disk.
+     *  Rejects when it is not, so the move stops instead of leaving it behind. */
+    const flushAll = async (): Promise<void> => {
+        do {
+            saveError = undefined
+            await flushSave()
+            if (saveError !== undefined) throw saveError
+        } while (dirty && loadState() === 'ready')
+    }
     const scheduleSave = () => {
         clearTimeout(saveTimer)
         saveTimer = setTimeout(flushSave, settings.editor.autoSaveDelay)
     }
 
     createEffect(
-        on(binaryPath, path => {
+        on(binaryPath, (path, before) => {
+            const moved = before !== undefined && file.isAt(path)
+            const leave = unregister
+            if (moved && loadState() === 'ready') {
+                // The same file at another path: what is shown and typed stays, and its saves go there.
+                unregister = registerSidecarFlush(path, flushAll)
+                leave()
+                return
+            }
+            // Another file: the old one's pending edit goes to the old path, before its state is replaced.
+            // Unregistered after the flush settles, so a flush FileTree triggers meanwhile still finds it.
+            if (before !== undefined) void flushSave().then(leave)
             const token = ++loadToken
-            companionPath = companionPathFor(path)
+            file = holdFile(path)
             dirty = false
             setLoadState('loading')
-            api.read(companionPath, { fresh: true }).then(
+            api.read(companionPath(), { fresh: true }).then(
                 text => {
                     if (token !== loadToken) return
                     applyLoadedText(text)
@@ -214,16 +251,10 @@ export default function createCompanionStore(
             // flush-before-move/delete protocol (flushSidecarsAtOrUnder) can find and await it —
             // this writer has no EditorView, so it takes no part in the CodeMirror-only flushers
             // otherwise.
-            const unregister = registerSidecarFlush(path, flushSave)
-            // Flush the OLD path's pending edit (if any) before switching to the new one, and on
-            // unmount — mirrors createAnnotationStore.ts's identical lifecycle. Unregister AFTER
-            // the flush settles (not before), so a flush FileTree triggers mid-teardown can still
-            // find this entry.
-            onCleanup(() => {
-                void flushSave().then(unregister)
-            })
+            unregister = registerSidecarFlush(path, flushAll)
         }),
     )
+    onCleanup(() => void flushSave().then(unregister))
 
     // Reconcile an EXTERNAL write to the companion (the daemon's `bismuth prop set`, a pane
     // editing `<file>.md`, a sync) into the open preview — without this the strip shows the text
@@ -237,20 +268,22 @@ export default function createCompanionStore(
         if (loadState() === 'loading') return
         const chain = pendingBaseText
         const known = await chain
+        const path = companionPath()
         let text: string
         try {
-            text = await api.read(companionPath)
+            text = await api.read(path)
         } catch {
             return // read failed or the file vanished; keep what is shown
         }
-        if (token !== loadToken || pendingBaseText !== chain) return
+        // moved while it was read: that name may have held nothing
+        if (token !== loadToken || pendingBaseText !== chain || companionPath() !== path) return
         if (dirty || saveTimer !== undefined) return
         if (text === known && loadState() === 'ready') return // our own save's echo, or no change
         applyLoadedText(text)
         setLoadState('ready')
     }
     const offServerChange = onServerChange(c => {
-        if (c.paths.length === 0 || c.paths.includes(companionPath))
+        if (c.paths.length === 0 || c.paths.includes(companionPath()))
             void reconcileExternal()
     })
     onCleanup(offServerChange)

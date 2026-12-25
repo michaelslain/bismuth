@@ -13,6 +13,8 @@ import type { WorkbookSnapshot } from './snapshot'
 export interface SheetHandle {
     /** Current workbook state as a plain JSON-serializable snapshot. */
     getSnapshot(): WorkbookSnapshot
+    /** Put what is being typed in a cell into the workbook. Undefined when no cell is being edited. */
+    commitEdit(): Promise<unknown> | undefined
     /** Toggle Univer's dark mode at runtime (no remount needed). */
     setDark(dark: boolean): void
     /** Tear down the Univer instance and free the container. */
@@ -77,6 +79,10 @@ export function mountSheet(opts: MountOptions): SheetHandle {
             univerAPI
                 .getActiveWorkbook()!
                 .save() as unknown as WorkbookSnapshot,
+        commitEdit: () => {
+            const book = univerAPI.getActiveWorkbook()
+            return book?.isCellEditing() ? book.endEditingAsync(true) : undefined
+        },
         setDark: (dark: boolean) => univerAPI.toggleDarkMode(dark),
         dispose: () => {
             try {

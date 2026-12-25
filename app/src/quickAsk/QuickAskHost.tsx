@@ -16,6 +16,8 @@ import { daemonName } from '../daemon/daemonIdentityLogic'
 import type { NoteCandidate } from '../editor/wikilink'
 import type { MemoryCandidate } from '../../../core/src/memoryRef'
 import { flushEditorByPath } from '../editorRegistry'
+import { basename } from '../fileIntake'
+import { pushFailureToast } from '../ui/ToastHost'
 import QuickAsk from './QuickAsk'
 import {
     applyMessage,
@@ -112,7 +114,13 @@ const QuickAskHost: Component<QuickAskHostProps> = props => {
         const s = session()
         const id = quickAskChatId()
         if (!s || !id || s.streaming()) return
-        await flushEditorByPath(anchor.notePath)
+        try {
+            await flushEditorByPath(anchor.notePath)
+        } catch (e) {
+            // The agent edits the file on disk, which lacks what was typed.
+            pushFailureToast(`Couldn't save ${basename(anchor.notePath)}, so nothing was applied`, e)
+            return
+        }
         if (quickAskChatId() !== id) return
         s.setPermissionModeLocal('acceptEdits')
         applying = true

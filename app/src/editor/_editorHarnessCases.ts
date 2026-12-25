@@ -91,6 +91,25 @@ describe('recovery', () => {
         expect(h.backend.files.get('a.md')).toBe('one\ntwo')
     })
 
+    test('a second move asked for while the first is still saving waits for it, and is refused with it', async () => {
+        const { flushEditorByPath } = await import('../editorRegistry')
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': 'one\n' }, initialText: 'one\n', editor: { autoSaveDelay: 60_000 } })
+        const hold = h.backend.hold()
+        h.type('two')
+        const first = flushEditorByPath('a.md').then(() => 'saved', () => 'refused')
+        await h.until(() => h!.backend.writing() > 0, 'the write to start')
+        let over = false
+        const second = flushEditorByPath('a.md').then(() => 'saved', () => 'refused').finally(() => (over = true))
+        await h.settle()
+        expect(over).toBe(false)
+        h.backend.failWrites(new Error('disk full'))
+        hold.fail(new Error('disk full'))
+        expect(await Promise.all([first, second])).toEqual(['refused', 'refused'])
+        h.backend.failWrites(null)
+        await flushEditorByPath('a.md')
+        expect(h.backend.files.get('a.md')).toBe('one\ntwo')
+    })
+
     test('typing from a save that failed is kept and written when the note opens again', async () => {
         h = await mountEditor({
             path: 'a.md',

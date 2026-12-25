@@ -52,7 +52,7 @@ export const replace = (path: string, text: string) => {
     ids.delete(path)
     files.set(path, text)
 }
-export const disk = { writes: 0, failReads: false, failWrites: false, renamed: new Map<string, string>() }
+export const disk = { writes: 0, failReads: false, failWrites: false, renamed: new Map<string, string>(), hold: undefined as Promise<void> | undefined, holdReads: undefined as Promise<void> | undefined }
 export const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
 const api = await import('../api')
@@ -61,6 +61,7 @@ const serverVersion = await import('../serverVersion')
 api.setTransport({
     getText: async (url: string) => {
         reads.push(url)
+        await disk.holdReads
         if (disk.failReads) throw new Error('offline')
         const path = new URL(url, 'http://x').searchParams.get('path') ?? ''
         keepOrigin(path, files.get(path) ?? '', idOf(path))
@@ -68,10 +69,13 @@ api.setTransport({
     },
     getJson: async () => ({ themes: [] }),
     put: async (_: string, body: { path: string; contents: string }) => {
+        await disk.hold
+        if (disk.failWrites) throw new Error('disk full')
         files.set(body.path, body.contents)
         return new Response('{}')
     },
     writeFileChecked: async (path: string, contents: string, baseText: string, opts?: { from?: string }) => {
+        await disk.hold
         if (disk.failWrites) throw new Error('disk full')
         const current = files.get(path) ?? ''
         // the real server says where a file renamed outside the app went

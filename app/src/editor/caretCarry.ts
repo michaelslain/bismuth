@@ -10,7 +10,7 @@ import { ChangeSet, type EditorSelection } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { focusAtCaret, noteViewOf } from './columnHost'
 import { columnAt, columnsIn } from './columnsDoc'
-import { followMoves, moveMark } from './moveTrail'
+import { followMoves, moveMark, type MoveMark } from './moveTrail'
 import { minimalChange } from './normalizeFrontmatter'
 
 export interface CarriedCaret {
@@ -33,7 +33,7 @@ const CLAIM_MS = 1000
 
 type Waiting = Omit<CarriedCaret, 'saved'> & {
     path: string
-    mark: number
+    mark: MoveMark
     /** The keys typed meanwhile, in order. */
     keys: string[]
     /** True once the note holds the typing, false when the caret was given up. */

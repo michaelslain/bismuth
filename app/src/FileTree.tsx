@@ -1111,15 +1111,20 @@ export function FileTree(props: {
     // commit) — they already called it before dispatching, and renameEntries only rewrites entries
     // still sitting at `from`.
     const onMoved = (e: Event) => {
-        const { from, to, outside, failed } = (e as CustomEvent).detail as {
+        const { from, to, outside, failed, asked } = (e as CustomEvent).detail as {
             from: string
             to: string
             outside?: boolean
             /** The reverse of a move that did not land. */
             failed?: boolean
+            /** What a move made in the app was asked: a failed one may name later places. */
+            asked?: { from: string; to: string }
         }
-        if (failed) restoreStack(to, from)
-        else retargetStack(from, to)
+        if (failed) {
+            restoreStack(asked?.from ?? to, asked?.to ?? from)
+            // the folder it stayed in went elsewhere meanwhile
+            if (asked && asked.from !== to) retargetStack(asked.from, to)
+        } else retargetStack(from, to)
         // Renamed outside the app: another file may already sit at the old name, so only disk knows the rows.
         if (outside) return void refetch()
         optimisticRename(from, to) // instant; the reconciling refetch still lands once settled
