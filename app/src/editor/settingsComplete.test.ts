@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'bun:test'
 import { rangeLabel, docInfo, dailyNoteIdsFromDoc } from './settingsComplete'
 import type { SchemaEntry } from '../../../core/src/schema/types'
+import { parse } from 'yaml'
+import { THEMES } from '../../../core/src/theme/tokens'
 import { HOME_PAGES } from '../../../core/src/homePages'
 
 describe('rangeLabel', () => {
@@ -538,6 +540,63 @@ function editor(doc: string, pos = doc.length) {
 
 const labelsOf = (res: CompletionResult | null) =>
     res?.options.map(o => o.label) ?? []
+
+describe('picking a value yaml would read as something else', () => {
+    const tokens = 'appearance:\n  theme: paper\n  tokens:\n'
+    const bg = THEMES.paper.background
+
+    it("writes a suggested color in quotes, the theme's own", () => {
+        const e = editor(`${tokens}    bg: `)
+        e.pick(bg, true)
+        expect(e.text()).toBe(`${tokens}    bg: "${bg}"`)
+    })
+
+    it('puts it in place of the color that is there', () => {
+        const e = editor(`${tokens}    bg: "#123456"\n`, `${tokens}    bg: `.length)
+        e.pick(bg, true)
+        expect(e.text()).toBe(`${tokens}    bg: "${bg}"\n`)
+    })
+
+    it("starts a token found from another section at the theme's color", () => {
+        const e = editor('appearance:\n  theme: paper\nsurface-2')
+        e.pick('appearance.tokens.surface-2')
+        expect(parse(e.text())).toEqual({
+            appearance: { theme: 'paper', tokens: { 'surface-2': THEMES.paper.surface2 } },
+        })
+    })
+
+    it('leaves a word and a switch bare', () => {
+        const word = editor('appearance:\n  theme: pap')
+        word.pick('paper')
+        expect(word.text()).toBe('appearance:\n  theme: paper')
+        const on = editor('editor:\n  lineNumbers: t')
+        on.pick('true')
+        expect(on.text()).toBe('editor:\n  lineNumbers: true')
+    })
+
+    it('takes the closing quote along', () => {
+        const at = 'templates:\n  folder: "Dai'.length
+        const e = editor('templates:\n  folder: "Dai" # mine\n', at)
+        e.pick('Daily Notes')
+        expect(e.text()).toBe('templates:\n  folder: Daily Notes # mine\n')
+        const open = editor('templates:\n  folder: "Dai # the "old" one\n', at)
+        open.pick('Daily Notes')
+        expect(open.text()).toBe('templates:\n  folder: Daily Notes # the "old" one\n')
+    })
+
+    it('quotes a path that needs it', () => {
+        const res = sync(
+            settingsCompletionSource(
+                () => SETTINGS_SCHEMA,
+                () => [],
+                () => [],
+                () => [{ path: '#inbox', kind: 'dir' }, { path: 'Notes', kind: 'dir' }],
+                async () => [],
+            )(new CompletionContext(EditorState.create({ doc: 'templates:\n  folder: ' }), 21, true)),
+        )
+        expect(res?.options.map(o => o.apply ?? o.label)).toEqual(['"#inbox"', 'Notes'])
+    })
+})
 
 describe('finding a setting from anywhere', () => {
     it('offers appearance.textSize for `font` at the top of a file', () => {

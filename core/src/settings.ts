@@ -16,6 +16,7 @@ import {
     parse,
     parseDocument,
     Document,
+    Scalar,
     YAMLMap,
     isMap,
     isNode,
@@ -23,6 +24,7 @@ import {
     isScalar,
     isSeq,
 } from 'yaml'
+import { AppError } from './error'
 import { normalizeFolderKey } from './folderVisibility'
 import { nameFoldFor } from './diskNames'
 import { readNote, writeNote } from './files'
@@ -318,17 +320,27 @@ function defaultLeafPaths(
     return out
 }
 
-/** Drop every comment-free empty map left under `map` once its leaves were stripped. */
+/** What an emptied section holds: nothing, and the comments it had. yaml prints an empty map as `{}`, and
+ *  a line typed under `graph: {}` is a parse error; under a bare `graph:` it is a setting. */
+function blankSection(map: YAMLMap): Scalar {
+    const blank = new Scalar(null)
+    blank.source = '' // printed as nothing, not as `null`
+    blank.commentBefore = joinComments(map.commentBefore, map.comment)
+    return blank
+}
+
+const joinComments = (...comments: (string | null | undefined)[]): string | undefined =>
+    comments.filter(Boolean).join('\n') || undefined
+
+/** Drop every empty map left under `map` once its leaves were stripped; one with a comment stays, blank. */
 function dropEmptySections(map: YAMLMap): void {
     for (const pair of [...map.items]) {
         if (!isMap(pair.value)) continue
         dropEmptySections(pair.value as YAMLMap)
-        if (
-            (pair.value as YAMLMap).items.length === 0 &&
-            !hasComment(pair.key) &&
-            !hasComment(pair.value)
-        )
-            map.items.splice(map.items.indexOf(pair), 1)
+        const section = pair.value as YAMLMap
+        if (section.items.length) continue
+        if (hasComment(pair.key) || hasComment(section)) pair.value = blankSection(section)
+        else map.items.splice(map.items.indexOf(pair), 1)
     }
 }
 
@@ -438,9 +450,7 @@ function migrateLegacyAppearance(doc: Document): boolean {
         const parent = doc.getIn([section], true)
         if (isMap(parent)) (parent as YAMLMap).delete(key)
     }
-    const editor = doc.getIn(['editor'], true)
-    if (isMap(editor) && !editor.items.length && !hasComment(editor))
-        doc.deleteIn(['editor']) // lineHeight was its only key — leave no `editor: {}` behind
+    dropEmptiedSections(doc, ['editor']) // lineHeight may have been its only key
     return true
 }
 
@@ -512,9 +522,9 @@ function findPair(map: YAMLMap, key: string) {
 /**
  * Carry a comment onto whatever now sits at `index` in `parent` after a key was
  * deleted from it — the item that shifted into the removed slot, or, if the removed
- * key was the section's last, the section key itself (found via `sectionPath`).
- * Shared by `renameKeys` and `pruneRetiredKeys` so both handle the "last key in a
- * section" edge the same way.
+ * key was the section's last, the section key itself (found via `sectionPath`), or,
+ * if it was the file's last, the end of the file. Shared by everything that takes a
+ * key out, so all of it handles the "last key" edge the same way.
  */
 function carryComment(
     doc: Document,
@@ -530,7 +540,10 @@ function carryComment(
             : comment
         return
     }
-    if (!sectionPath.length) return
+    if (!sectionPath.length) {
+        doc.comment = joinComments(comment, doc.comment) ?? null
+        return
+    }
     const grandparent = doc.getIn(sectionPath.slice(0, -1), true)
     const sectionPair = isMap(grandparent)
         ? findPair(grandparent as YAMLMap, sectionPath[sectionPath.length - 1])
@@ -642,13 +655,56 @@ const MOVED_KEYS: readonly { from: readonly string[]; to: readonly string[] }[] 
     { from: ['daemon', 'recall', 'semantic'], to: ['embeddings', 'enabled'] },
 ]
 
-/** After a move emptied a section, drop it (and any ancestor it leaves empty) so no `recall: {}`
- *  husk stays behind. A section that carries a comment is kept, so the comment survives. */
+/**
+ * Take the key at `path` out. The comment above it is carried on (see carryComment), and with `inline`
+ * so is the one beside its value. Returns whether the key was there.
+ */
+function deleteKey(doc: Document, path: readonly string[], inline = false): boolean {
+    const sectionPath = path.slice(0, -1)
+    const parent = sectionPath.length ? doc.getIn(sectionPath, true) : doc.contents
+    if (!isMap(parent)) return false
+    const map = parent as YAMLMap
+    const pair = findPair(map, path[path.length - 1])
+    if (!pair) return false
+    const comment = joinComments(
+        isScalar(pair.key) ? pair.key.commentBefore : undefined,
+        inline && isScalar(pair.value) ? pair.value.comment : undefined,
+    )
+    const index = map.items.indexOf(pair)
+    map.items.splice(index, 1)
+    if (comment) carryComment(doc, map, sectionPath, index, comment)
+    return true
+}
+
+/** Make every section on the way to a key ready to take one: a header with nothing under it, or a `{}`,
+ *  becomes an empty block section, its comments kept. A missing one is left to whoever writes the key. */
+function openSections(doc: Document, sectionPath: readonly string[]): void {
+    const top = doc.contents
+    if (isScalar(top) && top.value === null) {
+        // `---` over nothing but comments: they are the file's
+        doc.commentBefore = joinComments(doc.commentBefore, top.commentBefore, top.comment) ?? null
+        doc.contents = null
+    }
+    for (let depth = 0; depth <= sectionPath.length; depth++) {
+        const path = sectionPath.slice(0, depth)
+        const node = depth ? doc.getIn(path, true) : doc.contents
+        if (isMap(node)) {
+            if (!node.items.length) node.flow = false
+        } else if (depth && isScalar(node) && node.value === null) {
+            const map = new YAMLMap(doc.schema)
+            map.commentBefore = joinComments(node.commentBefore, node.comment)
+            doc.setIn(path, map)
+        }
+    }
+}
+
+/** After a section lost a key, drop it when it is empty (and any ancestor that leaves empty), so no
+ *  `recall: {}` husk stays behind. One that carries a comment stays as a bare header (see blankSection). */
 function dropEmptiedSections(doc: Document, sectionPath: readonly string[]) {
     for (let depth = sectionPath.length; depth > 0; depth--) {
         const path = sectionPath.slice(0, depth)
         const node = doc.getIn(path, true)
-        if (!isMap(node) || (node as YAMLMap).items.length || hasComment(node)) return
+        if (!isMap(node) || (node as YAMLMap).items.length) return
         // a comment on the section's KEY (`# note` above `recall:`) must survive too
         const holder = depth === 1 ? doc.contents : doc.getIn(path.slice(0, -1), true)
         const last = path[path.length - 1]
@@ -657,7 +713,10 @@ function dropEmptiedSections(doc: Document, sectionPath: readonly string[]) {
                   p => (isScalar(p.key) ? p.key.value : p.key) === last,
               )
             : undefined
-        if (pair && hasComment(pair.key)) return
+        if (pair && (hasComment(pair.key) || hasComment(node))) {
+            pair.value = blankSection(node as YAMLMap)
+            return
+        }
         doc.deleteIn(path)
     }
 }
@@ -707,6 +766,7 @@ function moveKeys(doc: Document, warn: boolean): boolean {
             continue
         }
         const toSection = to.slice(0, -1)
+        openSections(doc, toSection)
         const target = doc.getIn(toSection, true)
         if (isMap(target)) {
             const pair = doc.createPair(to[to.length - 1], oldPair.value)
@@ -749,7 +809,8 @@ function moveKeys(doc: Document, warn: boolean): boolean {
 /**
  * Delete any RETIRED_KEYS pair still present in `doc`. A hand-written comment sitting directly
  * above a removed key is not dropped with it: it is carried onto the key that now takes its place
- * in the section, or — if the removed key was the section's last — onto the section itself, so it
+ * in the section, or — if the removed key was the section's last — onto the section itself, or — if it was the
+ * file's last — to the end of the file, so it
  * still survives the rewrite (reconcile's "unknown keys are never touched" doesn't apply here,
  * since a retired key is a KNOWN key this era's schema deliberately no longer has). Returns true if
  * anything was removed.
@@ -757,25 +818,8 @@ function moveKeys(doc: Document, warn: boolean): boolean {
 function pruneRetiredKeys(doc: Document): boolean {
     let mutated = false
     for (const path of RETIRED_KEYS) {
-        const sectionPath = path.slice(0, -1)
-        const key = path[path.length - 1]
-        const parent = sectionPath.length
-            ? doc.getIn(sectionPath, true)
-            : doc.contents
-        if (!isMap(parent)) continue
-        const pair = findPair(parent as YAMLMap, key)
-        if (!pair) continue
-        const comment = [
-            isScalar(pair.key) ? pair.key.commentBefore : undefined,
-            isScalar(pair.value) ? pair.value.comment : undefined,
-        ]
-            .filter(Boolean)
-            .join('\n')
-        const index = (parent as YAMLMap).items.indexOf(pair)
-        ;(parent as YAMLMap).delete(key)
-        if (comment)
-            carryComment(doc, parent as YAMLMap, sectionPath, index, comment)
-        if (sectionPath.length) dropEmptiedSections(doc, sectionPath)
+        if (!deleteKey(doc, path, true)) continue
+        dropEmptiedSections(doc, path.slice(0, -1))
         mutated = true
     }
     return mutated
@@ -818,7 +862,7 @@ export async function reconcileSettings(vault: string): Promise<boolean> {
     return holdSettings(vault, () => reconcilePass(vault, true))
 }
 
-/** The reconciled file's text. A file left with no key keeps only its comments: a bare `{}` would make
+/** The text of a changed file. A file left with no key keeps only its comments: a bare `{}` would make
  *  the next line typed under it a parse error. Null when the document cannot be written, as when a
  *  removed key held the anchor another key points at: that file stays as the user wrote it. */
 function settledText(doc: Document): string | null {
@@ -829,12 +873,20 @@ function settledText(doc: Document): string | null {
         // later write can add a key to.
         const kept = text
             .split('\n')
+            .map(line => line.replace(/^\{\}\s+(?=#)/, '')) // `{} # a comment that was beside the last key`
             .filter(line => !line.trim() || line.startsWith('#'))
             .join('\n')
         return kept.trim() ? kept : SETTINGS_SEED
     } catch {
         return null
     }
+}
+
+/** Write a changed document; one that cannot be written throws, and the file stays as it was. */
+async function writeSettled(vault: string, doc: Document): Promise<void> {
+    const text = settledText(doc)
+    if (text === null) throw new AppError('EINVAL', `${SETTINGS_FILE} cannot be changed here: another key points at this one`, 400)
+    await writeNote(vault, SETTINGS_FILE, text)
 }
 
 /** {@link reconcileSettings} without the hold. `write: false` only answers whether it would write. */
@@ -897,21 +949,19 @@ export async function setSettingInFile(
         const raw = await readNote(vault, SETTINGS_FILE)
         const doc = parseDocument(raw)
         if (doc.errors.length) return // corrupt — never clobber existing content
-        // a bare `mods:` (null) or a scalar cannot take a child key: replace it with an empty map
+        openSections(doc, path.slice(0, -1))
+        // a scalar `mods:` cannot take a child key: replace it with an empty map
         if (path[0] === 'mods' && path.length > 1 && !isMap(doc.get('mods', true)))
             doc.set('mods', doc.createNode({}))
         doc.setIn(path, value)
-        await writeNote(
-            vault,
-            SETTINGS_FILE,
-            doc.toString({ flowCollectionPadding: false }),
-        )
+        await writeSettled(vault, doc)
     })
 }
 
 /**
  * Remove the key at `path` from settings.yaml, and any parent map it empties (an emptied map is its
- * default, so the sparse file drops it). A missing key or file is a no-op.
+ * default, so the sparse file drops it). Comments stay: the one above the key moves on, and an emptied
+ * section that has one keeps its header. A missing key or file is a no-op.
  */
 export async function unsetSettingInFile(
     vault: string,
@@ -922,19 +972,9 @@ export async function unsetSettingInFile(
         if (!(await Bun.file(join(vault, SETTINGS_FILE)).exists())) return
         const raw = await readNote(vault, SETTINGS_FILE)
         const doc = parseDocument(raw)
-        if (doc.errors.length || !doc.hasIn(path)) return
-        doc.deleteIn(path)
-        for (let n = path.length - 1; n > 0; n--) {
-            const parent = doc.getIn(path.slice(0, n))
-            if (isMap(parent) && !parent.items.length && !hasComment(parent))
-                doc.deleteIn(path.slice(0, n))
-            else break
-        }
-        await writeNote(
-            vault,
-            SETTINGS_FILE,
-            doc.toString({ flowCollectionPadding: false }),
-        )
+        if (doc.errors.length || !deleteKey(doc, path)) return
+        dropEmptiedSections(doc, path.slice(0, -1))
+        await writeSettled(vault, doc)
     })
 }
 
@@ -999,6 +1039,7 @@ async function mutateSettingsStringMapMany(
             return false // unparseable — never clobber existing content
         }
         if (doc.errors.length) return false // corrupt — leave the file for the user to fix
+        openSections(doc, [mapKey])
         if (!doc.contents || !(doc.contents instanceof YAMLMap)) {
             doc.contents = new YAMLMap()
         }
@@ -1010,16 +1051,11 @@ async function mutateSettingsStringMapMany(
         const keys = (map as YAMLMap).items.map(it => String(isScalar(it.key) ? it.key.value : it.key))
         for (const [entryKey, nextValue] of typeof changes === 'function' ? changes(keys) : changes) {
             if (nextValue !== undefined) (map as YAMLMap).set(entryKey, nextValue)
-            else (map as YAMLMap).delete(entryKey)
+            else deleteKey(doc, [mapKey, entryKey])
         }
         // sparse: an emptied map is its default ({}), so the key goes too
-        if (!(map as YAMLMap).items.length && !hasComment(map))
-            doc.deleteIn([mapKey])
-        await writeNote(
-            vault,
-            SETTINGS_FILE,
-            doc.toString({ flowCollectionPadding: false }),
-        )
+        dropEmptiedSections(doc, [mapKey])
+        await writeSettled(vault, doc)
         return true
     })
 }

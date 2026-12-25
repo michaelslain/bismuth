@@ -394,7 +394,7 @@ test('reconcile leaves a corrupt file untouched', async () => {
 })
 
 import { DEFAULTS } from '../src/schema/settingsSchema'
-import { parseDocument, stringify } from 'yaml'
+import { parse, parseDocument, stringify } from 'yaml'
 const DEFAULT_APPEARANCE = DEFAULTS.appearance as Record<string, unknown>
 const DEFAULT_EDITOR = DEFAULTS.editor as Record<string, unknown>
 
@@ -1495,5 +1495,83 @@ describe('keepLastGood', () => {
     })
     it('passes a file that was never good through, to degrade to the defaults', () => {
         expect(keepLastGood()('a: [')).toBe('a: [')
+    })
+})
+
+describe('a section or file that lost its last key takes a typed line', () => {
+    const start = async (raw: string) => {
+        const vault = await emptyVault()
+        await writeNote(vault, '.settings', raw)
+        return { vault, raw: () => readFileSync(join(vault, '.settings'), 'utf8') }
+    }
+
+    test('unsetting the only key of the file leaves no braces', async () => {
+        const f = await start('graph:\n  depth: 1\n')
+        await unsetSettingInFile(f.vault, ['graph', 'depth'])
+        expect(f.raw()).not.toContain('{')
+        expect(parse(`${f.raw()}editor:\n  lineNumbers: true\n`)).toEqual({ editor: { lineNumbers: true } })
+    })
+
+    test('a comment in or above an emptied section keeps its header, bare', async () => {
+        for (const raw of ['ui:\n  a: 1\ngraph:\n  # mine\n  depth: 1\n', 'ui:\n  a: 1\n# mine\ngraph:\n  depth: 1\n']) {
+            const f = await start(raw)
+            await unsetSettingInFile(f.vault, ['graph', 'depth'])
+            expect(f.raw()).toContain('# mine')
+            expect(f.raw()).not.toContain('{')
+            expect(parse(`${f.raw()}  depth: 2\n`)).toEqual({ ui: { a: 1 }, graph: { depth: 2 } })
+        }
+    })
+
+    test('a key is written under a bare header, and into a `{}` as lines, comments kept', async () => {
+        for (const raw of ['graph:\n  # mine\n', '# mine\ngraph:\n', '# mine\ngraph: {}\n']) {
+            const f = await start(raw)
+            await setSettingInFile(f.vault, ['graph', 'depth'], 1)
+            expect(f.raw()).toContain('# mine')
+            expect(parse(`${f.raw()}  labels: true\n`)).toEqual({ graph: { depth: 1, labels: true } })
+        }
+        const empty = await start('{}\n')
+        await setSettingInFile(empty.vault, ['homePage'], 'graph')
+        expect(empty.raw()).toBe('homePage: graph\n')
+    })
+
+    test('clearing the last folder icon keeps the comments and leaves no braces', async () => {
+        const f = await start('# about the file\nfolderIcons:\n  # my notes\n  Notes: Book\n')
+        await setFolderIcon(f.vault, 'Notes', null)
+        expect(f.raw()).toBe('# about the file\nfolderIcons:\n  # my notes\n')
+        await setFolderIcon(f.vault, 'Work', 'Bug')
+        expect(f.raw()).toBe('# about the file\nfolderIcons:\n  # my notes\n  Work: Bug\n')
+    })
+
+    test('reconcile empties a commented section to a bare header', async () => {
+        const f = await start('# mine\neditor:\n  defaultMode: visual\n')
+        await reconcileSettings(f.vault)
+        expect(f.raw()).toBe('# mine\neditor:\n')
+        expect(await reconcileSettings(f.vault)).toBe(false)
+    })
+
+    test('a comment above a removed last section stays at the end of the file', async () => {
+        const f = await start('ui:\n  a: 1\n# my terminal\nterminal:\n  fontSize: 12\n')
+        await reconcileSettings(f.vault)
+        expect(f.raw()).toContain('# my terminal')
+        expect((await readSettings(f.vault))!.data).toEqual({ ui: { a: 1 } })
+
+        const only = await start('# my terminal\nterminal:\n  fontSize: 12\n')
+        await reconcileSettings(only.vault)
+        expect(only.raw().trim()).toBe('# my terminal')
+    })
+
+    test('comments under a lone `---` or beside the last key stay', async () => {
+        const doc = await start('---\n# only\n')
+        await setSettingInFile(doc.vault, ['homePage'], 'graph')
+        expect(doc.raw()).toContain('# only')
+        expect(parse(doc.raw())).toEqual({ homePage: 'graph' })
+
+        const icons = await start('---\n# only\n')
+        await setFolderIcon(icons.vault, 'Notes', null)
+        expect(icons.raw()).toContain('# only')
+
+        const flow = await start('{\n  homePage: graph\n  # c\n}\n')
+        await unsetSettingInFile(flow.vault, ['homePage'])
+        expect(flow.raw().trim()).toBe('# c')
     })
 })

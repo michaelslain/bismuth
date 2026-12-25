@@ -28,6 +28,7 @@ import type {
 } from '../../../core/src/schema/types'
 import {
     findSettings,
+    isToken,
     settingsIndex,
     type Setting,
 } from '../../../core/src/schema/settingsIndex'
@@ -51,6 +52,7 @@ import {
     eventToCombo,
 } from '../keybindings'
 import { tokenDef } from '../../../core/src/theme/designTokens'
+import { themeTokenValue } from './themeTokenValue'
 import { MONO_FONTS, PROSE_FONTS } from '../../../core/src/theme/fontFamilies'
 import { setGalleryOpen } from '../ui/gallery/galleryState'
 import { recordError } from '../recordError'
@@ -182,19 +184,19 @@ function fieldsOf(entry: SchemaEntry | undefined): Schema | null {
 }
 
 /** Values to offer after `key:` — enum members or booleans; [] otherwise. */
-function valueOptions(type: PropertyType): string[] {
+function valueOptions(type: PropertyType, text = ''): string[] {
     if (typeof type === 'string')
         return type === 'boolean' ? ['true', 'false'] : []
     if (type.kind === 'enum') return type.values
-    if (type.kind === 'token') return tokenValueOptions(type.token)
+    if (type.kind === 'token') return tokenValueOptions(type.token, text)
     return []
 }
 
 const EASING_KEYWORDS = ['ease', 'linear', 'ease-in', 'ease-out', 'ease-in-out']
 
 /** Values to offer on a design-token value: the family lists for font kinds, light/dark for the
- *  scheme, the easing keywords, and otherwise the registry default as the one suggestion. */
-function tokenValueOptions(key: string): string[] {
+ *  scheme, the easing keywords, and otherwise what the token has without a line in `text`. */
+function tokenValueOptions(key: string, text: string): string[] {
     const def = tokenDef(key)
     if (!def) return []
     switch (def.kind) {
@@ -205,9 +207,9 @@ function tokenValueOptions(key: string): string[] {
         case 'scheme':
             return ['light', 'dark']
         case 'easing':
-            return [...new Set([...EASING_KEYWORDS, def.default])]
+            return [...new Set([...EASING_KEYWORDS, themeTokenValue(text, key)])]
         default:
-            return [def.default]
+            return [themeTokenValue(text, key)]
     }
 }
 
@@ -482,6 +484,16 @@ export function rankPaths(candidates: VaultPath[], query: string): VaultPath[] {
     return [...starts, ...baseStarts, ...includes]
 }
 
+/** Where the value being typed ends: past its closing quote when the cursor is inside the quotes. */
+function quotedEnd(ctx: CompletionContext, rawValue: string): number {
+    const quote = rawValue[0]
+    if ((quote !== '"' && quote !== "'") || (rawValue.length > 1 && rawValue.endsWith(quote))) return ctx.pos
+    const after = ctx.state.sliceDoc(ctx.pos, ctx.state.doc.lineAt(ctx.pos).to)
+    const end = after.indexOf(quote) + 1
+    // a quote with a letter after it closes nothing: it is in the comment behind an unclosed value
+    return /^\S/.test(after.slice(end)) ? ctx.pos : ctx.pos + end
+}
+
 /**
  * Completion for a `path`-typed value. The value is matched with `(.*)` (NOT the
  * generic `\S*`) so folder names containing spaces ("Daily Notes") complete. Sources:
@@ -499,8 +511,8 @@ function pathCompletions(
 ): CompletionResult | null {
     const from = ctx.pos - rawValue.length // doc pos where the value text begins
     // Tolerate quotes in a YAML-quoted value for MATCHING, but anchor `from` at the
-    // value start (quote included) so accepting replaces the whole token with a bare
-    // path — never leaving a dangling opening quote. Vault paths need no quoting.
+    // value start (quote included) and `to` past the closing one,
+    // so accepting replaces the whole token and leaves no dangling quote.
     const q = rawValue.replace(/^["']/, '').replace(/["']$/, '')
 
     const candidates: VaultPath[] =
@@ -519,9 +531,10 @@ function pathCompletions(
             label: e.path,
             type: 'path',
             iconName: e.kind === 'dir' ? 'Folder' : 'File',
+            ...written(e.path),
         })),
     ]
-    return { from, to: ctx.pos, options, filter: false }
+    return { from, to: quotedEnd(ctx, rawValue), options, filter: false }
 }
 
 /**
@@ -547,8 +560,9 @@ function fsPathCompletions(
             label: e.path,
             type: 'path',
             iconName: e.kind === 'dir' ? 'Folder' : 'File',
+            ...written(e.path),
         }))
-        return { from, to: ctx.pos, options, filter: false }
+        return { from, to: quotedEnd(ctx, rawValue), options, filter: false }
     })
 }
 
@@ -591,6 +605,13 @@ function valueAt(
         : { key: m[1]!, from, to, text }
 }
 
+/** What a row that puts the word `value` in the file writes: quoted when yaml would read it as anything
+ *  else, as it reads `#93BDB0` as a comment. */
+const written = (value: string): Pick<Completion, 'apply'> => {
+    const apply = settingText(value)
+    return apply === value ? {} : { apply }
+}
+
 /** The values a key takes, each row saying what it is: a command's or daily note's label, else
  *  `default` on the default of a boolean or an enum. */
 function valueRows(entry: SchemaEntry, ctx: CompletionContext): Completion[] {
@@ -609,16 +630,20 @@ function valueRows(entry: SchemaEntry, ctx: CompletionContext): Completion[] {
     )
     const marksDefault =
         type === 'boolean' || (typeof type === 'object' && type.kind === 'enum')
-    return [...valueOptions(type), ...dailyLabels.keys()].map(label => {
+    return [...valueOptions(type, ctx.state.doc.toString()), ...dailyLabels.keys()].map(label => {
         const detail =
             dailyLabels.get(label) ??
             commandLabel(label) ?? // non-undefined for command ids
             (marksDefault && label === String(entry.default)
                 ? 'default'
                 : undefined)
-        return detail
-            ? { label, type: 'enum', detail }
-            : { label, type: 'enum' }
+        return {
+            label,
+            type: 'enum',
+            ...(detail ? { detail } : {}),
+            // a switch's two are no words: quoted, they would be
+            ...(type === 'boolean' ? {} : written(label)),
+        }
     })
 }
 
@@ -683,7 +708,14 @@ function settingRows(
     const listed = new Set<string>()
     const isHere = (s: Setting) =>
         s.path.length === section.length + 1 && s.id === under + s.key
-    const settingRow = (s: Setting): Completion => {
+    // Another section's line is written into the file as it stands without the typed word, so
+    // a file that does not parse then takes no such row.
+    const doc = ctx.state.doc
+    const removal = typedRemoval(doc, ctx.pos - typed.length, ctx.pos)
+    const rest =
+        doc.sliceString(0, removal.from) + doc.sliceString(removal.to)
+    const settingRow = (hit: Setting): Completion => {
+        const s = isToken(hit) ? { ...hit, default: themeTokenValue(rest, hit.key) } : hit
         const info = settingInfo({ ...s.entry, default: s.default })
         return {
             label: isHere(s) ? s.key : s.id,
@@ -706,12 +738,6 @@ function settingRows(
         })
     if (!typed) return own
 
-    // Another section's line is written into the file as it stands without the typed word, so
-    // a file that does not parse then takes no such row.
-    const doc = ctx.state.doc
-    const removal = typedRemoval(doc, ctx.pos - typed.length, ctx.pos)
-    const rest =
-        doc.sliceString(0, removal.from) + doc.sliceString(removal.to)
     const writable = parseSettingsText(rest) !== null
     const others = findSettings(index, typed)
         .filter(s => !listed.has(s.id) && (writable || isHere(s)))

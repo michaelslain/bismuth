@@ -19,13 +19,13 @@ Read this page to learn how `.settings` behaves. [Settings reference](reference.
 
 Run the command **Open Settings** from the command palette (Cmd+P) to open `.settings` as a tab. A fresh vault starts with a two-line comment and no keys.
 
-Settings apply as soon as you save. While a line is half typed and the YAML does not parse, the app keeps the settings it had. Comments, key order and keys the schema does not know are never touched when the app writes the file.
+Settings apply as soon as you save. While a line is half typed and the YAML does not parse, the app keeps the settings it had. Comments, key order and keys the schema does not know are never touched when the app writes the file. When it removes the last key of a section, the section goes too, unless it has a comment: then its header stays with nothing under it, ready for a line you type.
 
 ## Find a setting
 
 Press Cmd+F, or Ctrl+F on Windows and Linux (the `find` binding, which the corner of `.settings` shows), in the file and type what the setting is about: `font`, `sidebar`, `dark`. The search covers every setting, set or not, by its name, its section, what it does and the words people use for it.
 
-Matches show in the file where they belong. A setting the file has no line for shows as the line it would be, without a line number, holding its default. The rest of the file fades.
+Matches show in the file where they belong. A setting the file has no line for shows as the line it would be, without a line number, holding its default; a [design token](tokens.md) holds the current theme's value. The rest of the file fades.
 
 | Key | Does |
 |---|---|

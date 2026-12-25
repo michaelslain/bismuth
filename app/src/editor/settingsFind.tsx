@@ -13,8 +13,9 @@ import UnsetSettings from './UnsetSettings'
 import type { FindGuide } from './findPanel'
 import { disposeSolid, mountSolid } from './solidWidget'
 import { planFind, type FindPlan } from './settingsFindPlan'
+import { themeTokenValue } from './themeTokenValue'
 import { chooseEdit, isChoice, isLinked, isOwn, nudgeEdit, settingValue, toggleLinkEdit, writeEdit } from './settingsNudge'
-import { findSettings, settingsIndex, TEXT_SIZE_ID, type Setting } from '../../../core/src/schema/settingsIndex'
+import { findSettings, isToken, settingsIndex, TEXT_SIZE_ID, type Setting } from '../../../core/src/schema/settingsIndex'
 import { locateSetting, parseSettingsText, type TextEdit } from '../../../core/src/schema/settingsText'
 import type { Schema } from '../../../core/src/schema/types'
 
@@ -103,6 +104,10 @@ export function settingsFind(getSchema: () => Schema): {
         return last.parsed
     }
 
+    /** What `s` is worth in `file`, the parsed `source`. A token with no line has the current theme's value. */
+    const worth = (source: string, file: Record<string, unknown>, s: Setting): unknown =>
+        isToken(s) && !isOwn(file, s) ? themeTokenValue(source, s.key) : settingValue(file, s)
+
     const actionsFor = (view: EditorView): SettingActions => {
         const edit = (make: (text: string, shown: Setting[]) => TextEdit | null) => {
             if (view.state.readOnly) return
@@ -110,7 +115,10 @@ export function settingsFind(getSchema: () => Schema): {
             if (changes) view.dispatch({ changes, userEvent: 'input.setting' })
         }
         return {
-            value: s => settingValue(parsed(), s),
+            value: s => {
+                const file = parsed()
+                return worth(last.text, file, s)
+            },
             linked: s => isLinked(parsed(), s),
             current,
             nudge: (s, dir) => {
@@ -224,7 +232,7 @@ export function settingsFind(getSchema: () => Schema): {
         const s = (file && isLinked(file, hit) && index.find(x => x.id === TEXT_SIZE_ID)) || hit
         const { order } = view.state.field(field).plan
         const changes =
-            file && !isOwn(file, s) && !view.state.readOnly ? writeEdit(doc, s, settingValue(file, s), order) : null
+            file && !isOwn(file, s) && !view.state.readOnly ? writeEdit(doc, s, worth(doc, file, s), order) : null
         if (changes) view.dispatch({ changes, userEvent: 'input.setting' })
         closeSearchPanel(view)
         const spot = locateSetting(view.state.doc.toString(), s.path)

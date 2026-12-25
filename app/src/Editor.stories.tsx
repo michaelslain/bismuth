@@ -38,6 +38,7 @@ import { reconcile, unwrap } from 'solid-js/store'
 import { setCssVars, settingsToCssVars } from './settingsCssVars'
 import { parseSettingsText } from '../../core/src/schema/settingsText'
 import { followTextSize } from '../../core/src/theme/textSize'
+import { THEMES } from '../../core/src/theme/tokens'
 import { fakeTransport } from './ui/_fakeTransport'
 import { addDaysISO, binKey, todayISO } from '../../core/src/dates'
 import { syntheticBaseFile } from '../../core/src/bases/types'
@@ -432,6 +433,59 @@ export const SettingsFile: Story = {
     render: FindASetting.render,
     play: async ({ canvasElement }) => {
         await waitFor(() => expect(within(canvasElement).getByText(/find a setting/)).toBeVisible())
+    },
+}
+
+const PAPER_TEXT = ['appearance:', '  theme: paper', '  tokens:', "    bg: '#123456'", ''].join('\n')
+
+/** A color the file does not hold yet starts as the current theme's (paper here), in quotes: Enter in the
+ *  find bar and a pick from the value list both write it so. */
+export const ColorsOfTheTheme: Story = {
+    render: () => {
+        setTransport(fakeTransport({ files: { '.settings': PAPER_TEXT } }))
+        return (
+            <div style={{ height: STORY_H, width: '100%' }}>
+                <Editor
+                    path=".settings"
+                    initialText={PAPER_TEXT}
+                    onSaved={() => {}}
+                    noteNames={() => NOTE_NAMES}
+                    memoryNames={() => MEMORY_NAMES}
+                    tagNames={() => TAG_NAMES}
+                />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const view = await waitFor(() => {
+            const el = canvasElement.querySelector<HTMLElement>('.cm-editor')
+            const found = el && EditorView.findFromDOM(el)
+            if (!found) throw new Error('no editor yet')
+            return found
+        })
+        openSearchPanel(view)
+        const input = await waitFor(() => {
+            const el = canvasElement.querySelector<HTMLInputElement>('.bismuth-find-input')
+            if (!el) throw new Error('no find bar yet')
+            return el
+        })
+        input.focus()
+        await userEvent.type(input, 'surface-2')
+        await waitFor(() =>
+            expect(canvasElement.querySelector('[data-setting="appearance.tokens.surface-2"]')).toHaveTextContent(
+                THEMES.paper.surface2,
+            ),
+        )
+        await userEvent.keyboard('{Enter}')
+        await waitFor(() => expect(view.state.doc.toString()).toContain(`surface-2: "${THEMES.paper.surface2}"`))
+
+        view.focus()
+        view.dispatch({ selection: { anchor: PAPER_TEXT.indexOf("'#123456'") } })
+        startCompletion(view)
+        await waitFor(() => expect(completionStatus(view.state)).toBe('active'))
+        // a popup takes no pick in its first moments
+        await waitFor(() => expect(acceptCompletion(view)).toBe(true))
+        await expect(view.state.doc.toString()).toContain(`bg: "${THEMES.paper.background}"`)
     },
 }
 

@@ -29,7 +29,8 @@ export const TEXT_SIZE_ID = 'appearance.textSize'
 /** Follows `textSize` while the file holds no line for it. */
 export const isLinkedSetting = (s: Pick<Setting, 'path'>): boolean =>
     s.path.length === 2 && s.path[0] === 'appearance' && isLinkedSize(s.path[1]!)
-const isToken = (s: Setting) => s.path[1] === 'tokens'
+/** A design token, `appearance.tokens.<key>`. */
+export const isToken = (s: Pick<Setting, 'path'>): boolean => s.path[1] === 'tokens'
 
 /** The most nudges it takes to cross a number's whole range. */
 const NUDGES = 40

@@ -202,7 +202,7 @@ The `.settings` file at the vault root has its own schema-aware completion. It a
 | The value of an enum or boolean key | The allowed values |
 | The value of an icon key | **Open icon gallery** first, then icon names, prefix matches first, at most 50 |
 | The value of a keybinding key | **Record shortcut...**, then modifiers, then keys |
-| The value of a design-token key | Font families, `light` or `dark`, easing keywords, or the token's default |
+| The value of a design-token key | Font families, `light` or `dark`, easing keywords, or the value the current theme gives the token. A color goes in with quotes, since yaml reads an unquoted `#` as a comment |
 | The value of a vault-path key | Vault files or folders, ranked by full-path prefix, name prefix, then substring; template keys list template files only |
 | `fileName:` of a daily-note entry, inside `{{` | Template tokens |
 | `command:` in a toolbar item | Every command id with its label, plus `daily-note:<id>` for each daily-note entry in the file |
