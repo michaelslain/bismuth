@@ -56,7 +56,7 @@ A sheet exports its first worksheet only, as a plain table of raw cell values. F
 | `cards` | Cards |
 | `kanban` | A board |
 | `list`, `bullets` | A list |
-| `table`, `map`, `bar`, `line`, `stat`, `heatmap`, `flashcards` | The flat data table |
+| `table`, `tree`, `map`, `bar`, `line`, `stat`, `heatmap`, `flashcards` | The flat data table |
 
 The export page starts in `visual` for calendar, cards, kanban, list and bullets bases, and in `data` for the rest. Once you choose a content mode, opening another file resets it to that file's default.
 

@@ -182,7 +182,8 @@ const CHECKS = `(() => {
     // real height (ds-improve-r1 Task 40). Scoped to the Univer popup, not a global 14px exemption.
     // [data-page-flow] (the book reader's paged text, PageFlow.tsx) is NOT here: only the type-scale
     // membership check below skips it (its size is the typesetter's own --pf-font, computed from the
-    // page geometry, never a scale step); every other check still sees it.
+    // page geometry, never a scale step); every other check still sees it. [data-plot-math] (math set
+    // over a plot's own text, plotMath.ts) likewise: it takes that text's size, the --code-font-size setting.
     const FOREIGN = '.cm-editor, .ProseMirror, .milkdown, .xterm, .univer-container, .univer-popup, .bismuth-sheet, [data-testid="pdf-text-layer"], .katex'
     const inForeign = el => !!el.closest(FOREIGN)
     const all = []
@@ -211,7 +212,7 @@ const CHECKS = `(() => {
             const fs = Math.round(parseFloat(cs.fontSize) * 100) / 100
             // A sanctioned nano is skipped BEFORE the per-size dedupe, so it cannot mark 9.5px as
             // seen and hide a later, unsanctioned 9.5px outside a chip.
-            if (fs && !seenSize.has(fs) && !nanoOk(fs) && !el.closest('[data-page-flow]')) {
+            if (fs && !seenSize.has(fs) && !nanoOk(fs) && !el.closest('[data-page-flow], [data-plot-math]')) {
                 seenSize.add(fs)
                 const onScale = ${JSON.stringify(SCALE)}.some(s => Math.abs(s - fs) < 0.01)
                 const exempt = ${JSON.stringify([...SCALE_EXEMPT])}.some(s => Math.abs(s - fs) < 0.01)

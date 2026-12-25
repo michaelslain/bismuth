@@ -1,6 +1,6 @@
-# The list and bullets layouts
+# The list, bullets and tree layouts
 
-The `list` and `bullets` layouts show a base's rows as a vertical sequence instead of a grid. `list` gives each row a title with an optional secondary label and a right-hand value; `bullets` gives each row one plain `<li>` that reads like a note's own `- item` list. Both turn a task row into a checkbox line. The other [layouts](../overview.md) show the same rows differently.
+The `list` and `bullets` layouts show a base's rows as a vertical sequence instead of a grid. `list` gives each row a title with an optional secondary label and a right-hand value; `bullets` gives each row one plain `<li>` that reads like a note's own `- item` list. Both turn a task row into a checkbox line. The [`tree` layout](#tree-layout) puts each row under its parent row. The other [layouts](../overview.md) show the same rows differently.
 
 ## Minimal working bases
 
@@ -66,6 +66,32 @@ In a saved base, right-click on any bullet opens the property editor.
 | Left-click on a note row edits its properties | `list` |
 | Left-click on a note row opens the note | `bullets` |
 | Task checkboxes on rows that came from a task query, with no `mode:` set | `list` |
+
+## Tree layout
+
+The `tree` layout draws each row under the row its `parent` property names.
+
+```yaml
+---
+type: base
+source: notes where file.hasTag("topic")
+view: tree
+parent: under
+tree: dots
+dot: done
+---
+```
+
+| Key | Type | Default | Effect |
+|---|---|---|---|
+| `parent` | property id | `parent` | The property naming each row's parent. |
+| `tree` | `lines`, `dots`, `boxes` | `lines` | `lines`: a tree typed with `\|--` connectors. `dots`: an indented list with a dot per row. `boxes`: joined boxes. |
+| `dot` | property id | none | A property whose truth fills the row's dot. |
+| `order` | `string[]` | all columns | The first column, `parent` and `dot` aside, is the row's label; the others follow it. |
+
+A parent is matched, ignoring case, against another row's label, or against its note's name or path, written as text or as a `[[link]]`. A list value uses its first item. A row stored in the base file is matched by label only. A row whose parent is not among the rows sits at the top level, and a loop is cut at its first row, so every row is drawn once.
+
+With `dot`, a row where it does not hold shows `o` for `*` in `lines`, a hollow dot in `dots` and a dashed box in `boxes`. In `lines` and `dots` a row that is a note opens on click; `boxes` opens nothing. `groupBy` makes no headers in a tree.
 
 ## Group headers
 

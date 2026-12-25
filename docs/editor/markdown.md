@@ -33,7 +33,7 @@ Read this page to learn what each markdown construct looks like in the editor an
 | `<div>...</div>` | The HTML, rendered | Click it, or move the caret into it |
 | `<!-- columns -->` … `<!-- /columns -->` | Parts [side by side](#side-by-side-columns) | Type in the column |
 | `![[image.png]]` | The image, PDF, audio, video or note, inline; see [attachments](../vault/attachments.md) | Move the caret into the embed |
-| ` ```query `, ` ```graph `, ` ```draw ` | A live view, graph or drawing; see [query blocks](../bases/query-block.md), [graph block](graph-block.md) and [ink](ink.md) | The block's own source button |
+| ` ```query `, ` ```graph `, ` ```live-graph `, ` ```draw ` | A live view, graph or drawing; see [query blocks](../bases/query-block.md), [graph block](graph-block.md), [page parts](page-parts.md#draw-the-vaults-graph) and [ink](ink.md) | The block's own source button |
 | ` ```button ` | A row of buttons; see [buttons](buttons.md) | Double-click it |
 | `%%comment%%` or `==words==%%comment%%` | A numbered `[n]` marker, or the words on a soft accent fill and the marker; see [comments](comments.md) | Move the caret into it to show the raw `%%…%%` |
 
@@ -192,12 +192,33 @@ encoding:
 
 A plot takes the theme's colours and the interface's mono face; a colour, size or `config` in the spec wins. Editing, loading, narrow columns, the left-margin rule, streaming chat replies and the CLI export work as they do for [a mermaid diagram](#draw-a-diagram-with-mermaid).
 
-- **Data goes in the block**, under `data.values` or `data.sequence`. A spec with a data `url` is not drawn, and an image mark is not either: a plot never loads anything from the network or the vault.
+- **Data** is written in the block, under `data.values` or `data.sequence`, or [read from a base](#plot-a-bases-rows). A spec with a data `url` is not drawn, and an image mark is not either: a plot never loads anything from the network.
 - **A spec that cannot be drawn** shows as code, with one line under it saying why, such as `vega-lite // unknown mark: blob`.
 - **A misspelled key** is ignored without an error, so a plot missing a colour or a title usually has a typo in that key.
 - **Size**: a plot is 480 by 280 px unless the spec sets `width` and `height`; `"container"` means the same default.
 - **Names along the bottom axis** read level when they fit and turn upright when they do not.
 - **A plot is a still picture**: tooltips, selections and links in a spec do nothing.
+
+### Plot a base's rows
+
+Give `data` the name of a base to plot its rows, wherever a spec takes `data`:
+
+```vega-lite
+{
+  "data": { "base": "[[Reading Log]]" },
+  "mark": "line",
+  "encoding": {
+    "x": { "field": "date", "type": "temporal" },
+    "y": { "field": "pages", "type": "quantitative", "title": "$p_d$" }
+  }
+}
+```
+
+A field is a property or formula name, and `name` and `path` name each row's file where no property does. The base's formulas, filters, sort and limit apply, and the plot redraws when the rows change. A missing base shows `vega-lite // no base called Reading Log`. A base that filters on `this.file` has no note to mean inside a plot.
+
+### Write math in a plot
+
+In the app, `$…$` in a plot's text, such as a title or an axis name, is typeset as math, by the rule [a dollar sign](#write-a-literal-dollar-sign) follows in a note. An export prints it as written.
 
 ## Write a literal dollar sign
 
@@ -312,7 +333,7 @@ Math is rendered by KaTeX, loaded lazily through `katexLoader.ts`; widgets rende
 
 `renderCalloutHtml` (`callout.ts`) writes a callout's markup for every surface, and `typeCallouts` (`ui/typeCallouts.ts`) mounts its box and fold triangle once the HTML lands: from the `CalloutWidget` in a note or chat message, from `typeTables` on a card, a property or an embedded note, and from `typeExportTables` in an export. The look is the "Callouts" section of `global.css`; an export carries its own copy in `export/htmlTemplate.ts`. The body is rendered by `renderNoteBody` (`bases/markdown.ts`) into the `CalloutWidget`, which then hands each `<table>` in it to `typeTable` (`ui/table/typeTable.ts`, loaded lazily through `loadTypeTable` in `tableWidget.ts`) and `watchFitTable`, so its grid, cell rules and squeeze-to-fit are the note table's and chat's. A `:--`/`--:` column's `align` attribute becomes an inline `text-align`, left and right only, as the table widget does.
 
-A ` ```mermaid ` or ` ```vega-lite ` fence in the editor is a block widget from `diagramBlock.ts`, built on `fencedWidgetBlock.ts` as the button, graph and query blocks are: a `StateField` of revealed fences, opened by a double-click or the caret entering the fence (never in a read-only view) and closed when the caret leaves. The widget mounts `Diagram.tsx`, which calls `renderDiagram` (`diagramRender.ts`). That module imports the language's drawing module lazily on its first diagram (`mermaidDraw.ts`, `vegaDraw.ts`), runs one render at a time (mermaid keeps one global config), caches results by language, source and inks, and gives every SVG it hands out fresh element ids, since mermaid scopes its stylesheet and arrow markers by id and vega its clip paths. `diagramInks.ts` reads the theme as concrete colours, off `:root` (`inksFromStyle`) or an export palette (`inksFromPalette`), because both libraries need real colours and cannot read `var(--…)`; `DIAGRAM_LANGS` there lists the languages. `mermaidTheme.ts` turns those inks into mermaid's config. It draws labels as SVG text (`htmlLabels: false`), since the sanitizer strips `<foreignObject>`, and turns off filters, since a filter the sanitizer stripped makes its element paint nothing. A diagram redraws when `themeEpoch` (`themeEpoch.ts`) changes, which `setCssVars` bumps. Until a diagram draws, an empty placeholder holds its space: the size it drew at last time, which `diagramSizes.ts` keeps in local storage keyed by the source, or 160px tall for a diagram never drawn before. After 300ms three loading dots (`ui/LoadingDots.tsx`) show in its middle; the source never shows while it loads.
+A ` ```mermaid ` or ` ```vega-lite ` fence in the editor is a block widget from `diagramBlock.ts`, built on `fencedWidgetBlock.ts` as the button, graph and query blocks are: a `StateField` of revealed fences, opened by a double-click or the caret entering the fence (never in a read-only view) and closed when the caret leaves. The widget mounts `Diagram.tsx`, which calls `renderDiagram` (`diagramRender.ts`). That module imports the language's drawing module lazily on its first diagram (`mermaidDraw.ts`, `vegaDraw.ts`), runs one render at a time (mermaid keeps one global config), caches results by language, source and inks (and by the rows of a plot drawn from a base), and gives every SVG it hands out fresh element ids, since mermaid scopes its stylesheet and arrow markers by id and vega its clip paths. `diagramInks.ts` reads the theme as concrete colours, off `:root` (`inksFromStyle`) or an export palette (`inksFromPalette`), because both libraries need real colours and cannot read `var(--…)`; `DIAGRAM_LANGS` there lists the languages. `mermaidTheme.ts` turns those inks into mermaid's config. It draws labels as SVG text (`htmlLabels: false`), since the sanitizer strips `<foreignObject>`, and turns off filters, since a filter the sanitizer stripped makes its element paint nothing. A diagram redraws when `themeEpoch` (`themeEpoch.ts`) changes, which `setCssVars` bumps. Until a diagram draws, an empty placeholder holds its space: the size it drew at last time, which `diagramSizes.ts` keeps in local storage keyed by the source, or 160px tall for a diagram never drawn before. After 300ms three loading dots (`ui/LoadingDots.tsx`) show in its middle; the source never shows while it loads.
 
 `vegaSpec.ts` reads a plot's source as JSON, then as YAML, and refuses what cannot or must not be drawn: a data `url`, an image mark, an unknown mark, a `sequence` of more than `MAX_SEQUENCE` points. `vegaDraw.ts` compiles the spec under `vegaTheme.ts`'s config and prints SVG without a canvas. A spec can come from an AI reply, so its expressions are walked by `vega-interpreter` instead of compiled with `new Function`, which the desktop app's content security policy blocks, and its loader refuses every address. A plot is drawn with level axis names first, and again with upright ones when two names on an axis would touch.
 

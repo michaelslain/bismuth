@@ -10,6 +10,7 @@ import { compile } from 'vega-lite'
 import { loader, parse, View, type LoggerInterface } from 'vega'
 import { expressionInterpreter } from 'vega-interpreter'
 import type { DiagramInks } from './diagramInks'
+import { fillPlotData, hasPlotMath, noBase, plotBases, type PlotRows } from './plotData'
 import { vegaConfig, type PlotLayout } from './vegaTheme'
 import { isSinglePlot, readPlotSpec, type PlotSpec } from './vegaSpec'
 
@@ -63,14 +64,33 @@ function namesCollide(node: SceneNode, gap: number): boolean {
     return items.some(item => namesCollide(item, gap))
 }
 
+/** The config for a plot with math in its text. Vega measures the TeX source, not the set math,
+ *  which is drawn over it later (plotMath.ts) and stands taller: the title nearest an edge or an
+ *  axis needs more room, and a label cut short with `…` would lose its closing `$`. */
+function withMathRoom(config: Record<string, unknown>, inks: DiagramInks): Record<string, unknown> {
+    const size = parseFloat(inks.fontSize)
+    const room = Math.ceil(size * 0.7)
+    const { padding, axis, legend, title } = config as Record<string, Record<string, number>>
+    return {
+        ...config,
+        padding: { left: room, top: room, right: room, bottom: padding!.bottom! + room },
+        axis: { ...axis, titlePadding: axis!.titlePadding! + room, labelLimit: 0, titleLimit: 0 },
+        legend: { ...legend, labelLimit: 0, titleLimit: 0 },
+        title: { ...title, limit: 0 },
+    }
+}
+
 async function drawWith(
     spec: PlotSpec,
     inks: DiagramInks,
     layout: PlotLayout,
 ): Promise<{ svg: string; collides: boolean }> {
     const log = errorKeeper()
+    const config = vegaConfig(inks, layout)
     const { spec: compiled } = compile(spec as unknown as Parameters<typeof compile>[0], {
-        config: vegaConfig(inks, layout) as NonNullable<Parameters<typeof compile>[1]>['config'],
+        config: (hasPlotMath(spec) ? withMathRoom(config, inks) : config) as NonNullable<
+            Parameters<typeof compile>[1]
+        >['config'],
         logger: log,
     })
     const view = new View(parse(compiled, undefined, { ast: true }), {
@@ -94,9 +114,16 @@ async function drawWith(
     }
 }
 
-/** Names along the bottom read level when they fit, and are turned upright when they do not. */
-export async function drawPlot(source: string, inks: DiagramInks): Promise<string> {
-    const spec = readPlotSpec(source)
+/** Names along the bottom read level when they fit, and are turned upright when they do not.
+ *  `rows` holds what each base the spec names yields; the caller reads them. */
+export async function drawPlot(source: string, inks: DiagramInks, rows?: PlotRows): Promise<string> {
+    const read = readPlotSpec(source)
+    const spec = plotBases(read).length
+        ? fillPlotData(read, ref => {
+              if (!rows || !Object.hasOwn(rows, ref)) throw new Error(noBase(ref))
+              return rows[ref]!
+          })
+        : read
     const single = isSinglePlot(spec)
     const level = await drawWith(spec, inks, { level: true, single })
     if (!level.collides) return level.svg

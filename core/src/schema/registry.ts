@@ -16,6 +16,11 @@ export const BUILTIN_PROPERTIES: Schema = {
         type: 'boolean',
         doc: 'Spell check this note: false hides its red squiggles, true checks it even when editor.spellcheck is off. Absent follows editor.spellcheck.',
     },
+    'page-width': {
+        // A number of pixels is taken as well as the two names.
+        type: { kind: 'enum', values: ['wide', 'full'], allowPrefixes: [...'123456789'] },
+        doc: 'How wide this note is: wide, full (the whole pane) or a number of pixels. Absent is the ordinary reading width.',
+    },
 }
 
 /** Scalar property types a user may declare for a frontmatter property, in display

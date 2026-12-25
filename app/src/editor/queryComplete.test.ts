@@ -1,4 +1,6 @@
 // app/src/editor/queryComplete.test.ts
+import { PART_KEYS } from '../../../core/src/bases/partOptions'
+import { VIEW_TYPES } from '../../../core/src/bases/types'
 import { test, expect } from 'bun:test'
 import { EditorState } from '@codemirror/state'
 import {
@@ -133,8 +135,9 @@ test('empty from: offers a ref', () => {
     })
 })
 
-test('of: with a [[ defers to the wikilink source (null)', () => {
-    expect(classifyQueryLine('of: [[Bo')).toBeNull()
+test('of: with a [[ is a name being typed, until it closes', () => {
+    expect(classifyQueryLine('of: [[Bo')).toEqual({ kind: 'name', from: 4, query: 'Bo' })
+    expect(classifyQueryLine('of: [[Bo]]')).toBeNull()
 })
 
 
@@ -151,6 +154,7 @@ test('source offers query keys at a fresh body line', () => {
         'view',
         'group',
         'limit',
+        ...Object.keys(PART_KEYS),
         'days',
         'only',
         'look',
@@ -161,7 +165,7 @@ test('source offers all view types after `view: `', () => {
     const doc = '```query\nview: \n```'
     const res = complete(doc, 15) // just after "view: "
     expect(res?.options.map(o => o.label)).toContain('kanban')
-    expect(res?.options).toHaveLength(13)
+    expect(res?.options.map(o => o.label)).toEqual([...VIEW_TYPES])
 })
 
 test('source offers the bases filter vocabulary after `where: `', () => {
@@ -177,6 +181,31 @@ test('source stays silent after `tasks: ` (the DSL starters are gone)', () => {
 
 test('source stays silent outside a query block', () => {
     expect(complete('just prose here', 5)).toBeNull()
+})
+
+// ── the base a block names ──────────────────────────────────────────────────
+test('of: [[ offers bases before notes, and a pick writes one whole link', () => {
+    const files = [{ path: 'Books.md' }, { path: 'Read/Log.base.jsonl' }]
+    const doc = '```query\nof: [[]]\n```'
+    const at = doc.indexOf(']]')
+    const state = EditorState.create({ doc })
+    const res = sync(querySource(() => files)(new CompletionContext(state, at, false)))!
+    expect(res.options.map(o => o.displayLabel)).toEqual(['Books', 'Log'])
+    expect(res.options[1]!.boost).toBeGreaterThan(res.options[0]!.boost!)
+    const pick = (from: EditorState, start: number, end: number) => {
+        let next = from
+        const view = { state: from, dispatch: (spec: object) => (next = next.update(spec).state) }
+        ;(res.options[1]!.apply as Function)(view, res.options[1], start, end)
+        return next
+    }
+    const next = pick(state, res.from, at)
+    expect(next.doc.toString()).toBe('```query\nof: [[Log]]\n```')
+    expect(next.selection.main.head).toBe(next.doc.toString().indexOf(']]') + 2)
+    // Over an old name, picked from inside it or before it, nothing of the old one stays.
+    for (const [old, end] of [['of: [[Bo|ok]]', 8], ['of: [[Old Base]]', 6]] as const) {
+        const over = EditorState.create({ doc: `${old.replace('|', '')}\nview: bar` })
+        expect(pick(over, 4, end).doc.toString()).toBe('of: [[Log]]\nview: bar')
+    }
 })
 
 test('look: offers the ways a slice draws', () => {

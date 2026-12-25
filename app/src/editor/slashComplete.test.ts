@@ -7,6 +7,7 @@ import {
     CompletionContext,
     type CompletionResult,
 } from '@codemirror/autocomplete'
+import { takesColumns } from './columnHost'
 import { slashSource } from './slashComplete'
 
 // The sources under test answer synchronously; a promise here would be a test bug.
@@ -196,4 +197,17 @@ test('apply for a re-trigger item inserts the [[]] skeleton with caret inside', 
     }
     expect(calls[0].changes).toEqual({ from: 0, to: 1, insert: '[[]]' })
     expect(calls[0].selection).toEqual({ anchor: 2 })
+})
+
+test('a part drawn at once leaves the caret on an empty line under it', () => {
+    for (const [before, after] of [['', ''], ['a\n', '\nb'], ['a\n', '\n\nb'], ['', ' tail']]) {
+        let state = EditorState.create({ doc: `${before}/live${after}`, extensions: takesColumns.of(true) })
+        const pos = before!.length + 5
+        const option = sync(slashSource(NOT_FM)(new CompletionContext(state, pos, false)))!.options[0]!
+        const view = { get state() { return state }, dispatch: (spec: object) => { state = state.update(spec).state } }
+        ;(option.apply as Function)(view, option, before!.length, pos)
+        const line = state.doc.lineAt(state.selection.main.head)
+        expect([line.text, state.doc.line(line.number - 1).text]).toEqual(['', '```'])
+        expect(state.doc.toString()).toEndWith(after!)
+    }
 })

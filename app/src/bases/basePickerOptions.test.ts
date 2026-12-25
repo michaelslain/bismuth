@@ -8,8 +8,8 @@ test('unique names are plain wikilinks, sorted, notes and bases alike', () => {
         { path: 'img/pic.png' },
     ])
     expect(out).toEqual([
-        { value: '[[Alpha]]', label: 'Alpha' },
-        { value: '[[Zed]]', label: 'Zed' },
+        { value: '[[Alpha]]', label: 'Alpha', path: 'boards/Alpha.base.jsonl' },
+        { value: '[[Zed]]', label: 'Zed', path: 'z/Zed.md' },
     ])
 })
 

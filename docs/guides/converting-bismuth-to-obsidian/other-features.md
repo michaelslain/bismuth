@@ -25,6 +25,7 @@ The table orients you; where a linked live page disagrees, follow the live page 
 |---|---|
 | `.sheet`: Univer `IWorkbookData` JSON, `sheets{id: {name, cellData{row: {col: {v}}}}}`, `sheetOrder` | no spreadsheet type |
 | ` ```graph ` fence (`a: Alice`, `a -> b: label`, `b -- c`) | an ordinary code block |
+| ` ```live-graph ` fence, `page-width:` | an ordinary code block; an inert property |
 | `icon:` frontmatter, `folderIcons` setting | `icon:` is an inert property; icons need a plugin |
 | `visibility: hidden / chat-only / all`, `folderVisibility` | nothing; Bismuth-only AI-access rules |
 | `{{date}}` `{{time}}` `{{title}}` with `:FORMAT` | the same three variables; the format uses Moment tokens |

@@ -6,6 +6,7 @@
 //
 // Pure: no vega import, so it is testable under `bun test`.
 import { parse, YAMLParseError } from 'yaml'
+import { baseRef } from './plotData'
 
 export type PlotSpec = Record<string, unknown>
 
@@ -41,6 +42,8 @@ function readSource(source: string): unknown {
 function checkData(data: Record<string, unknown>): void {
     if ('url' in data)
         throw new PlotError('data from a url is not loaded, put the rows in data.values')
+    if ('base' in data && !baseRef(data.base))
+        throw new PlotError('data.base takes the name of a base, like "[[Score History]]"')
     const seq = data.sequence
     if (!isObject(seq)) return
     const { start, stop, step = 1 } = seq

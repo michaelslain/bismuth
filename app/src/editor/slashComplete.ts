@@ -15,6 +15,7 @@ import {
 } from '@codemirror/autocomplete'
 import { EditorView } from '@codemirror/view'
 import type { IconedCompletion } from './completionDisplay'
+import { openSource } from './fencedWidgetBlock'
 import {
     SLASH_ITEMS,
     matchSlashPrefix,
@@ -117,11 +118,21 @@ export function slashSource(
                     window.dispatchEvent(new Event('bismuth-insert-template'))
                     return
                 }
-                const { text, caret } = parseSnippet(item.snippet)
+                const snippet = parseSnippet(item.snippet)
+                let { text, caret } = snippet
+                if (item.part && !item.reTrigger) {
+                    // Drawn at once, so the caret goes on an empty line under it.
+                    const { doc } = view.state
+                    const line = doc.lineAt(applyTo)
+                    if (doc.sliceString(applyTo, line.to).trim()) text += '\n\n'
+                    else if (line.number === doc.lines || doc.line(line.number + 1).text.trim()) text += '\n'
+                    caret = snippet.text.length + 1
+                }
                 view.dispatch({
                     changes: { from: applyFrom, to: applyTo, insert: text },
                     selection: { anchor: applyFrom + caret },
                     annotations: pickedCompletion.of(completion),
+                    effects: item.part && item.reTrigger ? openSource.of(applyFrom + caret) : [],
                 })
                 if (item.reTrigger) startCompletion(view)
             },

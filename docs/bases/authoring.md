@@ -89,12 +89,14 @@ A `views:` list in an existing file is read through its first entry only and is 
 | Rows with a visual identity (covers, images) or an editable note body or checklist | `cards` |
 | A compact clickable list (title plus up to two fields); the default for a `tasks:` query | `list` |
 | A plain bullet list of one field, with no table chrome (quotes, one-liners) | `bullets` |
+| Rows that each sit under a parent row (an outline, a programme) | `tree` |
 | One field bucketed into a few values that you drag rows between (a status board) | `kanban` |
 | Rows with `lat` and `lng` plotted on a map | `map` |
 | A date field, with optional time and recurrence, on a month, week or day grid | `calendar` |
 | Front and back pairs reviewed with spaced repetition | `flashcards` |
 | Scanned pages, photos or PDFs to turn like a book, each row one page file | `book` |
 | A category or time axis against a numeric value, as bars | `bar` |
+| Each row's value against a maximum, as gauges | `bar` with `max` |
 | A numeric value over time, as a trend | `line` |
 | One aggregated number (sum, average, count) as a tile | `stat` |
 | Daily activity over a long span, as a contribution grid | `heatmap` |
@@ -152,7 +154,7 @@ A `views:` list in an existing file is read through its first entry only and is 
 
 A ` ```query ` fence is the only embedded block; there is no ` ```base `, ` ```view ` or ` ```tasks `. Its body takes one of two forms, and one config key flips the whole block to the second.
 
-- A flat query spec is `of: [[Base]]` or a bare `tasks:`, plus `from:`, `view:`, `where:`, `sort:`, `group:` and `limit:`. Write task queries with `where:` and `sort:`:
+- A flat query spec is `of: [[Base]]` or a bare `tasks:`, plus `from:`, `view:`, `where:`, `sort:`, `group:` and `limit:`, plus the [keys for how it is shown](./query-block.md#how-do-i-give-a-block-a-title-or-a-frame). Write task queries with `where:` and `sort:`:
   ```query
   tasks:
   from: [[Projects]]

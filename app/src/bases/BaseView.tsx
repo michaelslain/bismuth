@@ -79,6 +79,7 @@ import BaseViewActions from './BaseViewActions'
 import ViewRenderer from './ViewRenderer'
 import ViewBar, { Crumb, type ViewBarSlots } from '../ui/ViewBar'
 import Badge from '../ui/Badge'
+import BlockFrame from '../ui/BlockFrame'
 import EmptyState from '../ui/EmptyState'
 import styles from './BaseView.module.css'
 import { recordError } from '../recordError'
@@ -955,16 +956,18 @@ export function BaseView(props: {
         return { origin, isCount, onSetDay, onToggleDay }
     })
 
-    return (
+    // What the block itself says is known before its base loads, so a bar it turns off never shows.
+    const look = () => activeViewConfig() ?? props.view?.part
+    const host = (
         <div class={styles.host}>
-            <Show when={editPath() || props.embeddedSource}>
+            <Show when={props.embeddedSource ? look()?.toolbar !== false : editPath()}>
                 <ViewBar
                     flush={!!props.embeddedSource}
                     quiet={activeType() === 'book' && bookRest().quiet}
                     awake={bookRest().awake}
                     identity={
                         <>
-                            <Show when={baseName()}>
+                            <Show when={(props.embeddedSource && look()?.title) || baseName()}>
                                 {n => (
                                     <Crumb
                                         icon={
@@ -1265,5 +1268,16 @@ export function BaseView(props: {
                 />
             </Show>
         </div>
+    )
+    return props.embeddedSource ? (
+        <BlockFrame
+            title={look()?.toolbar === false ? look()?.title : undefined}
+            frame={look()?.frame}
+            onEdit={look()?.toolbar === false ? props.embeddedSource.onReveal : undefined}
+        >
+            {host}
+        </BlockFrame>
+    ) : (
+        host
     )
 }

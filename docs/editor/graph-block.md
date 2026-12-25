@@ -2,6 +2,8 @@
 
 A fenced block tagged `graph` renders inside a note as an interactive node-and-edge diagram, drawn by the same canvas renderer as the knowledge graph. You write the diagram as a few lines of text or build it with the widget's tools; both edit the same text.
 
+To draw the vault's own graph in a note instead, use a [` ```live-graph ` block](page-parts.md#draw-the-vaults-graph).
+
 ````markdown
 ```graph
 a: Alice

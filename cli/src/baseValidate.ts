@@ -21,6 +21,7 @@ import {
     type FilterNode,
 } from '../../core/src/bases/types'
 import { parseExpr } from '../../core/src/bases/parser'
+import { partOptionErrors } from '../../core/src/bases/partOptions'
 import {
     validatePropertyValue,
     declaredFormulas,
@@ -239,6 +240,9 @@ export async function validateBaseText(
     }
 
     const { config } = parseBaseFile(text, { name, path })
+
+    // 1c. A gauge or tree option that is written but cannot be read is dropped at render time.
+    errors.push(...partOptionErrors(raw, config.view.type))
 
     // 2. Declared properties: each `default` value — a value written directly inside the
     // `properties:` block — must satisfy validatePropertyValue for its declared `type`.

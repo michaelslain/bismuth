@@ -1,4 +1,5 @@
 import { parse as parseYaml } from 'yaml'
+import { readBaseFileOptions, readPartOptions } from './partOptions'
 import type {
     BaseConfig,
     FilterNode,
@@ -336,6 +337,7 @@ function normalizeView(raw: unknown): ViewConfig {
             ? (o.bin as ViewConfig['bin'])
             : undefined,
         stats: normalizeStats(o.stats),
+        ...readBaseFileOptions(o as Record<string, unknown>),
     }
 }
 
@@ -435,10 +437,12 @@ export function configLayoutGiven(text: string): boolean {
     return isValidType(legacyView(o)?.type) || isValidType(o.view)
 }
 
+/** A base config written in a note's ```query block, so it holds the block's own options too. */
 export function parseBase(text: string): BaseConfig {
     const o = safeYaml(text)
     if (!o) return EMPTY_BASE
-    return parseBaseObject(o)
+    const config = parseBaseObject(o)
+    return { ...config, view: { ...config.view, ...readPartOptions(o) } }
 }
 
 /**

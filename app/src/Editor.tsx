@@ -35,6 +35,7 @@ import {
 } from '@codemirror/language'
 import { tags as t } from '@lezer/highlight'
 import { api, apiBase } from './api'
+import { vaultTree } from './treeStore'
 import { vaultRoot } from './vaultRoot'
 import { attachmentTarget } from './attachmentPath'
 import { lastChange, onServerChange } from './serverVersion'
@@ -54,6 +55,8 @@ import { foldBlocks } from './editor/foldBlocks'
 import { queryBlock, queryScrollPinActive } from './editor/queryBlock'
 import { blockHeightRecorder } from './editor/blockHeightRecorder'
 import { graphBlock } from './editor/graphBlock'
+import { liveGraphBlock } from './editor/liveGraphBlock'
+import { pageWidth } from './editor/pageWidth'
 import { diagramBlock } from './editor/diagramBlock'
 import { buttonBlock } from './editor/buttonBlock'
 import { drawBlockExtension } from './editor/drawBlock'
@@ -2103,6 +2106,7 @@ export function Editor(props: {
             // re-creates blocks off-screen keeps the scroller's extent right (blockHeights.ts).
             blockHeightRecorder,
             graphBlock(),
+            liveGraphBlock(() => path),
             buttonBlock(),
             diagramBlock(),
             drawBlockExtension(),
@@ -2200,6 +2204,7 @@ export function Editor(props: {
                   ...markdownEditingExtensions({
                       completion: {
                           getNotes: props.noteNames,
+                          getEntries: vaultTree,
                           getMemories: props.memoryNames,
                           getTags: props.tagNames,
                           getSchema: noteSchema,
@@ -2215,6 +2220,7 @@ export function Editor(props: {
                       columns: { extras: columnExtras },
                   }),
                   ...noteBlocks(),
+                  pageWidth(),
                   yamlSchema({
                       getSchema: noteSchema,
                       mode: 'frontmatter',

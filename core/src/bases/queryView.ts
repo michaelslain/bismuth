@@ -11,6 +11,7 @@ import type { BaseConfig, QueryBlock, ViewConfig } from './types'
 export function mergeQueryView(base: ViewConfig, block: QueryBlock): ViewConfig {
     return {
         ...base,
+        ...block.part,
         type: block.layoutGiven ? block.as : base.type,
         sort: block.sort ?? base.sort,
         groupBy: block.group ? { property: block.group } : base.groupBy,

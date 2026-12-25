@@ -16,6 +16,7 @@ import { emojiQuickAction, type QuickActionSpec } from './emojiQuickAction'
 import { addCommentCommand, commentsField } from './comments'
 import { columnMenuItems } from './columnsMenu'
 import { noteMenuItems } from './noteMenu'
+import { partMenuItems } from './partsMenu'
 import { canDictate } from './dictationSpot'
 import { settings } from '../settings'
 import { dictating, toggleDictation } from '../voice/dictation'
@@ -28,6 +29,8 @@ export type EditorMenuItem = {
     /** The key that does the same, as its setting spells it. */
     shortcut?: string
     separatorBefore?: boolean
+    /** Rows of a flyout; the row itself then picks nothing. */
+    submenu?: EditorMenuItem[]
 }
 export type EditorMenuEvent = {
     x: number
@@ -164,6 +167,7 @@ export function editorContextMenu(): Extension {
             // 3) Another note on the page, then side by side columns.
             items.push(...noteMenuItems(view))
             items.push(...columnMenuItems(view))
+            items.push(...partMenuItems(view))
 
             // 4) Comment on the selection, or at the click when nothing is selected (a note buffer
             //    only: the comments extension is not in config buffers).

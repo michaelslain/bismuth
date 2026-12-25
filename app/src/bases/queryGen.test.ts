@@ -776,6 +776,32 @@ describe('a flat block loses nothing a person wrote', () => {
         })
         expect(parseQueryBlockBody(body).sort).toEqual(sort)
     })
+    test('how the view is shown is written back as it was', () => {
+        const body = 'of: [[Usage]]\nview: bar\ntitle: This week\ntoolbar: false\nmax: total\nwarn: 75'
+        expect(buildQueryBlockBody(parseQueryBlockBody(body))).toBe(body)
+        const config = 'source: notes\nview: tree\nparent: under\nframe: true'
+        expect(isBuilderRepresentable(config)).toBe(true)
+        expect(yamlParse(buildQueryBlockBody(parseQueryBlockBody(config)))).toEqual(yamlParse(config))
+    })
+})
+
+describe('the builder keeps how a block is shown', () => {
+    const back = (body: string) => buildQueryBlockBody(parseQueryBlockBody(body))
+    test('titles with quotes, and over two lines, survive saving twice', () => {
+        for (const title of ['"Read" vs "Unread"', "\"'x'\"", '|-\n  one\n  two', 'plain # one']) {
+            const body = `of: [[Books]]\ntitle: ${title}\nframe: true`
+            expect(parseQueryBlockBody(back(back(body))).look).toEqual(parseQueryBlockBody(body).look)
+            expect(parseQueryBlockBody(body).look).toMatchObject({ frame: true })
+        }
+        expect(back('of: [[Books]]\ntitle: "Read" vs "Unread"')).toContain('title: "Read" vs "Unread"')
+    })
+    test('a block with an option that cannot be read is left to its source', () => {
+        expect(isBuilderRepresentable('source: notes\nview: bar\nmax: 0\ngauge: dial')).toBe(false)
+        expect(isBuilderRepresentable('source: notes\nview: tree\nparent: [a, b]')).toBe(false)
+        expect(isBuilderRepresentable('of: [[Usage]]\nview: bar\ngauge: dial')).toBe(false)
+        expect(isBuilderRepresentable('of: [[Usage]]\nview: bar\nmax: 100\ntitle: Usage')).toBe(true)
+        expect(isBuilderRepresentable('source: notes\nview: bar\nmax: 100')).toBe(true)
+    })
 })
 
 test('a calendar slice is not offered to the builder, which would drop its keys', () => {

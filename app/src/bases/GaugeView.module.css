@@ -1,0 +1,66 @@
+/* GaugeView.module.css: GaugeView.tsx is the only importer. */
+
+.line,
+.stacked {
+    font-size: var(--fs-ui);
+    line-height: var(--row-h);
+    white-space: pre;
+}
+
+.line {
+    display: flex;
+}
+
+.lineName {
+    flex: none;
+}
+
+.line .value {
+    flex: 1;
+    text-align: right;
+}
+
+.value {
+    color: var(--fg);
+    white-space: pre;
+}
+
+.name {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.stacked + .stacked {
+    margin-top: var(--sp-4);
+}
+
+.over {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--sp-4);
+}
+
+.tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, max-content));
+    justify-content: center;
+    gap: var(--sp-6);
+}
+
+.tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    max-width: 100%;
+    font-size: var(--fs-ui);
+    line-height: var(--row-h);
+    text-align: center;
+}
+
+.number {
+    color: var(--fg);
+    font-size: var(--fs-display);
+    line-height: 1.2;
+}

@@ -34,7 +34,7 @@ A pane shows exactly one file from the vault or one page, which has no file behi
             - **collection**: rows are stored in the file itself
         - **layout**: how the rows are drawn
             - **row layouts**: every row stays a visible item you can edit
-                - table, cards, list, bullets, kanban, calendar, map, flashcards
+                - table, cards, list, bullets, tree, kanban, calendar, map, flashcards
             - **charts**: rows are summarized into numbers or shapes
                 - stat, bar, line, heatmap
     - **sheet**: `.sheet`, the spreadsheet
@@ -121,7 +121,7 @@ The table lists every term in alphabetical order, with a one-line definition and
 | query block | A base written inside a note, in a fenced `query` block; it renders in place. | [Query block](../bases/query-block.md) |
 | register | A calendar layout's mode: the events register draws events stored in the base, and the tasks register (`mode: tasks`) draws tasks. | [Calendar layout](../bases/views/calendar.md) |
 | relay | The Claude Code plugin that reports each terminal session and its subagents to core's in-process registry. | [Terminal and relay](../terminal/overview.md) |
-| row layout | A layout that shows every row as an item you can open and edit: `table`, `cards`, `list`, `bullets`, `kanban`, `calendar`, `map` or `flashcards`. | [Bases overview](../bases/overview.md) |
+| row layout | A layout that shows every row as an item you can open and edit: `table`, `cards`, `list`, `bullets`, `tree`, `kanban`, `calendar`, `map` or `flashcards`. | [Bases overview](../bases/overview.md) |
 | sheet | A `.sheet` file: a spreadsheet of free-form cells, opened in the spreadsheet editor. It is not a base. | [Sheets](../sheets/overview.md) |
 | sidebar | The column holding the sidebar toolbar, the file tree and the mini graph; it sits on the left by default. | [Shell layout](../settings/layout.md) |
 | sidecar | A file stored beside the file it describes, named by appending an extension, such as the ink file `photo.png.draw`. | [Drawing](../drawing/overview.md) |

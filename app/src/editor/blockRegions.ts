@@ -21,6 +21,7 @@ import { scanFences } from './fences'
 import { columnsIn, outsideColumns } from './columnsDoc'
 import { BUTTON_FENCE_LANG } from '../../../core/src/buttons/buttonBlock'
 import { isDiagramLang } from './diagramInks'
+import { LIVE_GRAPH_LANG } from './liveGraphSpec'
 import { collectFootnotes } from './livePreview/footnotes'
 import {
     drawFenceKind,
@@ -175,7 +176,8 @@ export function computeBlockRegions(note: Text): BlockRegions {
     // boundary below (which previously did its own doc.toString()).
     const full = doc.toString()
     for (const { open, close: j, marker, info: lang } of scanFences(doc)) {
-        // ```query is owned by queryBlock.ts, ```graph by graphBlock.ts, ```button by buttonBlock.ts,
+        // ```query is owned by queryBlock.ts, ```graph by graphBlock.ts,
+        // ```live-graph by liveGraphBlock.ts, ```button by buttonBlock.ts,
         // ```mermaid and ```vega-lite by diagramBlock.ts, and ```draw
         // by drawBlock.ts — each replaces its whole fence with the rendered view. Skip
         // them here so livePreview doesn't ALSO render them as code blocks (which would
@@ -187,6 +189,7 @@ export function computeBlockRegions(note: Text): BlockRegions {
             marker === '```' &&
             (lang === 'query' ||
                 lang === 'graph' ||
+                lang === LIVE_GRAPH_LANG ||
                 lang === BUTTON_FENCE_LANG ||
                 // diagramBlock.ts draws only an opener at column 0, so an indented one
                 // stays a code block here

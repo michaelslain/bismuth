@@ -1,5 +1,6 @@
 import type { QueryBlock, ViewType, SourceSpec, SortSpec } from './types'
 import { SLICE_LOOKS, VIEW_TYPES } from './types'
+import { readPartOptions, unquoted, unreadPartKeys } from './partOptions'
 
 /**
  * Parse a flat ```query block body into a QueryBlock spec.
@@ -15,6 +16,7 @@ import { SLICE_LOOKS, VIEW_TYPES } from './types'
  *          spaces or commas is written as a JSON string: "date read" desc
  *   group: <field>
  *   limit: <n>
+ *   title:, toolbar:, frame:, max:, … -> how the view is shown (partOptions.ts)
  *   days:  <n>                       -> a calendar: only the next n days, from today (1 to 31)
  *   only:  <name>[, <name>...]       -> with days: event categories, or a task's folder or note
  *   look:  list | columns | hours    -> with days: how the days draw
@@ -24,6 +26,16 @@ import { SLICE_LOOKS, VIEW_TYPES } from './types'
  * With neither, source is undefined and the host renders an empty state.
  */
 export function parseQueryBlock(src: string): QueryBlock {
+    return readFlatKeys(flatKeys(src))
+}
+
+/** The option keys a flat block writes that drawing leaves out. */
+export const unreadFlatKeys = (src: string): string[] => unreadPartKeys(plainValues(flatKeys(src)))
+
+const plainValues = (kv: Record<string, string>): Record<string, string> =>
+    Object.fromEntries(Object.entries(kv).map(([k, v]) => [k, unquoted(v)]))
+
+function flatKeys(src: string): Record<string, string> {
     const kv: Record<string, string> = {}
     const lines = src.split('\n')
     const indentOf = (s: string): number =>
@@ -62,7 +74,10 @@ export function parseQueryBlock(src: string): QueryBlock {
         }
         kv[key] = val
     }
+    return kv
+}
 
+function readFlatKeys(kv: Record<string, string>): QueryBlock {
     let source: SourceSpec | undefined
     // Only a slice draws several bases at once.
     const refs = sliceDaysOf(kv) ? sliceRefs(kv.of) : []
@@ -117,6 +132,8 @@ export function parseQueryBlock(src: string): QueryBlock {
         : []
     const sort: SortSpec[] | undefined = parsedSort.length ? parsedSort : undefined
 
+    const part = readPartOptions(plainValues(kv))
+
     return {
         source,
         as,
@@ -125,6 +142,7 @@ export function parseQueryBlock(src: string): QueryBlock {
         sort,
         group: kv.group || undefined,
         limit: kv.limit ? Number(kv.limit) : undefined,
+        ...(Object.keys(part).length ? { part } : {}),
         ...sliceKeys(kv, refs),
     }
 }

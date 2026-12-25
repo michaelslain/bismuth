@@ -119,6 +119,9 @@ export function GraphView(props: {
     // True when this is the cramped sidebar mini-graph. Suppresses the ☰ tools menu
     // (there's no room for the panel it opens); the full-pane graph keeps its Find tools.
     mini?: boolean
+    // Only the field: no toolbar, no status line, no controls. For a graph inside a note, whose
+    // block holds the choices. It may use the local lens at any size.
+    bare?: boolean
     // When false, pause the renderer's rAF loop (it idles instead of rendering). Used to
     // stop the hidden sidebar mini-graph from burning frames when the main pane shows the
     // graph. Defaults to visible. Tab/window backgrounding also pauses it (visibilitychange).
@@ -189,7 +192,7 @@ export function GraphView(props: {
     // LOCAL only exists in the little graph. If the graph is promoted to a full pane while the lens is
     // on, turn it off — the full pane has no control anywhere to turn it off.
     createEffect(() => {
-        if (!props.mini && localOn()) props.setLocal?.(false)
+        if (!props.mini && !props.bare && localOn()) props.setLocal?.(false)
     })
 
     // The 3rd-brain (memory) graph mode only exists while the daemon is enabled (the per-vault
@@ -306,7 +309,7 @@ export function GraphView(props: {
         const cfg: GraphConfig = {
             // The status line is an overlay across the full pane's floor, `--h-control` tall
             // (GraphStatusLine.module.css): keep the fit's nodes and labels clear of it.
-            fitFloorPx: props.mini ? 0 : rootTokenPx('--h-control'),
+            fitFloorPx: props.mini || props.bare ? 0 : rootTokenPx('--h-control'),
             spin: gs.spin,
             spinSpeed: gs.spinSpeed,
             palette: paletteToInts(palette),
@@ -481,187 +484,189 @@ export function GraphView(props: {
             class={styles['graph-root']}
             style={{ height: props.fill ? '100%' : undefined }}
         >
-            <ViewBar
-                class={styles['graph-viewbar']}
-                parts={{
-                    lead: styles['graph-vb-lead'],
-                    trail: styles['graph-vb-trail'],
-                }}
-                identity={
-                    <Text
-                        as="span"
-                        inherit
-                        class={styles['graph-vb-wide']}
-                    >
-                        <Crumb icon="Share2">Knowledge Graph</Crumb>
-                    </Text>
-                }
-                facet={
-                    <>
-                        {/* Mini graph: the 2D/3D pair collapses to ONE button, labelled with the mode you
-            would switch TO — a two-segment toggle does not fit a 266px sidebar beside the mode
-            icons and [clusters] [local]. It answers "which projection of the same thing?", so it
-            is a FACET, leading, ahead of the brain-mode icons. The full-pane graph keeps the real
-            SegmentedToggle in `actions` below, unchanged. */}
-                        <Show when={props.mini}>
-                            <TextButton
-                                title={
-                                    graphViewMode() === '2d'
-                                        ? 'Switch to 3D orbit'
-                                        : 'Switch to 2D birdseye'
-                                }
-                                onClick={() =>
-                                    setViewMode(
-                                        graphViewMode() === '2d' ? '3d' : '2d',
-                                    )
-                                }
-                            >
-                                {graphViewMode() === '2d' ? '3d' : '2d'}
-                            </TextButton>
-                        </Show>
-                        {/* The mini-graph switcher renders through the same <IconBar> primitive as every
-            other icon toolbar in the app (sidebar row, tab-rail actions) — same box, glyph size and
-            gap, sized by one setting. No `band` here: this bar sits inside the ViewBar's `facet`
-            slot, which already supplies the band. It is deliberately NOT a <SegmentedToggle> here:
-            an icon rendered as a bracket toggle would read as a mystery `[icon]` chip rather than a
-            plain icon button — the one control in the sidebar that didn't look like the sidebar. The
-            full-pane graph keeps the real segmented control, where the labels are words and the
-            bracket read is right. */}
-                        {/* Hidden outright (not just disabled) when there's only one brain-mode option to pick
-            from — the daemon-off default — since a permanently-selected single-option control
-            does nothing. See modeOptions() above. */}
-                        <Show when={modeOptions().length > 1}>
-                            <Show
-                                when={props.mini}
-                                fallback={
-                                    <SegmentedToggle
-                                        class={styles['graph-mode-switcher']}
-                                        value={props.mode}
-                                        onChange={props.setMode}
-                                        size="sm"
-                                        // "local" is deliberately NOT here — it is not a sibling of the brain views. It is a lens
-                                        // on whatever note is open, so it gets its own on/off toggle in the mini-graph's header (config slot).
-                                        options={modeOptions().map(id => ({
-                                            id,
-                                            title: MODE_HINT[id],
-                                            label: MODE_SHORT[id],
-                                        }))}
-                                    />
-                                }
-                            >
-                                <IconBar
-                                    label="Graph mode"
-                                    class={styles['graph-mini-modes']}
+            <Show when={!props.bare}>
+                <ViewBar
+                    class={styles['graph-viewbar']}
+                    parts={{
+                        lead: styles['graph-vb-lead'],
+                        trail: styles['graph-vb-trail'],
+                    }}
+                    identity={
+                        <Text
+                            as="span"
+                            inherit
+                            class={styles['graph-vb-wide']}
+                        >
+                            <Crumb icon="Share2">Knowledge Graph</Crumb>
+                        </Text>
+                    }
+                    facet={
+                        <>
+                            {/* Mini graph: the 2D/3D pair collapses to ONE button, labelled with the mode you
+                would switch TO — a two-segment toggle does not fit a 266px sidebar beside the mode
+                icons and [clusters] [local]. It answers "which projection of the same thing?", so it
+                is a FACET, leading, ahead of the brain-mode icons. The full-pane graph keeps the real
+                SegmentedToggle in `actions` below, unchanged. */}
+                            <Show when={props.mini}>
+                                <TextButton
+                                    title={
+                                        graphViewMode() === '2d'
+                                            ? 'Switch to 3D orbit'
+                                            : 'Switch to 2D birdseye'
+                                    }
+                                    onClick={() =>
+                                        setViewMode(
+                                            graphViewMode() === '2d' ? '3d' : '2d',
+                                        )
+                                    }
                                 >
-                                    <For each={modeOptions()}>
-                                        {id => (
-                                            <IconButton
-                                                icon={MODE_ICON[id]}
-                                                // The mini-graph switcher is ICON-ONLY, so this label IS
-                                                // the entire accessible name and the entire tooltip — the
-                                                // explanatory form matters more here than on the text
-                                                // switcher, not less.
-                                                label={MODE_HINT[id]}
-                                                // Pick-one: exactly one mode is ever on, so the off
-                                                // modes draw no bracket space and the gaps stay even.
-                                                pickOne
-                                                variant={
-                                                    props.mode === id
-                                                        ? 'selected'
-                                                        : 'unselected'
-                                                }
-                                                onClick={() =>
-                                                    props.setMode(id)
-                                                }
-                                            />
-                                        )}
-                                    </For>
-                                </IconBar>
+                                    {graphViewMode() === '2d' ? '3d' : '2d'}
+                                </TextButton>
                             </Show>
-                        </Show>
-                    </>
-                }
-                actions={
-                    props.mini ? undefined : (
-                    /* One span, not one slot per control: `.graph-vb-right`'s own gap and the
-                       `.graph-vb-wide` hide-when-narrow rule both hang off this element, and both
-                       are GraphView.module.css's to own. */
-                    <Text
-                        as="span"
-                        inherit
-                        class={`${styles['graph-vb-wide']} ${styles['graph-vb-right']}`}
-                    >
-                        <GraphLayerToggles
-                            clusters={graphClusters()}
-                            onClusters={setGraphClusters}
-                        />
-                        <SegmentedToggle
-                            value={graphViewMode()}
-                            onChange={setViewMode}
-                            size="sm"
-                            options={[
-                                { id: '2d', title: '2d', label: '2d' },
-                                { id: '3d', title: '3d', label: '3d' },
-                            ]}
-                        />
-                        <Show when={props.fill}>
-                            <IconTextButton
-                                icon="Search"
-                                variant={menuOpen() ? 'selected' : 'unselected'}
-                                onClick={() =>
-                                    menuOpen() ? closeMenu() : setMenuOpen(true)
-                                }
-                            >
-                                find
-                            </IconTextButton>
-                        </Show>
-                    </Text>
-                    )
-                }
-                config={
-                    /* Mini graph only: the two lenses on what the field shows. They answer "which
-                       settings govern this view?" — a config, trailing. [clusters] is the same shared
-                       toggle as the full pane's layer toggles (graph/graphLayers.ts), so flipping it
-                       here flips it there too. Both are ICONS so the 266px bar holds no words but the
-                       one [3d] switch (DESIGN.md, "A view bar stays short"): three bubbles for named
-                       groups, a crosshair for narrowing to the open note. The accessible names stay
-                       "clusters" and "local"; the tooltip carries the explanation. LOCAL stays apart
-                       from the brain-mode icons because it is a different kind of choice: those pick
-                       WHICH graph, this narrows the current one to the open note. Both sit in an
-                       <IconBar>, like the mode switcher, so they take its button box, glyph size and
-                       gap. They are independent toggles but pass `pickOne`: reserved bracket room put
-                       two off icons twice as far apart as the modes beside them (DESIGN.md, Toggles),
-                       so an off one draws none and its neighbour slides one bracket when it flips. */
-                    props.mini ? (
-                        <IconBar label="Graph lenses">
-                            <IconButton
-                                icon="CirclesThree"
-                                pickOne
-                                label="clusters"
-                                variant={graphClusters() ? 'selected' : 'unselected'}
-                                title={
-                                    graphClusters()
-                                        ? 'Clusters — notes read as named groups. Click to show every note'
-                                        : 'Every note — the biggest hubs named, more names as you zoom in. Click to group into clusters'
-                                }
-                                onClick={() => setGraphClusters(!graphClusters())}
+                            {/* The mini-graph switcher renders through the same <IconBar> primitive as every
+                other icon toolbar in the app (sidebar row, tab-rail actions) — same box, glyph size and
+                gap, sized by one setting. No `band` here: this bar sits inside the ViewBar's `facet`
+                slot, which already supplies the band. It is deliberately NOT a <SegmentedToggle> here:
+                an icon rendered as a bracket toggle would read as a mystery `[icon]` chip rather than a
+                plain icon button — the one control in the sidebar that didn't look like the sidebar. The
+                full-pane graph keeps the real segmented control, where the labels are words and the
+                bracket read is right. */}
+                            {/* Hidden outright (not just disabled) when there's only one brain-mode option to pick
+                from — the daemon-off default — since a permanently-selected single-option control
+                does nothing. See modeOptions() above. */}
+                            <Show when={modeOptions().length > 1}>
+                                <Show
+                                    when={props.mini}
+                                    fallback={
+                                        <SegmentedToggle
+                                            class={styles['graph-mode-switcher']}
+                                            value={props.mode}
+                                            onChange={props.setMode}
+                                            size="sm"
+                                            // "local" is deliberately NOT here — it is not a sibling of the brain views. It is a lens
+                                            // on whatever note is open, so it gets its own on/off toggle in the mini-graph's header (config slot).
+                                            options={modeOptions().map(id => ({
+                                                id,
+                                                title: MODE_HINT[id],
+                                                label: MODE_SHORT[id],
+                                            }))}
+                                        />
+                                    }
+                                >
+                                    <IconBar
+                                        label="Graph mode"
+                                        class={styles['graph-mini-modes']}
+                                    >
+                                        <For each={modeOptions()}>
+                                            {id => (
+                                                <IconButton
+                                                    icon={MODE_ICON[id]}
+                                                    // The mini-graph switcher is ICON-ONLY, so this label IS
+                                                    // the entire accessible name and the entire tooltip — the
+                                                    // explanatory form matters more here than on the text
+                                                    // switcher, not less.
+                                                    label={MODE_HINT[id]}
+                                                    // Pick-one: exactly one mode is ever on, so the off
+                                                    // modes draw no bracket space and the gaps stay even.
+                                                    pickOne
+                                                    variant={
+                                                        props.mode === id
+                                                            ? 'selected'
+                                                            : 'unselected'
+                                                    }
+                                                    onClick={() =>
+                                                        props.setMode(id)
+                                                    }
+                                                />
+                                            )}
+                                        </For>
+                                    </IconBar>
+                                </Show>
+                            </Show>
+                        </>
+                    }
+                    actions={
+                        props.mini ? undefined : (
+                        /* One span, not one slot per control: `.graph-vb-right`'s own gap and the
+                           `.graph-vb-wide` hide-when-narrow rule both hang off this element, and both
+                           are GraphView.module.css's to own. */
+                        <Text
+                            as="span"
+                            inherit
+                            class={`${styles['graph-vb-wide']} ${styles['graph-vb-right']}`}
+                        >
+                            <GraphLayerToggles
+                                clusters={graphClusters()}
+                                onClusters={setGraphClusters}
                             />
-                            <IconButton
-                                icon="Crosshair"
-                                pickOne
-                                label="local"
-                                variant={localOn() ? 'selected' : 'unselected'}
-                                title={
-                                    localOn()
-                                        ? "Showing the open note's neighbourhood — click to show the whole graph"
-                                        : 'Show only the open note and what it connects to'
-                                }
-                                onClick={toggleLocal}
+                            <SegmentedToggle
+                                value={graphViewMode()}
+                                onChange={setViewMode}
+                                size="sm"
+                                options={[
+                                    { id: '2d', title: '2d', label: '2d' },
+                                    { id: '3d', title: '3d', label: '3d' },
+                                ]}
                             />
-                        </IconBar>
-                    ) : undefined
-                }
-            />
+                            <Show when={props.fill}>
+                                <IconTextButton
+                                    icon="Search"
+                                    variant={menuOpen() ? 'selected' : 'unselected'}
+                                    onClick={() =>
+                                        menuOpen() ? closeMenu() : setMenuOpen(true)
+                                    }
+                                >
+                                    find
+                                </IconTextButton>
+                            </Show>
+                        </Text>
+                        )
+                    }
+                    config={
+                        /* Mini graph only: the two lenses on what the field shows. They answer "which
+                           settings govern this view?" — a config, trailing. [clusters] is the same shared
+                           toggle as the full pane's layer toggles (graph/graphLayers.ts), so flipping it
+                           here flips it there too. Both are ICONS so the 266px bar holds no words but the
+                           one [3d] switch (DESIGN.md, "A view bar stays short"): three bubbles for named
+                           groups, a crosshair for narrowing to the open note. The accessible names stay
+                           "clusters" and "local"; the tooltip carries the explanation. LOCAL stays apart
+                           from the brain-mode icons because it is a different kind of choice: those pick
+                           WHICH graph, this narrows the current one to the open note. Both sit in an
+                           <IconBar>, like the mode switcher, so they take its button box, glyph size and
+                           gap. They are independent toggles but pass `pickOne`: reserved bracket room put
+                           two off icons twice as far apart as the modes beside them (DESIGN.md, Toggles),
+                           so an off one draws none and its neighbour slides one bracket when it flips. */
+                        props.mini ? (
+                            <IconBar label="Graph lenses">
+                                <IconButton
+                                    icon="CirclesThree"
+                                    pickOne
+                                    label="clusters"
+                                    variant={graphClusters() ? 'selected' : 'unselected'}
+                                    title={
+                                        graphClusters()
+                                            ? 'Clusters — notes read as named groups. Click to show every note'
+                                            : 'Every note — the biggest hubs named, more names as you zoom in. Click to group into clusters'
+                                    }
+                                    onClick={() => setGraphClusters(!graphClusters())}
+                                />
+                                <IconButton
+                                    icon="Crosshair"
+                                    pickOne
+                                    label="local"
+                                    variant={localOn() ? 'selected' : 'unselected'}
+                                    title={
+                                        localOn()
+                                            ? "Showing the open note's neighbourhood — click to show the whole graph"
+                                            : 'Show only the open note and what it connects to'
+                                    }
+                                    onClick={toggleLocal}
+                                />
+                            </IconBar>
+                        ) : undefined
+                    }
+                />
+            </Show>
             <div
                 class={styles['graph-area']}
                 style={{
@@ -712,8 +717,9 @@ export function GraphView(props: {
             ViewBar's own copies show). */}
                 <Show
                     when={
-                        !props.mini ||
-                        (settings.graph.showFps && fps() !== null)
+                        !props.bare &&
+                        (!props.mini ||
+                            (settings.graph.showFps && fps() !== null))
                     }
                 >
                     <div class={styles['graph-bottom-bar']}>
@@ -758,7 +764,7 @@ export function GraphView(props: {
                 {/* The floor's status line — the full pane only; under 521px (and always in the
                 sidebar mini-graph) `.graph-status` hides it and the bottom bar's own fps badge
                 takes over. */}
-                <Show when={!props.mini}>
+                <Show when={!props.mini && !props.bare}>
                     <GraphStatusLine
                         class={styles['graph-status']}
                         hover={hoverText()}

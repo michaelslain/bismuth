@@ -59,11 +59,12 @@ test('getVaultSchema parses the properties section into a registry', async () =>
 test('getVaultSchema returns only the built-in properties when there is no settings.yaml', async () => {
     const vault = await emptyVault()
     const schema = await getVaultSchema(vault)
-    // Built-ins are always known (tags/aliases/cssclasses/icon/spellcheck); no user properties.
+    // Built-ins are always known (tags/aliases/cssclasses/icon/page-width/spellcheck); no user properties.
     expect(Object.keys(schema).sort()).toEqual([
         'aliases',
         'cssclasses',
         'icon',
+        'page-width',
         'spellcheck',
         'tags',
     ])

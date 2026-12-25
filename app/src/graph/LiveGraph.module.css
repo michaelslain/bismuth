@@ -1,0 +1,14 @@
+/* LiveGraph.module.css: LiveGraph.tsx is the only importer. */
+
+/* On the page's own ground, as every other part, not on a pane of its own. */
+.field {
+    --graph-bg: var(--editor);
+    position: relative;
+}
+
+/* The app sets `overscroll-behavior: none` everywhere, which would stop a scroll at the graph's own
+   clipped boxes instead of passing it to the page. */
+.field,
+.field * {
+    overscroll-behavior: auto;
+}

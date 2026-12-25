@@ -130,6 +130,7 @@ const TerminalTab = lazy(() =>
     import('./Terminal').then(m => ({ default: m.TerminalTab })),
 )
 import { selectDisplayGraph } from './graph/displayGraph'
+import { setVaultGraph } from './graph/vaultGraph'
 import { viewCacheStructureSig } from './graph/graphStability'
 import type { GraphData } from '../../core/src/graph'
 import { binaryForCompanion } from '../../core/src/fileKinds'
@@ -381,6 +382,7 @@ export default function App() {
             edges: [],
         },
     )
+    const [graphLoaded, setGraphLoaded] = createSignal(false)
     // Default to "both" only when the daemon (3rd brain) is on; otherwise start on "2nd". Seeded
     // synchronously from whatever `settings.daemon.enabled` is at signal-creation time (DEFAULTS on
     // a cold cache, or the last-hydrated localStorage cache) — corrected once GET /settings
@@ -933,6 +935,7 @@ export default function App() {
                 ? { ...g, views: prev.views }
                 : g
         setGraph(next)
+        setGraphLoaded(true)
         // A rough layout is shown, never cached: the next boot paints the settled one.
         if (g.layoutPending) return
         writeCache(scopedKey(GRAPH_CACHE_KEY, cacheScope()), {
@@ -995,6 +998,17 @@ export default function App() {
                 : null,
         }),
     )
+
+    // What a ```live-graph block in a note draws (graph/LiveGraph.tsx).
+    createEffect(() =>
+        setVaultGraph({
+            graph: graph(),
+            loaded: graphLoaded(),
+            needViews: () => void ensureViewLayouts(),
+            open: id => openFile(id + '.md'),
+        }),
+    )
+    onCleanup(() => setVaultGraph(null))
 
     const noteCandidates = createMemo<NoteCandidate[]>(() =>
         graph()

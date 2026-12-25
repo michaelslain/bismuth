@@ -48,6 +48,8 @@ const BIN_OPTIONS: SelectOption[] = [
  */
 const ChartConfigBar: Component<ChartConfigBarProps> = props => {
     const isHeatmap = () => props.view.type === 'heatmap'
+    // A gauge draws one row as it is: nothing is summed or put in buckets.
+    const isGauge = () => props.view.type === 'bar' && props.view.max !== undefined
     const hasStats = () => (props.view.stats?.length ?? 0) > 0
 
     // No BaseConfig in these props (see the plan's Interfaces) — labels fall back to the bare
@@ -103,17 +105,19 @@ const ChartConfigBar: Component<ChartConfigBarProps> = props => {
                         class={styles.select}
                     />
                 </div>
-                <div class={styles.field} data-bar-drop="3" data-bar-menu-label="agg">
-                    <Label tone="muted" class={styles.label}>agg</Label>
-                    <Select
-                        value={aggregateValue()}
-                        options={AGGREGATE_OPTIONS}
-                        onChange={v => props.onSet({ aggregate: v as Aggregate })}
-                        class={styles.select}
-                    />
-                </div>
+                <Show when={!isGauge()}>
+                    <div class={styles.field} data-bar-drop="3" data-bar-menu-label="agg">
+                        <Label tone="muted" class={styles.label}>agg</Label>
+                        <Select
+                            value={aggregateValue()}
+                            options={AGGREGATE_OPTIONS}
+                            onChange={v => props.onSet({ aggregate: v as Aggregate })}
+                            class={styles.select}
+                        />
+                    </div>
+                </Show>
             </Show>
-            <Show when={!isHeatmap()}>
+            <Show when={!isHeatmap() && !isGauge()}>
                 <div class={styles.field} data-bar-drop="4" data-bar-menu-label="bin">
                     <Label tone="muted" class={styles.label}>bin</Label>
                     <Select

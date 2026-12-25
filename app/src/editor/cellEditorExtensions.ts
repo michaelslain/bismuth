@@ -52,6 +52,8 @@ export interface CellCompletionOptions {
      *  the `~` popup simply never opens. */
     getMemories?: () => MemoryCandidate[]
     getTags: () => string[]
+    /** Note-editor-only: every file in the vault, for the base a query block names. */
+    getEntries?: () => { path: string }[]
     getSchema: () => Schema
     getIconNames: () => string[]
     inFrontmatter: (ctx: CompletionContext) => boolean

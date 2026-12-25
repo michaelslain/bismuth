@@ -1,0 +1,47 @@
+/* BlockFrame.module.css: BlockFrame.tsx is the only importer. */
+
+.block {
+    position: relative;
+    min-width: 0;
+}
+
+/* The typed edges overhang the box by half a glyph, so it stands clear of its neighbours. */
+.framed {
+    margin: var(--sp-3);
+    padding: var(--sp-3) var(--sp-5) var(--sp-5);
+}
+
+.title {
+    min-height: var(--row-h);
+    margin-bottom: var(--sp-3);
+    font-family: var(--ui-font-stack);
+}
+
+/* Over the block's top edge, clear of what the block draws in its corner. */
+.edit {
+    position: absolute;
+    bottom: 100%;
+    right: 0;
+    z-index: 5;
+    background: var(--editor);
+    opacity: 0;
+}
+
+.block:hover > .edit,
+.edit:focus-within {
+    opacity: 1;
+}
+
+/* A named or framed block has room of its own for it. */
+.inside {
+    top: var(--sp-1);
+    right: var(--sp-1);
+    bottom: auto;
+}
+
+/* No pointer to bring it up with. */
+@media (hover: none) {
+    .edit {
+        opacity: 1;
+    }
+}

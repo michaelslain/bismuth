@@ -1,6 +1,7 @@
 // ---- The base config (parsed .base YAML) ----
 export type { Recurrence, RecurrenceType } from './recurrence'
 import type { LinkFixHandle } from '../linkFix/types'
+import type { PartOptions } from './partOptions'
 
 export type FilterNode =
     | string
@@ -19,6 +20,7 @@ const VIEW_TYPE_VALUES = [
     'cards',
     'list',
     'bullets',
+    'tree',
     'kanban',
     'map',
     'calendar',
@@ -157,6 +159,20 @@ export interface ViewConfig {
     // own label. Absent/empty falls back to one synthesized metric (see metrics.ts's
     // defaultMetric) derived from the view's own x/y/aggregate.
     stats?: StatMetric[]
+    // How the view is shown on a page; read by partOptions.ts.
+    title?: string // shown in place of the base's name
+    toolbar?: boolean // false draws a query block without its toolbar
+    frame?: boolean // true draws a query block in a titled frame
+    // Bar view: what each row's value is measured against, a number or a property id. With it the
+    // chart draws one gauge per row.
+    max?: number | string
+    warn?: number // percent of max past which a gauge turns to the warning color
+    stop?: number // percent of max past which a gauge turns to the danger color
+    gauge?: 'line' | 'stacked' | 'number' // default "line"
+    // Tree view: the property naming each row's parent row, and how the tree is drawn.
+    parent?: string // default "parent"
+    tree?: 'lines' | 'dots' | 'boxes' // default "lines"
+    dot?: string // property whose truth fills the row's dot
 }
 
 /** One declared stat-view metric: `value` is the metric expression text
@@ -413,6 +429,8 @@ export interface QueryBlock {
     sort?: SortSpec[]
     group?: string
     limit?: number
+    // The part options the block writes (partOptions.ts); absent when it writes none.
+    part?: PartOptions
     /** A calendar drawn as a slice of this many days from today, sized to its content. */
     days?: number
     /** A slice's areas: event categories, or a task's folder or note. Empty shows everything. */

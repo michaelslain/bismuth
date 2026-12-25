@@ -15,6 +15,10 @@ import {
 } from '@codemirror/state'
 import { codeLineNumberTheme, numberedLine } from './codeLineNumbers'
 
+/** Shows the source of whichever block holds this place, as text just put there needs when there is
+ *  still something to fill in: drawn, the block would push the caret out. */
+export const openSource = StateEffect.define<number>()
+
 export function fencedWidgetBlock<R extends { from: number; to: number }>(spec: {
     /** The blocks of the document, in order. */
     ranges: (state: EditorState) => R[]
@@ -40,6 +44,10 @@ export function fencedWidgetBlock<R extends { from: number; to: number }>(spec: 
                     next = new Set(next)
                     if (next.has(e.value)) next.delete(e.value)
                     else next.add(e.value)
+                }
+                if (e.is(openSource)) {
+                    const i = ranges(tr.state).findIndex(r => e.value > r.from && e.value < r.to)
+                    if (i >= 0) next = new Set(next).add(i)
                 }
             }
             if ((tr.selection || tr.docChanged) && (next.size || caretReveals)) {

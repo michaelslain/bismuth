@@ -13,7 +13,7 @@
 
 /** Fence languages whose body Bismuth runs or draws from vault data. `mermaid` is left alone:
  *  it draws only the text it holds. */
-export const LIVE_LANGS = new Set(['query', 'graph', 'button', 'draw', 'vega-lite'])
+export const LIVE_LANGS = new Set(['query', 'graph', 'live-graph', 'button', 'draw', 'vega-lite'])
 
 /** What stands in for a live language: an ordinary code block. */
 const INERT_LANG = 'text'

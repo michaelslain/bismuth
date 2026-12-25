@@ -22,7 +22,7 @@ All four layouts read the same keys and bucket rows the same way; they differ in
 
 | layout | draws | reach for it when |
 |---|---|---|
-| `bar` | one full-width row of `#` fill per bucket, value printed at the right | comparing categories, or a handful of periods |
+| `bar` | one full-width row of `#` fill per bucket, value printed at the right; with `max:`, one [gauge](#gauges) per row | comparing categories, or a handful of periods |
 | `line` | an ASCII line plot with a y-axis gutter and a least-squares trend | reading a trend over time |
 | `stat` | one tile per metric: the number, a this-period/last-period split, a sparkline of up to 12 bins | headline numbers |
 | `heatmap` | a week-column grid of days, intensity as a glyph, plus streak counts | a daily habit or log |
@@ -94,6 +94,34 @@ A header row names both axes, for example `due (week)` over the labels and `sum 
 - Every bucket gets a row and a full label; bar charts never thin or truncate labels.
 - Bar length is the value as a share of the largest value; a negative value draws an empty bar.
 - All bars use one colour. Hovering a row brightens its fill; clicking it marks the label with `>`, dims every other row and opens the [drill list](#see-the-notes-behind-a-bucket).
+
+### Gauges
+
+A `bar` base with `max:` draws one meter per row, filled to the row's value against that maximum. Rows are not bucketed, so `aggregate` and `bin` do nothing.
+
+```yaml
+---
+type: base
+view: bar
+x: book
+y: read
+max: pages
+warn: 75
+stop: 90
+gauge: line
+---
+```
+
+| key | type | default | effect |
+|---|---|---|---|
+| `max` | a number above 0, or a property id | none (plain bars) | What each value is measured against. A property is read from the same row. |
+| `x` | property id | the first column beside `y` and `max` | The name on each gauge; an empty one falls back to the note's name. |
+| `y` | property id | the first column that holds only numbers, `x`, `max` and the note's name aside; else the one with the most numbers | The value. |
+| `warn` | percent of max | none | A meter at or past it turns to the warning colour. |
+| `stop` | percent of max | none | A meter at or past it turns to the danger colour. |
+| `gauge` | `line`, `stacked`, `number` | `line` | `line`: name, meter and value on one line. `stacked`: name and value over a full-width meter. `number`: tiles with a large value, name and meter. |
+
+The value reads `42%` when `max` is 100 and `y` has no declared [unit](../properties.md), and `21/36` otherwise, followed by the unit. A row with no usable value shows `—` and an empty meter; a row whose `max` property holds no number above 0 shows its value and an empty meter. A `line` gauge with room for fewer than 8 cells of meter is drawn `stacked`. A gauge's name opens the row's note, when the row is a note.
 
 ## Line layout
 

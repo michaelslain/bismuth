@@ -4,11 +4,11 @@
 // spec: the keys (KEY_SPECS), the `view:` render
 // modes, a starter set of Bases filter snippets for `where:`, and common `group:` fields.
 // Picking a key inserts its `key: ` skeleton and re-triggers completion so the value list
-// pops immediately (`of:`/`from:` insert `[[]]` and hand off to the existing wikilink
-// source for base names).
+// pops immediately (`of:`/`from:` insert `[[]]` and offer the vault's bases and notes).
 //
 // All matching is split into pure, unit-tested helpers (lineInQueryBlock, classifyQueryLine)
 // so the source itself is thin wiring, mirroring wikilink.ts/tag.ts.
+import { GAUGE_LOOKS, TREE_LOOKS, type PartOptions } from '../../../core/src/bases/partOptions'
 import {
     type Completion,
     type CompletionContext,
@@ -16,6 +16,8 @@ import {
     type CompletionSource,
 } from '@codemirror/autocomplete'
 import { SLICE_LOOKS, VIEW_TYPES, type SliceLook } from '../../../core/src/bases/types'
+import { basePickerOptions } from '../bases/basePickerOptions'
+import { isBasePath } from '../../../core/src/bases/baseFile'
 import { makeApply } from './applyCompletion'
 
 /** Is line `index` (0-based) inside a ```query fence body? Pure over the doc's lines up to
@@ -50,6 +52,7 @@ export type QueryCompletion =
     | { kind: 'source'; from: number; query: string }
     | { kind: 'group'; from: number; query: string }
     | { kind: 'ref'; from: number; refKey: 'of' | 'from' }
+    | { kind: 'name'; from: number; query: string }
     | null
 
 /** Classify the text before the caret on a query-body line into what should be completed.
@@ -96,8 +99,16 @@ export function classifyQueryLine(textBefore: string): QueryCompletion {
             query: m[1],
         }
 
-    // An EMPTY of:/from: value — offer the `[[…]]` skeleton. Once a `[[` is present the
-    // wikilink source owns the popup, so we deliberately only match the empty case.
+    // A name being typed: `of: [[Boo`. The range starts at the `[[`, so a pick writes the whole link.
+    m = textBefore.match(/^\s*(?:of|from):\s*(\[\[([^\]]*))$/)
+    if (m)
+        return {
+            kind: 'name',
+            from: textBefore.length - m[1].length,
+            query: m[2],
+        }
+
+    // An EMPTY of:/from: value — offer the `[[…]]` skeleton.
     m = textBefore.match(/^\s*(of|from):\s*$/)
     if (m)
         return {
@@ -180,6 +191,26 @@ const KEY_SPECS: KeySpec[] = [
         cursor: 'limit: '.length,
         trigger: false,
     },
+    ...Object.entries({
+        title: 'Name shown over the block.',
+        toolbar: 'false draws the block without its toolbar.',
+        frame: 'true draws a frame around the block.',
+        max: 'Bar view: draws a gauge per row against this number or property.',
+        warn: 'Percent of max where a gauge turns to the warning color.',
+        stop: 'Percent of max where a gauge turns to the danger color.',
+        gauge: `How gauges are drawn: ${GAUGE_LOOKS.join(', ')}.`,
+        parent: "Tree view: the property naming each row's parent.",
+        tree: `How a tree is drawn: ${TREE_LOOKS.join(', ')}.`,
+        dot: 'Tree view: the property that fills the dot of a row.',
+    } satisfies Record<keyof PartOptions, string>).map(
+        ([name, doc]): KeySpec => ({
+            name,
+            doc,
+            insert: `${name}: `,
+            cursor: name.length + 2,
+            trigger: false,
+        }),
+    ),
     {
         name: 'days',
         doc: 'A calendar: show only the next few days, from today (1 to 31).',
@@ -214,6 +245,7 @@ const VIEW_DOCS: Record<string, string> = {
     cards: 'Card per row.',
     list: 'Compact list with row icons.',
     bullets: 'Plain markdown bullet list, grouped — no table chrome.',
+    tree: 'Rows joined to a parent row.',
     kanban: 'Columns grouped by a field.',
     calendar: 'Rows placed on a calendar by date.',
     map: 'Rows with coordinates on a map.',
@@ -253,7 +285,8 @@ const GROUP_FIELDS: Array<{ name: string; doc: string }> = [
     { name: 'file.name', doc: 'Note name.' },
 ]
 
-export function querySource(): CompletionSource {
+/** `getEntries` lists the vault's files, for the names `of:` and `from:` can take. */
+export function querySource(getEntries: () => { path: string }[] = () => []): CompletionSource {
     return (context: CompletionContext): CompletionResult | null => {
         const line = context.state.doc.lineAt(context.pos)
         // Build the lines up to and including the caret line, then reuse the pure predicate.
@@ -312,7 +345,30 @@ export function querySource(): CompletionSource {
             }))
             return { from, options } // multiword snippets → no validFor, re-query per keystroke
         }
-        // ref: empty of:/from: value — offer the [[…]] skeleton, then hand off to wikilink.
+        if (cls.kind === 'name') {
+            const options: Completion[] = basePickerOptions(getEntries()).map(o => {
+                const base = isBasePath(o.path)
+                return {
+                    label: `[[${o.label}`,
+                    displayLabel: o.label,
+                    detail: base ? 'base' : 'note',
+                    type: base ? 'base' : 'note',
+                    boost: base ? 1 : 0,
+                    // The whole name goes, what is left of an old one after the caret included.
+                    apply: (view, _, start, end) => {
+                        const { doc } = view.state
+                        const rest = /^[^[\]]*\]\]/.exec(doc.sliceString(end, doc.lineAt(end).to))
+                        view.dispatch({
+                            changes: { from: start, to: end + (rest?.[0].length ?? 0), insert: o.value },
+                            selection: { anchor: start + o.value.length },
+                            userEvent: 'input.complete',
+                        })
+                    },
+                }
+            })
+            return { from, options, validFor: /^\[\[[^\]]*$/ }
+        }
+        // ref: empty of:/from: value — offer the [[…]] skeleton, then the names.
         const options: Completion[] = [
             {
                 label: '[[ … ]]',

@@ -22,13 +22,15 @@ export interface QueryRange {
 /** All closed ```<lang> fences in the document, in order. One nested inside a longer fence is that
  *  fence's text. Allocates a FRESH array of fresh objects on every call: never compare results
  *  across two calls by identity. */
-export function fenceRanges(state: EditorState, lang: string): QueryRange[] {
+export function fenceRanges(state: EditorState, lang: string, emptyToo = false): QueryRange[] {
     const doc = outsideColumns(state.doc)
     const opener = '```' + lang
     const out: QueryRange[] = []
     for (const fence of scanFences(doc)) {
-        // Closed, with at least one line between the fences.
-        if (fence.close > doc.lines || fence.close === fence.open + 1) continue
+        // Closed, with at least one line between the fences unless the block means something empty.
+        if (fence.close > doc.lines) continue
+        const empty = fence.close === fence.open + 1
+        if (empty && !emptyToo) continue
         const open = doc.line(fence.open)
         if (open.text.trimEnd() !== opener) continue
         const close = doc.line(fence.close)
@@ -37,7 +39,7 @@ export function fenceRanges(state: EditorState, lang: string): QueryRange[] {
             from: open.from,
             to: close.from + close.text.trimEnd().length,
             bodyFrom,
-            body: doc.sliceString(bodyFrom, close.from - 1),
+            body: empty ? '' : doc.sliceString(bodyFrom, close.from - 1),
         })
     }
     return out

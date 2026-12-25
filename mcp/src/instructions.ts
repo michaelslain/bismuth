@@ -32,8 +32,9 @@ export const SERVER_INSTRUCTIONS =
     'Making a mod (a command, toolbar control, page, sidebar widget or note hook the ' +
     'app does not have): first read guides/mods.md, then check it with bismuth mod check <id>. ' +
     'Adding a button: first read editor/buttons.md. ' +
-    'Graphing data: a ```vega-lite block draws in notes and chat (editor/markdown.md); `bismuth plot ' +
-    'check <note>` finds broken ones. HTML to PDF: `bismuth render pdf <page.html>`, never Chrome directly. ' +
+    'Graphs: ```vega-lite, in notes and chat (editor/markdown.md); `bismuth plot ' +
+    'check <note>` finds broken. Page layout: ' +
+    '`bismuth docs read editor/page-parts.md`. HTML to PDF: `bismuth render pdf <page.html>`, never Chrome directly. ' +
     'Asked about a past conversation ("yesterday", "last time", "what we talked about"): run ' +
     '`bismuth history [words] --on <date>` first; memory holds distilled facts, not what was ' +
     'said, and session logs are not in the vault or .daemon/logs. ' +

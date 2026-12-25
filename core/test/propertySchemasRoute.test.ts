@@ -59,6 +59,7 @@ test('HTTP core serves only the built-ins for a vault with no .settings', async 
             'aliases',
             'cssclasses',
             'icon',
+            'page-width',
             'spellcheck',
             'tags',
         ])

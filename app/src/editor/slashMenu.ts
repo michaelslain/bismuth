@@ -24,8 +24,10 @@ export interface SlashItem {
     reTrigger?: boolean
     when?: 'docStart'
     action?: 'queryBuilder' | 'template'
-    /** Offered only where columns blocks are drawn: not in a table cell or the chat box. */
+    /** Offered only in a note's own text and its columns: not in a table cell or the chat box. */
     columns?: true
+    /** A live part of a page: also under Add a part in the right-click menu. */
+    part?: true
 }
 
 // The trigger: ignoring leading indentation and an optional list/number marker, the `/`
@@ -100,6 +102,18 @@ export function filterSlashItems(
     scored.sort((a, b) => a.score - b.score || a.idx - b.idx)
     return scored.map(s => s.item)
 }
+
+// Draws as it is, so what to change is plain.
+const PLOT = `\`\`\`vega-lite
+{
+  "data": { "values": [{ "x": 1, "y": 2 }, { "x": 2, "y": 5 }, { "x": 3, "y": 9 }] },
+  "mark": { "type": "line", "point": true },
+  "encoding": {
+    "x": { "field": "x", "type": "quantitative" },
+    "y": { "field": "y", "type": "quantitative", "title": "$y = f(x)$" }
+  }
+}
+\`\`\``
 
 // The catalog. `$0` marks the caret. Order here is the order shown for an empty `/`.
 export const SLASH_ITEMS: SlashItem[] = [
@@ -226,7 +240,9 @@ export const SLASH_ITEMS: SlashItem[] = [
         icon: 'Calendar',
         info: 'The next few days of a calendar or your tasks.',
         keywords: ['calendar', 'days', 'agenda', 'schedule', 'week', 'tasks', 'events'],
-        snippet: '```query\ndays: 3\n```\n$0',
+        snippet: '```query\ndays: 3$0\n```',
+        columns: true,
+        part: true,
     },
     {
         id: 'template',
@@ -317,5 +333,90 @@ export const SLASH_ITEMS: SlashItem[] = [
         ],
         snippet: '---\ntags: $0\n---\n',
         when: 'docStart',
+    },
+    {
+        id: 'live-graph',
+        label: 'Live graph',
+        icon: 'Share2',
+        info: "This vault's own graph.",
+        keywords: ['live', 'vault', 'brain', 'part'],
+        snippet: '```live-graph\nshow: notes$0\n```',
+        columns: true,
+        part: true,
+    },
+    {
+        id: 'base',
+        label: 'Base',
+        icon: 'Database',
+        info: 'A base as it is kept: its table, cards or list, filled in on the page.',
+        keywords: ['base', 'table', 'rows', 'habits', 'part'],
+        snippet: '```query\nof: [[$0]]\n```',
+        reTrigger: true,
+        columns: true,
+        part: true,
+    },
+    {
+        id: 'gauges',
+        label: 'Gauges',
+        icon: 'Gauge',
+        info: 'A meter for each row of a base, against a maximum.',
+        keywords: ['gauge', 'meter', 'progress', 'usage', 'part'],
+        snippet: '```query\nof: [[$0]]\nview: bar\nmax: 100\n```',
+        reTrigger: true,
+        columns: true,
+        part: true,
+    },
+    {
+        id: 'number',
+        label: 'Large number',
+        icon: 'Hash',
+        info: 'One figure from a base.',
+        keywords: ['number', 'stat', 'score', 'total', 'part'],
+        snippet: '```query\nof: [[$0]]\nview: stat\n```',
+        reTrigger: true,
+        columns: true,
+        part: true,
+    },
+    {
+        id: 'line-chart',
+        label: 'Line chart',
+        icon: 'ChartLine',
+        info: 'A value over time, from a base.',
+        keywords: ['line', 'chart', 'history', 'trend', 'part'],
+        snippet: '```query\nof: [[$0]]\nview: line\n```',
+        reTrigger: true,
+        columns: true,
+        part: true,
+    },
+    {
+        id: 'tree',
+        label: 'Tree',
+        icon: 'Network',
+        info: 'Rows of a base, each under the row its parent property names.',
+        keywords: ['tree', 'hierarchy', 'outline', 'parent', 'part'],
+        snippet: '```query\nof: [[$0]]\nview: tree\nparent: parent\n```',
+        reTrigger: true,
+        columns: true,
+        part: true,
+    },
+    {
+        id: 'plot',
+        label: 'Plot',
+        icon: 'ChartColumn',
+        info: 'A Vega-Lite plot. Its data can name a base, and $…$ in a label is math.',
+        keywords: ['plot', 'vega', 'chart', 'latex', 'part'],
+        snippet: PLOT,
+        columns: true,
+        part: true,
+    },
+    {
+        id: 'button',
+        label: 'Button',
+        icon: 'Zap',
+        info: 'Runs an app command, sends a message or starts a job.',
+        keywords: ['button', 'action', 'command', 'part'],
+        snippet: '```button\nlabel: $0open inbox\ncommand: open-inbox\n```',
+        columns: true,
+        part: true,
     },
 ]

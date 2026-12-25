@@ -33,7 +33,12 @@ A flat spec is one `key: value` per line. A line splits at its first colon, so `
 | `sort: <property>[ desc][, ...]` | Sort keys applied in order. `desc` or `reverse` after a key reverses that key: `sort: note.due desc, note.name`. A property name with spaces or commas is quoted: `sort: "date read" desc`. |
 | `group: <property>` | Group rows by a property, ascending. |
 | `limit: <n>` | Maximum rows. |
+| `title`, `toolbar`, `frame` | How the block is shown; see [Give a block a title or a frame](#how-do-i-give-a-block-a-title-or-a-frame). |
+| `max`, `warn`, `stop`, `gauge` | With `view: bar`, one [gauge](./views/charts.md#gauges) per row. |
+| `parent`, `tree`, `dot` | With `view: tree`, how the [tree](./views/list-bullets.md#tree-layout) is joined and drawn. |
 | `days: <n>` | With `of:` a calendar, draw only the next days, from today; `only:` and `look:` go with it. See [show a few days of a calendar](#show-a-few-days-of-a-calendar). |
+
+Any other key, `x:` and `y:` included, is ignored without an error. An `of:` block takes them from its base.
 
 Examples:
 
@@ -68,6 +73,27 @@ Write conditions with `&&` and `||`. The expression language has no `and` keywor
 `sort: note.priority` ranks by urgency (`highest`, `high`, `medium`, `none`, `low`, `lowest`) when both values are those words; every other property sorts by the plain value order. A row missing the sort property sorts last.
 
 A `tasks:` value can hold Tasks-style filter text such as `tasks: not done`, which is translated into an expression when the block is read. `bismuth base migrate-queries [--dry-run]` rewrites such blocks into the plain `tasks:` + `where:` + `sort:` form; see [the tasks query language](../tasks/query-dsl.md).
+
+## How do I give a block a title or a frame?
+
+A query block takes `title`, `toolbar` and `frame`, in either form. They belong to the block: a base file's own `title`, `toolbar` or `frame` does not reach the blocks drawn from it.
+
+````markdown
+```query
+of: [[Programme]]
+title: programme
+toolbar: false
+frame: true
+```
+````
+
+| Key | Allowed values | Default | Effect |
+|---|---|---|---|
+| `title` | text | the base's name | With a toolbar, shown there in place of the base's name. Without one, a line above the block. |
+| `toolbar` | `true`, `false` | `true` | `false` removes the block's toolbar. Point at the block to get an **Edit source** button in its corner. |
+| `frame` | `true`, `false` | `false` | A dashed frame around the block. |
+
+A value that cannot be read, such as `frame: yes please`, is ignored.
 
 ## Show a few days of a calendar
 
@@ -155,7 +181,7 @@ A Base block with no `view:` draws the referenced base's own layout, and the bui
 
 Note filters offer operators that follow the property's type (text, number, date, checkbox, tag, list, link) and compile to ordinary expressions such as `file.hasTag("book")` and `date(due) < today()`. The "match all / any" switch joins conditions with `&&` or `||`. An expression the builder cannot model is kept as written in an advanced field, so reopening a hand-edited query never drops it.
 
-The pencil appears only when the builder can reproduce the block exactly. A flat spec qualifies unless it is a calendar slice (`days:`), which is set from its own toolbar. A config block qualifies only if its keys are limited to `source`, `view`, `sort`, `groupBy` and `limit`, its source is `notes`, `files`, or either followed by `where <expression>`, and the whole expression maps back to condition rows. A block with `filters:`, `formulas:`, `properties:` or `schema:` has no pencil and is edited as source.
+The pencil appears only when the builder can reproduce the block exactly. A flat spec qualifies unless it is a calendar slice (`days:`), which is set from its own toolbar, or it writes a title, frame, gauge or tree key whose value cannot be read. A config block qualifies only if its keys are limited to `source`, `view`, `sort`, `groupBy`, `limit` and those same keys with values that can be read, its source is `notes`, `files`, or either followed by `where <expression>`, and the whole expression maps back to condition rows. A block with `filters:`, `formulas:`, `properties:` or `schema:` has no pencil and is edited as source.
 
 ## How do I edit a block's source?
 
@@ -167,7 +193,7 @@ Completion works inside a `query` fence, for the flat spec only. The config form
 
 | Position | Offered |
 |---|---|
-| A fresh or partial key | `of`, `tasks`, `from`, `where`, `sort`, `view`, `group`, `limit`, `days`, `only`, `look`. |
+| A fresh or partial key | `of`, `tasks`, `from`, `where`, `sort`, `view`, `group`, `limit`, `days`, `only`, `look`, and the keys for [titles and frames](#how-do-i-give-a-block-a-title-or-a-frame), gauges and trees. |
 | After `look:` | `list`, `columns`, `hours`. |
 | After `view:` or `as:` | Every layout, each with a one-line description. |
 | After `group:` | `status`, `priority`, `due`, `scheduled`, `file.folder`, `file.name`. |
@@ -198,6 +224,7 @@ interface QueryBlock {
   sort?: SortSpec[]
   group?: string
   limit?: number
+  part?: PartOptions    // title, toolbar, frame, gauge and tree keys
   days?: number         // makes the block a calendar slice
   only?: string[]
   look?: SliceLook      // 'list' | 'columns' | 'hours'

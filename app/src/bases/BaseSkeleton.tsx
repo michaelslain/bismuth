@@ -9,7 +9,7 @@ export type BaseSkeletonProps = {
     type: ViewType
 }
 
-/** The silhouette a kind loads as. `table`, `cards`, `lines` (list/bullets), `columns` (kanban),
+/** The silhouette a kind loads as. `table`, `cards`, `lines` (list/bullets/tree), `columns` (kanban),
  *  `chart` (bar/line/stat/heatmap) and `block` — the neutral panel for the kinds whose shape
  *  depends on data (map, calendar, flashcards). */
 export type SkeletonShape = 'table' | 'cards' | 'lines' | 'columns' | 'chart' | 'block'
@@ -20,6 +20,7 @@ export function skeletonShape(type: ViewType): SkeletonShape {
             return 'cards'
         case 'list':
         case 'bullets':
+        case 'tree':
             return 'lines'
         case 'kanban':
             return 'columns'

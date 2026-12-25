@@ -237,7 +237,8 @@ const PATH_SCOPED_COMMANDS = new Set([
     'mkdir',
     'prop',
     'render',
-    // `plot check` reads one note's ```vega-lite fences and prints only why each cannot be drawn.
+    // `plot check` reads one note's ```vega-lite fences and prints only why each cannot be drawn. A
+    // plot fed by a base reads that base's rows, filtered through `agentDenyEntries` itself.
     'plot',
     // `ocr` reads one PDF and writes its text layer in place.
     'ocr',

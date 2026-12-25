@@ -1,4 +1,6 @@
 // app/src/editor/autocomplete.ts
+import { takesColumns } from './columnHost'
+import { columnsIn } from './columnsDoc'
 import {
     autocompletion,
     startCompletion,
@@ -685,6 +687,17 @@ const wikilinkAutoTrigger = EditorView.updateListener.of(update => {
     }
 })
 
+/** A column has an editor of its own, whose typing also reaches the note's: only the column's
+ *  offers completions there, or two popups open over each other. The same holds for a column whose
+ *  text has a columns block in it. */
+const outsideColumns =
+    (source: CompletionSource): CompletionSource =>
+    context =>
+        context.state.facet(takesColumns) &&
+        columnsIn(context.state.doc).some(s => context.pos >= s.from && context.pos <= s.to)
+            ? null
+            : source(context)
+
 // Multiple autocompletion() extensions would conflict, so every source lives in this
 // single override array.
 export function vaultCompletion(opts: {
@@ -693,6 +706,8 @@ export function vaultCompletion(opts: {
      *  the vault's daemon is disabled — then the `~` popup simply never opens. */
     getMemories?: () => MemoryCandidate[]
     getTags: () => string[]
+    /** Every file in the vault, for the base a query block's `of:` names. */
+    getEntries?: () => { path: string }[]
     getSchema: () => Schema
     getIconNames: () => string[]
     inFrontmatter: (ctx: CompletionContext) => boolean
@@ -732,7 +747,7 @@ export function vaultCompletion(opts: {
                 ...(opts.slashMenu !== false
                     ? [slashSource(opts.inFrontmatter, opts.getHostPath)] // `/` at line start: insert headings/tables/blocks/links
                     : []),
-                querySource(), // inside a ```query block: keys / view / tasks-DSL / group
+                querySource(opts.getEntries), // inside a ```query block: keys / view / tasks-DSL / group
                 taskSource(), // on a `- [ ] …` line: due/scheduled/priority/recurrence signifiers
                 templateTokenSource(),
                 mathCommandSource(), // `\` inside math: commands and templates
@@ -753,7 +768,7 @@ export function vaultCompletion(opts: {
                 ...(getMemories ? [memoryRefSource(getMemories)] : []),
                 tagSource(opts.getTags),
                 emojiSource(),
-            ],
+            ].map(outsideColumns),
         }),
         completionNavKeymap,
         wikilinkAutoTrigger,

@@ -5,23 +5,29 @@
 // theme changes. A diagram wider than its column shrinks to fit down to MIN_SCALE, then scrolls. Until the draw lands (the library loads on first use) a placeholder holds the
 // diagram's space: the size it drew at last time (diagramSizes.ts), so nothing below it jumps, with
 // three loading dots in it once the draw is slow; no border, and never the source. A source the
-// library cannot read stays as code under one `<lang> // <why>` line.
+// library cannot read stays as code under one `<lang> // <why>` line. A plot drawn from a base reads
+// its rows first and redraws when they change; math in a plot's text is set over the SVG.
 import {
     createEffect,
+    createMemo,
     createResource,
     createSignal,
     Match,
+    on,
     onCleanup,
     Switch,
     type Component,
 } from 'solid-js'
+import { changeAffectsView } from '../bases/changeRelevance'
+import { lastChange, serverVersion } from '../serverVersion'
 import CodeBlock from '../ui/CodeBlock'
 import ErrorText from '../ui/ErrorText'
 import LoadingDots from '../ui/LoadingDots'
 import { themeEpoch } from '../themeEpoch'
 import { LABEL_GROUND_VAR, type DiagramInks, type DiagramLang } from './diagramInks'
-import { renderDiagram, type DiagramResult } from './diagramRender'
+import { loadPlotData, renderDiagram, sourceBases, type DiagramResult } from './diagramRender'
 import { diagramSize, rememberDiagramSize } from './diagramSizes'
+import { drawPlotMath } from './plotMath'
 import styles from './Diagram.module.css'
 
 export type DiagramProps = {
@@ -73,10 +79,57 @@ const settle = (el: HTMLElement, source: string) =>
         if (ground) el.style.setProperty(LABEL_GROUND_VAR, ground)
     })
 
+/** The rows behind a plot's bases, read again when a vault change can reach them. Undefined for a
+ *  diagram that draws from its source alone. */
+function createPlotData(props: DiagramProps) {
+    const refs = createMemo(() => sourceBases(props.lang, props.source))
+    const [stale, setStale] = createSignal(0)
+    const [data] = createResource(
+        () => (refs().length ? { source: props.source, refs: refs(), stale: stale() } : null),
+        async k => ({ source: k.source, ...(await loadPlotData(k.refs, serverVersion())) }),
+    )
+    createEffect(
+        on(
+            serverVersion,
+            () => {
+                if (!refs().length) return
+                const read = data.latest
+                // A base that could not be read is tried again on any change.
+                const deps = read && 'deps' in read ? read.deps : [null]
+                if (deps.some(d => changeAffectsView(lastChange(), d))) setStale(n => n + 1)
+            },
+            { defer: true },
+        ),
+    )
+    // The draw follows what the rows say, so a change that leaves them alone redraws nothing.
+    const said = createMemo(() => {
+        const read = refs().length ? data.latest : undefined
+        if (!read || read.source !== props.source) return undefined
+        return JSON.stringify('rows' in read ? read.rows : read.error)
+    })
+    return {
+        needed: () => refs().length > 0,
+        said,
+        latest: () => data.latest,
+    }
+}
+
 const Diagram: Component<DiagramProps> = props => {
+    const plot = createPlotData(props)
     const [result] = createResource(
-        () => ({ lang: props.lang, source: props.source, inks: props.inks, epoch: themeEpoch() }),
-        (k): Promise<DiagramResult> => renderDiagram(k.lang, k.source, k.inks),
+        () => {
+            const said = plot.said()
+            if (plot.needed() && said === undefined) return null
+            return {
+                lang: props.lang,
+                source: props.source,
+                inks: props.inks,
+                epoch: themeEpoch(),
+                said,
+            }
+        },
+        (k): Promise<DiagramResult> =>
+            renderDiagram(k.lang, k.source, k.inks, k.said === undefined ? undefined : plot.latest()),
     )
     const [slow, setSlow] = createSignal(false)
     const timer = setTimeout(() => setSlow(true), SLOW_MS)
@@ -104,13 +157,17 @@ const Diagram: Component<DiagramProps> = props => {
         <div class={`${styles.diagram} ${props.class ?? ''}`} data-diagram={props.lang}>
             <Switch>
                 <Match when={drawn()}>
-                    {svg => (
-                        <div
-                            class={styles.svg}
-                            ref={el => settle(el, props.source)}
-                            innerHTML={svg()}
-                        />
-                    )}
+                    {svg => {
+                        let el!: HTMLDivElement
+                        const view = <div class={styles.svg} ref={el} innerHTML={svg()} />
+                        // Again on every redraw: the new SVG has none of what was done to the last.
+                        createEffect(() => {
+                            svg()
+                            settle(el, props.source)
+                            if (props.lang === 'vega-lite') onCleanup(drawPlotMath(el))
+                        })
+                        return view
+                    }}
                 </Match>
                 <Match when={error()}>
                     {why => (

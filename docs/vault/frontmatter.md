@@ -56,6 +56,7 @@ If the YAML does not parse (duplicate keys, a stray `:`), Bismuth treats the pro
 | `icon` | The note's sidebar icon: a Lucide icon name or an emoji. |
 | `aliases`, `cssclasses` | Declared as string lists, so the editor does not flag them as unknown. |
 | `spellcheck` | `false` hides the note's red spelling squiggles; `true` checks the note even when `editor.spellcheck` is off. See [Turn off spell check in one note](#turn-off-spell-check-in-one-note). |
+| `page-width` | How wide the note's text column is: `wide`, `full` or a number of pixels. See [Set how wide a note is](#set-how-wide-a-note-is). |
 | `visibility` | `chat-only` or `hidden` limits what the daemon and chat can read. See [Visibility controls](visibility.md). |
 | `type: base` | Makes the note a base. See [Bases overview](../bases/overview.md). |
 | `schema` | Names the [named schemas](#hold-notes-to-a-named-schema) the note follows: one name, a comma-separated string or a list. |
@@ -77,6 +78,24 @@ spellcheck: false
 - `spellcheck: true` checks the note even when `editor.spellcheck` is off in `.settings`. Delete the key to follow `editor.spellcheck` again.
 - The key covers spelling only: grammar lines follow `editor.grammarCheck`.
 - A value that is not a boolean (`spellcheck: off`, `spellcheck: "no"`) is underlined as `expected true or false`, and until it is fixed the note follows `editor.spellcheck`.
+
+## Set how wide a note is
+
+Set `page-width` in a note's frontmatter to change the width of its text column in the editor; every other note keeps the ordinary reading width.
+
+```yaml
+---
+page-width: wide
+---
+```
+
+| Value | Column width |
+|---|---|
+| `wide` | 1080px, room for three columns of tables and gauges. |
+| `full` | The whole pane. |
+| a number, such as `900` or `900px` | That many pixels, at least 320. |
+
+Any other value leaves the ordinary width.
 
 ## How do I set or delete a property from the CLI?
 
@@ -135,7 +154,7 @@ The registry silently reading a typo as `string` is the main reason a declared t
 
 ### What do the built-in properties look like?
 
-`tags`, `aliases` and `cssclasses` are string lists, `icon` is an icon and `spellcheck` is a boolean, with no declaration needed. An entry of your own with the same name overrides the built-in one. A [saved web page](web-clips.md) also knows `title`, `source`, `author`, `site`, `published` and `saved`.
+`tags`, `aliases` and `cssclasses` are string lists, `icon` is an icon, `spellcheck` is a boolean and `page-width` is `wide`, `full` or a number, with no declaration needed. An entry of your own with the same name overrides the built-in one. A [saved web page](web-clips.md) also knows `title`, `source`, `author`, `site`, `published` and `saved`.
 
 ### How severe are the lint diagnostics?
 

@@ -9,6 +9,8 @@
 
 .svg {
     display: block;
+    /* a plot's math is laid over it (plotMath.ts) */
+    position: relative;
     max-width: 100%;
     overflow-x: auto;
 }

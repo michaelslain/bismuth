@@ -702,14 +702,14 @@ Checks the plots in a note before anyone opens it.
 
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
-| `plot check` | `<note.md \| spec.json \| ->` | Draws every ` ```vega-lite ` block of a note off screen, as the app would, and prints `{ok, path, plots, problems: [{line, error}]}`. `line` is the spec's first line, and `error` is the line the note would show in place of the plot. Any file that is not markdown is read as one spec, and `-` reads one from stdin. A block left open runs to the end of the note. Exits `1` when any plot cannot be drawn. | no |
+| `plot check` | `<note.md \| spec.json \| ->` | Draws every ` ```vega-lite ` block of a note off screen, as the app would, and prints `{ok, path, plots, problems: [{line, error}]}`. `line` is the spec's first line, and `error` is the line the note would show in place of the plot. Any file that is not markdown is read as one spec, and `-` reads one from stdin. A block left open runs to the end of the note. A plot whose data names a [base](../editor/markdown.md#plot-a-bases-rows) reads that base's rows from the vault. Exits `1` when any plot cannot be drawn. | no |
 
 ```text
 $ bismuth plot check notes/rates.md
 {"ok":false,"path":"notes/rates.md","plots":2,"problems":[{"line":14,"error":"Unrecognized function: nope"}]}
 ```
 
-`plot check` is path-scoped for an agent.
+`plot check` is path-scoped for an agent. A base hidden from agents reads as missing, and a hidden note's row is never read into a plot. Outside a vault, a plot that names a base reports that it cannot be read.
 
 ## page
 

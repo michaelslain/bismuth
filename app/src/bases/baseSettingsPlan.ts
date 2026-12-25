@@ -117,6 +117,7 @@ const RECORD_KINDS: readonly ViewType[] = [
     'cards',
     'list',
     'bullets',
+    'tree',
     'kanban',
     'map',
 ]

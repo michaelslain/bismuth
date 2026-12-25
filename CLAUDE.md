@@ -23,7 +23,7 @@ Use these words in code comments, docs, UI text and chat; `docs/overview/glossar
   image; "binary" in code means image, PDF or epub.
 - **Base** is the umbrella. Its **kind**: a **view** (rows from a `source`: notes, tasks, another
   base) or a **collection** (rows stored in the file). Its **layout** (the `view:` key): row layouts
-  (table, cards, list, bullets, kanban, calendar, map, flashcards) or **charts** (stat, bar, line,
+  (table, cards, list, bullets, tree, kanban, calendar, map, flashcards) or **charts** (stat, bar, line,
   heatmap). Calendar and stats are layouts, so each is a base. Never "view kind".
 - **Task**: a checkbox line in a note, or a row of a base in `mode: tasks`. **Query block**: a base
   written inside a note in a ` ```query ` fence.
@@ -234,6 +234,7 @@ They override framework habits, and most violations compile, render and pass tes
 | settings, themes, tokens, keybindings | `docs/settings/overview.md` and its siblings |
 | graph and renderer | `docs/graph/overview.md` |
 | editor, ink | `docs/editor/markdown.md`, `docs/editor/ink.md` |
+| page parts (` ```live-graph `, gauges, the tree layout, a block's title and frame, `page-width`, plots from a base, Add a part) | `docs/editor/page-parts.md` |
 | chat backends | `docs/chat/overview.md`, `docs/chat/backends.md` |
 | daemon | `docs/daemon/overview.md` |
 | what a daemon run changed, put back and redo (`core/src/daemonRuns/`, `bismuth daemon changes`, `bismuth daemon undo`) | `docs/daemon/run-changes.md` |

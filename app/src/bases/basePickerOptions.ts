@@ -1,6 +1,6 @@
 import { isBasePath, baseNameOf } from '../../../core/src/bases/baseFile'
 
-export type BasePickerOption = { value: string; label: string }
+export type BasePickerOption = { value: string; label: string; path: string }
 
 const isNotePath = (path: string): boolean => path.endsWith('.md')
 
@@ -26,11 +26,11 @@ export function basePickerOptions(
         .map(p => {
             const name = baseNameOf(p)
             if (count.get(name) === 1)
-                return { value: `[[${name}]]`, label: name }
+                return { value: `[[${name}]]`, label: name, path: p }
             // A root note is `[[Foo.md]]` (the bare name would be the base's), a nested note is
             // its extensionless path, a base is its full path so `pickRefPath` takes it exactly.
             const ref = isBasePath(p) ? p : p.includes('/') ? p.slice(0, -3) : p
-            return { value: `[[${ref}]]`, label: ref }
+            return { value: `[[${ref}]]`, label: ref, path: p }
         })
         .sort((a, b) => a.label.localeCompare(b.label))
 }

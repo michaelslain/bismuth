@@ -52,7 +52,7 @@ Every key sits at the top level of the frontmatter (markdown) or of the line-1 o
 
 ## What layouts are there?
 
-A base's `view` key picks one layout. Nine are row layouts, where every row stays a visible, editable item. Each links to the page that owns its config keys.
+A base's `view` key picks one layout. In a row layout every row stays a visible item. Each links to the page that owns its config keys.
 
 | Row layout | Shows | Config |
 |---|---|---|
@@ -60,17 +60,18 @@ A base's `view` key picks one layout. Nine are row layouts, where every row stay
 | `cards` | A grid of cards with optional cover images or note bodies. | [cards](./views/cards.md) |
 | `list` | A compact list of rows, with checkboxes for tasks. | [list and bullets](./views/list-bullets.md) |
 | `bullets` | A plain markdown bullet list. | [list and bullets](./views/list-bullets.md) |
+| `tree` | Each row under the row its parent property names. | [list and bullets](./views/list-bullets.md#tree-layout) |
 | `kanban` | A board grouped by a property, with drag and drop between columns. | [kanban](./views/kanban.md) |
 | `map` | Rows plotted by latitude and longitude. | [map](./views/map.md) |
 | `calendar` | Events or tasks on a month, week or day grid. | [calendar](./views/calendar.md) |
 | `flashcards` | Spaced-repetition review of front and back fields. | [flashcards](./views/flashcards.md) |
 | `book` | Scanned pages and PDFs read three ways: one long column, turned like a book, or their transcriptions set as text. | [book](./views/book.md) |
 
-Four are charts, which summarize rows into numbers or shapes instead of showing each row:
+Charts summarize rows into numbers or shapes instead of showing each row:
 
 | Chart | Shows | Config |
 |---|---|---|
-| `bar` | A bar chart of a value per category or time bin. | [charts](./views/charts.md) |
+| `bar` | A bar chart of a value per category or time bin, or a [gauge per row](./views/charts.md#gauges). | [charts](./views/charts.md) |
 | `line` | A line chart of a value over time. | [charts](./views/charts.md) |
 | `stat` | One or more aggregate numbers as tiles. | [charts](./views/charts.md) |
 | `heatmap` | A calendar-style grid of daily values. | [charts](./views/charts.md) |
@@ -171,6 +172,8 @@ These keys work in every layout that groups or lists rows. Per-layout keys live 
 | `columns` | list of group values | Group order. Listed groups come first; a kanban also shows every listed group as a column when it is empty. |
 | `summaries` | map of property id to summary name | Footer aggregates. See [functions](./functions.md#which-summaries-can-a-layout-show). |
 | `mode` | `normal` or `tasks` | The mode choice above. Any other value is ignored. |
+
+A [query block](./query-block.md#how-do-i-give-a-block-a-title-or-a-frame) over any layout also reads `title`, `toolbar` and `frame`.
 
 A property id is `file.<field>`, `note.<key>` or `formula.<name>`; a bare name such as `status` means `note.status`.
 

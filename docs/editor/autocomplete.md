@@ -22,7 +22,7 @@ Typing a trigger such as `[[`, `#`, `/` or `:` in a note opens a popup of comple
 | A key, `view:`, `where:` or `group:` inside a `query` fence | note body | Query keys, filters and group fields |
 | A key or value in `.settings` | the `.settings` file | Setting keys, enum values, icons, keybindings, paths |
 
-`[[`, `#` and `:` are prose triggers. They stay silent inside inline code, fenced code, and (for `:`) inside an open `$...$` math span, where the same characters are literal.
+`[[`, `#` and `:` are prose triggers. They stay silent inside inline code, fenced code (in a ` ```query ` block, `of: [[` and `from: [[` list the vault's bases, then its notes), and (for `:`) inside an open `$...$` math span, where the same characters are literal.
 
 Press `Tab` or `Enter` to accept the highlighted option and `Escape` to dismiss the popup. `Tab` is the `accept-completion` keybinding and `Ctrl+Space` (or `Mod+Shift+Space`, which avoids the macOS input-source switcher) is `open-completion`; both are rebindable in `.settings`. `Enter` accepting is fixed. See [Keybindings](../settings/keybindings.md).
 
@@ -105,6 +105,7 @@ Typing `/` as the first character of a line, ignoring indentation and a leading 
 | Template | Opens the [template picker](../templates/syntax.md#how-do-i-insert-a-template); offered in the note editor only |
 | Graph block | A `graph` fence; see [The graph block](graph-block.md) |
 | Math block | A `$$` block |
+| Live graph, Gauges, Large number, Line chart, Tree, Plot, Button | A [page part](page-parts.md); not offered in a table cell or the chat box |
 | Divider | A blank line and `---` |
 | 2 columns, 3 columns, 4 columns | Empty columns [side by side](markdown.md#side-by-side-columns), the caret in the first; not offered in a table cell or the chat box |
 | Page break | `<!-- pagebreak -->`, invisible on screen; the PDF export starts a new page there |
@@ -183,7 +184,7 @@ Inside a `query` fence, the popup depends on the line:
 
 | Line so far | Offers |
 |---|---|
-| A partial key with no `:` | The keys `of`, `tasks`, `from`, `where`, `sort`, `view`, `group`, `limit`, each with a one-line help tooltip |
+| A partial key with no `:` | The keys `of`, `tasks`, `from`, `where`, `sort`, `view`, `group`, `limit`, and the [title, gauge and tree keys](../bases/query-block.md#what-does-autocomplete-offer-inside-a-block), each with a one-line help tooltip |
 | `view: ` or `as: ` | Every layout; the layouts are listed on [Bases overview](../bases/overview.md) |
 | `where: ` | Starter filters such as `!note.resolved`, `note.due == today()`, `note.priority == "high"`, `file.hasTag("book")` |
 | `group: ` | `status`, `priority`, `due`, `scheduled`, `file.folder`, `file.name` |

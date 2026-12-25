@@ -2,9 +2,13 @@
 // flowchart, a sequence diagram, a pie (the one kind that uses the category ramp), a diagram wider
 // than its column (it shrinks to 75%, then scrolls), and a source mermaid cannot read (the code stays, under one
 // `mermaid // <why>` line). Then the plots: functions, an area between curves, bars, points in more
-// groups than the ramp has hues, a heatmap, a pie, and a spec that cannot be drawn.
+// groups than the ramp has hues, a heatmap, a pie, and a spec that cannot be drawn. Then a plot fed
+// by a base (and by one that is not there), and math in a plot's titles and marks.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, waitFor } from 'storybook/test'
+import type { Row, SourceSpec } from '../../../core/src/bases/types'
+import { api, setTransport } from '../api'
+import { fakeTransport } from '../ui/_fakeTransport'
 import type { DiagramLang } from './diagramInks'
 import Diagram from './Diagram'
 import {
@@ -150,5 +154,165 @@ export const PlotFromUrl: Story = {
         await expect(canvasElement.querySelector('[role="alert"]')!.textContent).toBe(
             'vega-lite // data from a url is not loaded, put the rows in data.values',
         )
+    },
+}
+
+const game = (day: number, rating: number): Row => ({
+    file: {
+        name: `game ${day}`,
+        basename: `game ${day}`,
+        path: `games/game ${day}.md`,
+        folder: 'games',
+        ext: 'md',
+        size: 0,
+        ctime: 0,
+        mtime: 0,
+        tags: [],
+        links: [],
+    },
+    note: { day, 'elo rating': rating },
+    formula: {},
+})
+
+/** A transport holding one base, `Score History`, over five game notes. */
+const seedScores = () => {
+    const games = [1012, 1030, 1021, 1064, 1090].map((rating, n) => game(n + 1, rating))
+    setTransport(
+        fakeTransport({
+            versioned: true,
+            files: {
+                'Score History.base.jsonl':
+                    '{"type":"base","view":"table","source":"notes","formulas":{"gained":"note[\\"elo rating\\"] - 1000"}}\n',
+            },
+            rows: (_spec: SourceSpec) => games,
+        }),
+    )
+}
+
+const FROM_BASE = [
+    'title: rating $R$ by day',
+    'data: {base: "[[Score History]]"}',
+    'mark: {type: line, point: true}',
+    'encoding:',
+    '  x: {field: day, type: quantitative, axis: {tickMinStep: 1}}',
+    '  y: {field: elo rating, type: quantitative, scale: {zero: false}}',
+    '  tooltip: [{field: name}, {field: gained}]',
+].join('\n')
+
+const fromBase = (source: string) => () => {
+    seedScores()
+    return frame(source, undefined, 'vega-lite')
+}
+
+const points = (el: HTMLElement) =>
+    [...el.querySelectorAll('.mark-symbol.role-mark path')].map(p => p.getAttribute('aria-label'))
+
+/** Rows come from a base, with its formulas; a write in the vault redraws the plot. */
+export const PlotFromBase: Story = {
+    args: { lang: 'vega-lite', source: FROM_BASE },
+    render: fromBase(FROM_BASE),
+    play: async ({ canvasElement }) => {
+        await drawn(canvasElement)
+        await expect(points(canvasElement)).toHaveLength(5)
+        await expect(points(canvasElement)[4]).toContain('gained: 90')
+        const math = () => canvasElement.querySelectorAll('[data-plot-math] .katex')
+        await waitFor(() => expect(math()).toHaveLength(1), { timeout: 8000 })
+        await api.setProperty('games/game 5.md', 'elo rating', 1150)
+        await waitFor(() => expect(points(canvasElement)[4]).toContain('gained: 150'), {
+            timeout: 8000,
+        })
+        // The math is set again over the new drawing, once.
+        await waitFor(() => expect(math()).toHaveLength(1))
+        await expect(canvasElement.querySelectorAll('[data-plot-math]')).toHaveLength(1)
+    },
+}
+
+const MISSING_BASE = FROM_BASE.replace('Score History', 'Match Log')
+
+export const PlotMissingBase: Story = {
+    args: { lang: 'vega-lite', source: MISSING_BASE },
+    render: fromBase(MISSING_BASE),
+    play: async ({ canvasElement }) => {
+        await waitFor(
+            () => expect(canvasElement.querySelector('[role="alert"]')).not.toBeNull(),
+            { timeout: 8000 },
+        )
+        await expect(canvasElement.querySelector('[role="alert"]')!.textContent).toBe(
+            'vega-lite // no base called Match Log',
+        )
+    },
+}
+
+const MATH = [
+    "title: '$N$ tickets after $d$ days, at cost $5'",
+    'data:',
+    '  values:',
+    '    - {d: 1, n: 4, team: a}',
+    '    - {d: 2, n: 9, team: a}',
+    '    - {d: 3, n: 17, team: a}',
+    '    - {d: 1, n: 3, team: b}',
+    '    - {d: 2, n: 5, team: b}',
+    '    - {d: 3, n: 8, team: b}',
+    'layer:',
+    '  - mark: {type: line, point: true}',
+    '    encoding:',
+    '      color: {field: team, type: nominal, title: "team $t_i$"}',
+    '  - mark: {type: text, align: right, dx: -8, dy: -8}',
+    '    transform: [{filter: "datum.d == 3 && datum.team == \'a\'"}]',
+    '    encoding:',
+    "      text: {value: '$\\mu = 17$'}",
+    'encoding:',
+    "  x: {field: d, type: quantitative, title: 'day $d$', axis: {tickMinStep: 1}}",
+    "  y: {field: n, type: quantitative, title: '$N(d)=\\sum_{i\\le d} n_i$'}",
+].join('\n')
+
+const mathPlot = (width?: string): Story => ({
+    args: { lang: 'vega-lite', source: MATH },
+    render: () => frame(MATH, width, 'vega-lite'),
+    play: async ({ canvasElement }) => {
+        await drawn(canvasElement)
+        await waitFor(
+            () => expect(canvasElement.querySelectorAll('[data-plot-math] .katex')).toHaveLength(6),
+            { timeout: 8000 },
+        )
+        const svg = svgOf(canvasElement)!.getBoundingClientRect()
+        for (const set of canvasElement.querySelectorAll('[data-plot-math] > div > div')) {
+            const box = set.getBoundingClientRect()
+            await expect(box.left).toBeGreaterThanOrEqual(svg.left - 1)
+            await expect(box.top).toBeGreaterThanOrEqual(svg.top - 1)
+            await expect(box.bottom).toBeLessThanOrEqual(svg.bottom + 1)
+        }
+    },
+})
+
+/** `$…$` in a title, a legend or a text mark is set as math; a lone dollar stays a dollar. */
+export const PlotMath: Story = mathPlot()
+
+/** The same in a narrow column: the math follows the scaled SVG. */
+export const PlotMathNarrow: Story = mathPlot('300px')
+
+const BAD_MATH = [
+    "title: 'half a fraction $\\frac{1$'",
+    'data: {values: [{a: 1, b: 2}]}',
+    'mark: point',
+    'encoding:',
+    '  x: {field: a, type: quantitative}',
+    "  y: {field: b, type: quantitative, title: 'root $\\sqrt{b}$'}",
+].join('\n')
+
+/** TeX that does not parse stays as the words typed, and the rest is still set. */
+export const PlotMathInvalid: Story = {
+    args: { lang: 'vega-lite', source: BAD_MATH },
+    render: () => frame(BAD_MATH, undefined, 'vega-lite'),
+    play: async ({ canvasElement }) => {
+        await drawn(canvasElement)
+        await waitFor(
+            () => expect(canvasElement.querySelectorAll('[data-plot-math] .katex')).toHaveLength(1),
+            { timeout: 8000 },
+        )
+        const title = [...svgOf(canvasElement)!.querySelectorAll('text')].find(t =>
+            t.textContent!.startsWith('half'),
+        )!
+        await expect(getComputedStyle(title).visibility).toBe('visible')
     },
 }

@@ -27,9 +27,10 @@
 // Pure + DOM-free (no Solid, no api.ts) so it runs under `bun test` like
 // slashMenu.ts.
 
+import { flatPartLine, PART_KEYS, readPartOptions, unreadPartKeys, type PartOptions } from '../../../core/src/bases/partOptions'
 import { parse as yamlParse, stringify as yamlStringify } from 'yaml'
 import { parseExpr } from '../../../core/src/bases/parser'
-import { parseQueryBlock } from '../../../core/src/bases/queryBlock'
+import { parseQueryBlock, unreadFlatKeys } from '../../../core/src/bases/queryBlock'
 import type { Expr } from '../../../core/src/bases/ast'
 import type { SortSpec, ViewType } from '../../../core/src/bases/types'
 import { VIEW_TYPES } from '../../../core/src/bases/types'
@@ -116,6 +117,9 @@ export interface BuilderState {
      *  base's own layout, so no `view:` is written and `view` only shows that layout. Unset: a state
      *  built before this was tracked, written as before (any layout but `table`). */
     layoutGiven?: boolean
+    /** How the block says its view is shown (title, frame, gauge and the like). The builder has no
+     *  controls for these; it writes back what the block had. */
+    look?: PartOptions
     tasks: TaskFilters
 }
 
@@ -341,6 +345,7 @@ export function buildQueryBlockBody(state: BuilderState): string {
         if (state.sort && state.sort.length) config.sort = state.sort
         if (state.group) config.groupBy = { property: state.group }
         if (state.limit != null) config.limit = state.limit
+        Object.assign(config, state.look)
         return trimYaml(yamlStringify(config))
     }
 
@@ -367,6 +372,7 @@ export function buildQueryBlockBody(state: BuilderState): string {
         if (sorted) lines.push(sorted)
         if (state.group) lines.push(`group: ${state.group}`)
         if (state.limit != null) lines.push(`limit: ${state.limit}`)
+        lines.push(...lookLines(state.look))
         return lines.join('\n')
     }
 
@@ -384,8 +390,12 @@ export function buildQueryBlockBody(state: BuilderState): string {
     if (sorted) lines.push(sorted)
     if (state.group) lines.push(`group: ${state.group}`)
     if (state.limit != null) lines.push(`limit: ${state.limit}`)
+    lines.push(...lookLines(state.look))
     return lines.join('\n')
 }
+
+const lookLines = (look: PartOptions | undefined): string[] =>
+    Object.entries(look ?? {}).map(([k, v]) => flatPartLine(k, v))
 
 // ---------------------------------------------------------------------------------------
 // parse(): block body -> BuilderState (best-effort, fails OPEN to a raw field)
@@ -748,6 +758,8 @@ export function parseQueryBlockBody(body: string): BuilderState {
             const gb = view.groupBy as { property?: string } | undefined
             if (gb && typeof gb.property === 'string') state.group = gb.property
             if (typeof view.limit === 'number') state.limit = view.limit
+            const look = readPartOptions(config)
+            if (Object.keys(look).length) state.look = look
         }
         return state
     }
@@ -787,6 +799,7 @@ export function parseQueryBlockBody(body: string): BuilderState {
     }
     if (qb.group) state.group = qb.group
     if (qb.limit != null) state.limit = qb.limit
+    if (qb.part) state.look = qb.part
     return state
 }
 
@@ -799,8 +812,9 @@ export function parseQueryBlockBody(body: string): BuilderState {
 export function isBuilderRepresentable(body: string): boolean {
     const trimmed = body.trim()
     if (!trimmed) return true
-    // A calendar slice's keys (`days`, `only`, `look`) are set on its own bar; the builder would drop them.
-    if (!looksLikeBaseConfig(body)) return !parseQueryBlock(body).days // the rest of flat tasks/base round-trips losslessly
+    // A calendar slice's keys (`days`, `only`, `look`) are set on its own bar, and an option that cannot
+    // be read is not in the state: saving would delete either. The rest of a flat block round-trips.
+    if (!looksLikeBaseConfig(body)) return !parseQueryBlock(body).days && !unreadFlatKeys(body).length
     let config: Record<string, unknown>
     try {
         config = yamlParse(body) as Record<string, unknown>
@@ -811,8 +825,9 @@ export function isBuilderRepresentable(body: string): boolean {
     // Only `source`, the flat view keys and a legacy single-entry `views` are modeled — any other
     // top-level key (filters/formulas/properties/schema) would be lost.
     for (const k of Object.keys(config))
-        if (!['source', 'view', 'sort', 'groupBy', 'limit', 'views'].includes(k))
+        if (!['source', 'view', 'sort', 'groupBy', 'limit', 'views'].includes(k) && !(k in PART_KEYS))
             return false
+    if (unreadPartKeys(config).length) return false
     const src = typeof config.source === 'string' ? config.source.trim() : ''
     const m = src.match(/^(?:notes|files|links)(?:\s+where\s+([\s\S]+))?$/i)
     if (!m) return false // tasks/base CONFIG form (builder emits those flat, so it can't round-trip a config one)

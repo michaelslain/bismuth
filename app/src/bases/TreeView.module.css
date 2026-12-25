@@ -1,0 +1,33 @@
+/* TreeView.module.css: TreeView.tsx is the only importer. */
+
+.tree {
+    padding: var(--sp-5) var(--view-gutter);
+    font-family: var(--ui-font-stack);
+    font-size: var(--fs-ui);
+}
+
+.row {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-4);
+    height: var(--row-h);
+    padding-left: calc(var(--depth, 0) * var(--sp-6));
+    line-height: var(--row-h);
+    white-space: nowrap;
+}
+
+.label,
+.meta {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.label {
+    flex: 0 1 auto;
+    color: var(--fg);
+}
+
+.meta {
+    flex: 1 1 0;
+}

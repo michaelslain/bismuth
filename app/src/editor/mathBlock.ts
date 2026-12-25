@@ -49,7 +49,10 @@ const MAX_INLINE_MATH_LINES = 10
  *  the ListItem, so `insertNewlineContinueMarkup` reads the closing `$$` line as an empty list line
  *  and its "delete a markup level" branch removes the closing `$$`. Pairs `$$` fences the same way
  *  the block scan does (skipping fences inside ``` code blocks). O(caretLine) in the common case. */
-export function isInMathBlock(state: EditorState, pos: number): boolean {
+export const isInMathBlock = (state: EditorState, pos: number): boolean => mathBlockAt(state, pos) !== null
+
+/** The closed `$$ … $$` block `pos` is in, by its two fence lines, or null. */
+export function mathBlockAt(state: EditorState, pos: number): { open: number; close: number } | null {
     const doc = outsideColumns(state.doc)
     const caretLine = doc.lineAt(pos).number
     const fence = fenceReader()
@@ -58,19 +61,19 @@ export function isInMathBlock(state: EditorState, pos: number): boolean {
         // Fast path for the common (not-in-math) case: once we're past the caret with no pending open
         // fence, the caret can't be inside any block. (A pending open fence must keep scanning for its
         // close, which may sit below the caret.)
-        if (openFence === 0 && n > caretLine) return false
+        if (openFence === 0 && n > caretLine) return null
         const text = doc.line(n).text
         if (fence(text) || !MATH_FENCE.test(text)) continue
         if (openFence === 0) {
             openFence = n // opening fence
         } else {
-            if (caretLine >= openFence && caretLine <= n) return true // caret within a COMPLETE `$$…$$` pair
+            if (caretLine >= openFence && caretLine <= n) return { open: openFence, close: n } // caret within a COMPLETE `$$…$$` pair
             openFence = 0 // pair closed; keep scanning
         }
     }
     // Only a CLOSED `$$…$$` pair is a block. A trailing UNCLOSED `$$` is not — so a stray/opening `$$`
     // never disables list continuation (or the closing-fence guard) for the lines below it.
-    return false
+    return null
 }
 
 /** Whether line `n` is a `$$` that opens a block nothing closes. A later block's `$$` does not count

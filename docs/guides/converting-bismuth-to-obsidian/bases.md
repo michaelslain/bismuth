@@ -42,7 +42,7 @@ An Obsidian `.base` is embedded with `![[File.base]]` or `![[File.base#View name
 | `view: table` / `cards` / `list` / `map` | `views: [{type: table / cards / list / map}]` |
 | `view: kanban` | `type: kanban` if the live Views page lists it for the user's Obsidian version, else `table` grouped by the same property |
 | `bullets` | `type: list` with `order` of one field |
-| `calendar flashcards bar line stat heatmap` | no layout; see Lossy |
+| `calendar flashcards tree bar line stat heatmap` | no layout; see Lossy |
 | `order`, `limit`, `groupBy`, `sort` | same keys inside the view (`sort` is `[{property, direction}]`) |
 | `summaries` | view `summaries`; keep only names on the live Summaries table (`Average Min Max Sum Range Median Stddev Earliest Latest Checked Unchecked Empty Filled Unique`) |
 | `columnWidths` | `columnSize` (key name unverified); omit unless you confirmed it |
@@ -210,7 +210,7 @@ For any view option this page marks unverified, either confirm the key in a `.ba
 
 ## Lossy
 
-- `calendar`, `flashcards`, `bar`, `line`, `stat` and `heatmap` have no Obsidian layout. The default is a `table` view with the same `filters` and `order`; say so per file. A flashcards base is the exception: it produces only the cards note (`flashcards`) and no `.base`, so delete its `.md` after the cards note is written and point inbound `[[Name]]` links at the cards note. `stat` and chart metrics and `calendar` field bindings are dropped.
+- `calendar`, `flashcards`, `tree`, `bar`, `line`, `stat` and `heatmap` have no Obsidian layout. The default is a `table` view with the same `filters` and `order`; say so per file. A flashcards base is the exception: it produces only the cards note (`flashcards`) and no `.base`, so delete its `.md` after the cards note is written and point inbound `[[Name]]` links at the cards note. `stat` and chart metrics and `calendar` field bindings are dropped.
 - `columns:` (explicit group order), `columnWidths`, `cardContent`, `mode`, `schema`, and property `type`, defaults and `hidden` have no `.base` key and are dropped.
 - These further base and layout keys have no `.base` key and are dropped: `groupColors` (kanban group colours), `hideLabels`, map `zoom` and `center`, the `categories:` list (calendar), `taskFile` and `defaultCategory` (where a "+ task" lands), and the declared-column meaning of a `properties:` list when you could not carry it into an `order` (B4).
 - Kanban group order and drag state; `source: base` composition itself (inlined, as above).

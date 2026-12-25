@@ -13,4 +13,5 @@
 .asc-tree-row:hover { background: var(--hover-bg); color: var(--fg); }
 .asc-tree-row.active { background: var(--accent-soft); color: var(--accent); text-shadow: var(--glow-text); }
 .asc-tree-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.asc-tree-meta { flex: 0 0 auto; padding-left: var(--sp-5); text-align: right; }
+/* A row too narrow for both gives up its meta first: the label is what names the row. */
+.asc-tree-meta { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-left: var(--sp-5); text-align: right; }

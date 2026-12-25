@@ -16,13 +16,14 @@ export interface BaseViewKind {
     icon: string
 }
 
-// Order mirrors the docs' 12 view types: note-family first, then the full-pane
+// Order mirrors the docs' view types: note-family first, then the full-pane
 // views (calendar/flashcards), then map + the chart family.
 export const BASE_VIEW_KINDS: BaseViewKind[] = [
     { view: 'table', label: 'Table', icon: 'Table' },
     { view: 'cards', label: 'Cards', icon: 'LayoutGrid' },
     { view: 'list', label: 'List', icon: 'List' },
     { view: 'bullets', label: 'Bullets', icon: 'TextQuote' },
+    { view: 'tree', label: 'Tree', icon: 'Network' },
     { view: 'kanban', label: 'Kanban', icon: 'SquareKanban' },
     { view: 'calendar', label: 'Calendar', icon: 'Calendar' },
     { view: 'flashcards', label: 'Flashcards', icon: 'Layers' },

@@ -11,6 +11,8 @@ import type { HeatmapWriteSeam } from './heatmapWrites'
 import { BarView } from './BarView'
 import { LineView } from './LineView'
 import { StatView } from './StatView'
+import GaugeView from './GaugeView'
+import TreeView from './TreeView'
 
 export type ViewRendererProps = {
     result: ViewResult
@@ -111,6 +113,12 @@ const ViewRenderer: Component<ViewRendererProps> = props => (
                 onOpen={props.onOpen}
                 writes={props.heatmapWrites}
             />
+        </Match>
+        <Match when={props.result.view.type === 'bar' && props.result.view.max !== undefined}>
+            <GaugeView result={props.result} config={props.config} onOpen={props.onOpen} />
+        </Match>
+        <Match when={props.result.view.type === 'tree'}>
+            <TreeView result={props.result} config={props.config} onOpen={props.onOpen} />
         </Match>
         <Match when={props.result.view.type === 'bar'}>
             <BarView result={props.result} config={props.config} onOpen={props.onOpen} />

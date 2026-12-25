@@ -14,6 +14,7 @@ composed from these; a part it needs and cannot find here is added to the folder
 - `BarSettings`: A view bar's settings button and its panel: the home for the settings a person sets once and
 - `BarTwin`: The worded `IconTextButton` (`[⚡ cram]`) shows while there is room; below its tier the bare
 - `BlockCopyButton`: The copy glyph a block of a note wears: a fenced code block (inside CodeHeader) and a quote
+- `BlockFrame`: Named above the content, inside the frame when there is one.
 - `BracketToggle`: The marks a box shows beyond `[ ]` / `[x]`: `[/]` under way, `[-]` cancelled (a task's), `[!]`
 - `Button`: Also rendered as `data-state` on the root element (defaulting to `'normal'`) — the runtime
 - `Callout`: The app's own set-apart block: a hint a page shows in its own words (Kanban without a group). The
