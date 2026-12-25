@@ -12,7 +12,6 @@ import {
     type MarkRequest,
     type TranscribeRequest,
 } from '../transcribe'
-import { readDeniedIn } from '../readDenied'
 import { writeTranscriptPage } from '../transcript'
 import { pdfPageCount, rewritePdfPages, type PageSource, type WithPdf } from '../pdfPages'
 import { inkSidecarFor, isPdfPath } from '../fileKinds'
@@ -31,9 +30,7 @@ import { endMergeRun, mergeRunProgress, startMergeRun, stopMergeRun } from '../p
 
 /** Both page file and its companion must be visible to the caller; a hidden one reads as forbidden. */
 async function visible(ctx: RouteContext, req: Request, file: string): Promise<boolean> {
-    const denied = await ctx.denyEntriesForRequest(req)
-    const hidden = (rel: string) => readDeniedIn(ctx.cfg.vault, denied, rel)
-    return !hidden(file) && !hidden(companionPathFor(file))
+    return !(await ctx.hiddenNow(req, [file, companionPathFor(file)]))
 }
 
 // Reading a transcript is a plain read: the companion holds it.
@@ -53,7 +50,11 @@ export default function transcribeRoutes(ctx: RouteContext): Record<string, Hand
             const file = requireQueryParam(url, 'file')
             checkPageFile(file)
             if (!(await visible(ctx, req, file))) return error('forbidden', 403)
-            return ok(await readStoredTranscript(ctx.cfg.vault, file))
+            const transcript = await readStoredTranscript(ctx.cfg.vault, file)
+            // its text is the companion's; with none there, nothing was read
+            const read = transcript.pages.length > 0
+            if (!(await visible(ctx, req, file)) || (read && (await ctx.hiddenNow(req, companionPathFor(file), true)))) return error('forbidden', 403)
+            return ok(transcript)
         },
         // The file's current or last transcription job; null when this server run has none.
         'GET /transcribe/job': async (req, url) => {
@@ -68,7 +69,9 @@ export default function transcribeRoutes(ctx: RouteContext): Record<string, Hand
             try {
                 checkPageFile(body.file)
                 if (!(await visible(ctx, req, body.file))) return error('forbidden', 403)
-                return ok(await transcriptLines(ctx.cfg.vault, body))
+                const lines = await transcriptLines(ctx.cfg.vault, body)
+                if (await ctx.hiddenNow(req, body.file, true)) return error('forbidden', 403)
+                return ok(lines)
             } catch (e) {
                 if (e instanceof AppError) return error(e.message, e.statusCode)
                 throw e
@@ -257,11 +260,8 @@ export function transcribeMutatingRoutes(ctx: RouteContext): Record<string, Hand
                     if (!(await visible(ctx, req, body.file))) return error('forbidden', 403)
                     if (!Array.isArray(body.order)) return error('order must be a list', 400)
                     if (body.expect !== undefined && typeof body.expect !== 'string') return error('expect must be a string', 400)
-                    const denied = await ctx.denyEntriesForRequest(req)
-                    for (const e of [...body.order, body.with]) {
-                        const from = (e as { file?: unknown })?.file
-                        if (typeof from === 'string' && readDeniedIn(ctx.cfg.vault, denied, from)) return error('forbidden', 403)
-                    }
+                    const sources = [...body.order, body.with].map(e => (e as { file?: unknown } | undefined)?.file)
+                    if (await ctx.hiddenNow(req, sources.filter(f => typeof f === 'string'))) return error('forbidden', 403)
                     return ok(
                         await rewritePdfPages(ctx.cfg.vault, body.file, body.order, { mark: ctx.markSelfWritten, with: body.with, expect: body.expect }),
                     )

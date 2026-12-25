@@ -10,7 +10,7 @@ import type { AppConfig } from '../settings'
 import type { createStatusRunner } from '../statusBarRun'
 import type { normalizeStatusBar } from '../statusBarItems'
 import type { RequestChannel } from '../ownerToken'
-import type { DenyEntry } from '../visibility'
+import type { DenyEntry, ReadAlready } from '../visibility'
 
 /** Request handler type. */
 export type Handler = (
@@ -50,9 +50,14 @@ export type RouteContext = {
     /** The same, worked out anew: for an answer read from the disk just now, which may hold a note hidden
      *  since the last list. */
     denyEntriesAfterRead: (req: Request) => Promise<DenyEntry[]>
+    /** Whether `path` is hidden from the caller, by the list and by the file as it is on the disk now; of
+     *  several paths, whether any is. Asked once a file's content is read, before it is answered: `read` is
+     *  that text, or `true` where it is not at hand. Never for the app. */
+    hiddenNow: (req: Request, path: string | string[], read?: ReadAlready) => Promise<boolean>
     /** Whether the caller may not change a path: a file hidden from an agent's channel, a new one in a
      *  hidden folder, or an owner-only area. Never for the app. A route whose paths `mutatingHandler`'s `pathOf` cannot name asks it before it writes. */
-    writeRefusedFor: (req: Request) => Promise<(rel: string) => boolean>
+    /** `list` is `denyEntriesAfterRead` for a route that goes over the whole vault. */
+    writeRefusedFor: (req: Request, list?: RouteContext['denyEntriesForRequest']) => Promise<(rel: string) => boolean>
     mutatingHandler: (
         run: (req: Request, url: URL) => Promise<Response> | Response,
         pathOf?: (body: any) => string | string[] | undefined,

@@ -1,5 +1,5 @@
 import { chatProviderOf } from '../chatProviderSetting'
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, realpathSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { renameLayoutIds } from '../layout-cache'
 import {
@@ -17,6 +17,7 @@ import { requireInSnapshot } from '../snapshotGuard'
 import { parseFrontmatter } from '../frontmatter'
 import { AppError } from '../error'
 import { ownerOnly } from './ownerOnly'
+import { toPosix } from '../posixPath'
 import { readDeniedIn } from '../readDenied'
 import { deleteEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
 import { SyncLocked } from '../gcal/lock'
@@ -54,7 +55,8 @@ import {
     type DenyEntry,
     type Visibility,
 } from '../visibility'
-import { filterByPath } from '../visibilityFilter'
+import { filterByPath, folderRestricted } from '../visibilityFilter'
+import { normalizeVaultRel } from '../writeGate'
 import { visibleRows } from '../bases/source'
 import { hiddenInFeed, underDenyList } from '../server/denyMemo'
 import { nameFoldFor } from '../diskNames'
@@ -97,6 +99,8 @@ export default function vaultRoutes(
 ): Record<string, Handler> {
     const {
         denyEntriesForRequest,
+        denyEntriesAfterRead,
+        hiddenNow,
         invalidate,
         markSelfWritten,
         rearmSelfWritten,
@@ -239,6 +243,8 @@ export default function vaultRoutes(
                 const window = url.searchParams.get('fresh')
                 if (window) openedBlank(resolveInVault(cfg.vault, path), window)
             }
+            // the note may have been hidden outside the app since the list above was made
+            if (await hiddenNow(req, path, noteText)) return error('forbidden', 403)
             return new Response(noteText, { status: 200, headers: fileHeader(file) })
         },
 
@@ -249,6 +255,7 @@ export default function vaultRoutes(
             if (!isEpubPath(path)) return error('path must be an epub', 400)
             if (readDenied(await denyEntriesForRequest(req), path)) return error('forbidden', 403)
             const bytes = await readEpubBytes(path)
+            if (bytes && (await hiddenNow(req, path, true))) return error('forbidden', 403)
             if (!bytes) return error('epub not found', 404, { 'Cache-Control': 'no-store' })
             try {
                 const { readEpub } = await import('../epub')
@@ -267,6 +274,7 @@ export default function vaultRoutes(
             if (!isEpubPath(path)) return error('path must be an epub', 400)
             if (readDenied(await denyEntriesForRequest(req), path)) return error('forbidden', 403)
             const bytes = await readEpubBytes(path)
+            if (bytes && (await hiddenNow(req, path, true))) return error('forbidden', 403)
             if (!bytes) return error('epub not found', 404, { 'Cache-Control': 'no-store' })
             try {
                 const { epubEntry } = await import('../epub')
@@ -329,7 +337,7 @@ export default function vaultRoutes(
                         (fresh === true || (!!window && startedBlank(resolveInVault(cfg.vault, path), window)))
                     const moved = isNew ? null : await renamedTo(cfg.vault, path, baseText !== '', source)
                     const movedTo =
-                        moved !== null && !readDenied(await denyEntriesForRequest(req), moved) ? moved : undefined
+                        moved !== null && !(await hiddenNow(req, moved)) ? moved : undefined
                     if (onDisk !== baseText || movedTo !== undefined) {
                         // Nothing is written on a 409 — do NOT mark, there's no write to echo.
                         // A rename landing since the read above has taken `onDisk` along.
@@ -338,7 +346,8 @@ export default function vaultRoutes(
                             return { text: '', file: null }
                         })
                         // The path can come to point at another note while the vault was walked.
-                        if ((await ctx.writeRefusedFor(req))(path)) return error('forbidden', 403)
+                        if ((await ctx.writeRefusedFor(req))(path) || (await hiddenNow(req, path, now.text)))
+                            return error('forbidden', 403)
                         return new Response(JSON.stringify({ current: now.text, movedTo }), {
                             status: 409,
                             headers: { 'Content-Type': 'application/json', ...fileHeader(now.file) },
@@ -391,6 +400,7 @@ export default function vaultRoutes(
             const io = highlightIOFor(await getFileAccess(), cfg.vault)
             const read = await readStoredPdfHighlights(io, path)
             if (!read) return error('pdf not found', 404)
+            if (await hiddenNow(req, path, true)) return error('forbidden', 403)
             return Response.json(read)
         },
 
@@ -413,6 +423,7 @@ export default function vaultRoutes(
             // a symlink to a hidden file is denied like the file itself, matching GET /pdf/highlights.
             // A symlink whose target is outside the vault matches no deny entry and is served.
             if (abs) {
+                if (await hiddenNow(req, toPosix(relative(cfg.vault, abs)))) return error('forbidden', 403, { 'Cache-Control': 'no-store' })
                 const denied = await denyEntriesForRequest(req)
                 if (denied.length > 0) {
                     let real: string | null = null
@@ -507,8 +518,7 @@ export default function vaultRoutes(
             const abs = await resolveAsset(cfg.vault, path)
             if (!abs)
                 return error('not found', 404, { 'Cache-Control': 'no-store' })
-            const denyEntries = await denyEntriesForRequest(req)
-            if (isDeniedPath(denyEntries, relative(cfg.vault, abs)))
+            if (await hiddenNow(req, toPosix(relative(cfg.vault, abs))))
                 return error('forbidden', 403, { 'Cache-Control': 'no-store' })
             return ok({ path: abs })
         },
@@ -610,6 +620,7 @@ export default function vaultRoutes(
             const denyEntries = await denyEntriesForRequest(req)
             if (readDenied(denyEntries, path)) return error('forbidden', 403)
             const noteText = await readNoteOrEmpty(cfg.vault, path)
+            if (await hiddenNow(req, path, noteText)) return error('forbidden', 403)
             const { data } = parseFrontmatter(noteText)
             return ok(data)
         },
@@ -634,7 +645,7 @@ export default function vaultRoutes(
             const path = dailyNotePath(config, now)
             // the template's text goes into the note, so a hidden one is refused like the note
             if (requestChannel(req) !== 'owner') {
-                const hiddenTemplate = !!config.template && readDeniedIn(cfg.vault, await denyEntriesForRequest(req), config.template)
+                const hiddenTemplate = !!config.template && (await hiddenNow(req, config.template))
                 if (hiddenTemplate || (await ctx.writeRefusedFor(req))(path)) return error('forbidden', 403)
             }
             // Looked for and made under the note's hold, so a jot that just made it is not overwritten.
@@ -709,7 +720,7 @@ export default function vaultRoutes(
                     snippetLimit,
                     path,
                 })
-                const denyEntries = await denyEntriesForRequest(req)
+                const denyEntries = await denyEntriesAfterRead(req)
                 return Response.json(
                     filterByPath(results, denyEntries, r => r.path),
                 )
@@ -723,7 +734,7 @@ export default function vaultRoutes(
         'POST /search/hybrid': async (req, __) =>
             hybridSearchRoute(req, {
                 vault: cfg.vault,
-                deny: await denyEntriesForRequest(req),
+                deny: await denyEntriesAfterRead(req),
                 channel: requestChannel(req),
                 sameVault: v => realPathOf(v) === realPathOf(cfg.vault),
             }),
@@ -748,7 +759,7 @@ export default function vaultRoutes(
             }
             if (typeof query !== 'string' && typeof around !== 'string')
                 return new Response('query or around is required', { status: 400 })
-            const deny = await denyEntriesForRequest(req)
+            const deny = await denyEntriesAfterRead(req)
             const kk = typeof k === 'number' && k > 0 ? Math.floor(k) : undefined
             const opts = { k: kk, deny }
             if (typeof around === 'string') {
@@ -787,7 +798,7 @@ export default function vaultRoutes(
             const { query } = (await req.json()) as { query: string }
             try {
                 const results = await promptSearch(cfg.vault, query)
-                const denyEntries = await denyEntriesForRequest(req)
+                const denyEntries = await denyEntriesAfterRead(req)
                 return Response.json(
                     filterByPath(results, denyEntries, r => r.path),
                 )
@@ -803,7 +814,7 @@ export default function vaultRoutes(
             const { askRoute } = await import('../askRoute')
             return askRoute(req, {
                 vault: cfg.vault,
-                deny: await denyEntriesForRequest(req),
+                deny: await denyEntriesAfterRead(req),
                 channel: requestChannel(req),
                 sameVault: v => realPathOf(v) === realPathOf(cfg.vault),
             })
@@ -860,6 +871,8 @@ export default function vaultRoutes(
     }
 }
 
+const isFolder = (abs: string): boolean => statSync(abs, { throwIfNoEntry: false })?.isDirectory() ?? false
+
 export function vaultMutatingRoutes(
     ctx: RouteContext,
 ): Record<string, Handler> {
@@ -878,7 +891,9 @@ export function vaultMutatingRoutes(
         if (channel === 'owner') return
         const rules = await readFolderVisibilityResult(cfg.vault)
         const move = folderMove(cfg.vault, from, to)
-        if (!rules.ok || holdsRuleFor({ folderVisibility: rules.map }, move, nameFoldFor(cfg.vault), channel))
+        const inHidden = async () =>
+            isFolder(join(cfg.vault, from)) && (await folderRestricted(cfg.vault, channel))(normalizeVaultRel(from))
+        if (!rules.ok || holdsRuleFor({ folderVisibility: rules.map }, move, nameFoldFor(cfg.vault), channel) || (await inHidden()))
             throw new AppError('FORBIDDEN', 'forbidden', 403)
     }
     /** After a move that took a folder's rules along: as in /folder-visibility, open chats get a fresh deny
@@ -914,7 +929,7 @@ export function vaultMutatingRoutes(
                         opts,
                         scope,
                         {
-                            skip: await writeRefusedFor(req),
+                            skip: await writeRefusedFor(req, ctx.denyEntriesAfterRead),
                             beforeWrite: files => requireInSnapshot(cfg.vault, files),
                         },
                     )

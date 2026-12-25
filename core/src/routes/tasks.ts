@@ -181,7 +181,7 @@ export function tasksMutatingRoutes(
                 rel.endsWith('.md') ? rel.slice(0, -3) : rel,
             )
             const destPath = resolveTaskFilePath(to, noteIds)
-            if ([path, destPath].some(await writeRefusedFor(req)))
+            if ([path, destPath].some(await writeRefusedFor(req)) || (await ctx.hiddenNow(req, [path, destPath])))
                 throw new AppError('EINVAL', 'forbidden', 403)
             if (destPath === path) return ok({ path })
 
@@ -238,7 +238,7 @@ export function tasksMutatingRoutes(
                 await snapshotBeforeArchive(cfg.vault)
                 const due: string[] = []
                 // The vault-wide pass leaves out the notes hidden from an agent.
-                const refused = await writeRefusedFor(req)
+                const refused = await writeRefusedFor(req, ctx.denyEntriesAfterRead)
                 for (const rel of path ? [path] : await listMarkdown(cfg.vault)) {
                     if (refused(rel)) continue
                     if (archiveResolvedTasks(await readNote(cfg.vault, rel)).removed > 0)
@@ -273,7 +273,7 @@ export function tasksMutatingRoutes(
                 file: string
                 body: string
             }
-            const path = await appendTaskLine(cfg.vault, file, body, await writeRefusedFor(req))
+            const path = await appendTaskLine(cfg.vault, file, body, await writeRefusedFor(req, ctx.denyEntriesAfterRead))
             return ok({ path })
         }),
     }

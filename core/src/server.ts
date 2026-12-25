@@ -47,7 +47,8 @@ import { installDaemonFromBundle } from './daemonInstall'
 import { recordNotifierPath } from './notifierPointer'
 import { syncOpenAtLogin } from './openAtLogin'
 import { error, withCors, type Handler, type RouteContext } from './routes/context'
-import { vaultRealRel, writeDeniedPath } from './readDenied'
+import { readDeniedIn, vaultRealRel, writeDeniedPath } from './readDenied'
+import { fileRestrictedNow, textRestricted } from './visibility'
 import { folderRestricted } from './visibilityFilter'
 import { isOwnerWriteArea, normalizeVaultRel } from './writeGate'
 import { default as agentsRoutes } from './routes/agents'
@@ -477,13 +478,35 @@ export function createServer(cfg: CoreConfig) {
         forget: forgetDenied,
     })
     const { denyEntriesForRequest, denyEntriesAfterRead } = denyLists
+    const hiddenNow: RouteContext['hiddenNow'] = async (req, path, read) => {
+        const channel = requestChannel(req)
+        if (channel === 'owner') return false
+        const paths = new Set(typeof path === 'string' ? [path] : path)
+        const listed = await denyEntriesForRequest(req)
+        const linked: string[] = []
+        for (const p of paths) {
+            if (readDeniedIn(cfg.vault, listed, p)) return true
+            const rel = normalizeVaultRel(p)
+            if (vaultRealRel(cfg.vault, p) === rel && !/^\.(trash|daemon)(\/|$)/i.test(rel)) {
+                if (await fileRestrictedNow(cfg.vault, rel, channel, read)) return true
+                continue
+            }
+            if (typeof read === 'string' && (await textRestricted(rel, channel, read))) return true
+            if (read === true && !existsSync(join(cfg.vault, p))) return true
+            linked.push(p)
+        }
+        // a link, the trash and the daemon's folder take their level from other files: one new list for them all
+        if (linked.length === 0) return false
+        const now = await denyEntriesAfterRead(req)
+        return linked.some(p => readDeniedIn(cfg.vault, now, p))
+    }
 
     // What an agent channel may not write: a note hidden from it, a new file or folder inside a hidden
     // folder, and the areas only the owner writes (writeGate.ts), as named and as resolved through links.
-    const writeRefusedFor = async (req: Request) => {
+    const writeRefusedFor: RouteContext['writeRefusedFor'] = async (req, list = denyEntriesForRequest) => {
         const channel = requestChannel(req)
         if (channel === 'owner') return () => false
-        const denied = await denyEntriesForRequest(req)
+        const denied = await list(req)
         const inHidden = await folderRestricted(cfg.vault, channel)
         const realRel = (rel: string) => vaultRealRel(cfg.vault, rel)
         return (rel: string) => {
@@ -506,7 +529,7 @@ export function createServer(cfg: CoreConfig) {
             requestChannel(req) === 'owner' ? beginUserWrite(cfg.vault, paths) : undefined,
         refuse: async (req, paths) => {
             const refused = await writeRefusedFor(req)
-            return paths.some(refused)
+            return paths.some(refused) || hiddenNow(req, paths)
         },
     })
 
@@ -554,6 +577,7 @@ export function createServer(cfg: CoreConfig) {
         ownerToken,
         denyEntriesForRequest,
         denyEntriesAfterRead,
+        hiddenNow,
         writeRefusedFor,
         mutatingHandler,
     }

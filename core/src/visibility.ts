@@ -958,6 +958,60 @@ async function walkDenyEntries(
     return list
 }
 
+/** What a caller already has of a file: its text, or `true` when it was read but its text is not at hand. */
+export type ReadAlready = string | true
+
+/** Whether a file's own text hides it from `channel`; undefined when the text names no level. */
+export async function textRestricted(rel: string, channel: VisibilityChannel, text: string): Promise<boolean | undefined> {
+    const own = await visibilityOfBytes(rel, new TextEncoder().encode(text))
+    return own === undefined ? undefined : !isVisibleToChannel(own, channel)
+}
+
+/** Whether the file `rel` is hidden from `channel` now, by the walk's rules but from the file, its folder
+ *  and the settings alone, so it costs a few small reads whatever the vault's size. A file `read` already
+ *  is judged by that text even when it has gone since, and is hidden when it has gone without one. `rel`
+ *  names a real place in the vault: no link on the way, not in the trash or `.daemon`, whose level rests
+ *  on other files. A file that a hidden folder also reaches through a link is found by the walk only. A
+ *  folder is never hidden here: its rule and the hidden files in it are the caller's to ask about. */
+export async function fileRestrictedNow(
+    root: string,
+    rel: string,
+    channel: VisibilityChannel,
+    read?: ReadAlready,
+): Promise<boolean> {
+    const folders = await readFolderVisibilityResult(root)
+    if (!folders.ok) throw new VisibilityUndeterminedError(folders.reason)
+    const abs = join(root, rel)
+    const fold = nameFoldFor(root)
+    const found = await stat(abs).catch(() => null)
+    if (found?.isDirectory()) return false
+    if (!found && read === true) return true
+    if (typeof read === 'string' && read !== '') {
+        const byText = await textRestricted(rel, channel, read)
+        if (byText !== undefined) return byText
+    } else {
+        const own = await readOwnVisibility(abs)
+        if (own !== undefined) return !isVisibleToChannel(own, channel)
+    }
+    const { dir, base } = splitRelPath(rel)
+    if (!isVisibleToChannel(resolveFolderVisibility(dir, folders.map, fold), channel)) return true
+    if (!found && !read) return false
+    const folder = dirname(abs)
+    const stem = preDotStem(base)
+    const names = await readdir(folder).catch((e: NodeJS.ErrnoException) => {
+        if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return []
+        throw new VisibilityUndeterminedError(`cannot list ${folder}: ${e.message}`)
+    })
+    const mates = names.filter(n => n !== base && preDotStem(n) === stem)
+    const hidden = await mapWithConcurrency(mates, READ_CONCURRENCY, async name => {
+        const mate = join(folder, name)
+        if ((await stat(mate).catch(() => null))?.isDirectory()) return false
+        const own = await readOwnVisibility(mate)
+        return own !== undefined && !isVisibleToChannel(own, channel)
+    })
+    return hidden.includes(true)
+}
+
 /** A folder that a rule hides and that holds no file the walk found, with every absolute spelling it can be
  *  reached at. */
 interface UnseenFolder {

@@ -13,6 +13,7 @@ function post(vault: string, route: string, body: unknown): Promise<Response> {
     const routes = tasksMutatingRoutes({
         cfg: { vault },
         writeRefusedFor: async () => () => false,
+        hiddenNow: async () => false,
         mutatingHandler: (run: unknown) => run,
     } as unknown as RouteContext)
     const req = new Request(`http://localhost${route}`, {

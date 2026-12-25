@@ -29,7 +29,7 @@ import {
 export default function basesRoutes(
     ctx: RouteContext,
 ): Record<string, Handler> {
-    const { denyEntriesForRequest, denyEntriesAfterRead, rowsCache, tasksCache, cfg } = ctx
+    const { denyEntriesForRequest, denyEntriesAfterRead, hiddenNow, rowsCache, tasksCache, cfg } = ctx
     return {
         'GET /base': async (req, url) => {
             const path = requireQueryParam(url, 'file')
@@ -46,6 +46,7 @@ export default function basesRoutes(
             } catch {
                 return error('not found', 404)
             }
+            if (await hiddenNow(req, path, text)) return error('forbidden', 403)
             const name = fileBasename(path)
             return ok(parseBaseFile(text, { name, path }))
         },
@@ -109,7 +110,9 @@ export default function basesRoutes(
             const path = requireQueryParam(url, 'path')
             const denyEntries = await denyEntriesForRequest(req)
             if (isDeniedPath(denyEntries, path)) return error('forbidden', 403)
-            return ok(await noteCards(cfg.vault, path))
+            const cards = await noteCards(cfg.vault, path)
+            if (await hiddenNow(req, path, true)) return error('forbidden', 403)
+            return ok(cards)
         },
 
         'GET /cards/due': async (req, url) => {
@@ -191,7 +194,8 @@ export function basesMutatingRoutes(
                 // Legacy: inline note card identified by `${notePath}::${cardIndex}::${subIndex}`.
                 if (!body.id)
                     throw new AppError('EINVAL', 'missing cardId', 400)
-                if ((await ctx.writeRefusedFor(req))(body.id.split('::')[0]!))
+                const notePath = body.id.split('::')[0]!
+                if ((await ctx.writeRefusedFor(req))(notePath) || (await ctx.hiddenNow(req, notePath)))
                     throw new AppError('EINVAL', 'forbidden', 403)
                 await applyReview(
                     cfg.vault,
