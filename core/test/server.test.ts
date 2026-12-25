@@ -1556,7 +1556,7 @@ test('GET /settings returns parsed app settings with defaults', async () => {
     try {
         const s = await (await ownerFetch(`${base}/settings`)).json()
         expect(s.appearance.theme).toBe('ink')
-        expect(s.graph.nodeSize).toBe(6)
+        expect(s.graph.graphLabelHubCount).toBe(10)
         expect(s.properties).toBeUndefined()
     } finally {
         server.stop(true)
@@ -2154,7 +2154,7 @@ test('POST /set-setting serializes concurrent requests without clobbering change
     await writeNote(
         vault,
         '.settings',
-        'appearance:\n  theme: ink\n  uiFont: Monaspace Radon\ngraph:\n  nodeSize: 5\n',
+        'appearance:\n  theme: ink\n  uiFont: Monaspace Radon\ngraph:\n  graphLabelHubCount: 5\n',
     )
     const server = createServer({ vault, port: 0 })
     const base = `http://localhost:${server.port}`
@@ -2181,8 +2181,8 @@ test('POST /set-setting serializes concurrent requests without clobbering change
                 method: 'POST',
                 headers: ownerJsonHeaders(vault),
                 body: JSON.stringify({
-                    path: ['graph', 'nodeSize'],
-                    value: 10,
+                    path: ['graph', 'graphLabelHubCount'],
+                    value: 20,
                 }),
             }),
         ]
@@ -2194,7 +2194,7 @@ test('POST /set-setting serializes concurrent requests without clobbering change
         const settings = await (await ownerFetch(`${base}/settings`)).json()
         expect(settings.appearance.theme).toBe('cathode')
         expect(settings.appearance.uiFont).toBe('Monaspace Neon')
-        expect(settings.graph.nodeSize).toBe(10)
+        expect(settings.graph.graphLabelHubCount).toBe(20)
     } finally {
         server.stop(true)
     }

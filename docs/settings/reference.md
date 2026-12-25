@@ -93,15 +93,6 @@ Knowledge-graph rendering. The 2D/3D choice is not a setting: it is a per-window
 | `exclude` | list of strings | `[]` | | Notes the graph leaves out in every mode: a bare name, a note's path, or a folder path ending in `/`. Display-only. See [Hide notes from the graph](../graph/overview.md#hide-notes-from-the-graph). |
 | `clusterNames` | enum | `computed` | `computed`, `ai` | How the graph names its clusters: `computed` from each cluster's own tags, linked notes and folders; `ai` by the chat provider in the background, the computed name showing until it is ready. See [Labels and clusters](../graph/overview.md#labels-and-clusters). |
 | `mapDefaultZoom` | number | `2` | 1 to 18 | Default zoom of the Bases map view when it cannot fit all markers. |
-| `repulsion` | number | `-10` | -40 to -1 | Accepted, not read. |
-| `linkDistance` | number | `5` | 1 to 40 | Accepted, not read. |
-| `centering` | number | `0.13` | 0 to 0.5 | Accepted, not read. |
-| `nodeSize` | number | `6` | 2 to 16 | Accepted, not read. |
-| `nodeSizeMinMult` | number | `0.4` | 0.1 to 1 | Accepted, not read. |
-| `nodeSizeDegreeGain` | number | `0.45` | 0.1 to 1.5 | Accepted, not read. |
-| `nodeSizeMaxMult` | number | `6` | 2 to 12 | Accepted, not read. |
-
-The seven keys marked "Accepted, not read" validate, but nothing in the graph reads them: the layout uses its own constants and node size comes from the renderer. Changing them changes nothing.
 
 ```yaml
 graph:
@@ -237,7 +228,7 @@ Sizes for the command palette, pane dividers and Bases views.
 
 | Key | Type | Default | Bounds | Effect |
 |---|---|---|---|---|
-| `paletteTopOffset` | string | `12vh` | CSS length | How far down the screen the command palette opens. |
+| `paletteTopOffset` | string | `auto` | `auto`, or a length in `px`, `vh` or `%` | How far down the window the command palette, the template list, the icon picker and a `center` quick ask open, `40vh` at most. `auto`, like any value that is not such a length, opens them in the middle. |
 | `paneDividerWidth` | number | `5` | 3 to 12 | Grab width in px of the divider between split panes. The visible line is always 1px. |
 | `cardGridMinWidth` | number | `220` | 150 to 360 | Minimum card width in the Bases cards view, in px. |
 | `kanbanColumnMinWidth` | number | `248` | 180 to 360 | Minimum kanban column width, in px. |

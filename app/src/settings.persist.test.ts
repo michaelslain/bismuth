@@ -28,7 +28,7 @@ describe('firstLaunchImport', () => {
     })
 
     it('round-trips through yaml.stringify without throwing', () => {
-        const legacy = JSON.stringify({ graph: { nodeSize: 9 } })
+        const legacy = JSON.stringify({ graph: { graphLabelHubCount: 9 } })
         const out = firstLaunchImport(legacy, structuredClone(DEFAULTS))!
         expect(() => stringify(out)).not.toThrow()
     })

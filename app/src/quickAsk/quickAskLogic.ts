@@ -153,7 +153,7 @@ export function popoverPlacement(input: {
 }
 
 /** Where the popover opens. `caret`: beside the caret in a note, at the top of any other pane
- *  (`popoverPlacement`). `center`: the command palette's place, centred in the window. `corner`: the
+ *  (`popoverPlacement`). `center`: the command palette's place. `corner`: the
  *  window's bottom-right corner, growing upward. */
 export type QuickAskPlacement = 'caret' | 'center' | 'corner'
 
@@ -162,8 +162,8 @@ export type QuickAskPlacement = 'caret' | 'center' | 'corner'
 export const CENTER_MAX_WIDTH = 600
 const CENTER_WIDTH_SHARE = 0.9
 /** The palette's tallest is 60% of the window, centred: so it spans 20%..80%. The centred popover
- *  pins its top at that 20% line and grows down to the 80% line, so a growing reply never moves its
- *  top edge. */
+ *  pins its top at that 20% line, or where `ui.paletteTopOffset` puts the palette's, and grows down by
+ *  up to that height, so a growing reply never moves its top edge. */
 const CENTER_TOP_SHARE = 0.2
 const CENTER_HEIGHT_SHARE = 0.6
 /** The corner popover's widest, px. */
@@ -179,6 +179,8 @@ export function windowPlacement(input: {
     placement: 'center' | 'corner'
     viewport: { width: number; height: number }
     bottomInset?: number
+    /** The palette's own top, px, when `ui.paletteTopOffset` sets one (palette/paletteTop.ts). */
+    paletteTop?: number | null
 }):
     | { left: number; top: number; width: number; maxHeight: number }
     | { left: number; bottom: number; width: number; maxHeight: number } {
@@ -191,7 +193,7 @@ export function windowPlacement(input: {
         )
         return {
             left: (viewport.width - width) / 2,
-            top: Math.round(viewport.height * CENTER_TOP_SHARE),
+            top: input.paletteTop ?? Math.round(viewport.height * CENTER_TOP_SHARE),
             width,
             maxHeight: Math.round(viewport.height * CENTER_HEIGHT_SHARE),
         }

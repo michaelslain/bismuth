@@ -34,11 +34,11 @@ describe('diffLeaves', () => {
         const prev = { appearance: { theme: 'ink' } }
         const next = {
             appearance: { theme: 'ink' },
-            graph: { spin: true, nodeSize: 6 },
+            graph: { spin: true, graphLabelHubCount: 6 },
         }
         expect(diffLeaves(prev, next)).toEqual([
             { path: ['graph', 'spin'], value: true },
-            { path: ['graph', 'nodeSize'], value: 6 },
+            { path: ['graph', 'graphLabelHubCount'], value: 6 },
         ])
     })
 
@@ -95,10 +95,10 @@ describe('diffLeaves', () => {
     })
 
     it('handles numeric and boolean leaf changes', () => {
-        const prev = { graph: { nodeSize: 5, spin: true } }
-        const next = { graph: { nodeSize: 6, spin: false } }
+        const prev = { graph: { graphLabelHubCount: 5, spin: true } }
+        const next = { graph: { graphLabelHubCount: 6, spin: false } }
         expect(diffLeaves(prev, next)).toEqual([
-            { path: ['graph', 'nodeSize'], value: 6 },
+            { path: ['graph', 'graphLabelHubCount'], value: 6 },
             { path: ['graph', 'spin'], value: false },
         ])
     })

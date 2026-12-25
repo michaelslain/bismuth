@@ -30,6 +30,8 @@ import DaemonCrystal from '../daemon/DaemonCrystal'
 import type { NoteCandidate } from '../editor/wikilink'
 import type { MemoryCandidate } from '../../../core/src/memoryRef'
 import DropCue from '../ui/DropCue'
+import { paletteTopPx } from '../palette/paletteTop'
+import { settings } from '../settings'
 import Popover from '../ui/Popover'
 import Text from '../ui/Text'
 import TextButton from '../ui/TextButton'
@@ -69,7 +71,7 @@ export type QuickAskProps = {
     onApply?: (e: MouseEvent) => void
     onOpenInChat: () => void
     onClose: () => void
-    /** Where it opens: beside the caret (default), centred like the command palette, or in the
+    /** Where it opens: beside the caret (default), in the command palette's place, or in the
      *  window's bottom-right corner. The anchor still keys the chat and owns outside clicks. */
     placement?: QuickAskPlacement
     class?: string
@@ -196,6 +198,7 @@ const QuickAsk: Component<QuickAskProps> = props => {
             placement: p,
             viewport: { width: window.innerWidth, height: window.innerHeight },
             bottomInset: statusInset(),
+            paletteTop: paletteTopPx(settings.ui.paletteTopOffset, window.innerHeight),
         })
     })
     /** The edge a streaming reply pushes out: the corner and an above-the-caret popover pin their

@@ -15,6 +15,9 @@
   width: 90%;
   max-width: 600px;
   max-height: 60vh;
+  /* ui.paletteTopOffset, through settingsCssVars.ts: `auto` centres the panel in Modal's flex overlay,
+     a length holds it that far from the top (the auto margin below takes the rest). */
+  margin-block: var(--palette-top-offset, auto) auto;
   display: flex;
   flex-direction: column;
   overflow: hidden;

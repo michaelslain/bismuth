@@ -17,6 +17,7 @@ import {
     rememberQuickChat,
     sendWhenOpen,
 } from './quickAskLogic'
+import { paletteTopPx } from '../palette/paletteTop'
 
 describe('applyMessage', () => {
     test('names the note and asks for a direct edit', () => {
@@ -285,6 +286,23 @@ describe('windowPlacement', () => {
             width: CENTER_MAX_WIDTH,
             maxHeight: 540,
         })
+    })
+
+    test('center opens where ui.paletteTopOffset puts the palette', () => {
+        const top = (value: string) => {
+            const p = windowPlacement({
+                placement: 'center',
+                viewport,
+                paletteTop: paletteTopPx(value, viewport.height),
+            })
+            return 'top' in p ? p.top : null
+        }
+        expect(top('5vh')).toBe(45)
+        expect(top('10%')).toBe(90)
+        expect(top('80px')).toBe(80)
+        expect(top('0px')).toBe(0)
+        expect(top('90vh')).toBe(360) // the palette's own 40vh cap
+        expect(top('auto')).toBe(180)
     })
 
     test('center narrows on a narrow window', () => {

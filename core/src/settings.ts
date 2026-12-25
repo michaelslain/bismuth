@@ -276,7 +276,14 @@ function hasComment(node: unknown): boolean {
     return false
 }
 
-/** Paths of every schema leaf present in `map` whose value deep-equals its schema default. */
+/** Defaults a materialized dump was seeded with that the schema has since replaced, by dotted path: in
+ *  a dump the old value is no more the user's choice than today's default is. */
+const SEEDED_DEFAULTS: Readonly<Record<string, unknown>> = {
+    'ui.paletteTopOffset': '12vh',
+}
+
+/** Paths of every schema leaf present in `map` still at its schema default, today's or the one it was
+ *  seeded with. */
 function defaultLeafPaths(
     map: YAMLMap,
     schema: Schema,
@@ -301,7 +308,11 @@ function defaultLeafPaths(
             continue
         }
         const value = isNode(pair.value) ? pair.value.toJSON() : pair.value
-        if (Bun.deepEquals(value, entry.default ?? null))
+        const seeded = SEEDED_DEFAULTS[[...path, key].join('.')]
+        if (
+            Bun.deepEquals(value, entry.default ?? null) ||
+            (seeded !== undefined && Bun.deepEquals(value, seeded))
+        )
             out.push([...path, key])
     }
     return out
@@ -482,6 +493,15 @@ const RETIRED_KEYS: readonly (readonly string[])[] = [
     ['srs', 'easyGraduatingInterval'],
     // Days until a new card rated `good` or `hard` is next due.
     ['srs', 'goodGraduatingInterval'],
+    // Forces of the graph's layout and sizes of its dots. The layout runs on its own constants and is
+    // rescaled to one spacing (app/src/graph/respace.ts), and a node's weight is its glyph, never a size.
+    ['graph', 'repulsion'],
+    ['graph', 'linkDistance'],
+    ['graph', 'centering'],
+    ['graph', 'nodeSize'],
+    ['graph', 'nodeSizeMinMult'],
+    ['graph', 'nodeSizeDegreeGain'],
+    ['graph', 'nodeSizeMaxMult'],
 ]
 
 /** The pair for `key` in `map`, or undefined. */
@@ -798,6 +818,25 @@ export async function reconcileSettings(vault: string): Promise<boolean> {
     return holdSettings(vault, () => reconcilePass(vault, true))
 }
 
+/** The reconciled file's text. A file left with no key keeps only its comments: a bare `{}` would make
+ *  the next line typed under it a parse error. Null when the document cannot be written, as when a
+ *  removed key held the anchor another key points at: that file stays as the user wrote it. */
+function settledText(doc: Document): string | null {
+    try {
+        const text = doc.toString({ flowCollectionPadding: false })
+        if (!isMap(doc.contents) || doc.contents.items.length) return text
+        // `---`, `...` and `%YAML` go with the `{}`: on their own they read as a null document, which no
+        // later write can add a key to.
+        const kept = text
+            .split('\n')
+            .filter(line => !line.trim() || line.startsWith('#'))
+            .join('\n')
+        return kept.trim() ? kept : SETTINGS_SEED
+    } catch {
+        return null
+    }
+}
+
 /** {@link reconcileSettings} without the hold. `write: false` only answers whether it would write. */
 async function reconcilePass(vault: string, write: boolean): Promise<boolean> {
     migrateSettingsLocation(vault) // move a legacy root settings.yaml into .settings/ (idempotent)
@@ -831,12 +870,9 @@ async function reconcilePass(vault: string, write: boolean): Promise<boolean> {
         pruned ||
         stripped
     ) {
-        if (write)
-            await writeNote(
-                vault,
-                SETTINGS_FILE,
-                doc.toString({ flowCollectionPadding: false }),
-            )
+        const text = settledText(doc)
+        if (text === null) return false
+        if (write) await writeNote(vault, SETTINGS_FILE, text)
         return true
     }
     return false

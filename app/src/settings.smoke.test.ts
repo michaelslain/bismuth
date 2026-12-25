@@ -48,7 +48,7 @@ describe('settings.yaml boot states (must not brick)', () => {
         expect(typeof s.calendar.defaultView).toBe('string')
         // every other field still fully shaped
         expect(s.editor.autoSaveDelay).toBe(DEFAULTS.editor.autoSaveDelay)
-        expect(s.graph.nodeSize).toBe(DEFAULTS.graph.nodeSize)
+        expect(s.graph.graphLabelHubCount).toBe(DEFAULTS.graph.graphLabelHubCount)
     })
 
     it('first-launch import is a no-op once the file has user values', () => {

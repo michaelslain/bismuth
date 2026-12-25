@@ -58,17 +58,10 @@ export interface Settings {
         spin: boolean
         showFps: boolean // show the FPS counter on the graph
         spinSpeed: number // radians/frame
-        repulsion: number // d3 forceManyBody strength (negative = push apart)
-        linkDistance: number
-        centering: number // forceX/Y/Z strength toward origin
-        nodeSize: number
         // viewMode (2D/3D) is intentionally NOT here — it's a transient per-window UI toggle
         // (localStorage) in GraphView.tsx, not a persisted setting. See settingsSchema.ts.
         showGraphLabels: boolean // master toggle for in-scene labels
         graphLabelHubCount: number // number of top-degree nodes that always get a label (0..30)
-        nodeSizeMinMult: number // size multiplier for a 0/1-degree leaf
-        nodeSizeDegreeGain: number // size growth per sqrt(degree)
-        nodeSizeMaxMult: number // ceiling on node size multiplier
         mapDefaultZoom: number // default zoom for the Bases map view
         refreshDebounceMs: number // ms before rebuilding the graph after edits
         backgroundNoise: boolean // faint ASCII noise texture under the graph field; off by default
@@ -120,7 +113,7 @@ export interface Settings {
         timeZone: string // IANA tz for naive events ("" = system)
     }
     ui: {
-        paletteTopOffset: string // CSS length, e.g. "12vh"
+        paletteTopOffset: string // 'auto' (the middle) or a length in px, vh or %, e.g. "12vh"
         paneDividerWidth: number // px — the divider's GRAB width; its line is always the 1px border
         cardGridMinWidth: number // px
         kanbanColumnMinWidth: number // px

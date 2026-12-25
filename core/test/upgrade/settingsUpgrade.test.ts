@@ -32,6 +32,7 @@ import {
     reconcileSettings,
     readSettings,
     serializeSettingsForFrontend,
+    setSettingInFile,
 } from '../../src/settings'
 
 function emptyVault(): string {
@@ -237,6 +238,65 @@ describe('upgrading an old-era settings file through reconcile', () => {
             icon: '14px',
             'cursor-blink': '1s',
         })
+        rmSync(vault, { recursive: true, force: true })
+    })
+
+    test('saved graph forces and dot sizes are pruned; the live graph keys and comments stay', async () => {
+        const vault = emptyVault()
+        writeFileSync(
+            join(vault, SETTINGS_FILE),
+            '# keep me\ngraph:\n  spin: false\n  # my forces\n  repulsion: -22\n  linkDistance: 9\n  centering: 0.2\n  nodeSize: 9\n  nodeSizeMinMult: 0.5\n  nodeSizeDegreeGain: 0.6\n  nodeSizeMaxMult: 7\n  graphLabelHubCount: 12\nui:\n  paletteTopOffset: 20vh\n',
+        )
+        await reconcileSettings(vault)
+        const text = readFileSync(join(vault, SETTINGS_FILE), 'utf8')
+        expect(text).toBe(
+            '# keep me\ngraph:\n  spin: false\n  # my forces\n  graphLabelHubCount: 12\nui:\n  paletteTopOffset: 20vh\n',
+        )
+        const feed = (await serializeSettingsForFrontend(vault)) as any
+        expect(feed.graph.repulsion).toBeUndefined()
+        expect(feed.ui.paletteTopOffset).toBe('20vh')
+        rmSync(vault, { recursive: true, force: true })
+    })
+
+    test('a file that held only pruned keys keeps its comments and stays editable by hand', async () => {
+        const vault = emptyVault()
+        const file = join(vault, SETTINGS_FILE)
+        writeFileSync(file, '# mine\n\ngraph:\n  repulsion: -22\n')
+        await reconcileSettings(vault)
+        expect(readFileSync(file, 'utf8').trim()).toBe('# mine')
+        writeFileSync(file, readFileSync(file, 'utf8') + 'ui:\n  paletteTopOffset: 5vh\n')
+        const feed = (await serializeSettingsForFrontend(vault)) as any
+        expect(feed.ui.paletteTopOffset).toBe('5vh')
+        await setSettingInFile(vault, ['graph', 'spin'], false)
+        expect(readFileSync(file, 'utf8')).toBe('# mine\n\nui:\n  paletteTopOffset: 5vh\ngraph:\n  spin: false\n')
+        rmSync(vault, { recursive: true, force: true })
+    })
+
+    test('document markers around only pruned keys go too, so a later write still lands', async () => {
+        const body = 'graph:\n  repulsion: -22\n'
+        for (const text of [`---\n${body}`, `# a\n---\n${body}`, `--- # a\n${body}`, `%YAML 1.2\n---\n${body}`, `${body}...\n`]) {
+            const vault = emptyVault()
+            const file = join(vault, SETTINGS_FILE)
+            writeFileSync(file, text)
+            await reconcileSettings(vault)
+            expect(await reconcileSettings(vault)).toBe(false)
+            if (text.includes('# a')) expect(readFileSync(file, 'utf8')).toContain('# a')
+            await setSettingInFile(vault, ['graph', 'spin'], false)
+            const feed = (await serializeSettingsForFrontend(vault)) as any
+            expect(feed.graph.spin).toBe(false)
+            rmSync(vault, { recursive: true, force: true })
+        }
+    })
+
+    test('a pruned key holding an anchor in use leaves the file alone and other writes working', async () => {
+        const vault = emptyVault()
+        const file = join(vault, SETTINGS_FILE)
+        const text = 'graph:\n  nodeSize: &x 9\n  graphLabelHubCount: *x\n'
+        writeFileSync(file, text)
+        expect(await reconcileSettings(vault)).toBe(false)
+        expect(readFileSync(file, 'utf8')).toBe(text)
+        await setSettingInFile(vault, ['graph', 'spin'], false)
+        expect(readFileSync(file, 'utf8')).toBe(text + '  spin: false\n')
         rmSync(vault, { recursive: true, force: true })
     })
 

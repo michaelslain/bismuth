@@ -155,12 +155,12 @@ test('proseFont enum carries the three serifs plus the MONO_FONTS list', () => {
     expect(appearance.proseFont.default).toBe('Libron')
 })
 
-test('graph.repulsion is a number with the old slider bounds and default', () => {
+test('graph.graphLabelHubCount is a bounded number with a default', () => {
     const graph = objectFields(SETTINGS_SCHEMA.graph)
-    expect(graph.repulsion.type).toBe('number')
-    expect(graph.repulsion.default).toBe(-10)
-    expect(graph.repulsion.min).toBe(-40)
-    expect(graph.repulsion.max).toBe(-1)
+    expect(graph.graphLabelHubCount.type).toBe('number')
+    expect(graph.graphLabelHubCount.default).toBe(10)
+    expect(graph.graphLabelHubCount.min).toBe(0)
+    expect(graph.graphLabelHubCount.max).toBe(30)
 })
 
 test('graph color settings are gone (derived from appearance); viewMode is not a setting', () => {
@@ -498,7 +498,7 @@ test('DEFAULTS is the plain nested object derived from the schema', () => {
     expect(d.appearance.theme).toBe('ink')
     expect(d.appearance.icon).toBe('hopper-crystal')
     expect(d.appearance.accent).toBeUndefined() // flat color keys removed; theme owns color
-    expect(d.graph.repulsion).toBe(-10)
+    expect(d.graph.graphLabelHubCount).toBe(10)
     expect(d.graph.viewMode).toBeUndefined() // 2D/3D is transient UI state, not a setting
     expect(d.editor.autoSaveDelay).toBe(800)
     expect(d.vault.backupOnSave).toBe(true)

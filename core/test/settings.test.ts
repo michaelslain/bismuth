@@ -108,7 +108,7 @@ test('initializeSettings writes a sparse file — no keys, every setting reads a
     expect(res!.data).toEqual({}) // comment-only: no key is materialized
     const merged = await serializeSettingsForFrontend(vault)
     expect((merged.appearance as Record<string, unknown>).theme).toBe('ink')
-    expect((merged.graph as Record<string, unknown>).nodeSize).toBe(6)
+    expect((merged.graph as Record<string, unknown>).graphLabelHubCount).toBe(10)
     expect((merged.calendar as Record<string, unknown>).defaultView).toBe(
         'auto',
     )
@@ -236,7 +236,7 @@ test('serializeSettingsForFrontend returns defaults when no file exists', async 
     const vault = await emptyVault()
     const data = await serializeSettingsForFrontend(vault)
     expect((data.appearance as any).theme).toBe('ink')
-    expect((data.graph as any).nodeSize).toBe(6)
+    expect((data.graph as any).graphLabelHubCount).toBe(10)
 })
 
 test('serializeSettingsForFrontend overlays valid keys, ignoring wrong types', async () => {
@@ -244,12 +244,12 @@ test('serializeSettingsForFrontend overlays valid keys, ignoring wrong types', a
     await writeNote(
         vault,
         '.settings',
-        'appearance:\n  uiFont: Monaspace Radon\n  editorFontSize: big\ngraph:\n  nodeSize: 9\n',
+        'appearance:\n  uiFont: Monaspace Radon\n  editorFontSize: big\ngraph:\n  graphLabelHubCount: 9\n',
     )
     const data = await serializeSettingsForFrontend(vault)
     expect((data.appearance as any).uiFont).toBe('Monaspace Radon') // valid string, applied
     expect((data.appearance as any).editorFontSize).toBe(13.5) // "big" is wrong type → default
-    expect((data.graph as any).nodeSize).toBe(9) // valid number, applied
+    expect((data.graph as any).graphLabelHubCount).toBe(9) // valid number, applied
 })
 
 test('serializeSettingsForFrontend clamps out-of-range numbers and invalid enums to defaults', async () => {
@@ -577,10 +577,24 @@ describe('reconcile strips a pre-sparse materialized defaults dump, once', () =>
         })
     })
 
+    test('the palette offset a dump was seeded with is stripped; one the user set stays', async () => {
+        for (const [saved, left] of [
+            ['12vh', {}],
+            ['20vh', { ui: { paletteTopOffset: '20vh' } }],
+        ] as const) {
+            const vault = await emptyVault()
+            const doc = dumpDoc()
+            doc.setIn(['ui', 'paletteTopOffset'], saved)
+            await writeNote(vault, '.settings', doc.toString())
+            await reconcileSettings(vault)
+            expect((await readSettings(vault))!.data ?? {}).toEqual(left)
+        }
+    })
+
     test('a stripped file reads exactly as the dump did', async () => {
         const vault = await emptyVault()
         const doc = dumpDoc()
-        doc.setIn(['graph', 'nodeSize'], 9)
+        doc.setIn(['graph', 'graphLabelHubCount'], 9)
         await writeNote(vault, '.settings', doc.toString())
         // appearance.tokens lists only keys PRESENT in the file (legacy keys folded in), so the
         // dump's default-valued legacy keys vanish from it once stripped. Every other field of the
@@ -857,9 +871,9 @@ test('setSettingInFile updates a nested key, preserving siblings/comments/unknow
 
 test('setSettingInFile creates the file (via reconcile) when absent, then sets the key', async () => {
     const vault = await emptyVault()
-    await setSettingInFile(vault, ['graph', 'nodeSize'], 12)
+    await setSettingInFile(vault, ['graph', 'graphLabelHubCount'], 12)
     const { data } = (await readSettings(vault))!
-    expect(data).toEqual({ graph: { nodeSize: 12 } }) // only the change is written
+    expect(data).toEqual({ graph: { graphLabelHubCount: 12 } }) // only the change is written
     const raw = readFileSync(join(vault, '.settings'), 'utf8')
     expect(raw.startsWith(SETTINGS_SEED)).toBe(true) // the seed's header survives the write
 })
@@ -892,10 +906,10 @@ import { loadAppConfig } from '../src/settings'
 
 test('loadAppConfig returns file values merged over defaults, typed', async () => {
     const vault = await emptyVault()
-    await writeNote(vault, '.settings', 'graph:\n  repulsion: -22\n')
+    await writeNote(vault, '.settings', 'graph:\n  graphLabelHubCount: 22\n')
     const cfg = await loadAppConfig(vault)
-    expect((cfg.graph as any).repulsion).toBe(-22) // from file
-    expect((cfg.graph as any).linkDistance).toBe(5) // schema default
+    expect((cfg.graph as any).graphLabelHubCount).toBe(22) // from file
+    expect((cfg.graph as any).mapDefaultZoom).toBe(2) // schema default
     expect((cfg.appearance as any).theme).toBe('ink') // schema default
 })
 
@@ -1098,7 +1112,7 @@ describe('concurrent setSettingInFile', () => {
         await writeNote(
             vault,
             '.settings',
-            'appearance:\n  theme: ink\n  uiFont: Monaspace Radon\ngraph:\n  nodeSize: 5\n',
+            'appearance:\n  theme: ink\n  uiFont: Monaspace Radon\ngraph:\n  graphLabelHubCount: 5\n',
         )
 
         // Fire 3 concurrent requests that each modify a different key
@@ -1109,7 +1123,7 @@ describe('concurrent setSettingInFile', () => {
                 ['appearance', 'uiFont'],
                 'Monaspace Neon',
             ),
-            setSettingInFile(vault, ['graph', 'nodeSize'], 10),
+            setSettingInFile(vault, ['graph', 'graphLabelHubCount'], 20),
         ])
 
         // All requests should complete successfully
@@ -1119,7 +1133,7 @@ describe('concurrent setSettingInFile', () => {
         const { data } = (await readSettings(vault))!
         expect((data.appearance as any).theme).toBe('cathode')
         expect((data.appearance as any).uiFont).toBe('Monaspace Neon')
-        expect((data.graph as any).nodeSize).toBe(10)
+        expect((data.graph as any).graphLabelHubCount).toBe(20)
     })
 
     it('preserves file integrity across concurrent mutations', async () => {
@@ -1156,13 +1170,13 @@ describe('concurrent setSettingInFile', () => {
 
         // Fire 20 concurrent mutations to different keys
         const promises = Array.from({ length: 20 }, (_, i) =>
-            setSettingInFile(vault, ['graph', 'nodeSize'], i),
+            setSettingInFile(vault, ['graph', 'graphLabelHubCount'], i),
         )
         await Promise.all(promises)
 
         // The final value should be one of the submitted values (deterministic last write)
         const { data } = (await readSettings(vault))!
-        const final = (data.graph as any).nodeSize
+        const final = (data.graph as any).graphLabelHubCount
         expect(final).toBeGreaterThanOrEqual(0)
         expect(final).toBeLessThan(20)
     })
@@ -1196,7 +1210,7 @@ describe('concurrent setSettingInFile', () => {
 
         // All 100 mutations must have persisted successfully
         expect(successCount).toBe(100)
-        expect(graphData.nodeSize).toBeUndefined() // sparse: reconcile never materializes defaults
+        expect(graphData.graphLabelHubCount).toBeUndefined() // sparse: reconcile never materializes defaults
     })
 
     it('should not bottleneck under 100+ concurrent mutations with different key paths', async () => {
@@ -1444,7 +1458,7 @@ test('every .settings writer waits for the hold on the file', async () => {
     })
     await holding
     const writes = [
-        setSettingInFile(vault, ['graph', 'nodeSize'], 12),
+        setSettingInFile(vault, ['graph', 'graphLabelHubCount'], 12),
         unsetSettingInFile(vault, ['appearance', 'theme']),
         setFolderVisibility(vault, 'Private', 'hidden'),
         reconcileSettings(vault),
@@ -1454,7 +1468,7 @@ test('every .settings writer waits for the hold on the file', async () => {
     release()
     await Promise.all([held, ...writes])
     const after = readFileSync(file, 'utf8')
-    expect(after).toContain('nodeSize: 12')
+    expect(after).toContain('graphLabelHubCount: 12')
     expect(after).toContain('Private: hidden')
     expect(after).not.toContain('theme:')
 })

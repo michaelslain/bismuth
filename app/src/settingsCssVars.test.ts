@@ -78,14 +78,28 @@ describe('settingsToCssVars', () => {
         expect(settingsToCssVars(s)['--prose-scale']).toBe(String(DEFAULT_PROSE_SCALE))
     })
 
-    it('maps appearance/ui sizing to px vars and passes CSS lengths through', () => {
+    it('maps appearance/ui sizing to px vars', () => {
         const vars = settingsToCssVars(DEFAULTS)
         expect(vars['--sidebar-width']).toBe('266px') // the ASCII design's 266px vault rail
         expect(vars['--fs-ui']).toBe('11.5px') // appearance.uiFontSize drives the chrome size
         expect('--ui-font-size' in vars).toBe(false) // retired: --fs-ui is the one chrome size var
         expect('--tab-font-size' in vars).toBe(false) // retired with appearance.tabFontSize
         expect(vars['--pane-divider-width']).toBe('5px')
-        expect(vars['--palette-top-offset']).toBe('12vh') // CSS length passed through verbatim
+        expect(vars['--palette-top-offset']).toBe('auto') // the middle of the window
+    })
+
+    it('holds the palette a length from the top, and centres it for anything else', () => {
+        const top = (value: string) => {
+            const s = structuredClone(DEFAULTS)
+            s.ui.paletteTopOffset = value
+            return settingsToCssVars(s)['--palette-top-offset']
+        }
+        expect(top('12vh')).toBe('min(12vh, 40vh)')
+        expect(top(' 80px ')).toBe('min(80px, 40vh)')
+        expect(top('20%')).toBe('min(20vh, 40vh)') // of the window's height, not its width
+        expect(top('0px')).toBe('min(0px, 40vh)')
+        for (const bad of ['', 'auto', '3rem', 'middle', '-5vh', '12', '12vh; color: red'])
+            expect(top(bad)).toBe('auto')
     })
 })
 

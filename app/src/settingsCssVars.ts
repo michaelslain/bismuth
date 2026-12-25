@@ -4,6 +4,7 @@
 // widths, animation durations) live here as `--var` mappings; the CSS files
 // reference them via var(--name, <fallback>). Adding a CSS-driven setting means
 // adding one line to settingsToCssVars + one var() reference in the stylesheet.
+import { paletteTop } from './palette/paletteTop'
 import {
     FONT_STACKS,
     PROSE_SCALES,
@@ -256,7 +257,7 @@ export function settingsToCssVars(s: Settings): Record<string, string> {
         '--tab-rail-width': s.appearance.tabRailWidth + 'px',
         '--fs-ui': s.appearance.uiFontSize + 'px',
         '--mono-scale': String(s.appearance.monoScale),
-        '--palette-top-offset': s.ui.paletteTopOffset,
+        '--palette-top-offset': paletteTop(s.ui.paletteTopOffset),
         '--pane-divider-width': s.ui.paneDividerWidth + 'px',
         '--prose-line-height': String(s.editor.lineHeight),
         '--month-cell-min-h': s.calendar.monthCellMinHeight + 'px',

@@ -62,7 +62,7 @@
     "--tab-rail-width": "232px",
     "--fs-ui": "11.5px",
     "--mono-scale": "1",
-    "--palette-top-offset": "12vh",
+    "--palette-top-offset": "auto",
     "--pane-divider-width": "5px",
     "--prose-line-height": "1.25",
     "--month-cell-min-h": "80px",

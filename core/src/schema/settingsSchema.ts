@@ -239,34 +239,6 @@ export const SETTINGS_SCHEMA: Schema = {
             max: 0.01,
             doc: 'Idle spin speed (radians/frame).',
         },
-        repulsion: {
-            type: 'number',
-            default: -10,
-            min: -40,
-            max: -1,
-            doc: 'Node repulsion; more negative pushes apart harder.',
-        },
-        linkDistance: {
-            type: 'number',
-            default: 5,
-            min: 1,
-            max: 40,
-            doc: 'Target distance between linked nodes.',
-        },
-        centering: {
-            type: 'number',
-            default: 0.13,
-            min: 0,
-            max: 0.5,
-            doc: 'Pull toward center; higher = denser ball.',
-        },
-        nodeSize: {
-            type: 'number',
-            default: 6,
-            min: 2,
-            max: 16,
-            doc: 'Base node radius.',
-        },
         // NOTE: the graph 2D/3D dimension is intentionally NOT a setting. It's a transient,
         // per-window UI toggle (localStorage-backed) in app/src/GraphView.tsx, so switching it
         // never rewrites settings.yaml (which used to reload an open settings buffer and scroll
@@ -282,27 +254,6 @@ export const SETTINGS_SCHEMA: Schema = {
             min: 0,
             max: 30,
             doc: 'Top-degree nodes that always get a label.',
-        },
-        nodeSizeMinMult: {
-            type: 'number',
-            default: 0.4,
-            min: 0.1,
-            max: 1,
-            doc: 'Size multiplier for a 0/1-degree leaf node (the smallest dots).',
-        },
-        nodeSizeDegreeGain: {
-            type: 'number',
-            default: 0.45,
-            min: 0.1,
-            max: 1.5,
-            doc: 'How fast node size grows with sqrt(link count).',
-        },
-        nodeSizeMaxMult: {
-            type: 'number',
-            default: 6,
-            min: 2,
-            max: 12,
-            doc: 'Ceiling on node size (biggest hub vs a leaf).',
         },
         mapDefaultZoom: {
             type: 'number',
@@ -529,8 +480,8 @@ export const SETTINGS_SCHEMA: Schema = {
         // Off = the classic horizontal tab bar. Toggled via the `.has-rail` layout class in App.tsx.
         paletteTopOffset: {
             type: 'string',
-            default: '12vh',
-            doc: 'How far down the screen the command palette appears (CSS length, e.g. 12vh).',
+            default: 'auto',
+            doc: 'How far down the window the command palette and the pickers built like it open: a length in px, vh or % of its height (12vh, 80px), at most 40vh. auto = the middle of the window.',
         },
         paneDividerWidth: {
             type: 'number',

@@ -29,16 +29,9 @@ export const SETTING_ABOUT: Record<string, string> = {
     'graph.spin': 'slowly turn the graph when you leave it alone',
     'graph.showFps': 'show how smoothly the graph is drawing',
     'graph.spinSpeed': 'how fast the graph turns on its own',
-    'graph.repulsion': 'how hard dots push apart; has no effect now',
-    'graph.linkDistance': 'space between linked dots; has no effect now',
-    'graph.centering': 'pull of dots to the middle; has no effect now',
-    'graph.nodeSize': 'size of the dots; has no effect now',
     'graph.showGraphLabels': 'show names on the graph',
     'graph.graphLabelHubCount':
         'how many of the most linked notes always show a name',
-    'graph.nodeSizeMinMult': 'size of barely linked dots; has no effect now',
-    'graph.nodeSizeDegreeGain': 'growth of dots with links; has no effect now',
-    'graph.nodeSizeMaxMult': 'size of the biggest dots; has no effect now',
     'graph.mapDefaultZoom': 'zoom of a map view when it cannot fit its markers',
     'graph.refreshDebounceMs':
         'wait after edits to redraw the graph, in milliseconds',
@@ -90,7 +83,7 @@ export const SETTING_ABOUT: Record<string, string> = {
     'googleCalendar.timeZone':
         "time zone sent to google, empty for your computer's",
 
-    'ui.paletteTopOffset': 'height of the command palette; has no effect now',
+    'ui.paletteTopOffset': 'how far down the command palette opens, auto for the middle',
     'ui.paneDividerWidth': 'how wide the drag area between panes is, in pixels',
     'ui.cardGridMinWidth': 'narrowest a card gets in cards view, in pixels',
     'ui.kanbanColumnMinWidth': 'narrowest a board column gets, in pixels',
