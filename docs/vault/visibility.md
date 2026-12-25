@@ -72,7 +72,7 @@ These silent traps all fail toward more restriction:
 
 - A `visibility:` value that is not exactly `all`, `chat-only` or `hidden` (`Hidden`, a list, a number) reads as `hidden`.
 - A closed frontmatter block whose YAML does not parse, and whose text contains the word `visibility`, reads as `hidden`. A broken block that never mentions `visibility`, such as `reference: [site](https://example.com)` (a markdown link is not valid YAML), carries no rule and inherits.
-- A `.base.jsonl` file whose line 1 is not valid JSON, is not a JSON object or is longer than 64 KiB reads as `hidden`, even when the file holds no `visibility` key. A line 1 without `visibility` inherits as usual, and a `visibility` value that is not exactly `all`, `chat-only` or `hidden` reads as `hidden`.
+- A `.base.jsonl` file whose line 1 is not valid JSON, is not a JSON object or is longer than 64 KiB reads as `hidden`, even when the file holds no `visibility` key. So does one that opens with `---` and holds no closed frontmatter block. A base file with nothing in it, as a note with nothing in it, carries no value and inherits. A line 1 without `visibility` inherits as usual, and a `visibility` value that is not exactly `all`, `chat-only` or `hidden` reads as `hidden`.
 - A `folderVisibility` entry with another value, such as `hiden`, or a `folderVisibility` that is not a map, makes the vault unavailable to AI sessions until you fix the file.
 
 An empty `visibility:` counts as absent and inherits.
@@ -422,7 +422,7 @@ A directory that cannot be read is undetermined too, with two exceptions: one th
 
 1. The folder cascade is resolved first with no file I/O, memoised per directory.
 2. A file's own frontmatter is read on every file, not only `.md`: a 512-byte head, re-read up to 64 KiB only when truncated without a closing fence. A file that does not start with `---` costs one small read. A fence still open at 64 KiB reads as `hidden`.
-   A `.base.jsonl` file is read as JSON instead: its own `visibility` comes from line 1, and a line 1 that is unparseable, not an object or longer than 64 KiB reads as `hidden`. Any other file that starts with `{` counts only when line 1 is an object with `type: base`; otherwise it has no value of its own.
+   A `.base.jsonl` file is read as JSON instead: its own `visibility` comes from line 1, and a line 1 that is unparseable, not an object or longer than 64 KiB reads as `hidden`, while an empty file is read once more 50 ms later, since a base saved in place is empty for a moment, and has no value of its own when it still is. Any other file that starts with `{` counts only when line 1 is an object with `type: base`; otherwise it has no value of its own.
 3. Stem inheritance: a file with no explicit value whose name before its first dot matches a restricted sibling in the same folder inherits the strictest such value.
    `sketch.draw.png` inherits from a hidden `sketch.draw`.
    It is deliberately over-inclusive, since a non-markdown file cannot opt back out.

@@ -313,6 +313,8 @@ async function listVisibilityFiles(
 }
 
 const HEAD_BYTES = 512
+/** How long an empty base is given to be filled by a write under way before it counts as empty. */
+const EMPTY_BASE_REREAD_MS = 50
 export const MAX_FRONTMATTER_BYTES = 64 * 1024
 /** Just the opening fence — cheap enough to run against every file the walk finds. */
 const FRONTMATTER_OPEN_RE = /^---\r?\n/
@@ -358,7 +360,8 @@ function unreadableVisibility(e: unknown): FileVisibility {
 
 /** A `.base.jsonl` base carries its config (incl. `visibility`) as JSON on line 1. Fails CLOSED
  *  for a `.base.jsonl` path whose line 1 cannot be read or parsed; any other file that merely
- *  starts with `{` is not a base and yields no explicit value. */
+ *  starts with `{` is not a base and yields no explicit value. A base with nothing in it, as one just
+ *  created is, has no rule and nothing to hide: read as hidden, it would close the trash to agents. */
 async function readJsonlBaseVisibility(
     path: string,
     readHead: HeadReader,
@@ -368,6 +371,7 @@ async function readJsonlBaseVisibility(
     const isBase = isBasePath(path)
     const closed: FileVisibility = isBase ? 'hidden' : undefined
     let text = headText.trimStart()
+    if (text === '' && !truncated) return undefined
     if (!text.includes('\n') && truncated) {
         try {
             const big = await readHead(MAX_FRONTMATTER_BYTES)
@@ -420,7 +424,13 @@ async function readJsonlBaseVisibility(
  * that doesn't start with `---` is rejected after one 512-byte read no matter how large it is.
  */
 async function readOwnVisibility(absPath: string): Promise<FileVisibility> {
-    return ownVisibility(absPath, max => readHeadBytes(absPath, max))
+    return ownVisibility(absPath, async max => {
+        const head = await readHeadBytes(absPath, max)
+        if (!isBasePath(absPath) || head.truncated || stripBOM(head.text).trim() !== '') return head
+        // A base saved in place is empty for a moment, its rule gone with the rest: look again.
+        await new Promise(r => setTimeout(r, EMPTY_BASE_REREAD_MS))
+        return readHeadBytes(absPath, max)
+    })
 }
 
 /** The own `visibility` of a file that is not on disk, from its name and its bytes: the same
@@ -448,7 +458,9 @@ async function ownVisibility(path: string, readHead: HeadReader): Promise<FileVi
         (isBasePath(path) && !lead.startsWith('---'))
     )
         return readJsonlBaseVisibility(path, readHead, text, head.truncated)
-    if (!FRONTMATTER_OPEN_RE.test(text)) return undefined // not frontmatter-shaped — no more I/O
+    // A base that opens with `---` and holds no closed block is neither form of a base: fail closed.
+    const unfenced: FileVisibility = isBasePath(path) ? 'hidden' : undefined
+    if (!FRONTMATTER_OPEN_RE.test(text)) return unfenced // not frontmatter-shaped — no more I/O
     if (head.truncated && !FRONTMATTER_CLOSED_RE.test(text)) {
         try {
             const big = await readHead(MAX_FRONTMATTER_BYTES)
@@ -462,7 +474,7 @@ async function ownVisibility(path: string, readHead: HeadReader): Promise<FileVi
         }
     }
     const m = text.match(FRONTMATTER_REGEX)
-    if (!m) return undefined // unclosed fence — not frontmatter
+    if (!m) return unfenced // unclosed fence — not frontmatter
     // null = YAML error or a non-map document: fail closed when the block names `visibility`,
     // else inherit. An empty block is {} and inherits.
     const data = parseFrontmatterData(m[1] ?? '')

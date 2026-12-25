@@ -366,6 +366,36 @@ describe('routes an agent channel may not write through', () => {
         )
     })
 
+    test('an agent puts back a note it deleted, an empty base in the vault or not', async () => {
+        await served(
+            async (vault, send) => {
+                expect((await send('create', json({ path: 'new.base.jsonl', kind: 'file' }), 'chat')).status).toBe(200)
+                for (const channel of ['chat', 'daemon'] as const) {
+                    const { trashPath } = (await (await send('delete', json({ path: 'a.md' }), channel)).json()) as { trashPath: string }
+                    expect(existsSync(join(vault, 'a.md'))).toBe(false)
+                    const r = await send('restore', json({ trashPath, to: 'a.md' }), channel)
+                    expect([channel, r.status]).toEqual([channel, 200])
+                    expect(read(vault, 'a.md')).toBe('a\n')
+                }
+            },
+            { 'a.md': 'a\n' },
+        )
+    })
+
+    test('an agent does not restore a hidden note, in a vault that hides nothing else', async () => {
+        await served(
+            async (vault, send) => {
+                for (const channel of ['chat', 'daemon'] as const) {
+                    const r = await send('restore', json({ trashPath: hidTrash, to: 'mine.md' }), channel)
+                    expect(r.status).toBe(403)
+                }
+                expect(existsSync(join(vault, 'mine.md'))).toBe(false)
+                expect(existsSync(join(vault, hidTrash))).toBe(true)
+            },
+            { [hidTrash]: files['secret.md'], 'new.base.jsonl': '' },
+        )
+    })
+
     test('a daily note whose folder or template is hidden is not made for an agent', async () => {
         const daily = 'dailyNotes:\n  - id: in\n    folder: Box\n    fileName: day\n  - id: from\n    folder: log\n    fileName: day\n    template: secret.md\n'
         await served(

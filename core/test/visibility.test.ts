@@ -1283,6 +1283,41 @@ describe('malformed visibility fails closed', () => {
         expect(await rels(vault, 'daemon')).toEqual([])
     })
 
+    test('a base file with nothing in it inherits, one with a broken line 1 is hidden', async () => {
+        const vault = makeVault({
+            'empty.base.jsonl': '',
+            'blank.base.jsonl': '\n \n',
+            'broken.base.jsonl': '{"type":"base",\n',
+            'padded.base.jsonl': `${' '.repeat(600)}{"type":"base","visibility":"hidden"}\n`,
+            'priv/empty.base.jsonl': '',
+        })
+        await setFolderVisibility(vault, 'priv', 'hidden')
+        for (const ch of ['chat', 'daemon'] as const)
+            expect(await rels(vault, ch)).toEqual(['broken.base.jsonl', 'padded.base.jsonl', 'priv/empty.base.jsonl'])
+    })
+
+    test('a base that opens with a fence and holds no closed block is hidden', async () => {
+        const vault = makeVault({
+            'line.base.jsonl': '--- x\n{"type":"base","visibility":"hidden"}\n',
+            'late.base.jsonl': '\n---\nvisibility: hidden\n---\n',
+            'unclosed.base.jsonl': '---\nvisibility: hidden\n',
+            'closed.base.jsonl': '---\ntype: base\n---\n',
+        })
+        expect(await rels(vault, 'chat')).toEqual(['late.base.jsonl', 'line.base.jsonl', 'unclosed.base.jsonl'])
+    })
+
+    test('a hidden base emptied by a save under way stays hidden', async () => {
+        const vault = makeVault({ 'b.base.jsonl': '', '.trash/1-old.md': '# Old\n' })
+        const saved = setTimeout(() => writeFileSync(join(vault, 'b.base.jsonl'), '{"type":"base","visibility":"hidden"}\n'), 5)
+        expect(await rels(vault, 'chat')).toEqual(['.trash/1-old.md', 'b.base.jsonl'])
+        clearTimeout(saved)
+    })
+
+    test('an empty base restricts nothing, the trash included', async () => {
+        const vault = makeVault({ 'new.base.jsonl': '', '.trash/1-old.md': '# Old\n' })
+        for (const ch of ['chat', 'daemon'] as const) expect(await rels(vault, ch)).toEqual([])
+    })
+
     test('an unclosed opening fence is not frontmatter', async () => {
         const vault = makeVault({
             'unclosed.md': '---\nvisibility: hidden\n# never closed\n',
