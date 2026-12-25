@@ -13,6 +13,7 @@ const GUIDE_ROOTS = [
     join(REPO_ROOT, 'docs', 'bases', 'authoring.md'),
     join(REPO_ROOT, 'docs', 'bases', 'authoring'),
     join(REPO_ROOT, 'docs', 'guides'),
+    join(REPO_ROOT, 'docs', 'editor', 'page-authoring.md'),
 ]
 
 function markdownFilesUnder(path: string): string[] {

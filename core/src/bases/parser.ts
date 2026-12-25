@@ -41,6 +41,11 @@ class Parser {
         return !!t && t.kind === 'op' && t.value === v
     }
 
+    /** Where the text the last parse did not read starts, or undefined when it read all of it. */
+    leftover(): number | undefined {
+        return this.peek()?.pos
+    }
+
     parse(): Expr {
         const lam = this.tryParseLambda()
         if (lam) return lam
@@ -229,4 +234,13 @@ class Parser {
 
 export function parseExpr(src: string): Expr {
     return new Parser(src).parse()
+}
+
+/** The end of `src` that `parseExpr` reads nothing of, without a word: `b` in `a b`. Throws as
+ *  `parseExpr` does. */
+export function unreadExpr(src: string): string | undefined {
+    const parser = new Parser(src)
+    parser.parse()
+    const at = parser.leftover()
+    return at === undefined ? undefined : src.slice(at).trim()
 }

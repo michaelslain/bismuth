@@ -10,9 +10,7 @@ import {
 import { baseNameOf, readBaseConfigRaw } from '../../core/src/bases/baseFile'
 import {
     agentDenyEntries,
-    filterByPath,
-    isDeniedPath,
-    type DenyEntry,
+    hiddenBy,
 } from '../../core/src/visibilityFilter'
 import {
     VIEW_TYPES,
@@ -50,17 +48,15 @@ function collectExprErrors(
         }
         return
     }
-    if ('and' in node)
-        node.and.forEach((n, i) =>
-            collectExprErrors(n, `${label}.and[${i}]`, errors),
-        )
-    else if ('or' in node)
-        node.or.forEach((n, i) =>
-            collectExprErrors(n, `${label}.or[${i}]`, errors),
-        )
-    else if ('not' in node)
-        node.not.forEach((n, i) =>
-            collectExprErrors(n, `${label}.not[${i}]`, errors),
+    // An empty filter keeps every row, as `passesFilter` reads it.
+    if (!node || (typeof node === 'object' && Object.keys(node).length === 0)) return
+    const key = (['and', 'or', 'not'] as const).find(k => node && typeof node === 'object' && k in node)
+    const list: unknown = key && (node as Record<string, unknown>)[key]
+    if (Array.isArray(list))
+        list.forEach((n, i) => collectExprErrors(n, `${label}.${key}[${i}]`, errors))
+    else
+        errors.push(
+            `${label}: ${JSON.stringify(node)} is not a filter: write an expression, or \`and\`, \`or\` or \`not\` over a list of them`,
         )
 }
 
@@ -131,39 +127,6 @@ function sourceRefTarget(spec: SourceSpec): string | undefined {
 /** What an agent sees in place of a path it may not know exists. */
 const NOT_VISIBLE = '<not visible>'
 
-/**
- * True when `spec` (or any base it composes, however deep) reads a base the agent may not see.
- * `resolveBaseRows` follows `ref:`/`from:` with no visibility check, and a base's filters and
- * formulas shape which rows it yields, so a hidden base cannot be allowed to steer a visible one
- * even when every row it ends up returning is itself visible. Cycle-guarded by resolved path.
- * `entries` empty (the owner) never reads a file.
- */
-export async function readsDeniedBase(
-    vault: string,
-    spec: SourceSpec | undefined,
-    entries: DenyEntry[],
-    seen: Set<string> = new Set(),
-): Promise<boolean> {
-    if (entries.length === 0 || !spec) return false
-    const ref = sourceRefTarget(spec)
-    if (!ref) return false
-    const refPath = await resolveRefPath(vault, ref)
-    if (isDeniedPath(entries, refPath)) return true
-    if (seen.has(refPath)) return false
-    seen.add(refPath)
-    let text: string
-    try {
-        text = await readNote(vault, refPath)
-    } catch {
-        return false
-    }
-    const { config } = parseBaseFile(text, {
-        name: baseNameOf(refPath),
-        path: refPath,
-    })
-    return readsDeniedBase(vault, config.source, entries, seen)
-}
-
 /** Every structural problem in a base file's text, as the error strings `bismuth base
  *  validate` prints (empty = valid). `path` is the vault-relative path the text lives at
  *  (or will live at); its name feeds `parseBaseFile` and the extra-views advice. Hidden
@@ -174,7 +137,7 @@ export async function validateBaseText(
     text: string,
 ): Promise<string[]> {
     // Throws when visibility cannot be determined: fail closed, never caught.
-    const entries = await agentDenyEntries(vault)
+    const hidden = hiddenBy(await agentDenyEntries(vault))
     const name = baseNameOf(path)
     const errors: string[] = []
 
@@ -267,22 +230,24 @@ export async function validateBaseText(
     // to zero rows, no throw — see source.ts) — validate exists to surface exactly the
     // failure that silent path hides.
     const spec = config.source
+    const canRead = async (path: string): Promise<boolean> =>
+        !hidden?.(path) &&
+        (await readNote(vault, path).then(
+            () => true,
+            () => false,
+        ))
+    let sourceFound = true
     if (spec) {
         const ref = sourceRefTarget(spec)
         if (ref) {
-            const refPath = await resolveRefPath(vault, ref)
+            const refPath = await resolveRefPath(vault, ref, hidden)
             // For an agent a hidden target and a missing one read IDENTICALLY, and
             // neither names the ref or the path: any difference is an existence oracle.
-            const hiddenFromAgent =
-                entries.length > 0 &&
-                (isDeniedPath(entries, refPath) ||
-                    (await readsDeniedBase(vault, spec, entries)))
-            try {
-                if (hiddenFromAgent) throw new Error('not visible')
-                await readNote(vault, refPath)
-            } catch {
+            // Only the target itself is judged; what it reads in turn is its own to report.
+            if (!(await canRead(refPath))) {
+                sourceFound = false
                 errors.push(
-                    entries.length > 0
+                    hidden
                         ? `source: "${NOT_VISIBLE}" does not resolve to a file in the vault (looked for ${NOT_VISIBLE})`
                         : `source: "${ref}" does not resolve to a file in the vault (looked for ${refPath})`,
                 )
@@ -309,30 +274,23 @@ export async function validateBaseText(
         spec &&
         spec.kind === 'tasks' &&
         spec.from &&
-        config.view.taskFile
+        config.view.taskFile &&
+        // A `from` that names nothing was already reported in step 3, and has no scope.
+        sourceFound
     ) {
-        const dest = await resolveRefPath(vault, config.view.taskFile)
-        // A `from` that reads a hidden base was already reported (as not visible) in
-        // step 3; resolving it here would hand its rows to the scope check.
-        if (!(await readsDeniedBase(vault, spec, entries))) {
-            const scoped = filterByPath(
-                await resolveBaseRows(
-                    await resolveRefPath(vault, spec.from),
-                    {
-                        root: vault,
-                        today: todayISO(),
-                        aiDeny: () => aiDenyEntries(vault),
-                    },
-                ),
-                entries,
-                r => r.file.path,
+        const dest = await resolveRefPath(vault, config.view.taskFile, hidden)
+        const scoped = await resolveBaseRows(await resolveRefPath(vault, spec.from, hidden), {
+            root: vault,
+            today: todayISO(),
+            aiDeny: () => aiDenyEntries(vault),
+            hidden,
+        })
+        if (!scoped.some(r => r.file.path === dest)) {
+            // An agent reads the same for a hidden note as for a missing one, and neither by name.
+            const destHidden = !!hidden && !(await canRead(dest))
+            errors.push(
+                `taskFile: "${destHidden ? NOT_VISIBLE : config.view.taskFile}" is outside this base's source scope (from: "${spec.from}") — a task created here is written to ${destHidden ? NOT_VISIBLE : dest}, which "from" does not select, so it never appears in the view. Point taskFile at a note inside that scope, or drop "from" if new tasks should reach every file the base can see.`,
             )
-            const paths = new Set(scoped.map(r => r.file.path))
-            const destHidden = isDeniedPath(entries, dest)
-            if (!paths.has(dest))
-                errors.push(
-                    `taskFile: "${destHidden ? NOT_VISIBLE : config.view.taskFile}" is outside this base's source scope (from: "${spec.from}") — a task created here is written to ${destHidden ? NOT_VISIBLE : dest}, which "from" does not select, so it never appears in the view. Point taskFile at a note inside that scope, or drop "from" if new tasks should reach every file the base can see.`,
-                )
         }
     }
 

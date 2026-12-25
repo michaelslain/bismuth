@@ -3,17 +3,9 @@
 // a base reads that base's rows here, as `bismuth base rows` does, and an agent never gets a row or
 // a name it may not see.
 import { readFileSync } from 'node:fs'
-import { isBasePath, isBaseText } from '../../../core/src/bases/baseFile'
-import { parseBaseFile } from '../../../core/src/bases/parse'
-import { resolveBaseRows, resolveRefPath } from '../../../core/src/bases/source'
-import { todayISO } from '../../../core/src/dates'
-import { readNote } from '../../../core/src/files'
-import { aiDenyEntries } from '../../../core/src/linkFix/rows'
-import { fileBasename } from '../../../core/src/pathUtils'
-import { agentDenyEntries, filterByPath } from '../../../core/src/visibilityFilter'
 import type { CommandMap } from '../types'
 import { BOOLEAN_FLAGS, fail, optionalVault, out, positionals } from '../args'
-import { readsDeniedBase } from '../baseValidate'
+import { readBaseRef } from '../baseRef'
 import { plotFences } from '../plotFences'
 
 export type PlotProblem = { line: number; error: string }
@@ -28,27 +20,8 @@ export function baseReader(vault: string | undefined): BaseReader {
     return async ref => {
         const { noBase, plotRows } = await import('../../../app/src/editor/plotData')
         if (!vault) return { error: `not in a vault, so the base for ${ref} cannot be read` }
-        // Throws when visibility cannot be determined: fail closed, never caught.
-        const entries = await agentDenyEntries(vault)
-        // A hidden base answers exactly like a missing one, or its name would be confirmed.
-        const missing = { error: noBase(ref) }
-        if (await readsDeniedBase(vault, { kind: 'base', ref }, entries)) return missing
-        const path = await resolveRefPath(vault, ref)
-        let text: string
-        try {
-            text = await readNote(vault, path)
-        } catch {
-            return missing
-        }
-        if (!(isBasePath(path) || isBaseText(text))) return missing
-        const { config } = parseBaseFile(text, { name: fileBasename(path), path })
-        const read = await resolveBaseRows(path, {
-            root: vault,
-            today: todayISO(),
-            aiDeny: () => aiDenyEntries(vault),
-        })
-        // Filtered before the view runs, so no formula or limit sees a hidden note.
-        return { rows: plotRows(config, filterByPath(read, entries, r => r.file.path)) }
+        const base = await readBaseRef(vault, ref)
+        return base ? { rows: plotRows(base.config, await base.rows()) } : { error: noBase(ref) }
     }
 }
 

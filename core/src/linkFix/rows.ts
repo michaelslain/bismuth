@@ -110,19 +110,20 @@ export async function aiDenyEntries(root: string): Promise<DenyEntry[]> {
  * The rows of the `links` source. `deny` is what ai may not read (both channels); absent, a fix
  * naming another note is left off, and a stored suggestion is dropped when what it names is gone
  * or hidden. A reason is shown only when it names no hidden note; without `deny`, an ai-written
- * reason is not shown at all. The fix itself stays.
+ * reason is not shown at all. The fix itself stays. A `hidden` path reads as one that is not there.
  */
 export async function buildLinkRows(
     root: string,
-    opts: { vaultRows: Row[]; deny?: DenyEntry[] },
+    opts: { vaultRows: Row[]; deny?: DenyEntry[]; hidden?: (path: string) => boolean },
 ): Promise<Row[]> {
     const fa = await getFileAccess()
     const rowByPath = new Map(opts.vaultRows.map(r => [r.file.path, r] as const))
-    const [parsed, allPaths, store] = await Promise.all([
+    const [parsed, listed, store] = await Promise.all([
         getParsedNotes(root, [...rowByPath.keys()]),
         fa.listFiles(root),
         loadLinkFixes(root),
     ])
+    const allPaths = opts.hidden ? listed.filter(p => !opts.hidden!(p)) : listed
     const notes: LinkNote[] = await mapWithConcurrency(parsed, 32, async p => ({
         path: p.rel,
         text: p.raw ?? (await fa.readNote(root, p.rel).catch(() => '')),
@@ -148,7 +149,7 @@ export async function buildLinkRows(
 
     const usable = fixChecker(allPaths, denied)
     // a reason saved before a note was hidden may still name it; stored words are checked now, not when saved
-    const namesHidden = denied ? namesAny(allPaths.filter(denied)) : undefined
+    const namesHidden = denied ? namesAny(listed.filter(denied)) : undefined
     const reasonOf = (sug: LinkSuggestion): string =>
         namesHidden ? (namesHidden(sug.reason) ? '' : sug.reason) : sug.by === 'ai' ? '' : sug.reason
 

@@ -17,7 +17,7 @@ A block has one of two forms, and the form is picked by the keys it contains:
 
 ## Which form does my block use?
 
-The block is a full inline base config when any line starts with `filters:`, `formulas:`, `properties:`, `schema:`, `source:` or `views:`. Otherwise it is a flat spec. The forms are exclusive: a block with `source:` and `of:` is read as a config and the flat keys (`of`, `tasks`, `from`, `where`, `group`) are ignored. A block with only `view:` and layout keys is a flat spec, so add `source:` when you want the config form.
+The block is a full inline base config when any line starts with `filters:`, `formulas:`, `properties:`, `schema:`, `source:` or `views:`. Otherwise it is a flat spec. The forms are exclusive: a block with `source:` and `of:` is read as a config and the flat keys (`of`, `tasks`, `group`) are ignored. `from` and `where` are read in a config too, but only beside a `source:` of notes, files, tasks or links written on one line. A block with only `view:` and layout keys is a flat spec, so add `source:` when you want the config form.
 
 ## How do I write a flat spec?
 
@@ -205,9 +205,11 @@ Completion works inside a `query` fence, for the flat spec only. The config form
 
 - A flat block with no `of:` and no `tasks:` is an empty state, not the whole vault.
 - One config key anywhere flips the whole block to config mode and ignores the flat keys.
+- `and`, `or` and a single `=` are not operators: the filter keeps what comes before them and drops the rest. Write `&&`, `||` and `==`.
 - An unknown `view:` layout falls back silently to `list` (tasks) or `table`.
 - A bare `#tag` is not a filter: in a config block, `source: notes where #book` is a YAML comment and shows the whole vault. Write `file.hasTag("book")`; see [sources](./sources.md#what-can-go-wrong-with-a-tag-filter).
 - An unquoted `from: [[Base]]` in a config block is read as a nested list and rebuilt as a string; the flat parser keeps the literal text. Quote it in config blocks.
+- `bismuth note check <note>` names the mistakes above that a block makes, with their lines; see [authoring pages](../editor/page-authoring.md).
 - A `query` fence that shows as a plain code block means the editor extension is not mounted in that surface.
 
 ## How it works

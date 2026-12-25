@@ -31,6 +31,7 @@ import {
     folderRestricted,
     isDeniedPath,
 } from '../../../core/src/visibilityFilter'
+import { requireVisibleFile } from '../requireVisibleFile'
 import { dirname } from 'node:path'
 
 /** Expand `raw` (now + title derived from `rel`) and write the result to `rel`. Shared by every way
@@ -57,6 +58,23 @@ async function templateFolder(vault: string, args: string[]): Promise<string> {
 }
 
 export const commands: CommandMap = {
+    'note check': {
+        summary:
+            'Check a page (a note built from columns, query blocks, plots, buttons and other parts): name each part that does not draw, and each colour, font or size that does not follow the theme, with its line; exits 1 on any error',
+        usage: '<note> [--vault <dir>] [--pretty]',
+        args: { positionals: ['path'], flags: { vault: 'value', pretty: 'bool' } },
+        async run(args) {
+            const vault = requireVault(args)
+            const [given] = positionals(args)
+            if (!given) fail(`usage: note check ${commands['note check'].usage}`)
+            const path = /\.md$/i.test(given) ? given : `${given}.md`
+            requireVisibleFile(vault, await agentDenyEntries(vault), path, 'note check')
+            const { checkPage } = await import('../pageCheck')
+            const { parts, errors, warnings } = await checkPage(vault, path, await readNote(vault, path))
+            out({ ok: errors.length === 0, path, parts, errors, warnings }, args)
+            if (errors.length) process.exitCode = 1
+        },
+    },
     'note new': {
         summary: 'Create a new note, optionally from a template',
         usage: '<path> [--template NAME] [--no-template]',

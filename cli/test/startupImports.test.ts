@@ -9,6 +9,7 @@ const ROOT = join(import.meta.dir, '..', '..')
 
 /** Modules that each add tens of milliseconds to a CLI start. */
 const LOAD_ON_USE = [
+    'cli/src/pageCheck.ts',
     'core/src/drawing/export.ts',
     'core/src/drawing/pdfHighlightText.ts',
     'core/src/server.ts',

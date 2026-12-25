@@ -1,6 +1,6 @@
 # Page parts
 
-A page is an ordinary note built from parts: blocks that draw a base's rows or the vault's graph, set side by side in columns. You choose which parts it has and in what order; nothing about a page is a fixed layout. A base is a file of rows or a query over notes ([bases overview](../bases/overview.md)).
+A page is an ordinary note built from parts: blocks that draw a base's rows or the vault's graph, set side by side in columns. You choose which parts it has and in what order; nothing about a page is a fixed layout. A base is a file of rows or a query over notes ([bases overview](../bases/overview.md)). An agent writes a page from [authoring pages](page-authoring.md).
 
 A page for a choir and its reading log draws from three bases. Save these as `Reading Log.base.jsonl`, `Choir Parts.base.jsonl` and `Programme.base.jsonl`:
 
@@ -158,6 +158,10 @@ Write one `key: value` per line. Every key is optional.
 Click a note's node to open the note. Scrolling passes over the graph and moves the page; pinch, or scroll with `Cmd` or `Ctrl` held, to zoom it. To edit the block, point at it and press **Edit source** in its corner.
 
 An unknown key, a bad `show` or a `height` that is not a number shows a line saying so in place of the graph, as does an `around:` note that does not exist. An empty vault shows `no notes yet`. `show: memory` and `show: both` need the daemon switched on for the vault. The graph draws in the note editor; elsewhere the block is a code block.
+
+## Check a page
+
+`bismuth note check <note>` names the parts of a page that do not draw, with their lines, and the colours, fonts and sizes that do not follow the theme. It does not read mermaid diagrams. [Authoring pages](page-authoring.md#verify) says how to read its answer.
 
 ## Follow the theme
 

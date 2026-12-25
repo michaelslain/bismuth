@@ -41,9 +41,11 @@ import { server } from '../src/server'
 // Raised 650 → 665 for `plot check` and `render pdf`: chats wrote vega-lite specs the note could not
 // draw and found out only when the user opened it, and a chat building a cheat sheet ran Chrome, which
 // cannot start in a sandboxed shell.
+// Raised 665 → 680 for `note check`: a block that cannot draw a part shows as code or draws empty, and
+// an agent writing a page learns that only when the user opens it.
 test('SERVER_INSTRUCTIONS stays terse', () => {
     const words = SERVER_INSTRUCTIONS.trim().split(/\s+/).length
-    expect(words).toBeLessThan(665)
+    expect(words).toBeLessThan(680)
 })
 
 test("SERVER_INSTRUCTIONS sends the daemon's app commands through bismuth_cli in a vault that hides notes", () => {
@@ -149,4 +151,8 @@ test('the running server actually advertises SERVER_INSTRUCTIONS, not just a con
 
 test('SERVER_INSTRUCTIONS sends theme work to the custom themes guide', () => {
     expect(SERVER_INSTRUCTIONS).toContain('guides/custom-themes.md')
+})
+
+test('SERVER_INSTRUCTIONS sends page work to its guide, then to the check', () => {
+    expect(SERVER_INSTRUCTIONS).toContain('first read editor/page-authoring.md, then run `bismuth note check <note>`')
 })

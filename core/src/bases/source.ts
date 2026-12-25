@@ -1,5 +1,6 @@
 import type { BaseConfig, Row, SourceSpec } from './types'
 import { buildFileRows, buildVaultRows } from '../basesData'
+import { fillBacklinks } from './fileLinks'
 import { buildTaskRows } from './tasksData'
 import { parseBaseFile } from './parse'
 import { passesFilter } from './filters'
@@ -31,6 +32,19 @@ export interface SourceCtx {
      *  `links` source reads it to keep a fix from naming a hidden note; absent or throwing, a fix
      *  that names another note is left off. */
     aiDeny?: () => Promise<DenyEntry[]>
+    /** The paths this caller may not see. Each reads as a file that is not there, all the way down
+     *  a composition: no ref resolves to it, no row comes from it, no backlink names it. */
+    hidden?: Hidden
+}
+
+export type Hidden = (path: string) => boolean
+
+/** Rows less the hidden ones, with backlinks of the rest only. Copies, since a feed may be cached. */
+function visibleRows(rows: Row[], hidden: Hidden | undefined): Row[] {
+    if (!hidden) return rows
+    const kept = rows.filter(r => !hidden(r.file.path)).map(r => ({ ...r, file: { ...r.file } }))
+    fillBacklinks(kept)
+    return kept
 }
 
 // Composed base files are re-parsed on every resolveBaseRows call along a composition
@@ -45,11 +59,13 @@ const baseParseCache = new Map<
  * Resolve a `ref`/`from` wikilink to a vault-relative file path the way a wikilink
  * resolves: an exact vault path wins, otherwise the target is found by basename
  * (`pickByBase`: fewest path segments, then code-unit order). Nothing matching returns
- * `refToPath(ref)` unchanged so "looked for X" errors still name a path.
+ * `refToPath(ref)` unchanged so "looked for X" errors still name a path. A `hidden` path never
+ * matches, though the unchanged ref may still spell one: the reader checks that.
  */
 export async function resolveRefPath(
     root: string,
     ref: string,
+    hidden?: Hidden,
 ): Promise<string> {
     const fa = await getFileAccess()
     const exact = refToPath(ref)
@@ -60,13 +76,14 @@ export async function resolveRefPath(
         const hasExt = bare.endsWith('.md') || bare.endsWith('.base') || isBasePath(bare)
         const candidates = hasExt ? [exact] : [`${bare}${BASE_EXT}`, exact]
         for (const c of candidates) {
+            if (hidden?.(c)) continue
             if (await fa.statNote(root, c).catch(() => null)) {
                 return pickRefPath(ref, [c])
             }
         }
     }
     const paths = [...(await fa.listBases(root)), ...(await fa.listMarkdown(root))]
-    return pickRefPath(ref, paths)
+    return pickRefPath(ref, hidden ? paths.filter(p => !hidden(p)) : paths)
 }
 
 /**
@@ -79,6 +96,7 @@ export async function resolveBaseRows(
     path: string,
     ctx: SourceCtx,
 ): Promise<Row[]> {
+    if (ctx.hidden?.(path)) return []
     const seen = ctx.seen ?? new Set<string>()
     const fa = await getFileAccess()
 
@@ -143,19 +161,19 @@ export async function resolveSource(
 
     if (spec.kind === 'base') {
         if (!spec.ref) return []
-        return resolveBaseRows(await resolveRefPath(ctx.root, spec.ref), ctx)
+        return resolveBaseRows(await resolveRefPath(ctx.root, spec.ref, ctx.hidden), ctx)
     }
 
     if (spec.kind === 'notes' || spec.kind === 'files' || spec.kind === 'links') {
-        const notes = await (ctx.vaultRows?.() ?? buildVaultRows(ctx.root))
+        const notes = visibleRows(await (ctx.vaultRows?.() ?? buildVaultRows(ctx.root)), ctx.hidden)
         let rows: Row[]
-        if (spec.kind === 'files') rows = await buildFileRows(ctx.root, notes)
+        if (spec.kind === 'files') rows = visibleRows(await buildFileRows(ctx.root, notes), ctx.hidden)
         else if (spec.kind === 'links') {
             const deny = await ctx.aiDeny?.().catch(() => undefined)
-            rows = await buildLinkRows(ctx.root, { vaultRows: notes, deny })
+            rows = await buildLinkRows(ctx.root, { vaultRows: notes, deny, hidden: ctx.hidden })
         } else rows = notes
         if (spec.from) {
-            const scoped = await resolveBaseRows(await resolveRefPath(ctx.root, spec.from), ctx)
+            const scoped = await resolveBaseRows(await resolveRefPath(ctx.root, spec.from, ctx.hidden), ctx)
             const paths = new Set(scoped.map(r => r.file.path))
             rows = rows.filter(r => paths.has(r.file.path))
         }
@@ -166,14 +184,15 @@ export async function resolveSource(
     // tasks — optionally scoped to the notes a referenced base selects.
     let paths: string[] | undefined
     if (spec.from) {
-        const scoped = await resolveBaseRows(await resolveRefPath(ctx.root, spec.from), ctx)
+        const scoped = await resolveBaseRows(await resolveRefPath(ctx.root, spec.from, ctx.hidden), ctx)
         paths = [...new Set(scoped.map(r => r.file.path))].filter(Boolean)
     }
     // Unscoped (no `from`) is the global case the provider may cache; scoped extraction
     // (paths set) must always run fresh, so only the provider's no-arg call is cacheable.
-    const rows = paths
+    const found = paths
         ? await buildTaskRows(ctx.root, paths)
         : await (ctx.vaultTasks?.() ?? buildTaskRows(ctx.root))
+    const rows = ctx.hidden ? found.filter(r => !ctx.hidden!(r.file.path)) : found
     // Task filters are Bases filter expressions, the same language `notes` uses above.
     // A `where` still holding legacy Tasks-DSL text is translated on the way in, so an
     // un-migrated ```query block keeps working — INCLUDING a trailing `sort by …` line,

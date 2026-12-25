@@ -35,8 +35,13 @@ export const unreadFlatKeys = (src: string): string[] => unreadPartKeys(plainVal
 const plainValues = (kv: Record<string, string>): Record<string, string> =>
     Object.fromEntries(Object.entries(kv).map(([k, v]) => [k, unquoted(v)]))
 
-function flatKeys(src: string): Record<string, string> {
-    const kv: Record<string, string> = {}
+const flatKeys = (src: string): Record<string, string> =>
+    Object.fromEntries(flatEntries(src).flatMap(e => (e.key ? [[e.key, e.value]] : [])))
+
+/** Each written line of a flat block, a block scalar as one: its key (absent when the line has none,
+ *  and drawing skips it), its value, and its 0-based line. */
+export function flatEntries(src: string): { key?: string; value: string; line: number }[] {
+    const entries: { key?: string; value: string; line: number }[] = []
     const lines = src.split('\n')
     const indentOf = (s: string): number =>
         s.length - s.replace(/^\s*/, '').length
@@ -44,8 +49,12 @@ function flatKeys(src: string): Record<string, string> {
         const raw = lines[idx]
         const l = raw.trim()
         if (!l) continue
+        const line = idx
         const i = l.indexOf(':')
-        if (i <= 0) continue
+        if (i <= 0) {
+            entries.push({ value: l, line })
+            continue
+        }
         const key = l.slice(0, i).trim()
         let val = l.slice(i + 1).trim()
         // YAML block scalar (`tasks: |-`): gather the following more-indented lines as a multi-LINE
@@ -72,9 +81,9 @@ function flatKeys(src: string): Record<string, string> {
                 .join('\n')
                 .replace(/\n+$/, '')
         }
-        kv[key] = val
+        entries.push({ key, value: val, line })
     }
-    return kv
+    return entries
 }
 
 function readFlatKeys(kv: Record<string, string>): QueryBlock {
@@ -165,7 +174,7 @@ function sliceKeys(kv: Record<string, string>, refs: string[]): SliceKeys {
 }
 
 /** The parts of a comma-separated value. A comma inside a quoted name is part of the name. */
-function splitCommas(value: string): string[] {
+export function splitCommas(value: string): string[] {
     return (value.match(/(?:"(?:[^"\\]|\\.)*"|[^,])+/g) ?? []).map(s => s.trim()).filter(Boolean)
 }
 

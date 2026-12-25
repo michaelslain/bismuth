@@ -263,6 +263,14 @@ describe('a stored reason that names a note hidden after it was saved', () => {
         expect(JSON.stringify(note)).not.toContain('Divorce')
     })
 
+    test('is not shown to a caller for whom hidden notes read as missing', async () => {
+        const { root, id } = await setup()
+        hide(root)
+        const deny = await aiDenyEntries(root)
+        const rows = await resolveSource({ kind: 'links' }, { root, aiDeny: async () => deny, hidden: p => p === 'Divorce Lawyer.md' })
+        expect(reasonOf(rows, id).reason).toBe('')
+    })
+
     test('an ai reason is withheld when the deny list is not known; a bismuth one is not', async () => {
         const { root, id } = await setup()
         expect(reasonOf(await links(root, undefined, null), id).reason).toBe('')

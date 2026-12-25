@@ -91,6 +91,10 @@ export function filterByPath<T>(
         : items.filter(item => !isDeniedPath(entries, pathOf(item)))
 }
 
+/** `entries` as the question a source asks of a path (`SourceCtx.hidden`); undefined for the owner. */
+export const hiddenBy = (entries: DenyEntry[]): ((path: string) => boolean) | undefined =>
+    entries.length === 0 ? undefined : path => isDeniedPath(entries, path)
+
 /**
  * The vault-relative path a graph node's content lives at, for the two node kinds that carry note
  * bodies (note ids are the path minus ".md" — see vault.ts's noteId; memory ids are

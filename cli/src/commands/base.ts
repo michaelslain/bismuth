@@ -63,6 +63,7 @@ import { normaliseBasePath } from '../../../core/src/gcal/manifest'
 import {
     agentDenyEntries,
     filterByPath,
+    hiddenBy,
     isDeniedPath,
 } from '../../../core/src/visibilityFilter'
 import {
@@ -80,7 +81,6 @@ import { aiDenyEntries } from '../../../core/src/linkFix/rows'
 
 import {
     validateBaseText,
-    readsDeniedBase,
 } from '../baseValidate'
 import {
     findQueryFences,
@@ -88,7 +88,6 @@ import {
 } from '../../../core/src/bases/migrateQueries'
 
 // book.ts reads it from here.
-export { readsDeniedBase }
 
 const CHART_KINDS = new Set(['bar', 'line', 'stat', 'heatmap'])
 
@@ -252,31 +251,21 @@ export const commands: CommandMap = {
             const entries = await agentDenyEntries(vault)
             const { text, name } = await readBase(vault, path)
             const parsedBase = parseBaseFile(text, { name, path })
-            // A hidden ref answers EXACTLY like a missing one (no rows), never a refusal: a distinct
-            // answer would be an existence oracle for hidden base names.
-            const hiddenRef = await readsDeniedBase(
-                vault,
-                parsedBase.config.source,
-                entries,
-            )
 
             // Same resolution the app uses to open THIS base file: its own inline table when it
             // declares no source, otherwise the source it declares (following composition) —
             // resolveBaseRows, not a spec built from `bismuth rows`' generic --of/--where/--tasks
             // flags, since we already have this one base's own parsed config to resolve from.
-            // Filtered HERE, before runView: grouping, summaries, charts and metrics all
-            // aggregate, so a hidden row dropped afterwards would still be inside every total.
-            const rows = hiddenRef
-                ? []
-                : filterByPath(
-                      await resolveBaseRows(path, {
-                          root: vault,
-                          today: todayISO(),
-                          aiDeny: () => aiDenyEntries(vault),
-                      }),
-                      entries,
-                      r => r.file.path,
-                  )
+            // Hidden notes are left out HERE, before runView: grouping, summaries, charts and metrics
+            // all aggregate, so a hidden row dropped afterwards would still be inside every total. A
+            // hidden ref answers EXACTLY like a missing one (no rows), never a refusal: a distinct
+            // answer would be an existence oracle for hidden base names.
+            const rows = await resolveBaseRows(path, {
+                root: vault,
+                today: todayISO(),
+                aiDeny: () => aiDenyEntries(vault),
+                hidden: hiddenBy(entries),
+            })
             const result = runView(parsedBase.config, rows)
 
             if (CHART_KINDS.has(result.view.type)) {
@@ -337,21 +326,13 @@ export const commands: CommandMap = {
             else if (where !== undefined) spec = { kind: 'notes', where }
             else spec = { kind: 'notes' }
 
-            const entries = await agentDenyEntries(vault)
             // Same as `base render`: a hidden ref looks exactly like a missing one.
-            if (await readsDeniedBase(vault, spec, entries)) {
-                out([], args)
-                return
-            }
-            const resolved = filterByPath(
-                await resolveSource(spec, {
-                    root: vault,
-                    today: todayISO(),
-                    aiDeny: () => aiDenyEntries(vault),
-                }),
-                entries,
-                r => r.file.path,
-            )
+            const resolved = await resolveSource(spec, {
+                root: vault,
+                today: todayISO(),
+                aiDeny: () => aiDenyEntries(vault),
+                hidden: hiddenBy(await agentDenyEntries(vault)),
+            })
             out(resolved, args)
         },
     },

@@ -111,10 +111,10 @@ test("an agent's plot check never reads a hidden note's row or a hidden base", a
     }
     // The owner reads every row, so each probe that names a row fails.
     expect((await run()).map(p => p.error)).toEqual([FAIL, FAIL, FAIL, FAIL])
-    // An agent: the hidden note's row is not there; the hidden base, direct or composed, is missing.
+    // An agent: the hidden note's row is not there, and the hidden base is missing. A visible base that
+    // reads it draws no rows, the way one reading a base that does not exist does.
     expect(await run('chat')).toEqual([
         { line: 7, error: FAIL },
         { line: 12, error: 'no base called Sealed' },
-        { line: 17, error: 'no base called Over' },
     ])
 }, 40_000)

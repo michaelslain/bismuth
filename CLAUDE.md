@@ -234,7 +234,7 @@ They override framework habits, and most violations compile, render and pass tes
 | settings, themes, tokens, keybindings | `docs/settings/overview.md` and its siblings |
 | graph and renderer | `docs/graph/overview.md` |
 | editor, ink | `docs/editor/markdown.md`, `docs/editor/ink.md` |
-| page parts (` ```live-graph `, gauges, the tree layout, a block's title and frame, `page-width`, plots from a base, Add a part) | `docs/editor/page-parts.md` |
+| page parts (` ```live-graph `, gauges, the tree layout, a block's title and frame, `page-width`, plots from a base, Add a part), `bismuth note check` | `docs/editor/page-parts.md`; agents writing a page: `docs/editor/page-authoring.md` |
 | chat backends | `docs/chat/overview.md`, `docs/chat/backends.md` |
 | daemon | `docs/daemon/overview.md` |
 | what a daemon run changed, put back and redo (`core/src/daemonRuns/`, `bismuth daemon changes`, `bismuth daemon undo`) | `docs/daemon/run-changes.md` |

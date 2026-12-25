@@ -70,6 +70,7 @@ bun run build:app
 - [Note ink](editor/ink.md) — draw over any note in draw mode; strokes live in ` ```draw ` fences
 - [Buttons](editor/buttons.md) — a ` ```button ` fence: chips that run a daemon job, send a message or run a command
 - [Page parts](editor/page-parts.md) — build a page in a note: columns, numbers, charts, gauges, trees, the live graph, plots, page width
+- [Authoring pages](editor/page-authoring.md) — for agents: the steps, a working page, where each part's keys are, and `bismuth note check`
 - [The graph block](editor/graph-block.md) — a ` ```graph ` fence that renders an editable graph inside a note
 - [Comments in notes](editor/comments.md) — `%%text%%` remarks in a note, marked `[n]` with threads as sidenotes in the margin; the AI replies through `bismuth comment`
 - [Dictation](editor/dictation.md) — talk, and the words are typed at the cursor
