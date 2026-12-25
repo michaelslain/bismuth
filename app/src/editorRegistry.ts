@@ -76,6 +76,13 @@ export async function flushEditorByPath(path: string): Promise<void> {
     }
 }
 
+/** Resolves once every one has landed. One that fails is thrown only when none is still running: whoever
+ *  asked may move or delete the files next. */
+async function settled(saves: Promise<void>[]): Promise<void> {
+    await Promise.allSettled(saves)
+    await Promise.all(saves)
+}
+
 /** Flush EVERY live editor whose note path is `path` itself or lives under it (`path + '/'`) —
  *  a FOLDER move/rename in the file tree carries every open note beneath it, and
  *  flushEditorByPath's single exact-match-then-return only covers one file (B6). Flushes run
@@ -87,7 +94,7 @@ export async function flushEditorsAtOrUnder(path: string): Promise<void> {
         const p = view.state.facet(notePathFacet)
         if (p !== null && isUnder(p, path)) pending.push(fn())
     }
-    await Promise.all(pending)
+    await settled(pending)
 }
 
 // ── Non-CodeMirror sidecar writers (chunk-1 review) ─────────────────────────────────────────
@@ -130,7 +137,14 @@ export async function flushSidecarsAtOrUnder(path: string): Promise<void> {
             for (const fn of set) pending.push(fn())
         }
     }
-    await Promise.all(pending)
+    await settled(pending)
+}
+
+/** What a flush throws for the files it could not save, when they are not the one it is registered under. */
+export class NotSaved extends Error {
+    constructor(readonly paths: string[]) {
+        super(`could not save ${paths.join(', ')}`)
+    }
 }
 
 const lastSaves = new Set<() => Promise<void>>()
@@ -141,11 +155,13 @@ export function registerLastSave(fn: () => Promise<void>): () => void {
     return () => void lastSaves.delete(fn)
 }
 
-/** Flush every open editor and sidecar writer, and wait for each to land or fail: one that cannot be
- *  saved does not keep the others from it. */
-export async function flushAll(): Promise<void> {
-    const all = [...flushers.values(), ...[...sidecarFlushers.values()].flatMap(set => [...set]), ...lastSaves]
-    await Promise.allSettled(all.map(async fn => fn()))
+/** Every open editor's and sidecar writer's flush, and the file each saves ('' when not known). */
+export function allSaves(): { path: string; run: () => Promise<void> }[] {
+    return [
+        ...[...flushers].map(([view, run]) => ({ path: view.state.facet(notePathFacet) ?? '', run })),
+        ...[...sidecarFlushers].flatMap(([path, set]) => [...set].map(run => ({ path, run }))),
+        ...[...lastSaves].map(run => ({ path: '', run })),
+    ]
 }
 
 /** Force a lint re-run on every open editor. Used after a change that affects

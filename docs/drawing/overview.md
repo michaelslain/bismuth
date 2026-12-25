@@ -52,7 +52,7 @@ Your marks save to a sidecar named after the file with `.draw` added: `photo.png
 
 Mod+Z and Mod+Shift+Z undo and redo on the focused preview whether or not draw mode is on. One history covers strokes, highlights, bookmarks and the scratch strip (on, off and its width) together, and it resets when a different file opens.
 
-Saving is debounced by 600 ms and flushes when you leave draw mode, click out of the pane, switch files, close the tab, or quit or reload the app. The desktop app waits up to three seconds for that save before it quits or closes the window. Three cases protect existing data:
+Saving is debounced by 600 ms and flushes when you leave draw mode, click out of the pane, switch files, close the tab, or quit or reload the app. The desktop app waits up to four seconds for that save before it quits or closes the window, and stays open with a message when the save fails; quit or close again to leave without it. Three cases protect existing data:
 
 - An empty sidecar means no ink yet, and nothing is written until you draw.
 - A sidecar that cannot be read as a drawing, including one with a line that is not valid JSON, is never overwritten. Ink stays off for that file, its ink controls stay disabled, and trying to draw shows `Couldn't read this file's ink, so drawing is off`.

@@ -36,6 +36,7 @@ import {
     CANT_UPDATE,
     checkRelease,
     macHelperScript,
+    updateTurnFile,
     manualReason,
     releaseStatus,
     runReleaseInstall,
@@ -860,7 +861,7 @@ function spawnRelauncher(newApp: string, appPath: string, cleanupDir?: string): 
     const logPath = join(tmpdir(), 'bismuth-update.log')
     // Self-deleting: copy the new app beside DEST, move DEST aside, rename the copy in; a failure
     // puts the old app back and opens it.
-    const script = macHelperScript({ newApp, dest: appPath, appPid, cleanupDir })
+    const script = macHelperScript({ newApp, dest: appPath, appPid, cleanupDir, turnFile: updateTurnFile(appPath) })
     const scriptPath = join(
         tmpdir(),
         `bismuth-update-${process.pid}-${performance.now().toFixed(0)}.sh`,

@@ -62,7 +62,7 @@ import type {
     PdfPageGeom,
 } from '../../../core/src/drawing/pdfHighlights'
 import { pushFailureToast } from '../ui/ToastHost'
-import { registerLastSave, registerSidecarFlush } from '../editorRegistry'
+import { NotSaved, registerLastSave, registerSidecarFlush } from '../editorRegistry'
 import { deletedSince, followMoves, moveMark, type MoveMark } from '../editor/moveTrail'
 import { originOf } from '../fileOrigin'
 import { onServerChange } from '../serverVersion'
@@ -295,6 +295,7 @@ const pendingSaves = new Map<string, Promise<void>>()
 registerLastSave(async () => {
     held.forEach(h => h.send())
     await Promise.all(pendingSaves.values())
+    if (held.size > 0) throw new NotSaved([...held].map(h => h.sess.binary))
 })
 
 export type AnnotationStoreOptions = {
@@ -702,6 +703,13 @@ export default function createAnnotationStore(
         }
         return saveChain
     }
+    // `flush` does not say when a save failed: a move goes on, since what is unsaved follows the file
+    onCleanup(
+        registerLastSave(async () => {
+            await flush()
+            if (session.failed) throw new NotSaved([session.binary])
+        }),
+    )
     const scheduleSave = (delay = SAVE_DELAY) => {
         clearTimeout(saveTimer)
         saveTimer = setTimeout(flush, delay)

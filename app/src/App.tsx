@@ -125,7 +125,7 @@ import {
 } from './closedSession'
 import { chatColor, setChatColor, CHAT_COLOR_SWATCHES } from './chat/chatColors'
 import { installAppMenu } from './nativeAppMenu'
-import { answerQuits, saveEverything } from './quitSave'
+import { answerQuits, mayLeave } from './quitSave'
 // Lazy: xterm.js + its CSS only load when a terminal tab first opens.
 const TerminalTab = lazy(() =>
     import('./Terminal').then(m => ({ default: m.TerminalTab })),
@@ -2731,9 +2731,9 @@ export default function App() {
             // the marker + relaunch for the real first-run flow.
             if (import.meta.env.DEV) location.href = '/?intro=1'
             else if (isTauri())
-                void saveEverything()
-                    .then(() => import('@tauri-apps/api/core'))
-                    .then(({ invoke }) => invoke('reset_first_run'))
+                void mayLeave().then(async go => {
+                    if (go) await (await import('@tauri-apps/api/core')).invoke('reset_first_run')
+                })
             return
         }
 

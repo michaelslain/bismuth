@@ -54,8 +54,9 @@ import {
     type DenyEntry,
     type Visibility,
 } from '../visibility'
-import { filterByPath, hiddenBy } from '../visibilityFilter'
+import { filterByPath } from '../visibilityFilter'
 import { visibleRows } from '../bases/source'
+import { hiddenInFeed, underDenyList } from '../server/denyMemo'
 import { nameFoldFor } from '../diskNames'
 import { readFolderVisibilityResult } from '../folderVisibility'
 import { folderMove, holdsRuleFor, moveWritesSettings } from '../movedFolderRules'
@@ -201,9 +202,11 @@ export default function vaultRoutes(
         },
 
         'GET /vault-data': async (req, __) => {
-            const rows = await rowsCache.get()
-            const denyEntries = await denyEntriesForRequest(req)
-            return ok(visibleRows(rows, hiddenBy(denyEntries)))
+            const rows = await underDenyList(
+                () => denyEntriesForRequest(req),
+                async denied => visibleRows(await rowsCache.get(), hiddenInFeed(cfg.vault, denied)),
+            )
+            return ok(rows)
         },
 
         'GET /file': async (req, url) => {

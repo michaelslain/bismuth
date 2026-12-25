@@ -147,6 +147,10 @@ export function createUpdateRun(deps: UpdateRunDeps): UpdateRun {
         setRun(null)
         // `Relaunching…` stays up until the app quits.
         if (r.result !== 'relaunching' && toastAlive()) dismissToast(toastId!)
+        // or until a save that failed keeps it open (quitSave.ts)
+        const id = toastId
+        if (r.result === 'relaunching' && id !== null)
+            globalThis.addEventListener?.('bismuth-stays-open', () => dismissToast(id), { once: true })
         toastId = null
         if (r.result === 'cancelled') pushToast('Update cancelled', { ttl: DONE_TTL })
         else if (r.result === 'error' && (!quiet || r.diverged)) deps.showFailure(r)

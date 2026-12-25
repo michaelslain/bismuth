@@ -33,7 +33,8 @@ export type TaskCellComposerProps = {
      *  `targets` has 2+ entries. */
     target?: string
     onTargetChange?: (id: string) => void
-    onCommit: (text: string) => void
+    /** Resolves to false when the task was not written: the text comes back to the input. */
+    onCommit: (text: string) => unknown
     onCancel: () => void
     class?: string
 }
@@ -59,6 +60,14 @@ const TaskCellComposer: Component<TaskCellComposerProps> = props => {
     const backToInput = () => {
         picking = false
         queueMicrotask(() => input?.focus())
+    }
+    // The input is emptied at once for the next task; a task that was not written comes back to it,
+    // unless something else is typed there by then.
+    const send = (task: string) => {
+        setText('')
+        void Promise.resolve(props.onCommit(task)).then(written => {
+            if (written === false && !text()) setText(task)
+        })
     }
     const targets = () => props.targets ?? []
     const markerColor = () =>
@@ -96,6 +105,7 @@ const TaskCellComposer: Component<TaskCellComposerProps> = props => {
                         value={text()}
                         onInput={setText}
                         data-testid="task-cell-composer-input"
+                        data-value-field
                         // The same pattern InlineTextInput uses for the category rename field: focus has to be
                         // deferred a tick past mount, or the element isn't attached yet to focus.
                         ref={el => {
@@ -119,14 +129,14 @@ const TaskCellComposer: Component<TaskCellComposerProps> = props => {
                                 props.onCancel()
                                 return
                             }
+                            if (props.destination) return send(trimmed)
                             props.onCommit(trimmed)
                             // Keep the draft when there is nowhere to write it: an empty
                             // `destination` is the no-taskFile state (see the hint below), where
                             // the caller opens settings instead of writing. Clearing there would
                             // throw the typed task away. `done` stops the settings modal stealing
                             // focus from re-firing this text through onBlur.
-                            if (props.destination) setText('')
-                            else done = true
+                            done = true
                         }}
                         onBlur={e => {
                             if (done || picking) return
@@ -136,13 +146,11 @@ const TaskCellComposer: Component<TaskCellComposerProps> = props => {
                             const related = e.relatedTarget as Node | null
                             if (related && root?.contains(related)) return
                             const trimmed = text().trim()
-                            // Same as the Enter path: commit, then clear. The caller keeps the
+                            // Same as the Enter path: clear, then commit. The caller keeps the
                             // composer mounted, so leaving the committed text in the input would
                             // invite a second Enter writing the same task again.
-                            if (trimmed) {
-                                props.onCommit(trimmed)
-                                setText('')
-                            } else props.onCancel()
+                            if (trimmed) send(trimmed)
+                            else props.onCancel()
                         }}
                     />
                 </div>

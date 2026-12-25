@@ -29,6 +29,7 @@ import { flushEditorsAtOrUnder, flushSidecarsAtOrUnder } from '../editorRegistry
 import { api } from '../api'
 import { pushFailureToast } from '../ui/toastStore'
 import { pushUndoToast } from '../undoToast'
+import { trackWrite, writeLost } from '../writesUnderWay'
 
 export type RowWriteCtx = {
     config: BaseConfig
@@ -113,7 +114,10 @@ export async function commitRename(
  *
  *  Resolves to false when the row does not hold the value: the write failed (and toasted), or
  *  this row takes none. */
-export async function commitMeta(
+export const commitMeta = (row: Row, id: string, value: unknown, onChanged?: () => void): Promise<boolean> =>
+    trackWrite(writeMeta(row, id, value, onChanged)) // it may read the note first, which a quit has to wait for too
+
+async function writeMeta(
     row: Row,
     id: string,
     value: unknown,
@@ -156,6 +160,7 @@ export async function commitMeta(
         onChanged?.()
         return true
     } catch (e) {
+        writeLost()
         pushFailureToast(`Save failed: ${(e as Error).message}`, e)
         return false
     }
@@ -190,7 +195,7 @@ export function createRowWriter(opts: {
             }
         })
         queue = next.catch(() => {})
-        return next
+        return trackWrite(next)
     }
 
     const without = (r: Row, key: string) => r.derived?.filter(k => k !== key)

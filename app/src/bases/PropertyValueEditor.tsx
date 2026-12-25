@@ -78,6 +78,7 @@ export const PropertyValueEditor: Component<PropertyValueEditorProps> = props =>
             fallback={
                 <TextInput
                     class={styles.kbMetaInput}
+                    data-value-field
                     type={props.kind.kind === 'number' ? 'number' : 'text'}
                     value={draft()}
                     autofocus={autofocus()}

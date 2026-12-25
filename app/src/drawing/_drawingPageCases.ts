@@ -81,6 +81,17 @@ test('a quit sends ink of a closed drawing that is waiting to be sent again', as
     expect(pages('quit-held.draw')).toBe(2)
 })
 
+test('a quit hears of ink that cannot be saved, on a page still open and on a closed one', async () => {
+    const page = await failing('quit-full.draw')
+    expect(await saveEverything()).toEqual(['quit-full.draw'])
+    page.dispose()
+    await sleep(100)
+    expect(await saveEverything()).toEqual(['quit-full.draw'])
+    disk.failWrites = false
+    expect(await saveEverything()).toEqual([])
+    expect(pages('quit-full.draw')).toBe(2)
+})
+
 test('a page written outside is kept by the next edit', async () => {
     files.set('d.draw', serializeDoc(emptyDoc()))
     const page = await open('d.draw')

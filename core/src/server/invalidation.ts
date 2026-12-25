@@ -51,6 +51,10 @@ export type InvalidationDeps = Pick<
     effectiveMemoryDir(): string | undefined
     /** Bumps the server's vault version and returns the new one. */
     bumpVersion(): number
+    /** Has the next request work out anew which notes are hidden from it. */
+    forgetDenied(): void
+    /** The rows feeds hold the changes to `paths` now; null when they were dropped as a whole. */
+    feedsFollowed(paths: string[] | null): void
 }
 
 /** Watcher batching + change classification + cache invalidation, over the server's caches. */
@@ -209,6 +213,13 @@ export function createInvalidation(deps: InvalidationDeps) {
             }
         })(),
     )
+    // Before anything takes the changed notes in: one just hidden is then on the list of hidden notes by
+    // the time a feed holds it.
+    const forgetHidden = () => {
+        deps.forgetDenied()
+        invalidateRecallDenyPlans(cfg.vault)
+    }
+
     // Clear only the caches a change touched, bump version, and tell subscribers
     // exactly what's dirty. We always bump version (so the editor can reconcile an
     // externally-edited open file), but graph/tree consumers skip refetching when
@@ -272,6 +283,7 @@ export function createInvalidation(deps: InvalidationDeps) {
                     tasksCache.invalidate(),
                 )
             else tasksCache.invalidate()
+            deps.feedsFollowed(changed.length > 0 ? changed : null)
         }
         const version = deps.bumpVersion()
         invalidateRecallDenyPlans(cfg.vault)
@@ -392,6 +404,7 @@ export function createInvalidation(deps: InvalidationDeps) {
     // Single entry point for vault content/structure changes (API mutations +
     // file-watch). With no paths the change extent is unknown, so refresh both.
     async function invalidate(...paths: string[]) {
+        forgetHidden()
         const swapped = swapsFolder(paths)
         // The write that triggered this may land inside the parse cache's racy window or keep its
         // mtime and size, so drop the changed notes before anything below reads them.
@@ -430,6 +443,7 @@ export function createInvalidation(deps: InvalidationDeps) {
             () => {
                 debounceTimer = null
                 firstPendingAt = 0
+                forgetHidden()
                 const vaultPaths = [...pendingVault]
                 const swapped = swapsFolder(vaultPaths)
                 const unknown = pendingVaultUnknown

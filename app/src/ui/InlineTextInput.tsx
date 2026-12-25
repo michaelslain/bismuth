@@ -24,6 +24,8 @@ export type InlineTextInputProps = {
      *  dialog's preset name), where a stray click elsewhere must not save. Default false: a rename
      *  keeps what was typed when focus leaves. */
     blurCancels?: boolean
+    /** It holds a value, not a name: what is half typed is committed when the app quits (quitSave.ts). */
+    isValue?: boolean
     /** Tab order; defaults to a stop only inside a TabScope. */
     tabindex?: number
     class?: string
@@ -58,6 +60,7 @@ function InlineTextInput(props: InlineTextInputProps) {
             }}
             value={initial}
             aria-label={props.label}
+            data-value-field={props.isValue ? '' : undefined}
             tabindex={props.tabindex ?? tabStop()}
             class={[styles['inline-input'], props.class]
                 .filter(Boolean)

@@ -108,6 +108,34 @@ test('a quit waits until the last edit is on disk, a cell still being typed in i
     expect(value('quit.sheet')).toBe('typed')
 })
 
+test('a quit hears of a sheet that cannot be saved', async () => {
+    await open('full.sheet')
+    disk.failWrites = true
+    type('new')
+    expect(await saveEverything()).toEqual(['full.sheet'])
+    disk.failWrites = false
+    expect(await saveEverything()).toEqual([])
+    expect(value('full.sheet')).toBe('new')
+})
+
+for (const typing of [false, true])
+    test(`a sheet opened again while its closed tab still saves${typing ? ' a cell being typed in' : ''} shows the last edit`, async () => {
+        await open('again.sheet')
+        if (typing) books.at(-1)!.cell = 'new'
+        else type('new')
+        let release = () => {}
+        disk.hold = new Promise<void>(go => (release = go))
+        dispose()
+        const host = document.body.appendChild(document.createElement('div'))
+        const shown = books.length
+        dispose = render(() => createComponent(SheetView, { path: 'again.sheet' }), host)
+        await sleep(30)
+        expect(books.length).toBe(shown) // nothing older is shown meanwhile
+        release()
+        await sleep(30)
+        expect(books.at(-1)!.data).toEqual({ v: 'new' })
+    })
+
 test('closing an unchanged sheet writes nothing', async () => {
     await open('same.sheet')
     const { writes } = disk

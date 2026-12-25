@@ -52,6 +52,21 @@ test('a run reports each phase in the one progress toast, then relaunches', asyn
     expect(u.run()).toBeNull()
 })
 
+test('a quit held back by a save that failed takes the relaunching toast away', async () => {
+    const target = new EventTarget()
+    const own = globalThis.addEventListener
+    globalThis.addEventListener = target.addEventListener.bind(target) as typeof own
+    try {
+        const { u } = harness([{ phase: 'ready' }])
+        await u.start()
+        expect(messages()).toEqual([['Relaunching…', undefined]])
+        target.dispatchEvent(new Event('bismuth-stays-open'))
+        expect(messages()).toEqual([])
+    } finally {
+        globalThis.addEventListener = own
+    }
+})
+
 test('a notice reaches apply, and a cancel during it stops the run before any relaunch', async () => {
     const applied: unknown[] = []
     let cancelled = false

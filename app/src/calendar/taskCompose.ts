@@ -35,6 +35,7 @@ export type TaskComposeProps = {
     target: string
     setTarget: (id: string) => void
     open: (date: string) => void
-    commit: (date: string, text: string) => void
+    /** Resolves to false when the task was not written. */
+    commit: (date: string, text: string) => unknown
     cancel: () => void
 }

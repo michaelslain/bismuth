@@ -15,7 +15,8 @@ import { isReviewResponse, type ReviewResponse } from '../srs/types'
 import type { Row, SourceSpec } from '../bases/types'
 import { isDeniedPath, type DenyEntry } from '../visibility'
 import { aiDenyEntries } from '../linkFix/rows'
-import { filterByPath, hiddenBy } from '../visibilityFilter'
+import { filterByPath } from '../visibilityFilter'
+import { hiddenInFeed, underDenyList } from '../server/denyMemo'
 import { fileBasename } from '../pathUtils'
 import {
     ok,
@@ -28,7 +29,7 @@ import {
 export default function basesRoutes(
     ctx: RouteContext,
 ): Record<string, Handler> {
-    const { denyEntriesForRequest, rowsCache, tasksCache, cfg } = ctx
+    const { denyEntriesForRequest, denyEntriesAfterRead, rowsCache, tasksCache, cfg } = ctx
     return {
         'GET /base': async (req, url) => {
             const path = requireQueryParam(url, 'file')
@@ -58,28 +59,37 @@ export default function basesRoutes(
             // unscoped vault feeds many times in one call. Memoize the providers so they build
             // (or fetch from the server cache) at most once per /rows. Unscoped only — scoped
             // task extraction bypasses these providers and always runs fresh.
-            let rowsMemo: Promise<Row[]> | null = null
-            let tasksMemo: Promise<Row[]> | null = null
-            let aiDenyMemo: Promise<DenyEntry[]> | null = null
             // Hidden notes are left out while the rows are worked out, not after: a filter on the answer
             // leaves their names in `file.backlinks`, and what they hold in the rows a base picks.
-            const hidden = hiddenBy(await denyEntriesForRequest(req))
-            const rows = await resolveSource(spec, {
-                hidden,
-                aiDeny: () => (aiDenyMemo ??= aiDenyEntries(cfg.vault)),
-                root: cfg.vault,
-                today: todayISO(),
-                vaultRows: () => (rowsMemo ??= rowsCache.get()),
-                vaultTasks: () => (tasksMemo ??= tasksCache.get()),
-            })
+            const rows = await underDenyList(
+                () => denyEntriesForRequest(req),
+                async denied => {
+                    let rowsMemo: Promise<Row[]> | null = null
+                    let tasksMemo: Promise<Row[]> | null = null
+                    let aiDenyMemo: Promise<DenyEntry[]> | null = null
+                    return resolveSource(spec, {
+                        hidden: hiddenInFeed(cfg.vault, denied),
+                        aiDeny: () => (aiDenyMemo ??= aiDenyEntries(cfg.vault)),
+                        root: cfg.vault,
+                        today: todayISO(),
+                        vaultRows: () => (rowsMemo ??= rowsCache.get()),
+                        vaultTasks: () => (tasksMemo ??= tasksCache.get()),
+                    })
+                },
+                // the whole vault's notes and tasks come from a feed, anything else from the disk
+                () =>
+                    (spec.kind === 'notes' || spec.kind === 'tasks') && !spec.from
+                        ? denyEntriesForRequest(req)
+                        : denyEntriesAfterRead(req),
+            )
             return ok(rows)
         },
 
         'GET /cards/decks': async (req, __) => {
-            const denyEntries = await denyEntriesForRequest(req)
+            const all = await collectCards(cfg.vault)
             const cards = filterByPath(
-                await collectCards(cfg.vault),
-                denyEntries,
+                all,
+                await denyEntriesAfterRead(req),
                 c => c.notePath,
             )
             // Recomputed here (rather than calling collectDecks, which re-derives from ITS OWN
@@ -91,7 +101,7 @@ export default function basesRoutes(
 
         'GET /cards/all': async (req, __) => {
             const cards = await collectCards(cfg.vault)
-            const denyEntries = await denyEntriesForRequest(req)
+            const denyEntries = await denyEntriesAfterRead(req)
             return ok(filterByPath(cards, denyEntries, c => c.notePath))
         },
 
@@ -105,7 +115,7 @@ export default function basesRoutes(
         'GET /cards/due': async (req, url) => {
             const deck = url.searchParams.get('deck') ?? undefined
             const cards = await dueCards(cfg.vault, todayISO(), deck)
-            const denyEntries = await denyEntriesForRequest(req)
+            const denyEntries = await denyEntriesAfterRead(req)
             return ok(filterByPath(cards, denyEntries, c => c.notePath))
         },
     }

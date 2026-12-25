@@ -34,6 +34,7 @@ const HeatmapDayEditor: Component<HeatmapDayEditorProps> = props => {
                 value={props.value !== undefined ? String(props.value) : ''}
                 label={`Value for ${props.dateLabel}`}
                 class={styles.input}
+                isValue
                 onCommit={text => {
                     const parsed = parseDayValue(text)
                     // not a number: leave the stored value untouched rather than clearing it

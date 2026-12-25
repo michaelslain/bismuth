@@ -1,14 +1,23 @@
 // The app quits, and a window closes, only once its pages have saved: a page's own requests die with
 // the process, and macOS ends it on Cmd+Q, a log out or a shutdown without telling the page. Each app
 // window says it answers (`answers_quits`, app/src/quitSave.ts), is asked with `save-before-quit`, and
-// says when it is done (`saved_before_quit`). One that does not answer is waited for LIMIT, no longer.
+// says when it is done (`saved_before_quit`), or that something could not be saved: then the app or the
+// window stays, and the page says what. One that does not answer is waited for LIMIT, no longer.
 use std::collections::HashSet;
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, Window};
 
+#[derive(Clone, serde::Serialize)]
+struct Ask {
+    id: u64,
+    closing: bool,
+}
+
 const SAVE: &str = "save-before-quit";
-const LIMIT: Duration = Duration::from_secs(3);
+/// Tells every window that nothing quits after all.
+const STAYS: &str = "stays-open";
+const LIMIT: Duration = Duration::from_secs(4);
 
 #[derive(Clone, PartialEq, Debug)]
 enum Then {
@@ -67,6 +76,11 @@ impl State {
         self.take(|w| w.id == id && w.left.is_empty()).pop()
     }
 
+    /// `label`'s page asks to stay: what waited for it does not happen. None when that is over already.
+    fn refused(&mut self, id: u64, label: &str) -> Option<Then> {
+        self.take(|w| w.id == id && w.left.contains(label)).pop()
+    }
+
     fn give_up(&mut self, id: u64) -> Option<Then> {
         self.take(|w| w.id == id).pop()
     }
@@ -90,6 +104,7 @@ impl State {
 
 /// False when no page has anything to save, and the caller goes on at once.
 fn wait_for_pages(app: &AppHandle, then: Then) -> bool {
+    let closing = matches!(then, Then::Close(_));
     let asked = app.state::<Quit>().0.lock().unwrap().ask(then);
     let (id, pages) = match asked {
         Asked::Nobody => return false,
@@ -97,7 +112,7 @@ fn wait_for_pages(app: &AppHandle, then: Then) -> bool {
         Asked::Pages(id, pages) => (id, pages),
     };
     for label in pages {
-        let _ = app.emit_to(label.as_str(), SAVE, id);
+        let _ = app.emit_to(label.as_str(), SAVE, Ask { id, closing });
     }
     let app = app.clone();
     std::thread::spawn(move || {
@@ -121,7 +136,25 @@ fn go_on(app: &AppHandle, then: Then) {
         }
         Then::Terminate => {
             #[cfg(target_os = "macos")]
-            mac::reply();
+            mac::reply(true);
+        }
+    });
+}
+
+/// Nothing quits or closes, and `window`, whose page says why, is brought to the front, also when another
+/// window's page said so first.
+fn stay(app: &AppHandle, window: Window, then: Option<Then>) {
+    let window = app.get_webview_window(window.label());
+    let _ = app.emit(STAYS, ());
+    let _ = app.run_on_main_thread(move || {
+        #[cfg(target_os = "macos")]
+        if then == Some(Then::Terminate) {
+            mac::reply(false);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = then;
+        if let Some(window) = window {
+            crate::menu_bar::reveal(&window);
         }
     });
 }
@@ -133,7 +166,15 @@ pub fn answers_quits(window: Window, quit: tauri::State<Quit>) {
 }
 
 #[tauri::command]
-pub fn saved_before_quit(app: AppHandle, window: Window, quit: tauri::State<Quit>, id: u64) {
+pub fn saved_before_quit(app: AppHandle, window: Window, quit: tauri::State<Quit>, id: u64, go: bool) {
+    if !go {
+        let answers = quit.0.lock().unwrap().pages.contains(window.label());
+        if answers {
+            let refused = quit.0.lock().unwrap().refused(id, window.label());
+            stay(&app, window, refused);
+        }
+        return;
+    }
     let then = quit.0.lock().unwrap().saved(id, window.label());
     if let Some(then) = then {
         go_on(&app, then);
@@ -207,12 +248,12 @@ mod mac {
         }
     }
 
-    /// Let macOS end the app. The window library cannot be ended from inside one of its own events, where
+    /// Let macOS end the app, or not. The window library cannot be ended from inside one of its own events, where
     /// this runs, so the reply waits for the run loop's next turn.
-    pub fn reply() {
+    pub fn reply(go: bool) {
         let Some(mtm) = MainThreadMarker::new() else { return };
         let block = RcBlock::new(move || {
-            NSApplication::sharedApplication(mtm).replyToApplicationShouldTerminate(true);
+            NSApplication::sharedApplication(mtm).replyToApplicationShouldTerminate(go);
         });
         // SAFETY: on the main thread, whose run loop this is; the call copies the block.
         unsafe {
@@ -247,6 +288,18 @@ mod tests {
         let close = Then::Close("main".into());
         assert_eq!(s.ask(close.clone()), Asked::Pages(1, vec!["main".into()]));
         assert_eq!(s.saved(1, "main"), Some(close));
+    }
+
+    #[test]
+    fn a_page_that_could_not_save_stops_the_quit_and_is_asked_again_by_the_next() {
+        let mut s = with(&["main", "bismuth-2"]);
+        s.ask(Then::Terminate);
+        assert_eq!(s.refused(1, "jot"), None);
+        assert_eq!(s.refused(1, "main"), Some(Then::Terminate));
+        assert_eq!(s.saved(1, "bismuth-2"), None);
+        assert_eq!(s.refused(1, "bismuth-2"), None);
+        assert_eq!(s.give_up(1), None);
+        assert!(matches!(s.ask(Then::Terminate), Asked::Pages(2, p) if p.len() == 2));
     }
 
     #[test]

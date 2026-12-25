@@ -41,6 +41,7 @@ import { normalizeStoredTaskRow } from '../../../core/src/bases/taskRow'
 import { buildChartData } from '../../../core/src/bases/chart'
 import { todayISO } from '../../../core/src/dates'
 import { appendTaskLine } from './taskCreate'
+import { writeLost } from '../writesUnderWay'
 import { createTaskWrites } from './baseTaskWrites'
 import { runOps, writeConfig } from './baseSettingsIO'
 import type { WriteOp } from './baseSettingsPlan'
@@ -925,6 +926,7 @@ export function BaseView(props: {
                 await refetchAll()
                 return true
             } catch (err) {
+                writeLost()
                 writeFailed('log the day')(err)
                 return false
             }

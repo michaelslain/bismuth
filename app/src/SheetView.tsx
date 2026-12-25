@@ -11,7 +11,7 @@ import { isExternalChange } from './sheet/sync'
 import { createSheetSaver, type SheetSaver } from './sheet/sheetSaver'
 import type { SheetHandle } from './sheet/univerSheet'
 import { holdFile, type HeldFile } from './editor/moveTrail'
-import { registerSidecarFlush } from './editorRegistry'
+import { flushSidecarsAtOrUnder, registerSidecarFlush } from './editorRegistry'
 import { basename } from './fileIntake'
 import { resolveAppearance } from './themes'
 import { settings } from './settings'
@@ -89,6 +89,9 @@ export function SheetView(props: { path: string; onSaved?: () => void }) {
         s.unregister = register(s)
         sheet = s
         setError(null)
+        // the tab that showed it before, or another pane, may still be saving it
+        await flushSidecarsAtOrUnder(path).catch(() => {})
+        if (s.left) return
         let raw: string
         try {
             raw = await api.read(path)
@@ -118,9 +121,13 @@ export function SheetView(props: { path: string; onSaved?: () => void }) {
             if (s.file.deleted()) s.saver.drop()
             else await s.saver.flush()
         }
-        void last()
+        const saving = last()
+        // whoever asks from here on waits for that save, and tries once more when it failed
+        const over = registerSidecarFlush(s.file.at(), () => saving.catch(() => s.saver.flush()))
+        s.unregister()
+        void saving
             .catch(e => pushFailureToast(`Couldn't save ${basename(s.file.at())}`, e))
-            .finally(s.unregister)
+            .finally(over)
     }
 
     onMount(() => void open(props.path))

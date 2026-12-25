@@ -165,7 +165,7 @@ A request carries the owner token, or the chat key in `x-bismuth-agent-key`, an 
 | `scroll-pane` | `{tabId?, leafId?, op?}`, `op` one of `{by}`, `{pages}`, `{to}`. Replies the position as `result` |
 | `zoom-pane` | `{tabId?, leafId?, op?}`, `op` one of `{by}` (a factor), `{to}` (a zoom, 1 is fit width), `{fit: true}`. Replies the pane's `{path, kind, page, pageCount, zoom, mode}` as `result`; a pane that is not a PDF or image preview fails |
 | `run-command` | `{id}` |
-| `path-moved` | `{from, to}`, vault-relative. The window saves pending edits under `from` and points its tabs at `to`; `bismuth move` checks the move can happen, sends it to every window of the app on its vault, waits for each to answer, then moves the file; it sends the reverse when the move fails with the file still at `from` |
+| `path-moved` | `{from, to}`, vault-relative. The window saves pending edits under `from` and points its tabs at `to`, also when a save fails: it then answers with the error, `bismuth move` prints a warning and moves the file, and the open tab saves the edit at `to`; `bismuth move` checks the move can happen, sends it to every window of the app on its vault, waits for each to answer, then moves the file; it sends the reverse when the move fails with the file still at `from` |
 
 `scroll-pane` searches the pane's element for its main scroller, the largest descendant that overflows vertically and is styled to scroll, and sets its `scrollTop`; every view listens to its scroller's own scroll event, so this drives it the way a wheel does (`app/src/paneScroll.ts`). A terminal's xterm sits in an overlay above its pane, marked `data-terminal-overlay`, so the search starts there.
 

@@ -7,10 +7,12 @@
 // The rule that matters: nothing is written outside a fresh private temp dir until the signature
 // passes, and no byte is installed that `verifyMinisign` did not accept. The key is a constant,
 // injectable only through deps; no environment variable can replace it.
+import { createHash } from 'node:crypto'
 import { accessSync, constants, copyFileSync, chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { bismuthHome } from './bismuthHome'
 import { signedFileName, verifyMinisign } from './minisign'
 import { WAITING_FOR_IDLE, relaunchNotice } from './updateNotice'
 import type { ReleaseStatus, UpdateProgress, UpdateStatus } from './selfUpdate'
@@ -262,12 +264,37 @@ export async function checkRelease(
 
 // ---- helper scripts ----
 
+/** Where the helpers that update the app at `dest` write whose turn it is. An update can be started again
+ *  while the helper of an earlier one still waits for the app to quit, from any vault's window: the helper
+ *  that started last does the swap, and the others leave. */
+export function updateTurnFile(dest: string): string {
+    const home = bismuthHome()
+    mkdirSync(home, { recursive: true })
+    return join(home, `update-${createHash('sha256').update(dest).digest('hex').slice(0, 12)}.turn`)
+}
+
+/** The bash that takes the turn, run while the app is still open. A turn that cannot be written (a full
+ *  disk) counts as had, so the app still opens again. */
+const takeTurn = (file: string | undefined) => `TURN=${sh(file ?? '')}
+TOKEN=""
+if [[ -n "$TURN" ]]; then
+  TOKEN="$$.$(date +%s)"
+  { printf %s "$TOKEN" > "$TURN"; } 2>/dev/null || TOKEN=""
+fi`
+/** The bash that runs `leave` when a later helper took the turn, and ends it otherwise. */
+const checkTurn = (leave: string) => `if [[ -n "$TOKEN" ]]; then
+  if [[ "$(cat "$TURN" 2>/dev/null)" != "$TOKEN" ]]; then ${leave}exit 0; fi
+  rm -f "$TURN"
+fi`
+
 export interface MacHelper {
     newApp: string
     dest: string
     appPid: string
     cleanupDir?: string
     open?: string
+    /** {@link updateTurnFile} of `dest`. */
+    turnFile?: string
 }
 
 /** The macOS relauncher script: wait for the app to quit, copy the new app beside the destination,
@@ -283,10 +310,14 @@ APP_PID=${sh(h.appPid)}
 CLEANUP=${sh(h.cleanupDir ?? '')}
 trap 'rm -f "$0"; if [[ -n "$CLEANUP" ]]; then rm -rf "$CLEANUP"; fi' EXIT
 [[ -d "$NEW" ]] || exit 1
+${takeTurn(h.turnFile)}
 if [[ -n "$APP_PID" ]]; then
   for _ in $(seq 1 240); do kill -0 "$APP_PID" 2>/dev/null || break; sleep 0.5; done
+  # it stayed open, with an edit it could not save: leave it as it is
+  if kill -0 "$APP_PID" 2>/dev/null; then exit 1; fi
 fi
 sleep 1
+${checkTurn('')}
 BACKUP="$DEST.bak-$$"
 STAGED="$DEST.new-$$"
 # The app has quit: whatever fails from here on, put the old one back and open it again.
@@ -324,6 +355,8 @@ export interface LinuxHelper {
     dest: string
     appPid: string
     settleSeconds: number
+    /** {@link updateTurnFile} of `dest`. */
+    turnFile?: string
 }
 
 /** The AppImage swap: wait for the app to quit, keep the old file as a backup, rename the new one
@@ -339,10 +372,14 @@ APP_PID=${sh(h.appPid)}
 SETTLE=${Math.max(1, Math.floor(h.settleSeconds))}
 OLD_MOUNT="\${APPDIR:-}"
 [[ -f "$NEW" ]] || exit 1
+${takeTurn(h.turnFile)}
 if [[ -n "$APP_PID" ]]; then
   for _ in $(seq 1 240); do kill -0 "$APP_PID" 2>/dev/null || break; sleep 0.5; done
+  # it stayed open, with an edit it could not save: leave it as it is
+  if kill -0 "$APP_PID" 2>/dev/null; then rm -f "$NEW"; exit 1; fi
 fi
 sleep 1
+${checkTurn('rm -f "$NEW"; ')}
 # The new app must not inherit the old AppImage's mount: drop its own variables and every colon
 # list entry that points into it.
 unset APPDIR APPIMAGE ARGV0 OWD
@@ -359,9 +396,15 @@ if [[ -n "$OLD_MOUNT" ]]; then
   done
 fi
 BACKUP="$DEST.old-$$"
-chmod 755 "$NEW" || { rm -f "$NEW"; exit 1; }
-cp -p "$DEST" "$BACKUP" || { rm -f "$NEW"; exit 1; }
-mv -f "$NEW" "$DEST" || { rm -f "$NEW" "$BACKUP"; exit 1; }
+# The app has quit: a swap that fails opens the old one again.
+give_up() {
+  rm -f "$NEW" "$BACKUP"
+  nohup "$DEST" >/dev/null 2>&1 &
+  exit 1
+}
+chmod 755 "$NEW" || give_up
+cp -p "$DEST" "$BACKUP" || give_up
+mv -f "$NEW" "$DEST" || give_up
 nohup "$DEST" >/dev/null 2>&1 &
 NEW_PID=$!
 for _ in $(seq 1 $((SETTLE * 4))); do
@@ -386,6 +429,8 @@ export interface WindowsHelper {
     startedFile: string
     /** The installed app, opened again when the setup fails (a setup that works opens it itself). */
     appExe?: string
+    /** {@link updateTurnFile} of the installed app. */
+    turnFile?: string
 }
 
 /** The command that starts the Windows helper and exits 0 once its script runs, or 1 when it has not
@@ -410,16 +455,32 @@ export function windowsHelperLaunch(script: string, startedFile: string): string
  *  app afterwards, /UPDATE update mode. A setup that fails leaves the old app, which opens again. */
 export function windowsHelperScript(h: WindowsHelper): string {
     const pids = h.pids.filter(p => Number.isInteger(p) && p > 0)
+    const app = h.pids[0]
     return `$ErrorActionPreference = 'Continue'
 # Bismuth self-update helper (generated). Wait for the app to quit, then run the setup passively.
 Set-Content -LiteralPath ${ps(h.startedFile)} -Value ''
-foreach ($p in @(${pids.join(', ')})) {
+${h.turnFile ? `$turn = "$PID." + [DateTime]::UtcNow.Ticks
+try { Set-Content -LiteralPath ${ps(h.turnFile)} -Value $turn -ErrorAction Stop } catch { $turn = '' }
+` : ''}foreach ($p in @(${pids.join(', ')})) {
     try { Wait-Process -Id $p -Timeout 120 -ErrorAction Stop } catch {}
 }
-Start-Sleep -Seconds 1
+${Number.isInteger(app) && app > 0 ? `# it stayed open, with an edit it could not save: leave it as it is
+if (Get-Process -Id ${app} -ErrorAction SilentlyContinue) {
+    Remove-Item -LiteralPath ${ps(h.cleanupDir)} -Recurse -Force -ErrorAction SilentlyContinue
+    exit
+}
+` : ''}Start-Sleep -Seconds 1
 # gone when the launcher gave up on this helper: the app was told, and is still open
 if (-not (Test-Path -LiteralPath ${ps(h.setupExe)})) { exit }
-$ok = $false
+${h.turnFile ? `# an update started again while this one waited runs its own setup
+if ($turn) {
+    if ((Get-Content -LiteralPath ${ps(h.turnFile)} -TotalCount 1 -ErrorAction SilentlyContinue) -ne $turn) {
+        Remove-Item -LiteralPath ${ps(h.cleanupDir)} -Recurse -Force -ErrorAction SilentlyContinue
+        exit
+    }
+    Remove-Item -LiteralPath ${ps(h.turnFile)} -Force -ErrorAction SilentlyContinue
+}
+` : ''}$ok = $false
 try {
     $s = Start-Process -FilePath ${ps(h.setupExe)} -ArgumentList '/P', '/R', '/UPDATE' -PassThru
     $null = $s.Handle
@@ -614,7 +675,8 @@ export async function runReleaseInstall(run: ReleaseRun, deps: ReleaseDeps = {})
         } else if (platform === 'linux') {
             const dest = env.APPIMAGE
             if (!dest) throw new Failed(CANT_UPDATE)
-            const next = `${dest}.new-${process.pid}`
+            // its own name each time: the helper of an update the app stayed open for may still delete its file
+            const next = `${dest}.new-${process.pid}-${Date.now()}`
             try {
                 rmSync(next, { force: true })
                 copyFileSync(file, next, constants.COPYFILE_EXCL)
@@ -626,7 +688,7 @@ export async function runReleaseInstall(run: ReleaseRun, deps: ReleaseDeps = {})
             const script = join(deps.tmpRoot ?? tmpdir(), `bismuth-update-${process.pid}-${Date.now()}.sh`)
             writeFileSync(
                 script,
-                linuxHelperScript({ newFile: next, dest, appPid, settleSeconds: deps.settleSeconds ?? 5 }),
+                linuxHelperScript({ newFile: next, dest, appPid, settleSeconds: deps.settleSeconds ?? 5, turnFile: updateTurnFile(dest) }),
                 { mode: 0o700, flag: 'wx' },
             )
             spawnDetached(['/bin/bash', '-c', `nohup bash ${sh(script)} >/dev/null 2>&1 &`])
@@ -636,7 +698,7 @@ export async function runReleaseInstall(run: ReleaseRun, deps: ReleaseDeps = {})
             const script = join(tmp, 'update.ps1')
             const startedFile = join(tmp, 'started')
             const pids = [Number(appPid), deps.pid ?? process.pid]
-            writeFileSync(script, `\ufeff${windowsHelperScript({ setupExe: setup, cleanupDir: tmp, pids, startedFile, appExe: env.BISMUTH_APP_EXE })}`)
+            writeFileSync(script, `\ufeff${windowsHelperScript({ setupExe: setup, cleanupDir: tmp, pids, startedFile, appExe: env.BISMUTH_APP_EXE, turnFile: updateTurnFile(env.BISMUTH_APP_EXE ?? '') })}`)
             // waited for: the app quits on `ready`, and core with it
             const started = await runCmd(windowsHelperLaunch(script, startedFile))
             if (started.code !== 0) throw new Failed('the installer could not be started')

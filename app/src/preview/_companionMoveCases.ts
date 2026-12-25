@@ -7,6 +7,7 @@ const { default: createCompanionStore } = await import('./createCompanionStore')
 const { flushSidecarsAtOrUnder } = await import('../editorRegistry')
 const { moveOpen } = await import('../pendingMoves')
 const { movedPath } = await import('../movedPath')
+const { applyExternalMove } = await import('../app/externalMove')
 
 const tags = (t: string) => `---\ntags: [${t}]\n---\n`
 
@@ -159,4 +160,19 @@ test('tags typed on an image as it is deleted do not bring its note back', async
     dispose()
     await sleep(20)
     expect(files.size).toBe(0)
+})
+
+test('moved from a shell while its tags cannot be saved: the tab goes along, and they are saved at the new path', async () => {
+    files.clear()
+    const { store, at } = await open('a.png', tags('old'))
+    disk.failWrites = true
+    store.setFrontmatter(tags('new'))
+    expect(await applyExternalMove('a.png', 'b.png').then(() => 'saved', (e: Error) => e.message)).toBe('disk full')
+    expect(at()).toBe('b.png')
+    files.set('b.png.md', files.get('a.png.md')!)
+    files.delete('a.png.md')
+    disk.failWrites = false
+    await store.flush()
+    expect(files.get('b.png.md')).toBe(tags('new'))
+    expect(files.has('a.png.md')).toBe(false)
 })

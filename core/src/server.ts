@@ -316,10 +316,26 @@ export function createServer(cfg: CoreConfig) {
         }),
     )
     // The unscoped vault feeds, shared by /vault-data, /rows, and the source resolver.
-    const rowsCache = createAsyncCache<Row[]>(() => buildVaultRows(cfg.vault))
-    const tasksCache = createAsyncCache<Row[]>(() =>
-        buildTaskRows(cfg.vault, undefined),
-    )
+    // A build or a patch reads the disk, which may hold a note hidden since the list of hidden notes was made
+    // and not heard of yet, so the list is made again after one.
+    let hiddenAge = 0
+    const forgetDenied = () => void hiddenAge++
+    const rowsFeed = (build: () => Promise<Row[]>): AsyncCache<Row[]> => {
+        const cache = createAsyncCache<Row[]>(async () => {
+            const rows = await build()
+            forgetDenied()
+            return rows
+        })
+        return {
+            ...cache,
+            patch(mutate) {
+                forgetDenied()
+                return cache.patch(mutate)
+            },
+        }
+    }
+    const rowsCache = rowsFeed(() => buildVaultRows(cfg.vault))
+    const tasksCache = rowsFeed(() => buildTaskRows(cfg.vault, undefined))
     // ONE runner for the server's life so a `run:` item's `every` cache spans requests.
     const statusRunner = createStatusRunner({ vault: cfg.vault })
     const statusItems = async () =>
@@ -383,6 +399,8 @@ export function createServer(cfg: CoreConfig) {
         },
         effectiveMemoryDir,
         bumpVersion: () => ++version,
+        forgetDenied,
+        feedsFollowed: paths => denyLists.feedsFollowed(paths),
     })
 
     // markSelfWritten/rearmSelfWritten/consumeSelfWritten/unmarkSelfWritten are defined above
@@ -452,11 +470,13 @@ export function createServer(cfg: CoreConfig) {
         return resolveRequestChannel(req.headers, ownerToken, credential === 'signature')
     }
 
-    const denyEntriesForRequest = createDenyEntries({
+    const denyLists = createDenyEntries({
         vault: cfg.vault,
         requestChannel,
-        version: () => version,
+        version: () => version + hiddenAge,
+        forget: forgetDenied,
     })
+    const { denyEntriesForRequest, denyEntriesAfterRead } = denyLists
 
     // What an agent channel may not write: a note hidden from it, a new file or folder inside a hidden
     // folder, and the areas only the owner writes (writeGate.ts), as named and as resolved through links.
@@ -533,6 +553,7 @@ export function createServer(cfg: CoreConfig) {
         requestChannel,
         ownerToken,
         denyEntriesForRequest,
+        denyEntriesAfterRead,
         writeRefusedFor,
         mutatingHandler,
     }

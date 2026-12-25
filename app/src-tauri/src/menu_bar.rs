@@ -295,7 +295,7 @@ fn open_page(app: &tauri::AppHandle, page: &str) {
     }
 }
 
-fn reveal(window: &tauri::WebviewWindow) {
+pub fn reveal(window: &tauri::WebviewWindow) {
     SHOWN.fetch_add(1, Ordering::SeqCst);
     let _ = window.unminimize();
     let _ = window.show();

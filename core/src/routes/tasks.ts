@@ -18,11 +18,11 @@ import { ok, type Handler, type RouteContext } from './context'
 export default function tasksRoutes(
     ctx: RouteContext,
 ): Record<string, Handler> {
-    const { denyEntriesForRequest, cfg } = ctx
+    const { denyEntriesForRequest, denyEntriesAfterRead, cfg } = ctx
     return {
         'GET /tasks': async (req, __) => {
             const tasks = await collectVaultTasks(cfg.vault)
-            const denyEntries = await denyEntriesForRequest(req)
+            const denyEntries = await denyEntriesAfterRead(req)
             return ok(filterByPath(tasks, denyEntries, t => t.path))
         },
 

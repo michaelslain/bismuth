@@ -13,6 +13,11 @@ export function trackWrite<T>(write: Promise<T>): Promise<T> {
     return write
 }
 
+let lost = 0
+/** A write failed that nobody sends again: what was typed for it is on no disk and in no editor. */
+export const writeLost = (): void => void lost++
+export const writesLost = () => lost
+
 /** How many writes were sent so far. */
 export const writesSent = () => sent
 

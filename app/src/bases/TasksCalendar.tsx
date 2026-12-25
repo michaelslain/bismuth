@@ -29,6 +29,7 @@ import {
     prospectiveStoredTaskRow,
 } from './taskScope'
 import { appendTaskLine } from './taskCreate'
+import { writeLost } from '../writesUnderWay'
 import { canWriteStoredRow, isProblemRow, storedNote } from './taskWrite'
 import { createTaskWrites } from './baseTaskWrites'
 import { writeConfig } from './baseSettingsIO'
@@ -159,11 +160,11 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
     const destination = () => currentTarget()?.label ?? ''
     const composeColor = () => currentTarget()?.color
 
-    const commitTask = async (date: string, text: string) => {
+    const commitTask = async (date: string, text: string): Promise<boolean> => {
         const vc = view()
         const targetId = target()
         if (props.ownsRows) {
-            if (!props.basePath) return
+            if (!props.basePath) return false
             const field = vc?.categoryField || 'category'
             // The description comes FIRST and is never empty — the old bar button wrote
             // just `[scheduled <day>]`, a blank chip the user could not find again.
@@ -171,8 +172,9 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
             try {
                 await api.rowCreate(props.basePath, note)
             } catch (err) {
+                writeLost()
                 pushFailureToast(`Could not create the task: ${err instanceof Error ? err.message : String(err)}`, err)
-                return
+                return false
             }
             let hidden = false
             if (props.config && vc) {
@@ -190,17 +192,18 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
             const past = hidden ? undefined : pastDayNotice(date, todayISO(), props.basePath)
             if (past) pushToast(past)
             props.onChange?.()
-            return
+            return true
         }
 
         // Sourced: nothing to write to at all only when there are truly no targets — a
         // sourced base with no `taskFile` set AND no rows yet to pick a note from.
         if (!targetId) {
+            writeLost()
             showCalendarSettings.value = true
             pushToast(
                 'Set a destination note for new tasks in this calendar’s settings first',
             )
-            return
+            return false
         }
         const body = sourcedTaskBody(text, date)
         let dest: string
@@ -209,8 +212,9 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
             // resolves an exact path exactly, same as a `[[Note]]` ref.
             dest = await appendTaskLine(targetId, body)
         } catch (err) {
+            writeLost()
             pushFailureToast(`Could not create the task: ${err instanceof Error ? err.message : String(err)}`, err)
-            return
+            return false
         }
         // Feed the scope check the path the write RETURNED, not a client-side guess.
         let hidden = false
@@ -226,6 +230,7 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
         const past = hidden ? undefined : pastDayNotice(date, todayISO(), dest)
         if (past) pushToast(past)
         props.onChange?.()
+        return true
     }
 
     const compose: TaskComposeProps = {
@@ -246,7 +251,7 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
         },
         setTarget: id => setPickedTarget(id),
         open: date => setComposeDate(date),
-        commit: (date, text) => void commitTask(date, text),
+        commit: commitTask,
         cancel: () => setComposeDate(null),
     }
 

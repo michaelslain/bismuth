@@ -249,6 +249,8 @@ describe('an open chat when the rules in .settings change', () => {
             setAppConfig() {},
             effectiveMemoryDir: () => undefined,
             bumpVersion: () => 1,
+            forgetDenied() {},
+            feedsFollowed() {},
         } as unknown as InvalidationDeps)
         const after = async (settings: string) => {
             chat.visibilityDirty = false

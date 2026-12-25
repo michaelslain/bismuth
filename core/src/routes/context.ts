@@ -47,6 +47,9 @@ export type RouteContext = {
      *  sibling backend it spawns (openFolder.ts). */
     ownerToken: string
     denyEntriesForRequest: (req: Request) => Promise<DenyEntry[]>
+    /** The same, worked out anew: for an answer read from the disk just now, which may hold a note hidden
+     *  since the last list. */
+    denyEntriesAfterRead: (req: Request) => Promise<DenyEntry[]>
     /** Whether the caller may not change a path: a file hidden from an agent's channel, a new one in a
      *  hidden folder, or an owner-only area. Never for the app. A route whose paths `mutatingHandler`'s `pathOf` cannot name asks it before it writes. */
     writeRefusedFor: (req: Request) => Promise<(rel: string) => boolean>

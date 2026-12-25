@@ -54,6 +54,8 @@ async function fixture() {
         setAppConfig: () => void configs.n++,
         effectiveMemoryDir: () => undefined,
         bumpVersion: () => 1,
+        forgetDenied() {},
+        feedsFollowed() {},
     } as unknown as InvalidationDeps)
     await sleep(100) // the boot listing
     const found = async () => (await searchVault(vault, 'zebra', { caseSensitive: false, wholeWord: false, regex: false })).map(r => r.path)

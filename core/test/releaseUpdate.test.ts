@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from 'bun:test'
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
     RELEASE_PUBLIC_KEY,
@@ -8,6 +8,7 @@ import {
     isNewer,
     linuxHelperScript,
     macHelperScript,
+    updateTurnFile,
     manualReason,
     parseVersion,
     platformKey,
@@ -509,6 +510,11 @@ test('windows helper: the full script, every line', () => {
             'foreach ($p in @(4242, 777)) {',
             '    try { Wait-Process -Id $p -Timeout 120 -ErrorAction Stop } catch {}',
             '}',
+            '# it stayed open, with an edit it could not save: leave it as it is',
+            'if (Get-Process -Id 4242 -ErrorAction SilentlyContinue) {',
+            "    Remove-Item -LiteralPath 'C:\\T' -Recurse -Force -ErrorAction SilentlyContinue",
+            '    exit',
+            '}',
             'Start-Sleep -Seconds 1',
             '# gone when the launcher gave up on this helper: the app was told, and is still open',
             "if (-not (Test-Path -LiteralPath 'C:\\T\\s.exe')) { exit }",
@@ -545,6 +551,7 @@ test('windows helper text quotes paths and drops a missing pid', () => {
     const s = windowsHelperScript({ setupExe: "C:\\Temp\\it's\\setup.exe", cleanupDir: 'C:\\Temp\\it', startedFile: 'C:\\Temp\\it\\started', pids: [NaN, 12] })
     expect(s).toContain("'C:\\Temp\\it''s\\setup.exe'")
     expect(s).toContain('@(12)')
+    expect(s).not.toContain('Get-Process')
 })
 
 test('linux helper text strips the old AppImage environment', () => {
@@ -829,6 +836,113 @@ test.skipIf(process.platform !== 'darwin')('macos: the helper waits for the app 
     await app.exited
     expect(await helper.exited).toBe(0)
     expect(readFileSync(join(dest, 'Contents', 'marker'), 'utf8')).toBe('new app')
+})
+
+test.skipIf(process.platform === 'win32')('an app that stays open is not swapped under itself', async () => {
+    const dir = tempDir('rel-stays-')
+    const app = Bun.spawn(['sleep', '30'])
+    const short = (script: string) => script.replace('seq 1 240', 'seq 1 2')
+    const dest = fakeApp(join(dir, 'Applications'), 'old app')
+    const newApp = fakeApp(join(dir, 'src'), 'new app')
+    const image = join(dir, 'Bismuth.AppImage')
+    const next = `${image}.new`
+    writeFileSync(image, 'old image')
+    writeFileSync(next, 'new image')
+    const scripts = [
+        macHelperScript({ newApp, dest, appPid: String(app.pid), open: '/usr/bin/true' }),
+        linuxHelperScript({ newFile: next, dest: image, appPid: String(app.pid), settleSeconds: 1 }),
+    ]
+    for (const [i, text] of scripts.entries()) {
+        const script = join(dir, `${i}.sh`)
+        writeFileSync(script, short(text), { mode: 0o700 })
+        expect(await Bun.spawn(['/bin/bash', script]).exited).toBe(1)
+        expect(existsSync(script)).toBe(false)
+    }
+    app.kill()
+    expect(readFileSync(join(dest, 'Contents', 'marker'), 'utf8')).toBe('old app')
+    expect(readFileSync(image, 'utf8')).toBe('old image')
+    expect(existsSync(next)).toBe(false)
+})
+
+for (const os of ['macos', 'linux'] as const)
+    test.skipIf(process.platform === 'win32' || (os === 'macos' && process.platform !== 'darwin'))(
+        `${os}: of two helpers waiting for one app, the one started last swaps and opens it once`,
+        async () => {
+            const dir = tempDir('rel-turns-')
+            const app = Bun.spawn(['sleep', '30'])
+            const starts = join(dir, 'starts')
+            const dest = os === 'macos' ? fakeApp(join(dir, 'Applications'), 'old') : join(dir, 'Bismuth.AppImage')
+            if (os === 'linux') writeFileSync(dest, 'old')
+            const opener = join(dir, 'open.sh')
+            writeFileSync(opener, `#!/bin/sh\ncat "$1/Contents/marker" >> ${sh(starts)}\n`, { mode: 0o755 })
+            const turnFile = updateTurnFile(dest)
+            const appPid = String(app.pid)
+            const news: string[] = []
+            const start = (n: number) => {
+                let text: string
+                if (os === 'macos') {
+                    news.push(join(dir, `src${n}`))
+                    const newApp = fakeApp(news.at(-1)!, `new ${n}`)
+                    text = macHelperScript({ newApp, dest, appPid, cleanupDir: news.at(-1), open: opener, turnFile })
+                } else {
+                    // the second from another vault's core, whose file sorts first
+                    news.push(`${dest}.new-${9 - n}-100${n}`)
+                    writeFileSync(news.at(-1)!, `#!/bin/sh\nprintf 'new ${n}' >> ${sh(starts)}\nsleep 3\n`)
+                    text = linuxHelperScript({ newFile: news.at(-1)!, dest, appPid, settleSeconds: 1, turnFile })
+                }
+                const script = join(dir, `${n}.sh`)
+                writeFileSync(script, text, { mode: 0o700 })
+                return Bun.spawn(['/bin/bash', script])
+            }
+            const first = start(1)
+            await waitFor(() => existsSync(turnFile))
+            const turn = readFileSync(turnFile, 'utf8')
+            const second = start(2)
+            await waitFor(() => readFileSync(turnFile, 'utf8') !== turn)
+            app.kill()
+            await app.exited
+            expect(await Promise.all([first.exited, second.exited])).toEqual([0, 0])
+            expect(readFileSync(starts, 'utf8')).toBe('new 2')
+            expect(news.filter(n => existsSync(n))).toEqual([])
+            expect(existsSync(turnFile)).toBe(false)
+        },
+    )
+
+test.skipIf(process.platform === 'win32')('a helper that cannot write its turn still swaps', async () => {
+    const dir = tempDir('rel-no-turn-')
+    const dest = join(dir, 'Bismuth.AppImage')
+    writeFileSync(dest, 'old')
+    writeFileSync(`${dest}.new-1`, '#!/bin/sh\n# new\nsleep 3\n')
+    const script = join(dir, 'u.sh')
+    writeFileSync(script, linuxHelperScript({ newFile: `${dest}.new-1`, dest, appPid: '', settleSeconds: 1, turnFile: join(dir, 'none', 'turn') }))
+    expect(await Bun.spawn(['/bin/bash', script]).exited).toBe(0)
+    expect(readFileSync(dest, 'utf8')).toContain('# new')
+})
+
+test.skipIf(process.platform === 'win32')('linux: an update whose file is gone when the app quits opens the old app', async () => {
+    const dir = tempDir('rel-gone-')
+    const app = Bun.spawn(['sleep', '30'])
+    const dest = join(dir, 'Bismuth.AppImage')
+    const next = `${dest}.new-1-1`
+    const turnFile = updateTurnFile(dest)
+    writeFileSync(dest, `#!/bin/sh\nprintf old > ${sh(join(dir, 'starts'))}\n`, { mode: 0o755 })
+    writeFileSync(next, 'new')
+    const script = join(dir, 'u.sh')
+    writeFileSync(script, linuxHelperScript({ newFile: next, dest, appPid: String(app.pid), settleSeconds: 1, turnFile }))
+    const helper = Bun.spawn(['/bin/bash', script])
+    await waitFor(() => existsSync(turnFile))
+    rmSync(next)
+    app.kill()
+    expect(await helper.exited).toBe(1)
+    expect(await waitFor(() => existsSync(join(dir, 'starts')))).toBe(true)
+    expect(readFileSync(dest, 'utf8')).toContain('printf old')
+})
+
+test('windows: a helper leaves when a later one took the turn', () => {
+    const s = windowsHelperScript({ setupExe: 'C:\\T\\s.exe', cleanupDir: 'C:\\T', startedFile: 'C:\\T\\started', pids: [1], turnFile: "C:\\it's\\u.turn" })
+    const order = ["Set-Content -LiteralPath 'C:\\it''s\\u.turn'", 'Wait-Process', "Get-Content -LiteralPath 'C:\\it''s\\u.turn'", "Remove-Item -LiteralPath 'C:\\T'", 'exit', 'Start-Process']
+    let at = s.indexOf(order[0]!)
+    for (const part of order) expect((at = s.indexOf(part, at)), part).toBeGreaterThan(-1)
 })
 
 test.skipIf(process.platform !== 'darwin')('macos: two helpers on one destination leave one complete new app', async () => {

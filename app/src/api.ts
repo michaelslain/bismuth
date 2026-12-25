@@ -959,7 +959,7 @@ export const api = {
     // against the vault (see core/src/taskCreate.ts), not by turning the ref into a root-level
     // path. Returns the vault-relative path actually written.
     createTask: (file: string, body: string) =>
-        postJson<{ path: string }>('/tasks/create', { file, body }),
+        trackWrite(postJson<{ path: string }>('/tasks/create', { file, body })),
 
     // File one thought as a bullet at the end of the `jot.note` note. Returns the note written.
     jot: (text: string) => postJson<{ path: string }>('/jot', { text }),
