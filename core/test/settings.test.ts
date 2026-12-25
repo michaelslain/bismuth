@@ -12,6 +12,7 @@ import {
     unsetSettingInFile,
     readDaemonEnabledSync,
 } from '../src/settings'
+import { keepLastGood } from '../src/settingsSerialize'
 import { keySuggestions } from '../src/schema/suggest'
 import { validateDocument } from '../src/schema/validate'
 
@@ -1468,4 +1469,17 @@ test('serializeSettingsForFrontend passes a top-level scalar through, and drops 
     expect(await home('homePage: 3\n')).toBe('')
     expect(await home('homePage:\n')).toBe('')
     expect(await home('editor:\n  lineHeight: 2\n')).toBe('')
+})
+
+describe('keepLastGood', () => {
+    it('stands the last text that parsed in for half-typed yaml', () => {
+        const served = keepLastGood()
+        expect(served('a: 1\n')).toBe('a: 1\n')
+        expect(served('a: 1\nfon')).toBe('a: 1\n')
+        expect(served('a: 2\n')).toBe('a: 2\n')
+        expect(served(null)).toBeNull()
+    })
+    it('passes a file that was never good through, to degrade to the defaults', () => {
+        expect(keepLastGood()('a: [')).toBe('a: [')
+    })
 })

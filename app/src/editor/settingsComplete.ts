@@ -1,6 +1,7 @@
 // app/src/editor/settingsComplete.ts
-// Autocomplete for the app `.settings` file: suggests setting KEYS (scoped to the
-// section the cursor is in) and VALUES (enum members, true/false, or — inside the
+// Autocomplete for the app `.settings` file: suggests setting KEYS (the names in the
+// section the cursor is in, then any setting of any section that answers what is typed)
+// and VALUES (enum members, true/false, a number's default, or — inside the
 // `properties` section — the property type names). Nested-schema aware. Triggered
 // while typing or on demand via Ctrl-Space (bound in Editor.tsx); wired into the
 // editor only for the settings buffer (Editor.tsx, isSettingsBuffer). The file ships
@@ -25,6 +26,20 @@ import type {
     SchemaEntry,
     PropertyType,
 } from '../../../core/src/schema/types'
+import {
+    findSettings,
+    settingsIndex,
+    type Setting,
+} from '../../../core/src/schema/settingsIndex'
+import {
+    parseSettingsText,
+    settingText,
+} from '../../../core/src/schema/settingsText'
+import {
+    applyHeader,
+    applySetting,
+    typedRemoval,
+} from './settingsCompleteApply'
 import { SCALAR_PROPERTY_TYPES } from '../../../core/src/schema/registry'
 import { commandLabel } from '../../../core/src/commands'
 import { TEMPLATE_TOKENS } from '../../../core/src/templates'
@@ -213,7 +228,7 @@ function scopeAt(
     // header's nested fields are the scope. Stop at a top-level non-section line.
     for (let n = lineNumber - 1; n >= 1; n--) {
         const text = ctx.state.doc.line(n).text
-        const header = text.match(/^(\s*)([\w-]+):\s*$/)
+        const header = text.match(/^(\s*)([\w-]+):\s*(?:\s#.*)?$/)
         if (header && header[1].length < indent) {
             // A nested header (appearance > tokens) resolves through its own parent's scope.
             const parent =
@@ -256,7 +271,7 @@ function enclosingListItemType(
     for (let n = lineNumber - 1; n >= 1; n--) {
         const text = ctx.state.doc.line(n).text
         const lineIndent = (text.match(/^\s*/)?.[0] ?? '').length
-        const header = text.match(/^\s*-?\s*([\w-]+):\s*$/)
+        const header = text.match(/^\s*-?\s*([\w-]+):\s*(?:\s#.*)?$/)
         if (header && lineIndent < itemIndent) {
             const { schema } = scopeAt(root, ctx, n, lineIndent)
             const t = schema[header[1]]?.type
@@ -537,6 +552,173 @@ function fsPathCompletions(
     })
 }
 
+/** The keys of the sections around a line indented by `indent`, outermost first; [] at the top level.
+ *  Null under anything but plain section headers (a list item, a value). */
+function sectionPathAt(
+    ctx: CompletionContext,
+    lineNumber: number,
+    indent: number,
+): string[] | null {
+    const path: string[] = []
+    let need = indent
+    for (let n = lineNumber - 1; need > 0 && n >= 1; n--) {
+        const text = ctx.state.doc.line(n).text
+        if (!/^\s*[^\s#]/.test(text)) continue
+        const at = text.match(/^\s*/)![0].length
+        if (at >= need) continue
+        const header = text.match(/^\s*([\w-]+):\s*(?:\s#.*)?$/)
+        if (!header) return null
+        path.unshift(header[1]!)
+        need = at
+    }
+    return need > 0 ? null : path
+}
+
+/** The value on the cursor's `key: value` line, when the cursor is in or at an end of it. */
+function valueAt(
+    ctx: CompletionContext,
+): { key: string; from: number; to: number; text: string } | null {
+    const line = ctx.state.doc.lineAt(ctx.pos)
+    const m = line.text.match(/^\s*-?\s*([\w-]+):[ \t]*/)
+    if (!m) return null
+    const rest = line.text.slice(m[0].length)
+    const quoted = rest.match(/^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*')/)
+    const text = quoted ? quoted[0] : rest.replace(/(^|\s)#.*$/, '').trimEnd()
+    const from = line.from + m[0].length
+    const to = from + text.length
+    return ctx.pos < from || ctx.pos > to
+        ? null
+        : { key: m[1]!, from, to, text }
+}
+
+/** The values a key takes, each row saying what it is: a command's or daily note's label, else
+ *  `default` on the default of a boolean or an enum. */
+function valueRows(entry: SchemaEntry, ctx: CompletionContext): Completion[] {
+    const type = entry.type
+    // Toolbar `command:` enum carries allowPrefixes ["daily-note:"] — also offer the
+    // document's configured daily-note ids (so daily-note:<id> autocompletes).
+    const isCommand =
+        typeof type === 'object' &&
+        type.kind === 'enum' &&
+        type.allowPrefixes?.includes('daily-note:')
+    const dailyIds = isCommand
+        ? dailyNoteIdsFromDoc(ctx.state.doc.toString())
+        : []
+    const dailyLabels = new Map<string, string>(
+        dailyIds.map(d => [`daily-note:${d.id}`, d.label || d.id]),
+    )
+    const marksDefault =
+        type === 'boolean' || (typeof type === 'object' && type.kind === 'enum')
+    return [...valueOptions(type), ...dailyLabels.keys()].map(label => {
+        const detail =
+            dailyLabels.get(label) ??
+            commandLabel(label) ?? // non-undefined for command ids
+            (marksDefault && label === String(entry.default)
+                ? 'default'
+                : undefined)
+        return detail
+            ? { label, type: 'enum', detail }
+            : { label, type: 'enum' }
+    })
+}
+
+/** The one row of a number: its default, with the range it takes. Typing anything closes it, so
+ *  Enter after a typed number stays a new line. */
+function numberCompletion(
+    entry: SchemaEntry,
+    from: number,
+    to: number,
+): CompletionResult | null {
+    if (entry.default === undefined) return null
+    const { min, max } = entry
+    const range =
+        min !== undefined && max !== undefined
+            ? `${min} to ${max}`
+            : min !== undefined
+              ? `at least ${min}`
+              : max !== undefined
+                ? `at most ${max}`
+                : ''
+    const detail = range ? `default, ${range}` : 'default'
+    return {
+        from,
+        to,
+        options: [{ label: settingText(entry.default), type: 'enum', detail }],
+        filter: false,
+        update: (_current, at) => ({ from: at, options: [] }),
+    }
+}
+
+/** A key's row where the settings index has no say: inside a list item, a map, a type registry. */
+function keyRow(name: string, e: SchemaEntry): Completion {
+    const isToken = typeof e.type === 'object' && e.type.kind === 'token'
+    const detail = isToken
+        ? (e.doc ?? '')
+        : [typeLabel(e.type), rangeLabel(e)].filter(Boolean).join(' ')
+    const info = docInfo(e)
+    return {
+        label: name,
+        type: 'property',
+        detail,
+        ...(info ? { info } : {}),
+    }
+}
+
+/** What a setting takes and its default, for the info panel. */
+function settingInfo(entry: SchemaEntry): string {
+    return [docInfo(entry), rangeLabel(entry)].filter(Boolean).join('\n')
+}
+
+/** The rows at a key position in a section the settings index covers: the section's own names that
+ *  start with what is typed, then every other setting that answers it, best first. */
+function settingRows(
+    ctx: CompletionContext,
+    index: Setting[],
+    schema: Schema,
+    section: string[],
+    typed: string,
+): Completion[] {
+    const under = section.map(k => `${k}.`).join('')
+    const byId = new Map(index.map(s => [s.id, s]))
+    const listed = new Set<string>()
+    const isHere = (s: Setting) =>
+        s.path.length === section.length + 1 && s.id === under + s.key
+    const settingRow = (s: Setting): Completion => {
+        const info = settingInfo({ ...s.entry, default: s.default })
+        return {
+            label: isHere(s) ? s.key : s.id,
+            type: 'property',
+            detail: s.about,
+            ...(info ? { info } : {}),
+            apply: applySetting(s, isHere(s)),
+        }
+    }
+
+    const p = typed.toLowerCase()
+    const own = Object.entries(schema)
+        .filter(([name]) => name.toLowerCase().startsWith(p))
+        .map(([name, e]): Completion => {
+            const setting = byId.get(under + name)
+            if (!setting)
+                return { ...keyRow(name, e), apply: applyHeader((under + name).split('.'), e) }
+            listed.add(setting.id)
+            return settingRow(setting)
+        })
+    if (!typed) return own
+
+    // Another section's line is written into the file as it stands without the typed word, so
+    // a file that does not parse then takes no such row.
+    const doc = ctx.state.doc
+    const removal = typedRemoval(doc, ctx.pos - typed.length, ctx.pos)
+    const rest =
+        doc.sliceString(0, removal.from) + doc.sliceString(removal.to)
+    const writable = parseSettingsText(rest) !== null
+    const others = findSettings(index, typed)
+        .filter(s => !listed.has(s.id) && (writable || isHere(s)))
+        .map(settingRow)
+    return [...own, ...others]
+}
+
 export function settingsCompletionSource(
     getSchema: () => Schema,
     getIconNames: () => string[],
@@ -544,6 +726,20 @@ export function settingsCompletionSource(
     getVaultPaths: () => VaultPath[],
     listFsPaths: (value: string, only?: 'dir' | 'file') => Promise<VaultPath[]>,
 ): CompletionSource {
+    // The index is rebuilt only when the schema differs. A schema with custom themes is a new
+    // object on every call, so it is told apart by its sections and its theme names.
+    let cached: { key: string; index: Setting[] } | null = null
+    const indexFor = (schema: Schema): Setting[] => {
+        const appearance = fieldsOf(schema.appearance)
+        const key = [
+            ...Object.keys(schema),
+            ...(appearance?.theme ? valueOptions(appearance.theme.type) : []),
+        ].join()
+        if (cached?.key !== key)
+            cached = { key, index: settingsIndex(schema) }
+        return cached.index
+    }
+
     return (
         ctx: CompletionContext,
     ): CompletionResult | Promise<CompletionResult | null> | null => {
@@ -575,6 +771,40 @@ export function settingsCompletionSource(
             }
         }
 
+        // With the cursor at the start of a value that is there (selected after a pick), a
+        // row takes the whole value's place.
+        const value = valueAt(ctx)
+        const replacing = (
+            res: CompletionResult | null,
+        ): CompletionResult | null =>
+            res && value && ctx.pos === value.from && value.to > ctx.pos
+                ? { ...res, to: value.to, filter: false, validFor: undefined }
+                : res
+
+        // Asked for by hand over a value: everything the key takes, the value it has first.
+        if (value && ctx.explicit) {
+            const scope = scopeAt(root, ctx, line.number, indent)
+            const entry = inTypeMap(scope)
+                ? undefined
+                : scope.schema[value.key]
+            if (entry?.type === 'number')
+                return numberCompletion(entry, value.from, value.to)
+            if (entry && value.text) {
+                const now = value.text.replace(/^["']|["']$/g, '')
+                const rows = valueRows(entry, ctx)
+                const at = rows.findIndex(r => r.label === now)
+                if (rows.length && (at >= 0 || ctx.pos < value.to)) {
+                    if (at > 0) rows.unshift(...rows.splice(at, 1))
+                    return {
+                        from: value.from,
+                        to: value.to,
+                        options: rows,
+                        filter: false,
+                    }
+                }
+            }
+        }
+
         // FULL-VALUE position: "key: <value so far>" capturing the WHOLE value (incl.
         // spaces/commas). Handled before the generic \S* match because keybind combos
         // ("Mod+`, Mod+J") and paths with spaces ("Daily Notes") would otherwise be
@@ -587,7 +817,8 @@ export function settingsCompletionSource(
             const ft = inTypeMap(scope)
                 ? 'string'
                 : (schema[fullVal[1]]?.type ?? 'string')
-            if (ft === 'keybind') return keybindCompletions(ctx, fullVal[2])
+            if (ft === 'keybind')
+                return replacing(keybindCompletions(ctx, fullVal[2]))
             if (typeof ft === 'object' && ft.kind === 'path') {
                 if (!ctx.explicit && fullVal[2].length === 0) return null
                 if (ft.scope === 'fs')
@@ -596,13 +827,15 @@ export function settingsCompletionSource(
                         fullVal[2],
                         ft.only,
                         listFsPaths,
-                    )
-                return pathCompletions(
-                    ctx,
-                    fullVal[2],
-                    ft,
-                    getTemplatePaths,
-                    getVaultPaths,
+                    ).then(replacing)
+                return replacing(
+                    pathCompletions(
+                        ctx,
+                        fullVal[2],
+                        ft,
+                        getTemplatePaths,
+                        getVaultPaths,
+                    ),
                 )
             }
         }
@@ -641,45 +874,26 @@ export function settingsCompletionSource(
                     .filter(n => n.toLowerCase().startsWith(p))
                     .slice(0, 50)
                     .map(label => ({ label, type: 'icon', iconName: label }))
-                return { from, options: [gallery, ...names], filter: false }
+                return replacing({
+                    from,
+                    options: [gallery, ...names],
+                    filter: false,
+                })
             }
 
-            // Toolbar `command:` enum carries allowPrefixes ["daily-note:"] — also offer the
-            // document's configured daily-note ids (so daily-note:<id> autocompletes).
-            const isCommand =
-                typeof fieldType === 'object' &&
-                fieldType.kind === 'enum' &&
-                (
-                    fieldType as { allowPrefixes?: string[] }
-                ).allowPrefixes?.includes('daily-note:')
-            const dailyIds = isCommand
-                ? dailyNoteIdsFromDoc(ctx.state.doc.toString())
-                : []
-            const dailyLabels = new Map<string, string>(
-                dailyIds.map(d => [`daily-note:${d.id}`, d.label || d.id]),
-            )
-
-            const raw = [
-                ...valueOptions(fieldType),
-                ...dailyIds.map(d => `daily-note:${d.id}`),
-            ]
-            if (!raw.length) return null
+            const entry = schema[key]
+            if (!entry) return null
             const p = typed.toLowerCase()
-            const options = raw
-                .filter(v => v.toLowerCase().startsWith(p))
-                .map(label => {
-                    const detail = dailyLabels.get(label) ?? commandLabel(label) // non-undefined for command ids / daily notes
-                    return detail
-                        ? { label, type: 'enum', detail }
-                        : { label, type: 'enum' }
-                })
+            const options = valueRows(entry, ctx).filter(o =>
+                o.label.toLowerCase().startsWith(p),
+            )
             if (!options.length) return null
             // Widen validFor so the popup survives typing the ":" in daily-note:<id>.
-            return {
+            return replacing({
                 from: ctx.pos - typed.length,
                 options,
                 validFor: /^[\w:-]*$/,
-            }
+            })
         }
 
         // BARE LIST-ITEM position: "- <partial>" with no colon — a scalar inside a
@@ -727,32 +941,42 @@ export function settingsCompletionSource(
             const scope = scopeAt(root, ctx, line.number, indent)
             const { schema } = scope
             if (inTypeMap(scope)) return null
+            const from = ctx.pos - typed.length
+
+            // Settings of other sections are offered on a line of its own in a section the
+            // index covers; a list item, a map or a list keeps to its own names.
+            const section =
+                /^\s*-/.test(before) || line.text.slice(before.length).trim()
+                    ? null
+                    : sectionPathAt(ctx, line.number, indent)
+            const index = section ? indexFor(root) : []
+            if (
+                section &&
+                index.some(
+                    s =>
+                        s.path.length > section.length &&
+                        section.every((k, i) => s.path[i] === k),
+                )
+            ) {
+                const options = settingRows(
+                    ctx,
+                    index,
+                    schema,
+                    section,
+                    typed,
+                )
+                // Not every row starts with what is typed, so CM does no filtering of its own
+                // and every keystroke asks again.
+                return options.length ? { from, options, filter: false } : null
+            }
+
             const options = Object.entries(schema)
                 .filter(([name]) =>
                     name.toLowerCase().startsWith(typed.toLowerCase()),
                 )
-                .map(([name, e]) => {
-                    const isToken =
-                        typeof e.type === 'object' && e.type.kind === 'token'
-                    const detail = isToken
-                        ? (e.doc ?? '')
-                        : [typeLabel(e.type), rangeLabel(e)]
-                              .filter(Boolean)
-                              .join(' ')
-                    const info = docInfo(e)
-                    return {
-                        label: name,
-                        type: 'property',
-                        detail,
-                        ...(info ? { info } : {}),
-                    }
-                })
+                .map(([name, e]) => keyRow(name, e))
             if (!options.length) return null
-            return {
-                from: ctx.pos - typed.length,
-                options,
-                validFor: /^[\w-]*$/,
-            }
+            return { from, options, validFor: /^[\w-]*$/ }
         }
         return null
     }

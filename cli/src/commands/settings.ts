@@ -20,6 +20,12 @@ import {
     setFolderVisibility,
     readSettings,
 } from '../../../core/src/settings'
+import { listCustomThemes } from '../../../core/src/theme/themeFiles'
+import { settingsSchemaFor } from '../../../core/src/schema/themedSettingsSchema'
+import {
+    findSettings,
+    settingsIndex,
+} from '../../../core/src/schema/settingsIndex'
 import {
     resolveDenyPlan,
     type VisibilityChannel,
@@ -32,10 +38,10 @@ import { aiDenyEntries } from '../../../core/src/linkFix/rows'
 import { createStatusRunner } from '../../../core/src/statusBarRun'
 import { isCommandTrusted } from '../../../core/src/statusBarTrust'
 
-/** Walk a dotted path into a value; returns undefined if any segment is missing. */
-function walkPath(obj: unknown, path: string): unknown {
+/** Walk a dotted path (or its segments) into a value; returns undefined if any segment is missing. */
+function walkPath(obj: unknown, path: string | readonly string[]): unknown {
     let cur = obj
-    for (const seg of path.split('.')) {
+    for (const seg of typeof path === 'string' ? path.split('.') : path) {
         if (cur === null || typeof cur !== 'object') return undefined
         cur = (cur as Record<string, unknown>)[seg]
     }
@@ -62,6 +68,38 @@ export const commands: CommandMap = {
             const value = walkPath(all, key)
             if (value === undefined) fail(`no setting "${key}"`)
             out(value, args)
+        },
+    },
+    'settings find': {
+        summary:
+            'Print the settings that answer some words, best first, with what each does, its value and what it takes',
+        usage: '<words>',
+        run: async args => {
+            const vault = requireVault(args)
+            const query = positionals(args).join(' ')
+            if (!query.trim()) fail('usage: settings find <words>')
+            const themes = (await listCustomThemes(vault))
+                .filter(t => t.theme)
+                .map(t => t.name)
+            const hits = findSettings(
+                settingsIndex(settingsSchemaFor(themes)),
+                query,
+            )
+            if (!hits.length) fail(`no setting matches "${query}"`)
+            const all = await serializeSettingsForFrontend(vault)
+            out(
+                hits.map(s => ({
+                    key: s.id,
+                    about: s.about,
+                    // a design token the file does not override is absent from the feed
+                    value: walkPath(all, s.path) ?? s.default,
+                    default: s.default,
+                    values: s.values.length ? s.values : undefined,
+                    min: s.min,
+                    max: s.max,
+                })),
+                args,
+            )
         },
     },
     'settings set': {

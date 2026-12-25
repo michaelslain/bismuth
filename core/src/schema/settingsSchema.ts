@@ -129,6 +129,15 @@ export const SETTINGS_SCHEMA: Schema = {
             default: 'Libron',
             doc: "PROSE font — the proportional face for everything that is the user's own writing: note body text, note headings, note tables, chat message bodies and the chat composer. Libron // IBM Plex Serif // Lora // the five Monaspace variants. Set it to a Monaspace variant for an all-mono editor.",
         },
+        // Every text size at once. A size with no line of its own in `.settings` follows it
+        // (core/src/theme/textSize.ts); one with a line keeps its own number.
+        textSize: {
+            type: 'number',
+            default: 100,
+            min: 70,
+            max: 200,
+            doc: 'Every text size together, in percent. editorFontSize and uiFontSize follow it while they have no line of their own in this file.',
+        },
         editorFontSize: {
             type: 'number',
             default: 13.5,

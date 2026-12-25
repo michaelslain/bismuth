@@ -32,6 +32,7 @@ import {
     CODE_SCALE,
 } from '../../../app/src/export/exportTheme'
 import { readSettings } from '../../../core/src/settings'
+import { followTextSize, rowPx, textSizeOf } from '../../../core/src/theme/textSize'
 import {
     FONT_STACKS,
     PROSE_SCALES,
@@ -48,22 +49,14 @@ import type {
     ThemePalette,
 } from '../../../app/src/export/types'
 
-// The app's row unit (--row-h, ui.css :root) — the fixed constant the app's own live probe
-// (resolvePalette.ts) divides through when it turns editor.lineHeight into a leading RATIO.
-// Mirrored here, not re-derived, so a change to the token in the app is the only place this
-// can drift from. --prose-scale itself is imported above as PROSE_SCALE, not mirrored, so
-// there is exactly one place that constant is written.
-const ROW_H_PX = 18
-
-// Schema defaults (core/src/schema/settingsSchema.ts) for a vault with no .settings, or with
-// these two keys unset. Not imported from DEFAULTS there: it's derived as a generic
+// The schema default (core/src/schema/settingsSchema.ts) for a vault with no .settings, or with
+// this key unset. Not imported from DEFAULTS there: it's derived as a generic
 // Record<string, unknown>, so every field read off it is untyped — a literal fallback here is
 // both simpler and doesn't need widening back to number at every use.
 const DEFAULT_LINE_HEIGHT = 1.25 // editor.lineHeight
-const DEFAULT_EDITOR_FONT_SIZE = 13.5 // appearance.editorFontSize
 
-// Read the vault's editor.lineHeight + appearance.editorFontSize (falling back to the schema
-// defaults above for a vault with no .settings, or with those keys unset) and turn them into the
+// Read the vault's editor.lineHeight + effective appearance.editorFontSize (its own, else the one
+// appearance.textSize gives, as the app's settings feed resolves it) and turn them into the
 // same proseLeading RATIO the live app computes in resolvePalette.ts's DOM probe. Colour and body
 // font are NOT resolved here — there is no DOM headlessly, so those fields keep DEFAULT_PALETTE's
 // values and the fidelity gap there remains (see this file's header comment).
@@ -82,15 +75,16 @@ async function buildPaletteOverride(
         }
     }
     const lineHeight = data.editor?.lineHeight ?? DEFAULT_LINE_HEIGHT
-    const editorFontSize =
-        data.appearance?.editorFontSize ?? DEFAULT_EDITOR_FONT_SIZE
+    const sizes: Record<string, unknown> = { ...data.appearance }
+    followTextSize(data.appearance, sizes)
+    const editorFontSize = sizes.editorFontSize as number
     const proseFont = data.appearance?.proseFont
     // The face's own optical scale, as settingsCssVars.ts projects it for the app; PROSE_SCALE
     // (the default face's) when the vault leaves proseFont unset.
     const proseScale = proseFont
         ? (PROSE_SCALES[proseFont] ?? DEFAULT_PROSE_SCALE)
         : PROSE_SCALE
-    const proseLeading = (ROW_H_PX * lineHeight) / (editorFontSize * proseScale)
+    const proseLeading = (rowPx(textSizeOf(data.appearance)) * lineHeight) / (editorFontSize * proseScale)
     // The vault's own FACES, resolved the same way settingsCssVars.ts resolves them for the app:
     // a name out of FONT_STACKS, or the raw string when the user named a face the map does not
     // carry. appearance.uiFont is the one mono face — both the chrome face a base/calendar

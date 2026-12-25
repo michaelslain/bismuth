@@ -19,9 +19,32 @@ Read this page to learn how `.settings` behaves. [Settings reference](reference.
 
 Run the command **Open Settings** from the command palette (Cmd+P) to open `.settings` as a tab. A fresh vault starts with a two-line comment and no keys.
 
-Press Ctrl+Space (the `open-completion` binding) inside the file to list the keys valid at the cursor. Each suggestion shows the key's description, its allowed range or values, and its default. Lint underlines a wrong type, an out-of-range number or an unknown enum value as you type.
+Settings apply as soon as you save. While a line is half typed and the YAML does not parse, the app keeps the settings it had. Comments, key order and keys the schema does not know are never touched when the app writes the file.
 
-Settings apply as soon as you save. Comments, key order and keys the schema does not know are never touched when the app writes the file.
+## Find a setting
+
+Press Cmd+F, or Ctrl+F on Windows and Linux (the `find` binding, which the corner of `.settings` shows), in the file and type what the setting is about: `font`, `sidebar`, `dark`. The search covers every setting, set or not, by its name, its section, what it does and the words people use for it.
+
+Matches show in the file where they belong. A setting the file has no line for shows as the line it would be, without a line number, holding its default. The rest of the file fades.
+
+| Key | Does |
+|---|---|
+| Up, Down | picks the match above or below |
+| Left, Right | moves a number one step; opens the list of any other setting that has one, where Up and Down pick and Enter sets |
+| Enter | closes the search and goes to the value, writing its line if the file has none |
+| Esc | closes the search |
+
+The arrows around a number do the same with the mouse, and go on while held. A setting that takes one of a list of words, or `true` or `false`, is a dropdown: click its value to open the list, which names the default. Changing a value writes only that setting's line. A file written in a way that leaves no safe edit, such as a value other settings point at with a yaml alias, stays as it is.
+
+`editorFontSize` and `uiFontSize` carry a link icon. While the link is on, the size follows `textSize`: changing any linked size changes `textSize`, so all of them move together. Clicking the link writes the size on a line of its own, which it then keeps; clicking it again removes that line.
+
+A search that no setting answers looks through the file's text, as in a note. From a terminal, `bismuth settings find <words>` prints the same matches.
+
+## Autocomplete and lint
+
+Type part of a setting's name anywhere in `.settings`, or press Ctrl+Space (the `open-completion` binding), to list the settings that answer it, each with what it does. Settings of the section the cursor is in come first; the others carry their section's name, such as `appearance.textSize`. Picking one from another section writes its line in that section. Picking one the file already has goes to its value.
+
+After the colon, the list holds the values the setting takes, with the default marked. A number shows its default and range. Lint underlines a wrong type, an out-of-range number or an unknown enum value as you type.
 
 ## How defaults work
 
@@ -38,7 +61,7 @@ A value that fails its check reads as the key's default, without an error in the
 - An enum value not in the list (`theme: dark`).
 - A list item of the wrong shape. `toolbar`, `tabBar` and `dailyNotes` drop malformed items and keep the rest.
 
-If the YAML itself does not parse, every key reads as its default and the app leaves the file untouched so you can fix it.
+If the YAML itself does not parse, the app keeps the last settings that did, and leaves the file untouched so you can fix it. When it starts on such a file, every key reads as its default.
 
 ## Which changes the app writes for you
 
@@ -78,6 +101,7 @@ bismuth settings schema --vault ~/vault --pretty
 The schema in `core/src/schema/settingsSchema.ts` (`SETTINGS_SCHEMA`) is the single source of truth. Every leaf has a type, a default, a description and, for numbers, bounds. These are derived from it, so none is a second copy:
 
 - `DEFAULTS`, the plain nested object the app store seeds from.
+- The flat list `settingsIndex` builds (`core/src/schema/settingsIndex.ts`), which the find bar, the autocomplete and `bismuth settings find` all search. The plain words come from `SETTING_ABOUT` and `SETTING_ALSO` (`core/src/schema/settingsAbout.ts`); a test fails on a setting without them.
 - The `keybindings` section, one `keybind` field per `KEYBINDING_CATALOG` entry.
 - The `appearance.tokens` fields, one per `DESIGN_TOKENS` entry.
 - The `toolbar.command` enum, from `COMMAND_IDS`.
@@ -114,4 +138,6 @@ A 600 ms debounced effect diffs the store against its last snapshot (`diffLeaves
 
 Existing files need no migration; the key reads as its default until set.
 
-Source: `core/src/settings.ts`, `core/src/settingsSerialize.ts`, `core/src/schema/settingsSchema.ts`, `core/src/schema/types.ts`, `core/src/routes/settings.ts`, `app/src/settings.ts`, `app/src/settingsDiff.ts`, `app/src/settingsCssVars.ts`, `app/src/settings.parity.test.ts`
+In the editor, `settingsFind.tsx` hands the find bar a `FindGuide`: the bar asks it first and falls back to its text search. `settingsFindPlan.ts` works out where the matches show, `settingsNudge.ts` what an arrow or the link writes, and `settingsText.ts` turns that into one edit of the text, so comments and order stay. `textSize.ts` resolves the linked sizes for the settings feed and the export.
+
+Source: `app/src/editor/settingsFind.tsx`, `app/src/editor/settingsComplete.ts`, `core/src/schema/settingsText.ts`, `core/src/theme/textSize.ts`, `core/src/settings.ts`, `core/src/settingsSerialize.ts`, `core/src/schema/settingsSchema.ts`, `core/src/schema/types.ts`, `core/src/routes/settings.ts`, `app/src/settings.ts`, `app/src/settingsDiff.ts`, `app/src/settingsCssVars.ts`, `app/src/settings.parity.test.ts`

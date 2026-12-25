@@ -1,0 +1,10 @@
+/* Sole importer: FindHint.tsx. */
+/* the corner the find bar (global.css `.bismuth-find`) opens in, over the text that scrolls under it */
+.hint {
+    position: absolute;
+    top: var(--sp-4);
+    right: var(--sp-5);
+    z-index: 1; /* local: over the editor's text, inside one editor */
+    background: var(--editor);
+}
+.keys { margin-right: var(--sp-3); }

@@ -74,7 +74,7 @@ import { LINK_FIXES_FILE, setIgnored } from './linkFix/store'
 import { normalizeStatusBar } from './statusBarItems'
 import { evaluateStatusBar, countTree } from './statusBarEval'
 import { DEFAULTS as SETTINGS_DEFAULTS } from './schema/settingsSchema'
-import { serializeSettingsFromText } from './settingsSerialize'
+import { keepLastGood, serializeSettingsFromText } from './settingsSerialize'
 import { loadSchemaSet } from './schema/namedSchemas'
 import { THEMES_DIR } from './theme/customTheme'
 import { themesFeedFromFiles } from './theme/themeFeed'
@@ -137,6 +137,8 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
         return themesFeedFromFiles(names, readOrNull)
     }
 
+    const lastGood = keepLastGood()
+
     /** The vault's own `srs` settings over the defaults; a missing or broken `.settings` is the defaults. */
     async function srsConfig(): Promise<SrsConfig> {
         try {
@@ -195,7 +197,7 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                 // saved key reaches the app. A missing or unparseable file degrades to defaults.
                 try {
                     return serializeSettingsFromText(
-                        await readOrNull('.settings'),
+                        lastGood(await readOrNull('.settings')),
                         (await loadThemesFeed()).themes.map(t => t.name),
                     )
                 } catch {

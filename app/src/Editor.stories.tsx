@@ -13,14 +13,14 @@
 // under Storybook, not a story-authoring bug to quietly work around — report it instead of
 // papering over it.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { expect, waitFor } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { setPendingAnchor } from './pendingAnchor'
 import { EditorView } from '@codemirror/view'
 import { forEachDiagnostic } from '@codemirror/lint'
 import { openSearchPanel } from '@codemirror/search'
 import { Editor } from './Editor'
 import ChatTextBubble from './chat/ChatTextBubble'
-import { setTransport } from './api'
+import { api, setTransport } from './api'
 import {
     startCompletion,
     acceptCompletion,
@@ -30,9 +30,14 @@ import { taskDescStart } from './editor/taskComplete'
 import {
     settings,
     setSettings,
+    mergeServerSettings,
     CODE_SCALES,
     DEFAULT_CODE_SCALE,
 } from './settings'
+import { reconcile, unwrap } from 'solid-js/store'
+import { setCssVars, settingsToCssVars } from './settingsCssVars'
+import { parseSettingsText } from '../../core/src/schema/settingsText'
+import { followTextSize } from '../../core/src/theme/textSize'
 import { fakeTransport } from './ui/_fakeTransport'
 import { addDaysISO, binKey, todayISO } from '../../core/src/dates'
 import { syntheticBaseFile } from '../../core/src/bases/types'
@@ -352,6 +357,81 @@ export const SettingsYaml: Story = {
                 />
             </div>
         )
+    },
+}
+
+const FIND_TEXT = [
+    '# my settings',
+    'appearance:',
+    '  theme: ink',
+    '  sidebarWidth: 266   # wide enough',
+    '  proseFont: Lora',
+    'editor:',
+    '  spellcheck: true',
+    '  lineHeight: 1.6',
+    'layout:',
+    '  sidebarSide: left',
+    '',
+].join('\n')
+
+/** Find in `.settings` (Cmd/Ctrl+F): a search finds settings, set or not, in the file where they belong.
+ *  Up and down pick, left and right change, Enter goes to the line. What is saved is applied, so a size
+ *  changed here changes the text on screen. */
+export const FindASetting: Story = {
+    render: () => {
+        setTransport(fakeTransport({ files: { '.settings': FIND_TEXT } }))
+        const before = structuredClone(unwrap(settings))
+        onCleanup(() => setSettings(reconcile(before)))
+        const applySaved = async () => {
+            const saved = parseSettingsText(await api.read('.settings'))
+            if (!saved) return
+            // the server's half: the sizes that follow `textSize` arrive resolved
+            const appearance = { ...(saved.appearance as Record<string, unknown>) }
+            followTextSize(saved.appearance, appearance)
+            setSettings(reconcile(mergeServerSettings({ ...saved, appearance })))
+            setCssVars(settingsToCssVars(settings)) // App.tsx's part
+        }
+        return (
+            <div style={{ height: STORY_H, width: '100%' }}>
+                <Editor
+                    path=".settings"
+                    initialText={FIND_TEXT}
+                    onSaved={() => void applySaved()}
+                    noteNames={() => NOTE_NAMES}
+                    memoryNames={() => MEMORY_NAMES}
+                    tagNames={() => TAG_NAMES}
+                />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const view = await waitFor(() => {
+            const el = canvasElement.querySelector<HTMLElement>('.cm-editor')
+            const found = el && EditorView.findFromDOM(el)
+            if (!found) throw new Error('no editor yet')
+            return found
+        })
+        openSearchPanel(view)
+        const input = await waitFor(() => {
+            const el = canvasElement.querySelector<HTMLInputElement>('.bismuth-find-input')
+            if (!el) throw new Error('no find bar yet')
+            return el
+        })
+        input.focus()
+        await userEvent.type(input, 'font')
+        await waitFor(() =>
+            expect(canvasElement.querySelector('[data-setting="appearance.editorFontSize"]')).toBeVisible(),
+        )
+        // looking changes nothing
+        await expect(view.state.doc.toString()).toBe(FIND_TEXT)
+    },
+}
+
+/** `.settings` as it opens: the corner names the key that finds a setting, and a click does the same. */
+export const SettingsFile: Story = {
+    render: FindASetting.render,
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(within(canvasElement).getByText(/find a setting/)).toBeVisible())
     },
 }
 

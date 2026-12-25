@@ -42,8 +42,9 @@ Theme, logo mark, fonts, sizes and the text cursor. The theme is the single sour
 | `icon` | enum | `hopper-crystal` | `hopper-crystal`, `node-b`, `square-funnel`, `nested-diamonds`, `pinwheel`, `node-crystal`, `lattice`, `diamond-bloom`, `node-diamond`, `octagon-bloom`, `spin-cross`, `tri-bloom`, `radial-graph`, `node-rings` | App logo mark in the favicon and the sidebar. |
 | `uiFont` | enum | `Monaspace Xenon` | `Monaspace Xenon`, `Monaspace Neon`, `Monaspace Argon`, `Monaspace Krypton`, `Monaspace Radon` | Monospace face for all chrome, code, frontmatter, math, in-note tags and config buffers. |
 | `proseFont` | enum | `Libron` | `Libron`, `IBM Plex Serif`, `Lora`, or any `uiFont` value | Face for note body text, headings, tables, chat messages and the chat composer. A Monaspace value gives an all-mono editor. |
-| `editorFontSize` | number | `13.5` | 11 to 28 | Note prose size in px. |
-| `uiFontSize` | number | `11.5` | 11 to 16 | Chrome text size in px (sidebar, tabs, menus). The character grid's cell width follows it. |
+| `textSize` | number | `100` | 70 to 200 | Every text size together, in percent, and the row height with it. Interface text stops growing at 16 px while note text goes on. |
+| `editorFontSize` | number | `13.5` | 11 to 28 | Note prose size in px. Without a line of its own it is 13.5 px at the `textSize` percent. |
+| `uiFontSize` | number | `11.5` | 11 to 16 | Chrome text size in px (sidebar, tabs, menus). The character grid's cell width follows it. Without a line of its own it is 11.5 px at the `textSize` percent. |
 | `monoScale` | number | `1` | 0.6 to 1 | Size factor for monospace text inside prose. `1` means no correction. |
 | `iconSize` | number | `12` | 11 to 20 | Size in px of every icon in the app. |
 | `sidebarWidth` | number | `266` | 200 to 600 | Sidebar width in px. Dragging the sidebar edge writes it, and the edge snaps onto this default within 12px. |

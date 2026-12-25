@@ -214,7 +214,7 @@ A note export takes its look from the running app. `resolvePalette.ts` probes th
 
 Leading travels as a ratio, not as `editor.lineHeight`, because that setting multiplies the app's 18 px row unit rather than the type. The palette has no prose scale: the chosen point size is used literally. Code is the one thing scaled against the prose size, in `pre`, block `code`, frontmatter and `#tag` runs, with inline code in `em`. Only note prose switches to the prose face; a base's visual export, a sheet and a raw dump keep the UI face.
 
-Headless exports have no DOM to probe. `buildPaletteOverride(vault, theme)` reads the vault's `.settings` and overrides `proseLeading` (`ROW_H_PX` 18 times `editor.lineHeight`, divided by `appearance.editorFontSize` times the prose face's scale), `codeScale` (`CODE_SCALE` times `appearance.monoScale`), `monoFont`, `font` and `proseFont`. Colours stay at `DEFAULT_PALETTE`.
+Headless exports have no DOM to probe. `buildPaletteOverride(vault, theme)` reads the vault's `.settings` and overrides `proseLeading` (the row height at `appearance.textSize`, 18 px at 100, times `editor.lineHeight`, divided by the prose size times the prose face's scale), `codeScale` (`CODE_SCALE` times `appearance.monoScale`), `monoFont`, `font` and `proseFont`. Colours stay at `DEFAULT_PALETTE`.
 
 ### Font embedding
 

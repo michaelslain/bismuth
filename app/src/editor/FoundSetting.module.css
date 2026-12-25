@@ -1,0 +1,11 @@
+/* Sole importer: FoundSetting.tsx. */
+.controls {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-1);
+    height: var(--row-h);
+    padding: 0 var(--sp-1);
+    vertical-align: middle;
+}
+.controls button { height: var(--row-h); }
+.about { padding-left: var(--sp-5); }

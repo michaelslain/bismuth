@@ -40,6 +40,7 @@ export interface Settings {
         icon: string // app logo mark name (app/scripts/logoMarks.ts MARK_NAMES)
         uiFont: string // key into FONT_STACKS, MONO_FONTS only — chrome + in-note mono constructs
         proseFont: string // key into FONT_STACKS, PROSE_FONTS — note prose + chat message bodies
+        textSize: number // percent
         editorFontSize: number // px
         sidebarWidth: number // px
         sidebarGraphHeight: number // px

@@ -170,7 +170,7 @@ describe('recovery', () => {
 })
 
 describe('settings rebuild', () => {
-    const LEAVES = ['wrapSelection', 'lineWrapping', 'lineNumbers', 'livePreview', 'spellcheck', 'grammarCheck'] as const
+    const LEAVES = ['lineNumbers', 'livePreview', 'spellcheck', 'grammarCheck'] as const
     for (const handed of [true, false]) {
         for (const leaf of LEAVES) {
             test(`${leaf} rebuilds the view, text ${handed ? 'handed in' : 'loaded by the editor'}`, async () => {
@@ -184,6 +184,24 @@ describe('settings rebuild', () => {
                 h.setEditorSetting(leaf, !h.editorSetting(leaf))
                 await h.until(() => h!.view() !== before, 'a rebuilt view')
                 expect(h.text()).toBe('hello')
+            })
+        }
+    }
+
+    for (const path of ['a.md', '.settings']) {
+        for (const leaf of ['wrapSelection', 'lineWrapping'] as const) {
+            test(`${leaf} switches in place and keeps the undo history, in ${path}`, async () => {
+                h = await mountEditor({ path, files: { [path]: 'a: 1' }, initialText: 'a: 1' })
+                h.type('2')
+                const before = h.view()
+                const wraps = () => h!.view().contentDOM.classList.contains('cm-lineWrapping')
+                const wrapped = wraps()
+                h.setEditorSetting(leaf, !h.editorSetting(leaf))
+                await h.settle()
+                expect(h.view()).toBe(before)
+                expect(wraps()).toBe(leaf === 'lineWrapping' ? !wrapped : wrapped)
+                undo(h.view())
+                expect(h.text()).toBe('a: 1')
             })
         }
     }
@@ -530,8 +548,10 @@ describe('settings completion', () => {
         const asked = (route: string) => h!.backend.gets.filter(g => g.startsWith(route)).length
         const rebuild = async () => {
             const before = h!.view()
-            h!.setEditorSetting('lineWrapping', !h!.editorSetting('lineWrapping'))
-            await h!.until(() => h!.view() !== before, 'the rebuild')
+            h!.setPath('a.md')
+            await h!.until(() => h!.view() !== before, 'the other note')
+            h!.setPath('.settings')
+            await h!.until(() => h!.text() === 'a: 1\n', 'the rebuild')
             await h!.settle()
         }
         await h.until(() => !!h!.view(), 'the view')

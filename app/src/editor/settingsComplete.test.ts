@@ -65,11 +65,21 @@ describe('docInfo', () => {
     })
 })
 
-import { EditorState } from '@codemirror/state'
 import {
+    EditorState,
+    Transaction,
+    type TransactionSpec,
+} from '@codemirror/state'
+import type { EditorView } from '@codemirror/view'
+import { history, undo } from '@codemirror/commands'
+import {
+    autocompletion,
+    completionStatus,
+    insertCompletionText,
     CompletionContext,
     type CompletionResult,
 } from '@codemirror/autocomplete'
+import { parseSettingsText } from '../../../core/src/schema/settingsText'
 import {
     settingsCompletionSource,
     rankPaths,
@@ -370,7 +380,11 @@ describe('settings key + enum completion (schema-driven discovery)', () => {
         // horizontal-tab-strip removal deleted that setting.)
         const labels =
             complete('ui:\n  pane', false)?.options.map(o => o.label) ?? []
-        expect(labels).toEqual(['paneDividerWidth'])
+        expect(labels[0]).toBe('paneDividerWidth')
+        // every other row names its own section
+        expect(labels.filter(l => !l.includes('.'))).toEqual([
+            'paneDividerWidth',
+        ])
     })
 
     it('offers enum members for an enum-typed value (appearance.theme)', () => {
@@ -421,7 +435,7 @@ describe('appearance.tokens completion', () => {
         const labels = res?.options.map(o => o.label) ?? []
         for (const n of [1, 2, 3, 4, 5, 6, 7]) expect(labels).toContain(`sp-${n}`)
         expect(res?.options.find(o => o.label === 'sp-3')?.detail).toBe(
-            'Spacing step 3.',
+            'spacing step 3',
         )
     })
 
@@ -454,5 +468,291 @@ describe('homePage completion', () => {
         expect(labels.slice(0, HOME_PAGES.length)).toEqual([...HOME_PAGES])
         expect(labels.length).toBeGreaterThan(HOME_PAGES.length)
         expect(complete('homePage: inb')?.options[0]?.label).toBe('inbox')
+    })
+})
+
+// A stand-in for the editor: the state, the history and the completion extension, no DOM.
+function editor(doc: string, pos = doc.length) {
+    const source = settingsCompletionSource(
+        () => SETTINGS_SCHEMA,
+        () => ['FilePlus'],
+        () => [],
+        () => TEST_TREE,
+        async () => [],
+    )
+    let state = EditorState.create({
+        doc,
+        selection: { anchor: pos },
+        extensions: [history(), autocompletion({ override: [source] })],
+    })
+    const view = {
+        get state() {
+            return state
+        },
+        dispatch(...specs: (TransactionSpec | Transaction)[]) {
+            state =
+                specs[0] instanceof Transaction
+                    ? specs[0].state
+                    : state.update(...(specs as TransactionSpec[])).state
+        },
+    } as unknown as EditorView
+    const ask = (explicit = false) =>
+        sync(
+            source(
+                new CompletionContext(
+                    view.state,
+                    view.state.selection.main.from,
+                    explicit,
+                ),
+            ),
+        )
+    return {
+        view,
+        ask,
+        text: () => view.state.doc.toString(),
+        selected: () => {
+            const { from, to } = view.state.selection.main
+            return view.state.sliceDoc(from, to)
+        },
+        opened: () => completionStatus(view.state) === 'pending',
+        undo: () => undo(view),
+        /** Accept the row `label`, as Enter does. */
+        pick(label: string, explicit = false) {
+            const res = ask(explicit)!
+            const option = res.options.find(o => o.label === label)!
+            const to = res.to ?? view.state.selection.main.from
+            if (typeof option.apply === 'function')
+                option.apply(view, option, res.from, to)
+            else
+                view.dispatch(
+                    insertCompletionText(
+                        view.state,
+                        option.apply ?? option.label,
+                        res.from,
+                        to,
+                    ),
+                )
+        },
+    }
+}
+
+const labelsOf = (res: CompletionResult | null) =>
+    res?.options.map(o => o.label) ?? []
+
+describe('finding a setting from anywhere', () => {
+    it('offers appearance.textSize for `font` at the top of a file', () => {
+        const res = complete('font', false)
+        expect(labelsOf(res)).toContain('appearance.textSize')
+        expect(res?.filter).toBe(false)
+        expect(res?.validFor).toBeUndefined()
+    })
+
+    it('finds a setting by a word for what it does', () => {
+        expect(labelsOf(complete('zoom', false))).toContain(
+            'appearance.textSize',
+        )
+    })
+
+    it("says what the setting does, with its range and default in the info", () => {
+        const opt = complete('font', false)!.options.find(
+            o => o.label === 'appearance.textSize',
+        )!
+        expect(opt.detail).toBe('every text size together, in percent')
+        const info = String(opt.info).split('\n')
+        expect(info).toContain('default: 100')
+        expect(info).toContain('70–200')
+    })
+
+    it('puts the current section first, then the rest, best first', () => {
+        const labels = labelsOf(complete('editor:\n  li', false))
+        // the section's names that start with `li`, in the schema's order
+        const own = Object.keys(
+            (SETTINGS_SCHEMA.editor.type as { fields: object }).fields,
+        ).filter(k => k.toLowerCase().startsWith('li'))
+        expect(labels.slice(0, own.length)).toEqual(own)
+        expect(labels.length).toBeGreaterThan(own.length)
+        expect(new Set(labels).size).toBe(labels.length)
+    })
+
+    it('labels a setting of the current section with its key alone', () => {
+        const labels = labelsOf(complete('appearance:\n  size', false))
+        expect(labels).toContain('uiFontSize')
+        expect(labels).not.toContain('appearance.uiFontSize')
+    })
+
+    it('offers only the current section when asked with nothing typed', () => {
+        const labels = labelsOf(complete('editor:\n  ', true))
+        expect(labels).toContain('livePreview')
+        expect(labels.filter(l => l.includes('.'))).toEqual([])
+    })
+
+    it("keeps to the item's own fields in a list item", () => {
+        const res = complete('toolbar:\n  - comm')
+        expect(labelsOf(res)).toEqual(['command', 'commands'])
+        expect(res?.filter).toBeUndefined()
+        expect(res?.validFor).toBeDefined()
+        expect(complete('toolbar:\n  - command: x\n    font')).toBeNull()
+    })
+
+    it('stays silent in `properties:`, a named schema and a map', () => {
+        expect(complete('properties:\n  font')).toBeNull()
+        expect(complete('schemas:\n  book:\n    font')).toBeNull()
+        expect(complete('folderIcons:\n  font')).toBeNull()
+    })
+})
+
+describe('picking a setting of the current section', () => {
+    it('writes `key: ` and opens its values', () => {
+        const e = editor('editor:\n  livePrev')
+        e.pick('livePreview')
+        expect(e.text()).toBe('editor:\n  livePreview: ')
+        expect(e.view.state.selection.main.head).toBe(e.text().length)
+        expect(e.opened()).toBe(true)
+    })
+
+    it('goes to a section header the file has, instead of writing a second', () => {
+        const e = editor('appearance:   # looks\n  theme: ink\nappear')
+        e.pick('appearance')
+        expect(e.text()).toBe('appearance:   # looks\n  theme: ink')
+        expect(e.view.state.doc.lineAt(e.view.state.selection.main.head).number).toBe(1)
+    })
+
+    it('knows a section whose header carries a comment', () => {
+        const e = editor('editor: # typing\n  livePrev')
+        e.pick('livePreview')
+        expect(e.text()).toBe('editor: # typing\n  livePreview: ')
+    })
+
+    it('writes a section header and an indented line', () => {
+        const e = editor('appear')
+        e.pick('appearance')
+        expect(e.text()).toBe('appearance:\n  ')
+        expect(e.view.state.selection.main.head).toBe(e.text().length)
+    })
+
+    it('does not open values for a setting with none to offer', () => {
+        const e = editor('localModel:\n  mod')
+        e.pick('model')
+        expect(e.text()).toBe('localModel:\n  model: ')
+        expect(e.opened()).toBe(false)
+    })
+
+    it('jumps to a key the section already holds', () => {
+        const e = editor('editor:\n  livePreview: false\n  livePrev')
+        e.pick('livePreview')
+        expect(e.text()).toBe('editor:\n  livePreview: false')
+        expect(e.selected()).toBe('false')
+    })
+})
+
+describe('picking a setting of another section', () => {
+    const doc = 'editor:\n  lineHeight: 1.3\nfont'
+
+    it('writes it in its section with the value selected', () => {
+        const e = editor(doc)
+        e.pick('appearance.textSize')
+        expect(e.text()).toBe(
+            'editor:\n  lineHeight: 1.3\nappearance:\n  textSize: 100',
+        )
+        expect(parseSettingsText(e.text())).toEqual({
+            editor: { lineHeight: 1.3 },
+            appearance: { textSize: 100 },
+        })
+        expect(e.selected()).toBe('100')
+        expect(e.opened()).toBe(true)
+    })
+
+    it('puts everything back with one undo', () => {
+        const e = editor(doc)
+        e.pick('appearance.textSize')
+        e.undo()
+        expect(e.text()).toBe(doc)
+    })
+
+    it('writes into a section the file has', () => {
+        const doc =
+            'appearance:\n  theme: ink\neditor:\n  font\n  lineHeight: 1.3\n'
+        const e = editor(doc, doc.indexOf('font') + 'font'.length)
+        e.pick('appearance.textSize')
+        expect(e.text()).toBe(
+            'appearance:\n  theme: ink\n  textSize: 100\neditor:\n  lineHeight: 1.3\n',
+        )
+        expect(e.selected()).toBe('100')
+    })
+
+    it('writes a top-level setting from inside a section', () => {
+        const e = editor('editor:\n  lineHeight: 1.3\n  homeP')
+        e.pick('homePage')
+        expect(e.text()).toBe('editor:\n  lineHeight: 1.3\nhomePage: ""')
+        expect(e.selected()).toBe('""')
+    })
+
+    it('moves to a line the file holds and changes nothing else', () => {
+        const e = editor('appearance:\n  textSize: 120\nfont')
+        e.pick('appearance.textSize')
+        expect(e.text()).toBe('appearance:\n  textSize: 120')
+        expect(e.selected()).toBe('120')
+        expect(e.opened()).toBe(false)
+    })
+
+    it('offers no other section when the file does not parse', () => {
+        const labels = labelsOf(complete('ui: [\nfont', false))
+        expect(labels.filter(l => l.includes('.'))).toEqual([])
+    })
+})
+
+describe('value completion of a setting', () => {
+    it('marks the default of an enum and a boolean', () => {
+        const theme = complete('appearance:\n  theme: ')!.options
+        expect(theme.filter(o => o.detail === 'default')).toHaveLength(1)
+        const live = complete('editor:\n  livePreview: ')!.options
+        expect(live.find(o => o.label === 'true')?.detail).toBe('default')
+        expect(live.find(o => o.label === 'false')?.detail).toBeUndefined()
+    })
+
+    it('does not open on an empty value while typing', () => {
+        expect(complete('editor:\n  livePreview: ', false)).toBeNull()
+        expect(complete('appearance:\n  textSize: ', false)).toBeNull()
+    })
+
+    it('offers every value over an existing one, that one first', () => {
+        const res = complete('editor:\n  livePreview: false')!
+        expect(labelsOf(res)).toEqual(['false', 'true'])
+        expect(res.from).toBe('editor:\n  livePreview: '.length)
+        expect(res.filter).toBe(false)
+    })
+
+    it('still narrows by a partial value', () => {
+        expect(labelsOf(complete('editor:\n  livePreview: f'))).toEqual([
+            'false',
+        ])
+    })
+
+    it('replaces the whole value when it is selected', () => {
+        const e = editor('editor:\n  livePreview: true # x', 23)
+        expect(e.text().slice(23)).toBe('true # x')
+        e.pick('false', true)
+        expect(e.text()).toBe('editor:\n  livePreview: false # x')
+    })
+
+    it('replaces a selected path or shortcut too', () => {
+        const at = 'keybindings:\n  command-palette: '.length
+        const e = editor('keybindings:\n  command-palette: Mod+P', at)
+        e.pick('Alt', true)
+        expect(e.text()).toBe('keybindings:\n  command-palette: Alt+')
+    })
+
+    it('offers a number its default with the range, only when asked', () => {
+        const res = complete('appearance:\n  textSize: ')!
+        expect(res.options).toHaveLength(1)
+        expect(res.options[0]).toMatchObject({
+            label: '100',
+            detail: 'default, 70 to 200',
+        })
+        // typing closes the row, so Enter after a typed number is a new line
+        expect(res.update!(res, res.from, res.from + 1, null!)!.options).toEqual(
+            [],
+        )
+        expect(complete('appearance:\n  textSize: 1', false)).toBeNull()
     })
 })

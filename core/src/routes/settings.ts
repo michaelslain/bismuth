@@ -12,6 +12,7 @@ import {
     isCommandTrusted,
     trustCommand,
 } from '../statusBarTrust'
+import { keepLastGood } from '../settingsSerialize'
 import { ok, error, type Handler, type RouteContext } from './context'
 import { ownerOnly } from './ownerOnly'
 import { aiDenyEntries } from '../linkFix/rows'
@@ -28,6 +29,7 @@ export default function settingsRoutes(
         treeCache,
         cfg,
     } = ctx
+    const lastGood = keepLastGood()
     return {
         'GET /config': async (_, __) => {
             // Read-only view of how core was launched — surfaced in the settings page.
@@ -41,7 +43,7 @@ export default function settingsRoutes(
         'GET /settings': async (_, __) => {
             // Parsed app settings (file merged over defaults) for frontend hydration.
             await bootReconcile
-            return ok(await serializeSettingsForFrontend(cfg.vault))
+            return ok(await serializeSettingsForFrontend(cfg.vault, lastGood))
         },
 
         // Owner-only: a `run:` segment's output is arbitrary shell output and a query segment's count

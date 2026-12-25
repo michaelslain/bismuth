@@ -1,0 +1,26 @@
+/* Sole importer: UnsetSetting.tsx. */
+.row {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    min-height: var(--row-h);
+    white-space: pre;
+    color: var(--text-muted);
+    cursor: default;
+    /* the picked line lands with its neighbours in view, not on the pane's last line */
+    scroll-margin-block: calc(var(--row-h) * 6);
+}
+.row[data-current] { background: var(--state-selected-bg); }
+.row[data-current] .key { color: var(--accent); }
+.row > * { flex: none; }
+/* a long value is cut short before it pushes past the line */
+.row > .value { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 0; }
+/* the same room FoundSetting leaves, so a line keeps still when it is written into the file */
+.value button { margin: 0 var(--sp-1); }
+.value button { height: var(--row-h); }
+/* the arrows keep still while the number between them changes length */
+.number { display: inline-block; min-width: 5ch; text-align: center; }
+.row > .about { flex: 1 1 0; padding-left: var(--sp-5); }
+/* the picked one says all of what it does */
+.row[data-current] { flex-wrap: wrap; }
+.row[data-current] > .about { flex-basis: 24ch; white-space: normal; }

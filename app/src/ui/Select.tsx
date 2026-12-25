@@ -1,4 +1,4 @@
-import { createSignal } from 'solid-js'
+import { createEffect, createSignal, on } from 'solid-js'
 import AnchoredPopover from './AnchoredPopover'
 import PopoverList from './popover/PopoverList'
 import { createMenuNav } from './popover/createMenuNav'
@@ -47,11 +47,17 @@ export type SelectProps = {
      *  Escape-to-cancel behavior of its sibling text/number/date inputs. Optional — callers
      *  that don't host a transient editor (e.g. a settings row) can ignore it. */
     onDismiss?: () => void
+    /** Opens the list when it turns true, for a caller whose own key opens it. Pair it with
+     *  `onOpenChange`, which reports every open and close; the keys then go back to what held them. */
+    open?: boolean
+    onOpenChange?: (open: boolean) => void
 }
 
 function Select(props: SelectProps) {
     const [open, setOpen] = createSignal(false)
     let triggerRef: HTMLButtonElement | undefined
+    // what held the keys when a caller's own key opened the list; they go back to it, else to the trigger
+    let cameFrom: Element | null = null
     // The trigger's measured width, for the open list's min-width — captured on open so it
     // never lags a resize the same way the anchored position itself does (AnchoredPopover
     // re-measures the trigger's rect on every reposition; only the width needs to reach the
@@ -80,12 +86,26 @@ function Select(props: SelectProps) {
         setTriggerWidth(triggerRef.getBoundingClientRect().width)
         const idx = props.options.findIndex(o => o.value === props.value)
         nav.setActive(idx >= 0 ? idx : 0)
+        cameFrom = props.onOpenChange ? document.activeElement : null
+        triggerRef.focus()
         setOpen(true)
+        props.onOpenChange?.(true)
     }
     function close() {
         setOpen(false)
-        triggerRef?.focus()
+        const back = cameFrom instanceof HTMLElement && cameFrom.isConnected && cameFrom !== document.body
+        ;(back ? (cameFrom as HTMLElement) : triggerRef)?.focus()
+        props.onOpenChange?.(false)
     }
+    createEffect(
+        on(
+            () => props.open,
+            want => {
+                if (want && !open()) openMenu()
+            },
+            { defer: true },
+        ),
+    )
     /** Close WITHOUT a selection — Escape or a backdrop click. */
     function dismiss() {
         close()

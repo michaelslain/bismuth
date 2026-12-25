@@ -311,9 +311,7 @@ function mountColumn(
                 indentUnit.of(note.facet(indentUnit)),
                 EditorState.tabSize.of(note.tabSize),
                 autoCloseBrackets,
-                ...(settings.editor.wrapSelection
-                    ? [wrapSelection(() => settings.editor.wrapSelectionChars)]
-                    : []),
+                wrapSelection(() => (settings.editor.wrapSelection ? settings.editor.wrapSelectionChars : [])),
                 ...stack(),
                 columnKeys(host, block),
                 keymap.of([...closeBracketsKeymap, ...defaultKeymap]),

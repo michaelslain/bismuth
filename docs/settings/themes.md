@@ -47,10 +47,11 @@ Set `proseFont` to a Monaspace face for an all-monospace editor. A name not in t
 
 Related size keys, all in the [settings reference](reference.md#appearance):
 
-- `appearance.editorFontSize` sets prose size (default 13.5 px).
-- `appearance.uiFontSize` sets chrome text size (default 11.5 px).
+- `appearance.textSize` sets every text size together, in percent (default 100). Rows grow with the text in them.
+- `appearance.editorFontSize` sets prose size (default 13.5 px). It follows `textSize` while the file has no line for it.
+- `appearance.uiFontSize` sets chrome text size (default 11.5 px). It follows `textSize` the same way.
 - `appearance.monoScale` scales the monospace text inside prose (default 1).
-- `editor.lineHeight` sets prose line height as a multiple of the 18 px row unit (default 1.25).
+- `editor.lineHeight` sets prose line height as a multiple of the row unit, 18 px at `textSize` 100 (default 1.25).
 
 A serif and a monospace face at the same pixel size do not look the same size. Bismuth corrects for this with a measured factor per prose face, so changing `proseFont` does not shrink or grow your notes.
 Code inside prose is sized at a fixed ratio of the prose text, so it sits at the same visual weight.

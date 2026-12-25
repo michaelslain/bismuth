@@ -906,14 +906,16 @@ export async function unsetSettingInFile(
  * Merge the settings.yaml file over DEFAULTS via a per-key typeof check, so a
  * corrupt/partial file degrades to defaults. The `properties` registry is
  * delivered separately (GET /schema) and excluded here. The pure merge lives in
- * settingsSerialize.ts (shared with the in-process iPad backend); this is its Bun wrapper.
+ * settingsSerialize.ts (shared with the in-process iPad backend); this is its Bun wrapper. `served` may
+ * stand an earlier text in for the file's (`keepLastGood`).
  */
 export async function serializeSettingsForFrontend(
     vault: string,
+    served: (raw: string | null) => string | null = raw => raw,
 ): Promise<Record<string, unknown>> {
     const res = await readSettings(vault)
     return serializeSettingsFromText(
-        res?.raw ?? null,
+        served(res?.raw ?? null),
         (await listCustomThemes(vault)).filter(t => t.theme).map(t => t.name),
     )
 }

@@ -1,0 +1,4 @@
+/* Sole importer: UnsetSettings.tsx. */
+/* 6px: the inset CodeMirror gives its own lines */
+.block { padding-left: var(--sp-3); }
+.head { min-height: var(--row-h); white-space: pre; }

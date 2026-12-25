@@ -15,9 +15,32 @@ import {
 } from './settings'
 import { resolveAppearance, semanticTokens, shadowTokens } from './themes'
 import { refreshAsciiGlyphTiles } from './ui/ascii/asciiGlyphTiles'
-import { overrideVars } from './effectiveTokens'
+import { overridePx, overrideVars } from './effectiveTokens'
 import { customThemeOverrides } from './customThemes'
 import { bumpThemeEpoch } from './themeEpoch'
+import { DESIGN_TOKENS } from '../../core/src/theme/designTokens'
+import { rowPx, textScale, textSizeOf } from '../../core/src/theme/textSize'
+
+/** Type-scale tokens that are intro art, so `textSize` leaves them alone. */
+const ART_SIZES = new Set(['fs-hero', 'fs-hero-xl', 'fs-wordmark-display'])
+
+/** The plain-px type-scale tokens no setting owns, with their default px. The calc/var ones follow
+ *  the sizes they are built from. */
+const TEXT_TOKENS = DESIGN_TOKENS.flatMap(t => {
+    const px = overridePx(t.default)
+    return t.group === 'type-scale' && !t.setting && !ART_SIZES.has(t.key) && px !== undefined
+        ? [{ key: t.key, px }]
+        : []
+})
+
+/** `TEXT_TOKENS` and the row unit at `appearance.textSize`. Empty at 100. */
+function textSizeVars(s: Settings): Record<string, string> {
+    const percent = textSizeOf(s.appearance)
+    if (percent === 100) return {}
+    const scale = textScale(percent)
+    const sizes = TEXT_TOKENS.map(t => [`--${t.key}`, `${Math.round(t.px * scale * 10) / 10}px`])
+    return { ...Object.fromEntries(sizes), '--row-h': `${rowPx(percent)}px` }
+}
 
 /** Pure: the full `{ "--var": "value" }` map for the given settings. DOM-free + testable.
  *  The color tokens (--bg/--fg/--border/--panel/--text-muted/surfaces/etc.) all come from
@@ -245,6 +268,7 @@ export function settingsToCssVars(s: Settings): Record<string, string> {
         '--kanban-col-min': s.ui.kanbanColumnMinWidth + 'px',
         '--kanban-col-max': s.ui.kanbanColumnMaxWidth + 'px',
         '--map-min-height': s.ui.mapMinHeight + 'px',
+        ...textSizeVars(s),
         // Registry overrides (settings tokens > the theme's own), over everything above.
         ...overrideVars(s, customThemeOverrides()),
     }

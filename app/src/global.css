@@ -1814,6 +1814,9 @@ html[data-highlight-hover], html[data-highlight-hover] * {
   border-radius: var(--r-0);
 }
 
+/* `.settings` marks whole lines as matches (editor/settingsFind.tsx), not the letters in them. */
+.cm-editor.cm-settings-find .cm-searchMatch { background: none !important; box-shadow: none; }
+
 /* ── Find matches INSIDE a rendered table widget (#31) ─────────────────────────
    A GFM table is an atomic block widget that hides its source, so Cmd+F can't paint the
    package highlighter over it. Instead `editor/tableWidget.ts` wraps each match in the cell's

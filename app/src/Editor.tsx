@@ -5,6 +5,7 @@ import {
     createResource,
     createSignal,
     getOwner,
+    on,
     onCleanup,
     onMount,
     runWithOwner,
@@ -117,6 +118,8 @@ import {
 import { settings } from './settings'
 import { matchesKeybinding } from './keybindings'
 import { findExtension } from './editor/findPanel'
+import { settingsFind } from './editor/settingsFind'
+import FindHint from './editor/FindHint'
 import {
     settingsKeymapCompartment,
     type SettingsBinding,
@@ -822,7 +825,8 @@ export function Editor(props: {
     let wrapper!: HTMLDivElement
     // The pane this editor sits in: its scroll spot is remembered per pane and across restarts
     // (paneScrollMemory.ts). Undefined outside a pane (a story, the inbox page).
-    const paneLeafId = usePaneChrome()?.leafId
+    const paneChrome = usePaneChrome()
+    const paneLeafId = paneChrome?.leafId
     let view: EditorView | undefined
     let saveTimer: ReturnType<typeof setTimeout> | undefined
     // Debounce timer for the "sink a checked task below a newly-typed open one" reorder (B12).
@@ -886,6 +890,11 @@ export function Editor(props: {
     // external-reconcile and autosave-normalize must keep working). Owned at component scope,
     // outside the per-path view effect, so toggling never rebuilds the view; the view signal
     // lets the (Solid) overlay react to view rebuilds without living inside a CM extension.
+    // Line wrapping switches in place: a rebuild would drop the undo history, of `.settings` most of all,
+    // where the setting is changed.
+    const wrapCompartment = new Compartment()
+    const lineWrap = () => (settings.editor.lineWrapping ? EditorView.lineWrapping : [])
+    createEffect(on(lineWrap, wrap => view?.dispatch({ effects: wrapCompartment.reconfigure(wrap) }), { defer: true }))
     const editableCompartment = new Compartment()
     // The second half of what draw mode reconfigures: endless scroll space below the end of the
     // note, so there is always fresh page to draw on. Empty outside draw mode — see
@@ -1285,6 +1294,13 @@ export function Editor(props: {
     // here rather than in App.tsx's global handler so it only fires for the focused editor
     // and never collides with the browser's native find. Capture phase + stopPropagation so
     // it wins before CodeMirror's own keymap and App.tsx's window-level shortcut handler.
+    // Find in `.settings` finds settings (editor/settingsFind.tsx). One for the editor's life, so the bar
+    // reopens on what it last searched.
+    let settingsFinder: ReturnType<typeof settingsFind> | undefined
+    const finderFor = (path: string) =>
+        isSettingsBuffer(path)
+            ? (settingsFinder ??= settingsFind(() => settingsSchemaFor(Object.keys(customThemes()))))
+            : undefined
     const onFindKey = (e: KeyboardEvent): void => {
         if (!view || e.repeat) return
         if (!matchesKeybinding(e, settings.keybindings.find)) return
@@ -1302,7 +1318,21 @@ export function Editor(props: {
     }
     onMount(() => {
         wrapper.addEventListener('keydown', onFindKey, true)
-        onCleanup(() => wrapper.removeEventListener('keydown', onFindKey, true))
+        // Opened from the sidebar, `.settings` leaves the keys with the row that was clicked: the shown,
+        // focused pane takes find from there too, since finding a setting is what the file is opened for.
+        const onFindKeyOutside = (e: KeyboardEvent): void => {
+            const path = currentPath()
+            if (e.defaultPrevented || !path || !isSettingsBuffer(path)) return
+            if (!paneChrome?.focused() || wrapper.getClientRects().length === 0) return
+            const at = e.target instanceof HTMLElement ? e.target : null
+            if (at && (at.isContentEditable || at.closest('input, textarea, [role="dialog"]'))) return
+            onFindKey(e)
+        }
+        window.addEventListener('keydown', onFindKeyOutside)
+        onCleanup(() => {
+            wrapper.removeEventListener('keydown', onFindKey, true)
+            window.removeEventListener('keydown', onFindKeyOutside)
+        })
     })
 
     // File dropped INTO a rendered table cell (#30). The table widget (an atomic block whose
@@ -1518,12 +1548,12 @@ export function Editor(props: {
         // view when it changes. The build takes these leaves from this snapshot, so a setting it
         // consumes is tracked by construction.
         const ed = {
-            wrapSelection: settings.editor.wrapSelection,
-            lineWrapping: settings.editor.lineWrapping,
-            lineNumbers: settings.editor.lineNumbers,
-            livePreview: settings.editor.livePreview,
-            spellcheck: settings.editor.spellcheck,
-            grammarCheck: settings.editor.grammarCheck,
+            // A config file is built from none of these, so changing one there, from the file itself most of
+            // all, must not rebuild it and drop its undo history.
+            lineNumbers: isConfigBuffer(path) || settings.editor.lineNumbers,
+            livePreview: !isConfigBuffer(path) && settings.editor.livePreview,
+            spellcheck: !isConfigBuffer(path) && settings.editor.spellcheck,
+            grammarCheck: !isConfigBuffer(path) && settings.editor.grammarCheck,
         }
         // This note's effective property schema: the vault registry plus the named schemas its
         // folder binds and its own `schema:` key names, re-resolved from the live frontmatter.
@@ -1763,6 +1793,7 @@ export function Editor(props: {
             settingsKeymapCompartment(EDITOR_KEYBINDINGS)
 
         // Shared base for every buffer: editing, theme, gutters, autosave.
+        const finder = finderFor(path)
         const base = [
             // Draw mode switches USER editing off (contenteditable/IME/tab order) without touching
             // programmatic dispatch — see setDraw. Seeded from the CURRENT draw state (untracked —
@@ -1789,9 +1820,7 @@ export function Editor(props: {
             // Wrap a selection in a formatting char (`*text*`, etc.) instead of replacing
             // it. Disjoint from the closeBrackets set above so the two never fight; read
             // lazily so the live `settings.editor.wrapSelectionChars` set always applies.
-            ...(ed.wrapSelection
-                ? [wrapSelection(() => settings.editor.wrapSelectionChars)]
-                : []),
+            wrapSelection(() => (settings.editor.wrapSelection ? settings.editor.wrapSelectionChars : [])),
             // open-completion (default Ctrl+Space, Alt+Space, Mod+Shift+Space — the last two dodge macOS
             // stealing Ctrl+Space whenever more than one input source is enabled),
             // accept-completion (Tab; acceptCompletion returns false when no popup is open, so
@@ -1813,11 +1842,12 @@ export function Editor(props: {
             editorTheme,
             noteProseTheme,
             completionTheme, // shared autocomplete-popup styling (also used by the card editor)
-            ...(ed.lineWrapping ? [EditorView.lineWrapping] : []),
+            wrapCompartment.of(untrack(lineWrap)),
             // In-editor find (Cmd/Ctrl+F by default) — custom bar, see editor/findPanel.ts.
             // The keybinding is wired below (host capture handler) so it stays rebindable. Enter on
             // a query with no literal match asks it as a question (askFromFind).
-            findExtension(() => (settings.editor.findAsksAi ? askFromFind : undefined)),
+            findExtension(() => (settings.editor.findAsksAi ? askFromFind : undefined), finder?.guide),
+            ...(finder ? [finder.extension] : []),
             // Highlight find matches IN PLACE inside rendered table widgets (#31) — the find bar never
             // flips a table to raw source. No-op in buffers without tables (e.g. config YAML).
             tableFindHighlight,
@@ -2604,6 +2634,7 @@ export function Editor(props: {
             a.uiFont,
             a.editorFontSize,
             a.monoScale,
+            a.textSize,
             e.lineHeight,
         ] // tracked deps (CSS-reflow leaves)
         // a token or theme-file override can also move font/size vars: track every value
@@ -2633,6 +2664,9 @@ export function Editor(props: {
                 ref={host}
                 style={props.fitContent ? undefined : { height: '100%', overflow: 'auto' }}
             />
+            <Show when={!finderFor(currentPath() ?? '')?.searching() && isSettingsBuffer(currentPath() ?? '')}>
+                <FindHint combo={settings.keybindings.find} onOpen={() => view && openSearchPanel(view)} />
+            </Show>
             {/* Draw-anywhere note ink: a stroke layer over the text (real .md notes only). Paint-only
           in normal mode; the toggle-draw-mode keybinding makes it interactive + mounts the
           drawing toolbar. Lives here (not in a CM extension) so it's plain Solid over the view. */}

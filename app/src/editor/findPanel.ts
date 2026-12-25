@@ -55,6 +55,23 @@ export function stepAiIndex(index: number, total: number, dir: 1 | -1): number {
     return total === 0 ? 0 : (index + dir + total) % total
 }
 
+/** What finds things in a file that are more than its text (`.settings`: every setting, set or not). The
+ *  bar asks it first, and its own text search answers only what the guide does not. */
+export type FindGuide = {
+    placeholder: string
+    /** The last query, for a bar opened over a rebuilt editor. */
+    query: () => string
+    search: (view: EditorView, query: string) => void
+    /** How many it found and which one the bar is on (1-based); null when it found nothing. */
+    count: (state: EditorState) => { total: number; current: number } | null
+    /** Down and up. */
+    step: (view: EditorView, dir: 1 | -1) => void
+    /** Right and left: change what the bar is on. */
+    nudge: (view: EditorView, dir: 1 | -1) => void
+    /** Enter: close the bar and go to it. */
+    accept: (view: EditorView) => void
+}
+
 type AiPassages = { ranges: AiRange[]; current: number }
 const NO_PASSAGES: AiPassages = { ranges: [], current: 0 }
 const setAiPassages = StateEffect.define<AiPassages>()
@@ -187,9 +204,17 @@ function iconButton(svgPath: string): HTMLButtonElement {
     return b
 }
 
+// the guide's keys: the picked line moves up and down, its value left and right
+const GUIDE_KEYS: Record<string, ['step' | 'nudge', 1 | -1] | undefined> = {
+    ArrowDown: ['step', 1],
+    ArrowUp: ['step', -1],
+    ArrowRight: ['nudge', 1],
+    ArrowLeft: ['nudge', -1],
+}
+
 /** Build the find bar for a view. Conforms to CodeMirror's `Panel` contract so
  *  openSearchPanel/closeSearchPanel manage its lifecycle. */
-function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefined): Panel {
+function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefined, guide?: FindGuide): Panel {
     const onAskNow = () => askFor?.()
     const dom = document.createElement('div')
     dom.className = 'bismuth-find'
@@ -211,7 +236,7 @@ function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefined): Pa
 
     const input = document.createElement('input')
     input.className = 'bismuth-find-input'
-    input.placeholder = 'find'
+    input.placeholder = guide?.placeholder ?? 'find'
     input.setAttribute('aria-label', 'Find in note')
     // NOTE: intentionally NOT tagged `main-field`. CM's findNext/findPrevious end by
     // calling selectSearchInput(), which select-all's the `main-field` element. Since we
@@ -250,11 +275,12 @@ function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefined): Pa
     closeLabel.textContent = 'x'
     closeBtn.append(closeLabel)
 
+    const guided = () => guide?.count(view.state) ?? null
     /** Name each button with the key that does the same, as bound now. */
     const nameButtons = () => {
         const named: [HTMLButtonElement, string][] = [
-            [prevBtn, keyedLabel('Previous match', confirmBackCombo())],
-            [nextBtn, keyedLabel('Next match', settings.keybindings['ui-confirm'])],
+            [prevBtn, keyedLabel('Previous match', guided() ? 'ArrowUp' : confirmBackCombo())],
+            [nextBtn, keyedLabel('Next match', guided() ? 'ArrowDown' : settings.keybindings['ui-confirm'])],
             [closeBtn, keyedLabel('Close', dismissCombo())],
         ]
         for (const [button, label] of named) {
@@ -287,7 +313,7 @@ function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefined): Pa
         nameButtons()
         const q = getSearchQuery(view.state)
         const ai = aiPassages(view.state)
-        const literal = q.search && !ai ? matchStats(view, q) : { total: 0, current: 0 }
+        const literal = guided() ?? (q.search && !ai ? matchStats(view, q) : { total: 0, current: 0 })
         const label = findCountLabel(
             ai ? { total: ai.ranges.length, current: ai.current + 1 } : null,
             { query: q.search, ...literal },
@@ -345,7 +371,8 @@ function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefined): Pa
     // Enter, Shift+Enter and the chevrons: step the ai's passages while they show; ask when the
     // literal query matched nothing; otherwise CodeMirror's own next/previous match.
     const step = (dir: 1 | -1) => {
-        if (aiPassages(view.state)) stepAiPassage(view, dir)
+        if (guided()) guide!.step(view, dir)
+        else if (aiPassages(view.state)) stepAiPassage(view, dir)
         else {
             const q = getSearchQuery(view.state)
             if (q.search.trim() && onAskNow() && matchStats(view, q).total === 0) return void ask(q.search.trim())
@@ -389,13 +416,23 @@ function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefined): Pa
             literal: true,
         })
         view.dispatch({ effects: setSearchQuery.of(q) })
-        revealFrom(from)
+        guide?.search(view, input.value)
+        if (!guided()) revealFrom(from)
         updateCount()
     }
 
     input.addEventListener('input', runQuery)
     input.addEventListener('keydown', e => {
-        if (isConfirmBackKey(e)) {
+        const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey
+        const arrow = guided() && plain ? GUIDE_KEYS[e.key] : undefined
+        if (arrow) {
+            e.preventDefault()
+            guide![arrow[0]](view, arrow[1])
+            updateCount()
+        } else if (guided() && isConfirmKey(e)) {
+            e.preventDefault()
+            guide!.accept(view)
+        } else if (isConfirmBackKey(e)) {
             e.preventDefault()
             step(-1)
         } else if (isConfirmKey(e)) {
@@ -429,12 +466,19 @@ function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefined): Pa
             // openSearchPanel seeds the query from the selection (single-line, <100 chars);
             // reflect whatever's active so the input + count are correct on open.
             const q = getSearchQuery(view.state)
-            if (q.search) input.value = q.search
+            input.value = q.search || (guide?.query() ?? '')
             caseSensitive = q.caseSensitive
             setCasePressed(caseSensitive)
             updateCount()
             input.focus()
             input.select()
+            // the guide draws in the file, which it cannot do inside the update that opens the bar
+            if (guide && input.value)
+                queueMicrotask(() => {
+                    if (!dom.isConnected) return
+                    guide.search(view, input.value)
+                    updateCount()
+                })
         },
         destroy() {
             ticket++ // a reply landing after the bar closed shows nowhere
@@ -444,7 +488,7 @@ function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefined): Pa
                 t.effects.some(ef => ef.is(setSearchQuery)),
             )
             const passagesChanged = u.startState.field(aiPassageField, false) !== u.state.field(aiPassageField, false)
-            if (!u.docChanged && !u.selectionSet && !queryChanged && !passagesChanged) return
+            if (!guide && !u.docChanged && !u.selectionSet && !queryChanged && !passagesChanged) return
             updateCount()
         },
     }
@@ -452,10 +496,11 @@ function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefined): Pa
 
 /** The editor extension that enables in-editor find with our custom bar; `askFor` returns the
  *  asker while Enter on a query with no literal match may ask the ai about the note
- *  (`editor.findAsksAi`), read at each use so the setting applies to an open bar. */
-export function findExtension(askFor?: () => OnAsk | undefined) {
+ *  (`editor.findAsksAi`), read at each use so the setting applies to an open bar. `guide` finds more than
+ *  text (`.settings`). */
+export function findExtension(askFor?: () => OnAsk | undefined, guide?: FindGuide) {
     return [
-        search({ top: true, literal: true, createPanel: view => createFindPanel(view, askFor) }),
+        search({ top: true, literal: true, createPanel: view => createFindPanel(view, askFor, guide) }),
         aiPassageField,
     ]
 }

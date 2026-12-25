@@ -2,6 +2,7 @@
 // The PURE half of GET /settings: the raw `.settings` text + the vault's custom themes in, exactly
 // what the app store seeds from out. No Bun / node:fs / files.ts imports, so the in-process
 // (iPad) backend can use it as-is; settings.ts's serializeSettingsForFrontend is the Bun wrapper.
+import { followTextSize } from './theme/textSize'
 import { parse } from 'yaml'
 import { DEFAULTS } from './schema/settingsSchema'
 import { settingsSchemaFor } from './schema/themedSettingsSchema'
@@ -23,6 +24,19 @@ export function parseSettingsText(raw: string): {
         return { data: {} }
     } catch (e) {
         return { data: {}, parseError: e instanceof Error ? e.message : String(e) }
+    }
+}
+
+/**
+ * What the app is served while `.settings` is being typed in: the last text that parsed. Half a key is
+ * not yaml, and serving the defaults for it would flash the whole app back to them on every pause. A
+ * file broken since the start has no earlier text, and degrades to the defaults.
+ */
+export function keepLastGood(): (raw: string | null) => string | null {
+    let good: string | null = null
+    return raw => {
+        if (raw !== null && parseSettingsText(raw).parseError) return good ?? raw
+        return (good = raw)
     }
 }
 
@@ -168,6 +182,7 @@ export function serializeSettingsFromText(
             target[key] = v
         }
     }
+    followTextSize(data.appearance, out.appearance)
     // appearance.tokens: legacy settings folded in, an explicit token winning over its legacy key.
     // Only keys present in the file appear (validated + normalized); nothing is rewritten on disk.
     out.appearance.tokens = {

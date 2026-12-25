@@ -233,6 +233,51 @@ describe('token registry projection', () => {
     })
 })
 
+describe('appearance.textSize', () => {
+    const at = (textSize: number, tokens: Record<string, string> = {}) => {
+        const s = structuredClone(DEFAULTS)
+        s.appearance.textSize = textSize
+        s.appearance.tokens = tokens
+        return settingsToCssVars(s)
+    }
+
+    it('grows the rows with the text inside them', () => {
+        expect(at(100)['--row-h']).toBeUndefined()
+        expect(at(120)['--row-h']).toBe('22px')
+        expect(at(120, { 'row-h': '30px' })['--row-h']).toBe('30px')
+    })
+
+    it('adds nothing at 100', () => {
+        const vars = at(100)
+        expect(Object.keys(vars).filter(k => k.startsWith('--fs-'))).toEqual(['--fs-ui'])
+    })
+
+    it('scales the plain-px type scale by what the interface text grows', () => {
+        const vars = at(120)
+        // 13 * (13.8 / 11.5)
+        expect(vars['--fs-body']).toBe('15.6px')
+        for (const k of ['nano', 'micro', 'body-lg', 'lead', 'title', 'display'])
+            expect(vars[`--fs-${k}`]).toBeDefined()
+    })
+
+    it("stops where uiFontSize's max does", () => {
+        // 16 / 11.5, not 2
+        expect(at(200)['--fs-body']).toBe('18.1px')
+    })
+
+    it('leaves a token override alone', () => {
+        const vars = at(120, { 'fs-body': '14px' })
+        expect(vars['--fs-body']).toBe('14px')
+        expect(vars['--fs-title']).toBe('22.8px')
+    })
+
+    it('leaves the intro art sizes and the calc and var ones alone', () => {
+        const vars = at(150)
+        for (const k of ['hero', 'hero-xl', 'wordmark-display', 'ui-prose', 'h1', 'h5'])
+            expect(`--fs-${k}` in vars).toBe(false)
+    })
+})
+
 describe('setCssVars removal', () => {
     const fakeStyle = (initial: Record<string, string> = {}) => {
         const m = new Map(Object.entries(initial))

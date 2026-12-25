@@ -856,9 +856,12 @@ function lineHeightPxFromHtml(html: string): number {
     return parseFloat(m[1])
 }
 
-async function exportNoteHtml(lineHeight: number): Promise<string> {
+async function exportNoteHtml(
+    lineHeight: number,
+    moreSettings = '',
+): Promise<string> {
     const vault = makeVault({
-        '.settings': `editor:\n  lineHeight: ${lineHeight}\n`,
+        '.settings': `editor:\n  lineHeight: ${lineHeight}\n${moreSettings}`,
         'Note.md': '# Title\n\nSome prose paragraph.\n',
     })
     const dir = mkdtempSync(join(tmpdir(), 'bismuth-export-leading-'))
@@ -899,6 +902,18 @@ test("`export --format html` renders prose line-height from the vault's own edit
     expect(tightPx).toBe(26) // 16 * (18*1.2)/(13.5*0.97) = 26.39 -> 26
     expect(loosePx).toBe(33) // 16 * (18*1.5)/(13.5*0.97) = 32.99 -> 33
     expect(tightPx).not.toBe(loosePx)
+})
+
+test("`export --format html` sizes the leading by appearance.textSize unless the file sets editorFontSize", async () => {
+    const linked = await exportNoteHtml(1.25, 'appearance:\n  textSize: 150\n')
+    const own = await exportNoteHtml(
+        1.25,
+        'appearance:\n  textSize: 150\n  editorFontSize: 13.5\n',
+    )
+    // textSize 150 makes the unset editorFontSize 20.3 and a row 25: 16 * (25*1.25)/(20.3*0.97) = 25.4 -> 25
+    expect(lineHeightPxFromHtml(linked)).toBe(25)
+    // its own 13.5 stays, on the same rows: 16 * (25*1.25)/(13.5*0.97) = 38.18 -> 38
+    expect(lineHeightPxFromHtml(own)).toBe(38)
 })
 
 // --- `note new` applies the vault's configured default template (note.ts) ---------------------

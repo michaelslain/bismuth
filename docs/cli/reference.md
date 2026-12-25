@@ -106,7 +106,7 @@ Channel `chat` hides notes marked `hidden`; channel `daemon` hides `hidden` and 
 
 | Tier | Commands | Behaviour |
 |---|---|---|
-| Always allowed | `backends`, `backup`, `daemon` (except `daemon changes` and `daemon undo`), `docs`, `doctor`, `errors`, `folder-icon`, `install`, `memory`, `page`, `uninstall`, `app`, `settings get`, `settings schema`, `settings deny-list`, `checkpoint advance`, `checkpoint ref` | Cannot print a note body. An agent's `checkpoint advance` and `checkpoint ref` still run only on a vault Bismuth knows or its memory folder. |
+| Always allowed | `backends`, `backup`, `daemon` (except `daemon changes` and `daemon undo`), `docs`, `doctor`, `errors`, `folder-icon`, `install`, `memory`, `page`, `uninstall`, `app`, `settings get`, `settings schema`, `settings find`, `settings deny-list`, `checkpoint advance`, `checkpoint ref` | Cannot print a note body. An agent's `checkpoint advance` and `checkpoint ref` still run only on a vault Bismuth knows or its memory folder. |
 | Path-scoped | `read`, `write`, `move`, `delete`, `restore`, `mkdir`, `prop` (except `prop check`), `render`, `ocr`, `highlights`, `pdf`, `book`, `transcribe`, `transcript`, `button`, `plot`, `import anki` | Refused when an argument names a restricted note or folder. |
 | Filtered | `tree`, `templates`, `graph`, `search`, `replace`, `rows`, `row`, `base`, `task`, `card`, `calendar`, `gcal`, `relay`, `note`, `daily`, `map`, `brain`, `checkpoint diff`, `prop check`, `jot`, `comment`, `clip`, `links`, `find`, `ask`, `history`, `summary show`, `daemon changes`, `daemon undo` | Run, with restricted notes dropped before any count, group or summary. |
 | Refused | `api`, `serve`, `export`, `chat`, `update`, `settings set`, `settings unset`, `settings status-bar`, `folder-visibility`, any unlisted command | Exit non-zero with a reason. |
@@ -825,6 +825,7 @@ Reads and writes the vault's `.settings`, and sets per-folder icons and visibili
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
 | `settings get` | `[<key.path> \| --key <key.path>]` | Prints the merged settings with defaults filled in, or the value at one dotted path (`settings get transcription.engine`). | no |
+| `settings find` | `<words>` | Prints the settings that answer the words, best first, each with what it does, its value, its default and the values or range it takes. No match exits `1`. | no |
 | `settings set` | `<key.path> <value>` | Sets a value at a dotted path, keeping comments and key order. The value is parsed as JSON, else kept as a string. | no |
 | `settings schema` | none | Prints the vault's property and validation schema. | no |
 | `settings deny-list` | `[--channel chat\|daemon]` | Prints the visibility deny plan for a channel; default `daemon`. | no |
