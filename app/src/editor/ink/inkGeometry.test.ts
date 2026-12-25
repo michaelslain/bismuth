@@ -3,7 +3,7 @@ import type { Stroke } from '../../../../core/src/drawing/model'
 import {
     bandLimit,
     handlePoints,
-    scaleStrokeY,
+    placeStrokes,
     selectionBoxOf,
     shownStrokes,
     strokeHits,
@@ -13,6 +13,8 @@ import {
 const stroke = (pts: number[]): Stroke => ({ t: 'pen', c: 'fg', w: 5, pts })
 const block = (over: Partial<PaintedBlock> = {}): PaintedBlock => ({
     fromLine: 3,
+    dx: 0,
+    xScale: 1,
     dy: 10,
     yScale: 1,
     strokes: [stroke([0, 0, 255, 10, 20, 255])],
@@ -22,12 +24,21 @@ const block = (over: Partial<PaintedBlock> = {}): PaintedBlock => ({
 })
 
 describe('inkGeometry', () => {
-    test('scaleStrokeY scales only y and caches by array identity', () => {
+    test('placeStrokes scales only y outside a column and caches by array identity', () => {
         const strokes = [stroke([1, 2, 255, 3, 4, 255])]
-        const a = scaleStrokeY(strokes, 2)
+        const note = { dx: 0, xScale: 1, yScale: 2 }
+        const a = placeStrokes(strokes, note)
         expect(a[0].pts).toEqual([1, 4, 255, 3, 8, 255])
-        expect(scaleStrokeY(strokes, 2)).toBe(a)
-        expect(scaleStrokeY(strokes, 1)).toBe(strokes)
+        expect(a[0].w).toBe(5)
+        expect(placeStrokes(strokes, note)).toBe(a)
+        expect(placeStrokes(strokes, { ...note, yScale: 1 })).toBe(strokes)
+    })
+
+    test('placeStrokes puts a column stroke at the column, as wide as it was drawn', () => {
+        const strokes = [stroke([10, 2, 255])]
+        const [s] = placeStrokes(strokes, { dx: 100, xScale: 0.5, yScale: 0.5 })
+        expect(s.pts).toEqual([105, 1, 255])
+        expect(s.w).toBe(2.5)
     })
 
     test('shownStrokes folds a move preview into the selected stroke only', () => {

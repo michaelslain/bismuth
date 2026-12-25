@@ -11,6 +11,9 @@
 import { EditorView } from '@codemirror/view'
 import { StateEffect, type Extension } from '@codemirror/state'
 import { glideTo, prefersReducedMotion, stopGlide } from '../smoothScroll'
+import { placeInNote } from './columnHost'
+import { columnsIn } from './columnsDoc'
+import { overFrames } from './holdScroll'
 
 /** Put in a transaction whose `scrollIntoView` must land at once instead of gliding. */
 export const instantScroll = StateEffect.define<null>()
@@ -26,7 +29,8 @@ type Placement = {
 }
 
 /** The scrollTop that places `[anchor, head]` the way `t` asks, read from the editor's current
- *  geometry, so a glide re-reads it every frame while lines below get measured. */
+ *  geometry, so a glide re-reads it every frame while lines below get measured. A position in a side
+ *  by side column is read from that column's editor: to the note's own it is only the block's top. */
 function placedTop(
     view: EditorView,
     range: { anchor: number; head: number },
@@ -39,12 +43,14 @@ function placedTop(
     const anchor = Math.min(range.anchor, len)
     const box = sd.getBoundingClientRect()
     const blockOf = (pos: number): { top: number; bottom: number } => {
-        const b = view.lineBlockAt(pos)
-        const top = b.top + view.documentTop - box.top + sd.scrollTop
+        const at = placeInNote(view, pos)
+        const b = at.view.lineBlockAt(at.pos)
+        const top = b.top + at.view.documentTop - box.top + sd.scrollTop
         return { top, bottom: top + b.height }
     }
     const rectOf = (pos: number): { top: number; bottom: number } => {
-        const c = view.coordsAtPos(pos, pos === head && head > anchor ? -1 : 1)
+        const at = placeInNote(view, pos)
+        const c = at.view.coordsAtPos(at.pos, pos === head && head > anchor ? -1 : 1)
         if (c) return { top: c.top - box.top + sd.scrollTop, bottom: c.bottom - box.top + sd.scrollTop }
         return blockOf(pos)
     }
@@ -98,19 +104,33 @@ export const glideScroll: Extension = [
         const sd = view.scrollDOM
         // An editor that grows with its text scrolls an ancestor, which CodeMirror finds itself.
         const scrolls = sd.scrollHeight > sd.clientHeight + 1
+        const from = { anchor: range.anchor, head: range.head }
+        const place = () => placedTop(view, from, t)
+        const atOnce = instant || prefersReducedMotion()
+        const inColumns = columnsIn(view.state.doc).some(s => range.head >= s.from && range.head <= s.to)
+        if (atOnce && inColumns && t.y !== 'nearest' && scrolls) {
+            stopGlide(sd)
+            const { doc } = view.state
+            const put = () => {
+                const top = place()
+                if (top != null) sd.scrollTop = top
+            }
+            put()
+            // the block may only be drawn, and its lines measured, once it is on screen
+            overFrames(() => view.dom.isConnected && view.state.doc === doc, put)
+            return true
+        }
         if (
-            instant ||
+            atOnce ||
             t.y === 'nearest' ||
             !scrolls ||
-            prefersReducedMotion() ||
             needsNative(view, range.head)
         ) {
             stopGlide(view.scrollDOM)
             return false
         }
-        const from = { anchor: range.anchor, head: range.head }
         glideTo(view.scrollDOM, () => {
-            const top = placedTop(view, from, t)
+            const top = place()
             return top == null ? null : { top }
         })
         return true

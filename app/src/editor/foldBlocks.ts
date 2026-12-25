@@ -32,7 +32,8 @@ import {
     type Range,
     StateEffect,
     StateField,
-    type Text,
+    Text,
+    type EditorState,
 } from '@codemirror/state'
 import { isThematicBreak } from './thematicBreak'
 // One nesting level of list indent, in em — shared with livePreview (via the
@@ -40,7 +41,8 @@ import { isThematicBreak } from './thematicBreak'
 // bullet glyph at every depth.
 import { LIST_STEP } from './listLayout'
 import { fencedLines } from './blockRegions'
-import { columnsAsWords } from './columnsDoc'
+import { columnHostFacet, columnPlace, setColumnPlace } from './columnHost'
+import { columnsAsWords, columnsIn } from './columnsDoc'
 import FoldArrow from '../ui/FoldArrow'
 import { disposeSolid, mountSolid } from './solidWidget'
 import { reducedMotion } from '../reducedMotion'
@@ -116,14 +118,40 @@ function indentRegionEnd(
     return { last, sawChild }
 }
 
-function scanMarkdown(note: Text): FoldBlock[] {
+interface Scan {
+    /** The blocks of this text outside its columns; `n` counts those inside them too. */
+    own: (Omit<FoldBlock, 'id'> & { key: string; n: number })[]
+    /** Every block of the text, those in columns too, in the order of the text. */
+    all: { key: string; anchorFrom: number }[]
+}
+
+// A `Text` is immutable, so the note and all its columns share one scan of it.
+const markdownScans = new WeakMap<Text, Scan>()
+
+function scanMarkdown(note: Text): Scan {
+    const cached = markdownScans.get(note)
+    if (cached) return cached
     const doc = columnsAsWords(note)
-    const out: FoldBlock[] = []
+    const out: Scan = { own: [], all: [] }
     const occ = new Map<string, number>()
-    const push = (key: string, b: Omit<FoldBlock, 'id'>) => {
+    const count = (key: string, anchorFrom: number): number => {
         const n = occ.get(key) ?? 0
         occ.set(key, n + 1)
-        out.push({ ...b, id: `${key}|${n}` })
+        out.all.push({ key, anchorFrom })
+        return n
+    }
+    const blocks = columnsIn(note)
+    let next = 0
+    const countColumns = (upTo: number) => {
+        for (; next < blocks.length && blocks[next]!.from < upTo; next++)
+            for (const column of blocks[next]!.columns) {
+                if (column.empty) continue
+                for (const b of scanMarkdown(Text.of(column.text.split('\n'))).all) count(b.key, column.from + b.anchorFrom)
+            }
+    }
+    const push = (key: string, b: Omit<FoldBlock, 'id'>) => {
+        countColumns(b.anchorFrom)
+        out.own.push({ ...b, key, n: count(key, b.anchorFrom) })
     }
 
     // Track the indentation of the enclosing list items so nesting depth comes from
@@ -217,6 +245,8 @@ function scanMarkdown(note: Text): FoldBlock[] {
         // wrapped paragraph inside an item) leaves the stack untouched.
         if (indentCols(text) === 0) stack.length = 0
     }
+    countColumns(Infinity)
+    markdownScans.set(note, out)
     return out
 }
 
@@ -246,12 +276,23 @@ function scanYaml(doc: Text): FoldBlock[] {
     return out
 }
 
-/** Scan a document for every block that has collapsible content beneath it. */
+/** Scan a document for every block that has collapsible content beneath it. `before`: for one side
+ *  by side column, how often each key occurs in the note ahead of it (`foldCountsBefore`). */
 export function scanFoldables(
     doc: Text,
     mode: FoldMode = 'markdown',
+    before?: Map<string, number>,
 ): FoldBlock[] {
-    return mode === 'yaml' ? scanYaml(doc) : scanMarkdown(doc)
+    if (mode === 'yaml') return scanYaml(doc)
+    return scanMarkdown(doc).own.map(({ key, n, ...b }) => ({ ...b, id: `${key}|${(before?.get(key) ?? 0) + n}` }))
+}
+
+/** How often each fold key occurs in the note before position `at`. */
+export function foldCountsBefore(note: Text, at: number): Map<string, number> {
+    const counts = new Map<string, number>()
+    for (const b of scanMarkdown(note).all)
+        if (b.anchorFrom < at) counts.set(b.key, (counts.get(b.key) ?? 0) + 1)
+    return counts
 }
 
 // --- persistence (localStorage, per note path) -------------------------------
@@ -338,21 +379,21 @@ const toggleLock = StateEffect.define<string>() // right-click: lock ⇄ unlock 
 interface FoldState {
     locked: Set<string> // persisted (right-click) — implies folded
     ephemeral: Set<string> // session-only (left-click) — lost on reload
+    blocks: FoldBlock[] // the text's foldables, under the ids `deco` was built with
     deco: DecorationSet
 }
 
 const foldableLine = Decoration.line({ class: 'cm-foldable-line' })
 
 function buildDeco(
-    doc: Text,
-    mode: FoldMode,
+    blocks: FoldBlock[],
     folded: Set<string>,
     locked: Set<string>,
     hasGutter: boolean,
 ): DecorationSet {
     const ranges: Range<Decoration>[] = []
     let coveredUntil = -1 // skip blocks whose anchor falls inside an already-folded region
-    for (const b of scanFoldables(doc, mode)) {
+    for (const b of blocks) {
         if (b.anchorFrom <= coveredUntil) continue
         const isFolded = folded.has(b.id)
         // Headings vary wildly in font-size, so a fixed px offset keeps the triangle a
@@ -640,13 +681,23 @@ export function foldBlocks(
     const path = getPath()
     const hasGutter = opts.hasGutter ?? false
 
+    // A column numbers its blocks on from the ones ahead of it in the note.
+    const blocksOf = (state: EditorState): FoldBlock[] => {
+        const host = state.facet(columnHostFacet)
+        const at = state.field(columnPlace, false)
+        const before = host && at !== undefined ? foldCountsBefore(host.root.state.doc, at) : undefined
+        return scanFoldables(state.doc, mode, before)
+    }
+
     const field = StateField.define<FoldState>({
         create(state) {
+            const blocks = blocksOf(state)
             const locked = loadLocked(path)
             return {
                 locked,
                 ephemeral: new Set(),
-                deco: buildDeco(state.doc, mode, locked, locked, hasGutter),
+                blocks,
+                deco: buildDeco(blocks, locked, locked, hasGutter),
             }
         },
         update(value, tr) {
@@ -680,7 +731,16 @@ export function foldBlocks(
                 }
             }
 
-            if (tr.docChanged) changed = true
+            const moved = tr.effects.some(e => e.is(setColumnPlace))
+            let blocks = value.blocks
+            if (tr.docChanged || moved) {
+                blocks = blocksOf(tr.state)
+                // this arrives on each keystroke typed above a column, mostly with nothing to renumber
+                const same =
+                    !tr.docChanged &&
+                    blocks.every((b, i) => b.id === value.blocks[i]?.id)
+                if (!same) changed = true
+            }
             // Selection-only transactions don't touch folds — reuse the prior decorations
             // (positions are unchanged), which keeps cursor movement cheap.
             if (!changed) return value
@@ -689,7 +749,8 @@ export function foldBlocks(
             return {
                 locked,
                 ephemeral,
-                deco: buildDeco(tr.state.doc, mode, folded, locked, hasGutter),
+                blocks,
+                deco: buildDeco(blocks, folded, locked, hasGutter),
             }
         },
         provide: f => EditorView.decorations.from(f, v => v.deco),
@@ -717,7 +778,7 @@ export function foldBlocks(
                 : folded
                   ? 'none'
                   : 'collapse'
-        const b = scanFoldables(view.state.doc, mode).find(x => x.id === id)
+        const b = st.blocks.find(x => x.id === id)
 
         // When collapsing a region that contains the caret/selection, pull the caret back to
         // the still-visible anchor line so it isn't stranded inside the now-hidden text.

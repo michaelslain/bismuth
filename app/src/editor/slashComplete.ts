@@ -28,6 +28,9 @@ import { extractFrontmatterBoundary } from './frontmatterUtils'
 import { todayISO } from '../../../core/src/dates'
 import { insertViaQueryBuilder } from './queryBuilderInsert'
 
+// What stands before the `/` on a list line.
+const LIST_MARKER = /^\s*(?:[-*+]|\d+[.)])\s+$/
+
 // Today's date as an extra, dynamic item (can't live in the static catalog). YYYY-MM-DD to
 // match the vault's daily-note / frontmatter date convention.
 function dateItem(): SlashItem {
@@ -120,19 +123,33 @@ export function slashSource(
                 }
                 const snippet = parseSnippet(item.snippet)
                 let { text, caret } = snippet
-                if (item.part && !item.reTrigger) {
-                    // Drawn at once, so the caret goes on an empty line under it.
+                let start = applyFrom
+                if (item.part || item.id.startsWith('columns-')) {
                     const { doc } = view.state
                     const line = doc.lineAt(applyTo)
-                    if (doc.sliceString(applyTo, line.to).trim()) text += '\n\n'
-                    else if (line.number === doc.lines || doc.line(line.number + 1).text.trim()) text += '\n'
-                    caret = snippet.text.length + 1
+                    // Columns and parts are blocks, which a list marker in front would undo.
+                    const unmarked = LIST_MARKER.test(doc.sliceString(line.from, applyFrom))
+                    const drawnPart = item.part && !item.reTrigger
+                    let above = ''
+                    if (unmarked) {
+                        start = line.from
+                        if (line.number > 1 && doc.line(line.number - 1).text.trim()) above = '\n'
+                    }
+                    if (drawnPart || unmarked) {
+                        if (doc.sliceString(applyTo, line.to).trim()) text += '\n\n'
+                        else if (line.number === doc.lines) text += drawnPart ? '\n' : ''
+                        else if (doc.line(line.number + 1).text.trim()) text += '\n'
+                    }
+                    // Drawn at once, so the caret goes on an empty line under it.
+                    if (drawnPart) caret = snippet.text.length + 1
+                    text = above + text
+                    caret += above.length
                 }
                 view.dispatch({
-                    changes: { from: applyFrom, to: applyTo, insert: text },
-                    selection: { anchor: applyFrom + caret },
+                    changes: { from: start, to: applyTo, insert: text },
+                    selection: { anchor: start + caret },
                     annotations: pickedCompletion.of(completion),
-                    effects: item.part && item.reTrigger ? openSource.of(applyFrom + caret) : [],
+                    effects: item.part && item.reTrigger ? openSource.of(start + caret) : [],
                 })
                 if (item.reTrigger) startCompletion(view)
             },

@@ -17,6 +17,8 @@ export type PaletteFrameProps = {
     label?: string
     /** Escape hatch for a caller that needs the panel DOM node (see ModalProps.panelRef). */
     panelRef?: (el: HTMLDivElement) => void
+    /** See ModalProps.overPopovers. */
+    overPopovers?: boolean
     placeholder: string
     value: string
     onInput: (value: string) => void
@@ -33,6 +35,7 @@ function PaletteFrame(props: PaletteFrameProps) {
             onClose={props.onClose}
             label={props.label}
             panelRef={props.panelRef}
+            overPopovers={props.overPopovers}
             class={`${styles['palette-panel']} ${props.class ?? ''}`}
         >
             <SearchBar

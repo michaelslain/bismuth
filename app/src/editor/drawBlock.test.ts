@@ -18,6 +18,7 @@
 // Mounting uses drawBlockExtension() directly against a real (happy-dom) EditorView; no Solid
 // widget content is exercised (the widget is a bare sized <div>, not a mounted component), so
 // unlike graphBlock.test.ts there is no Solid/mountSolid mock to install.
+import { columnHostFacet, type ColumnHost } from './columnHost'
 import { GlobalWindow } from 'happy-dom'
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
 import { EditorState, type Extension } from '@codemirror/state'
@@ -633,4 +634,11 @@ describe('the whole drawing is the drag surface', () => {
         expect(gesture.down.defaultPrevented).toBe(false)
         expect(fresh.state.doc.toString()).toBe(before)
     })
+})
+
+test('a column that starts with `---` offers its first lines as places to drop', () => {
+    const note = '---\n\nwords\n\n---\n\n```draw block\n' + PAYLOAD + '\n```\n'
+    const drawing = scanDrawBlocks(note)[0]!
+    expect(dropSlots(mount(note), drawing).minAfterLine).toBe(5)
+    expect(dropSlots(mount(note, [columnHostFacet.of({} as ColumnHost)]), drawing).minAfterLine).toBe(0)
 })

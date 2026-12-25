@@ -3,7 +3,7 @@
 // A note dragged over another note's text. Between two parts, on a note already shown there or past
 // the text's right edge it goes in whole; over words it becomes a link, which this leaves alone.
 import type { EditorView } from '@codemirror/view'
-import { noteEditorAt, takesColumns, takesEdits } from './columnHost'
+import { columnHostFacet, noteEditorAt, takesColumns, takesEdits } from './columnHost'
 import type { EmbedPlace } from './embedPlace'
 import { partFor, type NoteSide } from './noteParts'
 
@@ -39,7 +39,7 @@ export function noteDropAt(root: EditorView, x: number, y: number): NoteDrop | n
     const inside = Math.min(Math.max(x, box.left + 2), box.right - 2)
     const embed = embedAt(view, inside, y)
     const pos = embed ? view.posAtDOM(embed) : view.posAtCoords({ x: inside, y }, false)
-    const part = partFor(doc, pos)
+    const part = partFor(doc, pos, !!view.state.facet(columnHostFacet))
 
     if (part && x > box.right) {
         // the first line's block takes in the page's title, which stays over both columns

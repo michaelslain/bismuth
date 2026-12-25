@@ -21,6 +21,8 @@ import {
     type Seam,
     type StrokeRef,
 } from './inkCommit'
+import { ChangeSet, Text } from '@codemirror/state'
+import { remapSeams } from './inkRemap'
 import { scaleStrokes, translateStrokes } from '../drawing/lasso'
 import { STANDALONE_PAD } from './drawBlock'
 import { standaloneHeight } from './drawBlockGeometry'
@@ -31,6 +33,9 @@ import {
     scanDrawBlocks,
     writeDrawBlock,
 } from '../../../core/src/drawing/drawBlocks'
+
+import { scanNoteInk } from '../../../core/src/drawing/noteInk'
+import { findColumns, writeColumns } from '../../../core/src/noteColumns'
 
 function removeDrawBlock(text: string, block: DrawBlock): string {
     const lines = text.split('\n')
@@ -1769,5 +1774,168 @@ describe('planReorder', () => {
         const out = planReorder(text, scanDrawBlocks(text)[0], 999)
         expect(out.endsWith('\n')).toBe(true)
         expect(scanDrawBlocks(out)).toHaveLength(1)
+    })
+})
+
+// Side by side columns: a stroke inside one column is written into that column, in the column's own
+// units; one that reaches further goes after the block. Nothing drawn is ever dropped.
+describe('ink over columns', () => {
+    const text = `above\n\n${writeColumns(['left', 'right one\n\nright two'])}\n\nend`
+    const line = (s: string, t = text) => t.split('\n').indexOf(s) + 1
+    const box = (minX: number, maxX: number) => ({ minX, maxX, minY: 100, maxY: 300 })
+    const table = (t = text): Seam[] => [
+        { y: 90, afterLine: line('above', t), origin: 0, scale: 1, standalone: false },
+        {
+            y: 300,
+            afterLine: line('<!-- /columns -->', t),
+            origin: 100,
+            scale: 1,
+            standalone: false,
+            columns: [
+                { line: line('left', t), box: box(0, 480), dx: 0, dy: 100, scale: 0.5, seams: [{ y: Infinity, afterLine: line('left', t), origin: 0, scale: 0.5 }] },
+                {
+                    line: line('right two', t),
+                    box: box(520, 1000),
+                    dx: 520,
+                    dy: 100,
+                    scale: 0.5,
+                    seams: [
+                        { y: 100, afterLine: line('right one', t), origin: 0, scale: 0.5 },
+                        { y: Infinity, afterLine: line('right two', t), origin: 50, scale: 0.5 },
+                    ],
+                },
+            ],
+        },
+        { y: Infinity, afterLine: line('end', t), origin: 310, scale: 1, standalone: false },
+    ]
+    const owners = (t: string) => {
+        const lines = t.split('\n')
+        return scanNoteInk(t).map(b => ({ on: lines[b.attachedToLine! - 1], strokes: b.strokes }))
+    }
+    const prose = (t: string) => t.replace(/```draw[^\n]*\n[^\n]*\n```\n?/g, '').replace(/\n{2,}/g, '\n\n')
+
+    test('a stroke in the right column is stored on the words under it, in that column', () => {
+        const out = planCommitStrokes(text, [pen([540, 170, 255, 600, 180, 255])], table())
+        const [only, ...rest] = owners(out)
+        expect(rest).toEqual([])
+        expect(only!.on).toBe('right two')
+        // x: (540 - 520) / 0.5; y: ((170 - 100) / 0.5) * 0.5 - 50
+        expect(only!.strokes[0]!.pts.slice(0, 2)).toEqual([40, 20])
+        // drawn 5 wide, painted at half scale
+        expect(only!.strokes[0]!.w).toBe(10)
+        expect(prose(out)).toBe(prose(text))
+    })
+
+    test('a stroke across both columns goes after the block', () => {
+        const out = planCommitStrokes(text, [pen([300, 150, 255, 700, 160, 255])], table())
+        expect(owners(out).map(o => o.on)).toEqual(['<!-- /columns -->'])
+        expect(prose(out)).toBe(prose(text))
+    })
+
+    test('strokes in, across and around the columns are all kept', () => {
+        const drawn = [
+            pen([10, 10, 255, 20, 20, 255]),
+            pen([10, 150, 255, 20, 160, 255]),
+            pen([540, 120, 255, 600, 130, 255]),
+            pen([540, 170, 255, 600, 180, 255]),
+            pen([300, 150, 255, 700, 160, 255]),
+            pen([10, 330, 255, 20, 340, 255]),
+        ]
+        const out = planCommitStrokes(text, drawn, table())
+        expect(owners(out).map(o => o.on)).toEqual(['above', 'left', 'right one', 'right two', '<!-- /columns -->', 'end'])
+        expect(owners(out).flatMap(o => o.strokes)).toHaveLength(6)
+    })
+
+    test('a column that went away since leaves its ink on the block, or on the note', () => {
+        const stroke = [pen([540, 170, 255, 600, 180, 255])]
+        const fewer = `above\n\n${writeColumns(['left'])}\n\nend`
+        for (const [now, seams] of [
+            [fewer, table(fewer).map(s => ({ ...s }))],
+            ['above\n\nleft\n\nend', table().map((s, i) => ({ ...s, afterLine: [1, 3, 5][i]! }))],
+        ] as const)
+            expect(scanNoteInk(planCommitStrokes(now, stroke, [...seams])).flatMap(b => b.strokes)).toHaveLength(1)
+    })
+
+    test('an empty column takes ink without touching the other', () => {
+        const empty = `above\n\n${writeColumns(['left', ''])}\n\nend`
+        const seams = table(empty)
+        Object.assign(seams[1]!.columns![1]!, { seams: [], line: line('<!-- column -->', empty) })
+        const out = planCommitStrokes(empty, [pen([540, 170, 255, 600, 180, 255])], seams)
+        expect(scanNoteInk(out).flatMap(b => b.strokes)).toHaveLength(1)
+        expect(findColumns(out.split('\n'))[0]!.columns).toHaveLength(2)
+        expect(prose(out)).toContain('left')
+    })
+
+    test('erasing one stroke in a column leaves the rest of the note as it was', () => {
+        const out = planCommitStrokes(text, [pen([540, 170, 255, 600, 180, 255])], table())
+        const [block] = scanNoteInk(out)
+        const erased = planErase(out, { fromLine: block!.fromLine, index: 0, stroke: block!.strokes[0]! })
+        expect(erased.ok && prose(erased.text)).toBe(prose(text))
+    })
+
+    // After an edit by somebody else while the ink waits: the table follows it.
+    const after = (from: number, to: number, insert = '', t = text) => {
+        const before = Text.of(t.split('\n'))
+        const changes = ChangeSet.of({ from, to, insert }, before.length)
+        const now = changes.apply(before)
+        return { now: now.toString(), seams: remapSeams(changes, before, now, table(t)) }
+    }
+
+    test('a column removed or added before the one drawn on does not take its ink', () => {
+        const stroke = [pen([540, 170, 255, 600, 180, 255])]
+        for (const { now, seams } of [
+            after(text.indexOf('left'), text.indexOf('right one')),
+            after(text.indexOf('left'), text.indexOf('left'), 'new\n\n<!-- column -->\n\n'),
+        ])
+            expect(owners(planCommitStrokes(now, stroke, seams)).map(o => o.on)).toEqual(['right two'])
+    })
+
+    test('ink on a column taken away meanwhile stays on the block, not on a neighbour', () => {
+        const { now, seams } = after(text.indexOf('left'), text.indexOf('right one'))
+        const out = planCommitStrokes(now, [pen([10, 150, 255, 20, 160, 255])], seams)
+        expect(owners(out).map(o => o.on)).toEqual(['<!-- /columns -->'])
+    })
+
+    test('ink on an empty first column taken away meanwhile does not go to the next one', () => {
+        const t = `above\n\n${writeColumns(['', 'right one\n\nright two'])}\n\nend`
+        const before = Text.of(t.split('\n'))
+        const seams = table(t)
+        Object.assign(seams[1]!.columns![0]!, { seams: [], line: line('<!-- columns -->', t) })
+        const changes = ChangeSet.of({ from: t.indexOf('<!-- columns -->') + 16, to: t.indexOf('right one') }, before.length)
+        const now = changes.apply(before)
+        const out = planCommitStrokes(now.toString(), [pen([10, 150, 255, 20, 160, 255])], remapSeams(changes, before, now, seams))
+        expect(owners(out).map(o => o.on)).toEqual(['<!-- /columns -->'])
+    })
+
+    test('a drawing right above the block and a column are both kept in one flush', () => {
+        const t = insertDrawBlock(text, 2, [pen([10, 20, 255, 60, 30, 255])], true)
+        const seams = table(t)
+        seams.splice(1, 0, { y: 98, afterLine: line('```draw block', t) - 1, origin: 91, scale: 1, standalone: true })
+        const out = planCommitStrokes(t, [pen([10, 94, 255, 20, 95, 255]), pen([10, 150, 255, 20, 160, 255]), pen([540, 170, 255, 600, 180, 255])], seams)
+        expect(owners(out).map((o): unknown[] => [o.on, o.strokes.length])).toEqual([
+            [undefined, 1],
+            ['left', 1],
+            ['right two', 1],
+            ['<!-- /columns -->', 1],
+        ])
+        expect(prose(out)).toBe(prose(t))
+    })
+
+    test('ink low on a drawing right above the block stays off the column under it', () => {
+        const t = insertDrawBlock(text, 2, [pen([10, 20, 255, 60, 30, 255])], true)
+        const seams = table(t)
+        seams.splice(1, 0, { y: 110, afterLine: line('```draw block', t) - 1, origin: 91, scale: 1, standalone: true })
+        const out = planCommitStrokes(t, [pen([10, 102, 255, 20, 104, 255])], seams)
+        expect(owners(out).map((o): unknown => o.on)).toEqual([undefined, '<!-- /columns -->'])
+    })
+
+    test('under a code fence nobody closed, ink joins one drawing on the block', () => {
+        const open = `above\n\n${writeColumns(['```js\nleft', 'right one\n\nright two'])}\n\nend`
+        const seams = table(open)
+        seams[1]!.columns![0]!.seams.unshift({ y: 60, afterLine: line('```js', open) - 1, origin: 0, scale: 0.5 })
+        const inside = planCommitStrokes(open, [pen([10, 110, 255, 20, 170, 255])], seams)
+        expect(owners(inside).map(o => [o.on, o.strokes.length])).toEqual([['<!-- /columns -->', 1]])
+        const twice = planCommitStrokes(inside, [pen([300, 150, 255, 700, 160, 255])], table(inside))
+        expect(owners(twice).map(o => [o.on, o.strokes.length])).toEqual([['<!-- /columns -->', 2]])
     })
 })

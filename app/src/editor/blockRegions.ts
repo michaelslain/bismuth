@@ -162,8 +162,9 @@ export function quoteRunText(doc: Text, fromLine: number): string {
 }
 
 /** Scan the whole document once and return the block-region sets.
- *  Called only when the document content changes (or on first construction). */
-export function computeBlockRegions(note: Text): BlockRegions {
+ *  Called only when the document content changes (or on first construction). `inColumn`: the text is
+ *  one side by side column's, where a first `---` is a rule and not the start of properties. */
+export function computeBlockRegions(note: Text, inColumn = false): BlockRegions {
     const columnLines = new Set<number>()
     for (const s of columnsIn(note))
         for (let n = note.lineAt(s.from).number; n <= note.lineAt(s.to).number; n++) columnLines.add(n)
@@ -222,7 +223,7 @@ export function computeBlockRegions(note: Text): BlockRegions {
     const frontmatterLines = new Set<number>()
     let frontmatterOpen: number | null = null
     let frontmatterClose: number | null = null
-    const fmRange = extractFrontmatterBoundary(full)
+    const fmRange = inColumn ? null : extractFrontmatterBoundary(full)
     if (fmRange) {
         const firstLine = doc.lineAt(fmRange.from).number // line after the opening fence
         const lastBodyLine =

@@ -142,6 +142,7 @@ const CommentCard: Component<CommentCardProps> = props => {
                     value={editText()}
                     onInput={setEditText}
                     oneRow
+                    columns={false}
                     aria-label="edit comment"
                     noteNames={props.noteNames}
                     class={styles.field}
@@ -189,6 +190,7 @@ const CommentCard: Component<CommentCardProps> = props => {
                                 placeholder="comment"
                                 aria-label="new comment"
                                 oneRow
+                                columns={false}
                                 noteNames={props.noteNames}
                                 class={styles.field}
                                 focusRef={f => (focusField = f)}
@@ -258,6 +260,7 @@ const CommentCard: Component<CommentCardProps> = props => {
                             placeholder="reply"
                             aria-label="write a reply"
                             oneRow
+                            columns={false}
                             noteNames={props.noteNames}
                             class={styles.field}
                             focusRef={f => (focusField = f)}

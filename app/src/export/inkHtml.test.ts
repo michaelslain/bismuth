@@ -10,6 +10,7 @@ import { INK_LOGICAL_W, type Stroke } from '../../../core/src/drawing/model'
 import { DEFAULT_STANDALONE_PAD } from '../editor/inkCommit'
 import type { InkBox } from '../../../core/src/drawing/model'
 import type { ExportDeps } from './types'
+import { columnText, findColumns, writeColumns } from '../../../core/src/noteColumns'
 
 /** A two-point stroke spanning the given box, so a test can state the geometry it expects
  *  rather than deriving it from a blob. */
@@ -194,5 +195,39 @@ describe('inkifyMarkdown', () => {
         expect(out.text).toBe(plain)
         expect(out.css).toBe('')
         expect(boxes).toEqual([])
+    })
+})
+
+describe('ink and side by side columns', () => {
+    const columns = (left: string, right: string, after = '') =>
+        `Above.\n\n${writeColumns([left, right])}${after}\n\nEnd.\n`
+
+    test('ink in a column wraps the words it is on, inside that column', () => {
+        const text = columns('left', `right\n${fence('draw', ANNOTATION)}`)
+        const out = inkMarkdown(text, planInkPlacements(text), () => 'data:image/png;base64,A')
+        const [block] = findColumns(out.split('\n'))
+        const [left, right] = block!.columns.map(c => columnText(out.split('\n'), c))
+        expect(left).toBe('left')
+        expect(right).toContain('bismuth-ink-wrap')
+        expect(right).toContain('bismuth-ink-attached')
+        expect(right!.match(/<div/g)!.length).toBe(right!.match(/<\/div>/g)!.length)
+    })
+
+    test('ink adds no blank line of its own to a note that has one there', () => {
+        const text = `one\n\ntwo\n${fence('draw', ANNOTATION)}\n\nthree\n`
+        const out = inkMarkdown(text, planInkPlacements(text), () => 'data:image/png;base64,A')
+        expect(out).not.toMatch(/\n\n\n/)
+        expect(out).toMatch(/two\n\n<div/)
+        expect(out).toMatch(/<\/div>\n\nthree/)
+    })
+
+    test('ink over the whole block hangs from above it and leaves the columns whole', () => {
+        const text = columns('left', 'right', `\n${fence('draw', ANNOTATION)}`)
+        expect(planInkPlacements(text).map(p => p.shape)).toEqual(['over'])
+        const out = inkMarkdown(text, planInkPlacements(text), () => 'data:image/png;base64,A')
+        expect(findColumns(out.split('\n'))[0]!.columns).toHaveLength(2)
+        expect(out.indexOf('bismuth-ink-over')).toBeGreaterThan(out.indexOf('Above.'))
+        expect(out.indexOf('bismuth-ink-over')).toBeLessThan(out.indexOf('<!-- columns -->'))
+        expect(out).not.toContain('```draw')
     })
 })

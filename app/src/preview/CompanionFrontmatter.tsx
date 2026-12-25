@@ -103,7 +103,7 @@ function CompanionFrontmatter(props: CompanionFrontmatterProps) {
                     <FoldedFence summary={summarizeFrontmatter(store.frontmatter())} />
                 </Show>
                 <div class={styles.field}>
-                    <MarkdownField value={store.frontmatter()} onInput={onInput} />
+                    <MarkdownField value={store.frontmatter()} onInput={onInput} columns={false} />
                 </div>
             </div>
         </Show>

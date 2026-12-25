@@ -58,10 +58,7 @@ import {
     type ChangeDesc,
     type Text,
 } from '@codemirror/state'
-import {
-    scanDrawBlocks,
-    type DrawBlock,
-} from '../../../core/src/drawing/drawBlocks'
+import type { DrawBlock } from '../../../core/src/drawing/drawBlocks'
 import { INK_LOGICAL_W } from '../../../core/src/drawing/model'
 import type { Stroke } from '../../../core/src/drawing/model'
 import { drawStroke, type Ctx2D } from '../../../core/src/drawing/render2d'
@@ -86,11 +83,13 @@ import {
     type Seam,
 } from './inkCommit'
 import { remapSeams } from './inkRemap'
+import { measured, watchColumns } from './columnHost'
 import { minimalChange } from './normalizeFrontmatter'
 import {
     computePaintedBlocks,
     computeSeams,
     contentGeomOf,
+    noteInk,
 } from './ink/inkBlocks'
 import {
     erasedKey,
@@ -200,11 +199,7 @@ export function InkOverlay(props: {
     const blocks = createMemo<DrawBlock[]>(() => {
         docTick()
         const v = props.view()
-        if (!v) return []
-        const text = v.state.doc.toString()
-        // Same fast path computeBlockRegions uses: no fence, no scan.
-        if (text.indexOf('```draw') === -1) return []
-        return scanDrawBlocks(text)
+        return v ? noteInk(v.state.doc) : []
     })
 
     const pendingStrokes = (): Stroke[] => pendingStrokesOf(ops())
@@ -258,7 +253,7 @@ export function InkOverlay(props: {
 
 
     const paintedBlocks = (): PaintedBlock[] =>
-        computePaintedBlocks(contentGeom(), blocks())
+        computePaintedBlocks(contentGeom())
 
     // -- Lasso selection --
     /** The block the current selection lives in, as it is painted right now. */
@@ -364,9 +359,9 @@ export function InkOverlay(props: {
     }
 
     /** Turn the in-flight transform into a document edit. This is where PAINTED coordinates
-     *  become STORED ones, and the conversion is not uniform: a y delta divides by the block's
-     *  `yScale` (an attached fence stores pixels, not logical units) and a scale ORIGIN has to
-     *  shed the block's paint offset before it does. The FACTOR needs no conversion at all —
+     *  become STORED ones, and the conversion is not uniform: a delta divides by the block's
+     *  `xScale` and `yScale` (an attached fence stores its y in pixels, a column both in its own
+     *  units) and a scale ORIGIN has to shed the block's paint offset before it does. The FACTOR needs no conversion at all —
      *  scaling is linear, so it is the same number in both spaces. */
     const commitSelectionEdit = () => {
         const pv = untrack(preview)
@@ -383,10 +378,10 @@ export function InkOverlay(props: {
             sel.indices,
             strokes =>
                 pv.kind === 'move'
-                    ? translateStrokes(strokes, pv.dx, pv.dy / pb.yScale)
+                    ? translateStrokes(strokes, pv.dx / pb.xScale, pv.dy / pb.yScale)
                     : scaleStrokes(
                           strokes,
-                          pv.ox,
+                          (pv.ox - pb.dx) / pb.xScale,
                           (pv.oy - pb.dy) / pb.yScale,
                           pv.factor,
                       ),
@@ -429,8 +424,11 @@ export function InkOverlay(props: {
     }
 
     /** One entry per markdown block, ascending by `y` (see inkBlocks.ts's computeSeams). */
-    const buildSeams = (): Seam[] => computeSeams(contentGeom(), blocks())
-
+    const buildSeams = (): Seam[] => {
+        const v = props.view()
+        if (v) measured(v)
+        return computeSeams(contentGeom())
+    }
 
     // ── Painting ────────────────────────────────────────────────────────────────────────────
     const ctxOf = (c: HTMLCanvasElement): Ctx2D & CanvasRenderingContext2D =>
@@ -624,7 +622,8 @@ export function InkOverlay(props: {
      *
      *  **Nothing is discarded until the plan is known.** An erase that cannot apply is reported
      *  and dropped only after the document has been consulted, never silently. */
-    const flushNow = (): void => {
+    const flushNow = (): void => underPen(commitOps)
+    const commitOps = (): void => {
         clearTimeout(commitTimer)
         const pending = untrack(ops)
         if (!pending.length) return
@@ -656,6 +655,21 @@ export function InkOverlay(props: {
         textUndo.push(before)
         applyText(v, text)
     }
+    /** Run `change`, which writes the note or follows a write to it, under a stroke that may still
+     *  be on its way. The stroke stays where it is on the screen and is committed against the words
+     *  that are there now: the points it has move with the scroll that kept the view still, and the
+     *  seam table is read again. */
+    function underPen(change: () => void): void {
+        const v = untrack(props.view)
+        if (!current || !v?.dom.isConnected) return change()
+        const was = v.contentDOM.getBoundingClientRect().top
+        change()
+        sessionSeams = buildSeams()
+        const cr = v.contentDOM.getBoundingClientRect()
+        const dy = cr.width > 0 ? ((was - cr.top) * INK_LOGICAL_W) / cr.width : 0
+        current.pts = current.pts.map((n, i) => (i % 3 === 1 ? n + dy : n))
+        lastRaw.y += dy
+    }
     const scheduleCommit = () => {
         clearTimeout(commitTimer)
         commitTimer = setTimeout(flushNow, COMMIT_DELAY)
@@ -683,9 +697,8 @@ export function InkOverlay(props: {
         beforeDoc: Text,
         afterDoc: Text,
     ): void => {
-        // Not gated on `ops` being non-empty: a foreign change can land between pen-down (which
-        // captures the table) and pen-up (which logs the stroke), and the stroke in flight is
-        // committed against this table too.
+        // For the strokes already logged. One still under the pen gets a table of its own once
+        // they are committed (`underPen`).
         sessionSeams = remapSeams(changes, beforeDoc, afterDoc, sessionSeams)
         setOps(prev => remapOps(prev, changes, beforeDoc, afterDoc))
     }
@@ -768,8 +781,10 @@ export function InkOverlay(props: {
                                 // from inside an update is forbidden) and drop the snapshots,
                                 // which no longer describe this document.
                                 queueMicrotask(() => {
-                                    flushNow()
-                                    resetSession()
+                                    underPen(() => {
+                                        commitOps()
+                                        resetSession()
+                                    })
                                 })
                             }
                         }
@@ -780,7 +795,11 @@ export function InkOverlay(props: {
                 ),
             ),
         })
+        // A side by side column measures itself, and can move its ink with no change to the note's
+        // own height: a fold, a picture, a line in the shorter column.
+        const unwatch = watchColumns(v, () => setGeomTick(n => n + 1))
         onCleanup(() => {
+            unwatch()
             // The view may already be gone (Editor destroys it on a buffer/settings switch);
             // dispatching into a detached view throws, and there is nothing left to clean up.
             if (v.dom.isConnected) {
@@ -976,7 +995,9 @@ export function InkOverlay(props: {
         }
         // The document is non-editable in draw mode, so the seam table cannot move mid-gesture,
         // and nothing is dispatched between the strokes of one session either — so one table
-        // serves the whole flush.
+        // serves the whole flush. The strokes before this one wait for it: their fences would add
+        // lines under a table already read, and this stroke would land on the wrong words.
+        clearTimeout(commitTimer)
         sessionSeams = buildSeams()
         current = {
             t: ts.tool,
@@ -1033,7 +1054,7 @@ export function InkOverlay(props: {
                 current.pts = smoothStrokePoints(current.pts)
             }
             pushOp({ kind: 'add', stroke: current })
-        }
+        } else if (current && untrack(ops).length) scheduleCommit()
         current = null
         paintLive()
     }

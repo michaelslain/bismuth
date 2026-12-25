@@ -24,7 +24,7 @@ import {
     addIgnoredLint,
     normalizeDictWord,
 } from './harperStore'
-import { noteViewOf } from './columnHost'
+import { columnHostFacet, noteViewOf } from './columnHost'
 import { relintNeedsRefresh } from './relint'
 import { relintAllEditors } from '../editorRegistry'
 import { spellingOn, spellcheckKeyChange } from './noteSpellcheck'
@@ -273,7 +273,10 @@ export function harperSpellcheck(opts: HarperOpts): Extension {
             const spelling = spellingOn(noteViewOf(view).state.doc.toString(), opts.spelling)
             if (!spelling && !opts.grammar) return []
             await ensureSetup()
-            const { from, to } = opts.getBodyRange(doc)
+            // a column has no properties: all of it is body
+            const { from, to } = view.state.facet(columnHostFacet)
+                ? { from: 0, to: doc.length }
+                : opts.getBodyRange(doc)
             if (to <= from) return []
             const bodyText = doc.slice(from, to)
             const lints = await getLinter().lint(bodyText, {

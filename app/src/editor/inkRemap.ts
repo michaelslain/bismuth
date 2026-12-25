@@ -33,6 +33,7 @@
 // tables map through {@link remapSeams}, which always returns a table.
 import { MapMode, type ChangeDesc, type Text } from '@codemirror/state'
 import type { Seam } from './inkCommit'
+import { isColumnsMarker } from '../../../core/src/noteColumns'
 import { clamp } from '../math'
 
 /** Clamp a document position into `doc` before asking which line it is on. `mapPos` cannot
@@ -67,6 +68,15 @@ export function remapAnchorLine(
     return lineAt(after, pos)
 }
 
+/** Where a column's line is now, `null` when a deletion ran over its end. */
+function columnLine(changes: ChangeDesc, before: Text, after: Text, line: number): number | null {
+    if (line < 1 || line > before.lines) return null
+    const { to, text } = before.line(line)
+    // A column without text is named by the marker before it, which stays when the column goes.
+    const pos = changes.mapPos(to, -1, isColumnsMarker(text) ? MapMode.TrackAfter : MapMode.TrackDel)
+    return pos === null ? null : lineAt(after, pos)
+}
+
 /**
  * The same table, with every `afterLine` moved to where that line is now.
  *
@@ -89,6 +99,9 @@ export function remapAnchorLine(
  * paints over the words it was drawn on. The alternative hands the user's ink to a paragraph
  * they never drew over, which is the milder cousin of erasing the wrong stroke.
  *
+ * A side by side column whose line was deleted leaves the table: the ink drawn on it decorates the
+ * whole block, where the neighbour that took its place would show it over other words.
+ *
  * Never drops a seam: a table with a hole in it would silently re-band every stroke below it.
  * A line the change deleted collapses to wherever the deletion left it, which is the closest
  * surviving edge and is what `writeBand`'s own last-content guard then sanity-checks.
@@ -100,11 +113,16 @@ export function remapSeams(
     seams: Seam[],
 ): Seam[] {
     return seams.map(seam => {
+        const columns = seam.columns?.flatMap(c => {
+            const line = columnLine(changes, before, after, c.line)
+            return line === null ? [] : { ...c, line, seams: remapSeams(changes, before, after, c.seams) }
+        })
+        const kept = columns ? { ...seam, columns } : seam
         // 0 means "the very top of the note" rather than a line, and the top does not move.
-        if (seam.afterLine <= 0) return seam
-        if (seam.afterLine > before.lines) return seam
+        if (seam.afterLine <= 0) return kept
+        if (seam.afterLine > before.lines) return kept
         const pos = changes.mapPos(before.line(seam.afterLine).to, -1)
         const afterLine = lineAt(after, pos)
-        return afterLine === seam.afterLine ? seam : { ...seam, afterLine }
+        return afterLine === seam.afterLine ? kept : { ...kept, afterLine }
     })
 }

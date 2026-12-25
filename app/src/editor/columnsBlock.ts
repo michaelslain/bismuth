@@ -51,9 +51,21 @@ import { autoCloseBrackets } from './autoCloseBrackets'
 import { blockHeightKey, estimateBlockHeight } from './blockHeights'
 import { columnAt, columnEdit, columnsIn, dropColumn, markerBreaks, textChange, type ColumnsSpan } from './columnsDoc'
 import { setTableMergesEffect } from './tableWidget'
-import { columnHostFacet, focusAtCaret, noteViewOf, takesEdits, type ColumnHost } from './columnHost'
+import {
+    columnEditors,
+    columnHostFacet,
+    columnLaidOut,
+    columnPlace,
+    focusAtCaret,
+    noteViewOf,
+    propertiesOf,
+    setColumnPlace,
+    takesEdits,
+    type ColumnHost,
+} from './columnHost'
 import { cursor } from './cursorTheme'
 import { ExternalReload } from './reconcileDispatch'
+import { noteSpellcheck } from './noteSpellcheck'
 import { relintEffect, requestRelint } from './relint'
 import { noteNamesFacet, notePathFacet, tagNamesFacet } from './tableState'
 import { wrapSelection } from './wrapSelection'
@@ -255,7 +267,25 @@ const frozenAs = (note: EditorState): Extension => [
     EditorState.readOnly.of(note.readOnly),
 ]
 
-function mountColumn(parent: EditorView, block: HTMLElement, text: string, stack: () => Extension[]): Column {
+/** Where a column that starts at `from` in `parent`'s text starts in the whole note. */
+const placeFrom = (parent: EditorView, from: number): number =>
+    (parent.state.field(columnPlace, false) ?? 0) + from
+
+/** What a drawn block's widget holds: its columns' texts, where each starts, and their widths. */
+type Drawn = { texts: string[]; starts: number[]; shares: number[] }
+
+const drawnOf = (span: ColumnsSpan): Drawn => ({
+    texts: span.columns.map(c => c.text),
+    starts: span.columns.map(c => c.from),
+    shares: span.shares,
+})
+
+function mountColumn(
+    parent: EditorView,
+    block: HTMLElement,
+    { text, start }: { text: string; start: number },
+    stack: () => Extension[],
+): Column {
     const note = parent.state
     const host: ColumnHost = {
         root: noteViewOf(parent),
@@ -272,6 +302,7 @@ function mountColumn(parent: EditorView, block: HTMLElement, text: string, stack
             doc: text,
             extensions: [
                 columnHostFacet.of(host),
+                columnPlace.init(() => placeFrom(parent, start)),
                 frozen.of(frozenAs(note)),
                 notePathFacet.of(note.facet(notePathFacet)),
                 noteNamesFacet.of(note.facet(noteNamesFacet)),
@@ -292,6 +323,9 @@ function mountColumn(parent: EditorView, block: HTMLElement, text: string, stack
                 // The completion list opens over the note, not inside the column.
                 tooltips({ parent: host.root.dom }),
                 columnTheme,
+                EditorView.updateListener.of(u => {
+                    if (u.geometryChanged) columnLaidOut(u.view)
+                }),
                 EditorView.domEventHandlers({
                     focus: (_e, own) => {
                         forward(parent, block, own, [own.state.update({})])
@@ -321,7 +355,7 @@ function keepFocus(gone: Column) {
 }
 
 /** Bring a drawn block's columns to what the note holds. */
-function sync(parent: EditorView, block: HTMLElement, texts: string[], shares: number[], stack: () => Extension[]) {
+function sync(parent: EditorView, block: HTMLElement, { texts, starts, shares }: Drawn, stack: () => Extension[]) {
     const cols = drawn.get(block) ?? []
     while (cols.length > texts.length) {
         const gone = cols.pop()!
@@ -333,7 +367,7 @@ function sync(parent: EditorView, block: HTMLElement, texts: string[], shares: n
     texts.forEach((text, i) => {
         const col = cols[i]
         if (!col) {
-            const made = mountColumn(parent, block, text, stack)
+            const made = mountColumn(parent, block, { text, start: starts[i]! }, stack)
             cols.push(made)
             block.append(made.el)
             if (i > 0) mountLine(parent, block, made.el, i)
@@ -390,8 +424,7 @@ const disposeLine = (el: HTMLElement) => {
 
 class ColumnsWidget extends WidgetType {
     constructor(
-        readonly texts: string[],
-        readonly shares: number[],
+        readonly drawn: Drawn,
         private readonly stack: () => Extension[],
     ) {
         super()
@@ -399,15 +432,16 @@ class ColumnsWidget extends WidgetType {
 
     private memoKey?: string
     get heightKey(): string {
-        return (this.memoKey ??= blockHeightKey('columns', JSON.stringify([this.texts, this.shares])))
+        return (this.memoKey ??= blockHeightKey('columns', JSON.stringify([this.drawn.texts, this.drawn.shares])))
     }
     get estimatedHeight(): number {
         return estimateBlockHeight(this.heightKey)
     }
 
     eq(other: ColumnsWidget): boolean {
+        // Not where they start: `followNote` tells a drawn column when that moves.
         const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((x, i) => x === b[i])
-        return same(this.texts, other.texts) && same(this.shares, other.shares)
+        return same(this.drawn.texts, other.drawn.texts) && same(this.drawn.shares, other.drawn.shares)
     }
 
     toDOM(view: EditorView): HTMLElement {
@@ -418,7 +452,7 @@ class ColumnsWidget extends WidgetType {
         block.dataset.noteColumns = ''
         wrap.append(block)
         mountLine(view, block, block)
-        sync(view, block, this.texts, this.shares, this.stack)
+        sync(view, block, this.drawn, this.stack)
         // A column's height also changes with no edit of the note: a picture loads, a fold opens.
         const sized = new ResizeObserver(() => view.requestMeasure())
         sized.observe(block)
@@ -437,7 +471,7 @@ class ColumnsWidget extends WidgetType {
     updateDOM(dom: HTMLElement, view: EditorView): boolean {
         const block = rowOf(dom)
         if (!block) return false
-        sync(view, block, this.texts, this.shares, this.stack)
+        sync(view, block, this.drawn, this.stack)
         return true
     }
 
@@ -482,10 +516,12 @@ function settleCaret(view: EditorView, forwards: boolean, reveal: boolean) {
     const { anchor, head } = view.state.selection.main
     const spans = columnsIn(view.state.doc)
     const spot = columnAt(spans, { anchor, head }, forwards)
-    const inColumn = !view.hasFocus && view.contentDOM.contains(document.activeElement)
+    // A column's own text has the focus. Not a table cell, a control or a note shown in one: a change
+    // from elsewhere never takes the focus out of those.
+    const inColumn = columnEditors(view).some(v => v.contentDOM === document.activeElement)
     if (!spot) {
         // Undo, or an edit from elsewhere, took the caret out of the columns.
-        if (inColumn && document.activeElement?.closest('[data-note-column]')) view.focus()
+        if (inColumn) view.focus()
         return
     }
     const col = columnsAt(view, spans[spot.block]!)?.[spot.column]
@@ -525,6 +561,15 @@ function enterByRow(view: EditorView, down: boolean): boolean {
     return true
 }
 
+/** Whether an edit changed the note's own `spellcheck:` property. Never in a column. */
+function spellingSwitched(before: EditorState, after: EditorState): boolean {
+    const textOf = (state: EditorState) => {
+        const at = propertiesOf(state)
+        return at && state.sliceDoc(at.from, at.to)
+    }
+    return textOf(before) !== textOf(after) && noteSpellcheck(before.doc.toString()) !== noteSpellcheck(after.doc.toString())
+}
+
 /** Keeps the columns in step with what is not text: the caret, the find bar, read-only. */
 const followNote = (stack: () => Extension[]) => EditorView.updateListener.of(u => {
     const { view } = u
@@ -535,11 +580,11 @@ const followNote = (stack: () => Extension[]) => EditorView.updateListener.of(u 
     if (u.docChanged)
         for (const span of spans) {
             const cols = columnsAt(view, span)
-            const texts = span.columns.map(c => c.text)
+            const { texts } = drawnOf(span)
             if (!cols || (cols.length === texts.length && cols.every((c, i) => c.view.state.doc.toString() === texts[i])))
                 continue
             drifted = true
-            sync(view, cols[0]!.el.parentElement!, texts, span.shares, stack)
+            sync(view, cols[0]!.el.parentElement!, drawnOf(span), stack)
         }
     const own = u.transactions.length > 0 && u.transactions.every(tr => tr.annotation(fromColumn))
     if (u.selectionSet || u.docChanged) {
@@ -554,10 +599,31 @@ const followNote = (stack: () => Extension[]) => EditorView.updateListener.of(u 
         if (!own || reshaped || drifted) settleCaret(view, u.state.selection.main.head >= was, reveal && !own)
     }
     if (!spans.length) return
+    // Only the note's own editor starts this: a column has its edit before the note does, and a place
+    // read against the note as it was names the wrong comments and headings.
+    const moved = u.transactions.some(tr => tr.effects.some(e => e.is(setColumnPlace)))
+    if (moved || (u.docChanged && !u.state.facet(columnHostFacet))) {
+        let first = Infinity
+        u.changes.iterChangedRanges((_a, _b, from) => (first = Math.min(first, from)))
+        for (const span of spans)
+            columnsAt(view, span)?.forEach((col, i) => {
+                const at = span.columns[i]
+                if (!at) return
+                const { from } = at
+                const place = placeFrom(view, from)
+                // an edit before the column can change what comes before it and not where it starts
+                const nested = first <= at.to && columnsIn(col.view.state.doc).length > 0
+                if (moved || first < from || nested || col.view.state.field(columnPlace) !== place)
+                    col.view.dispatch({ effects: setColumnPlace.of(place) })
+            })
+    }
     const frozen =
         u.startState.facet(EditorView.editable) !== u.state.facet(EditorView.editable) ||
         u.startState.readOnly !== u.state.readOnly
-    const relint = u.transactions.some(tr => tr.effects.some(e => e.is(relintEffect)))
+    const relint =
+        u.transactions.some(tr => tr.effects.some(e => e.is(relintEffect))) ||
+        // the note's `spellcheck:` property holds for its columns, which do not see it change
+        (u.docChanged && spellingSwitched(u.startState, u.state))
     const query = findQuery(u.state)
     for (const span of spans)
         for (const col of columnsAt(view, span) ?? []) {
@@ -574,14 +640,7 @@ const followNote = (stack: () => Extension[]) => EditorView.updateListener.of(u 
 const decorate = (state: EditorState, stack: () => Extension[]): DecorationSet =>
     Decoration.set(
         columnsIn(state.doc).map(s =>
-            Decoration.replace({
-                widget: new ColumnsWidget(
-                    s.columns.map(c => c.text),
-                    s.shares,
-                    stack,
-                ),
-                block: true,
-            }).range(s.from, s.to),
+            Decoration.replace({ widget: new ColumnsWidget(drawnOf(s), stack), block: true }).range(s.from, s.to),
         ),
     )
 

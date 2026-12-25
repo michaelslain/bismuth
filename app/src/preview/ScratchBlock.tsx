@@ -15,8 +15,9 @@
 // is what made the old corner-overlap grip/X unclickable) — shows only on hover or focus-within, so
 // a block at rest reads as text on paper. It renders AFTER <MarkdownField> in DOM order so it is
 // never behind it even where the two happen to overlap.
-import { untrack } from 'solid-js'
+import { onMount, untrack } from 'solid-js'
 import type { ScratchBlock as ScratchBlockData } from '../../../core/src/scratchTypes'
+import { watchFieldLeave } from '../editor/fieldMenu'
 import type { NoteCandidate } from '../editor/wikilink'
 import MarkdownField from '../ui/MarkdownField'
 import styles from './ScratchBlock.module.css'
@@ -28,7 +29,7 @@ export type ScratchBlockProps = {
     autofocus: boolean
     interactive: boolean
     onText: (text: string) => void
-    /** Focus left the block (focusout with relatedTarget outside it). */
+    /** Focus left the block. */
     onLeave: () => void
     onDelete: () => void
     /** Move handle drag: host-px pointer position on each move, and on release. The first call
@@ -46,6 +47,7 @@ export type ScratchBlockProps = {
 function ScratchBlock(props: ScratchBlockProps) {
     let root!: HTMLDivElement
     let dragging = false
+    onMount(() => watchFieldLeave(root, () => props.onLeave()))
 
     /** Client px -> the host's px: the block is absolutely positioned inside the layer root, which
      *  is its offsetParent. */
@@ -89,11 +91,6 @@ function ScratchBlock(props: ScratchBlockProps) {
                 left: `${props.rect.left}px`,
                 top: `${props.rect.top}px`,
                 width: `${props.rect.w}px`,
-            }}
-            onFocusOut={e => {
-                const to = e.relatedTarget
-                if (to instanceof Node && root.contains(to)) return
-                props.onLeave()
             }}
         >
             <MarkdownField

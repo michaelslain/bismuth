@@ -2,7 +2,8 @@
 // editor's own CodeMirror stack fed a string. Headings, bullets at every depth, code, a table and
 // the fold triangles are all the note's.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
+import { writeColumns } from '../../../core/src/noteColumns'
 import NoteProse from './NoteProse'
 import { setTransport } from '../api'
 import { fakeTransport } from './_fakeTransport'
@@ -208,3 +209,39 @@ export const Diagram: Story = {
     },
 }
 
+
+/** Side by side columns in the text, each with what the text around them has: links, folds, tasks. */
+export const Columns: Story = {
+    render: () => (
+        <div style={{ width: '620px', 'padding-left': '40px' }}>
+            <NoteProse
+                text={`Two columns:\n\n${writeColumns([
+                    'Read [[Bread]] first.\n\n## Dough\n\nflour and water',
+                    '- [ ] rain jacket\n- [x] passport',
+                ])}`}
+                foldKey="story:note-prose-columns"
+                noteNames={() => BREAD}
+            />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await noteProseReady(canvasElement)
+        const link = await waitFor(() => {
+            const el = canvasElement.querySelector<HTMLElement>('[data-note-column] .cm-wikilink')
+            if (!el) throw new Error('the column has not drawn its link')
+            return el
+        })
+        await expect(canvasElement.querySelectorAll('[data-note-column] .cm-task-checkbox')).toHaveLength(2)
+        await expect(foldArrows(canvasElement).has('h|2|Dough|0')).toBe(true)
+        const opened: unknown[] = []
+        const open = (e: Event) => opened.push((e as CustomEvent).detail)
+        window.addEventListener('bismuth-open', open)
+        try {
+            const box = link.getBoundingClientRect()
+            fireEvent.mouseDown(link, { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 })
+            await expect(opened).toEqual(['Bread.md'])
+        } finally {
+            window.removeEventListener('bismuth-open', open)
+        }
+    },
+}

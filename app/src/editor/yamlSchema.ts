@@ -17,6 +17,7 @@ import { validateDocument } from '../../../core/src/schema/validate'
 import { hasRequired } from '../../../core/src/schema/namedSchemas'
 import type { Schema, ValidateMode } from '../../../core/src/schema/types'
 import { extractFrontmatterBoundary } from './frontmatterUtils'
+import { propertiesOf } from './columnHost'
 
 export interface YamlSchemaOpts {
     getSchema: () => Schema
@@ -137,7 +138,7 @@ function escapeRe(s: string): string {
 
 /** True when the cursor sits inside the frontmatter body — gates the completion sources. */
 export function isInFrontmatter(ctx: CompletionContext): boolean {
-    const fm = extractFrontmatterBoundary(ctx.state.doc.toString())
+    const fm = propertiesOf(ctx.state)
     return fm !== null && ctx.pos >= fm.from && ctx.pos <= fm.to
 }
 

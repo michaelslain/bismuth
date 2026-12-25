@@ -65,7 +65,7 @@ import { standaloneHeight } from './drawBlockGeometry'
 import { INK_LOGICAL_W } from '../../../core/src/drawing/model'
 import { insertionIndexForY } from '../dnd/geometry'
 import { planReorder } from './inkCommit'
-import { extractFrontmatterBoundary } from './frontmatterUtils'
+import { propertiesOf } from './columnHost'
 import { minimalChange } from './normalizeFrontmatter'
 import { blockHeightKey, estimateBlockHeight } from './blockHeights'
 
@@ -127,7 +127,7 @@ export function dropSlots(
         }
     }
 
-    const fm = extractFrontmatterBoundary(text)
+    const fm = propertiesOf(view.state)
     let minAfterLine = 0
     if (fm) {
         const firstBody = doc.lineAt(fm.from).number

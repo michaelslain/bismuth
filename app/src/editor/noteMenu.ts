@@ -18,7 +18,7 @@ export function putNote({ view, pos }: EmbedPlace, link: string, side: NoteSide)
     const into = column && host ? host.parent : view
     const { changes, caret } = column
         ? columnWith(column.span, column.column + 1, link)
-        : addNote(view.state.doc, Math.min(pos, view.state.doc.length), link, side)
+        : addNote(view.state.doc, Math.min(pos, view.state.doc.length), link, side, !!host)
     into.dispatch({ changes, userEvent: 'input' })
     if (link) return
     into.dispatch({ selection: { anchor: caret }, scrollIntoView: true })
@@ -38,6 +38,7 @@ export function noteMenuItems(view: EditorView): EditorMenuItem[] {
     if (!on.view.state.facet(takesColumns) || !takesEdits(on.view.state)) return []
     const put = (side: NoteSide) => () => putNote(place(), '', side)
     const rows: EditorMenuItem[] = [{ label: 'Note below', icon: 'ArrowDown', separatorBefore: true, onSelect: put('below') }]
+    // in a column there is always a side: a new column next to it
     if (on.view.state.facet(columnHostFacet) || partFor(on.view.state.doc, on.pos))
         rows.push({ label: 'Note beside', icon: 'ArrowRight', onSelect: put('beside') })
     return rows

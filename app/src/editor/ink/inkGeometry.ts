@@ -30,15 +30,20 @@ export type RedoEntry =
     | { kind: 'op'; op: InkOp }
     | { kind: 'text'; text: string }
 
-/** A block's ink plus how to place it, as the affine map `paintedY = storedY * yScale + dy`,
- *  both in ink-logical units.
+/** A block's ink plus how to place it, as the affine map `paintedX = storedX * xScale + dx`,
+ *  `paintedY = storedY * yScale + dy`, in the note's ink-logical units.
  *
  *  ATTACHED fences store their y in unscaled PIXELS against the TOP of the block they decorate,
  *  so `yScale` is `1 / contentScale` and `dy` is that block's top in logical units. STANDALONE
  *  fences are on the uniform logical scale against their own widget top, so `yScale` is 1. See
- *  inkCommit.ts's coordinate contract for why those two differ. */
+ *  inkCommit.ts's coordinate contract for why those two differ. x is stored in the units it paints
+ *  in, except in a side by side column, whose own width is its whole ink-logical width: there
+ *  `xScale` and `dx` place the column, and the pen's width scales with it. */
 export interface PaintedBlock {
+    /** The fence's line in the whole note. */
     fromLine: number
+    dx: number
+    xScale: number
     dy: number
     yScale: number
     strokes: Stroke[]
@@ -80,16 +85,18 @@ export type InkPreview =
  *  times a second. THE STROKES A FENCE DECODES TO ARE FROZEN: mutating one in place would leave
  *  this cache serving the old points under the same array identity, and nothing enforces that,
  *  so any future edit path must produce new arrays rather than writing through these. */
-const scaledCache = new WeakMap<Stroke[], { yScale: number; out: Stroke[] }>()
-export function scaleStrokeY(strokes: Stroke[], yScale: number): Stroke[] {
-    if (yScale === 1) return strokes
-    const hit = scaledCache.get(strokes)
-    if (hit && hit.yScale === yScale) return hit.out
+type Placed = Pick<PaintedBlock, 'dx' | 'xScale' | 'yScale'>
+const placedCache = new WeakMap<Stroke[], Placed & { out: Stroke[] }>()
+export function placeStrokes(strokes: Stroke[], { dx, xScale, yScale }: Placed): Stroke[] {
+    if (yScale === 1 && xScale === 1 && dx === 0) return strokes
+    const hit = placedCache.get(strokes)
+    if (hit && hit.yScale === yScale && hit.xScale === xScale && hit.dx === dx) return hit.out
     const out = strokes.map(s => ({
         ...s,
-        pts: s.pts.map((n, i) => (i % 3 === 1 ? n * yScale : n)),
+        w: s.w * xScale,
+        pts: s.pts.map((n, i) => (i % 3 === 0 ? n * xScale + dx : i % 3 === 1 ? n * yScale : n)),
     }))
-    scaledCache.set(strokes, { yScale, out })
+    placedCache.set(strokes, { dx, xScale, yScale, out })
     return out
 }
 
@@ -116,7 +123,7 @@ export const handlePoints = (box: InkBounds) => [
     { id: 'se' as const, x: box.maxX, y: box.maxY, ox: box.minX, oy: box.minY },
 ]
 
-/** One block's strokes as the canvas paints them, BEFORE the `dy` translate: y-scaled into
+/** One block's strokes as the canvas paints them, BEFORE the `dy` translate: placed in
  *  the painted logical space, with any in-flight lasso transform folded into the selected
  *  ones. Single definition of "where this ink is right now" — the paint, the selection box,
  *  the eraser's hit test and the lasso all read it, so none of them can disagree with the
@@ -126,7 +133,7 @@ export function shownStrokes(
     pv: InkPreview | null,
     sel: InkSelection | null,
 ): Stroke[] {
-    const base = scaleStrokeY(pb.strokes, pb.yScale)
+    const base = placeStrokes(pb.strokes, pb)
     if (!pv || !sel || sel.fromLine !== pb.fromLine) return base
     const out = base.slice()
     for (const i of sel.indices) {

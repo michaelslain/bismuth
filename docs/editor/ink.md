@@ -61,6 +61,10 @@ Drawing does not move the words in your note. Ink inside the span the note alrea
 
 An attached fence stores its ink relative to the top of the block it annotates. If you type into that paragraph, its top stays put and the ink stays on the words it marked. Horizontally, ink scales with the pane width, so a narrow pane squashes annotation ink sideways rather than letting it drift off its text; vertically it keeps its pixel offset because line heights do not change with pane width. A standalone drawing scales uniformly as one picture.
 
+### Draw on side by side columns
+
+Ink on [side by side columns](markdown.md#side-by-side-columns) belongs to the column it is drawn in. A stroke that stays inside one column is saved in that column, under the block it touches, so it moves with that text and exports there. A stroke that reaches across two columns is saved after the `<!-- /columns -->` line and belongs to the whole block. Ink under a column's last line stays with that line.
+
 ## Export a note with its ink
 
 `bismuth export <note> --format html|pdf|png` renders a note's ink as pictures in place. Each attached drawing is laid over the paragraph it annotates and each standalone drawing sits in the flow. Without this step the ink would export as a block of base64 text. See the [CLI reference](../cli/reference.md) for the other export flags.
@@ -83,6 +87,7 @@ Images and PDFs take ink with the same toggle key and toolbar, but the strokes l
 | Op log to document text, and pending erases carried across a foreign change | `app/src/editor/ink/inkSession.ts` |
 | Lasso and selection chrome painted on the canvas | `app/src/editor/ink/inkPaint.ts` |
 | Fence scan, read and write; free of CodeMirror and DOM imports | `core/src/drawing/drawBlocks.ts` |
+| Every fence of a note, those inside side by side columns included | `core/src/drawing/noteInk.ts` |
 | Stroke payload codec (version byte, deflate, base64) | `core/src/drawing/inkCodec.ts` |
 | Stroke-to-markdown commit planner (cut at seams, choose the owning fence) | `app/src/editor/inkCommit.ts` |
 | Fence widget: hides the source, reserves height, drag handle | `app/src/editor/drawBlock.ts` |
@@ -119,6 +124,8 @@ Strokes are captured in a logical space: x and y in the editor's reading column 
 - Attached fences store ink relative to the top of the annotated block, in unscaled pixels for y and logical units for x. The top is the stable edge, because markdown grows downward.
 - Standalone fences store ink in the uniform logical space. Its widget top is the block boundary above it, and the ink keeps its distance below that boundary. Normalizing the ink to the fence's padding is the last resort, used only when the note has no edge to measure against.
 
+A side by side column is a surface of its own with the same rules: its strokes are stored in the column editor's own logical space, pen width included. `computeSeams` gives a columns block one band that carries a table per column, `planCommitStrokes` writes a piece that stays inside a column's box into that column's text, and `computePaintedBlocks` maps the column's drawings back with `dx` and `xScale`. `core/src/drawing/noteInk.ts` finds every fence of a note, those in columns included.
+
 ### Why a drawing cannot displace text
 
 A standalone fence reserves `standaloneHeight` (its lowest ink plus a pad) and an attached fence reserves nothing, so a standalone fence with prose below it would push the rest of the note down by every unit of ink added past its lowest ink. `inkCommit.ts` prevents this with three rules:
@@ -131,10 +138,10 @@ Regression coverage: `inkCommit.test.ts` (pure text-to-text plans, including the
 
 ### Export placement
 
-`inkifyMarkdown` in `inkHtml.ts` rasterizes each fence to a transparent PNG through `ExportDeps.drawingToPng` (with a `box` argument), the same seam a `.draw` export uses, then rewrites the markdown before it renders. An attached drawing wraps the annotated block in a `position: relative` container and places the picture absolutely at `width: 100%; height: <its own px>`, so x scales with the column and y stays unscaled, matching the editor. A standalone drawing is a block image at `width: 100%; height: auto`. A note with no ink exports unchanged.
+`inkifyMarkdown` in `inkHtml.ts` rasterizes each fence to a transparent PNG through `ExportDeps.drawingToPng` (with a `box` argument), the same seam a `.draw` export uses, then rewrites the markdown before it renders. An attached drawing wraps the annotated block in a `position: relative` container and places the picture absolutely at `width: 100%; height: <its own px>`, so x scales with the column and y stays unscaled, matching the editor. Ink over a whole columns block hangs from a line of no height above the block, because each column renders as a document of its own. A standalone drawing is a block image at `width: 100%; height: auto`. A note with no ink exports unchanged.
 
 ### Embeds and the server
 
 `kindForTarget` in `app/src/editor/embedSpec.ts` returns `null` for the `.draw` extension, so `![[Sketch.draw]]` is not an embed and stays as plain text. A stroke commit is an ordinary note write, classified, cached and indexed like typing, and a note's ink needs no handling on rename, move or delete beyond the note itself.
 
-Source: `core/src/drawing/drawBlocks.ts`, `core/src/drawing/inkCodec.ts`, `core/src/drawing/model.ts`, `core/src/drawing/render2d.ts`, `core/src/keybindings.ts`, `app/src/editor/InkOverlay.tsx`, `app/src/editor/ink/inkGeometry.ts`, `app/src/editor/ink/inkBlocks.ts`, `app/src/editor/ink/inkSession.ts`, `app/src/editor/ink/inkPaint.ts`, `app/src/editor/inkCommit.ts`, `app/src/editor/inkRemap.ts`, `app/src/editor/drawBlock.ts`, `app/src/editor/drawBlockGeometry.ts`, `app/src/editor/drawScrollSpace.ts`, `app/src/editor/embedSpec.ts`, `app/src/export/inkHtml.ts`, `app/src/Editor.tsx`
+Source: `core/src/drawing/drawBlocks.ts`, `core/src/drawing/noteInk.ts`, `core/src/drawing/inkCodec.ts`, `core/src/drawing/model.ts`, `core/src/drawing/render2d.ts`, `core/src/keybindings.ts`, `app/src/editor/InkOverlay.tsx`, `app/src/editor/ink/inkGeometry.ts`, `app/src/editor/ink/inkBlocks.ts`, `app/src/editor/ink/inkSession.ts`, `app/src/editor/ink/inkPaint.ts`, `app/src/editor/inkCommit.ts`, `app/src/editor/inkRemap.ts`, `app/src/editor/drawBlock.ts`, `app/src/editor/drawBlockGeometry.ts`, `app/src/editor/drawScrollSpace.ts`, `app/src/editor/embedSpec.ts`, `app/src/export/inkHtml.ts`, `app/src/Editor.tsx`

@@ -2047,6 +2047,7 @@ export function Editor(props: {
             keybindingsCompartment.extension,
             tableSelectionGuard,
             editorContextMenu(),
+            noteComments(),
             ...noteBlocks(),
             ...pointerExtensions(),
             EditorView.domEventHandlers({
@@ -2105,15 +2106,10 @@ export function Editor(props: {
                     </NoteEmbed>
                 )
             })
-        // What a note runs beside the shared markdown stack: its block widgets, comments, folds and
-        // spell check. The note itself takes these, and so does each side by side column in it.
+        // What a note runs beside the shared markdown stack: its block widgets, folds and spell
+        // check. The note itself takes these, and so does each side by side column in it.
         const noteBlocks = (): Extension[] => [
             queryBlock(() => path),
-            // Comments (`%%…%%`, `==words==%%…%%`): glyphs, underlines and their cards.
-            noteComments({
-                mountLayer: (host, controller) =>
-                    render(() => <CommentMargin {...{ controller }} />, host),
-            }),
             // Remembers each block widget's measured height so an external write that
             // re-creates blocks off-screen keeps the scroller's extent right (blockHeights.ts).
             blockHeightRecorder,
@@ -2230,6 +2226,11 @@ export function Editor(props: {
                       },
                       livePreview: ed.livePreview,
                       columns: { extras: columnExtras },
+                  }),
+                  // Comments (`%%…%%`, `==words==%%…%%`): glyphs, underlines and their cards.
+                  noteComments({
+                      mountLayer: (host, controller) =>
+                          render(() => <CommentMargin {...{ controller }} />, host),
                   }),
                   ...noteBlocks(),
                   pageWidth(),

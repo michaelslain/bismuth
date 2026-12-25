@@ -180,6 +180,7 @@ function SymbolGallery(props: Props) {
             onClose={props.onClose}
             label={props.title ?? props.source.placeholder}
             class={styles['icon-picker-panel']}
+            overPopovers
             panelRef={el => {
                 panelEl = el
             }}

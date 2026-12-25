@@ -1,3 +1,4 @@
+import { columnHostFacet, type ColumnHost } from './columnHost'
 import { describe, expect, test } from 'bun:test'
 import { EditorState } from '@codemirror/state'
 import { looksLikeBaseConfig } from '../bases/queryGen'
@@ -79,4 +80,10 @@ test('every part inserts a closed fence its own block can read', () => {
             expect(!!parseQueryBlock(body!).layoutGiven).toBe(!['base', 'calendar-days'].includes(item.id))
         }
     }
+})
+
+test('in a column the lines between two `---` are not properties to skip', () => {
+    const state = EditorState.create({ doc: '---\n\none\n\n---', extensions: columnHostFacet.of({} as ColumnHost) })
+    const next = state.update(insertBlock(state, 0, '[$0]')).state.doc.toString()
+    expect(next.indexOf('[]')).toBeLessThan(next.indexOf('one'))
 })

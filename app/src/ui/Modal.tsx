@@ -32,6 +32,8 @@ export type ModalProps = {
      * text but stops matching anything once the class becomes a hashed local.
      */
     panelRef?: (el: HTMLDivElement) => void
+    /** Sit over popovers and menus too: for a modal one of them opens and stays open under. */
+    overPopovers?: boolean
     children: JSX.Element
 }
 
@@ -237,6 +239,7 @@ function Modal(props: ModalProps) {
         <Portal>
             <div
                 class={styles['ui-overlay']}
+                classList={{ [styles['over-popovers']]: props.overPopovers }}
                 ref={el => motionSurface(el, { scrim: true, host: 'body' })}
                 // Press and click both on the backdrop itself: a text selection dragged out of an
                 // input and released over the backdrop fires its `click` here too (see outsidePress).

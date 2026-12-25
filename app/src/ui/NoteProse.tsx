@@ -17,7 +17,7 @@ import {
     type Component,
 } from 'solid-js'
 import { EditorView } from '@codemirror/view'
-import { EditorState } from '@codemirror/state'
+import { EditorState, type Extension } from '@codemirror/state'
 import { indentUnit } from '@codemirror/language'
 import { markdownEditingExtensions } from '../editor/cellEditorExtensions'
 import { foldBlocks } from '../editor/foldBlocks'
@@ -40,6 +40,7 @@ import {
     skillMarks,
     type SkillFace,
 } from '../editor/skillMarks'
+import { columnEditors } from '../editor/columnHost'
 import styles from './NoteProse.module.css'
 
 export type NoteProseProps = {
@@ -91,6 +92,22 @@ const NoteProse: Component<NoteProseProps> = props => {
     const mount = () => {
         const noteNames = () => (props.noteNames ?? none)()
         const memoryNames = () => (props.memoryNames ?? none)()
+        const marksSkills = !!(props.skills || props.unknownSkills)
+        // What the text and each side by side column in it run beside the shared markdown stack.
+        // Called once per editor, so it takes the skill names as they are then.
+        const blocks = (): Extension[] => [
+            buttonBlock(),
+            diagramBlock(),
+            ...(props.buttons ? [buttonHostFacet.of(props.buttons)] : []),
+            embedBlock(noteNames, undefined, { revealOnFocus: true }),
+            noteNamesFacet.of(noteNames),
+            taskFold(),
+            foldBlocks(() => props.foldKey, 'markdown'),
+            noteLinkClicks({ noteNames, memoryNames }),
+            ...(marksSkills
+                ? skillMarks(props.skills, props.skillFace, props.unknownSkills)
+                : []),
+        ]
         setView(
             new EditorView({
                 parent: editor,
@@ -115,24 +132,9 @@ const NoteProse: Component<NoteProseProps> = props => {
                                 readNote: async () => '',
                             },
                             livePreview: true,
+                            columns: { extras: blocks },
                         }),
-                        buttonBlock(),
-                        diagramBlock(),
-                        ...(props.buttons
-                            ? [buttonHostFacet.of(props.buttons)]
-                            : []),
-                        embedBlock(noteNames, undefined, { revealOnFocus: true }),
-                        noteNamesFacet.of(noteNames),
-                        taskFold(),
-                        foldBlocks(() => props.foldKey, 'markdown'),
-                        noteLinkClicks({ noteNames, memoryNames }),
-                        ...(props.skills || props.unknownSkills
-                            ? skillMarks(
-                                  props.skills,
-                                  props.skillFace,
-                                  props.unknownSkills,
-                              )
-                            : []),
+                        ...blocks(),
                     ],
                 }),
             }),
@@ -176,12 +178,15 @@ const NoteProse: Component<NoteProseProps> = props => {
     createEffect(() => {
         const known = props.skills ?? []
         const unknown = props.unknownSkills ?? []
-        view()?.dispatch({
-            effects: [
-                setSkillNames.of(known),
-                setUnknownSkillNames.of(unknown),
-            ],
-        })
+        const v = view()
+        if (!v) return
+        for (const editor of [v, ...columnEditors(v)])
+            editor.dispatch({
+                effects: [
+                    setSkillNames.of(known),
+                    setUnknownSkillNames.of(unknown),
+                ],
+            })
     })
 
     onCleanup(() => view()?.destroy())

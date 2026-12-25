@@ -14,9 +14,10 @@ const HEADING = /^(#{1,6})[ \t]/
 const LIST = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]/
 const TABLE = /^[ \t]*\|/
 
-/** 1-based number of the note's first line after its properties. */
-export function firstLine(doc: Text): number {
-    if (doc.line(1).text !== '---') return 1
+/** 1-based number of the note's first line after its properties. A column (`inColumn`) has none:
+ *  a `---` it starts with is a rule. */
+export function firstLine(doc: Text, inColumn = false): number {
+    if (inColumn || doc.line(1).text !== '---') return 1
     for (let n = 2; n <= doc.lines; n++) if (doc.line(n).text === '---') return n + 1
     return 1
 }
@@ -89,9 +90,9 @@ const joined = (texts: string[]): string => {
 /** The part of a note a place belongs to: a heading with everything under it, else the paragraph,
  *  list, table or code block there. The page's own `# title` is a part by itself. Null in the
  *  properties, on a blank line that is under no heading, and in a columns block. */
-export function partAt(doc: Text, pos: number): Range | null {
+export function partAt(doc: Text, pos: number, inColumn = false): Range | null {
     const here = doc.lineAt(pos).number
-    let first = firstLine(doc)
+    let first = firstLine(doc, inColumn)
     if (here < first) return null
     let last = doc.lines
     const { fences, blocks } = solids(doc)
@@ -131,8 +132,8 @@ export function partAt(doc: Text, pos: number): Range | null {
 }
 
 /** A selection as whole lines, with any table, code block or columns block it cuts taken in whole. */
-export function wholeLines(doc: Text, sel: Range): Range | null {
-    let a = Math.max(firstLine(doc), doc.lineAt(sel.from).number)
+export function wholeLines(doc: Text, sel: Range, inColumn = false): Range | null {
+    let a = Math.max(firstLine(doc, inColumn), doc.lineAt(sel.from).number)
     const end = doc.lineAt(sel.to)
     // a selection that ends at the start of a line has none of it
     let b = end.from === sel.to && sel.to > sel.from ? end.number - 1 : end.number

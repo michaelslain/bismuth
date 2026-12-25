@@ -10,15 +10,16 @@ export type NoteSide = 'above' | 'below' | 'beside'
 
 /** The part of the note at `pos` that a note is put next to: the whole columns block it is in, else
  *  its heading section, paragraph, list, table or embed. Null on a blank line. */
-export const partFor = (doc: Text, pos: number): ColumnsSpan | (Range & { columns?: undefined }) | null =>
-    columnsIn(doc).find(s => pos >= s.from && pos <= s.to) ?? partAt(doc, pos)
+export const partFor = (doc: Text, pos: number, inColumn = false): ColumnsSpan | (Range & { columns?: undefined }) | null =>
+    columnsIn(doc).find(s => pos >= s.from && pos <= s.to) ?? partAt(doc, pos, inColumn)
 
 /** Write `![[link]]` next to the part at `pos`. On a blank line it takes that line. The caret ends
- *  between the brackets, where a name is picked when `link` is empty. */
-export function addNote(doc: Text, pos: number, link: string, side: NoteSide): Edit {
+ *  between the brackets, where a name is picked when `link` is empty. `inColumn` says `doc` is a side
+ *  by side column's text, which has no properties. */
+export function addNote(doc: Text, pos: number, link: string, side: NoteSide, inColumn = false): Edit {
     const embed = `![[${link}]]`
     const inside = 3 + link.length
-    const part = partFor(doc, pos)
+    const part = partFor(doc, pos, inColumn)
 
     if (side === 'beside' && part) {
         if (part.columns) return columnWith(part, part.columns.length, link)
@@ -34,7 +35,7 @@ export function addNote(doc: Text, pos: number, link: string, side: NoteSide): E
     }
 
     // the line the embed is written before; one past the last line at the note's end
-    const first = firstLine(doc)
+    const first = firstLine(doc, inColumn)
     const here = doc.lineAt(pos).number
     let line = part
         ? side === 'above'

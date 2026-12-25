@@ -124,3 +124,11 @@ test('a code block that shows a marker by itself has no place in a column', () =
     const whole = `\`\`\`md\n${writeColumns(['a', 'b'])}\n\`\`\``
     expect(partAt(doc(whole), 8)).toEqual({ from: 0, to: whole.length })
 })
+
+test('in a column a leading `---` is text like any other, not properties', () => {
+    const t = doc('---\nwords\n---\nmore')
+    expect(partAt(t, 5)).toBeNull()
+    expect(partAt(t, 5, true)).not.toBeNull()
+    expect(wholeLines(t, { from: 0, to: 3 })).toBeNull()
+    expect(wholeLines(t, { from: 0, to: 3 }, true)).toEqual({ from: 0, to: 3 })
+})

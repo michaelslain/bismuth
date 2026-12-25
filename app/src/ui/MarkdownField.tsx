@@ -4,8 +4,12 @@ import {
     keymap,
     placeholder,
 } from '@codemirror/view'
-import { EditorState, Prec } from '@codemirror/state'
-import { completionStatus } from '@codemirror/autocomplete'
+import { EditorState, Prec, type Extension } from '@codemirror/state'
+import {
+    acceptCompletion,
+    completionStatus,
+    startCompletion,
+} from '@codemirror/autocomplete'
 import {
     defaultKeymap,
     history,
@@ -16,7 +20,11 @@ import {
 import { indentUnit } from '@codemirror/language'
 import { notePathFacet } from '../editor/tableState'
 import { markdownEditingExtensions } from '../editor/cellEditorExtensions'
-import { settingsKeymapCompartment } from '../editor/settingsKeymap'
+import { followingSettingsKeymap, type SettingsBinding } from '../editor/settingsKeymap'
+import { editorContextMenu } from '../editor/contextMenu'
+import { dictationSpot } from '../editor/dictationSpot'
+import { markFieldMenu, watchFieldLeave } from '../editor/fieldMenu'
+import { hasActiveMenu } from '../activeMenu'
 import { MATH_FIELD_KEYBINDINGS } from '../editor/mathFields'
 import type { NoteCandidate } from '../editor/wikilink'
 import { settings } from '../settings'
@@ -59,6 +67,28 @@ const fieldTheme = EditorView.theme({
         },
 })
 
+// Order matters: an open completion list and a formula's fields each take Tab before indent does.
+const FIELD_KEYBINDINGS: SettingsBinding[] = [
+    { id: 'open-completion', run: startCompletion },
+    { id: 'accept-completion', run: acceptCompletion },
+    ...MATH_FIELD_KEYBINDINGS,
+    { id: 'indent', run: indentMore },
+    { id: 'outdent', run: indentLess },
+]
+
+/** A picked emoji goes to the field or column that was right-clicked. */
+function insertEmoji(view: EditorView, char: string): boolean {
+    if (!view.dom.isConnected) return false
+    const { from, to } = view.state.selection.main
+    view.dispatch({
+        changes: { from, to, insert: char },
+        selection: { anchor: from + char.length },
+        userEvent: 'input',
+    })
+    view.focus()
+    return true
+}
+
 export type MarkdownFieldProps = {
     value: string
     onInput: (value: string) => void
@@ -72,6 +102,9 @@ export type MarkdownFieldProps = {
     /** One row at rest instead of three, growing as the text does: a reply line that sits in a
      *  run of text rows (a comment thread), not a notes box. */
     oneRow?: boolean
+    /** `false` for text that cannot hold side by side columns: a comment is one line, and properties
+     *  are not markdown. */
+    columns?: false
     /** The confirm key (Enter by default) calls this instead of breaking the line, for a one-line
      *  field that sends what it holds (a comment reply). An open completion popup still takes it. */
     onEnter?: () => void
@@ -105,6 +138,10 @@ export type MarkdownFieldProps = {
  * (e.g. a calendar event's description) that should edit exactly like the rest of the app's
  * markdown, instead of a render-on-blur textarea.
  *
+ * Side by side columns in the text run the same keys, menu and dictation as the field around them.
+ * The right-click menu is the note's (editor/contextMenu.ts) without the rows for notes, parts and
+ * comments.
+ *
  * Deliberately lighter than the full note Editor in what it still omits: Harper spell/grammar,
  * `![[…]]` embeds, and click-to-navigate links. `noteNames`/`tagNames`/`notePath` are optional —
  * a caller that passes none simply gets empty candidate lists, so no wikilink/tag popup opens.
@@ -120,16 +157,39 @@ function MarkdownField(props: MarkdownFieldProps) {
     // programmatic change straight back out through onInput.
     let syncing = false
 
-    // Settings-driven indent/outdent (default Tab/Shift-Tab, matching the note editor) via a
-    // compartment so a rebind reconfigures this long-lived view live, without rebuilding it.
-    // `onMount` below is synchronous (no `await` before the view is built), so Solid's ambient
-    // Owner is still this component's when `attach` runs — unlike CardEditor.tsx, no
-    // `runWithOwner` pinning is needed here.
-    const fieldKeymap = settingsKeymapCompartment([
-        ...MATH_FIELD_KEYBINDINGS,
-        { id: 'indent', run: indentMore },
-        { id: 'outdent', run: indentLess },
-    ])
+    // What the field and each side by side column in it run beside the shared markdown stack.
+    const fieldExtras = (): Extension[] => [
+        followingSettingsKeymap(FIELD_KEYBINDINGS),
+        // The confirm and dismiss keys (ui-confirm / ui-dismiss, rebindable) reach a caller's
+        // onEnter / onEscape before the shared stack's Enter list continuation; an open
+        // completion popup still takes them.
+        Prec.highest(
+            EditorView.domEventHandlers({
+                keydown: (e, v) => {
+                    if (completionStatus(v.state) === 'active') return false
+                    // An open menu picks its row with the confirm key, which must not also type.
+                    if (hasActiveMenu() && isConfirmKey(e)) {
+                        e.preventDefault()
+                        return true
+                    }
+                    if (props.onEnter && isConfirmKey(e)) {
+                        e.preventDefault()
+                        props.onEnter()
+                        return true
+                    }
+                    if (props.onEscape && isDismissKey(e)) {
+                        e.preventDefault()
+                        props.onEscape()
+                        return true
+                    }
+                    return false
+                },
+            }),
+        ),
+        dictationSpot,
+        // A field draws no embeds or parts, so its menu offers none.
+        editorContextMenu({ insertEmoji, pageRows: false }),
+    ]
 
     onMount(() => {
         view = new EditorView({
@@ -141,29 +201,7 @@ function MarkdownField(props: MarkdownFieldProps) {
                     cursor,
                     indentUnit.of('  '),
                     EditorState.tabSize.of(2),
-                    // See fieldKeymap above. The rest is the standard editing + history keymap.
-                    fieldKeymap.extension,
-                    // The confirm and dismiss keys (ui-confirm / ui-dismiss, rebindable) reach a
-                    // caller's onEnter / onEscape before the shared stack's Enter list
-                    // continuation; an open completion popup still takes them.
-                    Prec.highest(
-                        EditorView.domEventHandlers({
-                            keydown: (e, v) => {
-                                if (completionStatus(v.state) === 'active') return false
-                                if (props.onEnter && isConfirmKey(e)) {
-                                    e.preventDefault()
-                                    props.onEnter()
-                                    return true
-                                }
-                                if (props.onEscape && isDismissKey(e)) {
-                                    e.preventDefault()
-                                    props.onEscape()
-                                    return true
-                                }
-                                return false
-                            },
-                        }),
-                    ),
+                    ...fieldExtras(),
                     keymap.of([...defaultKeymap, ...historyKeymap]),
                     // livePreview (inside the shared stack) reads this facet for table/embed path
                     // resolution; props.notePath is the note this field's text belongs to, "" = none.
@@ -184,6 +222,7 @@ function MarkdownField(props: MarkdownFieldProps) {
                             readNote: async p => readNoteCached(p),
                         },
                         livePreview: settings.editor.livePreview,
+                        columns: props.columns ?? { extras: fieldExtras },
                     }),
                     EditorView.lineWrapping,
                     fieldTheme,
@@ -200,11 +239,8 @@ function MarkdownField(props: MarkdownFieldProps) {
                 ],
             }),
         })
-        fieldKeymap.attach(view)
-        // Focus moving into an editor inside this one (a column, a table cell) is not leaving it.
-        view.dom.addEventListener('focusout', e => {
-            if (!view?.dom.contains(e.relatedTarget as Node | null)) props.onBlur?.()
-        })
+        view.dom.addEventListener('contextmenu', markFieldMenu, true)
+        watchFieldLeave(view.dom, () => props.onBlur?.())
         props.focusRef?.(() => {
             if (!view) return
             view.focus()

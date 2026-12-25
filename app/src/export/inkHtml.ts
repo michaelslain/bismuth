@@ -36,11 +36,8 @@
 // guess. Position beats nib roundness: the design's own out-of-scope line is "close and honest,
 // not exact", and the bug class this plan spent three review rounds on was ink in the wrong
 // place, never ink slightly out of round.
-import {
-    blockFirstLine,
-    drawFenceLineSet,
-    scanDrawBlocks,
-} from '../../../core/src/drawing/drawBlocks'
+import { drawFenceLineSet } from '../../../core/src/drawing/drawBlocks'
+import { columnEdges, inkBlockFirstLine, scanNoteInk } from '../../../core/src/drawing/noteInk'
 import {
     INK_LOGICAL_W,
     type InkBox,
@@ -64,6 +61,10 @@ const ATTACHED_MARGIN = 12
 export type InkShape =
     /** ```draw with a block above it: absolutely positioned over that block. */
     | 'attached'
+    /** ```draw after a side by side columns block, drawn over the whole block. Each column renders
+     *  as a document of its own, so no wrapper can open before the block and close after it: the
+     *  ink hangs from a line of no height put above the block instead. */
+    | 'over'
     /** ```draw block: a picture in the document flow, reserving its own height. */
     | 'standalone'
     /** ```draw with NOTHING above it to decorate — a degenerate fence the editor paints from
@@ -77,10 +78,10 @@ export interface InkPlacement {
     fromLine: number
     toLine: number
     shape: InkShape
-    /** `attached` only: the 1-based first line of the block being annotated. The opening
-     *  wrapper `<div>` is inserted before it. */
+    /** `attached` and `over`: the 1-based first line of the block being annotated. The opening
+     *  wrapper `<div>`, or the whole overlay, is inserted before it. */
     wrapFromLine: number
-    /** `attached` only: the raster's top edge in px below the annotated block's top. Negative
+    /** `attached` and `over`: the raster's top edge in px below the annotated block's top. Negative
      *  when ink overhangs upward, which is legal — the lasso allows it. */
     top: number
     /** The raster's logical box. `width` is always INK_LOGICAL_W; see the header. */
@@ -100,6 +101,8 @@ export const INK_CSS = `
      paragraph whole, because an absolutely positioned overlay lands on the FIRST fragment of a
      split box and would otherwise be left behind on the previous page. */
   .bismuth-ink-wrap { position: relative; break-inside: avoid; page-break-inside: avoid; }
+  .bismuth-column > .bismuth-ink-wrap:first-child > :first-child { margin-top: 0; }
+  .bismuth-ink-over { position: relative; z-index: 1; height: 0; }
   .bismuth-ink-attached { position: absolute; left: 0; right: 0; pointer-events: none; }
   /* max-width:none overrides the document's blanket "img { max-width: 100% }" rule, which
      would otherwise fight the explicit sizing. */
@@ -130,13 +133,14 @@ function shiftY(strokes: Stroke[], dy: number): Stroke[] {
  * callers do not have to keep line numbers and a stripped body in sync.
  */
 export function planInkPlacements(text: string): InkPlacement[] {
-    const blocks = scanDrawBlocks(text)
+    const blocks = scanNoteInk(text)
     if (!blocks.length) return []
     const lines = text.split('\n')
     const fenceLines = drawFenceLineSet(blocks, lines.length)
     // The floor the run walk must not cross, so an annotation on the first paragraph never
     // anchors itself to the note's metadata.
     const fmClose = frontmatterCloseLine(text)
+    const edges = columnEdges(lines)
 
     return blocks.map(b => {
         const bounds = inkBounds(b.strokes)
@@ -187,13 +191,14 @@ export function planInkPlacements(text: string): InkPlacement[] {
         return {
             fromLine: b.fromLine,
             toLine: b.toLine,
-            shape: 'attached',
-            wrapFromLine: blockFirstLine(
+            shape: edges.opener.has(b.attachedToLine) ? 'over' : 'attached',
+            wrapFromLine: inkBlockFirstLine(
                 b.attachedToLine,
                 lines.length,
                 n => lines[n - 1] ?? '',
                 fenceLines,
                 fmClose,
+                edges,
             ),
             top,
             box: { width: INK_LOGICAL_W, height },
@@ -223,10 +228,8 @@ function placementHtml(p: InkPlacement, src: string): string[] {
     if (p.shape === 'loose')
         return [`<div class="bismuth-ink-loose">${img}</div>`]
     const style = `top:${p.top}px;height:${p.box.height}px`
-    return [
-        `<div class="bismuth-ink-attached" style="${escapeAttr(style)}">${img}</div>`,
-        '</div>',
-    ]
+    const ink = `<div class="bismuth-ink-attached" style="${escapeAttr(style)}">${img}</div>`
+    return p.shape === 'over' ? [`<div class="bismuth-ink-over">${ink}</div>`] : [ink, '</div>']
 }
 
 /**
@@ -259,22 +262,32 @@ export function inkMarkdown(
         if (!src || !p.strokes.length) return
         // A blank line on each side so marked reads the markup as its own HTML block rather
         // than as a lazy continuation of the paragraph above it.
-        out[p.fromLine - 1] = ['', ...placementHtml(p, src), '']
-        if (p.shape === 'attached') {
+        const html = ['', ...placementHtml(p, src), '']
+        if (p.shape !== 'over') out[p.fromLine - 1] = html
+        if (p.shape === 'attached' || p.shape === 'over') {
             const at = p.wrapFromLine - 1
             const open = before.get(at)
-            const lead = ['', '<div class="bismuth-ink-wrap">', '']
+            const lead = p.shape === 'over' ? html : ['', '<div class="bismuth-ink-wrap">', '']
             before.set(at, open ? [...open, ...lead] : lead)
         }
     })
 
     const rendered: string[] = []
+    // The blank lines around the markup only part it from the text: next to one the note has, a
+    // second would export as a gap the writer never left (blankLines.ts).
+    let parted = false
+    const markup = (html: string[]) => {
+        const last = rendered[rendered.length - 1]
+        rendered.push(...(last === undefined || last.trim() ? html : html.slice(1)))
+        parted = true
+    }
     out.forEach((line, i) => {
         const lead = before.get(i)
-        if (lead) rendered.push(...lead)
+        if (lead) markup(lead)
         if (line === null) return
-        if (Array.isArray(line)) rendered.push(...line)
-        else rendered.push(line)
+        if (Array.isArray(line)) return markup(line)
+        if (!parted || line.trim()) rendered.push(line)
+        parted = false
     })
     return rendered.join('\n')
 }

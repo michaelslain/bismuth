@@ -19,15 +19,18 @@
 //     Call `attach(view)` once, inside a Solid owner, after the view exists. The
 //     view is NEVER rebuilt for a rebind — the buffer, scroll position and any
 //     active draw-mode session all survive it.
+//   - `followingSettingsKeymap` — one Extension that does the same on its own, for
+//     editors the caller never holds, such as a side by side column.
 
 import { Compartment, Prec, type Extension } from '@codemirror/state'
 import {
     EditorView,
     keymap,
+    ViewPlugin,
     type Command,
     type KeyBinding,
 } from '@codemirror/view'
-import { createEffect } from 'solid-js'
+import { createEffect, createRoot, on } from 'solid-js'
 import { settings } from '../settings'
 import { matchesCombo, parseCombo, toCmKeys } from '../keybindings'
 import type { KeybindingId } from '../../../core/src/keybindings'
@@ -144,4 +147,27 @@ export function settingsKeymapCompartment(bindings: SettingsBinding[]): {
             })
         },
     }
+}
+
+/** A keymap built from the current settings that follows a rebind for as long as its editor lives.
+ *  Each call serves one editor. */
+export function followingSettingsKeymap(bindings: SettingsBinding[]): Extension {
+    const compartment = new Compartment()
+    return [
+        compartment.of(buildKeymapExtension(bindings)),
+        ViewPlugin.define(view => {
+            const dispose = createRoot(dispose => {
+                // Deferred: an editor takes no dispatch while it is being built.
+                createEffect(
+                    on(
+                        () => bindings.map(b => comboFor(b.id)).join('\n'),
+                        () => view.dispatch({ effects: compartment.reconfigure(buildKeymapExtension(bindings)) }),
+                        { defer: true },
+                    ),
+                )
+                return dispose
+            })
+            return { destroy: dispose }
+        }),
+    ]
 }

@@ -12,7 +12,7 @@ import { forEachDiagnostic, type Action } from '@codemirror/lint'
 import { EditorView } from '@codemirror/view'
 import type { Extension } from '@codemirror/state'
 import { requestRelint } from './relint'
-import { emojiQuickAction, type QuickActionSpec } from './emojiQuickAction'
+import { emojiQuickAction, type EmojiInsert, type QuickActionSpec } from './emojiQuickAction'
 import { addCommentCommand, commentsField } from './comments'
 import { columnMenuItems } from './columnsMenu'
 import { noteMenuItems } from './noteMenu'
@@ -39,7 +39,17 @@ export type EditorMenuEvent = {
     quickActions?: QuickActionSpec[]
 }
 
-export function editorContextMenu(): Extension {
+export type EditorMenuOptions = {
+    /** Where a picked emoji goes, for an editor that is not a note: App's default is the last-focused
+     *  note editor's caret. */
+    insertEmoji?: (view: EditorView, char: string) => boolean
+    /** `false` leaves out the rows that put a note or a part on the page, for text that draws
+     *  neither. */
+    pageRows?: boolean
+}
+
+export function editorContextMenu(options: EditorMenuOptions = {}): Extension {
+    const { insertEmoji, pageRows = true } = options
     return EditorView.domEventHandlers({
         contextmenu(event, view) {
             // A task checkbox owns its own right-click (the status menu in livePreview's
@@ -165,9 +175,9 @@ export function editorContextMenu(): Extension {
             })
 
             // 3) Another note on the page, then side by side columns.
-            items.push(...noteMenuItems(view))
+            if (pageRows) items.push(...noteMenuItems(view))
             items.push(...columnMenuItems(view))
-            items.push(...partMenuItems(view))
+            if (pageRows) items.push(...partMenuItems(view))
 
             // 4) Comment on the selection, or at the click when nothing is selected (a note buffer
             //    only: the comments extension is not in config buffers).
@@ -191,15 +201,17 @@ export function editorContextMenu(): Extension {
                     onSelect: () => void toggleDictation(view),
                 })
 
+            const insert: EmojiInsert | undefined =
+                insertEmoji && (char => insertEmoji(view, char))
             window.dispatchEvent(
                 new CustomEvent<EditorMenuEvent>('bismuth-context-menu', {
-                    // No `insert` — App's default (the last-focused note editor's caret) is this view.
+                    // With no `insert`, App's default (the last-focused note editor's caret) is this view.
                     detail: {
                         x: event.clientX,
                         y: event.clientY,
                         items,
                         quickActions: [
-                            emojiQuickAction({ focus: () => view.focus() }),
+                            emojiQuickAction({ focus: () => view.focus(), insert }),
                         ],
                     },
                 }),

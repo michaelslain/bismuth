@@ -4,13 +4,12 @@
 import { startCompletion } from '@codemirror/autocomplete'
 import type { EditorState, TransactionSpec } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
-import { columnHostFacet, takesColumns, takesEdits } from './columnHost'
+import { columnHostFacet, propertiesOf, takesColumns, takesEdits } from './columnHost'
 import { columnsIn, outsideColumns } from './columnsDoc'
 import type { EditorMenuItem } from './contextMenu'
 import { placeOnPage } from './embedPlace'
 import { openSource } from './fencedWidgetBlock'
 import { scanFences } from './fences'
-import { extractFrontmatterBoundary } from './frontmatterUtils'
 import { mathBlockAt } from './mathBlock'
 import { parseSnippet, SLASH_ITEMS } from './slashMenu'
 
@@ -21,7 +20,7 @@ export function insertBlock(state: EditorState, pos: number, snippet: string, be
     let line = doc.lineAt(pos)
     // Whether `line` ends something whole, so what follows it is not more of the same.
     let ended = false
-    const properties = extractFrontmatterBoundary(doc.toString())
+    const properties = propertiesOf(state)
     if (properties) {
         let close = doc.lineAt(properties.to)
         while (close.text.trimEnd() !== '---') close = doc.line(close.number + 1)

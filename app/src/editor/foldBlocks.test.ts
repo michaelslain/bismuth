@@ -1,7 +1,9 @@
 // app/src/editor/foldBlocks.test.ts
 import { describe, expect, test } from 'bun:test'
 import { Text } from '@codemirror/state'
-import { scanFoldables } from './foldBlocks'
+import { foldCountsBefore, scanFoldables } from './foldBlocks'
+import { columnsIn } from './columnsDoc'
+import { writeColumns } from '../../../core/src/noteColumns'
 
 const doc = (s: string) => Text.of(s.split('\n'))
 // regionTo as a line number, for readable assertions.
@@ -221,4 +223,27 @@ test('a heading over side by side columns folds them with its section', () => {
     const [a, ...rest] = scanFoldables(note)
     expect(a!.regionTo).toBe(`# A\n\n${block}`.length)
     expect(rest).toEqual([])
+})
+
+describe('fold ids across side by side columns', () => {
+    const note = doc(`## Plan\n\nroot\n\n${writeColumns(['## Plan\n\nleft', '## Plan\n\nright'])}\n\n## Plan\n\nend\n\n## Only\n\nx`)
+    const [block] = columnsIn(note)
+    const idsOfColumn = (i: number, n = note) => {
+        const column = columnsIn(n)[0]!.columns[i]!
+        return scanFoldables(doc(column.text), 'markdown', foldCountsBefore(n, column.from)).map(b => b.id)
+    }
+
+    test('the note and each column number one heading apart', () => {
+        expect(block!.columns).toHaveLength(2)
+        expect(scanFoldables(note).map(b => b.id)).toEqual(['h|2|Plan|0', 'h|2|Plan|3', 'h|2|Only|0'])
+        expect(idsOfColumn(0)).toEqual(['h|2|Plan|1'])
+        expect(idsOfColumn(1)).toEqual(['h|2|Plan|2'])
+    })
+
+    test('a block inside a column counts in the order of the text', () => {
+        const inner = writeColumns(['## Plan\n\ndeep', 'b'])
+        const nested = doc(`${writeColumns([`${inner}\n\n## Plan\n\nafter`, 'c'])}\n\n## Plan\n\nlast`)
+        expect(foldCountsBefore(nested, nested.length)).toEqual(new Map([['h|2|Plan', 3]]))
+        expect(scanFoldables(nested).map(b => b.id)).toEqual(['h|2|Plan|2'])
+    })
 })

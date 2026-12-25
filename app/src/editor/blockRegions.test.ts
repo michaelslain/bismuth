@@ -409,3 +409,10 @@ describe('a fence closes only on its own character, at least as long', () => {
         expect(r.codeBlockByLine.get(1)!.lang).toBe('markdown')
     })
 })
+
+test("a column that starts with `---` has no properties: it is a rule", () => {
+    const t = doc('---\n\ntitle: a\n\n---\n\nafter')
+    expect(computeBlockRegions(t).frontmatterLines.size).toBeGreaterThan(0)
+    const column = computeBlockRegions(t, true)
+    expect([column.frontmatterLines.size, column.frontmatterOpen, column.frontmatterClose]).toEqual([0, null, null])
+})

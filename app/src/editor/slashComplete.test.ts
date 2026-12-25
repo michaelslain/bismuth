@@ -2,9 +2,12 @@
 // Integration tests: drive the real slash CompletionSource against a constructed
 // EditorState (no browser), mirroring queryComplete.test.ts / taskComplete.test.ts.
 import { test, expect } from 'bun:test'
-import { EditorState } from '@codemirror/state'
+import { EditorState, type TransactionSpec } from '@codemirror/state'
+import type { EditorView } from '@codemirror/view'
+import { writeColumns } from '../../../core/src/noteColumns'
 import {
     CompletionContext,
+    type Completion,
     type CompletionResult,
 } from '@codemirror/autocomplete'
 import { takesColumns } from './columnHost'
@@ -210,4 +213,43 @@ test('a part drawn at once leaves the caret on an empty line under it', () => {
         expect([line.text, state.doc.line(line.number - 1).text]).toEqual(['', '```'])
         expect(state.doc.toString()).toEndWith(after!)
     }
+})
+
+// Picks an option through its real `apply`, on a stand-in view that keeps the resulting state.
+function pick(doc: string, pos: number, label: string) {
+    let state = EditorState.create({ doc, extensions: takesColumns.of(true) })
+    const res = sync(slashSource(NOT_FM)(new CompletionContext(state, pos, false)))!
+    const option = res.options.find(o => o.label === label)!
+    const view = {
+        get state() {
+            return state
+        },
+        dispatch(spec: TransactionSpec) {
+            state = state.update(spec).state
+        },
+    } as unknown as EditorView
+    ;(option.apply as (v: EditorView, c: Completion, from: number, to: number) => void)(view, option, res.from, pos)
+    return state.doc.toString()
+}
+
+const TWO = writeColumns(['', ''])
+
+test('columns picked on a list line replace the marker', () => {
+    for (const marker of ['- ', '1. ', '  - ']) {
+        const doc = `text\n\n${marker}/2col`
+        expect(pick(doc, doc.length, '2 columns')).toBe(`text\n\n${TWO}`)
+    }
+})
+
+test('the block that replaces a marker stands apart from the lines around it', () => {
+    expect(pick('- a\n- /2col\n- b', 11, '2 columns')).toBe(`- a\n\n${TWO}\n\n- b`)
+})
+
+test('a page part picked on a list line replaces the marker', () => {
+    const doc = '- /calendar'
+    expect(pick(doc, doc.length, 'Calendar days')).toBe('```query\ndays: 3\n```\n')
+})
+
+test('other items keep the marker', () => {
+    expect(pick('- /h1', 5, 'Heading 1').startsWith('- ')).toBe(true)
 })

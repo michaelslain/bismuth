@@ -1,19 +1,22 @@
 // Visual spec for <MarkdownField> — a standalone, always-live inline markdown editor
 // bound to a plain string (value + onInput), with zero vault/file coupling. It reuses
 // the same `livePreview` CodeMirror extension the note Editor uses, so bold/italic/
-// lists/checkboxes/links render rendered-yet-editable, but omits wikilink/tag
-// autocomplete, spell-check, math, and embeds — meant for a single small field
+// lists/checkboxes/links render rendered-yet-editable, with wikilink/tag completion, math and side
+// by side columns, but omits spell-check and embeds — meant for a single small field
 // (e.g. a calendar event's description), not a full note surface.
 //
 // Props: value + onInput (controlled), placeholder?, autofocus?, class?.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { createSignal } from 'solid-js'
-import { expect, userEvent, waitFor } from 'storybook/test'
+import { createSignal, onCleanup, Show } from 'solid-js'
+import { expect, fireEvent, userEvent, waitFor } from 'storybook/test'
 import { EditorView } from '@codemirror/view'
 import MarkdownField from './MarkdownField'
 import type { NoteCandidate } from '../editor/wikilink'
 import { settings, setSettings } from '../settings'
 import TextButton from './TextButton'
+import { ContextMenu } from './ContextMenu'
+import type { EditorMenuEvent } from '../editor/contextMenu'
+import { writeColumns } from '../../../core/src/noteColumns'
 
 const meta = {
     title: 'UI/MarkdownField',
@@ -351,5 +354,62 @@ export const RebindTogglesBoldOnlyAfterRemount: Story = {
         } finally {
             setSettings('keybindings', KB_TOGGLE_BOLD, previous)
         }
+    },
+}
+
+/** A field whose text holds two columns: each has the field's own menu, keys and completion. */
+export const Columns: Story = {
+    render: () => {
+        const [v, setV] = createSignal(
+            `Agenda\n\n${writeColumns(['- tiles\n- ferry', 'passport'])}`,
+        )
+        // the menu App draws for a right-click in the editor
+        const [menu, setMenu] = createSignal<EditorMenuEvent | null>(null)
+        const open = (e: Event) => setMenu((e as CustomEvent<EditorMenuEvent>).detail)
+        window.addEventListener('bismuth-context-menu', open)
+        onCleanup(() => window.removeEventListener('bismuth-context-menu', open))
+        return (
+            <div style={{ width: '520px' }} data-value={v()}>
+                <MarkdownField value={v()} onInput={setV} />
+                <Show when={menu()} keyed>
+                    {m => <ContextMenu x={m.x} y={m.y} items={m.items} onClose={() => setMenu(null)} />}
+                </Show>
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const doc = canvasElement.ownerDocument
+        const right = await waitFor(() => {
+            const el = canvasElement.querySelectorAll<HTMLElement>('[data-note-column] .cm-content')[1]
+            if (!el) throw new Error('columns not drawn yet')
+            return el
+        })
+        await userEvent.click(right)
+        const box = right.getBoundingClientRect()
+        fireEvent.contextMenu(right, { clientX: box.left + 8, clientY: box.top + 8 })
+        const row = await waitFor(() => {
+            const el = Array.from(doc.querySelectorAll<HTMLElement>('[data-popover-row]')).find(r =>
+                r.textContent?.includes('Merge columns'),
+            )
+            if (!el) throw new Error('the menu did not open')
+            return el
+        })
+        await expect(doc.body.textContent).toContain('Paste')
+        await expect(doc.body.textContent).not.toContain('Add a part')
+        // A press on a row is cancelled, so the focus stays in the column.
+        await expect(fireEvent.pointerDown(row)).toBe(false)
+        await userEvent.keyboard('{Escape}')
+        await waitFor(() => expect(doc.querySelector('[data-popover-row]')).toBeNull())
+
+        const view = EditorView.findFromDOM(right)!
+        view.focus()
+        view.dispatch({ selection: { anchor: view.state.doc.length } })
+        await userEvent.type(right, '{Enter}/', { skipClick: true })
+        await waitFor(() => expect(doc.querySelector('.cm-tooltip-autocomplete')).not.toBeNull())
+        await userEvent.keyboard('{Escape}')
+        await userEvent.type(right, ' film', { skipClick: true })
+        await waitFor(() =>
+            expect(canvasElement.querySelector('[data-value]')?.getAttribute('data-value')).toContain('/ film'),
+        )
     },
 }

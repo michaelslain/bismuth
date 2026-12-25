@@ -7,6 +7,7 @@ import {
 } from '@codemirror/view'
 import { activeTableField } from '../tableState'
 import { computeBlockRegions, type BlockRegions } from '../blockRegions'
+import { columnHostFacet } from '../columnHost'
 import { activeCodeField } from './codeBlocks'
 import { activeCalloutField } from './callouts'
 import { buildDecorations } from './buildDecorations'
@@ -18,7 +19,7 @@ export const decorationPlugin = ViewPlugin.fromClass(
         private blockRegions: BlockRegions
 
         constructor(view: EditorView) {
-            this.blockRegions = computeBlockRegions(view.state.doc)
+            this.blockRegions = computeBlockRegions(view.state.doc, !!view.state.facet(columnHostFacet))
             this.decorations = buildDecorations(view, this.blockRegions)
         }
 
@@ -41,7 +42,7 @@ export const decorationPlugin = ViewPlugin.fromClass(
                 // On selectionSet / viewportChanged alone, reuse the cached sets —
                 // the per-line decoration pass (which handles cursor-line reveal) still runs every time.
                 if (u.docChanged) {
-                    this.blockRegions = computeBlockRegions(u.view.state.doc)
+                    this.blockRegions = computeBlockRegions(u.state.doc, !!u.state.facet(columnHostFacet))
                 }
                 this.decorations = buildDecorations(u.view, this.blockRegions)
             }

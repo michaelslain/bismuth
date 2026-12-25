@@ -6,14 +6,62 @@
 import type { EditorView } from '@codemirror/view'
 import type { Text } from '@codemirror/state'
 import {
-    blockFirstLine,
     drawFenceLineSet,
+    scanDrawBlocks,
     type DrawBlock,
 } from '../../../../core/src/drawing/drawBlocks'
+import {
+    columnEdges,
+    inkBlockFirstLine,
+    scanNoteInk,
+    shiftDrawBlocks,
+    type ColumnEdges,
+} from '../../../../core/src/drawing/noteInk'
 import { INK_LOGICAL_W } from '../../../../core/src/drawing/model'
-import { extractFrontmatterBoundary } from '../frontmatterUtils'
-import type { Seam } from '../inkCommit'
+import { drawnColumns, measured, propertiesOf, type DrawnColumn } from '../columnHost'
+import { columnsAsWords, columnsIn } from '../columnsDoc'
+import { shiftSeams, type Seam, type SeamColumn } from '../inkCommit'
 import { bandLimit, type PaintedBlock } from './inkGeometry'
+
+// A document is immutable, so each is scanned once: the paint reads these on every scroll frame.
+const ownCache = new WeakMap<Text, DrawBlock[]>()
+const edgeCache = new WeakMap<Text, ColumnEdges>()
+
+/** The draw fences of an editor's own text, not those inside its columns. */
+function ownInk(doc: Text): DrawBlock[] {
+    const cached = ownCache.get(doc)
+    if (cached) return cached
+    const text = columnsAsWords(doc).toString()
+    const found = text.includes('```draw') ? scanDrawBlocks(text) : []
+    ownCache.set(doc, found)
+    return found
+}
+
+function edgesOf(doc: Text): ColumnEdges {
+    const cached = edgeCache.get(doc)
+    if (cached) return cached
+    const edges = columnEdges(columnsIn(doc).length ? [...doc.iterLines()] : [])
+    edgeCache.set(doc, edges)
+    return edges
+}
+
+/** Lines of `doc` above a column's text. */
+const linesAbove = (doc: Text, { span }: DrawnColumn): number => doc.lineAt(span.from).number - 1
+
+/** The line that names a column in a seam table (`SeamColumn.line`). */
+function columnLine(doc: Text, column: DrawnColumn): number {
+    const words = column.span.text.trimEnd()
+    if (words) return linesAbove(doc, column) + words.split('\n').length
+    return doc.lineAt(columnsIn(doc)[column.block]!.markers[column.column]!.from).number
+}
+
+/** Every draw fence of a note, those in its columns too, with lines counted in the note. */
+export const noteInk = (doc: Text): DrawBlock[] => [
+    ...ownInk(doc),
+    ...columnsIn(doc).flatMap(s =>
+        s.columns.flatMap(c => shiftDrawBlocks(scanNoteInk(c.text), doc.lineAt(c.from).number - 1)),
+    ),
+]
 
 /** The editor view's content box in screen space: `s` is the uniform display scale
  *  (contentDOM.width / INK_LOGICAL_W), `padTop` converts height-map coordinates into the
@@ -39,33 +87,25 @@ export function contentGeomOf(v: EditorView | undefined): ContentGeom | null {
     }
 }
 
-/** The 1-based line where the markdown block ending at `lastLine` BEGINS — the edge an
- *  attached fence's ink is anchored to. Used by BOTH the seam table and the paint, so the
- *  two cannot disagree about which edge a fence is stored against — and shared with the
- *  EXPORT (app/src/export/inkHtml.ts) through `blockFirstLine` for the same reason, one
- *  layer out: a second copy of this rule is how ink lands on the right words on screen and
- *  the wrong ones in the PDF. The accessor form is what lets that shared helper avoid
- *  splitting the whole document on every repaint. */
-const runFirstLine = (
-    doc: Text,
-    lastLine: number,
-    fenceLines: Set<number>,
-    frontmatterClose: number,
-): number =>
-    blockFirstLine(
-        lastLine,
-        doc.lines,
-        n => doc.line(n).text,
-        fenceLines,
-        frontmatterClose,
-    )
+/** Where a column's own ink-logical space sits in the space of the editor it is drawn in:
+ *  `outer = own * scale + (dx, dy)`. */
+type Frame = { cg: ContentGeom; dx: number; dy: number; scale: number }
 
-/** Every line covered by a draw fence, and the note's frontmatter close (0 when it has none)
- *  — the two things `runFirstLine` needs, computed once per call site. */
+function frameOf(outer: ContentGeom, column: DrawnColumn): Frame | null {
+    const cg = contentGeomOf(measured(column.view))
+    return cg && {
+        cg,
+        dx: (cg.cr.left - outer.cr.left) / outer.s,
+        dy: (cg.cr.top - outer.cr.top) / outer.s,
+        scale: cg.s / outer.s,
+    }
+}
+
+/** What decides where a block of the text begins. */
 function runBounds(v: EditorView, blocks: DrawBlock[]) {
-    const doc = v.state.doc
+    const { doc } = v.state
     const fenceLines = drawFenceLineSet(blocks, doc.lines)
-    const fm = extractFrontmatterBoundary(doc.toString())
+    const fm = propertiesOf(v.state)
     let frontmatterClose = 0
     if (fm) {
         const firstBody = doc.lineAt(fm.from).number
@@ -73,7 +113,25 @@ function runBounds(v: EditorView, blocks: DrawBlock[]) {
             fm.to > fm.from ? doc.lineAt(fm.to).number : firstBody - 1
         frontmatterClose = Math.min(lastBody + 1, doc.lines)
     }
-    return { fenceLines, frontmatterClose }
+    const edges = edgesOf(doc)
+    return {
+        frontmatterClose,
+        /** The 1-based line where the markdown block ending at `lastLine` BEGINS: the edge an
+         *  attached fence's ink is anchored to. Used by BOTH the seam table and the paint, so the
+         *  two cannot disagree about which edge a fence is stored against, and shared with the
+         *  EXPORT (app/src/export/inkHtml.ts) through `inkBlockFirstLine` for the same reason, one
+         *  layer out: a second copy of this rule is how ink lands on the right words on screen and
+         *  the wrong ones in the PDF. */
+        firstLine: (lastLine: number): number =>
+            inkBlockFirstLine(
+                lastLine,
+                doc.lines,
+                n => doc.line(n).text,
+                fenceLines,
+                frontmatterClose,
+                edges,
+            ),
+    }
 }
 
 /** Every draw fence in the note, with the map that places its payload on screen.
@@ -85,14 +143,15 @@ function runBounds(v: EditorView, blocks: DrawBlock[]) {
  *
  *  STANDALONE fences have no block above to anchor to — the widget IS the block — so they
  *  use their own top in the uniform logical space, which the seam table also reports from
- *  this same measurement. */
-export function computePaintedBlocks(
-    cg: ContentGeom | null,
-    blocks: DrawBlock[],
-): PaintedBlock[] {
+ *  this same measurement.
+ *
+ *  A drawn COLUMN is read the same way in its own space, then placed where the column is. One off
+ *  screen is not drawn, and neither is its ink. */
+export function computePaintedBlocks(cg: ContentGeom | null): PaintedBlock[] {
     if (!cg) return []
     const doc = cg.v.state.doc
-    const { fenceLines, frontmatterClose } = runBounds(cg.v, blocks)
+    const blocks = ownInk(doc)
+    const { firstLine } = runBounds(cg.v, blocks)
     const out: PaintedBlock[] = []
     for (const b of blocks) {
         if (b.fromLine > doc.lines) continue
@@ -104,18 +163,15 @@ export function computePaintedBlocks(
         // would return null for anything outside the rendered viewport and silently snap
         // ink to 0 in a long note.
         if (anchored) {
-            const first = runFirstLine(
-                doc,
-                b.attachedToLine!,
-                fenceLines,
-                frontmatterClose,
-            )
+            const first = firstLine(b.attachedToLine!)
             const topPx = cg.padTop + cg.v.lineBlockAt(doc.line(first).from).top
             const bottomPx =
                 cg.padTop +
                 cg.v.lineBlockAt(doc.line(b.attachedToLine!).from).bottom
             out.push({
                 fromLine: b.fromLine,
+                dx: 0,
+                xScale: 1,
                 dy: topPx / cg.s,
                 yScale: 1 / cg.s,
                 strokes: b.strokes,
@@ -127,6 +183,8 @@ export function computePaintedBlocks(
         const blk = cg.v.lineBlockAt(doc.line(b.fromLine).from)
         out.push({
             fromLine: b.fromLine,
+            dx: 0,
+            xScale: 1,
             dy: (cg.padTop + blk.top) / cg.s,
             yScale: 1,
             strokes: b.strokes,
@@ -137,7 +195,62 @@ export function computePaintedBlocks(
             growsDown: true,
         })
     }
+    for (const column of drawnColumns(cg.v)) {
+        if (!column.span.text.includes('```draw')) continue
+        const f = frameOf(cg, column)
+        const above = linesAbove(doc, column)
+        const x = (n: number) => n * f!.scale + f!.dx
+        const y = (n: number) => n * f!.scale + f!.dy
+        for (const pb of computePaintedBlocks(f && f.cg))
+            out.push({
+                ...pb,
+                fromLine: pb.fromLine + above,
+                dx: x(pb.dx),
+                xScale: pb.xScale * f!.scale,
+                dy: y(pb.dy),
+                yScale: pb.yScale * f!.scale,
+                limit: {
+                    minX: x(pb.limit.minX),
+                    minY: y(pb.limit.minY),
+                    maxX: x(pb.limit.maxX),
+                    maxY: y(pb.limit.maxY),
+                },
+            })
+    }
     return out
+}
+
+/** How far outside a column's box, in px, a stroke still counts as drawn in it: half the gap
+ *  between two columns. */
+const COLUMN_SLACK = 16
+
+/** The tables of the columns of one drawn block. */
+function columnSeams(cg: ContentGeom, block: number): SeamColumn[] {
+    return drawnColumns(cg.v)
+        .filter(c => c.block === block)
+        .flatMap(column => {
+            const f = frameOf(cg, column)
+            if (!f) return []
+            const own = computeSeams(f.cg)
+            // Ink under a column's last words stays with them, at no height of its own: a drawing
+            // that reserved some would push down the note's text under the columns.
+            const last = own[own.length - 1]
+            if (last && !last.standalone) last.y = Infinity
+            const box = column.el.getBoundingClientRect()
+            return {
+                line: columnLine(cg.v.state.doc, column),
+                box: {
+                    minX: (box.left - cg.cr.left - COLUMN_SLACK) / cg.s,
+                    minY: (box.top - cg.cr.top - COLUMN_SLACK) / cg.s,
+                    maxX: (box.right - cg.cr.left + COLUMN_SLACK) / cg.s,
+                    maxY: (box.bottom - cg.cr.top + COLUMN_SLACK) / cg.s,
+                },
+                dx: f.dx,
+                dy: f.dy,
+                scale: f.scale,
+                seams: shiftSeams(own, linesAbove(cg.v.state.doc, column)),
+            }
+        })
 }
 
 /** One entry per markdown block, ascending by `y`. A block is a run of consecutive non-blank
@@ -154,18 +267,19 @@ export function computePaintedBlocks(
  *  An ATTACHED fence contributes no band of its own — it is zero-height and the run it
  *  decorates already reports the edge its ink is stored against — but it does CLOSE that
  *  run. A STANDALONE fence is a band of its own. Which one a fence is comes from its info
- *  string, not from the whitespace around it. */
-export function computeSeams(
-    cg: ContentGeom | null,
-    blocks: DrawBlock[],
-): Seam[] {
+ *  string, not from the whitespace around it.
+ *
+ *  A side by side COLUMNS block is a band of its own that carries a table per column. */
+export function computeSeams(cg: ContentGeom | null): Seam[] {
     if (!cg) return []
     const { v, s, padTop } = cg
     const doc = v.state.doc
+    const blocks = ownInk(doc)
+    const spans = columnsIn(doc)
     const yOf = (top: number) => (padTop + top) / s
     const byFrom = new Map<number, DrawBlock>()
     for (const b of blocks) byFrom.set(b.fromLine, b)
-    const { fenceLines, frontmatterClose } = runBounds(v, blocks)
+    const { firstLine, frontmatterClose } = runBounds(v, blocks)
 
     const out: Seam[] = []
     let run: Seam | null = null
@@ -179,6 +293,7 @@ export function computeSeams(
         const blk = v.lineBlockAt(pos)
         const fromLine = doc.lineAt(blk.from).number
         const draw = byFrom.get(fromLine)
+        const columns = spans.findIndex(s => s.from === blk.from)
         if (fromLine <= frontmatterClose) {
             flushRun()
         } else if (draw) {
@@ -197,16 +312,21 @@ export function computeSeams(
                     standalone: true,
                 })
             }
+        } else if (columns >= 0) {
+            flushRun()
+            out.push({
+                y: yOf(blk.bottom),
+                afterLine: doc.lineAt(spans[columns]!.to).number,
+                origin: padTop + blk.top,
+                scale: s,
+                standalone: false,
+                columns: columnSeams(cg, columns),
+            })
         } else if (doc.lineAt(blk.from).text.trim() === '') {
             flushRun()
         } else {
             const lastLine = doc.lineAt(Math.min(blk.to, doc.length)).number
-            const first = runFirstLine(
-                doc,
-                lastLine,
-                fenceLines,
-                frontmatterClose,
-            )
+            const first = firstLine(lastLine)
             run = {
                 y: yOf(blk.bottom),
                 afterLine: lastLine,

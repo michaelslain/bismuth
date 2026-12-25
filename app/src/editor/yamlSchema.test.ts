@@ -1,6 +1,9 @@
 // app/src/editor/yamlSchema.test.ts
 import { test, expect } from 'bun:test'
-import { diagnosticsForFrontmatter } from './yamlSchema'
+import type { CompletionContext } from '@codemirror/autocomplete'
+import { EditorState, type Extension } from '@codemirror/state'
+import { columnHostFacet, type ColumnHost } from './columnHost'
+import { diagnosticsForFrontmatter, isInFrontmatter } from './yamlSchema'
 import type { Schema } from '../../../core/src/schema/types'
 
 const schema: Schema = {
@@ -67,4 +70,11 @@ test('malformed YAML in the frontmatter does not throw (returns [])', () => {
     expect(() =>
         diagnosticsForFrontmatter(doc, schema, resolveLink),
     ).not.toThrow()
+})
+
+test('the cursor between two `---` is in properties in a note, not in a column', () => {
+    const at = (extensions: Extension) =>
+        ({ state: EditorState.create({ doc: '---\na: 1\n---\n', extensions }), pos: 6 }) as unknown as CompletionContext
+    expect(isInFrontmatter(at([]))).toBe(true)
+    expect(isInFrontmatter(at(columnHostFacet.of({} as ColumnHost)))).toBe(false)
 })

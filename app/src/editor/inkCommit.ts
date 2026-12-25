@@ -103,7 +103,7 @@
 // — moves every line below it, and unlike the two causes above the ink is exactly where it was
 // drawn while the DOCUMENT slides out from under it. Measured in the running app, one stroke
 // across an existing drawing's lower edge moved all three paragraphs below it down 41.9px, and
-// did it again on every stroke. `undisplacingOwner` and `trailingAnchor`'s last-content guard
+// did it again on every stroke. `undisplacingBand` and `trailingAnchor`'s last-content guard
 // hold the invariant; `lastContentLine` is what both ask.
 //
 // A band also says which KIND of fence it wants (`Seam.standalone`), and that is written into
@@ -113,10 +113,12 @@
 import { splitStrokeAtSeams } from '../../../core/src/drawing/splitStroke'
 import {
     insertDrawBlock,
-    scanDrawBlocks,
     writeDrawBlock,
     type DrawBlock,
 } from '../../../core/src/drawing/drawBlocks'
+import { columnsClosingAt, editColumn, scanNoteInk } from '../../../core/src/drawing/noteInk'
+import { readFences } from '../../../core/src/codeFences'
+import { columnText, type ColumnsBlock } from '../../../core/src/noteColumns'
 import { roundStrokes, type Stroke } from '../../../core/src/drawing/model'
 import { frontmatterCloseLine } from './frontmatterUtils'
 import { clamp } from '../math'
@@ -146,7 +148,37 @@ export interface Seam {
     standalone?: boolean
     scale?: number
     origin?: number
+    /** Only on the band of a side by side columns block (`afterLine` is its closing marker). */
+    columns?: SeamColumn[]
 }
+
+/** One drawn column of a columns block. A column is a page of its own to its ink: a stroke that
+ *  stays inside it is committed into the column's text by the same rules as into a note, so it
+ *  moves, folds and exports with that text. A stroke that reaches over two columns belongs to
+ *  neither, and decorates the block. */
+export interface SeamColumn {
+    /** A line of the column, 1-based as every `afterLine`: its last line of text, or for a column
+     *  without text the marker before it. It is what still names the column once others have come or
+     *  gone beside it. */
+    line: number
+    /** Where a stroke counts as inside, in the units of the table this column is in. */
+    box: { minX: number; minY: number; maxX: number; maxY: number }
+    /** The column's own ink-logical space: `outer = own * scale + (dx, dy)`. */
+    dx: number
+    dy: number
+    scale: number
+    /** The column's own table, in its own units. Its lines are the whole note's, as every
+     *  `afterLine` is, so one remap serves them all. */
+    seams: Seam[]
+}
+
+/** The table with every line moved by `by`. */
+export const shiftSeams = (seams: Seam[], by: number): Seam[] =>
+    seams.map(s => ({
+        ...s,
+        afterLine: s.afterLine + by,
+        ...(s.columns ? { columns: s.columns.map(c => ({ ...c, line: c.line + by, seams: shiftSeams(c.seams, by) })) } : {}),
+    }))
 
 /** Why a plan could not be applied.
  *
@@ -278,7 +310,7 @@ function minYOf(strokes: Stroke[]): number {
  *    edit the user did not make. Adding the separator up front makes the result a FIXED POINT of
  *    the normalizer rather than something it rewrites a moment later.
  *  - **Nothing may be stored against the frontmatter.** A fence hung off the close is owned by
- *    the note's METADATA block: `scanDrawBlocks` reports `attachedToLine` = the closing `---`.
+ *    the note's METADATA block: `scanNoteInk` reports `attachedToLine` = the closing `---`.
  *    But `buildSeams` deliberately gives the frontmatter no band at all (`fromLine <=
  *    frontmatterClose` flushes the run), so the paint would anchor to an edge the commit path
  *    can never produce again. Below the separator the ink belongs to the body, which is the only
@@ -314,7 +346,7 @@ function separateFromFrontmatter(
 function lastContentLine(text: string): number {
     const lines = text.split('\n')
     const inFence = new Set<number>()
-    for (const b of scanDrawBlocks(text)) {
+    for (const b of scanNoteInk(text)) {
         for (let n = b.fromLine; n <= b.toLine; n++) inFence.add(n)
     }
     for (let n = lines.length; n >= 1; n--) {
@@ -325,7 +357,7 @@ function lastContentLine(text: string): number {
 
 /** Does the ```draw fence opening at `fromLine` have text UNDER it? */
 function fenceHasTextAfter(text: string, fromLine: number): boolean {
-    const fence = scanDrawBlocks(text).find(b => b.fromLine === fromLine)
+    const fence = scanNoteInk(text).find(b => b.fromLine === fromLine)
     return !!fence && lastContentLine(text) > fence.toLine
 }
 
@@ -353,9 +385,9 @@ function fenceHasTextAfter(text: string, fromLine: number): boolean {
  *
  *  Returns `undefined` when the table has no attached band below, which leaves the caller with
  *  what it had rather than inventing an anchor. */
-function undisplacingOwner(seams: Seam[], band: number): Seam | undefined {
+function undisplacingBand(seams: Seam[], band: number): number | undefined {
     for (let i = band + 1; i < seams.length; i++) {
-        if (!seams[i].standalone) return seams[i]
+        if (!seams[i].standalone) return i
     }
     return undefined
 }
@@ -390,7 +422,7 @@ interface Anchor {
  *    the two boxes and the second drawing would paint that far below where it was drawn — the
  *    same tear the cut-continuation case exists to prevent. */
 function seamInsertPoint(text: string, above: Seam): number | null {
-    const blocks = scanDrawBlocks(text)
+    const blocks = scanNoteInk(text)
     if (above.standalone) {
         const drawing = blocks.find(
             b => b.fromLine === above.afterLine + 1 && b.standalone,
@@ -434,7 +466,7 @@ function trailingAnchor(
     if (!above) return atEnd
 
     if (above.standalone) {
-        const drawing = scanDrawBlocks(text).find(
+        const drawing = scanNoteInk(text).find(
             b => b.fromLine === above.afterLine + 1 && b.standalone,
         )
         // `above.y` IS that widget's bottom edge (buildSeams reads it off the height map), so
@@ -444,7 +476,7 @@ function trailingAnchor(
         // clear" decides HOW MANY fences there are and never where the ink lands.
         //
         // …unless that drawing has TEXT under it, in which case extending it grows its reserved
-        // height and shoves that text down — see `undisplacingOwner`. Then it is not a drawing
+        // height and shoves that text down — see `undisplacingBand`. Then it is not a drawing
         // to join; the fall-through and the last-content guard below take it from here.
         if (
             drawing &&
@@ -503,20 +535,9 @@ function writeBand(
     pieces: Stroke[],
     seams: Seam[],
     pad: number,
+    inColumn: boolean,
 ): string {
-    let owner: Seam | undefined = seams[band]
-    // A drawing with text under it may not grow — see `undisplacingOwner` for the measurement.
-    // Unconditional, not "only when the box would actually grow": a stroke that straddles the
-    // drawing's lowest ink would otherwise land in one fence or the other depending on where it
-    // happened to end, and the invariant would hold only sometimes. Bands are written bottom-up,
-    // so the band redirected to has already written its own fence and this ink appends to it —
-    // one attached fence, one frame, pieces still contiguous.
-    if (
-        owner?.standalone === true &&
-        fenceHasTextAfter(text, owner.afterLine + 1)
-    ) {
-        owner = undisplacingOwner(seams, band) ?? owner
-    }
+    const owner: Seam | undefined = seams[band]
     const anchor: Anchor = owner
         ? {
               afterLine: owner.afterLine,
@@ -534,7 +555,10 @@ function writeBand(
               pad,
           )
 
-    const moved = separateFromFrontmatter(text, anchor.afterLine)
+    // A column that starts with `---` starts with a rule: only a note has properties.
+    const moved = inColumn
+        ? { text, afterLine: anchor.afterLine }
+        : separateFromFrontmatter(text, anchor.afterLine)
     const out = moved.text
     const afterLine = moved.afterLine
 
@@ -542,7 +566,7 @@ function writeBand(
     // continuation now writes its standalone fence directly after the block it was cut from, so
     // the attached band's own `afterLine + 1` can hold a ` ```draw block ` — and appending pixel-
     // anchored ink into a logical-space payload would put two coordinate frames in one fence.
-    const existing = scanDrawBlocks(out).find(
+    const existing = scanNoteInk(out).find(
         b => b.fromLine === afterLine + 1 && b.standalone === anchor.standalone,
     )
     if (existing) {
@@ -572,6 +596,65 @@ function writeBand(
     )
 }
 
+/** The stroke in a column's own units, its width included, so it paints as wide as it was drawn. */
+const toColumn = (s: Stroke, c: SeamColumn): Stroke => ({
+    ...s,
+    w: Math.round((s.w / c.scale) * 100) / 100,
+    pts: s.pts.map((n, i) => (i % 3 === 0 ? (n - c.dx) / c.scale : i % 3 === 1 ? (n - c.dy) / c.scale : n)),
+})
+
+const staysIn = ({ pts }: Stroke, { box }: SeamColumn): boolean =>
+    pts.every((n, i) =>
+        i % 3 === 0 ? n >= box.minX && n <= box.maxX : i % 3 === 1 ? n >= box.minY && n <= box.maxY : true,
+    )
+
+/** The column of `block` that line `line` (1-based) is in; its opening marker counts as in it. */
+const columnHolding = ({ open, breaks, close }: ColumnsBlock, line: number): number =>
+    line > close ? -1 : [open, ...breaks].findLastIndex(n => n < line)
+
+const hasOpenFence = (lines: string[]): boolean => [...readFences(lines).closer.values()].includes(-1)
+
+/** Write the pieces of a columns block's band: those inside one column into that column, the rest
+ *  after the block. */
+function writeColumnsBand(
+    text: string,
+    band: number,
+    pieces: Stroke[],
+    seams: Seam[],
+    pad: number,
+    inColumn: boolean,
+): string {
+    const { afterLine, columns = [] } = seams[band]!
+    const block = columnsClosingAt(text, afterLine)
+    const lines = text.split('\n')
+    const top = band > 0 ? seams[band - 1]!.y : -Infinity
+    const inside = new Map<number, { column: SeamColumn; pieces: Stroke[] }>()
+    const across: Stroke[] = []
+    for (const p of pieces) {
+        // Ink sent down from a drawing above the block lies over that drawing, not over a column.
+        const above = p.pts.every((n, i) => i % 3 !== 1 || n <= top)
+        const column = above ? undefined : columns.find(c => staysIn(p, c))
+        // The table can be older than the note: a column somebody took away since, or ran into
+        // another, has no text of its own, and its ink goes to the block rather than nowhere.
+        const holding = block && column ? columnHolding(block, column.line) : -1
+        // Under a code fence nobody closed, ink is code: it goes where it can be read back.
+        const index = holding >= 0 && hasOpenFence(columnText(lines, block!.columns[holding]!).split('\n')) ? -1 : holding
+        const there = inside.get(index)
+        if (!column || index < 0 || (there && there.column !== column)) across.push(p)
+        else if (there) there.pieces.push(p)
+        else inside.set(index, { column, pieces: [p] })
+    }
+    // Bottom-up, as over bands: after the block first, then its columns from the last one.
+    let out = across.length ? writeBand(text, band, across, seams, pad, inColumn) : text
+    for (const [index, { column, pieces: own }] of [...inside].sort(([a], [b]) => b - a)) {
+        const { from } = block!.columns[index]!
+        out = editColumn(out, block!, index, text =>
+            planCommitStrokes(text, own.map(p => toColumn(p, column)), shiftSeams(column.seams, -from), pad, true),
+        )
+    }
+    return out
+}
+
 /**
  * Commit a whole drawing session's strokes into a note's markdown, in ONE pass.
  *
@@ -582,12 +665,14 @@ function writeBand(
  * reserves; pass `drawBlock.ts`'s `STANDALONE_PAD`.
  *
  * A stroke with fewer than two points contributes nothing, so a stray tap costs no document edit.
+ * `inColumn` says `text` is one column's and not a note's.
  */
 export function planCommitStrokes(
     text: string,
     strokes: Stroke[],
     seams: Seam[],
     pad: number = DEFAULT_STANDALONE_PAD,
+    inColumn = false,
 ): string {
     const seamYs = seams.map(s => s.y)
     const byBand = new Map<number, Stroke[]>()
@@ -604,12 +689,27 @@ export function planCommitStrokes(
         }
     }
 
+    // A drawing with text under it may not grow — see `undisplacingBand` for the measurement.
+    // Unconditional, not "only when the box would actually grow": a stroke that straddles the
+    // drawing's lowest ink would otherwise land in one fence or the other depending on where it
+    // happened to end, and the invariant would hold only sometimes. Decided before anything is
+    // written: the ink joins the lower band's own, while every line number still holds.
+    for (const [band, list] of [...byBand].sort(([a], [b]) => b - a)) {
+        const seam = seams[band]
+        if (!seam?.standalone || !fenceHasTextAfter(text, seam.afterLine + 1)) continue
+        const to = undisplacingBand(seams, band)
+        if (to === undefined) continue
+        byBand.set(to, [...(byBand.get(to) ?? []), ...list])
+        byBand.delete(band)
+    }
+
     let out = text
     // BOTTOM-UP over bands. Inserting a fence adds three lines, which invalidates the `afterLine`
     // of every seam BELOW it — so the lowest band is written first and no line number above it
     // ever moves. Within a band, draw order is preserved by construction.
     for (const band of [...byBand.keys()].sort((a, b) => b - a)) {
-        out = writeBand(out, band, byBand.get(band)!, seams, pad)
+        const write = seams[band]?.columns ? writeColumnsBand : writeBand
+        out = write(out, band, byBand.get(band)!, seams, pad, inColumn)
     }
     // A fence appended past the note's last line lands after the final newline, which would
     // otherwise leave the file un-terminated — a whole-file diff in the vault's git snapshots
@@ -653,7 +753,7 @@ export function planCommit(
  * not apply" for "applied, and the document happened not to change".
  */
 export function planErase(text: string, ref: StrokeRef): Plan {
-    const block = scanDrawBlocks(text).find(b => b.fromLine === ref.fromLine)
+    const block = scanNoteInk(text).find(b => b.fromLine === ref.fromLine)
     if (!block) return { ok: false, reason: 'fence-gone' }
     const index = resolveStrokeIndex(block.strokes, ref)
     if (index === null) return { ok: false, reason: 'stroke-gone' }
@@ -708,7 +808,7 @@ export function planStrokeEdit(
     indices: number[],
     edit: (strokes: Stroke[]) => Stroke[],
 ): Plan {
-    const block = scanDrawBlocks(text).find(b => b.fromLine === fromLine)
+    const block = scanNoteInk(text).find(b => b.fromLine === fromLine)
     if (!block) return { ok: false, reason: 'fence-gone' }
     const picked = indices.filter(i => i >= 0 && i < block.strokes.length)
     if (!picked.length) return { ok: false, reason: 'nothing-to-edit' }

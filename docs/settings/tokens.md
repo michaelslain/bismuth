@@ -215,7 +215,7 @@ Every row below comes from `DESIGN_TOKENS`; `core/test/theme/tokensDoc.test.ts` 
 | `z-shell` | number | `100` | Shell chrome over the panes: the tab rail and the sidebar edge. |
 | `z-modal` | number | `1000` | The modal band: scrim and panel, shared with the drag ghost. A modal sits over the shell. |
 | `z-toast` | number | `1050` | Toasts: above a modal, because a notification must be seen, and below a popover, so a toast never covers an open menu. |
-| `z-popover` | number | `1100` | Popovers and menus: tops the stack, because a menu can open inside a modal and must sit over it. |
+| `z-popover` | number | `1100` | Popovers and menus: above a modal, because a menu can open inside one. Only the symbol library, which a menu opens, sits a step higher. |
 
 ### callout
 

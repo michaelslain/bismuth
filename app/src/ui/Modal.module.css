@@ -27,6 +27,7 @@
   font: var(--fs-ui)/var(--row-h, 18px) var(--ui-font-stack);
   color: var(--fg);
 }
+.over-popovers { z-index: calc(var(--z-popover) + 1); }
 
 /* Flattened 2026-08-27 (visual-unification audit §9.2/§9.3, wave 1): no blur, no blurred
    elevation shadow, radius 0 — the chrome every dialog and floating panel in the app inherits.

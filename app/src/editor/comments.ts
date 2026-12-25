@@ -38,9 +38,24 @@ import {
     type TextChange,
 } from '../../../core/src/noteComments'
 import { pushToast } from '../ui/toastStore'
+import {
+    columnEditors,
+    columnHostFacet,
+    columnPlace,
+    measured,
+    noteViewOf,
+    placeInNote,
+    setColumnPlace,
+    stillThere,
+    watchColumns,
+} from './columnHost'
 import { CARD_GAP, MARGIN_RESERVE, marginFits } from './commentStack'
 
-/** Every comment in the note, re-parsed on each document change. */
+// A side by side column (columnsBlock.ts) draws the comments in its own text. Their numbers, the
+// cards and which card is open are the note's: a column asks the note's editor to open one, and the
+// note tells its columns which comment is open (`showOpen`).
+
+/** Every comment in the editor's text, re-parsed on each document change. */
 export const commentsField = StateField.define<NoteComment[]>({
     create: state => parseComments(state.doc.toString()),
     update: (value, tr) =>
@@ -60,6 +75,20 @@ type UiState = {
     draft: Span | null
     /** Bumped on every open, so a card focuses its field again even when it was already open. */
     tick: number
+}
+
+/** How many of the note's comments come before this editor's text: none, outside a column. */
+export const commentsBefore = StateField.define<number>({
+    create: countBefore,
+    update: (n, tr) => (tr.effects.some(e => e.is(setColumnPlace)) ? countBefore(tr.state) : n),
+})
+
+function countBefore(state: EditorState): number {
+    const host = state.facet(columnHostFacet)
+    const place = state.field(columnPlace, false)
+    if (!host || place === undefined) return 0
+    const all = host.root.state.field(commentsField, false) ?? []
+    return all.filter(c => c.from < place).length
 }
 
 const setUi = StateEffect.define<{ openPos: number | null; draft: Span | null }>()
@@ -164,6 +193,7 @@ const hideDeco = Decoration.replace({})
 
 function buildDecorations(state: EditorState): DecorationSet {
     const comments = state.field(commentsField)
+    const before = state.field(commentsBefore)
     const specs = commentDecorationSpecs(comments, state.selection.ranges)
     const ranges: Range<Decoration>[] = []
     const open = openTarget(state)
@@ -175,7 +205,7 @@ function buildDecorations(state: EditorState): DecorationSet {
                 Decoration.mark({
                     class: 'cm-comment-anchor',
                     attributes: {
-                        'data-comment-anchor': String(s.n),
+                        'data-comment-anchor': String(before + s.n),
                         ...(open === s.n ? { 'data-active': '' } : {}),
                     },
                 }).range(s.from, s.to),
@@ -183,7 +213,7 @@ function buildDecorations(state: EditorState): DecorationSet {
         else
             ranges.push(
                 Decoration.replace({
-                    widget: new CommentGlyph(s.n, comments[s.n - 1].entries.length, open === s.n),
+                    widget: new CommentGlyph(before + s.n, comments[s.n - 1].entries.length, open === s.n),
                 }).range(s.from, s.to),
             )
     }
@@ -195,6 +225,7 @@ const decorationsField = StateField.define<DecorationSet>({
     update: (value, tr) =>
         tr.docChanged ||
         tr.selection ||
+        tr.startState.field(commentsBefore, false) !== tr.state.field(commentsBefore, false) ||
         tr.startState.field(uiField, false) !== tr.state.field(uiField, false)
             ? buildDecorations(tr.state)
             : value,
@@ -246,8 +277,10 @@ export function wordEndFrom(doc: string, pos: number): number {
 }
 
 /** Open a card: a comment by number, or `new` to start a comment on the selection (inline at the
- *  caret when nothing is selected). Starting one writes nothing until the card saves it. */
-function openCommentCard(view: EditorView, target: CommentTarget): boolean {
+ *  caret when nothing is selected). Starting one writes nothing until the card saves it. A column's
+ *  card is the note's, whose selection is the column's own. */
+function openCommentCard(from: EditorView, target: CommentTarget): boolean {
+    const view = noteViewOf(from)
     if (!view.state.field(commentsField, false)) return false
     if (target === 'new') {
         let { from, to } = view.state.selection.main
@@ -275,7 +308,7 @@ export const addCommentCommand = (view: EditorView): boolean =>
 
 /** The palette's `Add comment`: the last focused note editor, or nothing. */
 export function addCommentInLastEditor(): void {
-    const view = lastView
+    const view = lastView && stillThere(lastView)
     if (!view || !view.dom.isConnected) return
     view.focus()
     openCommentCard(view, 'new')
@@ -328,11 +361,27 @@ function applyWrite(view: EditorView, change: TextChange, extra?: StateEffect<un
     })
 }
 
+/** Tell every drawn column which of its comments has the open card. */
+function showOpen(note: EditorView) {
+    const { openPos } = note.state.field(uiField)
+    for (const view of columnEditors(note)) {
+        const at = openPos == null ? -1 : openPos - (view.state.field(columnPlace, false) ?? 0)
+        const own = view.state.field(commentsField, false)?.some(c => c.from === at) ? at : null
+        if (view.state.field(uiField, false)?.openPos !== own)
+            view.dispatch({ effects: setUi.of({ openPos: own, draft: null }) })
+    }
+}
+
+const columnsFollow = EditorView.updateListener.of(u => {
+    if (u.docChanged || u.viewportChanged || u.startState.field(uiField) !== u.state.field(uiField)) showOpen(u.view)
+})
+
 function layerPlugin(mount: MountCommentLayer) {
     return ViewPlugin.fromClass(
         class {
             host: HTMLElement
             dispose: () => void
+            unwatch: () => void
             listeners = new Set<(s: CommentLayerSnapshot) => void>()
             snapshot: CommentLayerSnapshot
             constructor(readonly view: EditorView) {
@@ -360,6 +409,7 @@ function layerPlugin(mount: MountCommentLayer) {
                 // which is a sibling of this layer, so the cards' clicks and keys never reach it.
                 view.scrollDOM.appendChild(this.host)
                 this.dispose = mount(this.host, this.controller())
+                this.unwatch = watchColumns(view, () => this.measure())
                 this.measure()
             }
             controller(): CommentLayerController {
@@ -465,7 +515,9 @@ function layerPlugin(mount: MountCommentLayer) {
                 const docTop = toLayerY(view.documentTop)
                 // The top of the line holding `pos`. A block widget above the line (the note title
                 // over line 1) joins its block, so take the text line inside it.
-                const lineTop = (pos: number) => {
+                const lineTop = (at: number) => {
+                    const { view: drawn, pos } = placeInNote(view, at)
+                    if (drawn !== view) return toLayerY(measured(drawn).documentTop + drawn.lineBlockAt(pos).top)
                     const block = view.lineBlockAt(pos)
                     const line = Array.isArray(block.type)
                         ? (block.type.find(
@@ -483,7 +535,8 @@ function layerPlugin(mount: MountCommentLayer) {
                           ? comments[open - 1].to
                           : null
                 if (anchorPos != null) {
-                    const r = view.coordsAtPos(anchorPos, -1)
+                    const at = placeInNote(view, anchorPos)
+                    const r = at.view.coordsAtPos(at.pos, -1)
                     if (r)
                         anchor = {
                             top: toLayerY(r.top),
@@ -516,6 +569,7 @@ function layerPlugin(mount: MountCommentLayer) {
             }
             destroy() {
                 this.view.scrollDOM.style.paddingRight = ''
+                this.unwatch()
                 this.dispose()
                 this.host.remove()
                 this.listeners.clear()
@@ -545,14 +599,15 @@ const clicks = EditorView.domEventHandlers({
 })
 
 /** Comments in a note editor: the parsed field, the glyph/underline decorations, the click
- *  handlers and, given `mountLayer`, the cards. */
+ *  handlers and, given `mountLayer`, the cards. A column gets no `mountLayer`: the note has its cards. */
 export function noteComments(opts: { mountLayer?: MountCommentLayer } = {}): Extension {
     return [
         commentsField,
+        commentsBefore,
         uiField,
         decorationsField,
         commentTheme,
         clicks,
-        ...(opts.mountLayer ? [layerPlugin(opts.mountLayer)] : []),
+        ...(opts.mountLayer ? [layerPlugin(opts.mountLayer), columnsFollow] : []),
     ]
 }

@@ -23,6 +23,7 @@ import {
 import { Portal } from 'solid-js/web'
 import { computeAnchorRect } from './anchorPosition'
 import { isDismissKey } from './widgetKeys'
+import { isGalleryOpen } from './gallery/galleryState'
 import styles from './AnchoredPopover.module.css'
 import { motionSurface } from './leaveGhost'
 import TabScope from './TabScope'
@@ -110,6 +111,8 @@ const OpenPopover: Component<AnchoredPopoverProps> = props => {
     }
 
     function onWindowPointerDown(e: PointerEvent): void {
+        // The emoji library, opened from a field in the panel, is not outside it.
+        if (isGalleryOpen()) return
         const target = e.target as Node | null
         if (panelEl && target && panelEl.contains(target)) return
         // The backdrop sits over the trigger, so `e.target` is never the trigger: test the press
@@ -127,7 +130,7 @@ const OpenPopover: Component<AnchoredPopoverProps> = props => {
     // Because this runs first, a trigger that also handles Escape while open (Select's) finds
     // the popover already closed by the time its own handler runs, so it never double-fires.
     function onWindowKeyDown(e: KeyboardEvent): void {
-        if (!isDismissKey(e)) return
+        if (!isDismissKey(e) || isGalleryOpen()) return
         e.preventDefault()
         props.onDismiss()
     }

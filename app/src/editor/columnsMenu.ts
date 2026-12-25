@@ -10,7 +10,8 @@ import { movePart, partAt, putInColumn, wholeLines, withoutColumns, type Edit, t
 /** The lines the menu acts on: the selection's, else the part the caret is in. */
 function chosen(view: EditorView): Range | null {
     const { from, to, empty } = view.state.selection.main
-    return empty ? partAt(view.state.doc, from) : wholeLines(view.state.doc, { from, to })
+    const inColumn = !!view.state.facet(columnHostFacet)
+    return empty ? partAt(view.state.doc, from, inColumn) : wholeLines(view.state.doc, { from, to }, inColumn)
 }
 
 function write(view: EditorView, { changes, caret }: Edit) {
