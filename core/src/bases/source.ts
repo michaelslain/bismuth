@@ -40,7 +40,7 @@ export interface SourceCtx {
 export type Hidden = (path: string) => boolean
 
 /** Rows less the hidden ones, with backlinks of the rest only. Copies, since a feed may be cached. */
-function visibleRows(rows: Row[], hidden: Hidden | undefined): Row[] {
+export function visibleRows(rows: Row[], hidden: Hidden | undefined): Row[] {
     if (!hidden) return rows
     const kept = rows.filter(r => !hidden(r.file.path)).map(r => ({ ...r, file: { ...r.file } }))
     fillBacklinks(kept)

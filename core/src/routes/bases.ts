@@ -15,7 +15,7 @@ import { isReviewResponse, type ReviewResponse } from '../srs/types'
 import type { Row, SourceSpec } from '../bases/types'
 import { isDeniedPath, type DenyEntry } from '../visibility'
 import { aiDenyEntries } from '../linkFix/rows'
-import { filterByPath } from '../visibilityFilter'
+import { filterByPath, hiddenBy } from '../visibilityFilter'
 import { fileBasename } from '../pathUtils'
 import {
     ok,
@@ -61,15 +61,18 @@ export default function basesRoutes(
             let rowsMemo: Promise<Row[]> | null = null
             let tasksMemo: Promise<Row[]> | null = null
             let aiDenyMemo: Promise<DenyEntry[]> | null = null
+            // Hidden notes are left out while the rows are worked out, not after: a filter on the answer
+            // leaves their names in `file.backlinks`, and what they hold in the rows a base picks.
+            const hidden = hiddenBy(await denyEntriesForRequest(req))
             const rows = await resolveSource(spec, {
+                hidden,
                 aiDeny: () => (aiDenyMemo ??= aiDenyEntries(cfg.vault)),
                 root: cfg.vault,
                 today: todayISO(),
                 vaultRows: () => (rowsMemo ??= rowsCache.get()),
                 vaultTasks: () => (tasksMemo ??= tasksCache.get()),
             })
-            const denyEntries = await denyEntriesForRequest(req)
-            return ok(filterByPath(rows, denyEntries, r => r.file.path))
+            return ok(rows)
         },
 
         'GET /cards/decks': async (req, __) => {

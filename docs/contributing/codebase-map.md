@@ -185,7 +185,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 |---|---|---|
 | `app/src/` | The frontend source (below) | `index.tsx`, `App.tsx` |
 | `app/.storybook/` | Storybook 9 config; `preview.ts` projects the real theme tokens and installs a fake transport | `preview.ts` |
-| `app/src-tauri/` | The Tauri shell: spawns the `core` sidecar and injects the API base and owner token; `src/agent_dirs.rs` is where the first-run intro looks for agent CLIs | `src/lib.rs` |
+| `app/src-tauri/` | The Tauri shell: spawns the `core` sidecar and injects the API base and owner token; `src/agent_dirs.rs` is where the first-run intro looks for agent CLIs; `src/quit.rs` holds a quit or a window close until the pages have saved | `src/lib.rs` |
 | `app/scripts/` | The dev launcher, the sidecar and helper builds, installer and icon generators | `dev.ts` |
 | `app/test/` | Tests that sit outside `src/` | `settings.test.ts` |
 

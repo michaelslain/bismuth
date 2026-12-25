@@ -71,18 +71,26 @@ export async function allNotes(fa: FileAccess, root: string, unread?: string[]):
     }))
 }
 
-type Place = { text: string; allPaths: string[]; problem: LinkProblem; notes?: LinkNote[] }
+type Place = { text: string; listed: string[]; allPaths: string[]; problem: LinkProblem; notes?: LinkNote[] }
 
-/** The problem `id` on `path` as the note stands now; 409 when it is not there any more. */
-async function problemNow(fa: FileAccess, root: string, path: string, id: string): Promise<Place> {
+/** The problem `id` on `path` as the note stands now; 409 when it is not there any more. A `hidden`
+ *  path reads as one that is not there, as it does in the rows (rows.ts). */
+async function problemNow(
+    fa: FileAccess,
+    root: string,
+    path: string,
+    id: string,
+    hidden: (path: string) => boolean,
+): Promise<Place> {
     if (!isNotePath(path) || !writable(path)) throw new AppError('EINVAL', 'not a note path', 400)
     const text = await readText(fa, root, path)
-    const allPaths = await fa.listFiles(root)
+    const listed = await fa.listFiles(root)
+    const allPaths = listed.filter(p => !hidden(p))
     const lonely = id === linkProblemId(path, '')
-    const notes = lonely ? await allNotes(fa, root) : [{ path, text, mtime: 0 }]
+    const notes = lonely ? (await allNotes(fa, root)).filter(n => !hidden(n.path)) : [{ path, text, mtime: 0 }]
     const problem = findLinkProblems({ notes, allPaths }).find(p => p.id === id && p.path === path)
     if (!problem) throw conflict('the note changed: that problem is not there any more')
-    return { text, allPaths, problem, ...(lonely ? { notes } : {}) }
+    return { text, listed, allPaths, problem, ...(lonely ? { notes } : {}) }
 }
 
 /** What goes between the brackets to reach `to`: a note by its shortest unique name, any other file by
@@ -134,12 +142,16 @@ async function write(fa: FileAccess, root: string, path: string, text: string): 
     await fa.writeBinary(root, path, encode(text))
 }
 
-/** Apply `fix` to problem `id` on the note `path`, as the note stands now. Returns what undoing it needs. */
-export function acceptLinkFix(root: string, o: { id: string; path: string; fix: LinkFix }): Promise<{ undo: LinkUndo }> {
+/** Apply `fix` to problem `id` on the note `path`, as the note stands now. Returns what undoing it needs.
+ *  `hidden` is what the caller may not see: the answer is the one a vault without those notes gives. */
+export function acceptLinkFix(
+    root: string,
+    o: { id: string; path: string; fix: LinkFix; hidden?: (path: string) => boolean },
+): Promise<{ undo: LinkUndo }> {
     return serial(root, async () => {
         const fa = await getFileAccess()
         const { id, path, fix } = o
-        const { text, allPaths, problem, notes } = await problemNow(fa, root, path, id)
+        const { text, listed, allPaths, problem, notes } = await problemNow(fa, root, path, id, o.hidden ?? (() => false))
         const files = new Set(allPaths)
         if (fix.kind === 'leave') throw new AppError('EINVAL', 'there is nothing to fix', 400)
         if (fix.kind === 'relate' ? problem.kind !== 'lonely note' : problem.kind !== 'broken link')
@@ -167,7 +179,8 @@ export function acceptLinkFix(root: string, o: { id: string; path: string; fix: 
                 next = unlinkLinks(text, problem.target)
             } else {
                 if (!files.has(fix.to) || fix.to === path) throw conflict('the note to point at is gone')
-                name = linkNameFor(fix.to, allPaths)
+                // the whole list: a short name a hidden note shares would open that note for the owner
+                name = linkNameFor(fix.to, listed)
                 next = fix.kind === 'retarget' ? retargetLinks(text, problem.target, name) : relateNote(text, name)
             }
         } catch (e) {

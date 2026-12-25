@@ -4,6 +4,7 @@ import { EditorView, keymap, placeholder } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands'
 import { closeBracketsKeymap } from '@codemirror/autocomplete'
 import { indentUnit } from '@codemirror/language'
+import { registerLastSave } from '../editorRegistry'
 import { markdownEditingExtensions } from '../editor/cellEditorExtensions'
 import { settingsKeymapCompartment } from '../editor/settingsKeymap'
 import { autoCloseBrackets } from '../editor/autoCloseBrackets'
@@ -258,6 +259,7 @@ const TranscriptPage: Component<TranscriptPageProps> = props => {
         view?.dispatch({ effects: [editable.reconfigure(lock(ro)), hint.reconfigure(placeholder(ph))] })
     })
 
+    onCleanup(registerLastSave(async () => flush()))
     onCleanup(() => {
         flush()
         if (flashTimer) clearTimeout(flashTimer)

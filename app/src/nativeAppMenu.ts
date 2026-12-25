@@ -7,8 +7,10 @@
 // setAsAppMenu REPLACES the whole menu, so we re-add the standard app/Edit/Window
 // items (Quit, Copy/Paste/Undo, Minimize…) as PredefinedMenuItems — otherwise the
 // native Cmd+C/V/Z and Quit would disappear.
-import { isTauri } from './platform'
+import { isMacPlatform, isTauri } from './platform'
 import { recordError } from './recordError'
+
+const quitApp = async () => (await import('@tauri-apps/api/core')).invoke('quit_app')
 
 export interface AppMenuActions {
     openFolder: () => void
@@ -67,7 +69,11 @@ export async function installAppMenu(
                 await PredefinedMenuItem.new({ item: 'HideOthers' }),
                 await PredefinedMenuItem.new({ item: 'ShowAll' }),
                 await sep(),
-                await PredefinedMenuItem.new({ item: 'Quit' }),
+                // The shell waits for unsaved edits on a quit (src-tauri/src/quit.rs). It sees macOS's own
+                // Quit; elsewhere that item ends the process at once, so the app's command quits instead.
+                isMacPlatform()
+                    ? await PredefinedMenuItem.new({ item: 'Quit' })
+                    : await item('Quit', () => void quitApp()),
             ],
         })
 

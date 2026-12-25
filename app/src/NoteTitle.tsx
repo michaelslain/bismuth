@@ -14,6 +14,7 @@ import { pushFailureToast } from './ui/ToastHost'
 import { deriveTitle, renamedPath } from './noteTitleOps'
 import { flushEditorByPath } from './editorRegistry'
 import { moveOpen } from './pendingMoves'
+import { refreshVaultTree, vaultTree } from './treeStore'
 import { isDismissKey, isConfirmKey } from './ui/widgetKeys'
 import Text from './ui/Text'
 import TextInput from './ui/TextInput'
@@ -126,6 +127,9 @@ export function NoteTitle(props: {
         // persist. On failure, an edit that cannot be saved included, revert the field and surface
         // the error like the tree.
         try {
+            // A taken name is refused before the tabs are told: one open on the item that has it stays on it.
+            const taken = (tree: { path: string }[]) => tree.some(e => e.path === to)
+            if (taken(vaultTree()) && taken(await refreshVaultTree())) throw new Error(`${to} already exists`)
             await flushEditorByPath(from)
             await moveOpen(from, to, () => api.move(from, to))
         } catch (e) {
@@ -153,6 +157,7 @@ export function NoteTitle(props: {
                 ref={el => (inputRef = el)}
                 multiline
                 plain
+                data-name-field
                 class={styles['note-title-input']}
                 rows={1}
                 value={draft()}

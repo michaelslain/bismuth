@@ -133,6 +133,21 @@ export async function flushSidecarsAtOrUnder(path: string): Promise<void> {
     await Promise.all(pending)
 }
 
+const lastSaves = new Set<() => Promise<void>>()
+
+/** Register a save run only when the window is about to go. Returns an unregister function. */
+export function registerLastSave(fn: () => Promise<void>): () => void {
+    lastSaves.add(fn)
+    return () => void lastSaves.delete(fn)
+}
+
+/** Flush every open editor and sidecar writer, and wait for each to land or fail: one that cannot be
+ *  saved does not keep the others from it. */
+export async function flushAll(): Promise<void> {
+    const all = [...flushers.values(), ...[...sidecarFlushers.values()].flatMap(set => [...set]), ...lastSaves]
+    await Promise.allSettled(all.map(async fn => fn()))
+}
+
 /** Force a lint re-run on every open editor. Used after a change that affects
  *  diagnostics globally but isn't a document edit — e.g. adding/removing a custom
  *  dictionary word — since CM only re-lints on doc changes or an explicit request. */

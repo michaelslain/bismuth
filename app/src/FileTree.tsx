@@ -15,7 +15,7 @@ import { refreshVaultTree } from './treeStore'
 import { ContextMenu, type MenuItem } from './ui/ContextMenu'
 import { plural } from './plural'
 import { pushToast, pushFailureToast, dismissToast } from './ui/ToastHost'
-import { isFolder, moveMessage, retargetUndo, undoTarget, type TreeUndo } from './treeUndo'
+import { deleteUndo, isFolder, moveMessage, moveUndo, undoTarget, type TreeUndo } from './treeUndo'
 import {
     renameEntries,
     removeEntries,
@@ -363,11 +363,12 @@ export function FileTree(props: {
                 deleteMany(targets, p => api.del(p)),
             )
             if (entries.length > 0) {
-                const undos = pushUndo(...entries.map(en => ({ kind: 'delete' as const, ...en })))
+                const undos = entries.map(en => deleteUndo(nextUndoId++, en.name, en.trashPath, en.to))
+                pushUndo(...undos)
                 pushToast(`Deleted ${entries.length} item${entries.length === 1 ? '' : 's'}`, {
                     action: {
                         label: 'Undo',
-                        onClick: () => undos.forEach(id => void undoEntry(id)),
+                        onClick: () => undos.forEach(u => void undoEntry(u.id)),
                     },
                 })
             }
@@ -485,34 +486,11 @@ export function FileTree(props: {
     let nextUndoId = 1
     // A move's toast can stay up until it is dismissed, so taking the move back takes it down.
     const moveToasts = new Map<number, number>()
-    // What each move changed on the stack, so one that fails gives the entries back as they were.
-    const beforeMove = new Map<string, TreeUndo[]>()
     // Moves still on their way to the disk: taking one back waits for it to land.
     const landings = new Map<number, Promise<boolean>>()
     // Undos that were refused, and whether the tree shows what is in the way: the key goes past them
     // while it is there, and for good when only the disk knows why. The toast can always try again.
     const blocked = new Map<number, boolean>()
-    const moveKey = (from: string, to: string) => `${from}\0${to}`
-
-    function retargetStack(from: string, to: string) {
-        const changed: TreeUndo[] = []
-        setUndoStack(s =>
-            s.map(u => {
-                const next = retargetUndo(u, from, to)
-                if (JSON.stringify(next) === JSON.stringify(u)) return u
-                changed.push(u)
-                return next
-            }),
-        )
-        if (changed.length) beforeMove.set(moveKey(from, to), changed)
-        else beforeMove.delete(moveKey(from, to))
-    }
-
-    function restoreStack(from: string, to: string) {
-        const was = beforeMove.get(moveKey(from, to))
-        beforeMove.delete(moveKey(from, to))
-        if (was) setUndoStack(s => s.map(u => was.find(w => w.id === u.id) ?? u))
-    }
 
     /** Say where a move went, with the undo that takes it back. */
     function announceMove(id: number, message: string, stays: boolean) {
@@ -523,14 +501,8 @@ export function FileTree(props: {
         moveToasts.set(id, toast)
     }
 
-    /** Put `items` on the undo stack; returns the ids `undoEntry` takes. */
-    function pushUndo(
-        ...items: (TreeUndo extends infer U ? (U extends TreeUndo ? Omit<U, 'id'> : never) : never)[]
-    ): number[] {
-        const entries = items.map(u => ({ ...u, id: nextUndoId++ }) as TreeUndo)
-        setUndoStack(s => [...entries, ...s])
-        return entries.map(u => u.id)
-    }
+    /** Put these on the undo stack. */
+    const pushUndo = (...entries: TreeUndo[]) => void setUndoStack(s => [...entries, ...s])
 
     /** Take one delete or move back, once: restore from the trash, or move to where it was. Shared by
      *  the Cmd+Z handler and the toasts' "Undo" buttons. */
@@ -570,7 +542,7 @@ export function FileTree(props: {
     }
 
     function undoLast() {
-        const open = undoStack().filter(u => u.kind === 'delete' || undoTarget(u) !== u.to)
+        const open = undoStack().filter(u => u.kind === 'delete' || landings.has(u.id) || undoTarget(u) !== u.to)
         const stuck = (u: TreeUndo) =>
             u.kind === 'move' && blocked.has(u.id) && (!blocked.get(u.id) || !!findNode(undoTarget(u)))
         const last = open.find(u => !stuck(u)) ?? open[0]
@@ -657,7 +629,8 @@ export function FileTree(props: {
                 new CustomEvent('bismuth-deleted', { detail: node.path }),
             )
             const { trashPath } = await trackPending(() => api.del(node.path))
-            const [undo] = pushUndo({ kind: 'delete', trashPath, to: node.path, name: node.name })
+            const undo = nextUndoId++
+            pushUndo(deleteUndo(undo, node.name, trashPath, node.path))
             pushToast(`Deleted ${node.name}`, {
                 action: { label: 'Undo', onClick: () => void undoEntry(undo) },
             })
@@ -1040,8 +1013,9 @@ export function FileTree(props: {
         const name = from.split('/').pop()!
         const to = joinPath(targetDir, name)
         const before = files() ?? []
-        // On the stack before the move lands, so a rename made meanwhile reaches it.
-        const [undo] = pushUndo({ kind: 'move', from, to, name })
+        // Made before the move is asked for, which it then follows like any other.
+        const undo = nextUndoId++
+        pushUndo(moveUndo(undo, from))
         const landing = movePath(from, to)
         landings.set(undo, landing)
         const landed = await landing
@@ -1111,20 +1085,7 @@ export function FileTree(props: {
     // commit) — they already called it before dispatching, and renameEntries only rewrites entries
     // still sitting at `from`.
     const onMoved = (e: Event) => {
-        const { from, to, outside, failed, asked } = (e as CustomEvent).detail as {
-            from: string
-            to: string
-            outside?: boolean
-            /** The reverse of a move that did not land. */
-            failed?: boolean
-            /** What a move made in the app was asked: a failed one may name later places. */
-            asked?: { from: string; to: string }
-        }
-        if (failed) {
-            restoreStack(asked?.from ?? to, asked?.to ?? from)
-            // the folder it stayed in went elsewhere meanwhile
-            if (asked && asked.from !== to) retargetStack(asked.from, to)
-        } else retargetStack(from, to)
+        const { from, to, outside } = (e as CustomEvent<{ from: string; to: string; outside?: boolean }>).detail
         // Renamed outside the app: another file may already sit at the old name, so only disk knows the rows.
         if (outside) return void refetch()
         optimisticRename(from, to) // instant; the reconciling refetch still lands once settled
@@ -1447,6 +1408,7 @@ export function FileTree(props: {
                 trackPending={trackPending}
                 awaitCreate={awaitCreate}
                 onSettled={renameSettle.report}
+                taken={path => !!findNode(path)}
                 selected={selected()}
                 onRowClick={onRowClick}
                 startItemDrag={props.startItemDrag}
@@ -1500,6 +1462,7 @@ function Level(props: {
     trackPending: <T>(fn: () => Promise<T>) => Promise<T>
     awaitCreate: (path: string) => Promise<void>
     onSettled: (createPath: string, finalPath: string) => void
+    taken: (path: string) => boolean
     selected: Set<string>
     onRowClick: (node: TreeNode, e: MouseEvent) => boolean
     startItemDrag: (
@@ -1623,6 +1586,7 @@ function Level(props: {
                                     trackPending={props.trackPending}
                                     awaitCreate={props.awaitCreate}
                                     onSettled={props.onSettled}
+                                    taken={props.taken}
                                 />
                             </Show>
                         </div>
@@ -1646,6 +1610,7 @@ function Level(props: {
                                 trackPending={props.trackPending}
                                 awaitCreate={props.awaitCreate}
                                 onSettled={props.onSettled}
+                                taken={props.taken}
                                 selected={props.selected}
                                 onRowClick={props.onRowClick}
                                 startItemDrag={props.startItemDrag}
@@ -1722,6 +1687,7 @@ function Level(props: {
                                 trackPending={props.trackPending}
                                 awaitCreate={props.awaitCreate}
                                 onSettled={props.onSettled}
+                                taken={props.taken}
                             />
                         </Show>
                     </div>

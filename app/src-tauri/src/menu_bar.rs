@@ -343,8 +343,10 @@ pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
             api.prevent_close();
             hide_main(window);
         }
+        tauri::WindowEvent::CloseRequested { api, .. } if crate::quit::holds_close(window) => api.prevent_close(),
         // Tauri quits with its last window, and the hidden panel is a window.
         tauri::WindowEvent::Destroyed if !panel => {
+            crate::quit::window_gone(window);
             let windows = app.webview_windows();
             let others: Vec<&String> = windows.keys().filter(|l| *l != PANEL && *l != window.label()).collect();
             if others.is_empty() && windows.contains_key(PANEL) {

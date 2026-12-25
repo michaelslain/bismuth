@@ -78,6 +78,40 @@ describe('/links/*', () => {
         })
     })
 
+    test('an agent\'s fix answers as if hidden notes were not there, and leaves them alone', async () => {
+        const visible = { 'index.md': '[[Zed]] [[Deep]]\n', 'Kant.md': '[[index]]\n', 'alone.md': 'hello\n' }
+        const hid = '---\nvisibility: hidden\n---\nsecret [[alone]]\n'
+        const hiddenNotes = { 'Zed.md': hid, 'sub/Deep.md': hid }
+        const fixes = [
+            { path: 'index.md', link: 'Zed', fix: { kind: 'unlink' } },
+            { path: 'index.md', link: 'Zed', fix: { kind: 'retarget', to: 'Kant.md' } },
+            { path: 'index.md', link: 'Deep', fix: { kind: 'create', path: 'Deep.md' } },
+            // only a hidden note links to it
+            { path: 'alone.md', link: '', fix: { kind: 'relate', to: 'Kant.md' } },
+        ]
+        for (const { path, link, fix } of fixes) {
+            const body = { id: linkProblemId(path, link), path, fix }
+            const answers: { status: number; text: string }[] = []
+            for (const notes of [{ ...visible, ...hiddenNotes }, visible])
+                await withServer(notes, async (post, vault) => {
+                    if (notes !== visible) expect((await post('/links/accept', body)).status).toBe(409) // no problem of the owner's
+                    const { status, text } = await post('/links/accept', body, 'agent')
+                    answers.push({ status, text })
+                    if (notes !== visible) for (const p of Object.keys(hiddenNotes)) expect(readFileSync(join(vault, p), 'utf8')).toBe(hid)
+                })
+            expect(answers[0]!.status).toBe(200)
+            expect(answers[0]).toEqual(answers[1]!)
+        }
+        // making the hidden note itself is refused, in any case, and it is not written over
+        await withServer({ ...visible, 'index.md': '[[Zed]] [[zed]]\n', ...hiddenNotes }, async (post, vault) => {
+            const make = (name: string) =>
+                post('/links/accept', { id: linkProblemId('index.md', name), path: 'index.md', fix: { kind: 'create', path: `${name}.md` } }, 'agent')
+            expect((await make('Zed')).status).toBe(403)
+            await make('zed') // another file where the disk tells case apart
+            expect(readFileSync(join(vault, 'Zed.md'), 'utf8')).toBe(hid)
+        })
+    })
+
     test('suggest and base are the owner\'s; suggest takes at most 20 ids; the base is made once', async () => {
         await withServer(files, async (post, vault) => {
             expect((await post('/links/suggest', { ids: [id] }, 'agent')).status).toBe(403)

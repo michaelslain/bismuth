@@ -1,30 +1,56 @@
 // app/src/treeUndo.ts
-// The file tree's undo stack, pure: what a delete or a move needs to be taken back, and how those
-// paths follow later moves.
+// The file tree's undo stack: what a delete or a move needs to be taken back, and where its paths are
+// after later moves.
 import type { TreeEntry } from '../../core/src/graph'
+import { followMoves, moveMark } from './editor/moveTrail'
 import { isUnder, joinPath, parentOf } from './fileTreeOps'
 import { plural } from './plural'
 
-/** A trashed item and the path it goes back to, or an item moved from one path to another. `id` is
- *  what a toast holds: the paths change under it (`retargetUndo`). */
-export type TreeUndo = { id: number; name: string } & (
-    | { kind: 'delete'; trashPath: string; to: string }
-    | { kind: 'move'; from: string; to: string }
+/** A trashed item and the path it goes back to, or an item moved from one path to another. The paths are
+ *  the ones of now, read off the log of moves (editor/moveTrail.ts), so a move refused since, in whatever
+ *  order several are, is as if it had never been asked for. `id` is what a toast holds. */
+export type TreeUndo = { readonly id: number; readonly name: string } & (
+    | { readonly kind: 'delete'; readonly trashPath: string; readonly to: string }
+    | { readonly kind: 'move'; readonly from: string; readonly to: string }
 )
 
-const follow = (path: string, from: string, to: string) =>
-    isUnder(path, from) ? to + path.slice(from.length) : path
+/** Where `path` is as a place, whatever has it: only the folders it is in take it along. The item at
+ *  `path` itself moving leaves it alone, since that is another item: this one is not there now. */
+function placeOf(path: string): () => string {
+    const mark = moveMark()
+    const name = path.split('/').pop()!
+    return () => joinPath(followMoves(parentOf(path), mark), name)
+}
 
-/** `path` after the folder it sits in moved. The item at `path` itself moving leaves it alone: that
- *  is another item, since this one is not there now. */
-const followParent = (path: string, from: string, to: string) =>
-    isUnder(parentOf(path), from) ? to + path.slice(from.length) : path
+/** The undo of a delete that put what was at `to` in the trash. */
+export function deleteUndo(id: number, name: string, trashPath: string, to: string): TreeUndo {
+    const place = placeOf(to)
+    return {
+        id,
+        name,
+        kind: 'delete',
+        trashPath,
+        get to() {
+            return place()
+        },
+    }
+}
 
-/** `u` after something else moved `from` to `to`, so undoing it still finds its item and its place. */
-export function retargetUndo(u: TreeUndo, from: string, to: string): TreeUndo {
-    return u.kind === 'delete'
-        ? { ...u, to: followParent(u.to, from, to) }
-        : { ...u, from: followParent(u.from, from, to), to: follow(u.to, from, to) }
+/** The undo of a move of `path`, made before the move is asked for. */
+export function moveUndo(id: number, path: string): TreeUndo & { kind: 'move' } {
+    const place = placeOf(path)
+    const mark = moveMark()
+    return {
+        id,
+        name: path.split('/').pop()!,
+        kind: 'move',
+        get from() {
+            return place()
+        },
+        get to() {
+            return followMoves(path, mark)
+        },
+    }
 }
 
 /** Where undoing `u` puts its item: the folder it was in, under the name it has now. */

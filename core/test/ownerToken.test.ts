@@ -342,6 +342,48 @@ test("GET /vault-data mirrors POST /rows' filtering (same underlying feed)", asy
     }
 })
 
+test('POST /rows and GET /vault-data: nothing hidden shapes what an agent is answered', async () => {
+    const vault = makeVault({
+        'secret plan.md': '---\nvisibility: hidden\n---\n[[open]]',
+        'open.md': '[[friend]]',
+        'friend.md': '[[open]]',
+        'picked.md': '---\nvisibility: hidden\ntype: base\nsource: notes\nwhere: file.name == "friend"\n---\n',
+        'outer.md': '---\ntype: base\nsource: base\nref: "[[picked]]"\n---\n',
+    })
+    const server = createServer({ vault, port: 0 })
+    const base = `http://localhost:${server.port}`
+    type Answer = { file: { path: string; backlinks?: string[] } }[]
+    const rows = async (spec: unknown, headers?: Record<string, string>): Promise<Answer> =>
+        (await call(`${base}/rows`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...headers },
+            body: JSON.stringify({ spec }),
+        }).then(r => r.json())) as Answer
+    const paths = (a: Answer) => a.map(r => r.file.path).sort()
+    const linking = (a: Answer) => a.find(r => r.file.path === 'open.md')?.file.backlinks
+    try {
+        const owner = { 'X-Bismuth-Token': tokenFor(vault) }
+        for (const kind of ['notes', 'files']) {
+            expect(linking(await rows({ kind }))).toEqual(['friend'])
+            // after the agent's answer, so a cached row it was cut from would show
+            expect(linking(await rows({ kind }, owner))).toEqual(['friend', 'secret plan'])
+        }
+        const named = 'file.backlinks.contains("secret plan")'
+        expect(paths(await rows({ kind: 'notes', where: named }))).toEqual([])
+        expect(paths(await rows({ kind: 'notes', where: named }, owner))).toEqual(['open.md'])
+        for (const ref of ['[[picked]]', '[[outer]]']) {
+            expect(paths(await rows({ kind: 'base', ref }))).toEqual([])
+            expect(paths(await rows({ kind: 'base', ref }, owner))).toEqual(['friend.md'])
+        }
+        const data = async (headers?: Record<string, string>) =>
+            (await (await call(`${base}/vault-data`, { headers })).json()) as Answer
+        expect(linking(await data())).toEqual(['friend'])
+        expect(linking(await data(owner))).toEqual(['friend', 'secret plan'])
+    } finally {
+        server.stop(true)
+    }
+})
+
 test("GET /graph drops a hidden note's node (and every edge touching it) without the token", async () => {
     const vault = makeVault({
         'secret.md': '---\nvisibility: hidden\n---\nlinks to [[public]]\n',

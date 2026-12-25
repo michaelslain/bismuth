@@ -62,7 +62,7 @@ import type {
     PdfPageGeom,
 } from '../../../core/src/drawing/pdfHighlights'
 import { pushFailureToast } from '../ui/ToastHost'
-import { registerSidecarFlush } from '../editorRegistry'
+import { registerLastSave, registerSidecarFlush } from '../editorRegistry'
 import { deletedSince, followMoves, moveMark, type MoveMark } from '../editor/moveTrail'
 import { originOf } from '../fileOrigin'
 import { onServerChange } from '../serverVersion'
@@ -292,6 +292,10 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
 /** Saves still running per sidecar path. A store that mounts (a tab returning) waits for the
  *  previous store's saves of its sidecar before it reads it, so it never reads a stale copy. */
 const pendingSaves = new Map<string, Promise<void>>()
+registerLastSave(async () => {
+    held.forEach(h => h.send())
+    await Promise.all(pendingSaves.values())
+})
 
 export type AnnotationStoreOptions = {
     /** Called with the PDF's highlights as of each successful save into it (index = page). */

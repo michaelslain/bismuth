@@ -125,6 +125,7 @@ export const ownerToken = (): string | undefined =>
             .__BISMUTH_OWNER_TOKEN__,
     )
 
+import { trackWrite } from './writesUnderWay'
 import { keepOrigin } from './fileOrigin'
 import { buildAssetUrl } from './preview/assetUrl'
 import { signUrl } from './signedUrl'
@@ -522,8 +523,9 @@ export const eventsUrl = () => transport.eventsUrl()
 // free functions so the `api` object below reads exactly as before.
 const getJson = <T>(path: string) => transport.getJson<T>(path)
 const getText = (path: string) => transport.getText(path)
-const post = (path: string, body: unknown) => transport.post(path, body)
-const put = (path: string, body: unknown) => transport.put(path, body)
+const post = (path: string, body: unknown) => trackWrite(transport.post(path, body))
+const put = (path: string, body: unknown) => trackWrite(transport.put(path, body))
+const writeChecked = (...a: Parameters<Transport['writeFileChecked']>) => trackWrite(transport.writeFileChecked(...a))
 /** Run a read or a save of `path`, after any move that is still bringing it there. */
 const onceMoved = <T>(path: string, run: () => Promise<T>): Promise<T> => {
     const over = moveOver(path)
@@ -690,12 +692,12 @@ export const api = {
     writeChecked: (path: string, contents: string, baseText: string, opts?: { fresh?: boolean; from?: string }) =>
         onceMoved(path, () =>
             opts
-                ? transport.writeFileChecked(path, contents, baseText, opts)
-                : transport.writeFileChecked(path, contents, baseText),
+                ? writeChecked(path, contents, baseText, opts)
+                : writeChecked(path, contents, baseText),
         ),
     /** `writeChecked` that goes where the file is, as `write` does. */
     writeCheckedFollowing: (path: string, contents: string, baseText: string, mark = moveMark()) =>
-        whereItIs(path, mark, at => transport.writeFileChecked(at, contents, baseText)),
+        whereItIs(path, mark, at => writeChecked(at, contents, baseText)),
     backup: () => post('/backup', {}).then(() => {}),
     // `snippetLimit` caps snippets PER NOTE (the switcher sends 3); results themselves are
     // uncapped — every matching note comes back. Omitted when undefined so the server's own
@@ -844,7 +846,7 @@ export const api = {
         postJson<{ ok: true; companion: string; checks: TranscriptCheck[] }>('/transcript/check', { file, page, line, arranged }),
     /** Replace (or add) one page's transcript text by hand; empty text removes the page's text. */
     setTranscriptPage: (file: string, page: number, text: string, arranged?: string | null) =>
-        postJson<{ ok: true }>('/transcript/page', { file, page, text, arranged }),
+        trackWrite(postJson<{ ok: true }>('/transcript/page', { file, page, text, arranged })),
     /** Start (or join) a background transcription of one file; answers the job's state at once. */
     startTranscribeJob: (req: TranscribeJobRequest) =>
         postJson<TranscribeJobState>('/transcribe/job', req),

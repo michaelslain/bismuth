@@ -21,6 +21,8 @@ export function EditableLabel(props: {
     trackPending: <T>(fn: () => Promise<T>) => Promise<T>
     awaitCreate: (path: string) => Promise<void>
     onSettled: (createPath: string, finalPath: string) => void
+    /** Whether something has this path already. */
+    taken: (path: string) => boolean
 }) {
     const initial = props.node.name
     const startPath = props.node.path
@@ -64,6 +66,12 @@ export function EditableLabel(props: {
         } // typed the exact current name back (e.g. with the ext) → silent no-op, not an EEXIST error
         const from = startPath
         const to = joinPath(parentOf(from), newName)
+        // Refused before the tabs are told: one open on the item that has the name stays on it.
+        if (props.taken(to)) {
+            pushFailureToast(`Rename failed: ${to} already exists`)
+            settle(from)
+            return
+        }
         // Persist any unsaved edits to the OLD path and AWAIT it BEFORE moving, so the move carries
         // the complete buffer and the editor's path-change cleanup has nothing left to stray-write
         // to the old path afterward (re-creating it as an orphan) (B6). Must land before both the

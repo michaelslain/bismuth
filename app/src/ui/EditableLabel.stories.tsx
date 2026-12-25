@@ -55,6 +55,7 @@ export const Default: Story = {
                 refresh={noop}
                 optimisticRename={noop}
                 trackPending={passThrough}
+                taken={() => false}
                 awaitCreate={noopAsync}
                 onSettled={noop}
             />
@@ -80,6 +81,7 @@ export const FolderRename: Story = {
                 refresh={noop}
                 optimisticRename={noop}
                 trackPending={passThrough}
+                taken={() => false}
                 awaitCreate={noopAsync}
                 onSettled={noop}
             />
@@ -110,6 +112,7 @@ export const ExtensionSwap: Story = {
                         to = t
                     }}
                     trackPending={passThrough}
+                    taken={() => false}
                     awaitCreate={noopAsync}
                     onSettled={() => {
                         // Surface the captured `to` in the DOM so `play` can assert on it without
@@ -157,7 +160,8 @@ export const RenameFailureRevertsTab: Story = {
         setTransport(failingMove)
         movedEvents = []
         window.addEventListener('bismuth-moved', e => {
-            movedEvents.push((e as CustomEvent).detail)
+            const { asked: _, ...told } = (e as CustomEvent).detail
+            movedEvents.push(told)
         })
         return (
             <EditableLabel
@@ -167,6 +171,7 @@ export const RenameFailureRevertsTab: Story = {
                 refresh={noop}
                 optimisticRename={noop}
                 trackPending={passThrough}
+                taken={() => false}
                 awaitCreate={noopAsync}
                 onSettled={noop}
             />
@@ -183,6 +188,39 @@ export const RenameFailureRevertsTab: Story = {
                 { from: 'Renamed.md', to: 'Housing.md', failed: true },
             ]),
         )
+    },
+}
+
+/** A name something else has is refused before anything is told: no request, no `bismuth-moved`, so a tab
+ *  open on that item stays on it. */
+export const TakenNameIsRefused: Story = {
+    render: () => {
+        for (const t of toasts()) dismissToast(t.id)
+        seen = []
+        setTransport({ ...fakeTransport(), post: async path => void seen.push(path) as never })
+        const told = () => seen.push('bismuth-moved')
+        window.addEventListener('bismuth-moved', told)
+        onCleanup(() => window.removeEventListener('bismuth-moved', told))
+        return (
+            <EditableLabel
+                node={FILE_NODE}
+                isDir={false}
+                setEditing={noop}
+                refresh={() => seen.push('refresh')}
+                optimisticRename={() => seen.push('optimisticRename')}
+                trackPending={passThrough}
+                taken={path => path === 'Budget.md'}
+                awaitCreate={noopAsync}
+                onSettled={(_, at) => seen.push(`settled ${at}`)}
+            />
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const input = await within(canvasElement).findByDisplayValue('Housing')
+        fireEvent.input(input, { target: { value: 'Budget' } })
+        await userEvent.keyboard('{Enter}')
+        await waitFor(() => expect(seen).toEqual(['settled Housing.md']))
+        expect(toasts().map(t => t.message)).toEqual(['Rename failed: Budget.md already exists'])
     },
 }
 
@@ -215,6 +253,7 @@ export const UnsavedEditStopsTheRename: Story = {
                 refresh={() => seen.push('refresh')}
                 optimisticRename={() => seen.push('optimisticRename')}
                 trackPending={passThrough}
+                taken={() => false}
                 awaitCreate={noopAsync}
                 onSettled={(_, at) => seen.push(`settled ${at}`)}
             />

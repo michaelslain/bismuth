@@ -23,6 +23,7 @@
 // tells the app before the save follows it. Another file may have the old name by then, and reading it
 // tells nothing, so the anchor carries which file it was read from (`setBase`) and the write names it.
 
+import { trackWrite } from '../writesUnderWay'
 import { threeWayMerge } from './saveReconcile'
 
 export type CheckedWrite =
@@ -167,7 +168,7 @@ export function createBufferSaver(io: SaveIO) {
             const baseAtCall = base
             const fileAtCall = baseFile
             const gen = generation
-            const result = chain.then(() => run(path, text, baseAtCall, fileAtCall, gen, hooks))
+            const result = trackWrite(chain.then(() => run(path, text, baseAtCall, fileAtCall, gen, hooks)))
             chain = result.catch(() => {})
             return result
         },

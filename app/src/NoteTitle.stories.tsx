@@ -14,14 +14,15 @@ import { fakeTransport } from './ui/_fakeTransport'
 import type { Transport } from './api'
 import { notePathFacet } from './editor/tableState'
 import { setEditorFlush, unregisterEditor } from './editorRegistry'
+import { refreshVaultTree, vaultTree } from './treeStore'
 import { dismissToast, toasts } from './ui/toastStore'
 
 /** Records every `POST /move { from, to }` on top of the shared fakeTransport, which acks
  *  move generically (see _fakeTransport.ts's header) and has no call log of its own. Reset per
  *  story via `moveCalls.length = 0` in `render`, read in `play`. */
 const moveCalls: { from: string; to: string }[] = []
-function recordingTransport(): Transport {
-    const base = fakeTransport()
+function recordingTransport(opts?: Parameters<typeof fakeTransport>[0]): Transport {
+    const base = fakeTransport(opts)
     return {
         ...base,
         post: async (path: string, body: unknown) => {
@@ -164,10 +165,10 @@ export const RenameCommitsOnceWhileMoveInFlight: Story = {
         )
     },
     play: async ({ canvasElement }) => {
-        const onMoved = (e: Event) =>
-            movedEvents.push(
-                (e as CustomEvent<{ from: string; to: string }>).detail,
-            )
+        const onMoved = (e: Event) => {
+            const { from, to } = (e as CustomEvent<{ from: string; to: string }>).detail
+            movedEvents.push({ from, to })
+        }
         window.addEventListener('bismuth-moved', onMoved)
         try {
             const canvas = within(canvasElement)
@@ -218,6 +219,33 @@ export const UnsavedEditStopsTheRename: Story = {
         await userEvent.type(input, 'New{Enter}')
         await waitFor(() =>
             expect(toasts().map(t => t.message)).toEqual(['Rename failed: could not save notes/Old.md']),
+        )
+        expect(input).toHaveValue('Old')
+        expect(moveCalls).toEqual([])
+    },
+}
+
+/** A name another item has is refused before any tab is told: nothing moves and the title goes back. */
+export const TakenNameIsRefused: Story = {
+    render: () => {
+        for (const t of toasts()) dismissToast(t.id)
+        moveCalls.length = 0
+        setTransport(recordingTransport({ files: { 'notes/Old.md': '', 'notes/Taken.md': '' } }))
+        void refreshVaultTree()
+        return (
+            <div style={{ width: '480px' }}>
+                <NoteTitle path="notes/Old.md" />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const input = await within(canvasElement).findByRole('textbox')
+        await waitFor(() => expect(vaultTree().some(e => e.path === 'notes/Taken.md')).toBe(true))
+        input.focus()
+        await userEvent.clear(input)
+        await userEvent.type(input, 'Taken{Enter}')
+        await waitFor(() =>
+            expect(toasts().map(t => t.message)).toEqual(['Rename failed: notes/Taken.md already exists']),
         )
         expect(input).toHaveValue('Old')
         expect(moveCalls).toEqual([])

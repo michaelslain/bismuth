@@ -7,6 +7,7 @@ const { createComponent } = await import('solid-js')
 const { render } = await import('solid-js/web')
 const { DrawingPage } = await import('./DrawingPage')
 const { flushSidecarsAtOrUnder } = await import('../editorRegistry')
+const { saveEverything } = await import('../quitSave')
 
 async function open(path: string) {
     const host = document.body.appendChild(document.createElement('div'))
@@ -51,6 +52,14 @@ test('closing the app saves the pending edit', async () => {
     page.dispose()
 })
 
+test('a quit waits until the pending edit is on disk', async () => {
+    const page = await open('quit.draw')
+    page.addPage()
+    await saveEverything()
+    expect(pages('quit.draw')).toBe(2)
+    page.dispose()
+})
+
 test('a failed save is sent again', async () => {
     const page = await open('c.draw')
     disk.failWrites = true
@@ -61,6 +70,15 @@ test('a failed save is sent again', async () => {
     await sleep(1500)
     expect(pages('c.draw')).toBe(2)
     page.dispose()
+})
+
+test('a quit sends ink of a closed drawing that is waiting to be sent again', async () => {
+    const page = await failing('quit-held.draw')
+    page.dispose()
+    await sleep(100)
+    disk.failWrites = false
+    await saveEverything()
+    expect(pages('quit-held.draw')).toBe(2)
 })
 
 test('a page written outside is kept by the next edit', async () => {

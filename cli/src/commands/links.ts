@@ -6,7 +6,7 @@ import { BOOLEAN_FLAGS, bool, fail, out, positionals, positive, requireVault } f
 import { chatProviderOf } from '../../../core/src/chatProviderSetting'
 import { resolveSource } from '../../../core/src/bases/source'
 import { isDeniedPath } from '../../../core/src/visibility'
-import { agentDenyEntries } from '../../../core/src/visibilityFilter'
+import { agentDenyEntries, hiddenBy } from '../../../core/src/visibilityFilter'
 import { aiDenyEntries } from '../../../core/src/linkFix/rows'
 import { acceptLinkFix, linksBase } from '../../../core/src/linkFix/service'
 import { suggestFor } from '../../../core/src/linkFix/suggestService'
@@ -14,14 +14,13 @@ import { setIgnored } from '../../../core/src/linkFix/store'
 import type { Row } from '../../../core/src/bases/types'
 import { resolveTier } from '../../../daemon/src/daemon/tier'
 
-/** The problem rows this reader may see (a note hidden from agents is not listed). */
+/** The problem rows this reader may see: a note hidden from agents reads as one that is not there. */
 async function visibleRows(vault: string, ignored: boolean): Promise<Row[]> {
-    const deny = await agentDenyEntries(vault)
-    const rows = await resolveSource(
+    const hidden = hiddenBy(await agentDenyEntries(vault))
+    return resolveSource(
         { kind: 'links', ...(ignored ? {} : { where: '!ignored' }) },
-        { root: vault, aiDeny: () => aiDenyEntries(vault) },
+        { root: vault, aiDeny: () => aiDenyEntries(vault), hidden },
     )
-    return rows.filter(r => !isDeniedPath(deny, r.file.path))
 }
 
 const brief = (r: Row) => ({
@@ -91,7 +90,8 @@ export const commands: CommandMap = {
             const row = await rowOf(vault, idArg(args, 'accept'))
             const fix = row.linkFix!.fix
             if (!fix) fail(`${row.linkFix!.id} has no suggested fix yet: bismuth links suggest`)
-            const r = await acceptLinkFix(vault, { id: row.linkFix!.id, path: row.file.path, fix })
+            const hidden = hiddenBy(await agentDenyEntries(vault))
+            const r = await acceptLinkFix(vault, { id: row.linkFix!.id, path: row.file.path, fix, hidden })
             if (bool(args, 'json')) return out(r, args)
             console.log(`${row.file.path}: ${row.note.fix}`)
         },

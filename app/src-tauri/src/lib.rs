@@ -6,13 +6,14 @@ use tauri_plugin_shell::ShellExt;
 mod agent_dirs;
 mod menu_bar;
 mod print_pdf;
+mod quit;
 mod window_frame;
 
 // Quit the app — invoked by the frontend after a self-update build succeeds, so the
 // detached updater script (waiting on our pid) can swap the .app bundle + relaunch.
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
-    app.exit(0);
+    quit::exit(&app);
 }
 
 // Open an ABSOLUTE filesystem path in the OS's default application, or REVEAL it in the file
@@ -1151,7 +1152,8 @@ pub fn run() {
         .manage(Backend(Mutex::new(None)))
         .manage(OwnerToken(Mutex::new(None)))
         .manage(menu_bar::MenuBar::default())
-        .invoke_handler(tauri::generate_handler![quit_app, open_path, choose_first_vault, take_first_run, detect_agents, finish_intro, reset_first_run, set_last_vault, set_ui_zoom, open_app_window, read_drag_pasteboard, read_clipboard_paths, print_pdf::print_pdf, menu_bar::set_jot_shortcuts, menu_bar::set_menu_bar_icon, menu_bar::jot_panel_hide, menu_bar::jot_panel_size, menu_bar::jot_panel_open_page, menu_bar::menu_bar_claim])
+        .manage(quit::Quit::default())
+        .invoke_handler(tauri::generate_handler![quit_app, quit::answers_quits, quit::saved_before_quit, open_path, choose_first_vault, take_first_run, detect_agents, finish_intro, reset_first_run, set_last_vault, set_ui_zoom, open_app_window, read_drag_pasteboard, read_clipboard_paths, print_pdf::print_pdf, menu_bar::set_jot_shortcuts, menu_bar::set_menu_bar_icon, menu_bar::jot_panel_hide, menu_bar::jot_panel_size, menu_bar::jot_panel_open_page, menu_bar::menu_bar_claim])
         // Saved on blur and close as well as on quit, so a killed app still reopens where it was.
         .on_window_event(|window, event| {
             if window.label() == "main"
@@ -1194,6 +1196,7 @@ pub fn run() {
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Ready = event {
             apply_vault_dock_icon(app_handle);
+            quit::install(app_handle);
         }
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Reopen { has_visible_windows, .. } = event {

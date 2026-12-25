@@ -137,12 +137,14 @@ const VISIBLE_BROKEN = [
     'twinlink.md|Twinz', 'reg.md|a.b*c (y)', 'create.md|Brand New Idea', 'multi.md|Gone One', 'multi.md|Gone Two', 'edit.md|Edit Gone',
     'crlf.md|Missing Topic', 'zlink.md|Zebra Ledgr', 'wlink.md|Walrus Note',
 ]
+// a visible note's own words that lead only to a hidden note: broken to whoever may not see that note
+const LEADS_TO_HIDDEN = ['index.md|Zebra Ledger', 'index.md|Walrus Notes']
 const HIDDEN_BROKEN = ['Zebra Ledger.md|Hid Gone', 'Walrus Notes.md|Chat Gone']
 
 type Row = { file: { path: string }; note: Record<string, unknown>; linkFix: { id: string; fix?: { kind: string; to?: string; path?: string }; by?: string } }
 
-async function withServer(run: (api: Api, vault: string) => Promise<void>) {
-    const vault = makeVault(files)
+async function withServer(run: (api: Api, vault: string) => Promise<void>, held = files) {
+    const vault = makeVault(held)
     const server = createServer({ vault, port: 0 })
     try {
         await run(api(server.port!), vault)
@@ -167,6 +169,8 @@ const api = (port: number) => {
 const keyOf = (r: Row) => `${r.file.path}|${(r.note.link as string | undefined) ?? ''}`
 const rowFor = (rows: Row[], path: string, link = '') => rows.find(r => r.file.path === path && ((r.note.link as string | undefined) ?? '') === link)!
 const idOf = (path: string, link = '') => linkProblemId(path, link)
+/** The rows without the times of their files, which differ from one vault to the next. */
+const timeless = (rows: Row[]) => rows.map(r => ({ ...r, file: { ...r.file, mtime: 0, ctime: 0 } }))
 const read = (vault: string, p: string) => readFileSync(join(vault, p), 'utf8')
 
 /** Every file in the vault by hash, but for the two things a fix legitimately writes beside the notes:
@@ -360,7 +364,7 @@ describe('link fixes on a real vault', () => {
     })
 
     test('nothing hidden from ai is in a prompt, a row or a fix', async () => {
-        await withServer(async ({ rows, post }) => {
+        await withServer(async ({ rows, post }, vault) => {
             setRules(RULES)
             const all = await rows()
             const ids = all.filter(r => !r.note.fix).map(r => r.linkFix.id).slice(0, 20)
@@ -383,11 +387,25 @@ describe('link fixes on a real vault', () => {
                 for (const n of named) expect(n).not.toMatch(/Zebra Ledger|Walrus Notes/)
                 expect(String(r.note.fix ?? '')).not.toMatch(/Zebra Ledger|Walrus Notes/)
             }
-            // the agent channel's rows leave out the hidden notes' problems and name nothing hidden
-            for (const r of await rows('!ignored', 'agent')) {
+            // the owner's links to those notes work, so they are no problem of the owner's
+            for (const k of LEADS_TO_HIDDEN) expect(filled.map(keyOf)).not.toContain(k)
+            // the agent channel's rows leave out the hidden notes' problems and name nothing hidden,
+            // but for the links index.md itself holds, which read as links to notes that are not there
+            const agent = await rows('!ignored', 'agent')
+            expect(agent.map(keyOf).sort()).toEqual([...filled.map(keyOf).filter(k => !HIDDEN_BROKEN.includes(k)), ...LEADS_TO_HIDDEN].sort())
+            for (const r of agent) {
                 expect(r.file.path).not.toMatch(/^(Zebra Ledger|Walrus Notes)\.md$/)
-                expect(JSON.stringify(r)).not.toMatch(/SECRET|Zebra Ledger|Walrus Notes/)
+                expect(JSON.stringify(r)).not.toMatch(/SECRET|Hid Gone|Chat Gone|visibility/)
+                if (r.file.path === 'index.md') expect(LEADS_TO_HIDDEN).toContain(keyOf(r))
+                else expect(JSON.stringify(r)).not.toMatch(/Zebra Ledger|Walrus Notes/)
             }
+            // and they are, times apart, the rows of a vault that never held the hidden notes
+            const { 'Zebra Ledger.md': _z, 'Walrus Notes.md': _w, ...bare } = files
+            const store = '.daemon/link-fixes.jsonl'
+            await withServer(
+                async other => expect(timeless(agent)).toEqual(timeless(await other.rows('!ignored', 'agent'))),
+                { ...bare, [store]: read(vault, store) },
+            )
         })
     })
 })

@@ -1,6 +1,9 @@
-import { expect, test } from 'bun:test'
+import { afterEach, expect, test } from 'bun:test'
 import type { TreeEntry } from '../../core/src/graph'
-import { isFolder, moveMessage, retargetUndo, undoTarget, type TreeUndo } from './treeUndo'
+import { beginMove, recordMove, resetMoveTrail } from './editor/moveTrail'
+import { deleteUndo, isFolder, moveMessage, moveUndo, undoTarget } from './treeUndo'
+
+afterEach(resetMoveTrail)
 
 const TREE: TreeEntry[] = [
     { path: 'self', kind: 'dir' },
@@ -25,22 +28,61 @@ test('a folder the tree lists only through its files is a folder', () => {
     expect(isFolder(TREE, 'selfie.md')).toBe(false)
 })
 
-const move: TreeUndo = { id: 1, kind: 'move', name: 'self', from: 'life/self', to: 'tasks/self' }
+/** The undo of `from` moved to `to`. */
+function moved(from: string, to: string) {
+    const undo = moveUndo(1, from)
+    beginMove(from, to).land()
+    return undo
+}
 
 test('an undo follows its item and the folder it goes back to', () => {
-    expect(retargetUndo(move, 'tasks', 'todo')).toMatchObject({ from: 'life/self', to: 'todo/self' })
-    expect(retargetUndo(move, 'tasks/self', 'tasks/me')).toMatchObject({ to: 'tasks/me' })
-    expect(retargetUndo(move, 'life', 'x/life')).toMatchObject({ from: 'x/life/self', to: 'tasks/self' })
-    const del: TreeUndo = { id: 2, kind: 'delete', name: 'a.md', trashPath: '.trash/1-a.md', to: 'self/a.md' }
-    expect(retargetUndo(del, 'self', 'tasks/self')).toMatchObject({ to: 'tasks/self/a.md' })
+    const move = moved('life/self', 'tasks/self')
+    expect(move).toMatchObject({ name: 'self', from: 'life/self', to: 'tasks/self' })
+    const del = deleteUndo(2, 'a.md', '.trash/1-a.md', 'tasks/self/a.md')
+    recordMove('tasks', 'todo')
+    expect(move).toMatchObject({ from: 'life/self', to: 'todo/self' })
+    recordMove('todo/self', 'todo/me')
+    expect(move.to).toBe('todo/me')
+    recordMove('life', 'x/life')
+    expect(move).toMatchObject({ from: 'x/life/self', to: 'todo/me' })
+    expect(del.to).toBe('todo/me/a.md')
 })
 
 test('another item leaving the place an undo goes back to changes nothing', () => {
-    expect(retargetUndo(move, 'life/self', 'life/other')).toEqual(move)
+    const move = moved('life/self', 'tasks/self')
+    recordMove('life/self', 'life/other')
+    expect(move).toMatchObject({ from: 'life/self', to: 'tasks/self' })
+    const del = deleteUndo(2, 'a.md', '.trash/1-a.md', 'a.md')
+    recordMove('a.md', 'b.md')
+    expect(del.to).toBe('a.md')
 })
 
 test('undoing a move keeps a name given since', () => {
-    const renamed = retargetUndo(move, 'tasks/self', 'tasks/me') as TreeUndo & { kind: 'move' }
-    expect(undoTarget(renamed)).toBe('life/me')
-    expect(undoTarget({ id: 3, kind: 'move', name: 'a.md', from: 'a.md', to: 'x/a.md' })).toBe('a.md')
+    const move = moved('life/self', 'tasks/self')
+    recordMove('tasks/self', 'tasks/me')
+    expect(undoTarget(move)).toBe('life/me')
+    expect(undoTarget(moved('a.md', 'x/a.md'))).toBe('a.md')
+})
+
+test('moves refused since leave an undo as it was, in either order', () => {
+    for (const folderFirst of [true, false]) {
+        const move = moved('x/a.md', 'y/a.md')
+        const file = beginMove('y/a.md', 'z/a.md')
+        const folder = beginMove('z', 'w')
+        expect(move.to).toBe('w/a.md')
+        const refused = folderFirst ? [folder, file] : [file, folder]
+        refused.forEach(m => m.fail())
+        expect(move).toMatchObject({ from: 'x/a.md', to: 'y/a.md' })
+        resetMoveTrail()
+    }
+})
+
+test('a refused move of the folder an undo goes back to is forgotten too', () => {
+    const move = moved('x/a.md', 'y/a.md')
+    const outer = beginMove('x', 'z/x')
+    const inner = beginMove('z', 'w')
+    expect(move.from).toBe('w/x/a.md')
+    outer.fail()
+    inner.fail()
+    expect(undoTarget(move)).toBe('x/a.md')
 })

@@ -78,7 +78,7 @@ Right-clicking a tab that shows a file opens the same menu as that file's sideba
 
 | Action | How |
 |---|---|
-| Rename | Right-click, **Rename**. The hidden extension is added back for you |
+| Rename | Right-click, **Rename**. The hidden extension is added back for you. A name that is taken is refused with a message |
 | Delete | Right-click, **Delete**, or select rows and press Delete or Backspace. The entry moves to `.trash/<timestamp>-<name>` inside the vault |
 | Undo a delete | Press `Mod+Z` when no text field has focus, or click **Undo** in the toast |
 | Select several | `Mod`-click toggles a row, Shift-click extends a range |

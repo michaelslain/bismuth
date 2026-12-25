@@ -125,6 +125,7 @@ import {
 } from './closedSession'
 import { chatColor, setChatColor, CHAT_COLOR_SWATCHES } from './chat/chatColors'
 import { installAppMenu } from './nativeAppMenu'
+import { answerQuits, saveEverything } from './quitSave'
 // Lazy: xterm.js + its CSS only load when a terminal tab first opens.
 const TerminalTab = lazy(() =>
     import('./Terminal').then(m => ({ default: m.TerminalTab })),
@@ -1726,6 +1727,9 @@ export default function App() {
         onCleanup(() => rt.dispose())
     })
 
+    const quits = answerQuits()
+    onCleanup(() => void quits.then(stop => stop()))
+
     // Native macOS menu bar (Tauri only) — the "File" menu and friends, wired to the same
     // command handlers as the palette so both surfaces stay in sync. No-op in the browser.
     // Re-runs when a File-menu keybinding changes so the menu shows the live shortcut.
@@ -2727,9 +2731,9 @@ export default function App() {
             // the marker + relaunch for the real first-run flow.
             if (import.meta.env.DEV) location.href = '/?intro=1'
             else if (isTauri())
-                void import('@tauri-apps/api/core').then(({ invoke }) =>
-                    invoke('reset_first_run'),
-                )
+                void saveEverything()
+                    .then(() => import('@tauri-apps/api/core'))
+                    .then(({ invoke }) => invoke('reset_first_run'))
             return
         }
 

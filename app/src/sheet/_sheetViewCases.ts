@@ -36,6 +36,7 @@ const { createComponent, createSignal } = await import('solid-js')
 const { render } = await import('solid-js/web')
 const { SheetView } = await import('../SheetView')
 const { flushEditorsAtOrUnder, flushSidecarsAtOrUnder } = await import('../editorRegistry')
+const { saveEverything } = await import('../quitSave')
 const { moveOpen } = await import('../pendingMoves')
 const { movedPath } = await import('../movedPath')
 
@@ -98,6 +99,13 @@ test('closing the tab with a cell still being typed in saves it', async () => {
     dispose()
     await sleep(30)
     expect(value('cell.sheet')).toBe('typed')
+})
+
+test('a quit waits until the last edit is on disk, a cell still being typed in included', async () => {
+    await open('quit.sheet')
+    books.at(-1)!.cell = 'typed'
+    await saveEverything()
+    expect(value('quit.sheet')).toBe('typed')
 })
 
 test('closing an unchanged sheet writes nothing', async () => {

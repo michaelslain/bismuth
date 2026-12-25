@@ -6,6 +6,7 @@ import { isAbsolute, relative, sep } from 'node:path'
 import { AppError } from '../error'
 import { resolveInVault } from '../files'
 import { isDeniedPath } from '../visibility'
+import { hiddenBy } from '../visibilityFilter'
 import { isOwnerWriteArea, normalizeVaultRel } from '../writeGate'
 import { acceptLinkFix, linksBase, undoLinkFix } from '../linkFix/service'
 import { suggestFor } from '../linkFix/suggestService'
@@ -80,7 +81,8 @@ export default function linksMutatingRoutes(ctx: RouteContext): Record<string, H
                 const named = fix.kind === 'retarget' || fix.kind === 'relate' ? [fix.to] : fix.kind === 'create' ? [fix.path] : []
                 const refused = await refuse(req, [b.path, ...named])
                 if (refused) return refused
-                return ok(await acceptLinkFix(cfg.vault, { id: b.id, path: b.path, fix }))
+                const hidden = hiddenBy(await denyEntriesForRequest(req))
+                return ok(await acceptLinkFix(cfg.vault, { id: b.id, path: b.path, fix, hidden }))
             },
             b => [b?.path, b?.fix?.kind === 'create' ? b.fix.path : undefined].filter(text),
         ),
