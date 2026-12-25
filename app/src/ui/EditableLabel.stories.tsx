@@ -9,10 +9,13 @@
 // covers the success path for free. The failure story below wraps that fake with a `post` override
 // that rejects `/move` specifically, mirroring how the real `httpTransport` throws on a non-2xx.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
+import { onCleanup } from 'solid-js'
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
 import { EditableLabel } from './EditableLabel'
 import { setTransport, type Transport } from '../api'
 import { fakeTransport } from './_fakeTransport'
+import { dismissToast, toasts } from './toastStore'
+import { registerSidecarFlush } from '../editorRegistry'
 import type { TreeNode } from '../fileTreeModel'
 
 const noop = () => {}
@@ -180,5 +183,48 @@ export const RenameFailureRevertsTab: Story = {
                 { from: 'Renamed.md', to: 'Housing.md', failed: true },
             ]),
         )
+    },
+}
+
+/** What `UnsavedEditStopsTheRename` saw: every callback and request, in order. */
+let seen: string[] = []
+
+/** An open edit of the note that cannot be saved stops the rename: nothing is retargeted or moved, the
+ *  toast says why, and the row reports the name it kept, which a new note's template waits for. */
+export const UnsavedEditStopsTheRename: Story = {
+    render: () => {
+        for (const t of toasts()) dismissToast(t.id)
+        seen = []
+        const base = fakeTransport()
+        setTransport({
+            ...base,
+            post: async (path, body) => {
+                seen.push(path)
+                return base.post(path, body)
+            },
+        })
+        const told = () => seen.push('bismuth-moved')
+        window.addEventListener('bismuth-moved', told)
+        onCleanup(() => window.removeEventListener('bismuth-moved', told))
+        onCleanup(registerSidecarFlush(FILE_NODE.path, () => Promise.reject(new Error('could not save Housing.md'))))
+        return (
+            <EditableLabel
+                node={FILE_NODE}
+                isDir={false}
+                setEditing={noop}
+                refresh={() => seen.push('refresh')}
+                optimisticRename={() => seen.push('optimisticRename')}
+                trackPending={passThrough}
+                awaitCreate={noopAsync}
+                onSettled={(_, at) => seen.push(`settled ${at}`)}
+            />
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const input = await within(canvasElement).findByDisplayValue('Housing')
+        fireEvent.input(input, { target: { value: 'Renamed' } })
+        await userEvent.keyboard('{Enter}')
+        await waitFor(() => expect(seen).toEqual(['refresh', 'settled Housing.md']))
+        expect(toasts().map(t => t.message)).toEqual(['Rename failed: could not save Housing.md'])
     },
 }

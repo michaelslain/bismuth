@@ -21,6 +21,7 @@
 //     re-scrolls to it as it measures (applied via the new view's `scrollTo` config). Stored
 //     opaquely (StateEffect<unknown>) so this module stays framework-agnostic.
 import type { StateEffect } from '@codemirror/state'
+import { takeMoved } from './movedPath'
 
 const scrollByPath = new Map<string, number>()
 const snapshotByPath = new Map<string, StateEffect<unknown>>()
@@ -61,20 +62,12 @@ export function clearScroll(path: string): void {
     snapshotByPath.delete(path)
 }
 
-/** Re-key a remembered scroll offset across a rename/move so the renamed note keeps its
+/** Re-key a remembered scroll offset across a rename/move (of the note or of a folder it is in) so the renamed note keeps its
  *  position instead of resetting to the top. No-op when nothing was stored for `from`. Moves
  *  BOTH the pixel offset and the CodeMirror snapshot (independently — either may be absent). */
 export function renameScroll(from: string, to: string): void {
-    const v = scrollByPath.get(from)
-    if (v !== undefined) {
-        scrollByPath.delete(from)
-        scrollByPath.set(to, v)
-    }
-    const s = snapshotByPath.get(from)
-    if (s !== undefined) {
-        snapshotByPath.delete(from)
-        snapshotByPath.set(to, s)
-    }
+    for (const [path, v] of takeMoved(scrollByPath, from, to)) scrollByPath.set(path, v)
+    for (const [path, s] of takeMoved(snapshotByPath, from, to)) snapshotByPath.set(path, s)
 }
 
 // Keep a note's scroll offset attached across a rename/move: the FileTree + title-rename flows

@@ -79,6 +79,18 @@ describe('recovery', () => {
         await h.until(() => h!.backend.files.get('a.md') === 'hello world!', 'the write')
     })
 
+    test('a rename asked for again after a save that failed is refused again, then takes the typing along', async () => {
+        const { flushEditorByPath } = await import('../editorRegistry')
+        h = await mountEditor({ path: 'a.md', files: { 'a.md': 'one\n' }, initialText: 'one\n', editor: { autoSaveDelay: 60_000 } })
+        h.type('two')
+        h.backend.failWrites(new Error('disk full'))
+        await expect(flushEditorByPath('a.md')).rejects.toThrow('disk full')
+        await expect(flushEditorByPath('a.md')).rejects.toThrow('disk full')
+        h.backend.failWrites(null)
+        await flushEditorByPath('a.md')
+        expect(h.backend.files.get('a.md')).toBe('one\ntwo')
+    })
+
     test('typing from a save that failed is kept and written when the note opens again', async () => {
         h = await mountEditor({
             path: 'a.md',
@@ -362,6 +374,56 @@ describe('a write in flight', () => {
         h.setPath('b.md')
         await h.settle()
         expect(h.text()).toBe('one\n')
+    })
+
+    test('a note in a folder that moves keeps its text and its unsaved typing at the new path', async () => {
+        const { peekNoteCache } = await import('../noteCache')
+        h = await mountEditor({ path: 'a/n.md', files: { 'a/n.md': 'one\n' }, initialText: 'one\n' })
+        h.type('two')
+        const win = document.defaultView!
+        win.dispatchEvent(new win.CustomEvent('bismuth-moved', { detail: { from: 'a', to: 'b/a' } }) as never)
+        // what FileView opens the note at its new path with, before the file is there
+        expect(peekNoteCache('b/a/n.md')).toBe('one\ntwo')
+        expect(peekNoteCache('a/n.md')).toBeUndefined()
+    })
+
+    test('a pane with nothing unsaved leaves the newer text another pane saved', async () => {
+        const { peekNoteCache, primeNoteCache } = await import('../noteCache')
+        h = await mountEditor({ path: 'c/n.md', files: { 'c/n.md': 'one\n' }, initialText: 'one\n' })
+        primeNoteCache('c/n.md', 'one\ntwo')
+        const win = document.defaultView!
+        win.dispatchEvent(new win.CustomEvent('bismuth-moved', { detail: { from: 'c', to: 'd' } }) as never)
+        expect(peekNoteCache('d/n.md')).toBe('one\ntwo')
+    })
+
+    test('a move that failed carries nothing back from a name that was taken', async () => {
+        const { peekNoteCache } = await import('../noteCache')
+        h = await mountEditor({ path: 'b.md', files: { 'b.md': 'the other note\n' }, initialText: 'the other note\n' })
+        const win = document.defaultView!
+        win.dispatchEvent(new win.CustomEvent('bismuth-moved', { detail: { from: 'b.md', to: 'a.md', failed: true } }) as never)
+        expect(peekNoteCache('a.md')).toBeUndefined()
+    })
+
+    test('a page keeps its text when the folder it was in has left', async () => {
+        h = await mountEditor({ path: 'a/n.md', files: { 'a/n.md': 'one\n' }, initialText: 'one\n' })
+        h.backend.files.delete('a/n.md')
+        h.echo('a', 'b/a')
+        await h.settle()
+        expect(h.text()).toBe('one\n')
+    })
+
+    test('a change that names only the folder of the note reaches it', async () => {
+        h = await mountEditor({ path: 'b/a/n.md', files: { 'b/a/n.md': '' }, initialText: '' })
+        h.backend.files.set('b/a/n.md', 'one\n')
+        h.echo('a', 'b/a')
+        await h.until(() => h!.text() === 'one\n', 'the note as it landed')
+    })
+
+    test('an edit made elsewhere while the folder moved shows once it lands', async () => {
+        h = await mountEditor({ path: 'b/a/n.md', files: { 'b/a/n.md': 'one\n' }, initialText: 'one\n' })
+        h.backend.files.set('b/a/n.md', 'one\nadded\n')
+        h.echo('a', 'b/a')
+        await h.until(() => h!.text() === 'one\nadded\n', 'the edit')
     })
 
     test('another note opened in the pane does not take the caret', async () => {

@@ -6,6 +6,8 @@
 // or saved at a path, and the file it was in. A text that is not that one has no known file, and core falls back
 // on what it remembers of the name.
 
+import { takeMoved } from './movedPath'
+
 /** Paths kept at most; the one read longest ago goes first. The note cache holds the same strings. */
 const KEEP = 200
 const origins = new Map<string, { text: string; file: string }>()
@@ -23,13 +25,9 @@ export function originOf(path: string, text: string): string | undefined {
 }
 
 // A move keeps the file: the note's next buffer opens on the cached body under the new path. After a rename
-// made outside the app (`outside`), what was read last at the old name may be another file's.
+// made outside the app (`outside`) or a move that failed, what was read last at that name may be another file's.
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function')
     window.addEventListener('bismuth-moved', e => {
-        const { from, to, outside } = (e as CustomEvent<{ from: string; to: string; outside?: boolean }>).detail
-        const o = origins.get(from)
-        if (o) {
-            origins.delete(from)
-            if (!outside) keepOrigin(to, o.text, o.file)
-        }
+        const { from, to, outside, failed } = (e as CustomEvent<{ from: string; to: string; outside?: boolean; failed?: boolean }>).detail
+        for (const [path, o] of takeMoved(origins, from, to)) if (!outside && !failed) keepOrigin(path, o.text, o.file)
     })

@@ -171,6 +171,7 @@ import type { GcalStatus } from '../../core/src/gcal'
 import type { SyncResult } from '../../core/src/gcal/sync'
 import type { PdfHighlightEdits } from '../../core/src/pdfHighlightStore'
 import type { PdfHighlightRead } from '../../core/src/drawing/pdfHighlights'
+import { moveOver, writeOver } from './pendingMoves'
 import { plural } from './plural'
 import { sleep } from './debounce'
 import type {
@@ -522,6 +523,11 @@ const getJson = <T>(path: string) => transport.getJson<T>(path)
 const getText = (path: string) => transport.getText(path)
 const post = (path: string, body: unknown) => transport.post(path, body)
 const put = (path: string, body: unknown) => transport.put(path, body)
+/** Run a read or a save of `path`, after any move that is still bringing it there. */
+const onceMoved = <T>(path: string, run: () => Promise<T>): Promise<T> => {
+    const over = moveOver(path)
+    return over ? over.then(run) : run()
+}
 const postJson = <T>(path: string, body: unknown) =>
     transport.postJson<T>(path, body)
 
@@ -640,7 +646,7 @@ export const api = {
     /** `fresh`: a view starting on this name, so the server sends none of its saves to a note that had the
      *  name before. */
     read: (path: string, opts?: { fresh?: boolean }) =>
-        getText(`/file?path=${encodeURIComponent(path)}${opts?.fresh ? `&fresh=${WINDOW_ID}` : ''}`),
+        onceMoved(path, () => getText(`/file?path=${encodeURIComponent(path)}${opts?.fresh ? `&fresh=${WINDOW_ID}` : ''}`)),
     // Absolute URL to a vault file's BINARY bytes (image/PDF/audio/video), resolved
     // filename-first by the backend. Used as the `src` of an embed widget. Honors the
     // window's bound backend via the transport so multi-window/?api= previews load correctly.
@@ -666,17 +672,21 @@ export const api = {
         transport.stageTmpFile(name, bytes),
     // The server exposes file writes as PUT /file (POST /file 404s) — use PUT so
     // editor autosave + .settings persistence actually reach disk.
-    write: (path: string, contents: string) =>
-        put('/file', { path, contents }).then(() => {}),
+    write: (path: string, contents: string) => {
+        const save = (at: string) => put('/file', { path: at, contents }).then(() => {})
+        return writeOver(path)?.then(save) ?? save(path)
+    },
     // Optimistic-concurrency write (#46): only writes if the file still holds `baseText`; a
     // mismatch resolves a conflict instead of throwing, so the note editor's autosave can merge the
     // two edits (see app/src/editor/saveReconcile.ts) rather than silently overwrite a concurrent
     // external write. Used by Editor.tsx's autosave; every other write site keeps using `write`.
     // `fresh`: a note being made at a free name, never sent on to a note that had the name before.
     writeChecked: (path: string, contents: string, baseText: string, opts?: { fresh?: boolean; from?: string }) =>
-        opts
-            ? transport.writeFileChecked(path, contents, baseText, opts)
-            : transport.writeFileChecked(path, contents, baseText),
+        onceMoved(path, () =>
+            opts
+                ? transport.writeFileChecked(path, contents, baseText, opts)
+                : transport.writeFileChecked(path, contents, baseText),
+        ),
     backup: () => post('/backup', {}).then(() => {}),
     // `snippetLimit` caps snippets PER NOTE (the switcher sends 3); results themselves are
     // uncapped — every matching note comes back. Omitted when undefined so the server's own

@@ -15,6 +15,7 @@
 // short-circuits the INITIAL read (FileView), so it never serves a stale open buffer.
 import { onServerChange } from './serverVersion'
 import { api } from './api'
+import { takeMoved, touchesPath } from './movedPath'
 
 // Bounded LRU so a long session over a large vault can't accumulate note bodies
 // without limit: Map preserves insertion order, so re-inserting a key moves it to
@@ -43,31 +44,43 @@ function setEntry(path: string, text: string): void {
 let lastVersion = 0
 onServerChange(c => {
     if (c.paths.length > 0) {
-        for (const p of c.paths) cache.delete(p)
+        for (const p of [...cache.keys()]) if (touchesPath(c.paths, p)) cache.delete(p)
     } else if (c.version > lastVersion) {
         cache.clear()
     }
     if (c.version > lastVersion) lastVersion = c.version
 })
 
-// Re-key the cached body across a rename/move so the renamed note stays an
+// Re-key the cached body across a rename/move, of the note or of a folder it is in, so the note stays an
 // instant cache hit instead of refetching (or briefly painting empty). The
 // title-rename + tree-rename flows dispatch `bismuth-moved {from,to}` BEFORE awaiting
 // api.move, so by the time the editor remounts at `to` the body is already here.
+type MoveHook = (from: string) => void
+const moveHooks = new Set<MoveHook>()
+
+/** Run `hook` when a note, or a folder, is about to move from `from`, before its cached text is carried
+ *  over: an open editor primes what it shows. Not a listener of its own, as listeners on `window` run in
+ *  the order they were added, whatever phase they ask for. Not run when the file is there already, to be
+ *  read: a rename made outside the app, a move that failed. Returns what stops it. */
+export function beforeMove(hook: MoveHook): () => void {
+    moveHooks.add(hook)
+    return () => void moveHooks.delete(hook)
+}
+
 if (typeof window !== 'undefined') {
     window.addEventListener('bismuth-moved', e => {
         // `outside`: renamed outside the app, so the body last read at the old name may be another
-        // file's that took it.
-        const { from, to, outside } = (e as CustomEvent).detail as {
+        // file's that took it. `failed`: the tabs come back from `to`, where another note may have been all
+        // along (the name was taken), so what is cached there is not carried back.
+        const { from, to, outside, failed } = (e as CustomEvent).detail as {
             from: string
             to: string
             outside?: boolean
+            failed?: boolean
         }
-        const body = cache.get(from)
-        if (body !== undefined) {
-            cache.delete(from)
-            if (!outside) setEntry(to, body)
-        }
+        const carry = !outside && !failed
+        if (carry) for (const hook of moveHooks) hook(from)
+        for (const [path, body] of takeMoved(cache, from, to)) if (carry) setEntry(path, body)
     })
 }
 

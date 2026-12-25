@@ -3,8 +3,7 @@
 // top of a `.md` editor. The title is a pure function of the file path (see
 // noteTitle.ts) and is NEVER written into the markdown body. Editing it and
 // committing (Enter or blur) renames the file, reusing the same flow the file
-// tree uses: dispatch an `bismuth-moved` event (App.tsx retargets open tabs) and
-// call `api.move`. On failure / empty / unchanged the field reverts.
+// tree uses: `moveOpen` retargets the open tabs and calls `api.move`. On failure / empty / unchanged the field reverts.
 //
 // The `#` glyph lives in its own DOM node, separate from the editable input, so
 // select-all + delete or repeated backspace inside the field can never remove
@@ -14,6 +13,7 @@ import { api } from './api'
 import { pushFailureToast } from './ui/ToastHost'
 import { deriveTitle, renamedPath } from './noteTitleOps'
 import { flushEditorByPath } from './editorRegistry'
+import { moveOpen } from './pendingMoves'
 import { isDismissKey, isConfirmKey } from './ui/widgetKeys'
 import Text from './ui/Text'
 import TextInput from './ui/TextInput'
@@ -122,22 +122,13 @@ export function NoteTitle(props: {
         // Path-scoped, not flushFocusedEditor's last-focused view: in a split-pane layout the last-
         // focused pane may be a DIFFERENT note than the one whose title is being renamed, which would
         // flush the wrong buffer and skip this one entirely.
-        await flushEditorByPath(from)
-        // Reuse the file-tree rename flow: retarget open tabs immediately, then
-        // persist. On failure, revert the field and surface the error like the tree.
-        window.dispatchEvent(
-            new CustomEvent('bismuth-moved', { detail: { from, to } }),
-        )
+        // Then reuse the file-tree rename flow: retarget open tabs immediately, then
+        // persist. On failure, an edit that cannot be saved included, revert the field and surface
+        // the error like the tree.
         try {
-            await api.move(from, to)
+            await flushEditorByPath(from)
+            await moveOpen(from, to, () => api.move(from, to))
         } catch (e) {
-            // Reverse the optimistic retarget so panes pointing at the now-nonexistent
-            // `to` path are rewritten back to `from` (App.tsx's renamePath).
-            window.dispatchEvent(
-                new CustomEvent('bismuth-moved', {
-                    detail: { from: to, to: from, failed: true },
-                }),
-            )
             revert()
             pushFailureToast(`Rename failed: ${(e as Error).message}`, e)
         }

@@ -9,6 +9,7 @@
 // per-vault key) by a debounced write, flushed on `pagehide`. Storage is optional: with none
 // attached the memory still holds for the session.
 import type { PdfPosition } from './annotationTypes'
+import { takeMoved } from '../movedPath'
 import { readCache, scopedKey, writeCache } from '../viewCache'
 
 /** An image's view: its zoom (1 = fit) and the picture point under the centre of the view, as
@@ -166,10 +167,9 @@ export function clearPreviewView(path: string): void {
 /** Re-key a remembered view state across a rename/move, so the renamed file keeps its place
  *  instead of resetting. No-op when nothing was stored for `from`. */
 export function renamePreviewView(from: string, to: string): void {
-    const v = viewByPath.get(from)
-    if (v === undefined) return
-    viewByPath.delete(from)
-    viewByPath.set(to, v)
+    const moved = takeMoved(viewByPath, from, to)
+    if (!moved.length) return
+    for (const [path, v] of moved) viewByPath.set(path, v)
     scheduleWrite()
 }
 

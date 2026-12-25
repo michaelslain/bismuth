@@ -1,6 +1,7 @@
 import {
     createSignal,
     getOwner,
+    createEffect,
     onCleanup,
     onMount,
     runWithOwner,
@@ -24,6 +25,7 @@ import { enterKeymap } from '../editor/enterKeymap'
 import { api } from '../api'
 import { onServerChange } from '../serverVersion'
 import { readNoteCached, primeNoteCache, peekNoteCache } from '../noteCache'
+import { registerSidecarFlush } from '../editorRegistry'
 import { livePreview } from '../editor/livePreview'
 import { toggleBold, toggleItalic } from '../editor/markdownFormat'
 import { settingsKeymapCompartment } from '../editor/settingsKeymap'
@@ -285,6 +287,16 @@ export function CardEditor(props: {
             annotations: ExternalReload.of(true),
         })
     }
+
+    // A move or a delete of the note, or of a folder it is in, waits for the queued edit (editorRegistry.ts):
+    // written after it, the edit would bring the old path back. One that cannot be saved stops the move.
+    const flush = async () => {
+        if (!pendingSave || !view) return
+        clearTimeout(saveTimer)
+        await save()
+        if (saveFailed()) throw new Error(`could not save ${props.path}`)
+    }
+    createEffect(() => onCleanup(registerSidecarFlush(props.path, flush)))
 
     onCleanup(() => {
         disposed = true

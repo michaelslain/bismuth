@@ -5,11 +5,16 @@
 // carry, and `readOnly` makes it display-only. Both exist for daemon pages, whose subject lives
 // in frontmatter and whose filename is a slug the daemon looks them up by.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
+import { onCleanup } from 'solid-js'
+import { EditorView } from '@codemirror/view'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { NoteTitle } from './NoteTitle'
 import { setTransport } from './api'
 import { fakeTransport } from './ui/_fakeTransport'
 import type { Transport } from './api'
+import { notePathFacet } from './editor/tableState'
+import { setEditorFlush, unregisterEditor } from './editorRegistry'
+import { dismissToast, toasts } from './ui/toastStore'
 
 /** Records every `POST /move { from, to }` on top of the shared fakeTransport, which acks
  *  move generically (see _fakeTransport.ts's header) and has no call log of its own. Reset per
@@ -184,5 +189,37 @@ export const RenameCommitsOnceWhileMoveInFlight: Story = {
         } finally {
             window.removeEventListener('bismuth-moved', onMoved)
         }
+    },
+}
+
+/** An edit of the note that cannot be saved stops the rename: nothing moves, the title goes back to the
+ *  name the note still has, and the toast says why. */
+export const UnsavedEditStopsTheRename: Story = {
+    render: () => {
+        for (const t of toasts()) dismissToast(t.id)
+        moveCalls.length = 0
+        setTransport(recordingTransport())
+        const editor = new EditorView({ extensions: [notePathFacet.of('notes/Old.md')] })
+        setEditorFlush(editor, () => Promise.reject(new Error('could not save notes/Old.md')))
+        onCleanup(() => {
+            unregisterEditor(editor)
+            editor.destroy()
+        })
+        return (
+            <div style={{ width: '480px' }}>
+                <NoteTitle path="notes/Old.md" />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const input = await within(canvasElement).findByRole('textbox')
+        input.focus()
+        await userEvent.clear(input)
+        await userEvent.type(input, 'New{Enter}')
+        await waitFor(() =>
+            expect(toasts().map(t => t.message)).toEqual(['Rename failed: could not save notes/Old.md']),
+        )
+        expect(input).toHaveValue('Old')
+        expect(moveCalls).toEqual([])
     },
 }

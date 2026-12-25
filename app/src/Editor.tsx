@@ -38,7 +38,9 @@ import { api, apiBase } from './api'
 import { vaultRoot } from './vaultRoot'
 import { attachmentTarget } from './attachmentPath'
 import { lastChange, onServerChange } from './serverVersion'
-import { primeNoteCache, readNoteCached } from './noteCache'
+import { touchesPath } from './movedPath'
+import { isUnder } from './fileTreeOps'
+import { beforeMove, peekNoteCache, primeNoteCache, readNoteCached } from './noteCache'
 // The shared markdown reading+writing stack (live preview + markdown + autocomplete + math +
 // bold/italic), also mounted inside table cells — see cellEditorExtensions.ts.
 import { markdownEditingExtensions } from './editor/cellEditorExtensions'
@@ -1117,6 +1119,16 @@ export function Editor(props: {
     // See editor/rebuildSeed.ts for the rule and the measurement.
     let carriedDoc: { path: string; text: string } | null = null
 
+    // The note, or a folder it is in, moves: the editor built at the new path opens on the text that is on
+    // screen, typing that is not saved yet included, since the file is not there yet.
+    onCleanup(
+        beforeMove(from => {
+            if (!view || !activePath || !isUnder(activePath, from)) return
+            // the same note in another pane may hold the newer text: a buffer with nothing unsaved gives way
+            if (pendingSave || peekNoteCache(activePath) === undefined) primeNoteCache(activePath, view.state.doc.toString())
+        }),
+    )
+
     // A drag that STARTED inside this app (anywhere — another pane, an embed, a calendar chip,
     // or this editor's own selection). Under wry the native drop bridge also intercepts these —
     // not just drags from outside the window — and delivers them with empty `paths`, which used
@@ -1206,10 +1218,20 @@ export function Editor(props: {
         clearTimeout(saveTimer)
         const path = activePath
         const text = view.state.doc.toString()
+        const savedBefore = lastSavedText
         pendingSave = false
         lastSavedText = text
         stashBuffer(path, text, saver.base() ?? text)
-        await save(path, text)
+        try {
+            await save(path, text)
+        } catch (e) {
+            // Still not on disk, so the next try is refused too instead of leaving the typing behind.
+            if (path === activePath) {
+                pendingSave = true
+                if (lastSavedText === text) lastSavedText = savedBefore
+            }
+            throw e
+        }
     }
 
     // A reload, a quit and a window close all end in one of these; each flushes what is pending.
@@ -2387,9 +2409,8 @@ export function Editor(props: {
         if (!path || !view) return
         // Skip our own writes: if any of the changed paths is ours AND the doc
         // text already matches what's on disk, do nothing.
-        const affectsUs =
-            change.paths.length === 0 /* unknown — assume so */ ||
-            change.paths.includes(path)
+        // A move of a folder names only the folder, and the note may have just landed with it.
+        const affectsUs = touchesPath(change.paths, path)
         if (!affectsUs && !reloadHeldBack) return
         if (change.version === lastIgnoredVersion && !reloadHeldBack) return
         // A save is writing: the file is older than the buffer until it lands. Hold the change; the
@@ -2427,6 +2448,9 @@ export function Editor(props: {
             return // file may have been deleted; another flow handles tab cleanup
         }
         const onDiskFile = originOf(path, onDisk)
+        // Nothing there after a change that named only a folder: the folder left and this page has yet to
+        // follow it. Its text stays.
+        if (onDisk === '' && docBeforeRead !== '' && change.paths.length > 0 && !change.paths.includes(path)) return
         // The note is gone, or was emptied. When it was renamed outside the app, follow it instead of
         // showing a blank page: a save checked against the buffer's own text writes nothing to a note
         // that no longer holds it, and its refusal names where the note went.

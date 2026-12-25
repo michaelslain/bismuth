@@ -44,6 +44,7 @@ import {
 import { isCompanionable } from '../../core/src/fileKinds'
 import { setPendingCursor } from './pendingCursor'
 import { flushEditorsAtOrUnder, flushSidecarsAtOrUnder } from './editorRegistry'
+import { moveOpen } from './pendingMoves'
 import { createRenameSettleRegistry } from './renameSettle'
 import { isTypingTarget } from './editableTarget'
 import { matchesKeybinding } from './keybindings'
@@ -1080,22 +1081,12 @@ export function FileTree(props: {
             return false
         }
         optimisticRename(from, to) // instant; reverted via refresh() on failure
-        // Keep any open tab pointing at the moved path (incl. files under a moved folder).
-        window.dispatchEvent(
-            new CustomEvent('bismuth-moved', { detail: { from, to } }),
-        )
         if (parentOf(to)) setOpen(prev => new Set(prev).add(parentOf(to)))
         try {
-            await trackPending(() => api.move(from, to))
+            // Keeps any open tab pointing at the moved path (incl. files under a moved folder).
+            await moveOpen(from, to, () => trackPending(() => api.move(from, to)))
             return true
         } catch (e) {
-            // Reverse the optimistic retarget so panes pointing at the now-nonexistent `to` path
-            // are rewritten back to `from` (App.tsx's renamePath) before refetch reverts the tree.
-            window.dispatchEvent(
-                new CustomEvent('bismuth-moved', {
-                    detail: { from: to, to: from, failed: true },
-                }),
-            )
             await refetch()
             pushFailureToast(`Move failed: ${(e as Error).message}`, e)
             return false

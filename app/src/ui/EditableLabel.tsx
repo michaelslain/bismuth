@@ -7,6 +7,7 @@ import { NOTE_EXT_RE } from '../../../core/src/pathUtils'
 import { flushEditorsAtOrUnder, flushSidecarsAtOrUnder } from '../editorRegistry'
 import type { TreeNode } from '../fileTreeModel'
 import { parentOf, joinPath } from '../fileTreeOps'
+import { moveOpen } from '../pendingMoves'
 import styles from './EditableLabel.module.css'
 
 /** Inline-editable name. Renders an auto-selected input (ui/InlineTextInput); Enter commits via
@@ -70,31 +71,24 @@ export function EditableLabel(props: {
         // and optimisticRename. ALSO flush non-CodeMirror sidecar writers (PageInk's ink,
         // CompanionFrontmatter's tags) registered under this path — same hazard for a renamed
         // image/PDF row, which reaches this same commit() via F2/Rename (chunk-1 re-review).
-        await Promise.all([
-            flushEditorsAtOrUnder(from),
-            flushSidecarsAtOrUnder(from),
-        ])
-        props.optimisticRename(from, to) // instant; reverted via refresh() on failure
-        // Keep any open tab pointing at the renamed path.
-        window.dispatchEvent(
-            new CustomEvent('bismuth-moved', { detail: { from, to } }),
-        )
+        // An edit that cannot be saved stops the rename here, before anything has changed.
         try {
-            // If this row was just created, its `api.create` may still be in flight —
-            // wait for it so the move never races ahead of the file's existence on disk.
-            await props.awaitCreate(from)
-            await props.trackPending(() => api.move(from, to))
+            await Promise.all([
+                flushEditorsAtOrUnder(from),
+                flushSidecarsAtOrUnder(from),
+            ])
+            props.optimisticRename(from, to) // instant; reverted via refresh() on failure
+            // Keeps any open tab pointing at the renamed path.
+            await moveOpen(from, to, async () => {
+                // If this row was just created, its `api.create` may still be in flight —
+                // wait for it so the move never races ahead of the file's existence on disk.
+                await props.awaitCreate(from)
+                await props.trackPending(() => api.move(from, to))
+            })
             // Only NOW is the file actually at `to` on disk, so anything waiting to write to it
             // (the new-note template) can go ahead without racing the move.
             settle(to)
         } catch (e) {
-            // Reverse the optimistic retarget so panes pointing at the now-nonexistent `to` path
-            // are rewritten back to `from` (App.tsx's renamePath) before refresh() reverts the tree.
-            window.dispatchEvent(
-                new CustomEvent('bismuth-moved', {
-                    detail: { from: to, to: from, failed: true },
-                }),
-            )
             props.refresh()
             pushFailureToast(`Rename failed: ${(e as Error).message}`, e)
             settle(from) // the move never landed — the note is still at the path it was created at
