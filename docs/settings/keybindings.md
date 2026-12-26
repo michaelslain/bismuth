@@ -104,7 +104,7 @@ Each id below is a key under `keybindings:`, with its default combo and the acti
 |---|---|---|
 | `command-palette` | `Mod+P` | Toggle command palette |
 | `quick-ask` | `Mod+K` | Ask the daemon: open the chat in a popover, where `chat.quickAskPlacement` puts it (the bottom-right corner by default); does nothing over a chat tab. Reopens the same conversation for the same note |
-| `quick-jot` | `Ctrl+Alt+J` | Jot a thought: open the [jot panel](../overview/quick-jot.md) from any app, while Bismuth runs |
+| `quick-jot` | `Ctrl+Alt+J` | Open the [Bismuth Jots](../overview/bismuth-jots.md) panel from any app, while Bismuth runs |
 | `quick-switcher` | `Mod+O` | Toggle quick switcher |
 | `terminal` | `` Mod+`, Mod+J `` | Open terminal |
 | `new-tab` | `Mod+T` | New tab |

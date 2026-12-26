@@ -386,13 +386,13 @@ A task line outside the file is `400 line out of range`; a line that is not a ch
 `blocked` means the pre-migration snapshot failed and nothing was rewritten.
 The `files`, `flagged` and `skipped` lists are filtered by path, and `changed` is re-summed from the filtered `files`, so a restricted caller cannot infer hidden counts.
 
-## Quick jot
+## Bismuth Jots
 
 | Route | Request | Response | Access and effects |
 |---|---|---|---|
-| `POST /jot` | `{text}` | `{path}` written | owner only; full |
+| `POST /jot` | `{text}` | `{path, place}`: the note written, and the name of the note or folder it went to | owner only; full |
 
-`/jot` appends `text` as a bullet to the note `jot.note` names, creating the note when it is missing. Empty text is a 400.
+`/jot` appends `text` as a bullet to the note `jot.note` names, creating the note when it is missing. With `jot.separateNotes` on it makes a new note in `jot.folder` instead. Either carries the date and time unless `jot.dateTime` is off. Empty text, or a folder outside the vault, is a 400.
 
 ## Flashcards
 

@@ -5,7 +5,7 @@ import { lstat, mkdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { stripCode } from '../wikilinks'
 import { fetchImage, IMAGE_TYPES, type FetchedImage } from './fetchPage'
-import { removeMade } from './saveClip'
+import { removeMade } from '../newNoteFile'
 
 /** The download step and its time limit. Tests replace them. */
 export const clipImagesDeps = { fetchImage, imagesMs: 60_000 }

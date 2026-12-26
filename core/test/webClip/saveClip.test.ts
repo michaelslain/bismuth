@@ -18,7 +18,8 @@ import { extractTags, INLINE_TAG_REGEX } from '../../src/tags'
 import { parseComments } from '../../src/noteComments'
 import { extractTasks } from '../../src/taskParse'
 import { MEMORY_REF_RE } from '../../src/memoryRef'
-import { removeMade, saveClip, saveClipDeps, safeFileName } from '../../src/webClip/saveClip'
+import { saveClip, saveClipDeps } from '../../src/webClip/saveClip'
+import { removeMade, safeFileName } from '../../src/newNoteFile'
 import type { PageNote } from '../../src/webClip/pageToNote'
 
 const real = { ...saveClipDeps }
@@ -140,7 +141,7 @@ test('a folder cannot leave the vault or be a dot-folder, however spelled', asyn
         '.trash/x', '.settings/', '..\\x', '.\\.settings', 'C:\\x', 'a/.hidden/b',
     ])
         await expect(saveClip(v, { url: 'https://e.com/', folder })).rejects.toMatchObject({
-            code: 'CLIP_BAD_FOLDER',
+            code: 'NOTE_BAD_FOLDER',
         })
     expect(readFileSync(join(v, '.settings'), 'utf8')).toBe('# s\n')
 })
@@ -152,7 +153,7 @@ test('a folder that is a symlink out of the vault, or into a dot-folder, is refu
     symlinkSync(join(v, '.daemon'), join(v, 'hidden'))
     for (const folder of ['out', 'out/sub', 'hidden'])
         await expect(saveClip(v, { url: 'https://e.com/', folder })).rejects.toMatchObject({
-            code: 'CLIP_BAD_FOLDER',
+            code: 'NOTE_BAD_FOLDER',
         })
     expect(readdirSync(outside)).toEqual([])
 })
@@ -196,7 +197,7 @@ test('an agent is refused a hidden folder and a hidden path, before anything is 
     })
     process.env.BISMUTH_AGENT_CHANNEL = 'chat'
     await expect(saveClip(v, { url: 'https://e.com/', folder: 'secret' })).rejects.toMatchObject({
-        code: 'CLIP_NOT_VISIBLE',
+        code: 'NOTE_NOT_VISIBLE',
         message: 'refused: that path is not visible to this agent',
     })
     expect(fetched).toEqual([])
@@ -291,7 +292,7 @@ test('a folder swapped for a link during the download is refused after the folde
         symlinkSync(outside, join(v, 'clippings'))
         return { html: '<p>x</p>', url }
     }
-    await expect(saveClip(v, { url: 'https://e.com/' })).rejects.toMatchObject({ code: 'CLIP_BAD_FOLDER' })
+    await expect(saveClip(v, { url: 'https://e.com/' })).rejects.toMatchObject({ code: 'NOTE_BAD_FOLDER' })
     expect(readdirSync(outside)).toEqual([])
 })
 

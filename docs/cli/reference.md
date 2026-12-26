@@ -658,7 +658,7 @@ Creates notes from templates, opens daily notes and checks a page's parts.
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
 | `note new` | `<path> [--template NAME] [--template-folder DIR] [--no-template]` | Creates a note and prints `{path, created: true}`. `.md` is appended when missing. | no |
-| `jot` | `<text>` | Adds the text as a bullet at the end of the `jot.note` note (default `Inbox`) and prints `{path}`. Creates the note when missing. | no |
+| `jot` | `<text>` | [Bismuth Jots](../overview/bismuth-jots.md): adds the text, with the date and time, as a bullet at the end of the `jot.note` note (default `Inbox`), or as a new note in `jot.folder` when `jot.separateNotes` is on. Prints `{path}`. Creates the note or folder when missing. | no |
 | `templates` | `[--template-folder DIR] [--ready-made]` | Lists the vault's note templates as `{name, path}`; with `--ready-made`, the templates that ship with Bismuth as `{name, summary}`, without those the vault has its own version of. | no |
 | `daily` | `[--id <id\|n>]` | Opens today's daily note, creating it when missing. Prints `{path, created}`. | no |
 | `note check` | `<note> [--vault <dir>] [--pretty]` | Finds the parts of a page that do not draw and the looks that do not follow the theme. Prints `{ok, path, parts, errors, warnings}`, each entry `{line, part, message}`; exits 1 when there are errors. See [authoring pages](../editor/page-authoring.md#verify). | no |
@@ -672,7 +672,7 @@ Without `--template`, the vault's `templates.newNote` template is used when it i
 A vault that configures none gets one type with id `daily`, an empty folder and the file name `{{date}}`.
 An id that matches nothing, or an index out of range, fails with the valid values.
 
-For an agent, `jot` fails with `refused: the jot note is not visible to this agent` when the note is hidden from it.
+For an agent, `jot` fails with `refused: the jot note is not visible to this agent` when the note is hidden from it, and with `refused: that path is not visible to this agent` when the jot folder is.
 
 For an agent, a hidden template counts as missing, so names do not leak: `note new --template` uses the ready-made template of that name, or fails with `refused: that template is not visible to this agent`. A hidden default template yields a blank note and a `warning:` line on stderr.
 

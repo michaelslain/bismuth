@@ -4,6 +4,7 @@ import {
     existsSync,
     mkdirSync,
     readFileSync,
+    readdirSync,
     writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
@@ -173,7 +174,29 @@ describe('jot', () => {
         const r = await runCli(['jot', 'call', 'the dentist', '--vault', vault], { channel: 'daemon' })
         expect(r.code, r.stderr).toBe(0)
         expect(JSON.parse(r.stdout)).toEqual({ path: 'inbox.md' })
-        expect(readFileSync(join(vault, 'inbox.md'), 'utf8')).toBe('- old\n- call the dentist\n')
+        expect(readFileSync(join(vault, 'inbox.md'), 'utf8')).toMatch(/^- old\n- \d{4}-\d{2}-\d{2} \d{2}:\d{2} call the dentist\n$/)
+    })
+
+    test('with jot.separateNotes each jot is its own note, and jot.dateTime off leaves the date out', async () => {
+        const vault = makeVault({ '.settings': 'jot:\n  separateNotes: true\n  dateTime: false\n' })
+        for (const path of ['Jots/call.md', 'Jots/call 1.md']) {
+            const r = await runCli(['jot', 'call', '--vault', vault], { channel: 'daemon' })
+            expect(r.code, r.stderr).toBe(0)
+            expect(JSON.parse(r.stdout)).toEqual({ path })
+            expect(readFileSync(join(vault, path), 'utf8')).toBe('call\n')
+        }
+    })
+
+    test('an agent is refused a hidden jot folder, which gains no note', async () => {
+        const vault = makeVault({
+            'Diary/old.md': 'x',
+            '.settings': 'folderVisibility:\n  Diary: hidden\njot:\n  separateNotes: true\n  folder: Diary\n',
+        })
+        const r = await runCli(['jot', 'x', '--vault', vault], { channel: 'daemon' })
+        expect(r.code).not.toBe(0)
+        expect(r.stderr).toContain('refused: that path is not visible to this agent')
+        expect(r.stdout + r.stderr).not.toContain('Diary')
+        expect(readdirSync(join(vault, 'Diary'))).toEqual(['old.md'])
     })
 
     test('an agent is refused a hidden jot note, which stays untouched', async () => {

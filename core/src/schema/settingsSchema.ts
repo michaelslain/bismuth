@@ -748,7 +748,22 @@ export const SETTINGS_SCHEMA: Schema = {
         note: {
             type: { kind: 'path', only: 'file' },
             default: 'Inbox',
-            doc: 'The note a quick jot is filed in, as a name, a wikilink or a path. Each thought becomes a bullet at its end; the note is created when missing.',
+            doc: 'The note Bismuth Jots adds each thought to, as a name, a wikilink or a path. Each thought becomes a bullet at its end; the note is created when missing. Not used while `separateNotes` is on.',
+        },
+        dateTime: {
+            type: 'boolean',
+            default: true,
+            doc: 'Bismuth Jots saves the date and time with each jot: at the start of its bullet, or as the `created` property of its own note. Off saves the words alone. Jots already saved stay as they are.',
+        },
+        separateNotes: {
+            type: 'boolean',
+            default: false,
+            doc: 'Bismuth Jots saves each jot as its own note in `folder`, named after its first line, instead of a bullet in `note`.',
+        },
+        folder: {
+            type: { kind: 'path', only: 'dir' },
+            default: 'Jots',
+            doc: 'Vault folder where Bismuth Jots puts the notes while `separateNotes` is on. It is created when missing; empty saves them at the vault root.',
         },
     }),
     update: object({

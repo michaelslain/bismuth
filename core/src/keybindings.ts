@@ -419,9 +419,9 @@ export const KEYBINDING_CATALOG = [
     },
     {
         id: 'quick-jot',
-        label: 'Jot a thought',
+        label: 'Open Bismuth Jots',
         default: 'Ctrl+Alt+J',
-        doc: 'Open the jot panel from anywhere on the computer while the Bismuth app runs, whichever app is in front; Enter files the text in `jot.note`.',
+        doc: 'Open the Bismuth Jots panel from anywhere on the computer while the Bismuth app runs, whichever app is in front; Enter saves the text where the `jot` settings say.',
     },
     {
         id: 'dictate',

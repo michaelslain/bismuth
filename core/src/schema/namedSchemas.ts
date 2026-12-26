@@ -8,6 +8,7 @@ import type { Schema, SchemaEntry } from './types'
 import { BUILTIN_PROPERTIES, loadRegistry } from './registry'
 import { parseList } from './coerce'
 import { clipSchema } from './clipSchema'
+import { jotSchema } from './jotSchema'
 import { cronSchema, isCronPath } from './cronSchema'
 import { isRecord } from '../isRecord'
 
@@ -157,8 +158,8 @@ export function resolveNoteSchema(
 ): Schema {
     // A daemon cron file's frontmatter is the cron's config, not note properties.
     if (isCronPath(path)) return cronSchema(frontmatter)
-    // A saved web page knows its own properties; the vault's entries and named schemas win over them.
-    const schema: Schema = clipSchema(frontmatter)
+    // A saved web page and a jot know their own properties; the vault's entries and named schemas win.
+    const schema: Schema = { ...jotSchema(frontmatter), ...clipSchema(frontmatter) }
     for (const [key, entry] of Object.entries(set.properties)) {
         const { required: _ignored, ...rest } = entry
         schema[key] = rest

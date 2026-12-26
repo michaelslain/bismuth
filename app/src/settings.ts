@@ -162,7 +162,10 @@ export interface Settings {
         menuBarIcon: boolean // the daemon's crystal in the menu bar / system tray (menuBar/)
     }
     jot: {
-        note: string // the note a quick jot is filed in: a name, a wikilink or a path
+        note: string // the note Bismuth Jots adds each thought to: a name, a wikilink or a path
+        dateTime: boolean // save the date and time with each jot
+        separateNotes: boolean // each jot is its own note in `folder`, not a bullet in `note`
+        folder: string // vault folder for jots saved as their own notes
     }
     update: {
         autoUpdate: boolean // apply updates by itself; the effective value is the backend's (GET /update/status `auto`)

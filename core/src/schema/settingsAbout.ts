@@ -143,7 +143,10 @@ export const SETTING_ABOUT: Record<string, string> = {
     'app.menuBarIcon':
         'icon in the menu bar or tray that keeps bismuth running',
 
-    'jot.note': 'the note that quick jots are added to',
+    'jot.note': 'the note that bismuth jots are added to',
+    'jot.dateTime': 'save the date and time with each jot',
+    'jot.separateNotes': 'save each jot as its own note in the jot folder',
+    'jot.folder': 'folder where jots saved as their own notes go',
 
     'update.autoUpdate': 'install updates and restart on their own',
 
@@ -251,7 +254,10 @@ export const SETTING_ALSO: Record<string, string> = {
     'app.openAtLogin': 'startup launch boot autostart',
     'app.menuBarIcon': 'dock background close quit',
 
-    'jot.note': 'capture inbox',
+    'jot.note': 'capture inbox quick',
+    'jot.dateTime': 'timestamp when',
+    'jot.separateNotes': 'individual capture',
+    'jot.folder': 'bismuth jots capture',
 
     'update.autoUpdate': 'upgrade version',
 

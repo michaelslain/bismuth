@@ -961,8 +961,10 @@ export const api = {
     createTask: (file: string, body: string) =>
         trackWrite(postJson<{ path: string }>('/tasks/create', { file, body })),
 
-    // File one thought as a bullet at the end of the `jot.note` note. Returns the note written.
-    jot: (text: string) => postJson<{ path: string }>('/jot', { text }),
+    // File one thought where the `jot` settings say: a bullet in the jot note, or a note of its own.
+    // Returns the note written
+    // and the name of the note or folder it went to.
+    jot: (text: string) => postJson<{ path: string; place: string }>('/jot', { text }),
 
     noteCards: (path: string) =>
         getJson<Card[]>(`/cards/note?path=${encodeURIComponent(path)}`),

@@ -32,6 +32,8 @@ import type {
 } from '../api'
 import type { ChatFrame } from '../../../core/src/chat'
 import { resolveVisibility } from '../chat/chatVisibility'
+import { jotBullet, jotNoteText, jotPlace, jotTitle } from '../../../core/src/jotText'
+import { settings } from '../settings'
 import type { TreeEntry } from '../../../core/src/graph'
 import type { Row, SourceSpec } from '../../../core/src/bases/types'
 import { parseFrontmatter } from '../../../core/src/frontmatter'
@@ -1042,10 +1044,13 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
                 return { path } as unknown as T
             }
             if (pathname === '/jot') {
-                const path = resolveTaskFilePath('Inbox', files.keys())
-                files.set(path, `${files.get(path) ?? ''}- ${(body as { text: string }).text}\n`)
+                const { text } = body as { text: string }
+                const at = settings.jot.dateTime ? new Date() : undefined
+                const own = settings.jot.separateNotes
+                const path = own ? `${settings.jot.folder}/${jotTitle(text)}.md` : resolveTaskFilePath('Inbox', files.keys())
+                files.set(path, own ? jotNoteText(text, at) : `${files.get(path) ?? ''}${jotBullet(text, at)}`)
                 await bump(pathname)
-                return { path } as unknown as T
+                return { path, place: jotPlace(path, own) } as unknown as T
             }
             // api.del posts JSON (unlike move/create/restore, which use the plain `post` verb
             // above and already fall through to a generic 200 ack) — give it the same generic

@@ -17,7 +17,6 @@ import { NEW_CHAT, hideJotPanel, openPageFromPanel, resizeJotPanel } from '../me
 import { settings } from '../settings'
 import { INBOX_TAB } from '../tabIds'
 import DaemonPanel from './DaemonPanel'
-import { jotNoteName } from './jotNoteName'
 
 const JotWindow: Component = () => {
     useSettingsCssVars()
@@ -51,8 +50,7 @@ const JotWindow: Component = () => {
             mood={ambientMood()}
             loading={settings.daemon.enabled && !daemonSnapshotLoaded()}
             toReview={settings.daemon.enabled ? dueCount() : 0}
-            noteName={jotNoteName(settings.jot.note)}
-            onFile={async text => void (await api.jot(text))}
+            onFile={async text => (await api.jot(text)).place}
             onFiled={() => void hideJotPanel()}
             onNewChat={() => void openPageFromPanel(NEW_CHAT)}
             onOpenInbox={() => void openPageFromPanel(INBOX_TAB)}

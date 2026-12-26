@@ -46,6 +46,7 @@ const ROUTES: [string, Record<string, unknown>, string][] = [
     ['/chat/delete', { sessionIds: ['no-such-chat'] }, '.settings'],
     ['/chat/delete', { scope: 'daemon' }, '.daemon/memory'],
     ['/chat/delete', { scope: 'daemon' }, '.settings'],
+    ['/jot', { text: 'a thought' }, 'Inbox.md'],
     // nothing is repaired (`only` names no finding); a repair can touch any file, so the note is the whole vault
     ['/doctor/fix', { only: [] }, ''],
 ]
@@ -93,6 +94,27 @@ test('a refused write (unknown cron) still ends its note, and an agent channel n
         // the first note is over: a later window sees nothing of it
         expect(userWritesBetween(vault, at, at + 1000).size).toBe(0)
         expect(userWritesBetween(vault, before, at).has('.daemon/crons')).toBe(true)
+    } finally {
+        recordingEnded(vault, 'a-run')
+        server.stop(true)
+    }
+})
+
+test('a jot saved as its own note is noted as the person writing, for the run beside it', async () => {
+    const vault = tempDir('bismuth-ow-jots-')
+    put(vault, '.settings', 'jot:\n  separateNotes: true\n')
+    const server = createServer({ vault, port: 0 })
+    recordingStarted(vault, 'a-run')
+    try {
+        const before = Date.now() - 1
+        const res = await fetch(`http://localhost:${server.port}/jot`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Bismuth-Token': TOKEN },
+            body: JSON.stringify({ text: 'a thought' }),
+        })
+        expect(await res.json()).toEqual({ path: 'Jots/a thought.md', place: 'Jots' })
+        // Its folder and no more, so the run still owns what it wrote elsewhere meanwhile.
+        expect([...userWritesBetween(vault, before, Date.now() + 1000)]).toEqual(['Jots'])
     } finally {
         recordingEnded(vault, 'a-run')
         server.stop(true)

@@ -10,7 +10,7 @@ import {
     writeNote,
 } from '../../../core/src/files'
 import { holdNote } from '../../../core/src/noteWriteLock'
-import { appendJot, DEFAULT_JOT_NOTE, resolveJotNote } from '../../../core/src/jot'
+import { appendJot, readJotConfig, resolveJotNote, saveJotNote } from '../../../core/src/jot'
 import { noteStem } from '../../../core/src/pathUtils'
 import {
     findNoteTemplate,
@@ -152,19 +152,24 @@ export const commands: CommandMap = {
     },
 
     jot: {
-        summary: 'File a thought as a bullet at the end of the jot note',
+        summary: 'Bismuth Jots: file a thought, as a bullet at the end of the jot note or as its own note in the jot folder (jot.separateNotes)',
         usage: '<text>',
         async run(args) {
             const vault = requireVault(args)
             const text = positionals(args).join(' ').trim()
             if (!text) fail('jot: <text> required')
 
+            const jot = await readJotConfig(vault)
+            const at = jot.dateTime ? new Date() : undefined
+            if (jot.separateNotes) {
+                // Refuses an agent a folder it cannot see.
+                out({ path: await saveJotNote(vault, jot.folder, text, at) }, args)
+                return
+            }
+
             // Fail closed: throws when visibility is undeterminable ([] = the owner).
             const entries = await agentDenyEntries(vault)
-            const path = await resolveJotNote(
-                vault,
-                (await loadAppConfig(vault)).jot?.note ?? DEFAULT_JOT_NOTE,
-            )
+            const path = await resolveJotNote(vault, jot.note)
             const channel = agentChannel()
             // The note's name is not in the message: an agent is never told what it cannot see.
             if (
@@ -173,7 +178,7 @@ export const commands: CommandMap = {
                     (await folderRestricted(vault, channel))(dirname(path)))
             )
                 fail('refused: the jot note is not visible to this agent')
-            await holdNote(vault, path, async () => appendJot(vault, path, text))
+            await holdNote(vault, path, async () => appendJot(vault, path, text, at))
             out({ path }, args)
         },
     },

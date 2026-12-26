@@ -1,16 +1,16 @@
-// A pretend desktop for the quick jot stories (dev-only, not a story): the system menu bar with the
+// A pretend desktop for the Bismuth Jots stories (dev-only, not a story): the system menu bar with the
 // daemon icon in it, a Bismuth window showing the Inbox note, and room for what the icon or the
 // shortcut opens. It belongs to the operating system, so its colours are not the app's tokens.
 import { createEffect, createSignal, onCleanup, onMount, Show, type JSX } from 'solid-js'
 import type { DaemonMood } from '../daemon/daemonCrystalModel'
 import { drawCrystalIcon } from '../menuBar/crystalIcon'
+import { jotBullet } from '../../../core/src/jotText'
 import { matchesKeybinding } from '../keybindings'
 import { DEFAULTS } from '../settings'
 import NoteProse from '../ui/NoteProse'
 
 export type DesktopApi = {
-    note: string
-    file: (text: string) => Promise<void>
+    file: (text: string) => Promise<string>
     say: (what: string) => void
     close: () => void
 }
@@ -41,8 +41,10 @@ export function JotDesktop(props: {
     const [text, setText] = createSignal(START)
     const [said, setSaid] = createSignal('')
     const api: DesktopApi = {
-        note: 'Inbox',
-        file: async t => void setText(cur => `${cur}- ${t}\n`),
+        file: async t => {
+            setText(cur => `${cur}${jotBullet(t, new Date())}`)
+            return 'Inbox'
+        },
         say: setSaid,
         close: () => setOpen(false),
     }

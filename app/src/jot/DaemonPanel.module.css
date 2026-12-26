@@ -27,6 +27,17 @@
     padding-inline: var(--jot-space);
 }
 
+.head {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-4);
+}
+
+/* Centred on the crystal by its capitals, not by its line box, which holds more room below them. */
+.name {
+    text-box: trim-both cap alphabetic;
+}
+
 /* The field's line is the prose row; its capitals sit centred in it. The prose font is set here so
    `cap` measures the field's own letters. */
 .jot {

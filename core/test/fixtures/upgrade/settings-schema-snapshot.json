@@ -2927,6 +2927,24 @@
     "max": null,
     "required": false
   },
+  "jot.dateTime": {
+    "type": "boolean",
+    "default": true,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "jot.folder": {
+    "type": {
+      "kind": "path",
+      "only": "dir",
+      "scope": null
+    },
+    "default": "Jots",
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "jot.note": {
     "type": {
       "kind": "path",
@@ -2934,6 +2952,13 @@
       "scope": null
     },
     "default": "Inbox",
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "jot.separateNotes": {
+    "type": "boolean",
+    "default": false,
     "min": null,
     "max": null,
     "required": false

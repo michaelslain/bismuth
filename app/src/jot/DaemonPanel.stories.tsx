@@ -12,8 +12,7 @@ const meta = {
     args: {
         mood: 'idle',
         toReview: 0,
-        noteName: 'Inbox',
-        onFile: async () => {},
+        onFile: async () => 'Inbox',
         onNewChat: noop,
         onOpenInbox: noop,
         onClose: noop,
@@ -32,7 +31,6 @@ export const OnADesktop: Story = {
                 <DaemonPanel
                     mood="alert"
                     toReview={2}
-                    noteName={api.note}
                     onFile={api.file}
                     onFiled={api.close}
                     onNewChat={() => api.say('Bismuth opens a new chat')}

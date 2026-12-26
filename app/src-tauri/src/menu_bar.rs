@@ -204,7 +204,7 @@ fn ensure_panel(app: &tauri::AppHandle, api: &str) -> Result<(), String> {
     let token = app.state::<crate::OwnerToken>().0.lock().unwrap().clone();
     let (width, height) = app.state::<MenuBar>().0.lock().unwrap().size;
     let window = tauri::WebviewWindowBuilder::new(app, PANEL, tauri::WebviewUrl::App("/?panel=jot".into()))
-        .title("Jot a thought")
+        .title("Bismuth Jots")
         .initialization_script(&crate::owner_script(api, token.as_deref()))
         .inner_size(width, height)
         .decorations(false)

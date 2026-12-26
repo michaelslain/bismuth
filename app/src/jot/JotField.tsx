@@ -8,22 +8,22 @@ import { isConfirmKey, isDismissKey } from '../ui/widgetKeys'
 import styles from './JotField.module.css'
 
 export type JotFieldProps = {
-    /** The note thoughts are filed in, as the user names it (`Inbox`). */
-    noteName: string
-    /** Append the text to the note. Rejects when it could not be saved. */
-    onFile: (text: string) => Promise<void>
+    /** Save the text and answer the note or folder it went to (`Inbox`). Rejects when it could not
+     *  be saved. */
+    onFile: (text: string) => Promise<string>
     /** Called once the text is saved, after the confirmation has been readable for a moment. */
     onFiled?: () => void
     onCancel: () => void
     class?: string
 }
 
-/** How long `filed in <note>` stays before `onFiled`. */
+/** How long `filed in <place>` stays before `onFiled`. */
 const FILED_MS = 900
 
 const JotField: Component<JotFieldProps> = props => {
     const [text, setText] = createSignal('')
     const [state, setState] = createSignal<'typing' | 'saving' | 'filed' | 'failed'>('typing')
+    const [place, setPlace] = createSignal('')
     let input: HTMLInputElement | undefined
     let filedTimer: ReturnType<typeof setTimeout> | undefined
     /** Counts the times the window lost focus, so a save that ends after it knows. */
@@ -56,7 +56,7 @@ const JotField: Component<JotFieldProps> = props => {
         setState('saving')
         const blursBefore = blurs
         try {
-            await props.onFile(value)
+            setPlace(await props.onFile(value))
         } catch {
             setState('failed')
             return
@@ -75,7 +75,7 @@ const JotField: Component<JotFieldProps> = props => {
     }
 
     const placeholder = () =>
-        state() === 'filed' ? `filed in ${props.noteName}` : 'Jot a thought'
+        state() === 'filed' ? `filed in ${place()}` : 'Jot a thought'
 
     return (
         <div class={props.class}>

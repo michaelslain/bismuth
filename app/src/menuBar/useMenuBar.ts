@@ -33,7 +33,7 @@ export function useMenuBar(deps: { openPage: (page: string) => void; newChat: ()
         void setJotShortcuts(toAccelerators(shortcut())).then(refused => {
             if (refused.length === 0) return
             pushToast(
-                `The jot shortcut ${refused.join(', ')} is taken by another app. Set quick-jot in .settings to change it.`,
+                `The Bismuth Jots shortcut ${refused.join(', ')} is taken by another app. Set quick-jot in .settings to change it.`,
                 { tone: 'danger' },
             )
         })

@@ -343,7 +343,7 @@ The `app` section holds what the Bismuth app itself does on this machine.
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `openAtLogin` | boolean | `false` | Open the Bismuth window when you log in to your Mac. Off means logging in starts only the background daemon. |
-| `menuBarIcon` | boolean | `true` | Show the daemon's crystal in the Mac menu bar, or in the system tray on Windows and Linux. See [Quick jot and the menu bar icon](../overview/quick-jot.md). |
+| `menuBarIcon` | boolean | `true` | Show the daemon's crystal in the Mac menu bar, or in the system tray on Windows and Linux. See [Bismuth Jots and the menu bar icon](../overview/bismuth-jots.md). |
 
 The app applies `openAtLogin` when it starts and whenever `.settings` changes, by adding or removing Bismuth as a login item.
 A login item belongs to the machine, not the vault, so with several vaults the one whose setting changed last decides.
@@ -360,15 +360,19 @@ app:
 
 ## `jot`
 
-Where a [quick jot](../overview/quick-jot.md) is filed.
+How [Bismuth Jots](../overview/bismuth-jots.md) saves a thought.
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `note` | path (files) | `Inbox` | The note each thought is added to, as a name, a wikilink or a path. It is created when missing. |
+| `note` | path (files) | `Inbox` | The note each thought is added to, as a name, a wikilink or a path. It is created when missing. Not used while `separateNotes` is on. |
+| `dateTime` | boolean | `true` | Save the date and time with each jot. Off saves the words alone. |
+| `separateNotes` | boolean | `false` | Save each jot as its own note in `folder`, named after its first line, instead of a bullet in `note`. |
+| `folder` | path (folders) | `Jots` | Where those notes go. It is created when missing; empty means the vault root. |
 
 ```yaml
 jot:
   note: notes/Ideas.md
+  dateTime: true
 ```
 
 ---
