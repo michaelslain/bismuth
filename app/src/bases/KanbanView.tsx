@@ -72,6 +72,14 @@ import styles from './KanbanView.module.css'
 // groupHue.ts with the key→colour rule, which CardsView's grouped covers share.
 const PALETTE = GROUP_PALETTE
 
+// A memo that keeps its old value while a new one says the same thing. Every write to the board
+// parses the base again, and every card reads its config and property list: without this, one
+// moved card re-runs all of them.
+const SAME_CONTENT = {
+    equals: (a: unknown, b: unknown) =>
+        a === b || JSON.stringify(a) === JSON.stringify(b),
+}
+
 export function KanbanView(props: {
     result: ViewResult
     config: BaseConfig
@@ -132,16 +140,21 @@ export function KanbanView(props: {
     // on each card below the title (which keeps its own dedicated editable slot). `description`
     // is not special-cased here (#103): a declared/`order`-listed `description` flows through
     // like any other property, rendered via its type (markdown by default — propertyEdit.ts).
-    const metaCols = () =>
-        metaColumns(
-            metaSource(
-                props.result.view.order,
-                props.config.declaredProperties,
-                props.result.columns,
-                groupBy()?.property,
+    const metaCols = createMemo(
+        () =>
+            metaColumns(
+                metaSource(
+                    props.result.view.order,
+                    props.config.declaredProperties,
+                    props.result.columns,
+                    groupBy()?.property,
+                ),
+                titleCol(),
             ),
-            titleCol(),
-        )
+        undefined,
+        SAME_CONTENT,
+    )
+    const cardConfig = createMemo(() => props.config, undefined, SAME_CONTENT)
 
     // The color a column gets with NO override: known-status palette, then a palette slot
     // chosen by a stable hash of the column KEY (not its position) so reordering columns never
@@ -521,7 +534,7 @@ export function KanbanView(props: {
             label: columnLabel(gb.property, props.config),
             columns: columnKeys(),
         }
-    })
+    }, undefined, SAME_CONTENT)
     /** The dialog's column pick. When the dialog also wrote the card, the move waits for those
      *  writes and the refetch after them, then moves the card under its new path: moving at once
      *  would write the card's old note back over them, or address a renamed note's old path. */
@@ -766,7 +779,13 @@ export function KanbanView(props: {
                     during the write round-trip. */}
                 <For each={columnKeys()}>
                     {key => {
-                        const group = () => groupByKey(key)
+                        // One sorted list per change, and the same array while no card moved: the
+                        // column reads its ids several times per drag step.
+                        const ids = createMemo(
+                            () => visibleIds(groupByKey(key)),
+                            undefined,
+                            SAME_CONTENT,
+                        )
                         return (
                             <>
                                 {/* Drop-gap placeholder: a slim insertion bar in the slot the dragged column lands in
@@ -823,7 +842,7 @@ export function KanbanView(props: {
                                         drag.colDrag() !== key
                                     }
                                     dragging={drag.colDrag() === key}
-                                    ids={visibleIds(group())}
+                                    ids={ids()}
                                     rowById={id => rowById().get(id)}
                                     overIndex={
                                         drag.overCol() === key
@@ -831,7 +850,7 @@ export function KanbanView(props: {
                                             : null
                                     }
                                     tasks={isTasks()}
-                                    config={props.config}
+                                    config={cardConfig()}
                                     titleCol={titleCol()}
                                     metaCols={metaCols()}
                                     hideLabels={hideLabels()}

@@ -4,6 +4,7 @@ import NoteLink from '../ui/NoteLink'
 import {
     createSignal,
     createEffect,
+    createMemo,
     untrack,
     For,
     Show,
@@ -167,13 +168,14 @@ export function KanbanCard(props: {
     // Folded shows the title only; every property hides. Remembered
     // per card (cardFold.ts). A stored row is keyed by its title, since every row of a base shares
     // the base's path.
-    const foldKey = () =>
+    const foldKey = createMemo(() =>
         cardFoldKey(
             props.row.file.path,
             canWriteStoredRow(props.row)
                 ? titleOf(props.row, props.titleCol)
                 : undefined,
-        )
+        ),
+    )
     const [folded, setFolded] = createSignal(isCardFolded(foldKey()))
     function toggleFold(): void {
         const next = !folded()
@@ -182,20 +184,30 @@ export function KanbanCard(props: {
     }
 
     /** One property's read-only value: the shared `[ ]`/`[x]` glyph for a boolean, otherwise the
-     *  shared type-aware PropertyDisplay (#100). A markdown block renders as a note does. */
+     *  shared type-aware PropertyDisplay (#100). A markdown block renders as a note does.
+     *  The kind is a memo and the row is read only inside the child's props, so a fresh row with
+     *  the same value updates the child in place instead of building its note view again. */
     const display = (id: string) => {
-        const kind = faceKind(id)
-        if (kind === 'boolean')
-            return <BooleanValue value={resolveProperty(id, displayRow()) === true} />
-        const markdown = kind === 'markdown'
+        const kind = createMemo(() => faceKind(id))
+        const markdown = () => kind() === 'markdown'
         return (
-            <PropertyDisplay
-                {...{ id, markdown }}
-                row={displayRow()}
-                config={props.config}
-                dense
-                foldKey={markdown ? `kanban:${foldKey()}:${id}` : undefined}
-            />
+            <Show
+                when={kind() === 'boolean'}
+                fallback={
+                    <PropertyDisplay
+                        {...{ id }}
+                        markdown={markdown()}
+                        row={displayRow()}
+                        config={props.config}
+                        dense
+                        foldKey={
+                            markdown() ? `kanban:${foldKey()}:${id}` : undefined
+                        }
+                    />
+                }
+            >
+                <BooleanValue value={resolveProperty(id, displayRow()) === true} />
+            </Show>
         )
     }
     const label = (id: string) => (

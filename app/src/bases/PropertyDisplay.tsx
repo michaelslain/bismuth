@@ -1,5 +1,5 @@
 import { isLinkColumn } from '../../../core/src/linkFix/columns'
-import { For, Show, type Component, type JSX } from 'solid-js'
+import { createMemo, For, Show, type Component, type JSX } from 'solid-js'
 import { resolveProperty } from '../../../core/src/bases/query'
 import { propertyType } from '../../../core/src/bases/properties'
 import type { BaseConfig, Row } from '../../../core/src/bases/types'
@@ -54,9 +54,16 @@ export type PropertyDisplayProps = {
  * so an UNDECLARED value keeps the look it always had (status / tags / rating heuristics first).
  */
 const PropertyDisplay: Component<PropertyDisplayProps> = props => {
-    const value = () => resolveProperty(props.id, props.row)
+    // Everything `body` branches on is a memo, so a row that arrives as a new object with the same
+    // value here (a board move rewrites `order` on every card of a lane) leaves the built value
+    // standing. Read bare, each one rebuilt its note view.
+    const value = createMemo(() => resolveProperty(props.id, props.row), undefined, {
+        equals: (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b),
+    })
+    const foldKey = createMemo(() => props.foldKey)
     const declared = () =>
         props.config ? propertyType(props.config, props.id) : undefined
+    const kindOf = createMemo(() => declared()?.kind)
 
     const typedCheckbox = () =>
         propertyEditKind(props.id, undefined, rowSchema(props.row), [], declared())
@@ -66,7 +73,7 @@ const PropertyDisplay: Component<PropertyDisplayProps> = props => {
         // A broken-and-lonely-notes row's `fix` is the sentence with its buttons, never plain text.
         if (isLinkColumn(props.id, 'fix') && props.row.linkFix)
             return <LinkFixCell row={props.row} card={props.dense} />
-        const kind = declared()?.kind
+        const kind = kindOf()
         const v = value()
         // A blank checkbox is an unchecked box, not the em dash: a property typed as a checkbox
         // (in the base or the vault's property registry) reads `[ ]` until it is ticked, the
@@ -110,8 +117,9 @@ const PropertyDisplay: Component<PropertyDisplayProps> = props => {
         }
         if ((kind === 'markdown' || props.markdown) && v != null && v !== '') {
             const src = String(v)
-            if (!props.inline && props.foldKey)
-                return <NoteProse text={src} foldKey={props.foldKey} lazy />
+            const key = foldKey()
+            if (!props.inline && key)
+                return <NoteProse text={src} foldKey={key} lazy />
             return props.inline ? (
                 <Text
                     as="span"

@@ -9,7 +9,7 @@
    board. `overflow-y: hidden` guards against the board itself ever growing a second (vertical)
    scrollbar — tall columns scroll their own `.kanbanCards` instead (column header stays put). No
    rule between columns: lanes are separated by empty space only — this `gap` plus each lane's own
-   one-tile inset (header margin, card-list padding), 3ch from one card box to the next lane's. */
+   side inset (header margin, card-list padding: the lane's `--kb-side`). */
 .kanban {
   display: flex;
   gap: var(--ascii-tile-w, 1ch);

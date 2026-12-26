@@ -19,7 +19,13 @@ import { setTransport } from '../api'
 import { disarmFakeServerVersion, fakeTransport } from '../ui/_fakeTransport'
 import { kanbanView } from '../ui/_kanbanProbes'
 import { spiedTransport } from '../ui/_kanbanSpiedTransport'
-import { ROADMAP_PATH, roadmapBase } from '../ui/_roadmapBoard'
+import {
+    BIG_COLUMNS,
+    bigRoadmapRows,
+    ROADMAP_PATH,
+    roadmapBase,
+    roadmapBaseText,
+} from '../ui/_roadmapBoard'
 import { cardFoldKey, setCardFolded } from './cardFold'
 import { runView } from '../../../core/src/bases/query'
 
@@ -493,6 +499,38 @@ export const RoadmapBoard: Story = {
     },
 }
 
+/** Four hundred tickets over eight lanes, more than fit the window either way: scroll it sideways,
+ *  scroll a lane, drag a card, tap one to edit it. Writes land and the board refetches, as in the
+ *  app. `bench/kanbanScroll.ts` times this story. */
+export const BigBoard: Story = {
+    parameters: { layout: 'fullscreen' },
+    render: () => {
+        const body = roadmapBaseText(bigRoadmapRows(400), BIG_COLUMNS)
+        setTransport(
+            fakeTransport({ versioned: true, files: { [ROADMAP_PATH]: body } }),
+        )
+        onCleanup(disarmFakeServerVersion)
+        return (
+            <div
+                style={{
+                    height: '100vh',
+                    display: 'flex',
+                    'flex-direction': 'column',
+                }}
+            >
+                <BaseView path={ROADMAP_PATH} {...{ body }} />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await waitFor(() =>
+            expect(canvasElement.querySelectorAll('[data-kbcol]')).toHaveLength(
+                BIG_COLUMNS.length,
+            ),
+        )
+    },
+}
+
 /** A board of notes grouped by status, over a stateful fake store, so a move writes the card's
  *  status and order and the board refetches, as in the app. */
 const MOVE_PATH = 'stories/kanban-move.md'
@@ -715,5 +753,55 @@ export const MoveWithKeyboard: Story = {
         await waitFor(() =>
             expect(faceTitle(document.activeElement)).toBe(title),
         )
+    },
+}
+
+/** Moving a card rewrites the order of every card in its lane. The cards that only shifted keep the
+ *  note views they already drew, and a sideways wheel over a lane is left for the board. */
+export const MoveKeepsOtherCards: Story = {
+    render: () => {
+        const body = roadmapBaseText(bigRoadmapRows(24), BIG_COLUMNS)
+        setTransport(
+            fakeTransport({ versioned: true, files: { [ROADMAP_PATH]: body } }),
+        )
+        onCleanup(disarmFakeServerVersion)
+        return (
+            <div
+                style={{
+                    height: '520px',
+                    display: 'flex',
+                    'flex-direction': 'column',
+                }}
+            >
+                <BaseView path={ROADMAP_PATH} {...{ body }} />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const lane = await waitFor(() => {
+            const el = canvasElement.querySelector<HTMLElement>(
+                '[data-kbcol="landed"]',
+            )!
+            expect(el.querySelectorAll('.cm-editor').length).toBeGreaterThan(2)
+            return el
+        })
+        const list = lane.lastElementChild as HTMLElement
+        expect(getComputedStyle(list).overscrollBehaviorX).toBe('auto')
+
+        const order = () => titlesIn(canvasElement, 'landed')
+        const before = order()
+        const views = [
+            ...lane.querySelectorAll('[data-kbcard]'),
+        ][1]!.querySelectorAll('.cm-editor')
+        expect(views.length).toBeGreaterThan(0)
+        ;(await faceOf(canvasElement, before[0]!)).focus()
+        await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}')
+        await waitFor(() =>
+            expect(order().slice(0, 2)).toEqual([before[1], before[0]]),
+        )
+        // The refetch after the write is what hands every card a new row.
+        await new Promise(done => setTimeout(done, 1200))
+        expect(order().slice(0, 2)).toEqual([before[1], before[0]])
+        for (const view of views) expect(view.isConnected).toBe(true)
     },
 }

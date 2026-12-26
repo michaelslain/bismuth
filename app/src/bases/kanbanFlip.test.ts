@@ -51,6 +51,33 @@ describe('snapshotFlip + playFlipFrom', () => {
         expect(map.size).toBe(0)
     })
 
+    test('one reflow serves every moved element', () => {
+        const els = [0, 50, 100, 150].map((top, i) => el(`c${i}`, 0, top))
+        const map = new Map<string, DOMRect>()
+        snapshotFlip(root(els), map, '*', keyOf)
+        for (const e of els) e.rect.top += 50
+        // A rect read after a style write lays the board out again.
+        let dirty = false
+        let reflows = 0
+        for (const e of els) {
+            const read = e.getBoundingClientRect
+            e.getBoundingClientRect = () => {
+                if (dirty) reflows++
+                dirty = false
+                return read()
+            }
+            e.style = new Proxy(e.style, {
+                set: (t, k, v) => {
+                    dirty = true
+                    return Reflect.set(t, k, v)
+                },
+            })
+        }
+        playFlipFrom(root(els), map, '*', keyOf, cardFlipTransform, 180)
+        expect(reflows).toBe(1)
+        expect(els.every(e => e.style.transform === 'translate(0, 0)')).toBe(true)
+    })
+
     test('no root → snapshot leaves the map alone, play is a no-op', () => {
         const map = new Map<string, DOMRect>([['x', {} as DOMRect]])
         snapshotFlip(undefined, map, '*', keyOf)

@@ -90,9 +90,38 @@ export const ROADMAP_ROWS = [
     },
 ]
 
+/** The lanes of `bigRoadmapRows`, wider together than any pane that shows them. */
+export const BIG_COLUMNS = [
+    'ready',
+    'waiting',
+    'question',
+    'back burner',
+    'in progress',
+    'in review',
+    'landed',
+    'dropped',
+]
+
+/** `count` tickets over `BIG_COLUMNS`, each with the text of one of the sample tickets above. Every
+ *  third card is `landed`, the way a real board piles up; the rest spread over the other lanes. */
+export const bigRoadmapRows = (count: number): Record<string, unknown>[] =>
+    Array.from({ length: count }, (_, i) => {
+        const sample = ROADMAP_ROWS[i % ROADMAP_ROWS.length]!
+        const open = BIG_COLUMNS.filter(c => c !== 'landed')
+        return {
+            ...sample,
+            title: `${sample.title} ${i + 1}`,
+            ticket: `T${i + 1}`,
+            status: i % 3 === 0 ? 'landed' : open[i % open.length],
+        }
+    })
+
 /** The board's file text, in the JSON Lines format a new base is written in. */
-export const roadmapBaseText = (rows: Record<string, unknown>[] = ROADMAP_ROWS) =>
-    [CONFIG, ...rows].map(o => JSON.stringify(o)).join('\n') + '\n'
+export const roadmapBaseText = (
+    rows: Record<string, unknown>[] = ROADMAP_ROWS,
+    columns: string[] = CONFIG.columns,
+) =>
+    [{ ...CONFIG, columns }, ...rows].map(o => JSON.stringify(o)).join('\n') + '\n'
 
 /** The board parsed by the real base-file parser: its config and its stored rows. */
 export const roadmapBase = (rows?: Record<string, unknown>[]) =>

@@ -26,7 +26,9 @@ export function snapshotFlip(
  * since the matching `snapshotFlip`, force it back to its old position with no transition,
  * then release it into a `${ms}ms` transition back to rest. `transformFor(dx, dy)` returns the
  * `{from, to}` transform pair, or a falsy value to skip an element that didn't move on the axis
- * that matters (both axes for cards, x-only for columns). */
+ * that matters (both axes for cards, x-only for columns). Every rect is read before any style is
+ * written, and one reflow serves them all: a read after each write lays the whole board out once
+ * per card. */
 export function playFlipFrom(
     root: ParentNode | undefined,
     map: Map<string, DOMRect>,
@@ -36,6 +38,7 @@ export function playFlipFrom(
     ms: number,
 ): void {
     if (!root || map.size === 0) return
+    const moved: { el: HTMLElement; to: string; from: string }[] = []
     for (const el of root.querySelectorAll<HTMLElement>(selector)) {
         const k = keyOf(el)
         const prev = k != null ? map.get(k) : undefined
@@ -44,13 +47,17 @@ export function playFlipFrom(
         const dx = prev.left - now.left
         const dy = prev.top - now.top
         const t = transformFor(dx, dy)
-        if (!t) continue
+        if (t) moved.push({ el, ...t })
+    }
+    for (const { el, from } of moved) {
         el.style.transition = 'none'
-        el.style.transform = t.from
-        // Force a reflow so the next style change actually transitions.
-        el.getBoundingClientRect()
+        el.style.transform = from
+    }
+    // Force a reflow so the next style change actually transitions.
+    moved[0]?.el.getBoundingClientRect()
+    for (const { el, to } of moved) {
         el.style.transition = `transform ${ms}ms cubic-bezier(.2,.7,.2,1)`
-        el.style.transform = t.to
+        el.style.transform = to
     }
     map.clear()
 }

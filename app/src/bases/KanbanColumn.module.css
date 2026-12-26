@@ -2,7 +2,7 @@
 /* No box: no fill, no border, no radius on a column, and no rule between columns — lanes are
    separated by empty space only (KanbanView's `gap`). The header's typed `=` underline and each
    card's typed box are drawn by AsciiCellEdges, whose glyphs overhang their host by half a tile;
-   the header's `margin-inline` and the card list's `padding-inline` (both one tile) keep that
+   the header's `margin-inline` and the card list's `padding-inline` (both `--kb-side`) keep that
    overhang inside the lane. The lane does not clip: the card list scrolls its own cards, and the
    header underline's blank corner tiles reach past the lane by a pitch. */
 .kanbanColumn {
@@ -18,6 +18,11 @@
   border: none;
   border-radius: var(--r-0);
   transition: background var(--dur) var(--ease);
+  /* Room beside a card for its typed edges' overhang; KanbanColumnHeader's rule lines up with it. */
+  --kb-side: max(var(--ascii-tile-w, 1ch), var(--ascii-corner-w, 2ch) / 2);
+  /* One compositor layer per lane: in WebKit the typed card edges are repainted on every scrolled
+     frame without it (bench/kanbanScroll.ts). Never one per card, which is hundreds. */
+  will-change: transform;
 }
 /* A lane takes no drop cue (no `ui/DropCue` box or wash), unlike every other drop host: a lane never
    changes colour or gains a border, and the open card slot's own typed box marks where a card lands. */
@@ -25,11 +30,17 @@
    cards when the column is taller than the board — the header above stays put (it's a separate,
    non-scrolling flex sibling, not `position: sticky`, so there's no double-scroll to coordinate).
    `--kb-gap` is the empty space between two cards, header to first card included: one
-   `--ascii-pitch`, the dash pitch the typed edges repeat at. */
+   `--ascii-pitch`, the dash pitch the typed edges repeat at.
+   A sideways wheel over the cards belongs to the board: global.css's app-wide `overscroll-behavior:
+   none` would stop it at this scroller, so the board moved only while the pointer was over a header
+   or a gap. A card wider than the lane (math that cannot wrap) scrolls here first, so nothing else may
+   stick out: `--kb-side` holds the typed edges' overhang, half a corner tile, which is wider than
+   `--ascii-tile-w` in WebKit. One spare pixel there makes every lane take the first wheel events. */
 .kanbanCards {
   --kb-gap: var(--ascii-pitch, 2ch);
   display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto;
-  padding: var(--kb-gap) var(--ascii-tile-w, 1ch) var(--sp-5);
+  overscroll-behavior-x: auto;
+  padding: var(--kb-gap) var(--kb-side) var(--sp-5);
   gap: var(--kb-gap);
 }
 /* Cards (and the drop-gap placeholders / "add card" affordance) must keep their natural height.

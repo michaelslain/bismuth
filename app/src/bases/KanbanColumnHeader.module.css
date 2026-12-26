@@ -2,13 +2,13 @@
 .header {
   display: flex; align-items: center; gap: var(--sp-4);
   /* One typed row, `--ascii-tile-h` plus two dash pitches tall, so the `=` underline's run
-     lands on whole pitches. It runs the lane's width less the one-tile inset (`margin-inline`) that
-     holds the glyph overhang inside the lane. The dot sits 1ch in, over the cards' text inset.
+     lands on whole pitches. It runs the lane's width less the inset (`margin-inline`, the lane's `--kb-side`)
+     that holds the glyph overhang inside the lane. The dot sits 1ch in, over the cards' text inset.
      The words are `ui/GroupHeader`'s (micro size, eyebrow tracking, the lane colour on dot and
      name, a muted `// N`), the same group header every other grouped layout draws. The underline
      is AsciiCellEdges in its default ink. `--kb-col-color` is set inline on the column
      (KanbanColumn.tsx). */
-  margin: 0 var(--ascii-tile-w, 1ch);
+  margin: 0 var(--kb-side, var(--ascii-tile-w, 1ch));
   padding: 0 var(--ascii-tile-w, 1ch);
   height: calc(var(--ascii-tile-h, var(--row-h, 18px)) + 2 * var(--ascii-pitch, 2ch));
   box-sizing: border-box;
