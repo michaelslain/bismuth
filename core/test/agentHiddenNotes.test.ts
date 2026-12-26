@@ -2,7 +2,7 @@
 // its sandbox shuts, writes to the git history, the text of logged errors, stale summaries, and the turns a
 // command runs for it.
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { confineArgv, holdTurn, resolveConfinement, turnHold } from '../src/agentBackends/confinement'
 import { materializeSandboxProfile, SANDBOX_EXEC_PATH } from '../src/agentBackends/sandboxWrapper'
@@ -110,6 +110,36 @@ describe('what a script may not write', () => {
         expect(linux).toContain(join(vault, '.git'))
         expect(linux.every(p => existsSync(p))).toBe(true)
         expect(sandboxDenyWrite([], vault)).toEqual([])
+    })
+
+    test('a hidden file at its real place, when the vault reaches it through a link', async () => {
+        const outside = realpathSync(makeVault({ 'in.md': 'x' }))
+        const vault = realpathSync(makeVault({ 'a.md': 'x', '.settings': 'folderVisibility:\n  Dl: hidden\n' }))
+        symlinkSync(outside, join(vault, 'Dl'))
+        const deny = await buildDenyPaths(vault, 'daemon')
+        const real = (paths: string[]) => paths.filter(p => p === outside || p.startsWith(`${outside}/`))
+        // a link to one file, hidden by its own folder, and a name the macOS sandbox reads as a pattern
+        const files = realpathSync(makeVault({ 'one.md': 'x', 'two [1].md': 'x', 'other.md': 'x' }))
+        const linked = realpathSync(makeVault({ 'open.md': 'x', '.settings': 'folderVisibility:\n  P: hidden\n' }))
+        mkdirSync(join(linked, 'P'))
+        symlinkSync(join(files, 'one.md'), join(linked, 'P/one.md'))
+        symlinkSync(join(files, 'two [1].md'), join(linked, 'P/two.md'))
+        symlinkSync(join(linked, 'open.md'), join(linked, 'P/open.md'))
+        const each = await buildDenyPaths(linked, 'daemon')
+        for (const list of [sandboxDenyWrite(each, linked, 'darwin'), sandboxDenyWrite(each, linked, 'linux'), sandboxDenyRead(each, linked)]) {
+            expect(list).toContain(join(files, 'one.md'))
+            expect(list).toContain(join(files, 'two [1].md'))
+            expect(list).not.toContain(join(files, 'other.md'))
+            expect(list).not.toContain(join(linked, 'open.md'))
+        }
+        expect(sandboxDenyWrite(each, linked, 'darwin')).toContain(join(files, 'two ?1?.md'))
+        expect(isDeniedPath(each, 'open.md')).toBe(false)
+
+        for (const platform of ['darwin', 'linux'] as const) {
+            const closed = real(sandboxDenyWrite(deny, vault, platform))
+            expect(closed).not.toEqual([])
+            expect(closed).toEqual(real(sandboxDenyRead(deny, vault)))
+        }
     })
 })
 

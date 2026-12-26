@@ -70,7 +70,7 @@ An added template is an ordinary cron file, `crons/<id>.md`: edit its schedule o
 | `effort` | `low`, `high`, any other value | the SDK default | `low` and `high` pass through; any other value becomes `medium` |
 | `tier` | `fast`, `balanced`, `deep` | none | Picks the model and effort for the vault's backend. An explicit `model` or `effort` in the same file wins over the tier |
 | `timeout` | seconds, `none` or `0` | 300 | Aborts the session when exceeded; counts only time the machine is awake, so a run is not killed on wake from sleep; `none` or `0` means no limit |
-| `waitFor` | a `pgrep -f` pattern | none | After the session ends, wait for matching processes to exit, within `timeout` |
+| `waitFor` | a `pgrep -f` pattern | none | After the session ends, the cron stays running until matching processes exit, within `timeout` |
 | `incremental` | `true` | off | Skip runs when nothing relevant changed; see below |
 | `checkpointDirs` | `vault`, `memory`, or both comma-separated | `vault` | Which areas an incremental cron checks. `checkpointDir` takes a single value |
 
@@ -229,7 +229,7 @@ Crons and processes are read by `daemon/src/lib/frontmatter.ts`, which is not a 
 2. Add the job to the in-memory running set, write it to `.running.json`, and log `started` with `cronStartDetail`'s line: the caller's `FireReason` and the cron's model.
 3. Snapshot the cron's own file and the processes folder, and seed the vault's inbox-page announcer if it has not been seeded.
 4. Replace `{{brainReport}}` in the body with the report built in step 1, and `{{nowFacts}}` with the block `nowFacts` (`daemon/src/daemon/nowFacts.ts`) builds, build the prompt with `buildCronPrompt` (`daemon/src/daemon/cronPrompt.ts`, which appends the memory and result-marker instructions), and call `sendMessage` with `newSession: true`, the cron's `model`, `effort`, `tier` and `timeout`. The session measures `timeout` with `startAwakeTimeout` (`daemon/src/daemon/awakeTimeout.ts`), which polls every 5 seconds and counts a gap longer than the poll plus 30 seconds as a suspend that adds nothing.
-5. If `waitFor` is set, poll `pgrep -f` every 5 seconds until it stops matching or the time runs out.
+5. If `waitFor` is set, poll `pgrep -f` every 5 seconds until it stops matching or `timeout` seconds of awake time, counted from the start of the session by `startAwakeTimeout` (`daemon/src/daemon/awakeTimeout.ts`), run out.
 6. Parse the last result marker with `parseCronResult` (a `FAILURE` marker's same-line text is the reason), write `.last-fired.json` with the agenda fingerprint, log `finished` with the report line (`lastReportLine`) and `cronResultDetail`'s reason, advance the incremental bookmarks on success, and send the `notify` notification.
 7. A timeout or shutdown abort records `killed`; any other error records `failed` with its classified cause.
 8. In every case: announce new inbox pages ([pages](pages.md#how-you-are-told-a-page-exists)), run the file guards, remove the job from `.running.json` and the running set.
@@ -238,7 +238,7 @@ Crons and processes are read by `daemon/src/lib/frontmatter.ts`, which is not a 
 
 One scheduler tick every 60 seconds visits each enabled vault when this device is the owner. It skips a disabled or running job and a file-change job, and fires any other job whose schedule matches now or that is overdue. `shouldFireOnTick` returns the reason, `schedule` or `catch-up`, that `fireJob` logs; `missedTickSince` finds a matched minute between the last run's end and the previous minute. The same process polls trigger files every 5 seconds: for each enabled vault it runs cron triggers, then page triggers, then button triggers (`processAllTriggers` in `daemon/src/daemon/triggers.ts`). A device that is not the owner heartbeats but fires nothing, and deletes triggers unread.
 
-`fireJob` marks a job running before its first await (the agenda and the incremental diff), so ticks that overlap during a slow wake fire it once; the later fire logs `already running — fire ignored`. A fire that skips without starting a session clears the mark.
+`fireJob` marks a job running before its first await (the agenda and the incremental diff), so ticks that overlap during a slow wake fire it once; the later fire logs `already running — fire ignored`. A fire that skips or fails before its session starts clears the mark and the `.running.json` entry it made (`releaseJob`); a recovery that fails keeps the entry for the next boot.
 
 In-memory state is keyed `<vault root>::<file slug>`, so two vaults can each have a cron of the same name. `.last-fired.json`, `.running.json` and the activity log are keyed by display name instead. Editing `name:` by hand changes the key and orphans the cron's history, which can make an overdue-looking cron fire again at the next tick.
 

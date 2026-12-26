@@ -26,7 +26,8 @@
 // and buildDenyPaths' doc comments for the extension/frontmatter/stem-inheritance fixes.
 import { closeSync, existsSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs'
 import { open, readdir, realpath, stat } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { homedir } from 'node:os'
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { winSegment } from './winSegment'
 import { FRONTMATTER_REGEX, parseFrontmatterData } from './frontmatter'
 import { isBasePath } from './bases/basePath'
@@ -926,12 +927,14 @@ async function walkDenyEntries(
 
     // The absolute spellings one restricted file is readable at, deduped, minus `abs` itself.
     //
-    // Two produce an alias, and both are the same class of aliasing:
+    // Three produce an alias, and all are the same class of aliasing:
     //  - a symlinked DIRECTORY on the way to the file (canonicalAbs), and
     //  - the CALLER's own spelling of the vault root, when it differs from the canonical one. On
     //    macOS a vault opened as `/var/…` or `/tmp/…` canonicalizes to `/private/var/…` through a
     //    firmlink, and a tool reporting the path the session was actually started with would have
     //    matched nothing at all. Vaults under /Users are unaffected, which is why this hid so well.
+    //  - a link to a FILE outside the vault (target). One to a file of this vault gives no alias: that
+    //    file is an entry of its own when it is hidden, and a link in a hidden folder leaves it visible.
     const entries: DenyEntry[] = (
         resolved
             .filter(f => !isVisibleToChannel(f.visibility, channel))
@@ -941,7 +944,11 @@ async function walkDenyEntries(
             // dedupe below is what makes this a no-op there; no separate "are they equal" branch is needed.
             .map(f => {
                 const aliases = [
-                    ...new Set([f.canonicalAbs, join(root, f.rel)]),
+                    ...new Set([
+                        f.canonicalAbs,
+                        join(root, f.rel),
+                        ...(f.target !== undefined && !f.target.startsWith(join(canonicalRoot, sep)) ? [f.target] : []),
+                    ]),
                 ].filter(a => a !== f.abs)
                 return {
                     rel: f.rel,
@@ -1433,12 +1440,14 @@ export function sandboxDenyRead(
 }
 
 /**
- * What an agent's own shell may not write either: the git history and the run records, which only
- * {@link sandboxDenyRead} names. A sandbox that refuses a read does not refuse a write, and a script could
- * overwrite the history it cannot see. The hidden files themselves need no rule here: Claude Code takes the
- * `Edit` rules of {@link buildAgentDeny} for its sandbox's writes too.
+ * What an agent's own shell may not write either: the hidden files, the git history and the run records. A
+ * sandbox that refuses a read does not refuse a write, and a script could overwrite what it cannot see.
+ * Claude Code also takes the `Edit` rules of {@link buildAgentDeny} for its sandbox's writes, but those miss
+ * the real place of a file reached through a link. Where {@link sandboxAllowWrite} opens that place, macOS
+ * would let a script overwrite the file, or rename it and read it under the new name.
  *
- * On Linux the sandbox stands a file in for a missing path, so there only what exists is named.
+ * On Linux the sandbox stands a file in for a missing path, so there only what exists is named. On macOS it
+ * reads a path as a pattern, where `[1]` is the one character `1`, so a bracket is left to `?` as well.
  */
 export function sandboxDenyWrite(
     entries: DenyEntry[],
@@ -1446,8 +1455,17 @@ export function sandboxDenyWrite(
     platform: NodeJS.Platform = process.platform,
 ): string[] {
     if (unseenForms(entries).length === 0 && !entries.some(isNoteEntry)) return []
-    const paths = [...gitHistoryPaths(vaultRoot, entries), ...RUN_FOLDERS.flatMap(r => bothSpellings(join(vaultRoot, r)))]
-    return Array.from(new Set(platform === 'darwin' ? paths : paths.filter(p => existsSync(p))))
+    const paths = [...absDenyPaths(entries), ...gitHistoryPaths(vaultRoot, entries), ...RUN_FOLDERS.flatMap(r => bothSpellings(join(vaultRoot, r)))]
+    return Array.from(new Set(platform === 'darwin' ? paths.flatMap(p => [p, p.replace(/[[\]]/g, '?')]) : paths.filter(p => existsSync(p))))
+}
+
+/**
+ * Where a sandboxed Claude session may write beside its defaults (the vault and temp): ~/Downloads, where the
+ * app's own export lands and where a session with no sandbox can write. Never wider: a write to ~/Library or a
+ * shell rc file would run code outside the sandbox.
+ */
+export function sandboxAllowWrite(): string[] {
+    return [join(homedir(), 'Downloads')]
 }
 
 /**

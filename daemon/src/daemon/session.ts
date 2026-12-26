@@ -16,6 +16,7 @@ import {
     buildDenyPaths,
     buildAgentDeny,
     buildSandboxDenyPaths,
+    sandboxAllowWrite,
     sandboxDenyWrite,
     sandboxFailIfUnavailable,
     type DenyEntry,
@@ -375,6 +376,7 @@ export function buildQueryOptions(
             filesystem: {
                 denyRead: buildSandboxDenyPaths(denyEntries, ctx.root),
                 denyWrite: sandboxDenyWrite(denyEntries, ctx.root),
+                allowWrite: sandboxAllowWrite(),
             },
         }
         // When ANY file is restricted, hard-disable Grep/Glob: an unscoped whole-vault scan returns a

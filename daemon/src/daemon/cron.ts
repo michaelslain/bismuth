@@ -13,6 +13,7 @@ import {
 } from './brainReport'
 import { refreshSummaries } from './summaryRefresh'
 import { atomicWriteJson } from '../lib/atomicJson.ts'
+import { startAwakeTimeout } from './awakeTimeout.ts'
 import { processAllTriggers } from './triggers'
 import {
     buildCronPrompt,
@@ -33,6 +34,9 @@ export const cronSeams = {
     send: sendMessage,
     startRecorder: startRunRecorder,
     owner: isOwner,
+    awakeTimeout: startAwakeTimeout,
+    processRunning: hasMatchingProcesses,
+    waitPollMs: 5000,
 }
 
 // Moved to cronPrompt.ts; re-exported so every cron.ts export stays.
@@ -676,23 +680,28 @@ export async function loadRunning(
     }
 }
 
-async function markRunning(ctx: VaultContext, name: string): Promise<void> {
+async function markRunning(
+    ctx: VaultContext,
+    name: string,
+    startedAt: string,
+): Promise<void> {
     await enqueueWrite(ctx.runningFile, async () => {
         const data = await loadRunning(ctx)
-        data[name] = { startedAt: new Date().toISOString() }
+        data[name] = { startedAt }
         await atomicWriteJson(ctx.runningFile, data)
     })
 }
 
-/** Drop a job's running entry; with `startedAt`, only while the entry is still that run's. */
+/** Drop a job's running entry, only while the entry is still the run's that started at `startedAt`. */
 async function markDone(
     ctx: VaultContext,
     name: string,
-    startedAt?: string,
+    startedAt: string | undefined,
 ): Promise<void> {
     await enqueueWrite(ctx.runningFile, async () => {
         const data = await loadRunning(ctx)
-        if (startedAt !== undefined && data[name]?.startedAt !== startedAt) return
+        if (!(name in data)) return
+        if (data[name]?.startedAt !== startedAt) return
         delete data[name]
         await atomicWriteJson(ctx.runningFile, data)
     })
@@ -1128,27 +1137,28 @@ async function hasMatchingProcesses(pattern: string): Promise<boolean> {
     try {
         await execFileAsync('pgrep', ['-f', pattern], { timeout: 5000 })
         return true
-    } catch {
-        return false
+    } catch (err) {
+        // A look cut off by its own limit (the machine slept through it) says nothing about the
+        // process: it counts as still there, so the next poll looks again.
+        return (err as { killed?: boolean }).killed === true
     }
 }
 
 async function waitForProcessPattern(
     pattern: string,
-    timeoutMs: number,
+    /** True once the cron's `timeout` is used up. */
+    expired: () => boolean,
     jobName: string,
 ): Promise<void> {
-    const deadline = Date.now() + timeoutMs
-
-    while (Date.now() < deadline) {
-        if (!(await hasMatchingProcesses(pattern))) return
+    while (!expired()) {
+        if (!(await cronSeams.processRunning(pattern))) return
         console.log(
             `[cron] "${jobName}": waiting for processes matching "${pattern}"`,
         )
-        await new Promise(resolve => setTimeout(resolve, 5000))
+        await new Promise(resolve => setTimeout(resolve, cronSeams.waitPollMs))
     }
 
-    if (await hasMatchingProcesses(pattern)) {
+    if (await cronSeams.processRunning(pattern)) {
         console.warn(
             `[cron] "${jobName}": timed out waiting for processes matching "${pattern}"`,
         )
@@ -1240,15 +1250,34 @@ async function fireJob(
     }
     runningJobs.add(key)
     let started = false
+    // When the job was listed in .running.json, once it is.
+    let listedAt: string | undefined
     try {
-        started = await startJob(ctx, job, lastFired, opts, key)
+        started = await startJob(ctx, job, lastFired, opts, key, at => {
+            listedAt = at
+        })
     } finally {
-        // A started session releases the claim in its own `finally`.
-        if (!started) {
-            jobAbortControllers.delete(key)
-            runningJobs.delete(key)
-        }
+        // A started session releases the claim in its own `finally`. A recovery that threw keeps its
+        // entry: it is what the next boot recovers the interrupted run by.
+        if (!started)
+            await releaseJob(ctx, job, key, opts.reason === 'recovery' ? undefined : listedAt)
     }
+}
+
+/** The end of a fire: the `.running.json` entry it made at `listedAt`, if any, goes first, then the claim,
+ *  which is let go even when the entry cannot be cleared. */
+async function releaseJob(
+    ctx: VaultContext,
+    job: CronJob,
+    key: string,
+    listedAt: string | undefined,
+): Promise<void> {
+    jobAbortControllers.delete(key)
+    if (listedAt !== undefined)
+        await markDone(ctx, job.name, listedAt).catch(err =>
+            console.error(`[cron:${ctx.name}] "${job.name}" running entry not cleared:`, err),
+        )
+    runningJobs.delete(key)
 }
 
 /** The body of `fireJob`, run under its claim; true once the background session has started. */
@@ -1258,6 +1287,8 @@ async function startJob(
     lastFired: Record<string, LastFiredEntry>,
     opts: { reason: FireReason; changedPaths?: string[] },
     key: string,
+    /** Told the start time of the `.running.json` entry, once it is written. */
+    onListed: (startedAt: string) => void,
 ): Promise<boolean> {
     const tag = `[cron:${ctx.name}] "${job.name}"`
     const triggerContext = opts.changedPaths?.join(', ')
@@ -1306,7 +1337,9 @@ async function startJob(
     const ac = new AbortController()
     jobAbortControllers.set(key, ac)
     const startedAt = Date.now()
-    await markRunning(ctx, job.name)
+    const listedAt = new Date(startedAt).toISOString()
+    await markRunning(ctx, job.name, listedAt)
+    onListed(listedAt)
     const startDetail = cronStartDetail(opts.reason, job, opts.changedPaths)
     // Recording starts before the `started` event so the event can name the run. A skipped run
     // returned above and records nothing.
@@ -1395,6 +1428,15 @@ async function startJob(
 
     // Run the actual session in the background (not awaited by caller)
     const sessionPromise = (async () => {
+        // The cron's `timeout` as the wait for its launched process spends it: from here, through the
+        // session, in awake time like the session's own limit. `timeout: 0` never runs out.
+        let expired = false
+        const stopBudget =
+            job.waitFor && job.timeout > 0
+                ? cronSeams.awakeTimeout(job.timeout * 1000, () => {
+                      expired = true
+                  })
+                : () => {}
         try {
             const prompt = buildCronPrompt({
                 jobName: job.name,
@@ -1421,25 +1463,8 @@ async function startJob(
                 recorder: run.recorder,
             })
 
-            if (job.waitFor) {
-                // timeout: 0 means "no timeout" — wait indefinitely for the launched
-                // process to finish. Number.MAX_SAFE_INTEGER ms ≈ 285k years, effectively
-                // infinite without breaking Date.now() arithmetic in waitForProcessPattern.
-                const remainingMs =
-                    job.timeout > 0
-                        ? Math.max(
-                              0,
-                              job.timeout * 1000 - (Date.now() - startedAt),
-                          )
-                        : Number.MAX_SAFE_INTEGER
-                if (remainingMs > 0) {
-                    await waitForProcessPattern(
-                        job.waitFor,
-                        remainingMs,
-                        job.name,
-                    )
-                }
-            }
+            if (job.waitFor)
+                await waitForProcessPattern(job.waitFor, () => expired, job.name)
 
             const closed = await closeRun()
             const parsed = parseCronResult(response.result)
@@ -1557,14 +1582,13 @@ async function startJob(
                 ).catch(() => {})
             }
         } finally {
+            stopBudget()
             // Inbox pages filed during the run notify whatever the outcome. The vault's file watcher
             // usually got there first; the shared seen set keeps it to one notice per page.
             await announceVaultPages(ctx).catch(() => {})
             // Normally already done by the path above; this covers a throw before it got there.
             await closeRun()
-            jobAbortControllers.delete(key)
-            await markDone(ctx, job.name)
-            runningJobs.delete(key)
+            await releaseJob(ctx, job, key, listedAt)
         }
     })()
 
@@ -1645,10 +1669,10 @@ export async function recoverInterruptedCrons(
         if (refire && job && job.enabled) {
             // Await fireJob to ensure .running.json + in-memory state are set before continuing
             await fireJob(ctx, job, lastFired, { reason: 'recovery' })
-        } else {
-            // Not re-fired here, gone or disabled: clean up the stale entry
-            await markDone(ctx, name, startedAt)
         }
+        // Not re-fired here, gone, disabled, or nothing to do: clean up the stale entry. One that was
+        // re-fired carries the new run's start and stays.
+        await markDone(ctx, name, startedAt)
     }
 }
 

@@ -258,6 +258,8 @@ Edits a calendar base (`type: base`, `view: calendar`) without hand-editing YAML
 | `calendar category update` | `<basePath> <name> [--rename <new>] [--color <c>]` | Renames (updating events) and recolours. | no |
 | `calendar category remove` | `<basePath> <name> [--reassign <other>]` | Removes a category, clearing it from events or moving them to `--reassign`. | no |
 
+Every command but `calendar bases` and `calendar create` needs the calendar file first. A date in its place, as in `bismuth calendar day 2026-11-02`, fails and points to `calendar bases`, unless a calendar has that name.
+
 `calendar add` requires `--date`.
 `--rrule` takes an iCal RRULE such as `FREQ=WEEKLY;BYDAY=MO`; `--recurrence` (a JSON object) wins when both are given.
 When the date falls on a weekday the rule excludes, the event's date moves to the first matching day.
