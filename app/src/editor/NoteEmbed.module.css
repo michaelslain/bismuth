@@ -14,8 +14,11 @@
 .heading .head { margin-bottom: var(--sp-3); }
 
 .line { padding-block: var(--sp-5) var(--sp-3); }
-.ruled { display: flex; align-items: center; gap: var(--sp-4); margin-bottom: var(--sp-4); }
+.ruled { display: flex; align-items: center; margin-bottom: var(--sp-4); }
 .rule { flex: 1; }
+/* no room of its own until it shows, so the rule runs the note's full width */
+.ruled .open { width: 0; overflow: hidden; }
+.embed:hover > .ruled .open, .ruled .open:focus-within { width: auto; margin-left: var(--sp-4); }
 
 .box { padding: var(--sp-5) 2ch var(--sp-6); margin: var(--sp-6) 0; }
 .box .head { margin-bottom: var(--sp-4); justify-content: space-between; min-height: var(--h-control); }

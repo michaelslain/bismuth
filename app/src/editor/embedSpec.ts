@@ -181,16 +181,31 @@ export function embeddedNotePath(target: string, notes: NoteCandidate[]): string
     return found && (found.endsWith('.md') ? found : `${found}.md`)
 }
 
-/** Why the note `![[target]]` cannot be drawn, or undefined when it can. `around` holds the notes it
- *  sits in: a note that contains itself would never stop drawing. */
-export function embedProblem(
-    target: string,
-    file: string | null,
-    around: readonly string[],
-    namesLoaded: boolean,
-    base = false,
-): string | undefined {
-    if (base) return `${target} is a base: a query block shows it`
-    if (!file) return namesLoaded ? `there is no note called ${target}` : undefined
-    return around.includes(file) ? 'this page is already inside that note' : undefined
+/** How a note, or the part of it `section` names, is told apart among those a note sits in. */
+export const embedKey = (file: string, section?: string): string =>
+    section ? `${file}#${section.trim().toLowerCase()}` : file
+
+export type EmbedState = {
+    target: string
+    /** `![[target#section]]`: only this part of the note. */
+    section?: string
+    /** The file the target names, or null when there is none. */
+    file: string | null
+    /** The keys (`embedKey`) of the notes around it: one that contains itself would never stop drawing. */
+    around: readonly string[]
+    /** Whether the note names and the file are read, so a missing one is known to be missing. */
+    known: boolean
+    /** The file is there and has no such section. */
+    noSection?: boolean
+}
+
+/** Why the note `![[target]]` cannot be drawn, or undefined when it can. */
+export function embedProblem({ target, section, file, around, known, noSection }: EmbedState): string | undefined {
+    if (!file) return known ? `there is no note called ${target}` : undefined
+    if (around.includes(embedKey(file, section)))
+        return section ? 'this page is already inside that section' : 'this page is already inside that note'
+    if (!noSection) return undefined
+    return section?.startsWith('^')
+        ? `there is no block marked ${section} in ${target}`
+        : `there is no section called ${section} in ${target}`
 }

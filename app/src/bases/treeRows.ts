@@ -102,7 +102,8 @@ export function treeRows(rows: Row[], view: ViewConfig, columns: string[]): Tree
 /** Text mermaid would read as syntax or markup, as its own character codes. */
 const quoted = (s: string) => s.replace(/[^\p{L}\p{N} .,:;/()+\-—_%]/gu, c => `#${c.codePointAt(0)};`)
 
-/** The tree as a mermaid flowchart. A row whose dot is off has a dashed box. */
+/** The tree as a mermaid flowchart, a row's box under the id `n<row id>`. A row whose dot is off has
+ *  a dashed box, and a box whose row is a note has the class `linked`. */
 export function treeDiagram(rows: TreeRow[]): string {
     const lines = ['flowchart TD']
     const above: string[] = []
@@ -113,5 +114,7 @@ export function treeDiagram(rows: TreeRow[]): string {
         above[r.depth] = id
     }
     lines.push('classDef off stroke-dasharray: 4 3')
+    const linked = rows.filter(r => rowNote(r.row)).map(r => `n${r.id}`)
+    if (linked.length) lines.push(`class ${linked.join(',')} linked`)
     return lines.join('\n')
 }

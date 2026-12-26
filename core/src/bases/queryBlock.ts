@@ -17,6 +17,7 @@ import { readPartOptions, unquoted, unreadPartKeys } from './partOptions'
  *   group: <field>
  *   limit: <n>
  *   title:, toolbar:, frame:, max:, … -> how the view is shown (partOptions.ts)
+ *   x:, y:, aggregate:, bin:          -> a chart's axes, over the base's own
  *   days:  <n>                       -> a calendar: only the next n days, from today (1 to 31)
  *   only:  <name>[, <name>...]       -> with days: event categories, or a task's folder or note
  *   look:  list | columns | hours    -> with days: how the days draw

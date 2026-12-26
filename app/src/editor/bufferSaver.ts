@@ -22,6 +22,12 @@
 // made outside the app is announced by nobody: the refused write names the new path, and `onRenamed`
 // tells the app before the save follows it. Another file may have the old name by then, and reading it
 // tells nothing, so the anchor carries which file it was read from (`setBase`) and the write names it.
+//
+// A save never brings back a note deleted in the app. An absent file reads as empty, so a save that
+// finds nothing at the path it is about to write, has no move to follow and hears `deleted` writes
+// nothing and answers `dropped`. It asks again after every refused write, since a delete can land
+// between the read and the write. Text at the path (a delete that failed or was undone) is saved to
+// as usual, and an absent file nobody deleted in the app is written with the typing in it.
 
 import { trackWrite } from '../writesUnderWay'
 import { threeWayMerge } from './saveReconcile'
@@ -53,6 +59,8 @@ export interface SaveOutcome {
     conflicted: boolean
     /** False when the editor moved to another buffer while this save ran. */
     live: boolean
+    /** Nothing was written, since the note was deleted in the app. `finalText` is the buffer's own. */
+    dropped: boolean
 }
 
 export interface SaveHooks {
@@ -64,6 +72,8 @@ export interface SaveHooks {
     where?: (path: string) => string
     /** The note turned out to be renamed outside the app. `where` answers with the new path afterwards. */
     onRenamed?: (from: string, to: string) => void
+    /** Whether the file this buffer came from has been deleted in the app since the buffer opened. */
+    deleted?: () => boolean
 }
 
 /** A writer racing the read-to-write gap this many times in a row is written over, so the person's
@@ -89,12 +99,19 @@ export function createBufferSaver(io: SaveIO) {
         const anchor = gen === generation ? base : baseAtCall
         let file = gen === generation ? baseFile : fileAtCall
         let target = path
-        let disk: string
-        try {
-            disk = await io.read(target)
-        } catch {
-            disk = anchor ?? text // the read failed (rare): the unchecked-write base
+        let disk = ''
+        // False when the read failed and `disk` is a stand-in, which says nothing about the file.
+        let diskKnown = true
+        const load = async (): Promise<void> => {
+            try {
+                disk = await io.read(target)
+                diskKnown = true
+            } catch {
+                disk = anchor ?? text // the read failed (rare): the unchecked-write base
+                diskKnown = false
+            }
         }
+        await load()
         // The file is gone (an absent note reads as empty) while the buffer came from a note that had
         // text, and a move took the note elsewhere: write there instead. `where` is asked from the
         // path the save was asked for, so it follows every move so far, in order, each time.
@@ -106,17 +123,21 @@ export function createBufferSaver(io: SaveIO) {
         const follow = async (to: string): Promise<void> => {
             target = to
             conflicted = false // that was a merge against a file that is not the note
-            try {
-                disk = await io.read(target)
-            } catch {
-                disk = anchor ?? text
-            }
+            await load()
         }
         let conflicted = false
         const first = movedTo()
         if (first !== null) await follow(first)
         let finalText = text
+        let dropped = false
         for (let attempt = 0; ; attempt++) {
+            // asked before every write: any move has been followed, so nothing here is the note
+            if (diskKnown && disk === '' && hooks.deleted?.()) {
+                dropped = true
+                finalText = text
+                conflicted = false
+                break
+            }
             const merge = threeWayMerge(anchor ?? disk, text, disk)
             finalText = merge.text
             if (merge.conflict) conflicted = true
@@ -132,6 +153,7 @@ export function createBufferSaver(io: SaveIO) {
                 break
             }
             disk = res.current // disk moved again between the read and the write: retry against it
+            diskKnown = true
             if (res.movedTo !== undefined) hooks.onRenamed?.(target, res.movedTo)
             // not renamed: the note was rewritten where it lies, and is this file now
             else file = res.file
@@ -139,11 +161,11 @@ export function createBufferSaver(io: SaveIO) {
             if (to !== null) await follow(to)
         }
         const live = gen === generation
-        if (live) {
+        if (live && !dropped) {
             base = hooks.nextBase ? hooks.nextBase(text, finalText) : finalText
             baseFile = file
         }
-        return { path: target, finalText, conflicted, live }
+        return { path: target, finalText, conflicted, live, dropped }
     }
 
     return {

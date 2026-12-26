@@ -324,7 +324,7 @@ export const SETTINGS_SCHEMA: Schema = {
         noteEmbed: {
             type: enumType(['heading', 'line', 'box', 'plain']),
             default: 'line',
-            doc: 'How a whole note shown inside another one (![[Name]]) is set off: line = its name on a thin line; heading = its name as a heading of the page; box = a dashed box around it; plain = nothing, its name shows under the pointer.',
+            doc: 'How a note, part of a note or base shown inside a note (![[Name]]) is set off: line = its name on a thin line; heading = its name as a heading of the page; box = a dashed box around it; plain = nothing, its name shows under the pointer.',
         },
         autoSaveDelay: {
             type: 'number',

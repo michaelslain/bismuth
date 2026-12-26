@@ -36,7 +36,7 @@ import { takesColumns } from './columnHost'
 import { completionTheme } from './completionDisplay'
 import { codeHighlightStyle } from './codeHighlight'
 import { codeLanguages } from './codeLanguages'
-import { buildSettingsKeymap } from './settingsKeymap'
+import { followingSettingsKeymap } from './settingsKeymap'
 import type { NoteCandidate } from './wikilink'
 import type { MemoryCandidate } from '../../../core/src/memoryRef'
 import type { FileCandidate } from './atMention'
@@ -92,23 +92,9 @@ export function markdownEditingExtensions(
 ): Extension[] {
     const { columns } = opts
     return [
-        // toggle-bold / toggle-italic are settings-driven (core/src/keybindings.ts; default
-        // Mod-B / Mod-I), via `buildSettingsKeymap` — read once, when this array is built. Every
-        // current caller rebuilds this whole stack at a point that already reflects the current
-        // setting: cellEditor.ts on every cell activation (transient by design), and the note
-        // editor / MarkdownField once at mount. Neither wires a LIVE (no-rebuild) reconfigure for
-        // this pair — a caller that needs a rebind to take effect on an already-mounted, long-lived
-        // view without rebuilding it would need its own `settingsKeymapCompartment` layered in front
-        // of this, the same way it already owns its own Tab/indent bindings (see MarkdownField.tsx).
-        // KNOWN ASYMMETRY: unlike every other rebindable editor key (open-completion,
-        // accept-completion, indent, outdent, plus everything MarkdownField/CardEditor wire through
-        // their own compartments), a rebind of toggle-bold/toggle-italic on Editor.tsx's note editor
-        // or on MarkdownField.tsx does NOT take effect until that view remounts (a file switch or
-        // reload) — because both spread this shared, once-built array rather than reconfiguring it
-        // live. Converting this pair to a compartment is a real change (touches every caller) and is
-        // deliberately out of scope here; this comment exists so the next reader does not have to
-        // rediscover the gap by testing a rebind and finding it silently does nothing.
-        buildSettingsKeymap([
+        // toggle-bold / toggle-italic (default Mod-B / Mod-I) follow a rebind in an editor already
+        // mounted. Each call of this function serves one editor.
+        followingSettingsKeymap([
             { id: 'toggle-bold', run: toggleBold },
             { id: 'toggle-italic', run: toggleItalic },
         ]),

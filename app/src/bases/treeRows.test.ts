@@ -61,6 +61,21 @@ test('a diagram never carries a label\'s own markup', () => {
     expect(src.split('\n')[1]).toEndWith('"]')
 })
 
+test('only a box whose row is a note is linked, dashed or not', () => {
+    const stored = row({ name: 'stored' })
+    const note = (name: string, live: boolean): Row => ({
+        file: { ...syntheticBaseFile(`${name}.md`), basename: name },
+        note: { live },
+        formula: {},
+    })
+    const lines = treeDiagram(
+        treeRows([stored, note('on', true), note('off', false)], { type: 'tree', dot: 'note.live' }, ['file.name']),
+    ).split('\n')
+    expect(lines.filter(l => l.startsWith('class '))).toEqual(['class n1,n2 linked'])
+    expect(lines.find(l => l.startsWith('n2['))).toEndWith(':::off')
+    expect(treeDiagram(treeRows([stored], view, cols))).not.toContain('linked')
+})
+
 test('of two notes with one name, a path or a link\'s own target picks the parent', () => {
     const note = (path: string, parent?: string): Row => ({
         file: { ...syntheticBaseFile(path), basename: path.split('/').pop()!.replace('.md', '') },

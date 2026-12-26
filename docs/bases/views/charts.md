@@ -40,6 +40,7 @@ A chart reads these keys from the base's frontmatter, beside `view:`. Every key 
 | `limit` | number | any positive integer | none | charts only the first N rows |
 | `stats` | list | see [Write a stat metric](#write-a-stat-metric) | one metric synthesized from `x`/`y`/`aggregate` | `stat` only: the tiles to show |
 
+A flat ` ```query ` block over a base can write `x`, `y`, `aggregate` and `bin` itself, and each one wins over the base's ([the query block](../query-block.md#how-do-i-write-a-flat-spec)).
 A bare property name (`date`) means the frontmatter key, the same as `note.date`.
 An `aggregate` or `bin` outside its allowed values is dropped without an error, and the default applies; `bismuth base validate` does not check either key.
 
@@ -256,11 +257,12 @@ Clicking a bucket opens the drill list: a `<label> // N notes` header with a `[ 
 
 ## Change a chart's axes from the toolbar
 
-A chart's toolbar carries pickers that write straight to the base file's frontmatter: `x`, `y`, `agg` and `bin`.
+A chart's toolbar carries pickers that write to the base file: `x`, `y`, `agg` and `bin`.
 
 - Choosing `(count rows)` for `y` deletes the `y` key and sets `aggregate: count`; choosing a column while counting also sets `aggregate: sum`.
 - A `heatmap` has no `bin` picker. A `stat` layout with `stats:` shows only `x` and `bin`.
-- A chart in a ```` ```query ```` block shows no pickers, because there is no file to write.
+- A chart in a ```` ```query ```` block with an `of:` base has the pickers too. A key the block holds itself changes in the block; any other changes in the base.
+- A block with no base behind it shows no pickers, because there is no file to write.
 
 The gear's settings panel offers the same columns under **column mapping** (**X axis** and **Value**), plus **aggregate**, **date bucket** (not for a heatmap) and **row limit**, which writes `limit`.
 
@@ -281,6 +283,6 @@ The layouts are drawn by `BarView.tsx` (bar rows in `barRows.ts`), `LineView.tsx
 
 Stat metrics are `metricResults(rows, view, today)` in `core/src/bases/metrics.ts`; `defaultMetric` synthesizes the fallback tile. Trend fitting is `fitTrend` in `trend.ts`. The line chart's math comes from `chartDefinitionLatex` and `trendLatex` in `chartLatex.ts`, rendered by `ui/Tex.tsx`; a stat tile's sparkline window is `trimSpark` in `sparkline.ts`; captions and readouts come from `chartCaption`, `bucketReadout` and `formatValue` in `chartText.ts`.
 
-The toolbar's pickers are `ChartConfigBar.tsx`, wired by `BaseView`'s chart config slot to `api.setProperty`/`api.deleteProperty`. The settings panel's chart fields are `ChartFields.tsx` and the `x`/`y` entries of `baseSettingsPlan.ts`. Keys are parsed by `normalizeView` in `parse.ts`. The CLI payloads come from `base render` and `base validate` in `cli/src/commands/base.ts`.
+The toolbar's pickers are `ChartConfigBar.tsx`, wired by `BaseView`'s chart config slot to the base file's config, or through `onSetKeys` to the query block. The settings panel's chart fields are `ChartFields.tsx` and the `x`/`y` entries of `baseSettingsPlan.ts`. Keys are parsed by `normalizeView` in `parse.ts`. The CLI payloads come from `base render` and `base validate` in `cli/src/commands/base.ts`.
 
 Source: `core/src/bases/chart.ts`, `core/src/bases/metrics.ts`, `core/src/bases/trend.ts`, `core/src/bases/chartLatex.ts`, `core/src/bases/chartText.ts`, `core/src/bases/parse.ts`, `app/src/bases/BarView.tsx`, `app/src/bases/LineView.tsx`, `app/src/bases/StatView.tsx`, `app/src/bases/HeatmapView.tsx`, `app/src/bases/heatmapLayout.ts`, `app/src/bases/heatmapWrites.ts`, `app/src/bases/ChartFrame.tsx`, `app/src/bases/ChartDrill.tsx`, `app/src/bases/ChartConfigBar.tsx`, `app/src/bases/BaseView.tsx`, `cli/src/commands/base.ts`

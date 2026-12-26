@@ -43,6 +43,7 @@ import { LIST_STEP } from './listLayout'
 import { fencedLines } from './blockRegions'
 import { columnHostFacet, columnPlace, setColumnPlace } from './columnHost'
 import { columnsAsWords, columnsIn } from './columnsDoc'
+import { isShown, sameShown, shownPart } from './showPart'
 import FoldArrow from '../ui/FoldArrow'
 import { disposeSolid, mountSolid } from './solidWidget'
 import { reducedMotion } from '../reducedMotion'
@@ -385,6 +386,17 @@ interface FoldState {
 
 const foldableLine = Decoration.line({ class: 'cm-foldable-line' })
 
+/** The blocks an editor draws when it shows one part of its note (showPart.ts): those whose first
+ *  line is in it, each ending where it does. The others keep their locks and are not applied. */
+export function shownBlocks(state: EditorState, blocks: FoldBlock[]): FoldBlock[] {
+    const part = shownPart(state)
+    if (!part) return blocks
+    return blocks
+        .filter(b => isShown(state, b.anchorFrom))
+        .map(b => ({ ...b, regionTo: Math.min(b.regionTo, part.to) }))
+        .filter(b => b.regionTo > b.anchorTo)
+}
+
 function buildDeco(
     blocks: FoldBlock[],
     folded: Set<string>,
@@ -697,7 +709,7 @@ export function foldBlocks(
                 locked,
                 ephemeral: new Set(),
                 blocks,
-                deco: buildDeco(blocks, locked, locked, hasGutter),
+                deco: buildDeco(shownBlocks(state, blocks), locked, locked, hasGutter),
             }
         },
         update(value, tr) {
@@ -741,6 +753,8 @@ export function foldBlocks(
                     blocks.every((b, i) => b.id === value.blocks[i]?.id)
                 if (!same) changed = true
             }
+            // a column is told its share of a note's part with no change of its text
+            if (!sameShown(tr.startState, tr.state)) changed = true
             // Selection-only transactions don't touch folds — reuse the prior decorations
             // (positions are unchanged), which keeps cursor movement cheap.
             if (!changed) return value
@@ -750,7 +764,7 @@ export function foldBlocks(
                 locked,
                 ephemeral,
                 blocks,
-                deco: buildDeco(blocks, folded, locked, hasGutter),
+                deco: buildDeco(shownBlocks(tr.state, blocks), folded, locked, hasGutter),
             }
         },
         provide: f => EditorView.decorations.from(f, v => v.deco),

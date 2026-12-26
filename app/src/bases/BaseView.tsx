@@ -10,6 +10,7 @@ import {
     Switch,
     Match,
 } from 'solid-js'
+import { flatPartLine } from '../../../core/src/bases/partOptions'
 import { api, cacheScope } from '../api'
 import { isProblemRow } from './taskWrite'
 import { loadPreviewView, persistPreviewViewFor, savePreviewView } from '../preview/previewViewMemory'
@@ -184,11 +185,15 @@ export function BaseView(props: {
     // the SOURCE icon appears even without a base file and triggers inline editing.
     // `onEditQuery` (optional) opens the no-code query builder seeded from this block's body —
     // absent when the block isn't builder-representable (queryBlock.ts gates it there).
-    // `onSetKey` rewrites one flat key of the block's body (undefined removes it).
+    // `onSetKey` rewrites one flat key of the block's body (undefined removes it),
+    // `onSetKeys` several in one edit.
+    // `named`: the host shows the base's name over it (`![[Base]]`), so the bar leaves its own out.
     embeddedSource?: {
         onReveal: () => void
         onEditQuery?: () => void
         onSetKey?: (key: string, value: string | undefined) => void
+        onSetKeys?: (keys: Record<string, string | undefined>) => void
+        named?: boolean
     }
 }) {
     // Consume the prefetched body on at most the first resolve of this instance: it seeds
@@ -753,8 +758,8 @@ export function BaseView(props: {
     const [bookRest, setBookRest] = createSignal({ quiet: false, awake: false })
 
     /** A chart kind's ViewBar contribution is just the `config` region — its x/y/aggregate/bin
-     *  pickers, writing straight to the base file. Only shown when there's a file to write
-     *  (`basePath` — Review Focus #5: an inline ```query block gets no pickers at all). Columns
+     *  pickers, writing to the base file, or to the query block for a key the block holds. Only shown when there's a file to write
+     *  (`basePath` — Review Focus #5: a ```query block with no base behind it gets no pickers at all). Columns
      *  offered are the result's resolved columns plus the view's own current x/y, so a picker
      *  never drops the value it currently shows even when that property isn't in the row set. */
     const chartConfigSlot = createMemo<ViewBarSlots | undefined>(() => {
@@ -775,7 +780,24 @@ export function BaseView(props: {
         ) => {
             const path = data()?.basePath
             if (!path) return
-            const ops = Object.entries(changes).map(([key, value]): WriteOp =>
+            // A key the block holds itself is laid over the base's, so it is the one that changes.
+            const setOwn = props.embeddedSource?.onSetKeys
+            const own = (key: string) => !!setOwn && !!props.view?.part && key in props.view.part
+            const all = Object.entries(changes)
+            const mine = all.filter(([key]) => own(key))
+            // in one go: the write draws the block anew, and this one is gone
+            if (mine.length)
+                setOwn!(
+                    Object.fromEntries(
+                        mine.map(([key, value]) => [
+                            key,
+                            value === undefined ? undefined : flatPartLine(key, value).slice(key.length + 2),
+                        ]),
+                    ),
+                )
+            const shared = all.filter(([key]) => !own(key))
+            if (!shared.length) return
+            const ops = shared.map(([key, value]): WriteOp =>
                 value === undefined
                     ? { op: 'delete', key }
                     : { op: 'set', key, value },
@@ -968,7 +990,7 @@ export function BaseView(props: {
                     quiet={activeType() === 'book' && bookRest().quiet}
                     awake={bookRest().awake}
                     identity={
-                        <>
+                        <Show when={!props.embeddedSource?.named}>
                             <Show when={(props.embeddedSource && look()?.title) || baseName()}>
                                 {n => (
                                     <Crumb
@@ -987,7 +1009,7 @@ export function BaseView(props: {
                             <Show when={props.embeddedSource}>
                                 <Badge inline tone="muted">query</Badge>
                             </Show>
-                        </>
+                        </Show>
                     }
                     locus={viewSlots()?.locus}
                     readouts={viewSlots()?.readouts}

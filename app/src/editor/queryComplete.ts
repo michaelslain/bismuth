@@ -8,7 +8,7 @@
 //
 // All matching is split into pure, unit-tested helpers (lineInQueryBlock, classifyQueryLine)
 // so the source itself is thin wiring, mirroring wikilink.ts/tag.ts.
-import { GAUGE_LOOKS, TREE_LOOKS, type PartOptions } from '../../../core/src/bases/partOptions'
+import { CHART_LOOKS, GAUGE_LOOKS, TREE_LOOKS, type PartOptions } from '../../../core/src/bases/partOptions'
 import {
     type Completion,
     type CompletionContext,
@@ -48,6 +48,7 @@ export type QueryCompletion =
     | { kind: 'key'; from: number; query: string }
     | { kind: 'view'; from: number; query: string }
     | { kind: 'look'; from: number; query: string }
+    | { kind: 'chart'; from: number; query: string; chartKey: keyof typeof CHART_LOOKS }
     | { kind: 'where'; from: number; query: string }
     | { kind: 'source'; from: number; query: string }
     | { kind: 'group'; from: number; query: string }
@@ -73,6 +74,15 @@ export function classifyQueryLine(textBefore: string): QueryCompletion {
             kind: 'look',
             from: textBefore.length - m[1].length,
             query: m[1],
+        }
+
+    m = textBefore.match(/^\s*(aggregate|bin):\s*(\w*)$/)
+    if (m)
+        return {
+            kind: 'chart',
+            from: textBefore.length - m[2].length,
+            query: m[2],
+            chartKey: m[1] as keyof typeof CHART_LOOKS,
         }
 
     m = textBefore.match(/^\s*group:\s*([\w.-]*)$/)
@@ -202,13 +212,17 @@ const KEY_SPECS: KeySpec[] = [
         parent: "Tree view: the property naming each row's parent.",
         tree: `How a tree is drawn: ${TREE_LOOKS.join(', ')}.`,
         dot: 'Tree view: the property that fills the dot of a row.',
+        x: 'Chart: the property along the x axis.',
+        y: 'Chart: the property that is measured.',
+        aggregate: `Chart: how values combine: ${CHART_LOOKS.aggregate.join(', ')}.`,
+        bin: `Chart: the size of a date step: ${CHART_LOOKS.bin.join(', ')}.`,
     } satisfies Record<keyof PartOptions, string>).map(
         ([name, doc]): KeySpec => ({
             name,
             doc,
             insert: `${name}: `,
             cursor: name.length + 2,
-            trigger: false,
+            trigger: name in CHART_LOOKS,
         }),
     ),
     {
@@ -319,6 +333,10 @@ export function querySource(getEntries: () => { path: string }[] = () => []): Co
         }
         if (cls.kind === 'look') {
             const options: Completion[] = SLICE_LOOKS.map(l => ({ label: l, type: 'enum', info: LOOK_DOCS[l] }))
+            return { from, options, validFor: /^\w*$/ }
+        }
+        if (cls.kind === 'chart') {
+            const options: Completion[] = CHART_LOOKS[cls.chartKey].map(l => ({ label: l, type: 'enum' }))
             return { from, options, validFor: /^\w*$/ }
         }
         if (cls.kind === 'source') {

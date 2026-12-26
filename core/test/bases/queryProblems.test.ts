@@ -11,8 +11,8 @@ test('a flat block every key of which is read has no problems', () => {
 })
 
 test('names a key nothing reads, on its own line', () => {
-    expect(flat('of: [[Books]]', '', 'x: date', 'just words')).toEqual([
-        { line: 2, message: 'x: is not read in a block, set it in the base' },
+    expect(flat('of: [[Books]]', '', 'lat: date', 'just words')).toEqual([
+        { line: 2, message: 'lat: is not read in a block, set it in the base' },
         { line: 3, message: '"just words" is not a key and a value, so it is skipped' },
     ])
     expect(flat('view: table')).toEqual([{ line: 0, message: 'has no of: or tasks:, so it draws no rows' }])
@@ -27,6 +27,14 @@ test('names a value drawing would skip', () => {
     expect(one('limit: many')).toEqual(['limit: many is not a number above 0'])
     expect(one('frame: maybe')).toEqual(['frame: maybe is not true or false'])
     expect(one('days: 90')).toEqual(['days: 90 is not a whole number from 1 to 31'])
+})
+
+test('a chart block names its own axes, and an unreadable aggregate or bin is said', () => {
+    expect(flat('of: [[Books]]', 'view: bar', 'x: part', 'y: "pages read"', 'aggregate: avg', 'bin: week')).toEqual([])
+    expect(flat('of: [[Books]]', 'aggregate: median', 'bin: year')).toEqual([
+        { line: 1, message: 'aggregate: median is not one of: sum, avg, count, min, max' },
+        { line: 2, message: 'bin: year is not one of: day, week, month' },
+    ])
 })
 
 test('names a filter that is cut short or cannot be read', () => {

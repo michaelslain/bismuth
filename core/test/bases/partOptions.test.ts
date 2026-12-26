@@ -29,6 +29,26 @@ test('a flat query block lays its options over the base it draws', () => {
     expect(view).toMatchObject({ type: 'bar', y: 'used', max: 'total', title: 'This week', toolbar: false, frame: true })
 })
 
+test('a flat block\'s x, y, aggregate and bin win over the base\'s, each on its own', () => {
+    const base = parseBaseFile('{"view":"bar","x":"topic","y":"hours","aggregate":"sum","bin":"day"}\n', { name: 'Log', path: 'Log.base.jsonl' }).config.view
+    const all = parseQueryBlock('of: [[Log]]\nx: note.part\ny: "pages read"\naggregate: max\nbin: month')
+    expect(mergeQueryView(base, all)).toMatchObject({ x: 'note.part', y: 'pages read', aggregate: 'max', bin: 'month' })
+    const one = parseQueryBlock('of: [[Log]]\ny: learned')
+    expect(mergeQueryView(base, one)).toMatchObject({ x: 'topic', y: 'learned', aggregate: 'sum', bin: 'day' })
+})
+
+test('a base\'s own chart keys parse as written, and validate says nothing of them', () => {
+    const meta = { name: 'A', path: 'A.base.jsonl' }
+    const own = { view: 'bar', x: ' padded ', y: '[[link]]', aggregate: ' sum ', bin: 'year' }
+    const view = parseBaseFile(JSON.stringify(own) + '\n', meta).config.view
+    expect(view).toMatchObject({ x: ' padded ', y: '[[link]]' })
+    expect([view.aggregate, view.bin]).toEqual([undefined, undefined])
+    const block = parseBase("source: notes\nview: bar\nx: ' padded '\naggregate: ' sum '").view
+    expect([block.x, block.aggregate]).toEqual([' padded ', undefined])
+    for (const type of ['table', 'bar'] as const)
+        expect(partOptionErrors({ y: ['a', 'b'], x: 3, aggregate: 'median', bin: 'year' }, type)).toEqual([])
+})
+
 test('a block with no options leaves the base\'s own', () => {
     const block = parseQueryBlock('of: [[Usage]]')
     expect(block.part).toBeUndefined()

@@ -98,7 +98,7 @@ frame: true
 ```
 ````
 
-A flat ` ```query ` block does not read `x:` or `y:`, so the charts and gauges take them from the base. The [columns](markdown.md#side-by-side-columns) are comment lines around ordinary markdown.
+Charts and gauges take `x:`, `y:`, `aggregate:` and `bin:` from the base unless the ` ```query ` block writes its own. The [columns](markdown.md#side-by-side-columns) are comment lines around ordinary markdown.
 
 ## The parts
 
@@ -115,11 +115,12 @@ Each part is one block, and every option in it has a default.
 | Live graph | ` ```live-graph ` | [Draw the vault's graph](#draw-the-vaults-graph) |
 | Plot | ` ```vega-lite ` | [Plots](markdown.md#plot-data-or-a-function-with-vega-lite) |
 | Button | ` ```button ` | [Buttons](buttons.md) |
-| Embed | `![[Name]]` | [Attachments and embeds](../vault/attachments.md) |
+| Embed | `![[Name]]`, `![[Name#Heading]]` | [Attachments and embeds](../vault/attachments.md) |
 
 ## Add a part
 
-Type `/` at the start of a line and pick **Calendar days**, **Live graph**, **Base**, **Gauges**, **Large number**, **Line chart**, **Tree**, **Plot** or **Button**. Or right-click in a note, choose **Add a part** and pick one: the block goes under the block or paragraph you clicked, or under the whole note when you clicked in a note shown inside the page. Both work inside a column, and neither is offered in a table cell or the chat box.
+Type `/` at the start of a line and pick **Calendar days**, **Live graph**, **Base**, **Gauges**, **Large number**, **Line chart**, **Tree**, **Plot** or **Button**. Or right-click in a note, choose **Add a part** and pick one: the block goes under the block or paragraph you clicked, or under the whole note when you clicked in a note shown inside the page. Both work inside a column.
+Neither is offered in a text field, such as a comment, an event, the chat box or a table cell.
 
 A part that draws a base opens on its source with a list of the vault's bases; pick one and move the caret out to see it drawn. **Base** draws the base as it is kept, such as a table to fill in on the page.
 

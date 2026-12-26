@@ -28,6 +28,9 @@ export interface SlashItem {
     columns?: true
     /** A live part of a page: also under Add a part in the right-click menu. */
     part?: true
+    /** Not a part, but a block or embed only a note editor draws: offered, like a part, only where
+     *  `takesParts` is set. */
+    noteDrawn?: true
 }
 
 // The trigger: ignoring leading indentation and an optional list/number marker, the `/`
@@ -224,6 +227,7 @@ export const SLASH_ITEMS: SlashItem[] = [
         keywords: ['query', 'base', 'view', 'dataview', 'db'],
         snippet: '```query\n$0\n```',
         reTrigger: true,
+        noteDrawn: true,
     },
     {
         id: 'query-builder',
@@ -233,6 +237,7 @@ export const SLASH_ITEMS: SlashItem[] = [
         keywords: ['query', 'builder', 'visual', 'base', 'filter'],
         snippet: '',
         action: 'queryBuilder',
+        noteDrawn: true,
     },
     {
         id: 'calendar-days',
@@ -260,6 +265,7 @@ export const SLASH_ITEMS: SlashItem[] = [
         info: 'Embedded editable graph (nodes + edges).',
         keywords: ['graph', 'diagram', 'nodes', 'edges', 'network', 'mindmap'],
         snippet: '```graph\n$0\n```',
+        noteDrawn: true,
     },
     {
         id: 'math',
@@ -308,6 +314,7 @@ export const SLASH_ITEMS: SlashItem[] = [
         keywords: ['page', 'note', 'embed', 'dashboard', 'combine'],
         snippet: '![[$0]]',
         reTrigger: true,
+        noteDrawn: true,
     },
     {
         id: 'embed',
@@ -317,6 +324,7 @@ export const SLASH_ITEMS: SlashItem[] = [
         keywords: ['embed', 'image', 'attachment', 'file', 'transclude'],
         snippet: '![[$0]]',
         reTrigger: true,
+        noteDrawn: true,
     },
     {
         id: 'properties',

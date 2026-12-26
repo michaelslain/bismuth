@@ -458,6 +458,7 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
     const tree =
         seed.tree ??
         [...files.keys()].map((path): TreeEntry => ({ path, kind: 'file' }))
+    const trash = new Map<string, string>()
     const seedRows = seed.rows
     const rowsSource: (spec: SourceSpec) => Row[] =
         typeof seedRows === 'function' ? seedRows : () => seedRows ?? []
@@ -676,6 +677,15 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
         }
         // A rename (a row editor's title field on a note row): the SAME Row object moves, so every
         // array holding it reads the new name on its next resolve.
+        if (pathname === '/restore') {
+            const { trashPath, to } = body as { trashPath: string; to: string }
+            const raw = trash.get(trashPath)
+            if (raw !== undefined && trash.delete(trashPath)) {
+                files.set(to, raw)
+                tree.push({ path: to, kind: 'file' })
+            }
+            return new Response('ok')
+        }
         if (pathname === '/move') {
             const { from, to } = body as { from: string; to: string }
             const raw = files.get(from)
@@ -1122,7 +1132,14 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
                 )) as unknown as T
             }
             if (pathname === '/delete') {
+                // A text file goes for real, so what shows it sees it gone; `/restore` takes it back.
                 const { path: p } = body as { path: string }
+                const raw = files.get(p)
+                if (raw !== undefined && !seed.tree) {
+                    trash.set(`.trash/${p}`, raw)
+                    files.delete(p)
+                    tree.splice(0, tree.length, ...tree.filter(e => e.path !== p))
+                }
                 await bump(pathname)
                 return { trashPath: `.trash/${p}` } as unknown as T
             }

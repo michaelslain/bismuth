@@ -13,7 +13,7 @@ bismuth note check Reading
 ## Steps
 
 1. Find what the vault already holds: `bismuth tree` lists its files, bases included, and `bismuth search <words>` finds notes. Use an existing base before making a new one.
-2. Make each base the page still needs, following [authoring bases](../bases/authoring.md). Set `x`, `y`, `aggregate` and the other layout keys in the base: a flat block does not read them.
+2. Make each base the page still needs, following [authoring bases](../bases/authoring.md). Set the layout keys in the base; a flat block reads only the [keys listed for it](../bases/query-block.md#how-do-i-write-a-flat-spec), `x`, `y`, `aggregate` and `bin` among them.
 3. Write the note: frontmatter, then the parts, each a fenced block. Write only the parts the user asked for or that show data they have.
 4. Run `bismuth note check <note>` and fix every error. Fix each warning too, unless the user asked for that exact colour, font or size.
 5. Open the page for the user with `bismuth app open <note>.md`.
@@ -100,12 +100,12 @@ A page takes the user's theme by itself, and a change of theme restyles it. Any 
 - If a fence is indented or sits in a quote, or its first line holds anything besides three backticks and the part's name, it shows as code. Start it at the beginning of the line. A callout draws ` ```vega-lite ` and ` ```mermaid ` blocks and no other part.
 - If a block names a language that is no part, such as ` ```base ` or ` ```dataview `, it shows as code. Write ` ```query `.
 - If a columns line has no partner, or is written another way such as `<!-- column 2 -->` or `<!-- end columns -->`, the parts stack in one column. Write the three lines exactly, and end every `<!-- columns -->` with `<!-- /columns -->`.
-- If a flat block holds `x:`, `y:` or any other key it does not read, the key is skipped silently. Set it in the base.
+- If a flat block holds a key it does not read, such as `lat:`, the key is skipped silently. Set it in the base.
 - If a block mixes `of:`, `tasks:` or `group:` with `source:`, `filters:` or another key of a whole base, it is read as a whole base and the flat keys are skipped silently. Write [one form or the other](../bases/query-block.md#which-form-does-my-block-use).
 - If a filter uses `and`, `or` or a single `=`, everything after it is dropped silently. Write `&&`, `||` or `==`.
 - If a chart or gauge in a query block reads a property no row has, it draws empty. Match the name to a key of the base's rows.
 - If `show: memory` or `show: both` is used while the vault's daemon is off, the graph does not draw. Use `show: notes`.
-- If a base is embedded with `![[Name]]`, its rows do not draw. Write a ` ```query ` block with `of: [[Name]]`.
+- If a base is embedded with `![[Name]]`, it draws as the base file says. Write a ` ```query ` block with `of: [[Name]]` to change how it looks on this page.
 
 ## Verify
 

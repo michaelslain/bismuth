@@ -119,3 +119,6 @@ export const takesEdits = (state: EditorState): boolean => !state.readOnly && st
 
 /** Whether columns blocks are drawn in this editor's text, so it offers ways to make one. */
 export const takesColumns = Facet.define<boolean, boolean>({ combine: v => v.includes(true) })
+
+/** Whether this editor draws parts: query, live graph, plot and button blocks, and embeds. */
+export const takesParts = Facet.define<boolean, boolean>({ combine: v => v.includes(true) })

@@ -33,12 +33,19 @@ A flat spec is one `key: value` per line. A line splits at its first colon, so `
 | `sort: <property>[ desc][, ...]` | Sort keys applied in order. `desc` or `reverse` after a key reverses that key: `sort: note.due desc, note.name`. A property name with spaces or commas is quoted: `sort: "date read" desc`. |
 | `group: <property>` | Group rows by a property, ascending. |
 | `limit: <n>` | Maximum rows. |
+| `x: <property>` | Charts and gauges: the property rows are bucketed or labelled by. |
+| `y: <property>` | Charts and gauges: the property the value comes from. |
+| `aggregate: <how>` | Charts and gauges: `sum`, `avg`, `count`, `min` or `max`. |
+| `bin: <size>` | Charts over dates: `day`, `week` or `month`. |
 | `title`, `toolbar`, `frame` | How the block is shown; see [Give a block a title or a frame](#how-do-i-give-a-block-a-title-or-a-frame). |
 | `max`, `warn`, `stop`, `gauge` | With `view: bar`, one [gauge](./views/charts.md#gauges) per row. |
 | `parent`, `tree`, `dot` | With `view: tree`, how the [tree](./views/list-bullets.md#tree-layout) is joined and drawn. |
 | `days: <n>` | With `of:` a calendar, draw only the next days, from today; `only:` and `look:` go with it. See [show a few days of a calendar](#show-a-few-days-of-a-calendar). |
 
-Any other key, `x:` and `y:` included, is ignored without an error. An `of:` block takes them from its base.
+Any other key is ignored without an error.
+
+`x:`, `y:`, `aggregate:` and `bin:` each win over the base's own, one at a time; a key the block leaves out, or writes with a value outside its list, stays as the base has it.
+Only [charts and gauges](./views/charts.md) read them.
 
 Examples:
 
@@ -62,7 +69,7 @@ group: status
 
 `of:` and `tasks:` are exclusive: with both, `of:` wins and `tasks:` and `from:` are ignored.
 
-An `of:` block draws the referenced base with that base's own layout and axes. A block that writes only `of: [[sleep]]` over a heatmap base is that heatmap. The block's `view:`, `sort:`, `group:` and `limit:` override the base's when written; every other key of the base's view stays. The base's `filters`, formulas and property declarations stay too, and the block's `where:` narrows the base's filters. A heatmap drawn this way is clickable like the base itself: over a base that owns its rows, a click writes a row into that base; over a base that reads notes, it sets the base's `y` property on that day's note.
+An `of:` block draws the referenced base with that base's own layout and axes. A block that writes only `of: [[sleep]]` over a heatmap base is that heatmap. The block's `view:`, `sort:`, `group:`, `limit:`, `x:`, `y:`, `aggregate:` and `bin:` override the base's when written; every other key of the base's view stays. The base's `filters`, formulas and property declarations stay too, and the block's `where:` narrows the base's filters. A heatmap drawn this way is clickable like the base itself: over a base that owns its rows, a click writes a row into that base; over a base that reads notes, it sets the base's `y` property on that day's note.
 
 A flat block never iterates the vault. A block with neither `of:` nor `tasks:`, or with `from:` alone, has no source and shows `no matches`, the faint italic line every layout shows for an empty result. To list notes, use the inline config form below, or point `of:` at a base whose `source` is `notes`.
 
@@ -181,7 +188,7 @@ A Base block with no `view:` draws the referenced base's own layout, and the bui
 
 Note filters offer operators that follow the property's type (text, number, date, checkbox, tag, list, link) and compile to ordinary expressions such as `file.hasTag("book")` and `date(due) < today()`. The "match all / any" switch joins conditions with `&&` or `||`. An expression the builder cannot model is kept as written in an advanced field, so reopening a hand-edited query never drops it.
 
-The pencil appears only when the builder can reproduce the block exactly. A flat spec qualifies unless it is a calendar slice (`days:`), which is set from its own toolbar, or it writes a title, frame, gauge or tree key whose value cannot be read. A config block qualifies only if its keys are limited to `source`, `view`, `sort`, `groupBy`, `limit` and those same keys with values that can be read, its source is `notes`, `files`, or either followed by `where <expression>`, and the whole expression maps back to condition rows. A block with `filters:`, `formulas:`, `properties:` or `schema:` has no pencil and is edited as source.
+The pencil appears only when the builder can reproduce the block exactly. A flat spec qualifies unless it is a calendar slice (`days:`), which is set from its own toolbar, or it writes a title, frame, chart, gauge or tree key whose value cannot be read. A config block qualifies only if its keys are limited to `source`, `view`, `sort`, `groupBy`, `limit` and those same keys with values that can be read, its source is `notes`, `files`, or either followed by `where <expression>`, and the whole expression maps back to condition rows. A block with `filters:`, `formulas:`, `properties:` or `schema:` has no pencil and is edited as source.
 
 ## How do I edit a block's source?
 

@@ -20,6 +20,7 @@ import {
 import { INK_LOGICAL_W } from '../../../../core/src/drawing/model'
 import { drawnColumns, measured, propertiesOf, type DrawnColumn } from '../columnHost'
 import { columnsAsWords, columnsIn } from '../columnsDoc'
+import { isShown } from '../showPart'
 import { shiftSeams, type Seam, type SeamColumn } from '../inkCommit'
 import { bandLimit, type PaintedBlock } from './inkGeometry'
 
@@ -159,6 +160,8 @@ export function computePaintedBlocks(cg: ContentGeom | null): PaintedBlock[] {
             !b.standalone &&
             b.attachedToLine !== null &&
             b.attachedToLine <= doc.lines
+        // Ink of text that is out of view (showPart.ts). A `^id` part ends above the fence of its ink.
+        if (!isShown(cg.v.state, doc.line(anchored ? b.attachedToLine! : b.fromLine).from)) continue
         // lineBlockAt reads the HEIGHT MAP, which covers the whole document; coordsAtPos
         // would return null for anything outside the rendered viewport and silently snap
         // ink to 0 in a long note.

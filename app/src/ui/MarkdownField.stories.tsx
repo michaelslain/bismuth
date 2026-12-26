@@ -13,7 +13,6 @@ import { EditorView } from '@codemirror/view'
 import MarkdownField from './MarkdownField'
 import type { NoteCandidate } from '../editor/wikilink'
 import { settings, setSettings } from '../settings'
-import TextButton from './TextButton'
 import { ContextMenu } from './ContextMenu'
 import type { EditorMenuEvent } from '../editor/contextMenu'
 import { writeColumns } from '../../../core/src/noteColumns'
@@ -254,28 +253,11 @@ export const RebindMovesIndent: Story = {
     },
 }
 
-/** MarkdownField's bold/italic arrive through the SHARED `markdownEditingExtensions` stack
- *  (`cellEditorExtensions.ts`'s `buildSettingsKeymap`, read once when the view's extensions are
- *  built in `onMount`) — not the field's own compartment, unlike `indent`/`outdent` above. This
- *  is a documented, deliberate asymmetry (see the task 5 report), not a bug to paper over: a
- *  rebind of `toggle-bold` does NOT reach an already-mounted field. This story proves both
- *  halves for real — the OLD combo keeps firing and the NEW one is inert while still mounted,
- *  and only a remount (a fresh EditorView instance, asserted below) swaps them. */
-export const RebindTogglesBoldOnlyAfterRemount: Story = {
-    render: () => {
-        const [generation, setGeneration] = createSignal(0)
-        return (
-            <div>
-                <TextButton
-                    data-testid="remount"
-                    onClick={() => setGeneration(g => g + 1)}
-                >
-                    remount
-                </TextButton>
-                {generation() % 2 === 0 ? <Controlled /> : <Controlled />}
-            </div>
-        )
-    },
+/** MarkdownField's bold/italic arrive through the SHARED `markdownEditingExtensions` stack, whose
+ *  keymap follows a rebind: the new combo works in the field as mounted and the old one goes
+ *  inert. */
+export const RebindTogglesBoldAtOnce: Story = {
+    render: () => <Controlled />,
     play: async ({ canvasElement }) => {
         const contentEl = () => {
             const el = canvasElement.querySelector<HTMLElement>('.cm-content')
@@ -289,27 +271,11 @@ export const RebindTogglesBoldOnlyAfterRemount: Story = {
             return v
         }
         await waitFor(() => contentEl())
-        const beforeView = liveView()
+        const view = liveView()
 
-        const pressModB = () =>
+        const press = (key: string, code: string) =>
             contentEl().dispatchEvent(
-                new KeyboardEvent('keydown', {
-                    key: 'b',
-                    code: 'KeyB',
-                    metaKey: true,
-                    bubbles: true,
-                    cancelable: true,
-                }),
-            )
-        const pressModY = () =>
-            contentEl().dispatchEvent(
-                new KeyboardEvent('keydown', {
-                    key: 'y',
-                    code: 'KeyY',
-                    metaKey: true,
-                    bubbles: true,
-                    cancelable: true,
-                }),
+                new KeyboardEvent('keydown', { key, code, metaKey: true, bubbles: true, cancelable: true }),
             )
 
         // `settings` is a module-level store shared by every story in the run — restore it no
@@ -320,37 +286,13 @@ export const RebindTogglesBoldOnlyAfterRemount: Story = {
         try {
             await new Promise(r => setTimeout(r, 150))
 
-            // STILL MOUNTED from before the rebind: this instance's keymap was built from
-            // settings as they were at mount time, so the OLD combo keeps working...
-            pressModB()
-            await waitFor(() =>
-                expect(liveView().state.doc.toString()).toBe('****'),
-            )
-            // ...and the NEW combo does nothing yet.
-            const mid = liveView()
-            mid.dispatch({ changes: { from: 0, to: mid.state.doc.length } })
-            pressModY()
+            press('b', 'KeyB')
             await new Promise(r => setTimeout(r, 150))
-            await expect(liveView().state.doc.toString()).toBe('')
+            await expect(view.state.doc.toString()).toBe('')
 
-            // Force an actual remount — a fresh EditorView instance, not the same one settling.
-            const remountBtn = canvasElement.querySelector<HTMLElement>(
-                '[data-testid="remount"]',
-            )
-            if (!remountBtn) throw new Error('remount button missing')
-            await userEvent.click(remountBtn)
-            await waitFor(() => expect(liveView()).not.toBe(beforeView))
-
-            // AFTER the remount, `markdownEditingExtensions` was rebuilt from CURRENT settings:
-            // the OLD combo is now inert...
-            pressModB()
-            await new Promise(r => setTimeout(r, 150))
-            await expect(liveView().state.doc.toString()).toBe('')
-            // ...and the NEW combo runs the command.
-            pressModY()
-            await waitFor(() =>
-                expect(liveView().state.doc.toString()).toBe('****'),
-            )
+            press('y', 'KeyY')
+            await waitFor(() => expect(view.state.doc.toString()).toBe('****'))
+            await expect(liveView()).toBe(view)
         } finally {
             setSettings('keybindings', KB_TOGGLE_BOLD, previous)
         }

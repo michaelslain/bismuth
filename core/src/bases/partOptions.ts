@@ -1,14 +1,18 @@
-// The view keys that say how a base is shown on a page: its title, toolbar and frame, how a bar
-// chart reads as gauges, how a tree is drawn. A config's values come from YAML; a flat block's are
+// The view keys that say how a base is shown on a page: its title, toolbar and frame, a chart's axes,
+// how a bar chart reads as gauges, how a tree is drawn. A config's values come from YAML; a flat block's are
 // raw text, which `unquoted` reads first.
 import type { ViewConfig } from './types'
 
 export const GAUGE_LOOKS = ['line', 'stacked', 'number'] as const
 export const TREE_LOOKS = ['lines', 'dots', 'boxes'] as const
+const AGGREGATES = ['sum', 'avg', 'count', 'min', 'max'] as const
+const BINS = ['day', 'week', 'month'] as const
+export const CHART_LOOKS = { aggregate: AGGREGATES, bin: BINS }
 
 export type PartOptions = Pick<
     ViewConfig,
     'title' | 'toolbar' | 'frame' | 'max' | 'warn' | 'stop' | 'gauge' | 'parent' | 'tree' | 'dot'
+    | 'x' | 'y' | 'aggregate' | 'bin'
 >
 
 /** Each option key with what it accepts, in the words `base validate` prints. */
@@ -23,11 +27,18 @@ export const PART_KEYS: Record<keyof PartOptions, string> = {
     parent: 'a property',
     tree: `one of: ${TREE_LOOKS.join(', ')}`,
     dot: 'a property',
+    x: 'a property',
+    y: 'a property',
+    aggregate: `one of: ${AGGREGATES.join(', ')}`,
+    bin: `one of: ${BINS.join(', ')}`,
 }
 
 /** The options a block on a page writes about itself. A base file is not asked for them: a file's own
  *  `title:` is a property like any other, not a heading for every block that draws it. */
 const BLOCK_ONLY = ['title', 'toolbar', 'frame'] as const satisfies (keyof PartOptions)[]
+
+/** The chart keys, which a base file's view reads itself (parse.ts). */
+const CHART_KEYS = ['x', 'y', 'aggregate', 'bin'] as const satisfies (keyof PartOptions)[]
 
 const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim()) || undefined
 
@@ -54,6 +65,9 @@ export function flatPartLine(key: string, value: string | number | boolean): str
 
 /** A property's name. A link there is the note's own `parent:`, not the name of a property. */
 const property = (v: unknown): string | undefined => (text(v)?.includes('[[') ? undefined : text(v))
+
+/** A chart's axis, as written: the same string a base's own `x:` holds. */
+const axis = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined)
 
 const bool = (v: unknown): boolean | undefined => {
     const t = typeof v === 'string' ? text(v) : v
@@ -92,6 +106,10 @@ export function readPartOptions(raw: Record<string, unknown>): PartOptions {
         parent: property(raw.parent),
         tree: oneOf(raw.tree, TREE_LOOKS),
         dot: property(raw.dot),
+        x: axis(raw.x),
+        y: axis(raw.y),
+        aggregate: AGGREGATES.find(a => a === raw.aggregate),
+        bin: BINS.find(b => b === raw.bin),
     }
     return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined))
 }
@@ -99,7 +117,7 @@ export function readPartOptions(raw: Record<string, unknown>): PartOptions {
 /** The options a base file can hold for every block drawn from it. */
 export function readBaseFileOptions(raw: Record<string, unknown>): PartOptions {
     const options = readPartOptions(raw)
-    for (const key of BLOCK_ONLY) delete options[key]
+    for (const key of [...BLOCK_ONLY, ...CHART_KEYS]) delete options[key]
     return options
 }
 

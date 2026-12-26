@@ -37,6 +37,9 @@ export type DiagramProps = {
     source: string
     /** Draw in these inks instead of the live theme's (an export, a story). */
     inks?: DiagramInks
+    /** A click on a flowchart box, with the id its source gives it. A box of class `linked` then
+     *  looks like a link. */
+    onNode?: (id: string) => void
     /** Called each time the diagram (or its error) lands, so a host can re-measure its height. */
     onDrawn?: () => void
     class?: string
@@ -78,6 +81,11 @@ const settle = (el: HTMLElement, source: string) =>
         const ground = groundUnder(el)
         if (ground) el.style.setProperty(LABEL_GROUND_VAR, ground)
     })
+
+/** The source's id of the flowchart box `target` is in, or null. mermaid ids a box's element
+ *  `…flowchart-<id>-<count>`. */
+const nodeId = (target: EventTarget | null): string | null =>
+    (target as Element | null)?.closest('g.node')?.id.match(/flowchart-(.+)-\d+$/)?.[1] ?? null
 
 /** The rows behind a plot's bases, read again when a vault change can reach them. Undefined for a
  *  diagram that draws from its source alone. */
@@ -159,7 +167,17 @@ const Diagram: Component<DiagramProps> = props => {
                 <Match when={drawn()}>
                     {svg => {
                         let el!: HTMLDivElement
-                        const view = <div class={styles.svg} ref={el} innerHTML={svg()} />
+                        const view = (
+                            <div
+                                class={`${styles.svg} ${props.onNode ? styles.opens : ''}`}
+                                ref={el}
+                                innerHTML={svg()}
+                                onClick={e => {
+                                    const id = nodeId(e.target)
+                                    if (id !== null) props.onNode?.(id)
+                                }}
+                            />
+                        )
                         // Again on every redraw: the new SVG has none of what was done to the last.
                         createEffect(() => {
                             svg()

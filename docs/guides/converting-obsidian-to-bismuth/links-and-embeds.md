@@ -23,7 +23,8 @@ Bismuth resolves `[[Target]]` by exact vault path first, then by file name, case
 | `![[Note]]` | embeds the whole note body | leaves it |
 | `![[Note#Heading]]`, `![[Note#^id]]` | embeds only that section or block | leaves it |
 | `![[x.png]]`, `![[x.png\|300]]`, `![[x.png\|300x200]]`, `![[x.pdf#page=3]]`, audio, video | works; embeds resolve by file name anywhere in the vault | leaves it |
-| `![[X.base]]`, `![[X.canvas]]`, `![[x.excalidraw]]` | shows a "note not found" widget | bases are converted ([bases.md](bases.md)); canvas and Excalidraw are listed ([drawings-and-canvas.md](drawings-and-canvas.md)) |
+| `![[X.base]]` | shows a "there is no note called" line; `![[X]]` naming a Bismuth base draws it | converted to a query block ([bases.md](bases.md)) |
+| `![[X.canvas]]`, `![[x.excalidraw]]` | shows a "there is no note called" line | listed ([drawings-and-canvas.md](drawings-and-canvas.md)) |
 | `[[Note\\|Alias]]` inside a markdown table | works | leaves it; an alias or markdown link it rewrites inside a table row gets the escaped pipe too |
 
 ## What the command reports

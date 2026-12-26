@@ -20,6 +20,19 @@
     height: auto;
 }
 
+/* A box that opens a note, where a click is taken (onNode): it reads as a title link does
+   (ui/NoteLink). The `!important`s beat the stylesheet mermaid writes into the SVG under its id. */
+/* design-system-ignore globalReach: mermaid writes these classes into the SVG it draws, which no component owns; `linked` comes from the diagram source */
+.opens :global(g.node.linked) {
+    cursor: pointer;
+}
+
+/* design-system-ignore globalReach: mermaid writes these classes into the SVG it draws, which no component owns; `linked` comes from the diagram source */
+.opens :global(g.node.linked:hover) :is(text, tspan) {
+    fill: var(--accent) !important;
+    text-decoration: underline;
+}
+
 .source {
     color: var(--text-muted);
 }

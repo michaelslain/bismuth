@@ -29,6 +29,6 @@ parent: under
 - If rows name each other in a loop, the loop is cut at its first row.
 - If `tree` holds any other value, the default applies; `bismuth base validate` names it.
 - A row stored in the base file is matched by its label only, and two rows with one label take the first as the parent.
-- In `boxes`, clicking a box opens nothing; use `lines` or `dots` when rows are notes to open.
+- In every look, clicking a row that is a note opens it. A row stored in a base file has no note, so a click opens nothing.
 
 Full reference: [docs/bases/views/list-bullets.md](../views/list-bullets.md#tree-layout)

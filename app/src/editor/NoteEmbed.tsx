@@ -1,4 +1,5 @@
-// One whole note shown inside another (`![[Name]]`): its name, then the note itself, live.
+// A note, a part of one or a base shown inside a note (`![[Name]]`, `![[Name#Heading]]`): its name,
+// then the thing itself, live.
 import { Match, Show, Switch, type Component, type JSX } from 'solid-js'
 import AsciiCellEdges from '../ui/ascii/AsciiCellEdges'
 import Heading from '../ui/Heading'

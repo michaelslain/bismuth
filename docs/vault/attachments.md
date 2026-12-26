@@ -1,6 +1,6 @@
 # Attachments and embeds
 
-An embed shows a vault file inside a note: an image, a PDF, audio, video, a live HTML page or another note.
+An embed shows a vault file inside a note: an image, a PDF, audio, video, a live HTML page, another note, part of a note or a base.
 You write it as `![[file]]`, drag or paste files in to create attachments, and the `attachments:` settings choose where new files land.
 Read this page for the embed syntax, resizing, adding files, and the settings; the matching rules for plain links are on [Wikilinks and tags](wikilinks-tags.md).
 
@@ -10,6 +10,8 @@ Read this page for the embed syntax, resizing, adding files, and the settings; t
 ![[clip.mp4]]
 ![[viz.html#region=form]]
 ![[Other Note]]
+![[Other Note#Heading]]
+![[Books]]
 ![remote](https://example.com/photo.jpg)
 ```
 
@@ -42,9 +44,9 @@ The extension decides how an embed renders.
 | `mp4 webm mov m4v ogv mkv` | video player |
 | `html htm` | live HTML page in a sandboxed frame |
 | `draw` | not embeddable; the line stays plain text |
-| anything else, or no extension | another note, live on the page |
+| anything else, or no extension | another note or a base, live on the page |
 
-`![[Other Note]]` puts a whole note on the page; see [Put whole notes on one page](#put-whole-notes-on-one-page). A name with an unrecognised extension (`![[foo.xyz]]`) is also tried as a note.
+`![[Other Note]]` puts a whole note on the page; see [Put whole notes on one page](#put-whole-notes-on-one-page), and `![[Books]]` naming a base [draws the base](#embed-a-base-in-a-note). A name with an unrecognised extension (`![[foo.xyz]]`) is also tried as a note.
 
 ## Put whole notes on one page
 
@@ -69,17 +71,19 @@ These are the ways to put a note on a page:
 
 Notes stand next to each other as [side by side columns](../editor/markdown.md#side-by-side-columns), so you drag the line between them to change the widths.
 
-The `editor.noteEmbed` setting picks how each note is set off from the page: `line` (its name on a thin line, the default), `heading` (its name as a heading), `box` (a dashed box around it) or `plain` (nothing until you point at it).
+The `editor.noteEmbed` setting picks how each embedded note, part or base is set off from the page: `line` (its name on a thin line, the default), `heading` (its name as a heading), `box` (a dashed box around it) or `plain` (nothing until you point at it).
 
 A note that cannot be shown says why in its place:
 
 - `there is no note called Holiday`: no note has that name.
 - `this page is already inside that note`: showing it would repeat without end.
-- `Books is a base: a query block shows it`: a base goes on a page through a [query block](../bases/overview.md).
+
+Deleting a shown note in the app replaces it at once with `there is no note called X`, and undoing the delete brings it back.
+Typing under way at the delete is never written back as a new file, and the trash keeps the note.
 
 ## Embed one section or block of a note
 
-A `#` after the note name embeds only part of it, and the embed's title reads `Note // part`:
+A `#` after the note name shows only that part of the note, live, under the title `Note // Heading`:
 
 ```markdown
 ![[Bread#Dough]]
@@ -91,7 +95,29 @@ A `#` after the note name embeds only part of it, and the embed's title reads `N
 - `#Parent#Child` looks for `Child` inside the `Parent` section.
 - `#^id` shows the block marked `^id` at the end of its line: a paragraph, or a list item with the items nested under it. An `^id` alone on its own line marks the table, quote or list just above it, and one written straight after an embed (`![[photo.png]]^id`) marks that line.
 
-Block ids never show inside an embed. A heading or block the note does not have shows `section not found: Bread#Nope` instead of the whole note.
+In a note, you type in the part where it sits, and it saves to its own file, set off as `editor.noteEmbed` says.
+The rest of the note is out of view and out of reach: select all takes the part, and `Backspace` at its start leaves the text before alone.
+A heading you type in the part stays in view. When something else changes the note, the embed keeps to the part it shows, also beside another section of the same name. If that part is deleted, the embed shows whichever part the name matches, or says there is none.
+Ink a part already holds shows. New ink does not go in there: draw mode works on whole notes.
+The button beside the title opens the note at that part.
+
+A part of the page you are on can be shown; only a part placed inside itself is refused.
+A part the note does not have says so in its place: `there is no section called Nope in Bread`, or `there is no block marked ^nope in Bread`.
+
+In a chat reply, on a card and in an export, a part is a fixed box of rendered text.
+
+## Embed a base in a note
+
+A line holding `![[Name]]` that names a base draws it in the base's own layout, with its own toolbar and the base's name as the title:
+
+```markdown
+![[Books]]
+```
+
+It works as a [query block](../bases/query-block.md) over that base does, so you edit rows where the layout allows.
+To change how the base looks on one page, write a ` ```query ` block with `of: [[Books]]`.
+A `#section` after a base's name is ignored.
+A base draws this way only in notes, not in chat, on card faces or in exports.
 
 ## How does each kind render?
 
@@ -101,8 +127,9 @@ Block ids never show inside an embed. A heading or block the note does not have 
 - Audio. A player at most 420 px wide.
 - Video. A player that fits the editor width.
 - Note. The whole note, live, without its frontmatter; see [Put whole notes on one page](#put-whole-notes-on-one-page).
-- Section or block of a note. Its text as fixed, rendered markdown under a small title bar. A missing note shows `note not found: <target>`, and a read failure shows `failed to load: <target>`.
-- A note inside a chat message. The same fixed box as a section.
+- Section or block of a note. That part, live; see [Embed one section or block of a note](#embed-one-section-or-block-of-a-note).
+- Base. The base's layout, live; see [Embed a base in a note](#embed-a-base-in-a-note).
+- A note or part inside a chat message. A fixed box of rendered markdown under a small title bar. A missing note shows `note not found: <target>`, and a read failure shows `failed to load: <target>`.
 - Broken image. Shows `can't load image: <name>` in place.
 
 An embed that is the only thing on its line, or follows a list marker (`- ![[photo.png]]`), renders as a block. An embed in the middle of text renders inline.
@@ -117,7 +144,7 @@ Drag the bottom-right corner of an image, PDF, video or HTML embed that sits on 
 | PDF, video, HTML | Free width and height | `![[report.pdf\|800x600]]` |
 | Markdown image | Keeps its aspect ratio; width only | `![alt\|300](photo.png)` |
 
-The resize handle is invisible; the pointer changes to a diagonal arrow over the corner. Audio and note embeds do not resize.
+The resize handle is invisible; the pointer changes to a diagonal arrow over the corner. Audio, note and base embeds do not resize.
 
 ## How do I add attachments?
 
@@ -224,11 +251,14 @@ On release, `commitEmbedSize` locates the embed with `view.posAtDOM`, builds the
 If the widget's position cannot be found, the commit is skipped without error.
 A click on an embed's chrome moves the caret onto its source; audio, video, frames, links, the handle and the PDF controls keep their own clicks.
 
-### Whole notes on a page
+### Notes, parts and bases on a page
 
-`embedBlock` hands a whole-note embed to the `mountNote` its host passes; a host that passes none (a chat message) gets the fixed box.
+`embedBlock` hands a note embed, with its `#` part, to the `mountNote` its host passes; a host that passes none (a chat message) gets the fixed box.
 `app/src/Editor.tsx` passes one that mounts `NoteEmbed` around a second `Editor` with its `within` prop set.
-`within.notes` lists the pages around it, which is how `embedProblem` (`embedSpec.ts`) stops a note from holding itself.
+`within.notes` lists the notes and parts around it, which is how `embedProblem` (`embedSpec.ts`) stops one from holding itself.
+`within.section` names the part: `showPart.ts` keeps the rest of the note out of view and out of reach, and `noteSection.ts` finds the part.
+A target that is a base mounts `BaseView` in the same frame.
+`fileGone.ts` drops a shown file as soon as the app deletes it.
 A nested editor saves through the same path as any open note, so one note shown twice merges its edits.
 It keeps no scroll position, takes no pending jump and is not a Tab stop.
 
@@ -245,4 +275,4 @@ On the desktop app a native OS drop arrives as the `bismuth-native-drag` window 
 The folder under the cursor comes from the nearest `data-drop-folder` or `data-drop-root` attribute.
 A tree row dragged into a note uses `descriptorEmbedPath` and `embedFor` in `app/src/dnd/noteRef.ts`.
 
-Source: `app/src/editor/embedBlock.ts`, `app/src/editor/embedSpec.ts`, `app/src/editor/NoteEmbed.tsx`, `app/src/editor/noteParts.ts`, `app/src/editor/noteMenu.ts`, `app/src/editor/noteDrop.ts`, `app/src/editor/embedPlace.ts`, `app/src/combineNotes.ts`, `core/src/noteSection.ts`, `app/src/editor/PdfEmbed.tsx`, `app/src/dropIntake.ts`, `app/src/fileTreeDrop.ts`, `app/src/nativeDropRouting.ts`, `app/src/dnd/noteRef.ts`, `app/src/attachmentPath.ts`, `core/src/files.ts`, `core/src/assetFetch.ts`, `core/src/routes/vault.ts`, `core/src/routes/context.ts`, `core/src/schema/settingsSchema.ts`
+Source: `app/src/editor/embedBlock.ts`, `app/src/editor/embedSpec.ts`, `app/src/editor/NoteEmbed.tsx`, `app/src/editor/noteParts.ts`, `app/src/editor/noteMenu.ts`, `app/src/editor/noteDrop.ts`, `app/src/editor/embedPlace.ts`, `app/src/combineNotes.ts`, `core/src/noteSection.ts`, `app/src/editor/showPart.ts`, `app/src/editor/fileGone.ts`, `app/src/editor/PdfEmbed.tsx`, `app/src/dropIntake.ts`, `app/src/fileTreeDrop.ts`, `app/src/nativeDropRouting.ts`, `app/src/dnd/noteRef.ts`, `app/src/attachmentPath.ts`, `core/src/files.ts`, `core/src/assetFetch.ts`, `core/src/routes/vault.ts`, `core/src/routes/context.ts`, `core/src/schema/settingsSchema.ts`

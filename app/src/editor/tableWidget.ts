@@ -6,6 +6,7 @@
 // The widget root is contenteditable=false so CodeMirror treats it as atomic and
 // leaves its inner selection alone, while ignoreEvent() keeps CM from acting on
 // clicks/keys inside it.
+import { isShown, shownPart } from './showPart'
 import {
     EditorView,
     ViewPlugin,
@@ -485,6 +486,16 @@ export function hasActiveCellEdit(view: EditorView): boolean {
     return !!el.closest?.('[data-cell]')
 }
 
+/** Where a caret on a table goes instead. In an editor that shows one part of its note the line beyond
+ *  the table may be out of view: the caret stays at that end of the part, as it does at the end of a
+ *  note that ends in a table. */
+function offTable(state: EditorState, head: number, prevHead: number, active: number | null): number {
+    const mapped = remapCursorOffTable(state.doc, head, prevHead, active)
+    if (mapped === head || isShown(state, mapped)) return mapped
+    const part = shownPart(state)
+    return part ? (mapped > part.to ? part.to : part.from) : head
+}
+
 /** No "big cursor" beside a table (#59): a USER selection (click / arrow keys) whose cursor
  *  lands on a rendered table block's replaced range — where CodeMirror draws the caret as tall
  *  as the whole widget — is remapped to the nearest line outside the block, directionally, so
@@ -498,12 +509,7 @@ export const tableSelectionGuard = EditorState.transactionFilter.of(tr => {
     if (!tr.newSelection.main.empty) return tr // only a collapsed cursor draws the big caret
     const head = tr.newSelection.main.head
     const active = tr.startState.field(activeTableField, false) ?? null
-    const mapped = remapCursorOffTable(
-        tr.newDoc,
-        head,
-        tr.startState.selection.main.head,
-        active,
-    )
+    const mapped = offTable(tr.state, head, tr.startState.selection.main.head, active)
     if (mapped === head) return tr
     return [tr, { selection: { anchor: mapped } }]
 })
@@ -533,12 +539,7 @@ export const tableUndoSelectionGuard = EditorView.updateListener.of(u => {
     const sel = u.state.selection.main
     if (!sel.empty) return // only a collapsed cursor draws the big caret
     const active = u.state.field(activeTableField, false) ?? null
-    const mapped = remapCursorOffTable(
-        u.state.doc,
-        sel.head,
-        u.startState.selection.main.head,
-        active,
-    )
+    const mapped = offTable(u.state, sel.head, u.startState.selection.main.head, active)
     if (mapped === sel.head) return
     u.view.dispatch({ selection: { anchor: mapped } })
 })

@@ -40,9 +40,8 @@ const BIN_OPTIONS: SelectOption[] = [
 
 /**
  * The ViewBar `config` slot for a chart kind (bar/line/stat/heatmap) — four pickers (x, y,
- * aggregate, bin) written straight back to the base file via `props.onSet`, which the caller
- * (BaseView) turns into `api.setProperty`/`deleteProperty` + a refetch — the same shape
- * as the table's columnWidths write. Only rendered when the base has a write target
+ * aggregate, bin) written back via `props.onSet`, which the caller (BaseView) turns into a write to
+ * the base file, or to the query block for a key the block holds itself. Only rendered when the base has a write target
  * (`basePath` — see Review Focus #5 in the chart-views plan): an inline ```query block with no
  * base file gets no pickers at all, decided by the caller, not here.
  */

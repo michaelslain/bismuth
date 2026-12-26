@@ -211,3 +211,15 @@ test('of: [[ offers bases before notes, and a pick writes one whole link', () =>
 test('look: offers the ways a slice draws', () => {
     expect(classifyQueryLine('look: ho')).toEqual({ kind: 'look', from: 6, query: 'ho' })
 })
+
+test('a chart\'s keys are offered, with the words aggregate and bin take', () => {
+    const keys = complete('```query\n', 9, true)!.options.map(o => o.label)
+    for (const key of ['x', 'y', 'aggregate', 'bin']) expect(keys).toContain(key)
+    for (const [key, words] of [
+        ['aggregate', ['sum', 'avg', 'count', 'min', 'max']],
+        ['bin', ['day', 'week', 'month']],
+    ] as const) {
+        const doc = `\`\`\`query\n${key}: `
+        expect(complete(doc, doc.length)!.options.map(o => o.label)).toEqual([...words])
+    }
+})

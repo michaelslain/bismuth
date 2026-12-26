@@ -56,9 +56,9 @@ test('names each broken part with its own line of the note', async () => {
     expect(await errors('---', 'tags: [a]', 'page-width: big', '---', 'hi')).toEqual([
         '3 page-width: big is not wide, full or a number of pixels, so the note keeps its ordinary width',
     ])
-    expect(await errors('a', ...block('query', 'of: [[Nope]]', '', 'x: date'))).toEqual([
+    expect(await errors('a', ...block('query', 'of: [[Nope]]', '', 'lat: date'))).toEqual([
         '3 query: of: no base called Nope',
-        '5 query: x: is not read in a block, set it in the base',
+        '5 query: lat: is not read in a block, set it in the base',
     ])
     expect(await errors(...block('query', '', 'of: [[Log]]', 'view: bar', 'max: goal'))).toEqual(['5 query: max: no row has "goal"'])
     expect(await errors(...block('query', 'of: [[Log]]', 'days: 3'))).toEqual(['3 query: days: [[Log]] is not a calendar'])
@@ -75,11 +75,14 @@ test('names each broken part with its own line of the note', async () => {
     expect((await errors(...block('vega-lite', '{"data":{"base":"[[Nope]]"},"mark":"bar"}')))[0]).toContain('no base called Nope')
     expect(await errors('![[Friend]] ![[gone.png]]', '![[Log]] ![[Old]]', '![[Nope|300]] ![[Page]] ![[ink.draw]]')).toEqual([
         '1 embed: there is no file called gone.png',
-        '2 embed: Log is a base, show it with a ```query block',
-        '2 embed: Old is a base, show it with a ```query block',
         '3 embed: there is no note called Nope',
         '3 embed: this is the page itself, which cannot be shown inside itself',
         '3 embed: ink.draw cannot be shown inside a note',
+    ])
+    expect(await errors('## Goals', 'Swim.', '![[Page#Goals]]', '## Again', '![[Page#Goals]]', '![[Page#Nope]] ![[Page#^b1]]')).toEqual([
+        '3 embed: this is the section itself, which cannot be shown inside itself',
+        '6 embed: there is no section called Nope in Page',
+        '6 embed: there is no block marked ^b1 in Page',
     ])
     expect((await errors('<button>go</button>'))[0]).toStartWith('1 html: <button> does nothing here')
 })
@@ -130,6 +133,16 @@ test('names a chart whose property no row has, whatever its rows come from', asy
     ])
     expect(await errors(...block('query', 'tasks:', 'view: bar', 'max: goal'))).toEqual(['4 query: max: no row has "goal"'])
     expect(await errors(...block('query', 'of: [[Cal]]', 'view: list', 'days: 3'))).toEqual(['4 query: days: [[Cal]] is not a calendar'])
+})
+
+test('a flat block\'s own x and y are checked against the rows of the base it draws', async () => {
+    expect(await errors(...block('query', 'of: [[Log]]', 'view: bar', 'x: nope', 'y: zip'))).toEqual([
+        '4 query: x: no row has "nope"',
+        '5 query: y: no row has "zip"',
+    ])
+    expect(await errors(...block('query', 'of: [[Log]]', 'view: bar', 'x: note.date', 'y: pages', 'aggregate: avg', 'bin: week'))).toEqual([])
+    expect(await errors(...block('query', 'of: [[Log]]', 'view: bar', 'y: zip', 'aggregate: count'))).toEqual([])
+    expect(await errors(...block('query', 'of: [[Log]]', 'view: table', 'x: nope'))).toEqual([])
 })
 
 test('a whole base in a block is named on the line of the key', async () => {

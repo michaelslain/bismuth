@@ -795,6 +795,16 @@ describe('the builder keeps how a block is shown', () => {
         }
         expect(back('of: [[Books]]\ntitle: "Read" vs "Unread"')).toContain('title: "Read" vs "Unread"')
     })
+    test('a chart\'s own axes are written back, flat and as a config', () => {
+        const body = 'of: [[Log]]\nview: bar\nx: note.part\ny: pages read\naggregate: avg\nbin: week'
+        expect(isBuilderRepresentable(body)).toBe(true)
+        expect(back(body)).toBe(body)
+        const config = 'source: notes\nview: bar\nx: part\ny: learned\naggregate: max\nbin: month'
+        expect(isBuilderRepresentable(config)).toBe(true)
+        expect(yamlParse(back(config))).toEqual(yamlParse(config))
+        expect(isBuilderRepresentable('of: [[Log]]\nview: bar\naggregate: median')).toBe(false)
+        expect(isBuilderRepresentable('source: notes\nview: bar\ny: [a, b]')).toBe(false)
+    })
     test('a block with an option that cannot be read is left to its source', () => {
         expect(isBuilderRepresentable('source: notes\nview: bar\nmax: 0\ngauge: dial')).toBe(false)
         expect(isBuilderRepresentable('source: notes\nview: tree\nparent: [a, b]')).toBe(false)

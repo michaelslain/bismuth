@@ -50,6 +50,7 @@ import {
     watchColumns,
 } from './columnHost'
 import { CARD_GAP, MARGIN_RESERVE, marginFits } from './commentStack'
+import { isShown } from './showPart'
 
 // A side by side column (columnsBlock.ts) draws the comments in its own text. Their numbers, the
 // cards and which card is open are the note's: a column asks the note's editor to open one, and the
@@ -316,7 +317,12 @@ export function addCommentInLastEditor(): void {
 
 // ── the margin layer ────────────────────────────────────────────────────────────────────────────
 
+/** The comments that have a card: in a note that shows one part (showPart.ts), those in it. */
+export const shownComments = (state: EditorState): NoteComment[] =>
+    state.field(commentsField).filter(c => isShown(state, c.from))
+
 export type CommentLayerSnapshot = {
+    /** The comments with a card, each under its number `n` in the note. */
     comments: NoteComment[]
     /** True when the pane has room for cards beside the prose column. */
     wide: boolean
@@ -386,7 +392,7 @@ function layerPlugin(mount: MountCommentLayer) {
             snapshot: CommentLayerSnapshot
             constructor(readonly view: EditorView) {
                 this.snapshot = {
-                    comments: view.state.field(commentsField),
+                    comments: shownComments(view.state),
                     wide: false,
                     left: 0,
                     tops: [],
@@ -505,7 +511,8 @@ function layerPlugin(mount: MountCommentLayer) {
             }
             read(view: EditorView): CommentLayerSnapshot {
                 const state = view.state
-                const comments = state.field(commentsField)
+                const all = state.field(commentsField)
+                const comments = shownComments(state)
                 const ui = state.field(uiField)
                 const scroller = view.scrollDOM
                 const sr = scroller.getBoundingClientRect()
@@ -526,13 +533,14 @@ function layerPlugin(mount: MountCommentLayer) {
                         : block
                     return line.top + docTop
                 }
-                const open = openTarget(state)
+                const target = openTarget(state)
+                const open = typeof target === 'number' && !comments.some(c => c.n === target) ? null : target
                 let anchor: CommentLayerSnapshot['anchor'] = null
                 const anchorPos =
                     open === 'new'
                         ? ui.draft!.to
                         : open != null
-                          ? comments[open - 1].to
+                          ? all[open - 1].to
                           : null
                 if (anchorPos != null) {
                     const at = placeInNote(view, anchorPos)

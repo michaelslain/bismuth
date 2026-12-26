@@ -8,6 +8,7 @@ import {
     computeSizeEdit,
     pageIndexFromFragment,
     embeddedNotePath,
+    embedKey,
     embedProblem,
 } from './embedSpec'
 
@@ -218,10 +219,22 @@ test('embeddedNotePath: a name, a path or a name with .md finds the note, anythi
     expect(embeddedNotePath('Nope', notes)).toBeNull()
 })
 
-test('embedProblem: a missing note only once the names are in, and a note never inside itself', () => {
-    expect(embedProblem('Nope', null, ['C.md'], false)).toBeUndefined()
-    expect(embedProblem('Nope', null, ['C.md'], true)).toContain('Nope')
-    expect(embedProblem('A', 'A.md', ['C.md'], true)).toBeUndefined()
-    expect(embedProblem('C', 'C.md', ['C.md', 'A.md'], true)).toBeDefined()
-    expect(embedProblem('Books', 'Books.md', ['C.md'], true, true)).toContain('query block')
+describe('embedProblem', () => {
+    const at = { target: 'A', file: 'A.md', around: ['C.md'], known: true }
+    test('a missing note only once the names are in, and a note never inside itself', () => {
+        expect(embedProblem({ ...at, file: null, known: false })).toBeUndefined()
+        expect(embedProblem({ ...at, target: 'Nope', file: null })).toContain('Nope')
+        expect(embedProblem(at)).toBeUndefined()
+        expect(embedProblem({ ...at, around: ['A.md', 'C.md'] })).toContain('inside that note')
+    })
+    test('a section of a note around it shows, and never inside itself', () => {
+        const goals = { ...at, section: 'Goals' }
+        expect(embedProblem({ ...goals, around: ['A.md'] })).toBeUndefined()
+        expect(embedProblem({ ...goals, around: ['A.md', embedKey('A.md', 'goals ')] })).toContain('inside that section')
+        expect(embedProblem({ ...at, around: [embedKey('A.md', 'Goals')] })).toBeUndefined()
+    })
+    test('a missing section or block is named', () => {
+        expect(embedProblem({ ...at, section: 'Goals', noSection: true })).toBe('there is no section called Goals in A')
+        expect(embedProblem({ ...at, section: '^b1', noSection: true })).toBe('there is no block marked ^b1 in A')
+    })
 })

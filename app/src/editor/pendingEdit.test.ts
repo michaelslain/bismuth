@@ -317,3 +317,16 @@ describe('the stash of a note renamed outside the app', () => {
         expect(d.files['b.md']).toBe(stash.base)
     })
 })
+
+test('typing kept from a deleted note goes back into that note alone', () => {
+    const edit = { path: 'a.md', text: 'text and more', base: 'text', at: Date.now(), deleted: true }
+    const store = memoryStore()
+    stashPendingEdit(store, 'k', edit)
+    expect(readPendingEdit(store, 'k')).toEqual(edit)
+    expect(planRecovery(edit, 'text')).toEqual({ action: 'apply', text: 'text and more', conflict: false })
+    expect(planRecovery(edit, '')).toEqual({ action: 'drop' })
+    expect(planRecovery(edit, 'a new note')).toEqual({ action: 'drop' })
+    const known = { ...edit, file: 'f1' }
+    expect(planRecovery(known, 'above\ntext', 'f1').action).toBe('apply')
+    expect(planRecovery(known, 'above\ntext', 'f2')).toEqual({ action: 'drop' })
+})

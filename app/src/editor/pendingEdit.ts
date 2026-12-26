@@ -24,6 +24,8 @@ export interface PendingEdit {
     file?: string
     /** `Date.now()` at the stash. */
     at: number
+    /** Typed in a note as it was deleted: for that note alone, back as it was. */
+    deleted?: boolean
 }
 
 export interface EditStore {
@@ -74,7 +76,7 @@ export function readPendingEdit(
             now - v.at <= STASH_MAX_AGE_MS
         ) {
             const file = typeof v.file === 'string' ? { file: v.file } : {}
-            return { path: v.path, text: v.text, base: v.base, ...file, at: v.at }
+            return { path: v.path, text: v.text, base: v.base, ...file, at: v.at, ...(v.deleted === true ? { deleted: true } : {}) }
         }
         store.removeItem(key)
     } catch {
@@ -137,8 +139,10 @@ function holdsEdit(edit: PendingEdit, disk: string): boolean {
     return after !== '' || removed === '' || !disk.slice(head.length).startsWith(removed)
 }
 
-/** What opening a note does with its stash, given the file as it is now. */
-export function planRecovery(edit: PendingEdit, disk: string): Recovery {
+/** What opening a note does with its stash, given the file as it is now and which file that is. */
+export function planRecovery(edit: PendingEdit, disk: string, file?: string): Recovery {
+    // A new note of the same name is not the one that was deleted.
+    if (edit.deleted && (!disk || (disk !== edit.base && (!edit.file || edit.file !== file)))) return { action: 'drop' }
     // The write got through (a keep-alive request that landed), or the file already holds it.
     if (disk === edit.text || holdsEdit(edit, disk)) return { action: 'drop' }
     const merge = threeWayMerge(edit.base, edit.text, disk)

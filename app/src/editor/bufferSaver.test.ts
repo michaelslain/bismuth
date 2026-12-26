@@ -3,7 +3,7 @@
 // The save path of one note buffer, against an in-memory vault that behaves like core's PUT /file
 // (an optional `baseText` makes the write conditional). The cases are the ways typing met a file
 // another writer had changed: a save that outlives its note, two saves in a row, a writer racing
-// the write.
+// the write, a note deleted under the editor.
 
 import { describe, expect, test } from 'bun:test'
 import { createBufferSaver, type CheckedWrite, type SaveIO } from './bufferSaver'
@@ -349,5 +349,162 @@ describe('which file the text came from', () => {
         expect(seen).toEqual(['mine', 'rewritten'])
         expect(disk).toBe('typed\none\nagent\n')
         expect(saver.baseFile()).toBe('saved')
+    })
+})
+
+describe('a save of a note deleted in the app', () => {
+    const typed = `${A0}typed\n`
+
+    test('writes nothing, tells no hook and leaves the anchor alone', async () => {
+        const v = vault({})
+        const saver = createBufferSaver(v.io)
+        saver.switchBuffer()
+        saver.setBase(A0, 'mine')
+        const calls: string[] = []
+        const out = await saver.save('a.md', typed, {
+            deleted: () => true,
+            where: p => p,
+            onMerged: () => calls.push('merged'),
+            nextBase: () => {
+                calls.push('base')
+                return 'x'
+            },
+        })
+        expect(v.files).toEqual({})
+        expect(v.log).toEqual([])
+        expect(calls).toEqual([])
+        expect(out).toEqual({ path: 'a.md', finalText: typed, conflicted: false, live: true, dropped: true })
+        expect(saver.base()).toBe(A0)
+        expect(saver.baseFile()).toBe('mine')
+    })
+
+    test('a delete landing between the read and the write is heard at the refused write', async () => {
+        const v = vault({ 'a.md': A0 })
+        let gone = false
+        const saver = createBufferSaver({
+            ...v.io,
+            writeChecked: async (path, contents, baseText) => {
+                if (!gone) {
+                    gone = true
+                    delete v.files[path]
+                }
+                return v.io.writeChecked(path, contents, baseText)
+            },
+        })
+        saver.switchBuffer()
+        saver.setBase(A0)
+        const out = await saver.save('a.md', typed, { deleted: () => gone })
+        expect(v.files).toEqual({})
+        expect(v.log).toEqual([])
+        expect(out).toMatchObject({ dropped: true, conflicted: false, finalText: typed })
+        expect(saver.base()).toBe(A0)
+    })
+
+    test('a delete behind a run of refused writes stops the unchecked write', async () => {
+        const v = vault({ 'a.md': A0 })
+        let writes = 0
+        let gone = false
+        const saver = createBufferSaver({
+            ...v.io,
+            writeChecked: async (path, contents, baseText) => {
+                // another writer every time, then the delete at the last checked write
+                if (++writes < 5) v.files[path] = `${A0}raced ${writes}\n`
+                else {
+                    gone = true
+                    delete v.files[path]
+                }
+                return v.io.writeChecked(path, contents, baseText)
+            },
+        })
+        saver.switchBuffer()
+        saver.setBase(A0)
+        const out = await saver.save('a.md', typed, { deleted: () => gone })
+        expect(writes).toBe(5)
+        expect(v.files).toEqual({})
+        expect(v.log).toEqual([])
+        expect(out.dropped).toBe(true)
+    })
+
+    test('a move still wins over a delete', async () => {
+        const v = vault({ 'b.md': A0 })
+        const saver = createBufferSaver(v.io)
+        saver.setBase(A0)
+        const out = await saver.save('a.md', typed, {
+            where: p => (p === 'a.md' ? 'b.md' : p),
+            deleted: () => true,
+        })
+        expect(v.files).toEqual({ 'b.md': typed })
+        expect(out).toMatchObject({ path: 'b.md', dropped: false })
+    })
+
+    test('a note moved and then deleted stays gone from both paths', async () => {
+        const v = vault({})
+        const saver = createBufferSaver(v.io)
+        saver.setBase(A0)
+        const out = await saver.save('a.md', typed, {
+            where: p => (p === 'a.md' ? 'b.md' : p),
+            deleted: () => true,
+        })
+        expect(v.files).toEqual({})
+        expect(out).toMatchObject({ path: 'b.md', dropped: true })
+    })
+
+    test('text still at the path, from a delete that failed or was undone, is saved to', async () => {
+        const v = vault({ 'a.md': `${A0}agent line\n` })
+        const saver = createBufferSaver(v.io)
+        saver.setBase(A0)
+        const out = await saver.save('a.md', A0.replace('first', 'first typed'), { deleted: () => true })
+        expect(v.files['a.md']).toBe(`${A0.replace('first', 'first typed')}agent line\n`)
+        expect(out.dropped).toBe(false)
+    })
+
+    test('an absent file nobody deleted in the app is written with the typing', async () => {
+        const v = vault({})
+        const saver = createBufferSaver(v.io)
+        saver.setBase(A0)
+        const out = await saver.save('a.md', typed, { deleted: () => false })
+        expect(v.files).toEqual({ 'a.md': 'typed\n' }) // the letters typed, merged into nothing
+        expect(out.dropped).toBe(false)
+    })
+
+    test('a note that was empty is not made again', async () => {
+        const v = vault({})
+        const saver = createBufferSaver(v.io)
+        saver.setBase('')
+        const out = await saver.save('a.md', 'typed\n', { deleted: () => true })
+        expect(v.files).toEqual({})
+        expect(v.log).toEqual([])
+        expect(out.dropped).toBe(true)
+    })
+
+    test('a read that fails is not an absent file', async () => {
+        const v = vault({ 'a.md': '' })
+        const saver = createBufferSaver({
+            ...v.io,
+            read: async () => {
+                throw new Error('offline')
+            },
+        })
+        saver.setBase('')
+        const out = await saver.save('a.md', 'typed\n', { deleted: () => true })
+        expect(v.files['a.md']).toBe('typed\n')
+        expect(out.dropped).toBe(false)
+    })
+
+    test('saves queued behind a dropped one are dropped too, and an undo saves against the same anchor', async () => {
+        const v = vault({})
+        const saver = createBufferSaver(v.io)
+        saver.setBase(A0)
+        const hooks = { deleted: () => true }
+        const [first, second] = await Promise.all([
+            saver.save('a.md', `${A0}one\n`, hooks),
+            saver.save('a.md', `${A0}two\n`, hooks),
+        ])
+        expect([first.dropped, second.dropped]).toEqual([true, true])
+        expect(v.files).toEqual({})
+        v.files['a.md'] = A0 // Undo brings the note back
+        const third = await saver.save('a.md', `${A0}three\n`, hooks)
+        expect(v.files['a.md']).toBe(`${A0}three\n`)
+        expect(third).toMatchObject({ dropped: false, conflicted: false })
     })
 })

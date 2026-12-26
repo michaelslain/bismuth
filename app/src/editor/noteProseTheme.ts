@@ -35,24 +35,25 @@ export const noteProseTheme = EditorView.theme({
 // bottom scroll space go (the host spaces what sits around it), and the content box moves left by CodeMirror's line inset (its
 // base theme's `.cm-line` padding-left, 6px) so a plain line's first glyph sits on the note
 // column's edge, where the host's own text starts (`left`, not a margin; see below); list lines keep their inline indents relative
-// to it. Highest precedence so it wins over editorTheme's `height: 100%` / `overflow: auto` /
+// to it. Only the editor's own content moves: a side by side column is an editor inside that content,
+// and moves with it. Highest precedence so it wins over editorTheme's `height: 100%` / `overflow: auto` /
 // content padding.
 const CM_LINE_INSET_PX = 6
 export const fitContentTheme = Prec.highest(
     EditorView.theme({
         '&': { height: 'auto' },
         '.cm-scroller': { overflow: 'visible' },
-        // `left`, not a negative margin: the scroller centres the content box, and a margin only
-        // moves a centred box by half its size.
         '.cm-content': {
             paddingTop: '0',
             paddingBottom: '0',
             position: 'relative',
-            left: `-${CM_LINE_INSET_PX}px`,
             // The scroller is `overflow: visible` here, so nothing else stops a wide block widening
             // the host: the content box holds the host's width and the block scrolls inside it.
             minWidth: '0',
         },
+        // `left`, not a negative margin: the scroller centres the content box, and a margin only
+        // moves a centred box by half its size.
+        '& > .cm-scroller > .cm-content': { left: `-${CM_LINE_INSET_PX}px` },
     }),
 )
 

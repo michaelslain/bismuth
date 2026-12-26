@@ -6,7 +6,9 @@ import {
     commentsField,
     wordEndFrom,
     noteComments,
+    shownComments,
 } from './comments'
+import { showPart } from './showPart'
 
 const DOC = [
     'An inline one %%check this%% here.',
@@ -104,4 +106,19 @@ describe('wordEndFrom', () => {
         expect(wordEndFrom('cafe\u0301 au lait', 1)).toBe(5))
     test('an astral letter stays in its word, stepped by code point', () =>
         expect(wordEndFrom('ab\u{1D49C}cd ef', 0)).toBe(6))
+})
+
+describe('comments in a note that shows one part', () => {
+    const NOTE = '# A\nbefore %%one%%\n\n# B\nin ==here==%%two%%\n\n# C\nafter %%three%%'
+
+    test('only those in the part have a card, under their number in the note', () => {
+        const state = EditorState.create({ doc: NOTE, extensions: [noteComments(), showPart('B')] })
+        expect(state.field(commentsField)).toHaveLength(3)
+        expect(shownComments(state).map(c => c.n)).toEqual([2])
+    })
+
+    test('a note that shows whole has them all', () => {
+        const state = EditorState.create({ doc: NOTE, extensions: noteComments() })
+        expect(shownComments(state).map(c => c.n)).toEqual([1, 2, 3])
+    })
 })

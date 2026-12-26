@@ -4,7 +4,7 @@
 // CompletionSource that reads the editor state, builds the option rows, and applies the
 // chosen snippet — mirroring queryComplete.ts. Added to the ONE shared override array in
 // autocomplete.ts (a second autocompletion() would conflict).
-import { columnHostFacet, takesColumns } from './columnHost'
+import { columnHostFacet, takesColumns, takesParts } from './columnHost'
 import {
     pickedCompletion,
     startCompletion,
@@ -54,7 +54,9 @@ function dateItem(): SlashItem {
  *  neither of which passes it through `vaultCompletion`/`markdownEditingExtensions`) — gates the
  *  items that act on a note: "Query builder" opens a modal that needs to know which note will host
  *  the resulting ```query block, and "Template" inserts into the last-focused note. A surface with
- *  no host note never offers either. */
+ *  no host note never offers either.
+ *
+ *  Parts, and the blocks and embeds only a note draws, are offered only where `takesParts` is set. */
 export function slashSource(
     inFrontmatter: (ctx: CompletionContext) => boolean,
     getHostPath?: () => string | null,
@@ -90,6 +92,7 @@ export function slashSource(
         if (!getHostPath)
             pool = pool.filter(i => i.action === undefined)
         if (!context.state.facet(takesColumns)) pool = pool.filter(i => !i.columns)
+        if (!context.state.facet(takesParts)) pool = pool.filter(i => !i.part && !i.noteDrawn)
         const items = filterSlashItems([...pool, dateItem()], match.query)
 
         const options: IconedCompletion[] = items.map(item => ({

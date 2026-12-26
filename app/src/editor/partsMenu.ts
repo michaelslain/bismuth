@@ -4,7 +4,7 @@
 import { startCompletion } from '@codemirror/autocomplete'
 import type { EditorState, TransactionSpec } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
-import { columnHostFacet, propertiesOf, takesColumns, takesEdits } from './columnHost'
+import { columnHostFacet, propertiesOf, takesEdits, takesParts } from './columnHost'
 import { columnsIn, outsideColumns } from './columnsDoc'
 import type { EditorMenuItem } from './contextMenu'
 import { placeOnPage } from './embedPlace'
@@ -80,7 +80,7 @@ export function insertBlock(state: EditorState, pos: number, snippet: string, be
 export function partMenuItems(view: EditorView): EditorMenuItem[] {
     const place = () => placeOnPage(view, view.state.selection.main.head)
     const on = place().view
-    if (!on.state.facet(takesColumns) || !takesEdits(on.state)) return []
+    if (!on.state.facet(takesParts) || !takesEdits(on.state)) return []
     return [
         {
             label: 'Add a part',

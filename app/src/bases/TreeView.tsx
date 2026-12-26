@@ -37,7 +37,11 @@ const TreeView: Component<ChartViewProps> = props => {
             <div class={styles.tree}>
                 <Switch fallback={<AsciiTree rows={typed()} onSelect={open} />}>
                     <Match when={props.result.view.tree === 'boxes'}>
-                        <Diagram lang="mermaid" source={treeDiagram(rows())} />
+                        <Diagram
+                            lang="mermaid"
+                            source={treeDiagram(rows())}
+                            onNode={node => open(node.slice(1))}
+                        />
                     </Match>
                     <Match when={props.result.view.tree === 'dots'}>
                         <For each={rows()}>

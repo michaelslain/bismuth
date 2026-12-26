@@ -54,6 +54,7 @@ import {
 } from './editor/tableState'
 import { foldBlocks } from './editor/foldBlocks'
 import { queryBlock, queryScrollPinActive } from './editor/queryBlock'
+import { BaseView } from './bases/BaseView'
 import { blockHeightRecorder } from './editor/blockHeightRecorder'
 import { graphBlock } from './editor/graphBlock'
 import { liveGraphBlock } from './editor/liveGraphBlock'
@@ -70,9 +71,12 @@ import { taskFold, reorderAroundLine } from './editor/taskFold'
 import { embedBlock, type MountNote } from './editor/embedBlock'
 import { mountSolidSoon } from './editor/solidWidget'
 import { wikilinkOpenPath } from './editor/wikilink'
-import { isBasePath, isBaseText } from '../../core/src/bases/baseFile'
+import { isBaseText } from '../../core/src/bases/baseFile'
+import type { QueryBlock } from '../../core/src/bases/types'
 import { embedPlaceFacet, type EmbedPlace } from './editor/embedPlace'
-import { embeddedNotePath, embedProblem } from './editor/embedSpec'
+import { embeddedNotePath, embedKey, embedProblem } from './editor/embedSpec'
+import { createFileGone } from './editor/fileGone'
+import { partGone, sectionAt, shownPart, showPart, showPartInColumn } from './editor/showPart'
 import { openNote } from './ui/openNote'
 import NoteEmbed from './editor/NoteEmbed'
 import { completionTheme } from './editor/completionDisplay'
@@ -93,7 +97,7 @@ import { InkOverlay } from './editor/InkOverlay'
 import { settingsSchemaFor } from '../../core/src/schema/themedSettingsSchema'
 import { customThemes, customThemeOverrides } from './customThemes'
 import { propertySchemas, noteSchemaForText } from './propertyRegistry'
-import { findHeadingLineIndex, type NoteCandidate } from './editor/wikilink'
+import { findHeadingLineIndex, knownBasePaths, pickBasePath, type NoteCandidate } from './editor/wikilink'
 import { findBlockLines } from '../../core/src/noteSection'
 import type { MemoryCandidate } from '../../core/src/memoryRef'
 import { takePendingAnchor, clearPendingAnchor } from './pendingAnchor'
@@ -158,7 +162,7 @@ import {
 } from './editor/tableWidget'
 import { baseAfterSave, threeWayMerge } from './editor/saveReconcile'
 import { createBufferSaver } from './editor/bufferSaver'
-import { followMoves, moveMark, renamedSince } from './editor/moveTrail'
+import { deletedSince, followMoves, moveMark, renamedSince } from './editor/moveTrail'
 import { originOf } from './fileOrigin'
 import {
     clearPendingEdit,
@@ -190,7 +194,7 @@ import {
 import { autoCloseBrackets } from './editor/autoCloseBrackets'
 import { MATH_FIELD_KEYBINDINGS } from './editor/mathFields'
 import { cursor } from './editor/cursorTheme'
-import { noteEditorAt, noteViewOf, stillThere } from './editor/columnHost'
+import { noteEditorAt, noteViewOf, stillThere, takesParts } from './editor/columnHost'
 import { moveText } from './editor/moveText'
 import { dictationSpot } from './editor/dictationSpot'
 import { stopOnDismiss } from './voice/dictationKeys'
@@ -753,10 +757,13 @@ function revealHeading(
         })
         return true
     }
-    const idx = findHeadingLineIndex(
+    const plain = findHeadingLineIndex(
         view.state.doc.toString().split('\n'),
         heading,
     )
+    // `Parent#Child` names a heading inside another's section (noteSection.ts).
+    const nested = plain < 0 ? sectionAt(view.state.doc, heading) : null
+    const idx = nested ? view.state.doc.lineAt(nested.from).number - 1 : plain
     if (idx < 0) return false
     const pos = view.state.doc.line(idx + 1).from
     view.dispatch({
@@ -811,11 +818,17 @@ export function Editor(props: {
      *  host can scroll the editor together with what follows it (a daemon page's reply thread).
      *  Read once at view creation. */
     fitContent?: boolean
-    /** Set for a note shown inside another (`![[Name]]`), with `fitContent`: the paths of the notes
-     *  around it, outermost first, and where it sits in the nearest one. Here the editor takes the width it is given without the page's own margins, and the
+    /** Set for a note shown inside another (`![[Name]]`), with `fitContent`: the notes around it
+     *  (`embedKey`), outermost first, where it sits in the nearest one, and the part of it to show
+     *  when not all of it (`![[Name#Heading]]`, `![[Name#^id]]`). Here the editor takes the width it is given without the page's own margins, and the
      *  pane's scroll spot, heading jumps and Tab landing stay with the outermost note. Read once at
-     *  view creation. */
-    within?: { notes: readonly string[]; place: () => EmbedPlace | null }
+     *  view creation. `onPartGone`: the part was taken out of the note while it showed. */
+    within?: {
+        notes: readonly string[]
+        place: () => EmbedPlace | null
+        section?: string
+        onPartGone?: () => void
+    }
     /** Display only: the user cannot type into the buffer, while programmatic updates (an
      *  external rewrite arriving over SSE) still land. For a buffer someone else writes, e.g. a
      *  daemon page's draft, which changes by replying, not by editing. Read once at view creation. */
@@ -960,7 +973,8 @@ export function Editor(props: {
     }
     const onDrawKey = (e: KeyboardEvent): void => {
         if (e.repeat) return
-        if (!isInkable(currentPath())) return
+        // New ink is laid over the whole page, so a part of a note shows what it has and takes none.
+        if (!isInkable(currentPath()) || props.within?.section) return
         if (!matchesKeybinding(e, settings.keybindings['toggle-draw-mode']))
             return
         e.preventDefault()
@@ -999,9 +1013,11 @@ export function Editor(props: {
         void window.dispatchEvent(new CustomEvent('bismuth-moved', { detail: { from, to, outside: true } }))
     const saveNow = async (path: string, text: string): Promise<string> => {
         const stashMark = stashes.mark() // a stash made after this point holds a newer buffer than `text`
+        const [base, file] = [saver.base(), saver.baseFile()]
         const movesFrom = bufferMoveMark // read now: a note switch moves the mark on before this save lands
-        const { path: landed, finalText, conflicted, live } = await saver.save(path, text, {
+        const { path: landed, finalText, conflicted, live, dropped } = await saver.save(path, text, {
             where: p => followMoves(p, movesFrom),
+            deleted: () => deletedSince(path, movesFrom),
             onRenamed: renamedOutside,
             onMerged: merged => {
                 lastSavedText = merged // record before the write so a fast SSE echo still matches
@@ -1020,7 +1036,14 @@ export function Editor(props: {
                 'This note changed elsewhere while you were editing — your edits were kept, but check nearby content for an overwritten external change.',
             )
         }
-        stashes.clearCovered(editStore(), pendingKeyFor(path), stashMark) // what was stashed before this save is on disk now
+        if (dropped) {
+            // Typed too late for the trash to hold it: kept for the note, should the delete be undone.
+            if (live) stashBuffer(path, text, saver.base() ?? text, true)
+            else stashBuffer(path, text, base ?? text, true, { file }) // another note is open by now
+            return finalText
+        }
+        // What was stashed before this save is on disk now.
+        stashes.clearCovered(editStore(), pendingKeyFor(path), stashMark)
         primeNoteCache(landed, finalText) // keep the body cache warm so a reopen is instant
         // The merge may have pulled in a disjoint external edit the visible buffer doesn't show yet
         // (e.g. the live-evidence typo fix) — reconcile it into the view so the screen matches disk.
@@ -1049,10 +1072,10 @@ export function Editor(props: {
     // (editor/pendingEdit.ts): one slot per note, scoped to this vault.
     const editStore = () => (typeof localStorage === 'undefined' ? undefined : localStorage)
     const pendingKeyFor = (path: string) => pendingEditKey(stashScope ?? apiBase(), path)
-    const stashBuffer = (path: string, text: string, base: string): void => {
+    const stashBuffer = (path: string, text: string, base: string, deleted = false, of: { file?: string } = { file: saver.baseFile() }): void => {
         const key = pendingKeyFor(path)
         stashes.stamp(key)
-        stashPendingEdit(editStore(), key, { path, text, base, file: saver.baseFile(), at: Date.now() })
+        stashPendingEdit(editStore(), key, { path, text, base, file: of.file, at: Date.now(), ...(deleted ? { deleted } : {}) })
     }
     void ensureStashScope()
 
@@ -1074,7 +1097,7 @@ export function Editor(props: {
         const diskFile = originOf(path, disk)
         // Another file is at the name now, or none: ask core whether the note the typing is for was renamed
         // outside the app. The save is checked against the text the typing started from, so it changes nothing.
-        if (stash.file && stash.file !== diskFile && disk !== stash.text) {
+        if (!stash.deleted && stash.file && stash.file !== diskFile && disk !== stash.text) {
             const probe = await api.writeChecked(path, stash.base, stash.base, { from: stash.file }).catch(() => null)
             if (probe?.conflict && probe.movedTo !== undefined) {
                 const done = await landStash(stash, probe.movedTo, {
@@ -1093,7 +1116,7 @@ export function Editor(props: {
             }
         }
         if (view !== v) return // the buffer went away while the file was read: the stash stays
-        const plan = planRecovery(stash, disk)
+        const plan = planRecovery(stash, disk, diskFile)
         if (plan.action === 'drop') {
             clearPendingEdit(editStore(), key)
             return
@@ -1129,7 +1152,7 @@ export function Editor(props: {
     // FileView keyed on the path and never refreshes, so a rebuild seeded from it reverts every
     // edit made since the note opened. Captured in the effect's cleanup, spent by the next run.
     // See editor/rebuildSeed.ts for the rule and the measurement.
-    let carriedDoc: { path: string; text: string } | null = null
+    let carriedDoc: { path: string; text: string; part: { from: number; to: number } | null } | null = null
 
     // The note, or a folder it is in, moves: the editor built at the new path opens on the text that is on
     // screen, typing that is not saved yet included, since the file is not there yet.
@@ -1580,7 +1603,7 @@ export function Editor(props: {
             // Carry this buffer's LIVE document to whatever the effect builds next. Read before
             // the destroy, tagged with `path` so another note's text can never seed this one.
             carriedDoc =
-                view && path ? { path, text: view.state.doc.toString() } : null
+                view && path ? { path, text: view.state.doc.toString(), part: partGone(view.state) ? null : shownPart(view.state) } : null
             const [carriedBase, carriedFile] = [saver.base(), saver.baseFile()]
             flushSave(false)
             // Renamed in Finder under the caret: the editor built at the note's new path takes it over.
@@ -1617,6 +1640,7 @@ export function Editor(props: {
         // `path`, so another note's text can never seed this one.
         const carried =
             carriedDoc && carriedDoc.path === path ? carriedDoc.text : null
+        const carriedPart = carried === null ? undefined : (carriedDoc?.part ?? undefined)
         carriedDoc = null
         if (pathChanged) {
             // A DIFFERENT buffer, and the only case any of this belongs to. A rebuild of the same
@@ -2074,6 +2098,7 @@ export function Editor(props: {
         ]
         // A column adds what the note's own base gives the text around it.
         const columnExtras = (): Extension[] => [
+            showPartInColumn(),
             keybindingsCompartment.extension,
             tableSelectionGuard,
             editorContextMenu(),
@@ -2088,49 +2113,98 @@ export function Editor(props: {
             }),
         ]
         // A note shown inside this one is an editor of its own file, so it works and saves as it does
-        // in a pane of its own.
-        const mountNote: MountNote = (el, target, place) =>
+        // in a pane of its own; a part of one is that editor with the rest of the note out of view. A
+        // base draws as a query block over it does.
+        const mountNote: MountNote = (el, target, place, section) =>
             mountSolidSoon(el, () => {
-                const around = [...(props.within?.notes ?? []), path]
+                const around = [...(props.within?.notes ?? []), embedKey(path, props.within?.section)]
                 const found = createMemo(() => embeddedNotePath(target, props.noteNames()))
+                const gone = createFileGone(found)
+                const [again, setAgain] = createSignal(0)
                 // Not among the names (they are still loading, the note is that new, or it was just
                 // deleted): read again as a path, past the cache, so a deleted note is seen to be gone
                 // and typing cannot bring its file back.
                 const wanted = createMemo(
-                    () => ({ path: found() ?? target.replace(/(\.md)?$/i, '.md'), listed: !!found() }),
+                    () => ({ path: found() ?? target.replace(/(\.md)?$/i, '.md'), listed: !!found(), again: again() }),
                     undefined,
-                    { equals: (a, b) => a.path === b.path && a.listed === b.listed },
+                    { equals: (a, b) => a.path === b.path && a.listed === b.listed && a.again === b.again },
                 )
-                const [read] = createResource(wanted, async ({ path, listed }) => ({
+                const [read] = createResource(wanted, async ({ path, listed, again }) => ({
                     path,
                     listed,
-                    text: await Promise.resolve(listed ? readNoteCached(path) : api.read(path, { fresh: true })).catch(() => ''),
+                    text: await Promise.resolve(listed && !again ? readNoteCached(path) : api.read(path, { fresh: true })).catch(() => ''),
                 }))
-                const file = () => found() ?? (read.latest?.text && !read.latest.listed ? read.latest.path : null)
-                const isBase = () => (file() ? isBaseText(read.latest?.text ?? '') : isBasePath(wikilinkOpenPath(target, null)))
+                const file = () =>
+                    gone() ? null : (found() ?? (read.latest?.text && !read.latest.listed ? read.latest.path : null))
+                const base = () => {
+                    if (file()) return isBaseText(read.latest?.text ?? '') ? file() : null
+                    const named = pickBasePath(target, knownBasePaths())
+                    return !gone() && named && knownBasePaths().includes(named) ? named : null
+                }
+                const baseView = createMemo<QueryBlock | undefined>(() => {
+                    const ref = base()
+                    return ref ? { source: { kind: 'base', ref }, as: 'table' } : undefined
+                })
+                const noSection = () =>
+                    !!section && !!read.latest?.text && !sectionAt(Text.of(read.latest.text.split(/\r\n?|\n/)), section)
                 const problem = () =>
-                    embedProblem(target, file(), around, props.noteNames().length > 0 && !read.loading, isBase())
+                    base()
+                        ? undefined
+                        : embedProblem({
+                              target,
+                              section,
+                              file: file(),
+                              around,
+                              known: gone() || (props.noteNames().length > 0 && !read.loading),
+                              noSection: noSection(),
+                          })
+                // The part may be written later: look again when the vault changes.
+                onCleanup(onServerChange(() => noSection() && setAgain(n => n + 1)))
+                const reveal = () => {
+                    const at = place()
+                    if (!at) return
+                    at.view.dispatch({ selection: { anchor: at.pos } })
+                    at.view.focus()
+                }
+                const name = target.split('/').pop()!.replace(/\.md$/i, '').replace(/\.base\.jsonl$/i, '')
                 return (
                     <NoteEmbed
-                        name={target.split('/').pop()!.replace(/\.md$/i, '')}
-                        onOpen={() => openNote(file() ?? wikilinkOpenPath(target, null))}
+                        name={section && !base() ? `${name} // ${section.replaceAll('#', ' // ')}` : name}
+                        onOpen={() => openNote(base() ?? file() ?? wikilinkOpenPath(target, null), base() ? undefined : section)}
                         problem={problem()}
                         look={settings.editor.noteEmbed}
                     >
-                        <Show when={read.latest && !problem() && file()}>
-                            {found => (
-                                <Editor
-                                    path={found()}
-                                    onSaved={props.onSaved}
-                                    noteNames={props.noteNames}
-                                    memoryNames={props.memoryNames}
-                                    tagNames={props.tagNames}
-                                    readOnly={props.readOnly}
-                                    hideTitle
-                                    hideFrontmatter
-                                    fitContent
-                                    within={{ notes: around, place }}
-                                />
+                        <Show when={baseView()}>
+                            {view => (
+                                <div class="bismuth-query-block">
+                                    <BaseView
+                                        view={view()}
+                                        hostPath={path}
+                                        embeddedSource={{ onReveal: reveal, named: true }}
+                                    />
+                                </div>
+                            )}
+                        </Show>
+                        {/* built anew when its part went and the name stands for another, so nothing
+                            typed on goes into that one unseen */}
+                        <Show when={again() + 1} keyed>
+                            {_ => (
+                                <Show when={read.latest && !base() && !problem() && file()}>
+                                    {found => (
+                                        <Editor
+                                            path={found()}
+                                            onSaved={props.onSaved}
+                                            noteNames={props.noteNames}
+                                            memoryNames={props.memoryNames}
+                                            tagNames={props.tagNames}
+                                            readOnly={props.readOnly}
+                                            hideTitle
+                                            hideFrontmatter
+                                            fitContent
+                                            within={{ notes: around, place, section, onPartGone: () => setAgain(n => n + 1) }}
+                                        />
+                                    )}
+                                </Show>
                             )}
                         </Show>
                     </NoteEmbed>
@@ -2139,6 +2213,7 @@ export function Editor(props: {
         // What a note runs beside the shared markdown stack: its block widgets, folds and spell
         // check. The note itself takes these, and so does each side by side column in it.
         const noteBlocks = (): Extension[] => [
+            takesParts.of(true),
             queryBlock(() => path),
             // Remembers each block widget's measured height so an external write that
             // re-creates blocks off-screen keeps the scroller's extent right (blockHeights.ts).
@@ -2276,9 +2351,18 @@ export function Editor(props: {
                   // this note's schema): native date/time inputs + relative-date quick options.
                   datePropertyPicker(noteSchema),
                   // A machine-owned note (a daemon page) hides its frontmatter; display only.
-                  ...(props.hideFrontmatter ? [hideFrontmatter()] : []),
+                  ...(props.hideFrontmatter && !props.within?.section ? [hideFrontmatter()] : []),
                   ...(props.fitContent ? [fitContentTheme] : []),
                   ...(props.within ? [insetTheme, embedPlaceFacet.of(props.within.place)] : []),
+                  ...(props.within?.section ? [
+                            showPart(props.within.section, carriedPart),
+                            EditorView.updateListener.of(u => {
+                                // after this change is done with: the answer takes this editor down
+                                if (partGone(u.state) && !partGone(u.startState))
+                                    queueMicrotask(() => props.within?.onPartGone?.())
+                            }),
+                        ]
+                      : []),
                   ...(props.fitContent && props.readOnly ? [hideTrailingBlankLineTheme] : []),
               ]
 
@@ -2308,10 +2392,16 @@ export function Editor(props: {
         // {{cursor}} token landed; seed the initial selection there so the caret starts in the right
         // spot instead of at doc start. One-shot + clamped to the (possibly since-edited) doc length.
         const pendingCursor = props.within ? null : takePendingCursor(path)
+        // A part of a note starts with the caret in it: the rest takes none.
+        const part = props.within?.section
+            ? (carriedPart ?? sectionAt(Text.of(text.split(/\r\n?|\n/)), props.within.section))
+            : null
         const initialSelection =
             pendingCursor != null
                 ? { anchor: Math.min(pendingCursor, text.length) }
-                : undefined
+                : part
+                  ? { anchor: part.from }
+                  : undefined
 
         // #46: release a deferred disk pull the moment a table cell stops being edited. Bubble
         // order guarantees the widget root's own focusout commit runs first (deeper ancestor),

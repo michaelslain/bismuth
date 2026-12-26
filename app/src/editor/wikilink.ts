@@ -262,7 +262,7 @@ let basePathsGetter: () => readonly string[] = () => []
 export function registerBasePaths(get: () => readonly string[]): void {
     basePathsGetter = get
 }
-function knownBasePaths(): readonly string[] {
+export function knownBasePaths(): readonly string[] {
     return basePathsGetter()
 }
 

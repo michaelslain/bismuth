@@ -54,9 +54,10 @@ interface EmbedCtx {
     placeOf: (dom: HTMLElement) => EmbedPlace | null
 }
 
-/** Draw the whole note `![[target]]` names, live, into `el`. Handed in by the host, because the note
- *  editor imports this module. It mounts through solidWidget.ts, so the widget's teardown disposes it. */
-export type MountNote = (el: HTMLElement, target: string, place: () => EmbedPlace | null) => void
+/** Draw the note `![[target]]` names, or the part of it `section` names, live, into `el`. Handed in by
+ *  the host, because the note editor imports this module. It mounts through solidWidget.ts, so the
+ *  widget's teardown disposes it. */
+export type MountNote = (el: HTMLElement, target: string, place: () => EmbedPlace | null, section?: string) => void
 
 class EmbedWidget extends WidgetType {
     constructor(
@@ -298,9 +299,9 @@ class EmbedWidget extends WidgetType {
      *  part of it (noteSection.ts), the way Obsidian's `![[Note#Heading]]` shows. */
     private renderNote(wrap: HTMLElement, target: string, section?: string): void {
         wrap.classList.add('cm-embed-note')
-        if (!section && this.ctx.mountNote) {
+        if (this.ctx.mountNote) {
             wrap.classList.replace('cm-embed-note', 'cm-embed-live')
-            this.ctx.mountNote(wrap, target, () => this.ctx.placeOf(wrap))
+            this.ctx.mountNote(wrap, target, () => this.ctx.placeOf(wrap), section)
             return
         }
         const resolved = resolveNotePath(target, this.ctx.getNotes()) ?? target

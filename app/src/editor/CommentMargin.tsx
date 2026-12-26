@@ -65,7 +65,7 @@ const CommentMargin: Component<CommentMarginProps> = props => {
 
     const openComment = () => {
         const s = snap()
-        return s && typeof s.open === 'number' ? s.comments[s.open - 1] : undefined
+        return s && typeof s.open === 'number' ? s.comments.find(c => c.n === s.open) : undefined
     }
     let anchorEl: HTMLDivElement | undefined
 

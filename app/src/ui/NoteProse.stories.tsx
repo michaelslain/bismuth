@@ -245,3 +245,37 @@ export const Columns: Story = {
         }
     },
 }
+
+/** The text above side by side columns, in the first column and after the block share one left edge. */
+export const ColumnsEdge: Story = {
+    render: () => (
+        <div style={{ width: '620px', 'padding-left': '40px' }}>
+            <NoteProse
+                text={`Above the block.\n\n${writeColumns(['In the first column.', 'In the second.'])}\n\nAfter the block.`}
+                foldKey="story:note-prose-columns-edge"
+            />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await noteProseReady(canvasElement)
+        const leftOf = (words: string) =>
+            waitFor(() => {
+                const walker = document.createTreeWalker(canvasElement, NodeFilter.SHOW_TEXT)
+                for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                    const at = node.textContent!.indexOf(words)
+                    if (at < 0) continue
+                    const range = document.createRange()
+                    range.setStart(node, at)
+                    range.setEnd(node, at + 1)
+                    const box = range.getClientRects()[0]
+                    if (box) return box.left
+                }
+                throw new Error(`not drawn yet: ${words}`)
+            })
+        const above = await leftOf('Above the block')
+        const column = await leftOf('In the first column')
+        const after = await leftOf('After the block')
+        await expect(Math.abs(column - above)).toBeLessThan(0.5)
+        await expect(Math.abs(after - above)).toBeLessThan(0.5)
+    },
+}

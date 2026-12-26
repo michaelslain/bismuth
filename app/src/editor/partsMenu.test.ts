@@ -1,10 +1,11 @@
-import { columnHostFacet, type ColumnHost } from './columnHost'
+import { columnHostFacet, takesColumns, takesParts, type ColumnHost } from './columnHost'
 import { describe, expect, test } from 'bun:test'
-import { EditorState } from '@codemirror/state'
+import { EditorState, type Extension } from '@codemirror/state'
+import type { EditorView } from '@codemirror/view'
 import { looksLikeBaseConfig } from '../bases/queryGen'
 import { parseQueryBlock } from '../../../core/src/bases/queryBlock'
 import { readLiveGraph } from './liveGraphSpec'
-import { insertBlock } from './partsMenu'
+import { insertBlock, partMenuItems } from './partsMenu'
 import { parseSnippet, SLASH_ITEMS } from './slashMenu'
 
 const add = (doc: string, pos: number) => {
@@ -86,4 +87,11 @@ test('in a column the lines between two `---` are not properties to skip', () =>
     const state = EditorState.create({ doc: '---\n\none\n\n---', extensions: columnHostFacet.of({} as ColumnHost) })
     const next = state.update(insertBlock(state, 0, '[$0]')).state.doc.toString()
     expect(next.indexOf('[]')).toBeLessThan(next.indexOf('one'))
+})
+
+test('Add a part is offered only where parts are drawn', () => {
+    const rows = (extensions: Extension) =>
+        partMenuItems({ state: EditorState.create({ extensions }) } as unknown as EditorView).map(r => r.label)
+    expect(rows(takesColumns.of(true))).toEqual([])
+    expect(rows([takesColumns.of(true), takesParts.of(true)])).toEqual(['Add a part'])
 })

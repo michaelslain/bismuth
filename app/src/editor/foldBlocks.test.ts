@@ -1,7 +1,9 @@
 // app/src/editor/foldBlocks.test.ts
 import { describe, expect, test } from 'bun:test'
-import { Text } from '@codemirror/state'
-import { foldCountsBefore, scanFoldables } from './foldBlocks'
+import { EditorState, Text } from '@codemirror/state'
+import { EditorView } from '@codemirror/view'
+import { foldBlocks, foldCountsBefore, scanFoldables, shownBlocks } from './foldBlocks'
+import { showPart } from './showPart'
 import { columnsIn } from './columnsDoc'
 import { writeColumns } from '../../../core/src/noteColumns'
 
@@ -245,5 +247,52 @@ describe('fold ids across side by side columns', () => {
         const nested = doc(`${writeColumns([`${inner}\n\n## Plan\n\nafter`, 'c'])}\n\n## Plan\n\nlast`)
         expect(foldCountsBefore(nested, nested.length)).toEqual(new Map([['h|2|Plan', 3]]))
         expect(scanFoldables(nested).map(b => b.id)).toEqual(['h|2|Plan|2'])
+    })
+})
+
+describe('folds in a note that shows one part', () => {
+    const NOTE = '# A\nintro\n\n## B\ntext\n\n- item\n    - child\n\n## C\nx'
+    const state = (more = [showPart('B')]) => EditorState.create({ doc: NOTE, extensions: more })
+
+    /** The line ranges folded away, as text. */
+    const folded = (s: EditorState, path: string) => {
+        const stored = new Map([[`bismuth-folds:${path}`, JSON.stringify(['h|1|A|0', 'h|2|B|0'])]])
+        const had = globalThis.localStorage
+        globalThis.localStorage = { getItem: (k: string) => stored.get(k) ?? null } as Storage
+        const withFolds = EditorState.create({ doc: s.doc, extensions: [showPart('B'), foldBlocks(() => path)] })
+        const whole = EditorState.create({ doc: s.doc, extensions: foldBlocks(() => path) })
+        if (had) globalThis.localStorage = had
+        else delete (globalThis as { localStorage?: Storage }).localStorage
+        const replaced = (of: EditorState, field: number) => {
+            const set = of.facet(EditorView.decorations).filter(d => typeof d !== 'function')[field]!
+            const out: string[] = []
+            set.between(0, of.doc.length, (from, to, deco) => {
+                if (to > from && !deco.spec.block && !deco.spec.widget && !deco.spec.class) out.push(of.sliceDoc(from, to))
+            })
+            return out
+        }
+        return { part: replaced(withFolds, 1), pane: replaced(whole, 0), stored }
+    }
+
+    test('a locked fold around the part is not applied there, and stays for the note', () => {
+        const { part, pane, stored } = folded(state(), 'n.md')
+        expect(part).toEqual(['\ntext\n\n- item\n    - child'])
+        expect(pane[0]).toStartWith('\nintro')
+        expect(stored.get('bismuth-folds:n.md')).toContain('h|1|A|0')
+    })
+
+    test('only blocks that start in the part, none past its end', () => {
+        const s = state()
+        const ids = shownBlocks(s, scanFoldables(s.doc)).map(b => b.id)
+        expect(ids).toEqual(['h|2|B|0', 'l|item|0'])
+        expect(shownBlocks(state([]), scanFoldables(s.doc))).toHaveLength(4)
+    })
+
+    test('a block that runs past the part ends with it', () => {
+        const s = EditorState.create({ doc: '- a\n    - b ^x\n        - c\n- d', extensions: showPart('^x') })
+        const blocks = shownBlocks(s, scanFoldables(s.doc))
+        expect(blocks.map(b => b.id)).toEqual(['l|b ^x|0'])
+        const short = EditorState.create({ doc: s.doc, extensions: showPart('^x', { from: 4, to: 12 }) })
+        expect(shownBlocks(short, scanFoldables(short.doc))).toEqual([])
     })
 })

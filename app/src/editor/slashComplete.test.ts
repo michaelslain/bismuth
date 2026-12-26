@@ -10,8 +10,9 @@ import {
     type Completion,
     type CompletionResult,
 } from '@codemirror/autocomplete'
-import { takesColumns } from './columnHost'
+import { takesColumns, takesParts } from './columnHost'
 import { slashSource } from './slashComplete'
+import { SLASH_ITEMS } from './slashMenu'
 
 // The sources under test answer synchronously; a promise here would be a test bug.
 function sync(
@@ -30,7 +31,7 @@ function run(
     explicit = false,
     getHostPath?: () => string | null,
 ) {
-    const state = EditorState.create({ doc })
+    const state = EditorState.create({ doc, extensions: takesParts.of(true) })
     return sync(
         slashSource(inFrontmatter, getHostPath)(
             new CompletionContext(state, pos, explicit),
@@ -204,7 +205,7 @@ test('apply for a re-trigger item inserts the [[]] skeleton with caret inside', 
 
 test('a part drawn at once leaves the caret on an empty line under it', () => {
     for (const [before, after] of [['', ''], ['a\n', '\nb'], ['a\n', '\n\nb'], ['', ' tail']]) {
-        let state = EditorState.create({ doc: `${before}/live${after}`, extensions: takesColumns.of(true) })
+        let state = EditorState.create({ doc: `${before}/live${after}`, extensions: [takesColumns.of(true), takesParts.of(true)] })
         const pos = before!.length + 5
         const option = sync(slashSource(NOT_FM)(new CompletionContext(state, pos, false)))!.options[0]!
         const view = { get state() { return state }, dispatch: (spec: object) => { state = state.update(spec).state } }
@@ -217,7 +218,7 @@ test('a part drawn at once leaves the caret on an empty line under it', () => {
 
 // Picks an option through its real `apply`, on a stand-in view that keeps the resulting state.
 function pick(doc: string, pos: number, label: string) {
-    let state = EditorState.create({ doc, extensions: takesColumns.of(true) })
+    let state = EditorState.create({ doc, extensions: [takesColumns.of(true), takesParts.of(true)] })
     const res = sync(slashSource(NOT_FM)(new CompletionContext(state, pos, false)))!
     const option = res.options.find(o => o.label === label)!
     const view = {
@@ -252,4 +253,16 @@ test('a page part picked on a list line replaces the marker', () => {
 
 test('other items keep the marker', () => {
     expect(pick('- /h1', 5, 'Heading 1').startsWith('- ')).toBe(true)
+})
+
+test('a field that draws no parts is offered none, and still its headings, lists and columns', () => {
+    const state = EditorState.create({ doc: '/', extensions: takesColumns.of(true) })
+    const labels = sync(slashSource(NOT_FM, () => 'Note.md')(new CompletionContext(state, 1, false)))!.options.map(
+        o => o.label,
+    )
+    for (const item of SLASH_ITEMS.filter(i => i.part || i.noteDrawn)) expect(labels).not.toContain(item.label)
+    for (const label of ['Query block', 'Graph block', 'Note', 'Embed', 'Calendar days', 'Plot', 'Button'])
+        expect(labels).not.toContain(label)
+    for (const label of ['Heading 1', 'Bullet list', '2 columns', 'Table', 'Code block', 'Callout', 'Math block'])
+        expect(labels).toContain(label)
 })

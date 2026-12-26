@@ -4,8 +4,11 @@
 // line of text with `$…$` in it is hidden once the SVG is on the page, and the set math is laid over
 // the same spot: same anchor point, turn, scale, colour and size. The plot's own text only ever
 // reaches the page as text nodes; the HTML put in is KaTeX's.
+//
+// Two ways to hold the set math there: `drawPlotMath` follows a live SVG with pixels and keeps
+// watching it; `bakePlotMath` writes it once, in shares of the figure, for a document with no script.
 import { sanitizeHtml } from '../sanitizeHtml'
-import { onMathReady, tryRenderMath } from './katexLoader'
+import { onMathReady, tryRenderMath, whenMathReady } from './katexLoader'
 import { splitPlotMath, type PlotMathPart } from './plotData'
 
 /** Math beside the plot's mono face at one size reads small. */
@@ -65,6 +68,15 @@ function typeset(parts: PlotMathPart[]): Node[] | null {
     return nodes
 }
 
+/** The layer the set math lies in, over the plot. */
+function buildLayer(host: HTMLElement, size: string): HTMLElement {
+    const layer = document.createElement('div')
+    layer.dataset.plotMath = ''
+    layer.style.cssText = `position:absolute;left:0;top:0;${size};pointer-events:none`
+    host.append(layer)
+    return layer
+}
+
 /** An anchor at the line's own origin, holding a box whose baseline and anchored edge sit on it. */
 function buildAnchor(layer: HTMLElement, line: Line, nodes: Node[]): HTMLElement {
     const read = getComputedStyle(line.text)
@@ -88,10 +100,25 @@ function buildAnchor(layer: HTMLElement, line: Line, nodes: Node[]): HTMLElement
     return anchor
 }
 
-/** Pull a box back to its anchor: the anchored edge across, the baseline down. */
-function fit(box: HTMLElement): void {
-    const baseline = box.lastElementChild as HTMLElement
-    box.style.transform = `translate(${box.dataset.shift}, ${-baseline.offsetTop}px)`
+/** Pull a box back to its anchor: the anchored edge across, the baseline down. `em` is the box's
+ *  font size, for a pull that follows a size that changes. */
+function fit(box: HTMLElement, em?: number): void {
+    const down = (box.lastElementChild as HTMLElement).offsetTop
+    const up = em ? `${-down / em}em` : `${-down}px`
+    box.style.transform = `translate(${box.dataset.shift}, ${up})`
+}
+
+/** Where the line's anchor point is, in `host`'s own pixels, with the turn and scale of its text.
+ *  `k` is how far a scaled ancestor scales the screen boxes, which `host`'s pixels are not. */
+function locate(host: HTMLElement, line: Line, frame: DOMRect, k: number) {
+    const to = line.text.getScreenCTM()
+    if (!to) return null
+    const at = new DOMPoint(line.x, line.y).matrixTransform(to)
+    return {
+        x: (at.x - frame.left) / k + host.scrollLeft,
+        y: (at.y - frame.top) / k + host.scrollTop,
+        turn: `matrix(${to.a / k}, ${to.b / k}, ${to.c / k}, ${to.d / k}, 0, 0)`,
+    }
 }
 
 /** Set the math in every text of the plot SVG in `host` (a positioned element) over that text, and
@@ -99,10 +126,7 @@ function fit(box: HTMLElement): void {
 export function drawPlotMath(host: HTMLElement): () => void {
     const lines = mathLines(host)
     if (!lines.length) return () => {}
-    const layer = document.createElement('div')
-    layer.dataset.plotMath = ''
-    layer.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;pointer-events:none'
-    host.append(layer)
+    const layer = buildLayer(host, 'width:0;height:0')
     let done = false
     let waiting: (() => void) | undefined
 
@@ -112,12 +136,9 @@ export function drawPlotMath(host: HTMLElement): () => void {
         // A scaled ancestor scales the screen boxes below, but not the host's own pixels.
         const k = frame.width / host.offsetWidth || 1
         for (const line of lines) {
-            const to = line.text.getScreenCTM()
-            if (!line.anchor || !to) continue
-            const at = new DOMPoint(line.x, line.y).matrixTransform(to)
-            const x = (at.x - frame.left) / k + host.scrollLeft
-            const y = (at.y - frame.top) / k + host.scrollTop
-            line.anchor.style.transform = `translate(${x}px, ${y}px) matrix(${to.a / k}, ${to.b / k}, ${to.c / k}, ${to.d / k}, 0, 0)`
+            if (!line.anchor) continue
+            const at = locate(host, line, frame, k)
+            if (at) line.anchor.style.transform = `translate(${at.x}px, ${at.y}px) ${at.turn}`
         }
     }
 
@@ -157,5 +178,70 @@ export function drawPlotMath(host: HTMLElement): () => void {
         document.fonts.removeEventListener('loadingdone', refit)
         layer.remove()
         for (const line of lines) line.line.style.visibility = ''
+    }
+}
+
+/** Set the math of the plot in `fig` (the SVG's wrapper in an export) so that it stays on its text
+ *  at any width, with no script: positions are percentages of the figure, sizes are shares of its
+ *  width (`cqw`), and every style a box needs is written on it. The figure is measured off screen
+ *  at the SVG's natural width, then put back where it was. A line whose math does not parse keeps
+ *  its source. */
+export async function bakePlotMath(fig: HTMLElement): Promise<void> {
+    const svg = fig.querySelector('svg')
+    const width = parseFloat(svg?.style.maxWidth ?? '') || (svg?.viewBox.baseVal?.width ?? 0)
+    if (!svg || !width) return
+    await whenMathReady()
+    // The figure is as tall as its drawing alone, so a share of its height is one of the SVG's.
+    svg.style.display = 'block'
+    svg.style.height = 'auto'
+    fig.style.cssText = `position:relative;container-type:inline-size;width:100%;max-width:${width}px`
+    const host = document.createElement('div')
+    host.style.cssText = `position:absolute;left:-100000px;top:0;width:${width}px;visibility:hidden;text-align:left`
+    const place = document.createComment('')
+    fig.replaceWith(place)
+    try {
+        host.append(fig)
+        document.body.append(host)
+        await bake(fig, width)
+    } finally {
+        if (place.parentNode) place.replaceWith(fig)
+        else fig.remove()
+        host.remove()
+    }
+}
+
+async function bake(fig: HTMLElement, width: number): Promise<void> {
+    const lines = mathLines(fig)
+    const layer = buildLayer(fig, 'width:100%;height:100%')
+    for (const line of lines) {
+        const nodes = typeset(line.parts)
+        if (!nodes) continue
+        line.anchor = buildAnchor(layer, line, nodes)
+        // The exported document's own `.katex` rule would move the math inside its box.
+        for (const math of line.anchor.querySelectorAll<HTMLElement>('.katex')) {
+            math.style.display = 'inline'
+            math.style.margin = '0'
+        }
+    }
+    if (!layer.childElementCount) return layer.remove()
+    // Laying the boxes out asks for the math faces; their baselines are read once they are in.
+    void layer.offsetHeight
+    await document.fonts.ready
+    const frame = fig.getBoundingClientRect()
+    for (const line of lines) {
+        if (!line.anchor) continue
+        const box = line.anchor.firstElementChild as HTMLElement
+        const size = parseFloat(box.style.fontSize)
+        fit(box, size)
+        delete box.dataset.shift
+        box.style.fontSize = `${(size / width) * 100}cqw`
+    }
+    for (const line of lines) {
+        const at = line.anchor && locate(fig, line, frame, 1)
+        if (!at) continue
+        line.anchor!.style.left = `${(at.x / frame.width) * 100}%`
+        line.anchor!.style.top = `${(at.y / frame.height) * 100}%`
+        line.anchor!.style.transform = at.turn
+        line.line.style.visibility = 'hidden'
     }
 }

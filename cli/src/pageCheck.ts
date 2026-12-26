@@ -21,6 +21,7 @@ import { BUTTON_FENCE_LANG, parseButtonBlock } from '../../core/src/buttons/butt
 import { listFiles, readNote } from '../../core/src/files'
 import { parseGraphBlock } from '../../core/src/graphBlock'
 import { findColumns, isColumnsMarker } from '../../core/src/noteColumns'
+import { findSectionLines } from '../../core/src/noteSection'
 import { parseComments } from '../../core/src/noteComments'
 import { pageWidthOf } from '../../core/src/pageWidth'
 import { parseFrontmatter } from '../../core/src/frontmatter'
@@ -337,7 +338,7 @@ export async function checkPage(vault: string, path: string, text: string): Prom
     const noteIds = files.filter(f => f.endsWith('.md')).map(f => f.slice(0, -3))
     const baseIds = files.filter(isBasePath).map(f => f.slice(0, -BASE_EXT.length))
     const pick = (ids: string[], id: string) => (ids.includes(id) ? id : pickByBase(id, ids))
-    const embedProblem = async (target: string): Promise<string | undefined> => {
+    const embedProblem = async (target: string, section: string | undefined, line: number): Promise<string | undefined> => {
         const kind = kindForTarget(target)
         if (kind === null || /\.sheet$/i.test(target)) return `${target} cannot be shown inside a note`
         // Media are found by file name wherever they are, as the app finds them.
@@ -345,18 +346,21 @@ export async function checkPage(vault: string, path: string, text: string): Prom
             return files.some(f => f.toLowerCase() === target.toLowerCase() || baseOf(f) === baseOf(target)) ? undefined : `there is no file called ${target}`
         const id = pick(noteIds, target.replace(/\.md$/i, ''))
         if (id === undefined)
-            return pick(baseIds, target.replace(/\.base\.jsonl$/, '')) === undefined
-                ? `there is no note called ${target}`
-                : `${target} is a base, show it with a \`\`\`query block`
-        if (`${id}.md` === path) return 'this is the page itself, which cannot be shown inside itself'
-        return isBaseText(await readNote(vault, `${id}.md`)) ? `${target} is a base, show it with a \`\`\`query block` : undefined
+            return pick(baseIds, target.replace(/\.base\.jsonl$/, '')) === undefined ? `there is no note called ${target}` : undefined
+        const self = `${id}.md` === path
+        if (!section) return self ? 'this is the page itself, which cannot be shown inside itself' : undefined
+        const text = self ? page : await readNote(vault, `${id}.md`)
+        if (isBaseText(text)) return undefined
+        const at = findSectionLines(text.split('\n'), section)
+        if (!at) return section.startsWith('^') ? `there is no block marked ${section} in ${target}` : `there is no section called ${section} in ${target}`
+        return self && line >= at.from && line < at.to ? 'this is the section itself, which cannot be shown inside itself' : undefined
     }
     for (const [i, line] of page.split('\n').entries())
         for (const m of line.matchAll(/!\[\[([^\][]{1,400})\]\]/g)) {
             report.parts++
-            const { target } = splitWikilinkInner(m[1]!)
+            const { target, anchor } = splitWikilinkInner(m[1]!)
             // `![[#Heading]]` names no file, and `{{…}}` is a template's to fill in.
-            const problem = target && !target.includes('{{') ? await embedProblem(target) : undefined
+            const problem = target && !target.includes('{{') ? await embedProblem(target, anchor, i) : undefined
             if (problem) error(i + 1, 'embed', problem)
         }
 

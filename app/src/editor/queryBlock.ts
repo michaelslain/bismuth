@@ -133,6 +133,8 @@ class QueryBlockWidget extends WidgetType {
             get onEditQuery() {
                 return isBuilderRepresentable(source()) ? editQuery : undefined
             },
+            onSetKeys: (keys: Record<string, string | undefined>) =>
+                write(Object.entries(keys).reduce((body, [key, value]) => setQueryKey(body, key, value), source())),
             onSetKey: (key: string, value: string | undefined) => write(setQueryKey(source(), key, value)),
         }
         if (looksLikeBaseConfig(this.source)) {

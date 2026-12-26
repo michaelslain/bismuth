@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { findBlockLines, noteSection, stripBlockIds } from '../src/noteSection'
+import { writeColumns } from '../src/noteColumns'
+import { allSections, findBlockLines, findSectionLines, noteSection, stripBlockIds } from '../src/noteSection'
 
 const BODY = [
     '# Bread',
@@ -117,4 +118,42 @@ describe('noteSection and side by side columns', () => {
     test('a section that holds a block takes it whole', () => {
         expect(noteSection(note.replace('## Plan', '# Plan'), 'A')).toBe(note.replace('## Plan', '# Plan').split('\n\n# B')[0])
     })
+})
+
+describe('findSectionLines', () => {
+    const lines = BODY.split('\n')
+    const part = (note: string[], anchor: string) => {
+        const r = findSectionLines(note, anchor)
+        return r && note.slice(r.from, r.to)
+    }
+
+    test('a heading section without the blank lines at its end', () => {
+        expect(findSectionLines(lines, 'Dough')).toEqual({ from: 4, to: 16 })
+        expect(findSectionLines(lines, 'Dough#Resting')).toEqual({ from: 8, to: 16 })
+        expect(findSectionLines(['## A', 'x', '', '  ', ''], 'A')).toEqual({ from: 0, to: 2 })
+    })
+    test('a block by its id', () => {
+        expect(findSectionLines(lines, '^bake-time')).toEqual({ from: 19, to: 21 })
+        expect(part(lines, '^table-id')).toEqual(['| a | b |', '| - | - |', '| 1 | 2 |'])
+    })
+    test('frontmatter counts in the numbering and is never matched', () => {
+        const note = ['---', 'tags: [a] ^fm', '# Plan', '---', '', '# Plan', 'x']
+        expect(findSectionLines(note, 'Plan')).toEqual({ from: 5, to: 7 })
+        expect(findSectionLines(note, '^fm')).toBeNull()
+        expect(findSectionLines(['---', '# Only', '---', 'x'], 'Only')).toBeNull()
+    })
+    test('a rule that nothing closes is not frontmatter', () => {
+        expect(findSectionLines(['---', '', '# A', 'x'], 'A')).toEqual({ from: 2, to: 4 })
+    })
+    test('nothing matching is null', () => {
+        expect(findSectionLines(lines, 'Nope')).toBeNull()
+        expect(findSectionLines(lines, '')).toBeNull()
+    })
+})
+
+test('every section of a note is where its name finds it, columns and code included', () => {
+    const lines = `---\n# not one\n---\n# Top\nx\n\n${writeColumns(['## Left\na\n\n### Under\nb', '## Right\nc'], [1, 1])}\n\nafter\n\n${BODY}\n\n`.split('\n')
+    const all = allSections(lines)
+    expect(all.map(s => s.name)).toEqual(['top', 'left', 'under', 'right', 'bread', 'dough', 'resting', 'baking'])
+    for (const { name, from, to } of all) expect(findSectionLines(lines, name)).toEqual({ from, to })
 })

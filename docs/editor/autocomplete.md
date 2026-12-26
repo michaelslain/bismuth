@@ -99,21 +99,23 @@ Typing `/` as the first character of a line, ignoring indentation and a leading 
 | Callout | `> [!note] ` |
 | Table | A starter pipe table |
 | Code block | A fenced block |
-| Query block | A `query` fence, then offers query keys inside it |
+| Query block | A `query` fence, then offers query keys inside it; offered in a note only |
 | Query builder | Opens a visual builder and inserts the finished `query` fence; offered in the note editor only |
-| Calendar days | A `query` fence with `days: 3`, which asks which calendars to show; see [Show a few days of a calendar](../bases/query-block.md#show-a-few-days-of-a-calendar) |
+| Calendar days | A `query` fence with `days: 3`, offered in a note only, which asks which calendars to show; see [Show a few days of a calendar](../bases/query-block.md#show-a-few-days-of-a-calendar) |
 | Template | Opens the [template picker](../templates/syntax.md#how-do-i-insert-a-template); offered in the note editor only |
-| Graph block | A `graph` fence; see [The graph block](graph-block.md) |
+| Graph block | A `graph` fence; see [The graph block](graph-block.md); offered in a note only |
 | Math block | A `$$` block |
-| Live graph, Gauges, Large number, Line chart, Tree, Plot, Button | A [page part](page-parts.md); not offered in a table cell or the chat box |
+| Live graph, Gauges, Large number, Line chart, Tree, Plot, Button | A [page part](page-parts.md); offered in a note only |
 | Divider | A blank line and `---` |
 | 2 columns, 3 columns, 4 columns | Empty columns [side by side](markdown.md#side-by-side-columns), the caret in the first; not offered in a table cell or the chat box |
 | Page break | `<!-- pagebreak -->`, invisible on screen; the PDF export starts a new page there |
 | Link to note | `[[]]`, then opens the wikilink popup |
-| Note | `![[]]`, then the wikilink popup to pick a note that shows [whole on the page](../vault/attachments.md#put-whole-notes-on-one-page) |
-| Embed | `![[]]`, then opens the wikilink popup |
+| Note | `![[]]`, then the wikilink popup to pick a note that shows [whole on the page](../vault/attachments.md#put-whole-notes-on-one-page); offered in a note only |
+| Embed | `![[]]`, then opens the wikilink popup; offered in a note only |
 | Properties | A frontmatter block with `tags: `; offered only at the very start of a note that has no frontmatter yet |
 | Today's date | Today as `YYYY-MM-DD` |
+
+The items offered in a note only draw nowhere else, so text fields (comments, events, the chat box, table cells) leave them out.
 
 The divider starts with a blank line on purpose: `---` directly under a paragraph is a setext heading underline, not a rule.
 

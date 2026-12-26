@@ -91,7 +91,7 @@ dot: done
 
 A parent is matched, ignoring case, against another row's label, or against its note's name or path, written as text or as a `[[link]]`. A list value uses its first item. A row stored in the base file is matched by label only. A row whose parent is not among the rows sits at the top level, and a loop is cut at its first row, so every row is drawn once.
 
-With `dot`, a row where it does not hold shows `o` for `*` in `lines`, a hollow dot in `dots` and a dashed box in `boxes`. In `lines` and `dots` a row that is a note opens on click; `boxes` opens nothing. `groupBy` makes no headers in a tree.
+With `dot`, a row where it does not hold shows `o` for `*` in `lines`, a hollow dot in `dots` and a dashed box in `boxes`. In all three, a click on a row that is a note opens the note; a row stored in a base file has no note. `groupBy` makes no headers in a tree.
 
 ## Group headers
 

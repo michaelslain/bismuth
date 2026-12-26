@@ -154,7 +154,7 @@ A `views:` list in an existing file is read through its first entry only and is 
 
 A ` ```query ` fence is the only embedded block; there is no ` ```base `, ` ```view ` or ` ```tasks `. Its body takes one of two forms, and one config key flips the whole block to the second.
 
-- A flat query spec is `of: [[Base]]` or a bare `tasks:`, plus `from:`, `view:`, `where:`, `sort:`, `group:` and `limit:`, plus the [keys for how it is shown](./query-block.md#how-do-i-give-a-block-a-title-or-a-frame). Write task queries with `where:` and `sort:`:
+- A flat query spec is `of: [[Base]]` or a bare `tasks:`, plus `from:`, `view:`, `where:`, `sort:`, `group:` and `limit:`, the chart keys `x:`, `y:`, `aggregate:` and `bin:`, plus the [keys for how it is shown](./query-block.md#how-do-i-give-a-block-a-title-or-a-frame). Write task queries with `where:` and `sort:`:
   ```query
   tasks:
   from: [[Projects]]
