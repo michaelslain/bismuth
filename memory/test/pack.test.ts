@@ -1,7 +1,9 @@
 import { describe, test, expect } from 'bun:test'
+import { join } from 'node:path'
 import type { MemoryNote } from '../src/graph.ts'
 import {
     PACK_LIMITS,
+    WHOLE_LEAD,
     excludeKey,
     formatProfile,
     formatSessionStart,
@@ -68,9 +70,37 @@ describe('packRecall', () => {
             const body = text!.split(/\n(?=## )/).slice(1)
             for (const block of body) {
                 const withoutTail = block.split(/\n\n(Also related|<\/)/)[0]!
-                expect(withoutTail.length).toBeLessThanOrEqual(lim.perNoteChars)
+                // prompt mode marks an excerpt; a block without the mark is the whole note
+                const excerpt = !lim.whole || block.split('\n')[0]!.endsWith('(excerpt)')
+                if (excerpt) expect(withoutTail.length).toBeLessThanOrEqual(lim.perNoteChars + ' (excerpt)'.length)
             }
+            if (lim.whole) expect(body[0]).toContain('(excerpt)')
         }
+    })
+
+    test('prompt mode shows a note whole, with its path and own description; a note too long for the room is a marked excerpt', () => {
+        const body = `${'calendar detail line. '.repeat(100)}\nthe very last fact.`
+        const long = note('long', `# Long\n${'calendar detail line. '.repeat(400)}`)
+        const n = note('facts', body, 'fact', { description: 'when to read it' })
+        const { text, injected } = packRecall(rank([n, long], 'calendar detail'), 'prompt', undefined, { dir: '/mem' })
+        expect(injected.map(i => i.name).sort()).toEqual(['facts', 'long'])
+        expect(text).toContain(`## facts (fact) []\nPath: ${join('/mem', 'facts')}.md\nwhen to read it\n${body}`)
+        expect(text).toContain('## long (fact) [] (excerpt)')
+        expect(text).toContain(WHOLE_LEAD)
+        expect(text).not.toContain('Also related notes')
+        // the other modes keep excerpts, unmarked
+        const sub = packRecall(rank([n], 'calendar detail'), 'subagent').text!
+        expect(sub).not.toContain('the very last fact')
+        expect(sub).not.toContain('(excerpt)')
+    })
+
+    test('prompt mode: a long note never costs another pick its place', () => {
+        const picks = [note('big', 'calendar '.repeat(570)), ...[1, 2, 3, 4].map(i => note(`m${i}`, `calendar ${'word '.repeat(300)}`))]
+        const { text, injected } = packRecall(picks.map(n => ({ note: n, score: 1, lexical: 1, matched: ['calendar'] })), 'prompt')
+        expect(injected.map(i => i.name)).toEqual(['big', 'm1', 'm2', 'm3', 'm4'])
+        expect(text).toContain('## big (fact) [] (excerpt)')
+        expect(text).toContain('## m1 (fact) []\n')
+        expect(text!.length).toBeLessThanOrEqual(PACK_LIMITS.prompt.budgetChars)
     })
 
     test('keyword-only: a generic word in a tenth of the notes injects nothing; a distinctive one does', () => {

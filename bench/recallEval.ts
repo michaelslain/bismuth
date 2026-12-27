@@ -15,6 +15,8 @@
 // on = the real semantic channel + reranker, as `recallServiceFor` wires them (the model downloads to
 // ~/.bismuth/models on first use). The legacy and bm25 rows ride along for comparison. --explain
 // prints, for each miss and false injection, the lexical ranker's score and the rule that decided it.
+//   ... --service --embeddings on [--note-gate off]
+// --note-gate off: prompts go through the ranker and the reranker, as when the note gate gives no verdict.
 //   ... --service --embeddings on --sources on
 // --sources on (needs --embeddings on): the service also gets the three real sources (vault files,
 // past chats, Bismuth docs) over the fixtures the cases file carries beside its `cases` -- see
@@ -522,6 +524,8 @@ export const isSubagentCase = (c: EvalCase) => c.mode === 'subagent'
 // ---- service: run each case through createRecallService ----------------------------------------
 export type ServiceOpts = {
     embeddings: 'off' | 'on'
+    /** off = prompts are ranked, without the learned note gate */
+    noteGate?: 'off' | 'on'
     vault?: string
     /** on = the service also gets sources. With `inject` they are the caller's fakes (the unit test);
      *  without, the real three sources over `fixture`, which needs `embeddings: 'on'`. */
@@ -614,10 +618,12 @@ export async function createServiceRunner(memoryDir: string, opts: ServiceOpts):
         embedder: () => (opts.inject ? opts.inject.embedder() : channel ? channel.embedder() : null),
         ...(opts.inject ? { reranker: opts.inject.reranker } : {}),
         ...(opts.inject?.gateModel ? { gateModel: opts.inject.gateModel } : {}),
+        ...(opts.noteGate === 'off' ? { noteGate: null } : {}),
         ...(sourcesOn ? { sources: (opts.inject?.sources ?? realSources) as any } : {}),
         ...(channel
             ? {
                   semanticScores: channel.semanticScores,
+                  noteCosines: channel.noteCosines,
                   semanticOff: () => channel!.pause(),
                   reranker,
                   rerankTimeoutMs: 120_000,
@@ -831,6 +837,7 @@ async function serviceMain(argv: string[], arg: (n: string) => string | undefine
     const all = loadCases(casesFile)
     const runner = await createServiceRunner(dir, {
         embeddings,
+        noteGate: arg('note-gate') === 'off' ? 'off' : 'on',
         ...(vault ? { vault: resolve(vault) } : {}),
         ...(sources === 'on' ? { sources, fixture: loadSourceFixture(casesFile) } : {}),
     })

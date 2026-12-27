@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "weights": {
+    "promptCosine": 4.467770154085912,
+    "promptMargin": 8.225075814846411,
+    "contextMargin": 5.634088534312038,
+    "hasContext": -0.2807502778431443,
+    "promptWords": 3.3830734294597593,
+    "contextWords": 0.3807010995777664,
+    "preference": 0.43553977062156274,
+    "daily": -0.876206063726237,
+    "hub": -0.922661847470973,
+    "logChars": -0.10545649378045494,
+    "logPromptTerms": -0.19705705132073584
+  },
+  "bias": -6.746203290366939,
+  "threshold": 0.08487957715988159,
+  "fitOn": {
+    "prompts": 3221,
+    "graded": 604,
+    "fixtureExamples": 4335,
+    "grader": "claude-haiku-5-5",
+    "at": "2026-12-26",
+    "objective": "log loss on \"the reply needed this note\"; the threshold keeps the mean block on the tuning chats within budgetChars",
+    "budgetChars": 1000,
+    "ridge": 100,
+    "chats": {
+      "train": 100,
+      "validation": 33,
+      "heldOut": 33
+    },
+    "heldOut": {
+      "ranker": {
+        "coverage": 0.3448275862068966,
+        "chars": 1918.1642969984202
+      },
+      "gate": {
+        "coverage": 0.5804597701149425,
+        "chars": 1128.7472353870457
+      },
+      "gain": {
+        "mean": 0.2378672129763267,
+        "lo": 0.1414141414141414,
+        "hi": 0.35294117647058826
+      },
+      "needed": 174
+    }
+  }
+}

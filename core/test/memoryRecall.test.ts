@@ -681,7 +681,7 @@ test('link boost: pointers prefer wikilink neighbours of the injected notes', as
         linkNote('nb', [], 'quiet badger'),
         ...Array.from({ length: 30 }, (_, i) => linkNote(`f${i}`, [], `filler${i} words${i}`)),
     ]
-    const r = await realSvc(notes).recall({ mode: 'prompt', sessionId: 's', prompt: 'zebra stripes' })
+    const r = await realSvc(notes).recall({ mode: 'subagent', sessionId: 's', prompt: 'zebra stripes' })
     expect(r.injected).not.toContain('nb')
     const pointers = (r.context ?? '').split('Also related notes')[1] ?? ''
     expect(pointers).toContain('[[nb]]')
@@ -729,7 +729,7 @@ test('link boost: an excerpt holding the pointer title line does not hide the re
         linkNote('nb', [], 'quiet badger'),
         ...Array.from({ length: 30 }, (_, i) => linkNote(`f${i}`, [], `filler${i} words${i}`)),
     ]
-    const r = await realSvc(notes).recall({ mode: 'prompt', sessionId: 's', prompt: 'zebra stripes' })
+    const r = await realSvc(notes).recall({ mode: 'subagent', sessionId: 's', prompt: 'zebra stripes' })
     const ctx = r.context ?? ''
     expect(r.injected).toContain('m1')
     expect(ctx).toContain(`${title}\nstray prose line`)

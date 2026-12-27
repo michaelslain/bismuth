@@ -1,6 +1,7 @@
 // Packing: turn ranked notes into the bounded `<bismuth-memory>` block that gets injected. The
-// loop SKIPS a note that does not fit — it never ends the pass — and no note ships whole: each is
-// an excerpt (header + description + its best-matching section) cut at perNoteChars.
+// loop SKIPS a note that does not fit — it never ends the pass. Prompt mode ships a note whole when it
+// fits, so the agent has no reason to open the file; otherwise, and in the other modes, a note is an
+// excerpt (header + description + its best-matching section) cut at perNoteChars.
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { isMemoryNoteVisibleToDaemon, isProfileNote, noteDescription } from './graph'
@@ -14,7 +15,10 @@ export type RecallMode = 'prompt' | 'tool' | 'session-start' | 'subagent'
 
 export type PackLimits = {
     maxNotes: number
+    /** Longest excerpt, for a note that is not shown whole. */
     perNoteChars: number
+    /** Show each note whole when it fits the budget, and mark the ones that are excerpts. */
+    whole?: boolean
     budgetChars: number
     pointers: number
     /** Lowest `RankedNote.score` that may be injected. That score is graph-size and query-length
@@ -49,7 +53,7 @@ export type PackLimits = {
 }
 
 export const PACK_LIMITS: Record<Exclude<RecallMode, 'session-start'>, PackLimits> = {
-    prompt: { maxNotes: 5, perNoteChars: 900, budgetChars: 6000, pointers: 5, minScore: 0.08, semanticMinScore: 0.12, semanticMinCosine: 0.55 },
+    prompt: { maxNotes: 5, perNoteChars: 900, whole: true, budgetChars: 6000, pointers: 0, minScore: 0.08, semanticMinScore: 0.12, semanticMinCosine: 0.55 },
     tool: { maxNotes: 2, perNoteChars: 600, budgetChars: 1800, pointers: 0, minScore: 0.21, semanticMinCosine: 0.65, contextWeight: 0.5, locationWeight: 0.3, maxQueryWeight: 3, strictEvidence: true, maxBatchesPerTurn: 1 },
     subagent: { maxNotes: 4, perNoteChars: 700, budgetChars: 4000, pointers: 4, minScore: 0.08, semanticMinCosine: 0.55 },
 }
@@ -144,30 +148,46 @@ function sections(body: string, soft: number): string[] {
     return out.filter(s => s && !/^#{1,6}\s[^\n]*$/.test(s))
 }
 
-function bestSection(body: string, matched: string[], soft: number): string {
+function bestSection(body: string, matched: string[], soft: number, nearby: string[] = []): string {
     const parts = sections(body, soft)
     if (parts.length === 0) return ''
-    if (matched.length === 0) return parts[0]!
+    if (matched.length === 0 && nearby.length === 0) return parts[0]!
     let best = parts[0]!
     let bestScore = -1
+    let bestNear = -1
     for (const p of parts) {
         const terms = new Set(tokenize(p))
         const score = matched.filter(t => terms.has(t)).length
-        if (score > bestScore) {
+        const near = nearby.filter(t => terms.has(t)).length
+        if (score > bestScore || (score === bestScore && near > bestNear)) {
             best = p
             bestScore = score
+            bestNear = near
         }
     }
     return best
 }
 
-function excerpt(r: RankedNote, perNoteChars: number, dir?: string): string {
+/** Says what a block without the mark is, so the agent does not open a file it has already read. */
+export const WHOLE_LEAD = 'Each note is shown in full unless its heading says (excerpt).'
+const EXCERPT_MARK = ' (excerpt)'
+
+const headerOf = ({ name, frontmatter: fm }: MemoryNote): string => `## ${name} (${fm.type}) [${fm.tags.join(', ')}]`
+const pathOf = (note: MemoryNote, dir?: string): string => `Path: ${dir ? join(dir, note.name) : note.name}.md`
+
+/** The note as it is: header, path, its description when it has one of its own, and all of its body. */
+function wholeNote(note: MemoryNote, dir?: string): string {
+    const desc = note.frontmatter.description?.trim()
+    return defang([headerOf(note), pathOf(note, dir), ...(desc ? [desc] : []), note.content.trim()].join('\n'))
+}
+
+function excerpt(r: RankedNote, perNoteChars: number, dir?: string, mark = ''): string {
     const { note } = r
     const fm = note.frontmatter
-    const header = `## ${note.name} (${fm.type}) [${fm.tags.join(', ')}]`
-    const path = `Path: ${dir ? join(dir, note.name) : note.name}.md`
+    const header = headerOf(note) + mark
+    const path = pathOf(note, dir)
     const desc = noteDescription(note)
-    const section = bestSection(note.content, r.matched ?? [], perNoteChars)
+    const section = bestSection(note.content, r.matched ?? [], perNoteChars, r.nearby)
     const lines = [header, path]
     // The fallback description is the note's own first sentence — skip it when the section opens with it.
     if (desc && !(!fm.description && section.startsWith(desc))) lines.push(desc)
@@ -197,10 +217,11 @@ export function packRecall(
 ): Packed {
     const limits = PACK_LIMITS[mode]
     const minScore = (opts?.semantic && limits.semanticMinScore) || limits.minScore
-    const { open, close } = envelope(['# Memories', ''])
+    const { open, close } = envelope(['# Memories', '', ...(limits.whole ? [WHOLE_LEAD, ''] : [])])
     // open + "\n" + body + close
     let remaining = limits.budgetChars - open.length - 1 - close.length
     const blocks: string[] = []
+    const kept: MemoryNote[] = []
     const injected: Packed['injected'] = []
     const taken = new Set<string>()
 
@@ -211,15 +232,27 @@ export function packRecall(
     for (const r of ranked) {
         if (injected.length >= limits.maxNotes) break
         if (r.score < minScore || isExcluded(r)) continue
-        const text = excerpt(r, limits.perNoteChars, opts?.dir)
+        const text = excerpt(r, limits.perNoteChars, opts?.dir, limits.whole ? EXCERPT_MARK : '')
         // +2: the blank line after each block
         if (text.length + 2 > remaining) continue
         blocks.push(text, '')
+        kept.push(r.note)
         remaining -= text.length + 2
         injected.push({ name: r.note.name, hash: noteHash(r.note) })
         taken.add(r.note.name)
     }
     if (injected.length === 0) return { text: null, injected }
+
+    // Every pick has its excerpt; the room left turns them whole, best first, so a long note never
+    // costs another pick its place.
+    if (limits.whole)
+        kept.forEach((note, i) => {
+            const full = wholeNote(note, opts?.dir)
+            const extra = full.length - blocks[2 * i]!.length
+            if (extra > remaining) return
+            blocks[2 * i] = full
+            remaining -= extra
+        })
 
     if (limits.pointers > 0) {
         const lines: string[] = []
@@ -230,14 +263,14 @@ export function packRecall(
             lines.push(defang(`- [[${r.note.name}]] (${r.note.frontmatter.type})${d ? ` — ${d}` : ''}`))
         }
         const title = 'Also related notes (not included; read the file if needed):'
-        const kept: string[] = []
+        const fitting: string[] = []
         let cost = title.length + 2
         for (const l of lines) {
             if (cost + l.length + 1 > remaining) break
-            kept.push(l)
+            fitting.push(l)
             cost += l.length + 1
         }
-        if (kept.length) blocks.push(title, ...kept, '')
+        if (fitting.length) blocks.push(title, ...fitting, '')
     }
 
     return { text: `${open}\n${blocks.join('\n')}\n${close}`, injected }

@@ -27,6 +27,9 @@ import type { RecallSourceSwitches } from './embeddingsSetting'
 import { sourceKey } from './semanticSources'
 import type { SourceHit, SourceQuery } from './semanticSources'
 import { packSources, sourceSection } from './sourcePack'
+import { loadNoteGateModel, noteEvidence, noteProbability } from './noteGate'
+import type { NoteEvidence, NoteGateModel } from './noteGate'
+import { openedNotes } from './openedNotes'
 import { SOURCE_K, backgroundOf, gateAccepts, gateProbability, loadGateModel } from './sourceGate'
 import type { GateFeatures, GateModel, GateTraceRow } from './sourceGate'
 import { hasTimeRefs, timeRecall } from './timeRecall'
@@ -130,6 +133,18 @@ export type RecallDeps = {
         notes: MemoryNote[],
         memoryDir: string,
     ) => Promise<Map<string, number> | undefined>
+    /** Cosine of every note that has a vector, one map per query text. With it, prompts are picked by
+     *  the learned note gate; absent, or `undefined` for a request, they are ranked instead. */
+    noteCosines?: (
+        embedder: Embedder,
+        queries: string[],
+        notes: MemoryNote[],
+        memoryDir: string,
+    ) => Promise<Map<string, number>[] | undefined>
+    /** The learned note gate; defaults to the committed `noteGateModel.json`. null = rank instead. */
+    noteGate?: NoteGateModel | null
+    /** Receives every note the note gate scored, once per prompt. The bench fits on it. */
+    noteGateTrace?: (rows: NoteGateRow[]) => void
     /** The cross-encoder behind the relevance gate (prompt + subagent only). null/absent = today's
      *  rules; a rejection or a slower answer than `rerankTimeoutMs` falls back the same way. */
     reranker?: () => Reranker | null
@@ -154,6 +169,10 @@ export type RecallDeps = {
     /** Receives every candidate the gate scored, accepted or not, once per gate run. The bench fits on it. */
     gateTrace?: (rows: GateTraceRow[]) => void
 }
+
+/** One note the note gate scored. A note already `sent` to the session, or `opened` by the agent
+ *  itself, is in its context and is not sent again. */
+export type NoteGateRow = { name: string; evidence: NoteEvidence; probability: number; sent: boolean; opened: boolean }
 
 /** Memory notes injected because they link a note the user has open or a tool just touched. */
 const LINK_BOOST_CAP = { prompt: 2, subagent: 2, tool: 1 } as const
@@ -471,8 +490,9 @@ async function gatherSources(a: {
     }
 }
 
-/** What one recall loaded, for the standing-rules step after it. */
-type Seen = { notes?: MemoryNote[]; entries?: TranscriptEntry[] }
+/** What one recall loaded, for the standing-rules step after it. `needed`: the notes the note gate
+ *  says this prompt needs, whether or not they were sent; absent when the ranker picked. */
+type Seen = { notes?: MemoryNote[]; entries?: TranscriptEntry[]; needed?: Set<string> }
 
 /** `toolBatches`: tool batches that injected since this key's last prompt (or subagent start). */
 type LedgerEntry = { lastSeen: number; injected: Map<string, string>; toolBatches: number }
@@ -708,10 +728,73 @@ export function createRecallService(deps: RecallDeps): {
         // the deadline runs from here, not from `settled`: a slow ordinary path must not eat the time path's budget
         const timeDeadline = Date.now() + (deps.rerankTimeoutMs ?? RERANK_TIMEOUT_MS)
 
+        // A note already shown with this exact content is skipped; a changed hash counts as new.
+        const exclude = new Set<string>()
+        for (const n of notes)
+            if (ledger.injected.get(n.name) === eng.noteHash(n))
+                exclude.add(n.name)
+
+        // The learned note gate picks a prompt's notes from evidence about every note. Without its
+        // cosines (embeddings off, the model still loading, a small memory) the ranker picks below.
+        let picked: Packed | null = null
+        let timedOut = false
+        const noteGate = deps.noteGate === undefined ? loadNoteGateModel() : deps.noteGate
+        if (req.mode === 'prompt' && settings.semantic && noteGate && deps.noteCosines && primary.trim() && notes.length) {
+            const embedder = deps.embedder()
+            const texts = context?.trim() ? [primary, context] : [primary]
+            const cosines = embedder
+                ? await deps
+                      .noteCosines(embedder, texts.map(q => q.slice(0, mem.SEMANTIC_QUERY_CHARS)), notes, dir)
+                      .catch(() => undefined)
+                : undefined
+            timedOut = !!embedder && !cosines
+            const evidence =
+                cosines?.length === texts.length
+                    ? noteEvidence(indexFor(dir, notes), { prompt: primary, context: context ?? '' }, { prompt: cosines[0]!, context: cosines[1] ?? null })
+                    : null
+            if (evidence) {
+                const opened = openedNotes(entries, dir, notes)
+                const rows = evidence
+                    .filter(({ note }) => !mem.isNowNote(note) && !mem.isProfileNote(note))
+                    .map(({ note, evidence }) => ({
+                        note,
+                        evidence,
+                        probability: noteProbability(evidence, noteGate),
+                        sent: exclude.has(note.name),
+                        opened: opened.has(note.name),
+                    }))
+                deps.noteGateTrace?.(rows.map(({ note, ...r }) => ({ name: note.name, ...r })))
+                const needed = rows.filter(r => r.probability >= noteGate.threshold)
+                seen.needed = new Set(needed.map(r => r.note.name))
+                const kept = needed
+                    .filter(r => !r.sent && !r.opened)
+                    .sort((a, b) => b.probability - a.probability)
+                    .map((r): RankedNote => ({
+                        note: r.note,
+                        score: 1,
+                        lexical: 0,
+                        matched: mem.tokenize(primary),
+                        nearby: mem.tokenize(context ?? ''),
+                    }))
+                // a note just written has no vector: the gate cannot read its meaning, the word ranking can
+                const unread = new Set(rows.filter(r => !r.opened && !cosines![0]!.has(r.note.name)).map(r => r.note.name))
+                if (unread.size) {
+                    const words = eng.rankNotes(indexFor(dir, notes), { primary, ...(context ? { context } : {}) }, mem.rankOptions('prompt'))
+                    const byWords = new Set(eng.packRecall(words, 'prompt', exclude, { dir }).injected.map(i => i.name))
+                    const have = new Set(kept.map(r => r.note.name))
+                    const added = words.filter(r => byWords.has(r.note.name) && !have.has(r.note.name) && unread.has(r.note.name))
+                    // after the gate's own picks, which they must not push out
+                    kept.push(...added.map(r => ({ ...r, score: 1 })))
+                }
+                picked = eng.packRecall(kept, 'prompt', exclude, { dir })
+            }
+        }
+
         let semantic: Map<string, number> | undefined
         if (settings.semantic) {
             const embedder = deps.embedder()
-            if (hasQuery && notes.length && embedder && deps.semanticScores)
+            // the gate already spent the embedder's wait: rank by words now
+            if (!picked && !timedOut && hasQuery && notes.length && embedder && deps.semanticScores)
                 semantic = await deps
                     .semanticScores(
                         embedder,
@@ -723,19 +806,13 @@ export function createRecallService(deps: RecallDeps): {
         } else deps.semanticOff?.()
 
         const query = { primary, ...(context ? { context } : {}), ...(location ? { location } : {}) }
-        const ranked: RankedNote[] = hasQuery && notes.length
+        const ranked: RankedNote[] = !picked && hasQuery && notes.length
             ? eng.rankNotes(indexFor(dir, notes), query, mem.rankOptions(req.mode, semantic))
             : []
 
-        // A note already shown with this exact content is skipped; a changed hash counts as new.
-        const exclude = new Set<string>()
-        for (const n of notes)
-            if (ledger.injected.get(n.name) === eng.noteHash(n))
-                exclude.add(n.name)
-
         // Memory notes that link a note the user has open (or a tool just touched) go first, even
         // without a word match; the ledger still skips what was already sent.
-        const boosted = notesAbout(notes, vaultPaths)
+        const boosted = (picked ? [] : notesAbout(notes, vaultPaths))
             .filter(n => !exclude.has(n.name))
             .filter(n => !mem.isDigestNote(n) && !mem.isNowNote(n))
             .slice(0, LINK_BOOST_CAP[req.mode])
@@ -751,11 +828,11 @@ export function createRecallService(deps: RecallDeps): {
                   ]
                 : list
 
-        const scored = !!semantic && semantic.size > 0
+        const scored = !!picked || (!!semantic && semantic.size > 0)
         // The relevance gate: with the semantic channel in hand, a cross-encoder reads the top
         // candidates against the prompt and the weak ones are refused. Any failure = today's rules.
         let gated: RankedNote[] | null = null
-        if (hasQuery && scored && (req.mode === 'prompt' || req.mode === 'subagent') && primary.trim())
+        if (!picked && hasQuery && scored && (req.mode === 'prompt' || req.mode === 'subagent') && primary.trim())
             gated = await rerankGate(
                 ranked,
                 req.mode,
@@ -773,11 +850,11 @@ export function createRecallService(deps: RecallDeps): {
         const packOn = (list: RankedNote[]): Packed =>
             eng.packRecall(list, mode, exclude, { dir, semantic: onSemantic })
         let packed: Packed =
-            gatedList && !gatedList.length ? { text: null, injected: [] } : packOn(onList)
-        // Embeddings on never recall less than off: what the keyword-only path (ranked with no
+            picked ?? (gatedList && !gatedList.length ? { text: null, injected: [] } : packOn(onList))
+        // When the ranker picks, embeddings on never recall less than off: what the keyword-only path (ranked with no
         // semantic map, packed as the off service packs) injects for this request is kept, whatever
         // the semantic path or the gate decided about it.
-        if (scored && hasQuery) {
+        if (!picked && scored && hasQuery) {
             const lexical = eng.rankNotes(indexFor(dir, notes), query, mem.rankOptions(req.mode))
             const keywordList = withBoost(lexical, lexical)
             const keywordPack = eng.packRecall(keywordList, req.mode, exclude, { dir, semantic: false })
@@ -916,7 +993,8 @@ export function createRecallService(deps: RecallDeps): {
     /** A prompt restates the preference notes the session was already shown as a `# Standing rules`
      *  section at the end of the block: names come from the injected blocks in the transcript (which
      *  outlive the ledger's idle sweep and a compaction) and from the ledger, minus what this block
-     *  injects itself. They are not new injections, so `injected` does not list them. */
+     *  injects itself. When the note gate read the prompt, only the rules it says this prompt needs are
+     *  restated. They are not new injections, so `injected` does not list them. */
     async function recall(req: RecallRequest): Promise<RecallResponse> {
         const seen: Seen = {}
         const res = await recallCore(req, seen)
@@ -930,7 +1008,7 @@ export function createRecallService(deps: RecallDeps): {
         const fresh = new Set(res.injected)
         const whole = req.transcriptPath ? await scannedNames(req.transcriptPath) : []
         const rules = [...new Set([...whole, ...mem.shownPreferenceNames(entries), ...(ledger?.injected.keys() ?? [])])]
-            .filter(name => prefs.has(name) && !fresh.has(name))
+            .filter(name => prefs.has(name) && !fresh.has(name) && (seen.needed?.has(name) ?? true))
             .map(name => prefs.get(name)!)
         const section = mem.formatStandingRules(rules)
         if (!section) return res
@@ -1015,6 +1093,7 @@ export function recallServiceFor(
             // Lazy: nothing loads until a semantic query actually runs (see memoryEmbed.ts).
             embedder: () => sharedSemanticChannel().embedder(),
             semanticScores: (e, q, n, d) => sharedSemanticChannel().semanticScores(e, q, n, d),
+            noteCosines: (e, q, n, d) => sharedSemanticChannel().noteCosines(e, q, n, d),
             semanticOff: () => sharedSemanticChannel().pause(),
             reranker: () => sharedReranker(),
             sources: q => sourcesFor(vault, q),

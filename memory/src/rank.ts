@@ -135,6 +135,8 @@ export type RankedNote = {
     semantic?: number
     /** Query terms that hit this note (post-tokenize), for picking the best-matching section. */
     matched?: string[]
+    /** Words of the conversation: they choose between sections `matched` cannot tell apart. */
+    nearby?: string[]
 }
 
 const K1 = 1.2

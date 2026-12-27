@@ -21,7 +21,7 @@ export function formatStandingRules(notes: MemoryNote[]): string {
 
 const OPEN = `<${MEMORY_BLOCK_TAG}>`
 const CLOSE = `</${MEMORY_BLOCK_TAG}>`
-const PREFERENCE_HEAD = /^## (.+?) \(preference\)(?: \[[^\]]*\])?(?: \([^)]*\))?\s*$/
+const PREFERENCE_HEAD = /^## (.+?) \(preference\)(?: \[[^\]]*\])?(?: \([^)]*\))*\s*$/
 
 /** Names of the preference notes shown in the `<bismuth-memory>` blocks of a text, in order. */
 export function preferenceNamesInText(text: string): string[] {

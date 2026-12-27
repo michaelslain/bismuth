@@ -889,6 +889,7 @@ export type SemanticChannel = {
     /** Semantic is off for a recall: stop every store's background re-embedding. */
     pause(): void
     semanticScores: NonNullable<RecallDeps['semanticScores']>
+    noteCosines: NonNullable<RecallDeps['noteCosines']>
     stores: Map<string, VectorStore>
 }
 
@@ -905,6 +906,23 @@ export function createSemanticChannel(opts: SemanticChannelOptions = {}): Semant
     const vectorsDir = opts.vectorsDir ?? bismuthHome('cache', 'recall')
     const timeoutMs = opts.timeoutMs ?? QUERY_TIMEOUT_MS
     const stores = new Map<string, VectorStore>()
+    /** The cosines of `queries` against the notes of `dir`, each map cut to its best `keep`. */
+    const cosines = (emb: Embedder, queries: string[], notes: MemoryNote[], dir: string, keep?: number) => {
+        let store = stores.get(dir)
+        if (!store) {
+            store = createVectorStore(vectorsDir, dir, {
+                embedder: emb,
+                debounceMs: opts.debounceMs,
+                onEmbed: opts.onEmbed,
+            })
+            stores.set(dir, store)
+        }
+        store.sync(notes)
+        const work = emb
+            .embed(queries.map(q => QUERY_PREFIX + q))
+            .then(vecs => Promise.all(vecs.map(v => store!.scores(v, notes, keep))))
+        return withDeadline(work, timeoutMs)
+    }
     return {
         embedder: () =>
             opts.makeEmbedder || workerAvailable(opts.compiled, opts.env, opts.execPath)
@@ -914,22 +932,8 @@ export function createSemanticChannel(opts: SemanticChannelOptions = {}): Semant
             for (const s of stores.values()) s.pause()
         },
         stores,
-        async semanticScores(emb, query, notes, dir) {
-            let store = stores.get(dir)
-            if (!store) {
-                store = createVectorStore(vectorsDir, dir, {
-                    embedder: emb,
-                    debounceMs: opts.debounceMs,
-                    onEmbed: opts.onEmbed,
-                })
-                stores.set(dir, store)
-            }
-            store.sync(notes)
-            const work = emb
-                .embed([QUERY_PREFIX + query])
-                .then(([qv]) => store!.scores(qv!, notes))
-            return withDeadline(work, timeoutMs)
-        },
+        semanticScores: async (emb, query, notes, dir) => (await cosines(emb, [query], notes, dir))?.[0],
+        noteCosines: (emb, queries, notes, dir) => cosines(emb, queries, notes, dir, notes.length),
     }
 }
 
