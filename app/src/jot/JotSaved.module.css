@@ -1,0 +1,73 @@
+/* app/src/jot/JotSaved.module.css: JotSaved.tsx's own stylesheet. The sheet is as wide as the panel it
+   takes the place of (DaemonPanel.module.css), so the window keeps its corner. The whole sheet comes
+   down as one stamp, larger first. */
+.sheet {
+    --jot-space: var(--sp-5);
+    width: 320px;
+    box-sizing: border-box;
+    padding: var(--jot-space);
+    animation: press var(--dur-pop) ease-in both;
+}
+
+/* Up in the air, unseen, until the window has room for it. */
+.held {
+    animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sheet {
+        animation: none;
+    }
+    .held {
+        visibility: hidden;
+    }
+}
+
+@keyframes press {
+    from {
+        opacity: 0;
+        transform: scale(var(--press-from, 1));
+    }
+    30% {
+        opacity: 1;
+    }
+    /* It hits, gives a little, and settles. */
+    60% {
+        transform: scale(0.97);
+        animation-timing-function: ease-out;
+    }
+}
+
+.name {
+    text-box: trim-both cap alphabetic;
+    margin-bottom: var(--jot-space);
+}
+
+/* The note goes on above: its lines rise out of the sheet's ground. */
+.before {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    max-height: calc(3 * var(--row-h));
+    overflow: hidden;
+    mask-image: linear-gradient(transparent 15%, black 70%);
+}
+
+/* The new jot, lit from edge to edge. A long one is cut after about six lines. */
+.jot {
+    background: var(--state-selected-bg);
+    margin-inline: calc(-1 * var(--jot-space));
+    padding: var(--sp-2) var(--jot-space);
+    max-height: calc(8 * var(--row-h));
+    box-sizing: border-box;
+    overflow: hidden;
+}
+
+.tree {
+    pointer-events: none;
+}
+
+.stamp {
+    width: max-content;
+    margin: calc(var(--jot-space) + var(--sp-1)) var(--sp-2) var(--sp-2) auto;
+}

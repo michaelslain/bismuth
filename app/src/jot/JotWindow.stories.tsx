@@ -24,14 +24,67 @@ export const FilesIntoTheNote: Story = {
     play: async ({ canvasElement }) => {
         const field = within(canvasElement).getByLabelText('Jot a thought')
         await userEvent.type(field, 'ask Sam about the lease{Enter}')
-        await waitFor(() => expect(field).toHaveAttribute('placeholder', 'filed in Inbox'))
+        const saved = await within(canvasElement).findByRole('status', { name: 'saved to Inbox' })
+        await waitFor(() => expect(saved).toHaveTextContent('ask Sam about the lease'))
+        // Its moment over, the panel is back for the next jot.
+        await within(canvasElement).findByLabelText('Jot a thought', {}, { timeout: 6000 })
         await expect(await api.read('Inbox.md')).toMatch(
             /^- call the bank\n- \d{4}-\d{2}-\d{2} \d{2}:\d{2} ask Sam about the lease\n$/,
         )
     },
 }
 
-/** `jot.separateNotes`: the jot is a new note in the jot folder, and the field names the folder. */
+/** Typing on while a slow save runs: the words filed leave the field, so the next Enter files only the
+ *  new ones. */
+export const TypingOnWhileItSaves: Story = {
+    render: () => {
+        const t = fakeTransport({ files: { 'Inbox.md': '- call the bank\n' } })
+        setTransport({
+            ...t,
+            postJson: async (path: string, body: unknown, ...rest: unknown[]) => {
+                if (path === '/jot') await new Promise(done => setTimeout(done, 400))
+                return (t.postJson as (...a: unknown[]) => Promise<unknown>)(path, body, ...rest)
+            },
+        } as typeof t)
+        return <JotWindow />
+    },
+    play: async ({ canvasElement }) => {
+        const field = within(canvasElement).getByLabelText('Jot a thought')
+        await userEvent.type(field, 'buy milk{Enter} call Sam')
+        await waitFor(() => expect(field).toHaveValue('call Sam'))
+        await userEvent.type(field, '{Enter}')
+        await within(canvasElement).findByRole('status', { name: 'saved to Inbox' })
+        const note = await api.read('Inbox.md')
+        await expect(note.match(/buy milk/g)).toHaveLength(1)
+        await expect(note).toMatch(/ call Sam\n$/)
+    },
+}
+
+/** Typing on once the jot is filed, while the note is read back: the field stays, with its words. */
+export const TypingOnOnceItIsFiled: Story = {
+    render: () => {
+        const t = fakeTransport({ files: { 'Inbox.md': '- call the bank\n' } })
+        setTransport({
+            ...t,
+            getText: async (path: string, ...rest: unknown[]) => {
+                await new Promise(done => setTimeout(done, 300))
+                return (t.getText as (...a: unknown[]) => Promise<string>)(path, ...rest)
+            },
+        } as typeof t)
+        return <JotWindow />
+    },
+    play: async ({ canvasElement }) => {
+        const field = within(canvasElement).getByLabelText('Jot a thought')
+        await userEvent.type(field, 'buy milk{Enter}')
+        await waitFor(() => expect(field).toHaveValue(''))
+        await userEvent.type(field, 'call Sam')
+        await new Promise(done => setTimeout(done, 700))
+        await expect(within(canvasElement).getByLabelText('Jot a thought')).toHaveValue('call Sam')
+        await expect(within(canvasElement).queryByRole('status', { name: 'saved to Inbox' })).toBeNull()
+    },
+}
+
+/** `jot.separateNotes`: the jot is a new note in the jot folder, and the folder shows it. */
 export const FilesItsOwnNote: Story = {
     render: () => {
         setSettings('jot', 'separateNotes', true)
@@ -42,7 +95,8 @@ export const FilesItsOwnNote: Story = {
     play: async ({ canvasElement }) => {
         const field = within(canvasElement).getByLabelText('Jot a thought')
         await userEvent.type(field, 'ask Sam about the lease{Enter}')
-        await waitFor(() => expect(field).toHaveAttribute('placeholder', 'filed in Jots'))
+        const saved = await within(canvasElement).findByRole('status', { name: 'saved to Jots' })
+        await expect(saved).toHaveTextContent('ask Sam about the lease')
         await expect(await api.read('Jots/ask Sam about the lease.md')).toMatch(
             /^---\ncreated: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}\n---\n\nask Sam about the lease\n$/,
         )

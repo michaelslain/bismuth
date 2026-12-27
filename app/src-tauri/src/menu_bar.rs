@@ -47,6 +47,12 @@ struct State {
     /// The panel's content size in logical points, as the page last measured it.
     size: (f64, f64),
     hidden_at: Option<Instant>,
+    /// The panel is showing that a jot was saved. On macOS the keys are back with the app below.
+    saved: bool,
+    /// Clear space on each side of the content (macOS), for a saved jot that comes down from larger.
+    room: (f64, f64),
+    /// The panel opened above an icon in a bottom taskbar, so it grows upwards.
+    above: bool,
     /// The window that configures the shell: the main one, until it closes.
     driver: String,
     /// The backend the panel files jots into, as the commands last named it.
@@ -55,7 +61,7 @@ struct State {
 
 impl Default for MenuBar {
     fn default() -> Self {
-        MenuBar(Mutex::new(State { size: (320.0, 170.0), hidden_at: None, driver: "main".into(), api: String::new() }))
+        MenuBar(Mutex::new(State { size: (320.0, 170.0), hidden_at: None, saved: false, room: (0.0, 0.0), above: false, driver: "main".into(), api: String::new() }))
     }
 }
 
@@ -226,7 +232,9 @@ fn ensure_panel(app: &tauri::AppHandle, api: &str) -> Result<(), String> {
 /// `icon` is the tray icon's rectangle in physical pixels, when a click on it asked.
 fn toggle_panel(app: &tauri::AppHandle, icon: Option<Frame>) {
     let Some(panel) = app.get_webview_window(PANEL) else { return };
-    if panel.is_visible().unwrap_or(false) {
+    // Asked for while it shows that a jot was saved without the keys, the panel opens for the next one.
+    let reopens = end_saved(app, &panel) && cfg!(target_os = "macos");
+    if !reopens && panel.is_visible().unwrap_or(false) {
         hide_panel(app);
         return;
     }
@@ -240,6 +248,7 @@ fn toggle_panel(app: &tauri::AppHandle, icon: Option<Frame>) {
     }
     let cursor = app.cursor_position().ok().map(|p| (p.x, p.y));
     if let Some((x, y)) = position(&screens(app), icon, cursor, size) {
+        state.0.lock().unwrap().above = icon.is_some_and(|i| y < i.y && !cfg!(target_os = "macos"));
         let _ = if cfg!(target_os = "macos") {
             panel.set_position(tauri::LogicalPosition::new(x, y))
         } else {
@@ -261,6 +270,8 @@ fn hide_panel(app: &tauri::AppHandle) {
         app.state::<MenuBar>().0.lock().unwrap().hidden_at = Some(Instant::now());
         let _ = panel.hide();
     }
+    // Last: it brings a faded panel back to full strength.
+    end_saved(app, &panel);
 }
 
 #[tauri::command]
@@ -268,15 +279,129 @@ pub fn jot_panel_hide(app: tauri::AppHandle) {
     hide_panel(&app);
 }
 
-/// The page reports the size its content needs.
+/// A jot was saved and the page shows so for a moment: on macOS the keys go back to the app below while
+/// the panel stays in sight, letting clicks through. Returns whether they did. Elsewhere showing a
+/// window takes the keys, so the panel holds them until the moment is over.
 #[tauri::command]
-pub fn jot_panel_size(app: tauri::AppHandle, width: f64, height: f64) {
+pub async fn jot_panel_saved(app: tauri::AppHandle) -> Result<bool, String> {
+    let handle = app.clone();
+    app.run_on_main_thread(move || show_saved(&handle)).map_err(|e| e.to_string())?;
+    Ok(cfg!(target_os = "macos"))
+}
+
+fn show_saved(app: &tauri::AppHandle) {
+    let Some(panel) = app.get_webview_window(PANEL) else { return };
+    // Put away while the jot was being saved: it stays away.
+    if !panel.is_visible().unwrap_or(false) {
+        return;
+    }
+    // Set first: losing the keys would hide the panel.
+    app.state::<MenuBar>().0.lock().unwrap().saved = true;
+    #[cfg(target_os = "macos")]
+    {
+        let _ = panel.set_ignore_cursor_events(true);
+        mac::show_without_keys(&panel);
+        mac::see_through(&panel, true);
+    }
+}
+
+/// The saved moment is over: fade the panel over `fade_ms` (macOS) and hide it, unless it was asked for
+/// again meanwhile. Resolves once it is gone.
+#[tauri::command]
+pub async fn jot_panel_saved_end(app: tauri::AppHandle, fade_ms: u64) -> Result<(), String> {
+    const STEPS: u64 = 12;
+    let steps = if cfg!(target_os = "macos") && fade_ms > 0 { STEPS } else { 1 };
+    tauri::async_runtime::spawn_blocking(move || {
+        for step in 1..=steps {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let handle = app.clone();
+            app.run_on_main_thread(move || {
+                let _ = tx.send(fade_saved(&handle, step, steps));
+            })
+            .map_err(|e| e.to_string())?;
+            if !rx.recv().map_err(|e| e.to_string())? {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(fade_ms / STEPS));
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// One step of the fade; the last hides the panel. False once there is nothing left to fade.
+fn fade_saved(app: &tauri::AppHandle, step: u64, steps: u64) -> bool {
+    if !app.state::<MenuBar>().0.lock().unwrap().saved {
+        return false;
+    }
+    if step == steps {
+        hide_panel(app);
+        return false;
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(panel) = app.get_webview_window(PANEL) {
+        mac::set_alpha(&panel, 1.0 - step as f64 / steps as f64);
+    }
+    true
+}
+
+/// Ends the saved moment, if one is showing, so the panel can take keys and clicks again.
+fn end_saved(app: &tauri::AppHandle, panel: &tauri::WebviewWindow) -> bool {
+    let (size, room) = {
+        let state = app.state::<MenuBar>();
+        let mut s = state.0.lock().unwrap();
+        if !std::mem::take(&mut s.saved) {
+            return false;
+        }
+        (s.size, std::mem::take(&mut s.room))
+    };
+    #[cfg(target_os = "macos")]
+    {
+        let _ = panel.set_ignore_cursor_events(false);
+        mac::set_alpha(panel, 1.0);
+        mac::set_room(panel, size, room, (0.0, 0.0));
+        mac::see_through(panel, false);
+    }
+    let _ = (panel, size, room);
+    true
+}
+
+/// The page reports the size its content needs, and the clear room it wants on each side while it shows
+/// a saved jot (macOS; ignored otherwise). The content keeps its top left corner.
+#[tauri::command]
+pub fn jot_panel_size(app: tauri::AppHandle, width: f64, height: f64, room_x: f64, room_y: f64) {
     if !(width >= 1.0 && height >= 1.0) {
         return;
     }
-    app.state::<MenuBar>().0.lock().unwrap().size = (width, height);
+    let (old, above) = {
+        let state = app.state::<MenuBar>();
+        let mut s = state.0.lock().unwrap();
+        (std::mem::replace(&mut s.size, (width, height)), s.above)
+    };
     if let Some(panel) = app.get_webview_window(PANEL) {
-        let _ = panel.set_size(tauri::LogicalSize::new(width, height));
+        #[cfg(target_os = "macos")]
+        {
+            let (old_room, room) = {
+                let state = app.state::<MenuBar>();
+                let mut s = state.0.lock().unwrap();
+                let room = if s.saved { (room_x, room_y) } else { (0.0, 0.0) };
+                (std::mem::replace(&mut s.room, room), room)
+            };
+            let _ = (old, above);
+            mac::set_room(&panel, (width, height), old_room, room);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (room_x, room_y);
+            if above && panel.is_visible().unwrap_or(false) {
+                if let (Ok(at), Ok(scale)) = (panel.outer_position(), panel.scale_factor()) {
+                    let up = ((height - old.1) * scale).round() as i32;
+                    let _ = panel.set_position(tauri::PhysicalPosition::new(at.x, at.y - up));
+                }
+            }
+            let _ = panel.set_size(tauri::LogicalSize::new(width, height));
+        }
     }
 }
 
@@ -331,7 +456,18 @@ pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     let app = window.app_handle();
     let panel = window.label() == PANEL;
     match event {
-        tauri::WindowEvent::Focused(false) if panel => hide_panel(app),
+        tauri::WindowEvent::Focused(false) if panel => {
+            if !(cfg!(target_os = "macos") && app.state::<MenuBar>().0.lock().unwrap().saved) {
+                hide_panel(app);
+            }
+        }
+        // The system can hand the panel the keys by itself, when another window closes: the page then
+        // goes back to its field, so the panel has to take clicks again.
+        tauri::WindowEvent::Focused(true) if panel => {
+            if let Some(panel) = app.get_webview_window(PANEL) {
+                end_saved(app, &panel);
+            }
+        }
         tauri::WindowEvent::CloseRequested { api, .. } if panel => {
             api.prevent_close();
             hide_panel(app);
@@ -487,7 +623,7 @@ fn position(screens: &[Screen], icon: Option<Frame>, cursor: Option<(f64, f64)>,
 #[cfg(target_os = "macos")]
 mod mac {
     use objc2::runtime::AnyObject;
-    use objc2::{define_class, msg_send, ClassType, MainThreadOnly};
+    use objc2::{class, define_class, msg_send, sel, ClassType, MainThreadOnly};
     use objc2_app_kit::{NSPanel, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask};
 
     define_class!(
@@ -541,6 +677,59 @@ mod mac {
             panel.makeKeyAndOrderFront(None);
             let webview = wv.inner() as *mut AnyObject;
             let _: bool = msg_send![panel, makeFirstResponder: webview];
+        });
+    }
+
+    pub fn set_alpha(window: &tauri::WebviewWindow, alpha: f64) {
+        let _ = window.with_webview(move |wv| unsafe {
+            if let Some(panel) = (wv.ns_window() as *mut NSWindow).as_ref() {
+                panel.setAlphaValue(alpha);
+            }
+        });
+    }
+
+    /// Lets the desktop show wherever the page paints nothing. The system's shadow goes with it: it
+    /// would keep the outline the window had.
+    pub fn see_through(window: &tauri::WebviewWindow, on: bool) {
+        let _ = window.with_webview(move |wv| unsafe {
+            let Some(panel) = (wv.ns_window() as *mut NSWindow).as_ref() else { return };
+            let Some(webview) = (wv.inner() as *mut AnyObject).as_ref() else { return };
+            // Private, though every browser shell uses it, so asked for before it is used.
+            let known: bool = msg_send![webview, respondsToSelector: sel!(_setDrawsBackground:)];
+            if !known {
+                return;
+            }
+            let _: () = msg_send![webview, _setDrawsBackground: !on];
+            let color: *mut AnyObject =
+                if on { msg_send![class!(NSColor), clearColor] } else { msg_send![class!(NSColor), windowBackgroundColor] };
+            let _: () = msg_send![panel, setBackgroundColor: color];
+            panel.setOpaque(!on);
+            panel.setHasShadow(!on);
+        });
+    }
+
+    /// Gives the content this size with `room` clear on each side of it, its top left corner where it
+    /// was with `old` around it.
+    pub fn set_room(window: &tauri::WebviewWindow, size: (f64, f64), old: (f64, f64), room: (f64, f64)) {
+        let _ = window.with_webview(move |wv| unsafe {
+            let Some(panel) = (wv.ns_window() as *mut NSWindow).as_ref() else { return };
+            let mut frame = panel.frame();
+            let (left, top) = (frame.origin.x + old.0, frame.origin.y + frame.size.height - old.1);
+            frame.size.width = size.0 + 2.0 * room.0;
+            frame.size.height = size.1 + 2.0 * room.1;
+            frame.origin.x = left - room.0;
+            frame.origin.y = top + room.1 - frame.size.height;
+            panel.setFrame_display(frame, true);
+        });
+    }
+
+    /// Ordering a key panel out gives the keys back to the app in front; ordering it in again
+    /// without making it key leaves them there.
+    pub fn show_without_keys(window: &tauri::WebviewWindow) {
+        let _ = window.with_webview(|wv| unsafe {
+            let Some(panel) = (wv.ns_window() as *mut NSWindow).as_ref() else { return };
+            panel.orderOut(None);
+            panel.orderFrontRegardless();
         });
     }
 }

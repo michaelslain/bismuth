@@ -12,7 +12,7 @@ const meta = {
     args: {
         mood: 'idle',
         toReview: 0,
-        onFile: async () => 'Inbox',
+        onFile: async () => {},
         onNewChat: noop,
         onOpenInbox: noop,
         onClose: noop,

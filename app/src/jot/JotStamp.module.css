@@ -1,0 +1,9 @@
+/* app/src/jot/JotStamp.module.css: JotStamp.tsx's own stylesheet. The edges overhang the box by half
+   a glyph a side (AsciiCellEdges). */
+.stamp {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: var(--sp-3) var(--sp-6);
+}

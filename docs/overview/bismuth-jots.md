@@ -18,11 +18,12 @@ Two settings change that: [leave the date out](#leave-out-the-date-and-time), or
 
 Press the shortcut and the panel opens in the top right corner of the screen your pointer is on, with the cursor in **Jot a thought**.
 
-- Enter saves the text. The field says `filed in <note>`, or names the folder when each jot is its own note, and the panel closes.
+- Enter saves the text. In the panel's place you see the end of the jot note for a moment, with your jot lit and `saved` stamped under it, or the jot folder when each jot is its own note. The whole sheet comes down like a stamp. It goes away by itself.
+- On a Mac you can keep typing in your app and click through it meanwhile, and the shortcut opens the panel for the next jot. On Windows and Linux it is shorter and holds the keys while it shows.
 - Escape, a click elsewhere or the shortcut again closes the panel. Text you have not saved is still there the next time it opens.
 - When the jot cannot be saved, the field keeps your text and says `not saved, press enter to try again`.
 
-The app you were in stays in front on a Mac, and typing goes back to it when the panel closes.
+The app you were in stays in front on a Mac, and typing goes back to it once a jot is saved or the panel closes.
 
 ## Change the shortcut or the note
 
@@ -106,4 +107,6 @@ The route is owner-only. An agent uses the command, which refuses when the jot n
 
 The shell part is `app/src-tauri/src/menu_bar.rs`: the tray icon, the global shortcut and one hidden window at `/?panel=jot`, whose page is `JotWindow.tsx`. The main window configures it from `.settings` (`useMenuBar.ts`); when that window closes, another window on the same vault takes over and sends the icon as pixels drawn from the crystal model (`crystalIcon.ts`). On macOS the window is a non-activating panel, so it takes keys while another app stays in front.
 
-Source: `core/src/jot.ts`, `core/src/jotText.ts`, `core/src/newNoteFile.ts`, `core/src/routes/jot.ts`, `app/src/jot/JotWindow.tsx`, `app/src/jot/DaemonPanel.tsx`, `app/src/jot/JotField.tsx`, `app/src/menuBar/useMenuBar.ts`, `app/src/menuBar/crystalIcon.ts`, `app/src-tauri/src/menu_bar.rs`
+Once a jot is saved, `JotWindow.tsx` reads the note or the folder back and swaps the panel for `JotSaved.tsx` in the same window. The `jot_panel_saved` command keeps the window in sight and, on macOS, gives the keys and clicks back to the app below and clears the window around the sheet, so `jot_panel_size` can leave room for the sheet to come down from larger; `jot_panel_saved_end` fades it and hides it. A note that cannot be read back within half a second shows the stamp alone.
+
+Source: `core/src/jot.ts`, `core/src/jotText.ts`, `core/src/newNoteFile.ts`, `core/src/routes/jot.ts`, `app/src/jot/JotWindow.tsx`, `app/src/jot/DaemonPanel.tsx`, `app/src/jot/JotField.tsx`, `app/src/jot/JotSaved.tsx`, `app/src/jot/savedJot.ts`, `app/src/menuBar/useMenuBar.ts`, `app/src/menuBar/crystalIcon.ts`, `app/src-tauri/src/menu_bar.rs`

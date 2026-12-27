@@ -10,7 +10,7 @@ import { DEFAULTS } from '../settings'
 import NoteProse from '../ui/NoteProse'
 
 export type DesktopApi = {
-    file: (text: string) => Promise<string>
+    file: (text: string) => Promise<void>
     say: (what: string) => void
     close: () => void
 }
@@ -36,6 +36,13 @@ export function JotDesktop(props: {
     mood?: DaemonMood
     /** Rendered under the icon while the panel is open. */
     surface: (api: DesktopApi) => JSX.Element
+    /** Shown where the panel was, while the panel is closed. */
+    after?: JSX.Element
+    /** In place of the Inbox note in the window on the desktop. */
+    window?: JSX.Element
+    /** A line under the hint: a control of the story's own. */
+    controls?: JSX.Element
+    onOpen?: () => void
 }) {
     const [open, setOpen] = createSignal(false)
     const [text, setText] = createSignal(START)
@@ -43,7 +50,6 @@ export function JotDesktop(props: {
     const api: DesktopApi = {
         file: async t => {
             setText(cur => `${cur}${jotBullet(t, new Date())}`)
-            return 'Inbox'
         },
         say: setSaid,
         close: () => setOpen(false),
@@ -51,6 +57,7 @@ export function JotDesktop(props: {
     const toggle = () => {
         setSaid('')
         setOpen(o => !o)
+        if (open()) props.onOpen?.()
     }
     const onKey = (e: KeyboardEvent) => {
         if (matchesKeybinding(e, DEFAULTS.keybindings['quick-jot'])) {
@@ -84,15 +91,19 @@ export function JotDesktop(props: {
                 </button>
                 <span>Mon 14 Dec 14:32</span>
             </div>
-            <div style={{ position: 'absolute', left: '40px', top: '150px', width: 'min(440px, calc(100% - 80px))', height: '330px', background: 'var(--editor)', border: 'var(--rule)', padding: '20px 28px', 'box-sizing': 'border-box', overflow: 'auto' }}>
-                <NoteProse text={text()} foldKey="story:jot-inbox" />
+            <div style={{ position: 'absolute', left: '40px', top: '150px', width: 'min(440px, calc(100% - 80px))', height: 'min(330px, calc(100% - 245px))', background: 'var(--editor)', border: 'var(--rule)', padding: '20px 28px', 'box-sizing': 'border-box', overflow: 'auto' }}>
+                {props.window ?? <NoteProse text={text()} foldKey="story:jot-inbox" />}
             </div>
             <div style={{ position: 'absolute', left: '40px', bottom: '28px', color: '#fff', font: `13px/1.5 ${sys}` }}>
                 press Control + Option + J, or click the crystal in the menu bar
                 <Show when={said()}>
                     <div data-testid="desktop-said">{said()}</div>
                 </Show>
+                {props.controls}
             </div>
+            <Show when={!open() && props.after}>
+                <div style={{ position: 'absolute', right: '14px', top: '34px' }}>{props.after}</div>
+            </Show>
             <Show when={open()}>
                 <div
                     onPointerDown={e => e.stopPropagation()}

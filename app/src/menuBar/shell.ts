@@ -31,8 +31,14 @@ export const setJotShortcuts = async (shortcuts: string[]): Promise<string[]> =>
     (await call<string[]>('set_jot_shortcuts', { shortcuts, api: apiBase() })) ?? []
 
 export const hideJotPanel = () => call<void>('jot_panel_hide')
-export const resizeJotPanel = (width: number, height: number) =>
-    call<void>('jot_panel_size', { width, height })
+/** Keep the panel in sight while it shows that a jot was saved. True when the keys and the clicks are
+ *  back with the app below. */
+export const showJotSaved = () => call<boolean>('jot_panel_saved')
+/** Fade the panel and hide it, unless it was asked for again meanwhile. */
+export const endJotSaved = (fadeMs: number) => call<void>('jot_panel_saved_end', { fadeMs })
+/** The panel's content size, and the clear room around it while a saved jot shows on macOS. */
+export const resizeJotPanel = (width: number, height: number, roomX = 0, roomY = 0) =>
+    call<void>('jot_panel_size', { width, height, roomX, roomY })
 /** In place of a page id: open a new chat. */
 export const NEW_CHAT = '::new-chat'
 

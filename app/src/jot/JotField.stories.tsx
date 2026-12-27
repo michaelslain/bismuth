@@ -5,7 +5,7 @@ import JotField from './JotField'
 const meta = {
     title: 'Jot/JotField',
     component: JotField,
-    args: { onFile: async () => 'Inbox', onCancel: () => {} },
+    args: { onFile: async () => {}, onCancel: () => {} },
 } satisfies Meta<typeof JotField>
 
 export default meta

@@ -7,22 +7,114 @@
 // and font is undefined, so the panel renders unpadded in the browser's default serif and measures
 // too short for its window.
 import '../global.css'
-import { Show, createSignal, onCleanup, onMount, type Component } from 'solid-js'
+import { Show, createEffect, createSignal, onCleanup, onMount, type Component } from 'solid-js'
 import { api } from '../api'
 import { registerContextMenuEvents, type EditorMenuState } from '../app/registerContextMenuEvents'
 import { useSettingsCssVars } from '../app/useSettingsCssVars'
 import { ambientMood } from '../daemon/ambientMood'
 import { dueCount, refreshDaemonPages } from '../daemon/daemonInboxApi'
 import { daemonSnapshotLoaded, refreshDaemonSnapshot } from '../daemon/daemonSnapshotStore'
-import { NEW_CHAT, hideJotPanel, openPageFromPanel, resizeJotPanel } from '../menuBar/shell'
+import { NEW_CHAT, endJotSaved, hideJotPanel, openPageFromPanel, resizeJotPanel, showJotSaved } from '../menuBar/shell'
 import { settings } from '../settings'
 import { INBOX_TAB } from '../tabIds'
 import { ContextMenu } from '../ui/ContextMenu'
 import DaemonPanel from './DaemonPanel'
+import JotSaved from './JotSaved'
+import { SAVED_FADE_MS, SAVED_MS, SAVED_WITH_KEYS_MS, endOfNote, notesAround, pressRoom, type SavedJot } from './savedJot'
+
+/** A vault slower than this to read back shows the stamp alone. */
+const READ_MS = 500
+
+/** What a saved jot looks like where it went, or nothing when that cannot be read in time. */
+function readBack(path: string): Promise<SavedJot['shows']> {
+    const read = async (): Promise<SavedJot['shows']> => {
+        if (settings.jot.separateNotes) return { kind: 'folder', path, notes: notesAround(await api.tree(), path) }
+        const end = endOfNote(await api.read(path))
+        return end && { kind: 'note', ...end }
+    }
+    const late = new Promise<undefined>(done => setTimeout(done, READ_MS))
+    return Promise.race([read().catch(() => undefined), late])
+}
+
+/** What is on the page now has been drawn. */
+const painted = () => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))
 
 const JotWindow: Component = () => {
     useSettingsCssVars()
-    let panel: HTMLDivElement | undefined
+    // The jot just saved, shown in the panel's place until its moment is over or the panel is asked
+    // for again.
+    const [saved, setSaved] = createSignal<SavedJot | null>(null)
+    /** The window is clear around the saved jot (macOS), so the sheet can come down from larger. */
+    const [clear, setClear] = createSignal(false)
+    /** The sheet waits, unseen, until the window has its size. */
+    const [held, setHeld] = createSignal(true)
+    createEffect(() => {
+        document.body.style.background = clear() && saved() ? 'transparent' : ''
+    })
+    onCleanup(() => {
+        document.body.style.background = ''
+    })
+    let last: { path: string; place: string; at: Date } | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
+    /** Counts the moments shown and ended, so one that is still being read back knows it is over. */
+    let turn = 0
+    /** Words have come in since the last save. */
+    let typed = false
+    const onInput = () => {
+        typed = true
+    }
+    window.addEventListener('input', onInput)
+    onCleanup(() => window.removeEventListener('input', onInput))
+    const endSaved = () => {
+        turn++
+        clearTimeout(timer)
+        setSaved(null)
+    }
+    const showSaved = async () => {
+        if (!last) return
+        const { path, place, at } = last
+        const mine = ++turn
+        typed = false
+        // The keys go back at once, not when the note is read, so no word typed on is lost.
+        const keysBack = showJotSaved()
+        const shows = await readBack(path)
+        const free = await keysBack
+        // Where the panel keeps the keys, the next jot can be under way: the field stays with its words.
+        if (turn !== mine || (typed && free !== true)) return
+        setClear(free === true)
+        setHeld(true)
+        setSaved({ place, at, shows })
+        timer = setTimeout(async () => {
+            const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+            // Hidden first, so the empty panel is not seen coming back.
+            await endJotSaved(still ? 0 : SAVED_FADE_MS)
+            if (turn === mine) endSaved()
+        }, free ?? true ? SAVED_MS : SAVED_WITH_KEYS_MS)
+    }
+    onCleanup(endSaved)
+
+    // The window is exactly as large as what it shows: the panel, which grows when a jot could not be
+    // saved, or the jot just saved.
+    const observer = new ResizeObserver(async ([entry]) => {
+        // The size as laid out: the sheet is drawn larger while it comes down.
+        const { inlineSize, blockSize } = entry!.borderBoxSize[0]!
+        // Gone from the page: what took its place reports next.
+        if (inlineSize === 0) return
+        const [width, height] = [Math.ceil(inlineSize), Math.ceil(blockSize)]
+        if (!saved()) return void resizeJotPanel(width, height)
+        const mine = turn
+        // The panel is off the window's picture before the window moves under it.
+        await painted()
+        if (turn !== mine) return
+        await (clear() ? resizeJotPanel(width, height, pressRoom(width), pressRoom(height)) : resizeJotPanel(width, height))
+        await painted()
+        if (turn === mine) setHeld(false)
+    })
+    const sizesWindow = (el: HTMLDivElement) => {
+        observer.disconnect()
+        observer.observe(el)
+    }
+    onCleanup(() => observer.disconnect())
     // The field's right-click menu for a misspelled word. App shows it in the main window.
     const [menu, setMenu] = createSignal<EditorMenuState | null>(null)
     onMount(() => registerContextMenuEvents({ setEditorMenu: setMenu, runEmojiLibrary: async () => {} }))
@@ -42,32 +134,41 @@ const JotWindow: Component = () => {
     onMount(() => {
         ;(window as unknown as { __bismuthBootReady?: () => void }).__bismuthBootReady?.()
         window.addEventListener('focus', refresh)
-        // The window is exactly as large as the panel, which grows when a jot could not be saved.
-        const observer = new ResizeObserver(() => {
-            const box = panel!.getBoundingClientRect()
-            void resizeJotPanel(Math.ceil(box.width), Math.ceil(box.height))
-        })
-        observer.observe(panel!)
+        // Asked for while the saved jot shows: the panel is back, ready for the next one.
+        window.addEventListener('focus', endSaved)
         onCleanup(() => {
             window.removeEventListener('focus', refresh)
-            observer.disconnect()
+            window.removeEventListener('focus', endSaved)
         })
         refresh()
     })
 
     return (
         <>
-            <DaemonPanel
-                ref={el => (panel = el)}
-                mood={ambientMood()}
-                loading={settings.daemon.enabled && !daemonSnapshotLoaded()}
-                toReview={settings.daemon.enabled ? dueCount() : 0}
-                onFile={async text => (await api.jot(text)).place}
-                onFiled={() => void hideJotPanel()}
-                onNewChat={() => void openPageFromPanel(NEW_CHAT)}
-                onOpenInbox={() => void openPageFromPanel(INBOX_TAB)}
-                onClose={() => void hideJotPanel()}
-            />
+            <Show
+                when={saved()}
+                fallback={
+                    <DaemonPanel
+                        ref={sizesWindow}
+                        mood={ambientMood()}
+                        loading={settings.daemon.enabled && !daemonSnapshotLoaded()}
+                        toReview={settings.daemon.enabled ? dueCount() : 0}
+                        onFile={async text => {
+                            last = { ...(await api.jot(text)), at: new Date() }
+                        }}
+                        onFiled={() => void showSaved()}
+                        onNewChat={() => void openPageFromPanel(NEW_CHAT)}
+                        onOpenInbox={() => void openPageFromPanel(INBOX_TAB)}
+                        onClose={() => void hideJotPanel()}
+                    />
+                }
+            >
+                {s => (
+                    <div style={clear() ? { position: 'fixed', inset: 0, display: 'grid', 'place-content': 'center' } : {}}>
+                        <JotSaved ref={sizesWindow} saved={s()} held={held()} />
+                    </div>
+                )}
+            </Show>
             <Show when={menu()}>
                 {m => <ContextMenu x={m().x} y={m().y} items={m().items} onClose={() => setMenu(null)} />}
             </Show>
