@@ -71,21 +71,25 @@
 //    FOLDER token is refused when it is an ancestor of a restricted file or itself/its parent is a
 //    restricted folder (`move "Vault Hidden" Pub`, `delete "Vault Hidden"`).
 //  - Channel is the strictest of both env signals (see {@link gateChannel}).
-import { existsSync, realpathSync } from 'node:fs'
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { realpathLoose } from './realPath'
 import { readRunRecords } from './runRegistry'
 import { findVaultRoot } from './findVaultRoot'
 import {
     AGENT_PROTECTED_PATHS,
     buildDenyPaths,
+    closedPlaces,
     closedWorktrees,
     findDeniedEntry,
     hiddenCounts,
+    hidesAnything,
     isNoteEntry,
     isVisibleToChat,
     isVisibleToDaemon,
     isWorktreeEntry,
+    leadsTo,
+    machineDenyPaths,
     normalizeForCompare,
     otherCheckoutForms,
     resolveFolderVisibility,
@@ -700,10 +704,9 @@ export function protectedPathHit(
 const climbsOut = (rel: string) => rel === '..' || rel.startsWith(`..${sep}`)
 
 /** Reduce an argv value to a vault-relative folder-shaped token, or undefined when it cannot be one
- *  (a flag, empty, `.`, climbs out, or an absolute path outside the vault). Case is preserved —
+ *  (empty, `.`, climbs out, or an absolute path outside the vault). Case is preserved —
  *  `folderVisibility` keys are looked up as written. */
 function relFolderToken(raw: string, vaultRoot: string): string | undefined {
-    if (raw.startsWith('-')) return undefined
     const root = realpathLoose(vaultRoot)
     // Collapses `//`, `..`, symlinks and the /tmp alias the same way the filesystem will.
     const abs = realpathLoose(resolve(root, raw))
@@ -748,7 +751,7 @@ function candidateRoots(
     const all = [argFlag(args, 'dir'), argFlag(args, 'vault'), env.BISMUTH_VAULT]
     // No root named: the CLI falls back to the vault the working directory sits in
     // (cli/src/args.ts optionalVault), so the gate checks that same vault.
-    if (!all.some(Boolean)) all.push(findVaultRoot(process.cwd()) ?? undefined)
+    if (!all.some(Boolean) || FROM_WORKING_DIR.has((args[0] ?? '').toLowerCase())) all.push(findVaultRoot(process.cwd()) ?? undefined)
     // HTTP-routed groups reach whichever registered core `call()` resolves, with the owner token —
     // so every running core's vault is gated, not only the one argv/env names.
     if (HTTP_COMMANDS.has((args[0] ?? '').toLowerCase()))
@@ -800,32 +803,146 @@ function enclosingVault(root: string): string | undefined {
     }
 }
 
-/** The argument that leads around the rules of the session's own vault, when that hides something: a `--vault` or
- *  `--dir` in another checkout of its repository, whose older `.settings` would speak for the same notes, a
- *  `--vault` above the vault or such a checkout, whose rules do not reach into it, or a path in a checkout outside
- *  the vault. The session's vault is the one the environment names and the one the working directory sits in. */
+/** What in `args` may be a path. In `pdf pages --order 1,@scans/a.pdf#2` that is each file among the pages too, as
+ *  cli/src/pageOrder.ts reads them. */
+function pathsIn(args: string[], command: string): string[] {
+    const paths = args.flatMap(pathCandidates)
+    if (command !== 'pdf') return paths
+    const items = [...args, ...args.map(a => a.slice(a.indexOf('=') + 1))].flatMap(a => a.split(',')).map(i => i.trim())
+    return [...paths, ...items.filter(i => i.startsWith('@')).flatMap(i => [i.slice(1), i.slice(1).split('#')[0]!])]
+}
+
+/** `path` and the names `command` may open for it: `note new X` writes `X.md`, `prop set x.png` the note
+ *  `x.png.md`, `base read X` reads `X.base.jsonl` and `highlights x.png` reads `x.png.draw`. Given a drawing,
+ *  `highlights` reads the file it is drawn on and that one's note. `render` writes a picture or PDF beside
+ *  what it is given. */
+function openedAs(path: string, command: string): string[] {
+    const names = [path, `${path}.md`, `${path}.base.jsonl`, `${path}.draw`]
+    if (command === 'render') names.push(`${path}.png`, `${path}.pdf`, `${path.replace(/\.x?html?$/i, '')}.pdf`)
+    if (!path.endsWith('.draw')) return names
+    const drawnOn = path.slice(0, -'.draw'.length)
+    return [...names, drawnOn, `${drawnOn}.md`]
+}
+
+/** Those names from the folder `base`: each one that is there, a link to nothing included, and `path` itself. */
+function openedFrom(base: string, path: string, command: string): string[] {
+    const isThere = (at: string) => {
+        try {
+            return !!lstatSync(at)
+        } catch {
+            return false
+        }
+    }
+    const names = openedAs(path, command).map(o => resolve(base, o))
+    const there = names.map(isThere)
+    // a name without its ending (`X` for the note `X.md` or the base `X.base.jsonl`) is not the file itself
+    return names.filter((_, i) => there[i] || (i === 0 && !there[1] && !there[2]))
+}
+
+/** Commands that take a path from the working directory, not from the vault. */
+const FROM_WORKING_DIR = new Set(['render', 'plot'])
+
+/** Whether a folder rule hides anything from `channel`, also where every note in the folder is shown by its own. */
+async function rulesHideAFolder(vault: string, channel: VisibilityChannel): Promise<boolean> {
+    const rules = await readFolderVisibilityResult(vault)
+    if (!rules.ok) throw new Error(rules.reason)
+    return Object.values(rules.map).some(v => !(channel === 'chat' ? isVisibleToChat : isVisibleToDaemon)(v))
+}
+
+/** Whether a place that a path leads to is closed: one of {@link closedPlaces} or inside one, or one where nothing is
+ *  yet in a folder that a rule hides, which is not closed whole when a note in it is shown. */
+async function shutBy(entries: DenyEntry[], vault: string, channel: VisibilityChannel): Promise<(real: string) => boolean> {
+    const shut = new Set(closedPlaces(entries, vault).map(p => normalizeForCompare(p)))
+    const isIn = (p: string): boolean => shut.has(p) || (p !== dirname(p) && isIn(dirname(p)))
+    const rules = await readFolderVisibilityResult(vault)
+    if (!rules.ok) throw new Error(rules.reason)
+    const root = realOrResolved(vault)
+    const visible = channel === 'chat' ? isVisibleToChat : isVisibleToDaemon
+    return real => {
+        if (isIn(normalizeForCompare(real))) return true
+        const rel = relative(root, real)
+        if (!rel || climbsOut(rel) || isAbsolute(rel) || existsSync(real)) return false
+        const folder = dirname(rel).split(sep).join('/')
+        // the memory notes go by their own `visibility` alone
+        if (`${folder}/`.startsWith('.daemon/memory/')) return false
+        return !visible(resolveFolderVisibility(folder, rules.map, nameFoldFor(vault)))
+    }
+}
+
+/** The place a path leads to, in the form paths are compared in. */
+const place = (p: string): string => normalizeForCompare(leadsTo(resolve(p)))
+
+/** The argument that leads around the rules of the session's own vault, when that hides something: a `--vault`,
+ *  `--dir` or `--memory` in another checkout of its repository, whose older `.settings` would speak for the same
+ *  notes, a `--vault` above the vault or such a checkout, whose rules do not reach into it, a root of any kind that is
+ *  or leads to a place closed to the session, or a path to one outside the vault. The session's vault is the one the
+ *  environment names, and the one the working directory sits in, unless that is another checkout of the first. */
 async function aroundOwnVault(
     args: string[],
     env: Record<string, string | undefined>,
     channel: VisibilityChannel,
 ): Promise<string | undefined> {
+    const safe = commandTier(args) === 'always-safe'
+    const command = (args[0] ?? '').toLowerCase()
+    // it moves a git ref, and prints nothing a vault holds
+    if (safe && command === 'checkpoint') return undefined
     const named = argFlag(args, 'vault')
-    const roots = [named, argFlag(args, 'dir')].filter((v): v is string => !!v)
-    // any other relative path is one in the vault, or no path at all
-    const paths = args.flatMap(pathCandidates).filter(p => isAbsolute(p) || /(^|[\\/])\.\.[\\/]/.test(p))
+    const memory = argFlag(args, 'memory')
+    const roots = [{ path: named }, { path: argFlag(args, 'dir') }, { path: memory, isMemory: true }].filter((r): r is { path: string; isMemory?: true } => !!r.path)
+    // any other relative path is one in the vault, or no path at all; what an always-safe command takes is text
+    const tokens = safe ? [] : pathsIn(args, command)
+    const paths = tokens.filter(p => isAbsolute(p) || /(^|[\\/])\.\.[\\/]/.test(p))
     if (roots.length + paths.length === 0) return undefined
-    const own = [env.BISMUTH_VAULT, findVaultRoot(process.cwd())].filter((v): v is string => !!v).map(realOrResolved)
+    const session = env.BISMUTH_VAULT ? realOrResolved(env.BISMUTH_VAULT) : undefined
+    const own = [session, findVaultRoot(process.cwd())].filter((v): v is string => !!v).map(realOrResolved)
     const isIn = (p: string, folder: string) => p === folder || p.startsWith(folder.endsWith('/') ? folder : `${folder}/`)
-    const place = (p: string) => normalizeForCompare(realpathLoose(resolve(p)))
+    const sessionAt = session && place(session)
+    const isWords = command === 'history'
     for (const vault of new Set(own)) {
-        const entries = await buildDenyPaths(vault, channel)
-        if (!entries.some(isNoteEntry) && unseenForms(entries).length === 0) continue
         const at = place(vault)
-        const closed = [...closedWorktrees(entries), ...otherCheckoutForms(vault)('')].map(place)
+        const ownMemory = place(join(vault, '.daemon/memory'))
+        const isOther = (r: (typeof roots)[number]) => place(r.path) !== at && !(r.isMemory && place(r.path) === ownMemory)
+        if (!roots.some(isOther) && paths.length === 0) continue
+        const entries = await buildDenyPaths(vault, channel)
+        if (!entries.some(isNoteEntry) && unseenForms(entries).length === 0 && !(await rulesHideAFolder(vault, channel))) continue
+        const copies = otherCheckoutForms(vault)
+        const closed = [...closedWorktrees(entries), ...copies(''), ...copies('.daemon/memory')].map(place).filter(w => w !== ownMemory)
+        // the rules of the vault the environment names speak for all in it, when this one is a checkout of it or in it
+        const yields = sessionAt !== undefined && at !== sessionAt && (isIn(at, sessionAt) || closed.some(w => isIn(sessionAt, w)))
+        const isJudged = (p: string) => !(yields && isIn(place(p), sessionAt))
+        const others = roots.filter(r => isOther(r) && isJudged(r.path)).map(r => r.path)
+        const outer = paths.filter(isJudged)
         const outside = closedWorktrees(entries).map(place).filter(w => !isIn(w, at))
-        if (named && place(named) !== at && [at, ...closed].some(w => isIn(w, place(named)))) return named
-        const hit = roots.find(p => place(p) !== at && closed.some(w => isIn(place(p), w))) ?? paths.find(p => outside.some(w => isIn(place(p), w)))
+        if (named && others.includes(named) && [at, ...closed].some(w => isIn(w, place(named)))) return named
+        const hit = others.find(p => closed.some(w => isIn(place(p), w))) ?? outer.find(p => outside.some(w => isIn(place(p), w)))
         if (hit !== undefined) return hit
+        const isShut = await shutBy(entries, vault, channel)
+        for (const root of new Set(others)) {
+            const top = place(root)
+            if (isShut(leadsTo(resolve(root)))) return root
+            // by name first: the walk passes some folders by
+            const opened = isWords ? [] : tokens.flatMap(p => openedFrom(root, p, command)).map(leadsTo)
+            if (opened.some(p => normalizeForCompare(p) !== top && isShut(p))) return root
+            const places = new Map<string, boolean>()
+            try {
+                await buildDenyPaths(root, channel, { places })
+            } catch (e) {
+                // it is for a vault that cannot be read, and leaves the notes of such a one alone for an agent
+                if (command === 'doctor') continue
+                throw e
+            }
+            // a `--dir` around the vault holds its files by their own names, and prints names only
+            const holdsVault = isIn(at, top)
+            for (const [p, shown] of places) {
+                const real = normalizeForCompare(p)
+                // what the root itself hides is left out by the command, except by an always-safe one
+                if ((shown || safe) && !(holdsVault && isIn(real, top)) && isShut(p)) return root
+            }
+        }
+        // the words of `history` are no paths
+        if (isWords) continue
+        const through = outer.find(p => openedFrom('', p, command).some(o => isShut(leadsTo(o))))
+        if (through !== undefined) return through
     }
     return undefined
 }
@@ -840,17 +957,17 @@ async function resolveAndDecide(
     env: Record<string, string | undefined>,
     asked: VisibilityChannel,
 ): Promise<GateDecision> {
-    if (commandTier(args) === 'always-safe') return { allowed: true }
     const channel = editsRules(args) ? 'daemon' : asked
-    const roots = candidateRoots(args, env)
-    if (roots.length === 0) return { allowed: true }
+    const safe = commandTier(args) === 'always-safe'
+    const roots = safe ? [] : candidateRoots(args, env)
+    if (!safe && roots.length === 0) return { allowed: true }
     try {
         const around = await aroundOwnVault(args, env, channel)
         if (around !== undefined) {
             return {
                 allowed: false,
                 reason:
-                    `Refused: "${around}" leads to notes of this vault, or to a second copy of them in another git checkout, ` +
+                    `Refused: "${around}" is or leads to notes of this vault, or to a second copy of them in another git checkout, ` +
                     `past the rules that mark some off-limits to AI sessions. Run the command on the vault itself.`,
             }
         }
@@ -867,6 +984,30 @@ async function resolveAndDecide(
             const restricted = await buildDenyPaths(root, channel)
             const res = await readFolderVisibilityResult(root)
             if (!res.ok) throw new Error(res.reason)
+            // a link in the vault to what no command may open: the rules and definitions, and the app's own files,
+            // which hold its key and text of hidden notes
+            const kept = [...AGENT_PROTECTED_PATHS.map(p => join(root, p)), ...(hidesAnything(restricted) ? machineDenyPaths() : [])].map(place)
+            const command = (args[0] ?? '').toLowerCase()
+            const named = command === 'history' ? [] : pathsIn(args, command)
+            const bases = FROM_WORKING_DIR.has(command) ? [root, process.cwd()] : [root]
+            const opened = (p: string) => bases.flatMap(b => openedFrom(b, p, command))
+            const linked = named.find(p => opened(p).map(place).some(real => kept.some(k => real === k || real.startsWith(`${k}/`))))
+            if (linked !== undefined) return { allowed: false, reason: `Refused: "${linked}" leads to files that are off-limits to AI sessions.` }
+            // and one to a hidden note, or to a place for a new one in a hidden folder, by the name the command opens.
+            // A command that filters takes words too, so there only a link counts, and no single word that names a folder.
+            const isShut = hidesAnything(restricted) || (await rulesHideAFolder(root, channel)) ? await shutBy(restricted, root, channel) : () => false
+            const realRoot = realOrResolved(root)
+            const isPathScoped = commandTier(args) === 'path-scoped'
+            const isFolder = (at: string) => statSync(at, { throwIfNoEntry: false })?.isDirectory() === true
+            const reached = named.find(p =>
+                opened(p).some(o => {
+                    const real = leadsTo(o)
+                    const isLinked = normalizeForCompare(real) !== normalizeForCompare(join(realRoot, relative(resolve(root), o)))
+                    if (!isPathScoped && (!isLinked || (!/[\\/]/.test(p) && isFolder(real)))) return false
+                    return findDeniedEntry(restricted, real) !== undefined || (isLinked && isShut(real))
+                }),
+            )
+            if (reached !== undefined) return { allowed: false, reason: `Refused: "${reached}" is or leads to a note marked off-limits to AI sessions by this vault's visibility settings. Do not try to reach it another way.` }
             const visible =
                 channel === 'chat' ? isVisibleToChat : isVisibleToDaemon
             const decision = decideCliGate(args, restricted, {

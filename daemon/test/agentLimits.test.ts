@@ -9,7 +9,8 @@ import { whichClaude } from '../../core/src/claudeWhich.ts'
 import { shouldRunSlowTests } from '../../core/test/slowGate.ts'
 import { sweepTempDirs, tempDir } from '../../core/test/tempDirs.ts'
 
-afterAll(sweepTempDirs)
+// a busy disk takes longer than the 5 s a hook gets
+afterAll(sweepTempDirs, 60_000)
 
 /** The `claude` the Agent SDK installs beside itself, when it did. */
 function sdkClaude(): string | null {

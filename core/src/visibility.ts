@@ -183,6 +183,10 @@ export const MAX_WALK_ENTRIES = 200_000
  *  that pins it — the default is asserted independently. */
 export interface WalkLimits {
     maxEntries?: number
+    /** Filled with the real place of each file and folder under the root, of what a link that leads to nothing yet
+     *  names, and of the settings, git folder and run records when they are links. The value is whether the
+     *  root's own rules show it. */
+    places?: Map<string, boolean>
 }
 
 /** One walked file: its vault-relative path, and the absolute path with every symlinked DIRECTORY
@@ -192,6 +196,8 @@ interface WalkedFile {
     canonicalAbs: string
     /** The file a symlink leads to, resolved. Only on an entry that is itself a link. */
     target?: string
+    /** A link that leads to nothing yet. */
+    dangling?: true
     /** A hidden folder that could not be listed, in place of its files. */
     closed?: true
 }
@@ -318,7 +324,7 @@ async function listVisibilityFiles(
                 // A link to a FILE (or a broken link): one entry, which takes its target's level too
                 // (applyLinkTargets).
                 const real = target ? await realpath(abs).catch(() => null) : null
-                out.push({ rel, canonicalAbs: join(canonDir, d.name), ...(real !== null && { target: real }) })
+                out.push({ rel, canonicalAbs: join(canonDir, d.name), ...(real !== null ? { target: real } : { dangling: true }) })
                 continue
             }
             out.push({ rel, canonicalAbs: join(canonDir, d.name) })
@@ -569,6 +575,7 @@ interface ResolvedFile {
     canonicalAbs: string
     /** Where it leads when it is a symlink (see WalkedFile). */
     target?: string
+    dangling?: true
     dir: string
     stem: string
     visibility: Visibility
@@ -653,6 +660,20 @@ function applyLinkTargets(files: ResolvedFile[]): void {
     }
 }
 
+/** The note and the drawing beside a picture, PDF or epub (`x.png.md`, `x.png.draw`) hold its text and marks, so
+ *  they are at least as hidden as it is, also when only the place it leads to hides it. Returns whether any changed. */
+function applyToCompanions(files: ResolvedFile[]): boolean {
+    const byRel = new Map(files.map(f => [f.rel, f]))
+    let changed = false
+    for (const f of files) {
+        const of = f.explicit ? undefined : byRel.get(f.rel.replace(/\.(md|draw)$/i, ''))
+        if (!of || of === f || VISIBILITY_RANK[of.visibility] <= VISIBILITY_RANK[f.visibility]) continue
+        f.visibility = of.visibility
+        changed = true
+    }
+    return changed
+}
+
 /**
  * One restricted note — ONE entry per restricted file, so `entries.length` is a count of notes and
  * can be shown to a user as one.
@@ -709,6 +730,9 @@ const laterWorktreesByList = new WeakMap<DenyEntry[], NamesIn[]>()
 
 /** Each `.claude` folder below the top of the vault, at its real place, by list. */
 const nestedByList = new WeakMap<DenyEntry[], string[]>()
+
+/** Whether a path leads through a link to a place that is closed already, by list ({@link closedAgain}). */
+const againByList = new WeakMap<DenyEntry[], (path: string) => boolean>()
 
 /** The lists that hide the whole trash. */
 const trashHiddenLists = new WeakSet<DenyEntry[]>()
@@ -838,14 +862,19 @@ function worktreePlaces(vaultRoot: string, entries: DenyEntry[] = [], treesOf = 
  */
 export function otherCheckoutForms(vaultRoot: string, treesOf = worktreeLister(vaultRoot)): (rel: string) => string[] {
     const real = realOr(vaultRoot)
+    const above: string[] = []
+    for (let d = real; ; d = dirname(d)) {
+        above.push(d)
+        if (d === dirname(d)) break
+    }
     const copies: string[] = []
     for (let top = real; ; top = dirname(top)) {
         const dot = join(top, '.git')
         for (const gitDir of [realOr(dot), ...namedPaths(gitText(dot), 'gitdir: ').map(p => stepTo(top, p))]) {
             const shared = namedPaths(gitText(join(gitDir, 'commondir')), '').map(p => stepTo(gitDir, p)).filter(isGitFolder)
-            const main = shared.find(p => basename(p) === '.git')
+            const main = shared.flatMap(git => mainCheckouts(git, above, vaultRoot))
             const trees = [gitDir, ...shared].flatMap(treesOf).map(realOr).filter(t => isNeeded(t, vaultRoot))
-            for (const checkout of [...(main ? [dirname(main)] : []), ...trees]) {
+            for (const checkout of [...main, ...trees]) {
                 const copy = join(checkout, real.slice(top.length))
                 // what is in the vault counts for itself, and a `.git` that a script made may name any repository
                 if (!isWithin(copy, real) && !copies.includes(copy)) copies.push(copy)
@@ -858,6 +887,41 @@ export function otherCheckoutForms(vaultRoot: string, treesOf = worktreeLister(v
             const at = join(copy, rel)
             return linkPlaces(at).filter(p => p === at || !(isWithin(p, copy) || isWithin(p, real)))
         }).filter(p => !isWithin(real, p))
+}
+
+/**
+ * The main checkouts of the repository whose shared git folder is `git`. One beside its `.git` is the folder around
+ * it. A submodule's git folder names its checkout (`core.worktree`). Git writes down nowhere where the one made
+ * with `--separate-git-dir` is, so it is looked for by name in each folder `above` the vault and above the git folder:
+ * that folder itself, and one named as the git folder is, without `.git` (or as the folder around it, for one named `.git`). Such a folder counts when its own `.git`
+ * leads to `git`.
+ */
+function mainCheckouts(git: string, above: string[], vaultRoot: string): string[] {
+    const named = ['config', 'config.worktree'].flatMap(f => coreWorktree(gitText(join(git, f)))).map(p => stepTo(git, p)).filter(p => isCheckout(p, vaultRoot))
+    const folders = new Set(above)
+    for (let d = dirname(git); !folders.has(d); d = dirname(d)) folders.add(d)
+    const around = basename(git) === '.git' ? [dirname(git)] : []
+    const name = basename(around[0] ?? git).replace(/^\.|\.git$/g, '')
+    const real = realOr(git)
+    const leadsHere = (dir: string) => namedPaths(gitText(join(dir, '.git')), 'gitdir: ').some(p => realOr(stepTo(dir, p)) === real) || realOr(join(dir, '.git')) === real
+    const found = Array.from(folders).flatMap(d => (name ? [d, join(d, name)] : [d])).filter(leadsHere)
+    return Array.from(new Set([...around, ...named, ...found].map(realOr)))
+}
+
+/** The values of `core.worktree` in the text of a git config file. */
+function coreWorktree(config: string): string[] {
+    const out: string[] = []
+    let section = ''
+    for (const line of config.split(/\r?\n/)) {
+        const head = /^\s*\[\s*([^\]]*?)\s*\]/.exec(line)
+        if (head) section = head[1]!.toLowerCase()
+        const value = section === 'core' ? /^(?:\s*\[[^\]]*\])?\s*worktree\s*=\s*(.*?)\s*$/i.exec(line)?.[1] : undefined
+        // quoted when it holds a `#`, a `;` or a space at its end, which else starts a comment
+        const quoted = value && /^"((?:[^"\\]|\\.)*)"/.exec(value)?.[1]
+        const plain = (quoted ?? value?.replace(/\s*[#;].*$/, ''))?.replace(/\\(["\\])/g, '$1')
+        if (plain) out.push(plain)
+    }
+    return out.filter(p => !p.includes('\0'))
 }
 
 /** `paths` with `folders` in place of everything inside them. Each path is in the result or under a folder
@@ -875,6 +939,16 @@ export function foldInto(paths: string[], folders: string[]): string[] {
         return v
     }
     return Array.from(new Set([...folders, ...paths])).filter(p => !isInside(dirname(p)))
+}
+
+/** Every place an agent of the vault may not open, or may not change because it decides what is hidden: what its
+ *  sandbox closes, each folder that is hidden whole, and the {@link AGENT_PROTECTED_PATHS}. */
+export function closedPlaces(entries: DenyEntry[], vaultRoot: string): string[] {
+    return [
+        ...buildSandboxDenyPaths(entries, vaultRoot),
+        ...(wholeByList.get(entries) ?? []),
+        ...AGENT_PROTECTED_PATHS.flatMap(p => bothSpellings(join(vaultRoot, p))),
+    ]
 }
 
 /** Whether `entries` hides anything: a file, a past chat, or a folder a rule hides that holds no file yet. */
@@ -1024,7 +1098,8 @@ export function noSandboxRefusal(
  * just `.md`), overrides the cascade when present; (3) a stem-inheritance pass
  * (applyStemInheritance) then covers export sidecars and same-stem siblings that have neither a
  * restricting folder nor frontmatter of their own; (4) a path through a symlink takes the level of the
- * file it leads to (applyLinkTargets). See each helper's doc comment for why.
+ * file it leads to (applyLinkTargets), and so do the note and drawing beside it
+ * (applyToCompanions). See each helper's doc comment for why.
  */
 export async function resolveDenyPlan(
     root: string,
@@ -1102,7 +1177,7 @@ async function walkDenyEntries(
         walked,
         READ_CONCURRENCY,
         async (file): Promise<ResolvedFile> => {
-            const { rel, canonicalAbs, target, closed } = file
+            const { rel, canonicalAbs, target, dangling, closed } = file
             const { dir, base } = splitRelPath(rel)
             // `explicit`: a neighbour's rule never reaches it by its name, nor its own a neighbour.
             if (closed) return { rel, abs: join(canonicalRoot, rel), canonicalAbs, dir, stem: rel, visibility: 'hidden', explicit: true, closed }
@@ -1121,6 +1196,7 @@ async function walkDenyEntries(
                 abs: join(canonicalRoot, rel),
                 canonicalAbs,
                 ...(target !== undefined && { target }),
+                ...(dangling && { dangling }),
                 dir,
                 stem: preDotStem(base),
                 visibility: isVisibilityLiteral(own) ? own : cascade,
@@ -1130,6 +1206,7 @@ async function walkDenyEntries(
     )
 
     applyStemInheritance(resolved)
+    const byRule = new Set(resolved.filter(f => !f.explicit && !isVisibleToChannel(f.visibility, channel)))
 
     // Deleting a note moves it to `.trash/<ms>-<name>`, which drops its folder cascade and (for a
     // folder) its whole path — a trashed copy of a hidden note would resolve visible. So once the
@@ -1149,6 +1226,7 @@ async function walkDenyEntries(
     if (trashHidden)
         for (const f of resolved) if (inTrash(f.rel)) f.visibility = 'hidden'
     applyLinkTargets(resolved)
+    if (applyToCompanions(resolved)) applyLinkTargets(resolved)
     const hiddenRepos = repos.filter(
         r =>
             (trashHidden && inTrash(r.rel)) || ruleHides(r.rel),
@@ -1230,7 +1308,116 @@ async function walkDenyEntries(
     const wholeRels = whole.filter(p => isWithin(p, canonicalRoot)).map(p => p.slice(canonicalRoot.length + 1))
     wholeByList.set(list, [...whole, ...wholeRels.flatMap(mirrored), ...worktrees])
     if (trashHidden) trashHiddenLists.add(list)
+    const again = closedAgain({ files: resolved.filter(f => !isVisibleToChannel(f.visibility, channel)), byRule, dirs, roots: [canonicalRoot, root], mirrored })
+    if (again) againByList.set(list, again)
+    if (opts.places) {
+        const add = (place: string, shown: boolean) => opts.places!.set(place, shown || opts.places!.get(place) === true)
+        for (const f of resolved) add(f.dangling ? leadsTo(f.canonicalAbs) : (f.target ?? f.canonicalAbs), isVisibleToChannel(f.visibility, channel))
+        for (const [rel, real] of dirs) add(real, inMemory(rel) || !ruleHides(rel))
+        // the walk passes these by
+        const settings = join(canonicalRoot, '.settings')
+        for (const p of [settings, ...childDirs(settings), ...['.git', ...RUN_FOLDERS].map(n => join(canonicalRoot, n))]) if (leadsTo(p) !== p) add(leadsTo(p), true)
+    }
     return list
+}
+
+/**
+ * Tells a path that needs no rule on macOS: one through a link, when what it leads to is closed at its real place.
+ * The file tools and the sandbox judge both the path they are given and where it leads, so a rule for the link
+ * closes nothing more, and a script can make hundreds of links to one hidden folder.
+ *
+ * The next session finds a hidden place outside the vault through the links, so those it needs keep their rules,
+ * which hold them in place: each path that a rule hides (`byRule`), one path to each such place, and every link
+ * of the vault on the way. That one path has, when there is any, no other link that a script could take away.
+ * `files` are the hidden ones, in the order of the walk. Undefined when no link leads to any.
+ */
+function closedAgain({ files, byRule, dirs, roots, mirrored }: {
+    files: ResolvedFile[]
+    byRule: Set<ResolvedFile>
+    dirs: Map<string, string>
+    roots: [canonical: string, given: string]
+    mirrored: (rel: string) => string[]
+}): ((path: string) => boolean) | undefined {
+    const own = roots[0]
+    const placeOf = (f: ResolvedFile) => f.target ?? f.canonicalAbs
+    const linked = files.filter(f => placeOf(f) !== f.abs)
+    if (linked.length === 0) return undefined
+    const direct = new Set(files.filter(f => placeOf(f) === f.abs).map(f => f.abs))
+    const ruled = new Set(linked.filter(f => byRule.has(f)))
+    const firsts = new Map<string, string | undefined>([['', undefined]])
+    /** The first link on the way to the folder `rel`, itself included. */
+    const firstLink = (rel: string): string | undefined => {
+        if (!firsts.has(rel)) {
+            const { dir, base } = splitRelPath(rel)
+            firsts.set(rel, firstLink(dir) ?? (dirs.get(rel) === join(dirs.get(dir) ?? own, base) ? undefined : rel))
+        }
+        return firsts.get(rel)
+    }
+    const linkOf = (f: ResolvedFile) => firstLink(f.dir) ?? f.rel
+
+    const build = () => {
+        const onWay = new Map<string, string[]>()
+        const linksTo = (f: ResolvedFile): string[] => {
+            const at = f.target === undefined ? dirname(f.abs) : f.abs
+            const known = onWay.get(at) ?? linksOn(at)
+            onWay.set(at, known)
+            return known
+        }
+        const open = [own, tmpdir(), '/tmp', ...sandboxAllowWrite()].flatMap(bothSpellings)
+        const isFirm = (f: ResolvedFile) => !linksTo(f).slice(1).some(l => open.some(o => isWithin(l, o)))
+        const chosen = new Map<string, { file: ResolvedFile; firm: boolean }>()
+        const kept = new Set<ResolvedFile>()
+        for (const f of linked) {
+            const place = placeOf(f)
+            if (direct.has(place)) continue
+            if (ruled.has(f)) kept.add(f)
+            if (!chosen.get(place)?.firm) {
+                const firm = isFirm(f)
+                if (firm || !chosen.has(place)) chosen.set(place, { file: f, firm })
+            }
+        }
+        for (const { file } of chosen.values()) kept.add(file)
+        const needed = new Set<string>()
+        for (const f of kept) {
+            needed.add(linkOf(f))
+            for (const l of linksTo(f)) if (isWithin(l, own)) needed.add(l.slice(own.length + 1))
+        }
+        const again = linked.filter(f => !needed.has(linkOf(f)) && (direct.has(placeOf(f)) || chosen.has(placeOf(f))))
+        const rels = again.map(f => f.rel)
+        const spelled = (names: string[]) => names.flatMap(rel => roots.map(r => join(r, rel)))
+        // in another checkout, only a link that is there may lead somewhere else
+        const paths = new Set([...spelled(rels), ...rels.flatMap(mirrored).filter(p => !existsSync(p))])
+        const folders = new Set(spelled(Array.from(new Set(again.map(linkOf)))))
+        const isBehind = (path: string): boolean => folders.has(path) || (path !== dirname(path) && isBehind(dirname(path)))
+        return (path: string) => paths.has(path) || isBehind(path)
+    }
+    let tell: ReturnType<typeof build> | undefined
+    return path => (tell ??= build())(path)
+}
+
+/** The real place of each link that the system follows on the way to `path`, in order. */
+function linksOn(path: string): string[] {
+    const out: string[] = []
+    const left = path.split('/').filter(Boolean)
+    let at = '/'
+    while (left.length > 0 && out.length < MAX_LINKS) {
+        const name = left.shift()!
+        if (name === '.') continue
+        if (name === '..') {
+            at = dirname(at)
+            continue
+        }
+        const next = join(at, name)
+        if (!isLink(next)) {
+            at = next
+            continue
+        }
+        out.push(next)
+        const to = readlinkSync(next)
+        if (isAbsolute(to)) at = '/'
+        left.unshift(...to.split('/').filter(Boolean))
+    }
+    return out
 }
 
 /**
@@ -1448,7 +1635,8 @@ function foldedFor(paths: string[], entries: DenyEntry[], platform: NodeJS.Platf
     const later = laterWorktreesByList.get(entries) ?? []
     if (platform !== 'darwin') return { paths: mountPlaces(paths, platform), named: later }
     const { covers, trash } = trashNames(entries)
-    return { paths: foldInto(cutDeep(paths.filter(p => !covers(p)), entries), cutDeep(wholeByList.get(entries) ?? [], entries)), named: [...trash, ...later] }
+    const again = againByList.get(entries)
+    return { paths: foldInto(cutDeep(paths.filter(p => !covers(p) && !again?.(p)), entries), cutDeep(wholeByList.get(entries) ?? [], entries)), named: [...trash, ...later] }
 }
 
 const TRASHED = /^(\d{13})-/
@@ -1815,13 +2003,13 @@ export function sandboxDenyWrite(
     const { paths, named } = foldedFor(hidden, entries, platform)
     const all = Array.from(new Set([...paths, ...rules]))
     // a hidden folder that holds nothing yet is held itself, for what arrives in it while the session runs
-    const held = toFirstLink([
+    const held = cutDeep(toFirstLink([
         ...all,
         ...machineDenyPaths(),
         ...[...cutDeep(unseenForms(entries), entries), ...named.map(t => t.folder)].map(folder => join(folder, 'any')),
         // open to writes, and so open to being swapped for a link to a folder that is not
         ...[...sandboxAllowWrite(), join(vaultRoot, '.daemon/memory')].flatMap(bothSpellings).map(folder => join(folder, '.bismuth-held')),
-    ], vaultRoot)
+    ], vaultRoot), entries)
     return Array.from(new Set([...sandboxRules(all, entries, platform), ...namedForms(named, platform), ...nestedPatterns(vaultRoot), ...heldFolders(held), ...pinnedFolders(held)]))
 }
 
@@ -2210,6 +2398,9 @@ function linkPlaces(path: string): string[] {
     // past this size the system opens nothing
     return Array.from(new Set(named.flatMap(bothSpellings))).filter(p => p === path || p.length <= MAX_PATH)
 }
+
+/** The real place that `path` leads to, there or not. A link to a missing place is followed too. */
+export const leadsTo = (path: string): string => linkPlaces(path).at(-1)!
 
 /** Both spellings of each path, once. */
 const spelled = (paths: string[]): string[] => Array.from(new Set(paths.flatMap(bothSpellings)))
