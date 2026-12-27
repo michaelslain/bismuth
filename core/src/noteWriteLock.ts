@@ -92,6 +92,14 @@ async function underFileLock<T>(root: string, key: string, work: (stillHeld: () 
     }
 }
 
+let checkHold: ((root: string, rel: string) => Promise<void>) | undefined
+
+/** Have this process run `check` on every note it holds to write, once it holds it and before any work on it. What `check`
+ *  throws, the caller of {@link holdNote} gets. An agent's `bismuth` refuses a note this way (linkedWrite.ts). */
+export function checkEveryHold(check: (root: string, rel: string) => Promise<void>): void {
+    checkHold = check
+}
+
 /** Run `work` once every earlier holder of this note, in this process and in any other, is done.
  *  `stillHeld()` answers whether this process still has the note's lock file; it is false only after
  *  this process stalled over 10 s (the machine slept) and another took the lock over. */
@@ -99,10 +107,16 @@ export function holdNote<T>(
     root: string,
     rel: string,
     work: (stillHeld: () => boolean) => Promise<T>,
+    /** `work` does not write through `rel`: the hold only keeps others from it meanwhile. */
+    { ordersOnly = false }: { ordersOnly?: boolean } = {},
 ): Promise<T> {
     const name = noteLockName(vaultRelative(root, rel))
     const key = `${root.replace(/[\\/]+$/, '')}\0${name}`
-    const locked = () => underFileLock(root, name, work)
+    const locked = () =>
+        underFileLock(root, name, async stillHeld => {
+            if (!ordersOnly) await checkHold?.(root, rel)
+            return work(stillHeld)
+        })
     const run = (held.get(key) ?? Promise.resolve()).then(locked, locked)
     const settled = run.catch(() => {})
     held.set(key, settled)

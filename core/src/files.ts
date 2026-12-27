@@ -1,4 +1,4 @@
-import { join, dirname, basename, resolve, sep } from 'node:path'
+import { join, dirname, basename, relative, resolve, sep } from 'node:path'
 import { keepingFileId } from './fileId'
 import {
     mkdirSync,
@@ -35,6 +35,7 @@ import {
     pagesSaveFor,
     binaryForCompanion,
 } from './fileKinds'
+import { isThroughLinkToProtected, isLinkToProtected, isStrayLink } from './strayLink'
 
 /** Resolve a vault-relative path to an absolute path, throwing if it escapes the vault root. */
 export function resolveInVault(root: string, rel: string): string {
@@ -752,6 +753,30 @@ function stampedTrashPath(base: string): string {
     return `.trash/${lastTrashStamp}-${base}`
 }
 
+/** Throws when `.trash` is a link to process definitions: a note sent there would become one that the daemon runs. */
+function checkTrash(root: string): void {
+    if (isLinkToProtected(root, '.trash')) throw createError('EINVAL', 'the trash of this vault is a link to files that decide what the daemon runs; remove the link first', 409)
+}
+
+/** Throws when `path` goes through a link to the process definitions: a note moved there, or put back from the trash,
+ *  would become one that the daemon runs, and so would the companion note of a picture. */
+function checkFolder(root: string, path: string): void {
+    if (isThroughLinkToProtected(root, path))
+        throw createError('EINVAL', `${dirname(path)} leads through a link to files that decide what the daemon runs; remove the link first`, 409)
+}
+
+/** `path` by its plain name in the vault, by which its sidecars are found: `./a//b.md` and an absolute path are `a/b.md`. */
+const plainPath = (root: string, path: string): string => toPosix(relative(resolve(root), resolveInVault(root, path))) || path
+
+/** Throws when a page goes from `from` to `to` and one of the folders that hold its state and its trigger is a link to
+ *  another place of the vault: what is carried along would be taken from there, or put there. */
+function checkPageFolders(root: string, from: string, to: string): void {
+    if (!PAGE_MD_RE.test(from) && !PAGE_MD_RE.test(to)) return
+    for (const folder of ['.daemon/pages/.state', '.daemon/pages/.triggers'])
+        if (lstatSync(join(root, folder), { throwIfNoEntry: false })?.isSymbolicLink() && isStrayLink(root, folder))
+            throw createError('EINVAL', `${folder} is a link to another folder; remove the link first`, 409)
+}
+
 /** The `.trash/` path a delete of `path` will use, so a caller can re-key state to it before the move. */
 export function trashPathFor(path: string): string {
     return stampedTrashPath(path.split('/').pop()!)
@@ -857,6 +882,7 @@ function carrySidecars(
                 // Leaving it instead would strand the source's own sidecar while the moved note took
                 // this one.
                 if (kind === 'content') {
+                    checkTrash(root)
                     const trashAbs = join(root, stampedTrashPath(t.split('/').pop()!))
                     mkdirSync(dirname(trashAbs), { recursive: true })
                     renameWithRetrySync(tAbs, trashAbs)
@@ -896,6 +922,7 @@ function trashOrphans(root: string, from: string, to: string): void {
         if (kind !== 'content' || !existsSync(tAbs) || sameFile(fAbs, tAbs)) continue
         // left to `carrySidecars` when it has nothing to put in its place
         if (!existsSync(fAbs)) continue
+        checkTrash(root)
         const trashAbs = join(root, stampedTrashPath(basename(t)))
         mkdirSync(dirname(trashAbs), { recursive: true })
         renameEntry(tAbs, trashAbs)
@@ -907,9 +934,11 @@ export function deleteEntry(
     path: string,
     asked?: string,
 ): { trashPath: string } {
+    path = plainPath(root, path)
     const fromAbs = resolveInVault(root, path)
     if (!existsSync(fromAbs))
         throw createError('ENOENT', `does not exist: ${path}`, 404)
+    checkTrash(root)
     let trashPath = asked ?? trashPathFor(path)
     // Another process can trash a file of the same name in the same millisecond. A rename would
     // replace it for good, so take the next name; a name the caller has already re-keyed state to
@@ -919,6 +948,8 @@ export function deleteEntry(
             throw createError('EEXIST', `already in the trash: ${trashPath}`, 409)
         trashPath = trashPathFor(path)
     }
+    checkFolder(root, path)
+    checkPageFolders(root, path, trashPath)
     const trashAbs = join(root, trashPath)
     mkdirSync(dirname(trashAbs), { recursive: true })
     // asked before it moves: a relative link leads nowhere from the trash
@@ -1015,7 +1046,11 @@ export function checkMove(root: string, from: string, to: string): { fromAbs: st
 }
 
 export function moveEntry(root: string, from: string, to: string): void {
+    ;[from, to] = [plainPath(root, from), plainPath(root, to)]
     const { toAbs, fromAbs } = checkMove(root, from, to)
+    checkFolder(root, from)
+    checkFolder(root, to)
+    checkPageFolders(root, from, to)
     mkdirSync(dirname(toAbs), { recursive: true })
     renameEntry(fromAbs, toAbs)
     // Ink that a file gone earlier left at the new name must not become this one's: where it cannot go to

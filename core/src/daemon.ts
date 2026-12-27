@@ -20,7 +20,7 @@ import { SEEDED_CRONS, setPendingEnabled, withEnabled } from './seededCronSwitch
 // Every function tolerates missing/malformed files and NEVER throws (a daemon
 // that has never run yet, or a partially-written file, degrades to empty/null).
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import {
     readFileSync,
     writeFileSync,
@@ -38,6 +38,7 @@ import { isDaemonAlive, readFrontmatter, readJsonObj, VAULT_REGISTRY_TTL_MS } fr
 import { isTempPath } from './tempPath'
 import { isDevVaultRoot } from './devVaultRoot'
 import { writeFileAtomicSync } from './atomicWrite'
+import { isStrayLink } from './strayLink'
 import { CRON_TEMPLATES, cronFileText } from './cronTemplates'
 import { writeTrigger } from './writeTrigger'
 import { SETTINGS_FILE } from './settings'
@@ -854,6 +855,9 @@ function setEnabled(
         throw new AppError('ENOENT', `${what} "${name}" not found`, 404)
     }
     const file = join(dir, `${base}.md`)
+    // an agent can leave a link among the crons, not among the processes
+    if (subdir === 'crons' && isStrayLink(dirname(home), `.daemon/crons/${base}.md`))
+        throw new AppError('EINVAL', `the file of cron "${name}" is a link to another file in the vault`, 409)
     const md = readFileSync(file, 'utf8')
     // A cron's line is edited textually so a seeded cron (dream) still hashes as stock afterwards.
     writeFileSync(

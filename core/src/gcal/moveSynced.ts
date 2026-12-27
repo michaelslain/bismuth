@@ -103,7 +103,7 @@ async function holdEntry<T>(vault: string, path: string, work: () => Promise<T>)
     const byName = new Map<string, string>()
     for (const r of [rel, ...filesUnder(vault, rel)]) byName.set(noteLockName(r), r)
     const order = [...byName.keys()].sort().map(n => byName.get(n)!)
-    const step = (i: number): Promise<T> => (i === order.length ? work() : holdNote(vault, order[i], () => step(i + 1)))
+    const step = (i: number): Promise<T> => (i === order.length ? work() : holdNote(vault, order[i], () => step(i + 1), { ordersOnly: true }))
     return step(0)
 }
 

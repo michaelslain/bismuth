@@ -61,7 +61,8 @@
 //    ancestor does) refuses: `folderVisibility` is read from `<root>/.settings` only, so addressing
 //    the vault by a subfolder would silently drop every folder rule. `<vault>/.daemon/memory` is
 //    exempt (memory notes ignore the folder cascade by design). Skipped for the always-safe tier,
-//    which reads nothing of the vault at all: it runs when the vault cannot be walked.
+//    which runs when the vault cannot be walked. Only a link in the places it keeps files in is
+//    looked into (`ownPlaceClosed`).
 //  - AGENT_PROTECTED_PATHS (`.settings`, `settings.yaml`, `.daemon/processes`) are off-limits to
 //    path-taking commands even in a vault that restricts nothing: the first is the rule file, the
 //    last is code the daemon spawns outside any sandbox. Mutating `settings`/`folder-visibility`
@@ -71,7 +72,7 @@
 //    FOLDER token is refused when it is an ancestor of a restricted file or itself/its parent is a
 //    restricted folder (`move "Vault Hidden" Pub`, `delete "Vault Hidden"`).
 //  - Channel is the strictest of both env signals (see {@link gateChannel}).
-import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { realpathLoose } from './realPath'
 import { readRunRecords } from './runRegistry'
@@ -94,9 +95,11 @@ import {
     otherCheckoutForms,
     resolveFolderVisibility,
     unseenForms,
+    vaultWriteProtectedPaths,
     type DenyEntry,
     type VisibilityChannel,
 } from './visibility'
+import { leadsToProtected } from './strayLink'
 import { LEGACY_SETTINGS_FILE, SETTINGS_FILE } from './settings'
 import { readFolderVisibilityResult } from './folderVisibility'
 import { nameFoldFor } from './diskNames'
@@ -199,7 +202,7 @@ export function cliGateChannel(
  * `page` is here deliberately: daemon inbox pages (core/src/daemonPages.ts, `<vault>/.daemon/pages`)
  * are the daemon/MCP's OWN authored notifications, not vault note content — `page list`'s body/title
  * fields are whatever the daemon wrote when it created the page, never a vault note pulled in by
- * reference.
+ * reference. Where a link leads that folder to vault notes, the command is refused ({@link OWN_PLACES}).
  *
  * `folder-visibility` is deliberately NOT here either (it was): it rewrites the very rules this gate
  * enforces, so an agent could `folder-visibility "Vault Hidden" --clear` and read the folder next
@@ -842,6 +845,9 @@ function openedFrom(base: string, path: string, command: string): string[] {
 /** Commands that take a path from the working directory, not from the vault. */
 const FROM_WORKING_DIR = new Set(['render', 'plot'])
 
+/** Commands that may move a file to `.trash`, which no argument names. */
+const TRASHES = new Set(['delete', 'move', 'restore', 'links', 'base'])
+
 /** Whether a folder rule hides anything from `channel`, also where every note in the folder is shown by its own. */
 async function rulesHideAFolder(vault: string, channel: VisibilityChannel): Promise<boolean> {
     const rules = await readFolderVisibilityResult(vault)
@@ -871,6 +877,64 @@ async function shutBy(entries: DenyEntry[], vault: string, channel: VisibilityCh
 
 /** The place a path leads to, in the form paths are compared in. */
 const place = (p: string): string => normalizeForCompare(leadsTo(resolve(p)))
+
+/** The first of `rels`, paths in the vault, that a link leads to a place closed to `channel`: a hidden note, a new
+ *  note in a hidden folder, or `.daemon/processes` and the other {@link AGENT_PROTECTED_PATHS}. In a vault that hides
+ *  something, so are the other files the app or the daemon goes by. A script the agent runs can leave such a link
+ *  where a command writes or reads by itself, so no argument names it. The vault is read, by `list`, only when one of
+ *  them goes through a link. */
+export async function closedByLink(
+    vault: string,
+    rels: string[] | (() => string[]),
+    channel: VisibilityChannel,
+    list: () => Promise<DenyEntry[]> = () => buildDenyPaths(vault, channel),
+): Promise<string | undefined> {
+    const root = resolve(vault)
+    const realRoot = realOrResolved(vault)
+    const realOf = (rel: string) => leadsTo(resolve(root, rel))
+    const look = () => (typeof rels === 'function' ? rels() : rels).map(rel => ({ rel, real: realOf(rel) }))
+    const isAstray = ({ rel, real }: { rel: string; real: string }) => normalizeForCompare(real) !== normalizeForCompare(resolve(realRoot, relative(root, resolve(root, rel))))
+    const linked = look().filter(isAstray)
+    if (linked.length === 0) return undefined
+    const entries = await list()
+    const isShut = await shutBy(entries, vault, channel)
+    const hides = hidesAnything(entries) || (await rulesHideAFolder(vault, channel))
+    const kept = [...AGENT_PROTECTED_PATHS.map(p => join(vault, p)), ...(hides ? [...vaultWriteProtectedPaths(vault), ...machineDenyPaths()] : [])].map(place)
+    const isClosed = (real: string) => {
+        const at = normalizeForCompare(real)
+        return kept.some(k => at === k || at.startsWith(`${k}/`)) || findDeniedEntry(entries, real) !== undefined || isShut(real)
+    }
+    // the walk of a large vault takes long enough for a script to lead a link elsewhere, or to make one
+    return [...linked, ...look().filter(isAstray)].find(({ rel, real }) => isClosed(real) || leadsToProtected(resolve(root, rel)))?.rel
+}
+
+/** Where the commands that take no path from the vault read and write by themselves, by command. `.daemon/processes`
+ *  is not among them: an agent cannot put a link there. */
+const OWN_PLACES: Record<string, string[]> = {
+    page: ['.daemon/pages', '.daemon/pages/.state', '.daemon/pages/.triggers'],
+    daemon: ['.daemon/crons', '.daemon/crons/.triggers', '.daemon/logs', '.daemon/identity.md'],
+}
+
+/** The one of a command's {@link OWN_PLACES} in `vault` that a link leads to a place closed to `channel`, itself or
+ *  a file in it. */
+async function ownPlaceClosed(args: string[], vault: string, channel: VisibilityChannel): Promise<string | undefined> {
+    const places = OWN_PLACES[(args[0] ?? '').toLowerCase()]
+    if (!places) return undefined
+    const named = pathsIn(args, 'page')
+    const isLink = (rel: string) => lstatSync(join(vault, rel), { throwIfNoEntry: false })?.isSymbolicLink() === true
+    // `page list` passes a page that is a link by, so that one counts only when it is named
+    const isPassed = (rel: string) => /^\.daemon\/pages\/[^/.][^/]*$/.test(rel) && isLink(rel) && !named.includes(rel)
+    const filesIn = (p: string) => {
+        try {
+            return readdirSync(join(vault, p)).map(name => `${p}/${name}`)
+        } catch {
+            return []
+        }
+    }
+    const hit = await closedByLink(vault, () => [...places, ...places.flatMap(filesIn).filter(rel => !isPassed(rel))], channel)
+    // the place, not the file in it, whose name an agent may not learn
+    return hit === undefined || places.includes(hit) ? hit : dirname(hit)
+}
 
 /** The argument that leads around the rules of the session's own vault, when that hides something: a `--vault`,
  *  `--dir` or `--memory` in another checkout of its repository, whose older `.settings` would speak for the same
@@ -971,6 +1035,10 @@ async function resolveAndDecide(
                     `past the rules that mark some off-limits to AI sessions. Run the command on the vault itself.`,
             }
         }
+        for (const root of safe ? candidateRoots(args, env) : []) {
+            const hit = await ownPlaceClosed(args, root, channel)
+            if (hit !== undefined) return { allowed: false, reason: `Refused: "${hit}" leads to files that are off-limits to AI sessions.` }
+        }
         for (const root of roots) {
             const vault = enclosingVault(root)
             if (vault !== undefined) {
@@ -991,8 +1059,10 @@ async function resolveAndDecide(
             const named = command === 'history' ? [] : pathsIn(args, command)
             const bases = FROM_WORKING_DIR.has(command) ? [root, process.cwd()] : [root]
             const opened = (p: string) => bases.flatMap(b => openedFrom(b, p, command))
-            const linked = named.find(p => opened(p).map(place).some(real => kept.some(k => real === k || real.startsWith(`${k}/`))))
+            const linked = named.find(p => opened(p).some(o => leadsToProtected(o) || kept.some(k => `${place(o)}/`.startsWith(`${k}/`))))
             if (linked !== undefined) return { allowed: false, reason: `Refused: "${linked}" leads to files that are off-limits to AI sessions.` }
+            if (TRASHES.has(command) && (await closedByLink(root, ['.trash'], channel, async () => restricted)) !== undefined)
+                return { allowed: false, reason: 'Refused: ".trash" leads to files that are off-limits to AI sessions.' }
             // and one to a hidden note, or to a place for a new one in a hidden folder, by the name the command opens.
             // A command that filters takes words too, so there only a link counts, and no single word that names a folder.
             const isShut = hidesAnything(restricted) || (await rulesHideAFolder(root, channel)) ? await shutBy(restricted, root, channel) : () => false

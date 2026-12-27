@@ -103,24 +103,37 @@ export function closedByClaudeSettings(vaultRoot: string, sources: readonly Sett
 
 /** The first version seen to keep a script on Linux from renaming the folders above a closed path. */
 const HOLDS_FOLDERS = [2, 1, 358]
-const holding = new Map<string, boolean>()
+/** The first version whose sandbox takes lists of paths beside the permission rules. */
+const TAKES_PATHS = [2, 1, 45]
+/** The first version whose sandbox on macOS names all paths of one kind in one rule. */
+const ONE_RULE = [2, 1, 229]
+const versions = new Map<string, string>()
 
-/** Whether the `claude` at `bin` holds those folders by itself. False when its version cannot be told. */
-export function claudeHoldsFolders(bin: string | undefined): boolean {
-    if (!bin) return false
+/** What the `claude` at `bin` says its version is, or '' when it cannot be told. */
+function claudeVersion(bin: string | undefined): string {
+    if (!bin) return ''
     try {
         const { mtimeMs, size } = statSync(bin)
         const key = `${bin} ${mtimeMs} ${size}`
-        let holds = holding.get(key)
-        if (holds === undefined) {
-            holds = isFrom(execFileSync(bin, ['--version'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }))
-            holding.set(key, holds)
+        let version = versions.get(key)
+        if (version === undefined) {
+            version = execFileSync(bin, ['--version'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] })
+            versions.set(key, version)
         }
-        return holds
+        return version
     } catch {
-        return false
+        return ''
     }
 }
+
+/** Whether the `claude` at `bin` holds those folders by itself. False when its version cannot be told. */
+export const claudeHoldsFolders = (bin: string | undefined): boolean => isFrom(claudeVersion(bin))
+
+/** Whether the `claude` at `bin` is one whose sandbox on macOS writes rules of its own for each path it is given.
+ *  False when its version cannot be told, and for one that takes no paths. */
+export const claudeRepeatsRules = (bin: string | undefined): boolean => repeatsRules(claudeVersion(bin))
+
+export const repeatsRules = (version: string): boolean => isFrom(version, TAKES_PATHS) && !isFrom(version, ONE_RULE)
 
 export function isFrom(version: string, first: number[] = HOLDS_FOLDERS): boolean {
     const v = /^(\d+)\.(\d+)\.(\d+)/.exec(version.trim())?.slice(1).map(Number)

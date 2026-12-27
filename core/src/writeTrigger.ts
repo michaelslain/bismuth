@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 
 /** Drop a trigger file the daemon polls (`<dir>/.triggers/<base>`). This is the daemon's
  *  general file-based control port — for crons it means "run now", for processes "reconcile
@@ -8,6 +8,15 @@ import { mkdirSync, writeFileSync } from 'node:fs'
  *  which the daemon binary imports for the email bridge — stays free of daemon.ts's settings chain. */
 export function writeTrigger(dir: string, base: string): void {
     const triggerDir = join(dir, '.triggers')
+    // a link here, which an agent's script can leave, would have the date written over the file it leads to
+    if (lstatSync(triggerDir, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(triggerDir)
     mkdirSync(triggerDir, { recursive: true })
-    writeFileSync(join(triggerDir, base), new Date().toISOString())
+    const file = join(triggerDir, base)
+    rmSync(file, { force: true })
+    try {
+        writeFileSync(file, new Date().toISOString(), { flag: 'wx' })
+    } catch (e) {
+        // another process asked for the same thing meanwhile
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+    }
 }

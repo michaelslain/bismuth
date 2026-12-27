@@ -4,7 +4,8 @@
 // `@bismuth/core` functions — no running server required for the file-based commands (the app's
 // vault watcher picks up writes live).
 import { registry, resolveCommand } from './registry'
-import { gateCliInvocation } from '../../core/src/visibilityCliGate'
+import { guardLinkedWrites } from '../../core/src/linkedWrite'
+import { cliGateChannel, gateCliInvocation } from '../../core/src/visibilityCliGate'
 
 // Width is computed once, over EVERY registered key, and reused by both the global listing and
 // any group-scoped one below — so a group's entries print byte-identical to how they appear in
@@ -130,6 +131,8 @@ if (!gate.allowed) {
     console.error(gate.reason ?? "Refused by the vault's visibility settings.")
     process.exit(1)
 }
+const agent = cliGateChannel()
+if (agent) guardLinkedWrites(agent, { oneCommand: cmdKey !== 'serve' })
 
 try {
     await registry[cmdKey].run(rest)

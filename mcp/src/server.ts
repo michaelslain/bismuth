@@ -17,6 +17,7 @@ import {
     MEMORY_UNAVAILABLE,
     REMEMBER_MODES,
 } from './memory'
+import { guardLinkedWrites } from '../../core/src/linkedWrite'
 import { mcpChannel } from '../../core/src/visibilityCliGate'
 
 // The MCP server is a thin adapter over the `bismuth` CLI, which owns every feature: an agent with a
@@ -246,6 +247,7 @@ server.setRequestHandler(CallToolRequestSchema, handleCallTool)
 
 /** Serve MCP on this process's stdin and stdout. */
 export function startMcp(): void {
+    guardLinkedWrites(mcpChannel())
     server.connect(new StdioServerTransport()).catch(err => {
         console.error('[bismuth-mcp] fatal:', err)
         process.exit(1)

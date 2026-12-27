@@ -11,7 +11,7 @@ import { claudeConfigDir, claudeMemoryDir, type SettingSource } from './claudeSe
 import { agentAsksWorktree, makesOwnWorktrees } from './claudeWorktrees'
 import { calledSkill } from './sessionSkills'
 import {
-    AGENT_PROTECTED_PATHS, bothSpellings, gitHistoryPaths, normalizeForCompare, runFolders, sandboxAllowWrite, vaultWriteProtectedPaths,
+    AGENT_PROTECTED_PATHS, bothSpellings, closedPlaces, gitHistoryPaths, normalizeForCompare, runFolders, sandboxAllowWrite, vaultWriteProtectedPaths,
     type DenyEntry,
 } from './visibility'
 
@@ -69,6 +69,8 @@ export type WriteReach = {
     sources?: readonly SettingSource[]
     skills?: Set<string>
     learnSkills?: () => Promise<void>
+    /** Places no file tool may write, whatever the person allows. See {@link holdHidden}. */
+    hidden?: string[]
 }
 
 /**
@@ -113,6 +115,24 @@ export function chatWriteReach(vaultRoot: string, entries: DenyEntry[] = [], sou
     return { ...reach, skills: new Set() }
 }
 
+/** `reach` with every place that `entries` hide shut to the file tools, for a session whose permission rules do not
+ *  name them for writing (`readOnlyShell` in claudeRules.ts). The settings, the processes and the git history, which
+ *  are closed without being hidden, stay the person's to allow. */
+export function holdHidden(reach: WriteReach, entries: DenyEntry[]): WriteReach {
+    const { vaultRoot } = reach
+    const unhidden = new Set([...AGENT_PROTECTED_PATHS.flatMap(p => bothSpellings(join(vaultRoot, p))), ...gitHistoryPaths(vaultRoot, entries)].map(looseKey))
+    return { ...reach, hidden: closedPlaces(entries, vaultRoot).map(looseKey).filter(p => !unhidden.has(p)) }
+}
+
+/** Why a file tool may not write where a hidden note is or would be, in any permission mode, or undefined. */
+export function hiddenRefusal(tool: string, input: unknown, cwd: string, { hidden, vaultRoot }: WriteReach): string | undefined {
+    const path = ((input ?? {}) as Record<string, unknown>)[FILE_KEY[tool] ?? '']
+    if (hidden === undefined || typeof path !== 'string') return undefined
+    const places = spellings(path).map(p => landing(p, cwd || vaultRoot))
+    if (places.every(at => at !== null && !hidden.some(p => isWithin(looseKey(at), p)))) return undefined
+    return 'This file is off-limits to AI sessions by the visibility settings of this vault. Do not try to reach it another way.'
+}
+
 /** {@link CLAUDE_PROJECT_CODE} in any folder, as {@link looseKey} writes it. Claude Code runs what a skill in a
  *  subfolder names, and the rest once it is started there. */
 const NESTED_CODE = new RegExp(`/(${CLAUDE_PROJECT_CODE.map(p => looseKey(p).replaceAll('.', '\\.')).join('|')})(/|$)`)
@@ -123,14 +143,25 @@ function looseKey(path: string): string {
     return normalizeForCompare(normalizeForCompare(path).toUpperCase())
 }
 
+/** `path` as a tool is given it, and without the spaces around it, which Claude Code may leave out. */
+const spellings = (path: string): string[] => Array.from(new Set([path, path.trim()]))
+
+/** Where a tool that is given `path` writes, or null when that cannot be told. */
+function landing(path: string, cwd: string): string | null {
+    const home = path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(1)) : path
+    return climbsFromLink(home.startsWith(sep) ? home : `${cwd}${sep}${home}`) ? null : writePlace(resolve(cwd, home))
+}
+
 /**
  * Why a file tool may not write `path`, in words for the model, or undefined when it may. `cwd` is the folder
  * a relative path starts from. What counts is where the write lands, so a link in the vault opens nothing
  * outside it.
  */
-export function writeRefusal(path: string, cwd: string, { open, closed }: WriteReach): string | undefined {
-    const home = path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(1)) : path
-    const place = climbsFromLink(home.startsWith(sep) ? home : `${cwd}${sep}${home}`) ? null : writePlace(resolve(cwd, home))
+export function writeRefusal(path: string, cwd: string, reach: WriteReach): string | undefined {
+    return spellings(path).map(p => refusalAt(landing(p, cwd), reach)).find(r => r !== undefined)
+}
+
+function refusalAt(place: string | null, { open, closed }: WriteReach): string | undefined {
     const folder = place === null ? undefined : open.find(f => isWithin(place, f))
     if (place === null || folder === undefined)
         return (
@@ -196,6 +227,8 @@ export async function learnCalledSkill(tool: string, input: unknown, reach: Writ
 export function toolWriteRefusal(tool: string, input: unknown, cwd: string, reach: WriteReach, platform: NodeJS.Platform = process.platform): string | undefined {
     const worktree = worktreeRefusal(tool, input, reach)
     if (worktree !== undefined) return worktree
+    const hidden = hiddenRefusal(tool, input, cwd, reach)
+    if (hidden !== undefined) return hidden
     const call = (input ?? {}) as Record<string, unknown>
     if (tool === 'Skill' && platform === 'linux' && reach.skills)
         return knowsSkill(input, reach) ? undefined : LATER_SKILL_REFUSAL

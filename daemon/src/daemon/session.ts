@@ -14,10 +14,7 @@ import { agentShellEnv } from '../../../core/src/agentEnvFile.ts'
 import { BACKEND_LIST } from '../../../core/src/agentBackends/catalog.ts'
 import {
     buildDenyPaths,
-    buildAgentDeny,
-    claudeSandboxDenyRead,
     sessionAllowWrite,
-    sandboxDenyWrite,
     sandboxFailIfUnavailable,
     type DenyEntry,
     hidesAnything,
@@ -34,7 +31,8 @@ import { armSessionTimeout } from './awakeTimeout.ts'
 import { recorderHooks, type HooksForQuery } from './runHooks.ts'
 import { claudeHoldsFolders, closedByClaudeSettings } from '../../../core/src/claudeSettings.ts'
 import { guardWrites } from '../../../core/src/agentWriteGuard.ts'
-import { writeReach } from '../../../core/src/agentWriteReach.ts'
+import { holdHidden, writeReach } from '../../../core/src/agentWriteReach.ts'
+import { claudeRules, READ_ONLY_SHELL_NOTE } from '../../../core/src/claudeRules.ts'
 import type { RunRecorder } from '../../../core/src/daemonRuns/recorder.ts'
 
 // The compiled daemon binary doesn't bundle the Agent SDK's native CLI, and runs under launchd with
@@ -369,18 +367,21 @@ export function buildQueryOptions(
     // completely ignored and all commands must run sandboxed. Default: true." Conditional on the same
     // guard as everything else here, so an unrestricted vault is unaffected.
     if (hidesAnything(denyEntries)) {
+        const rules = claudeRules(denyEntries, ctx.root, { claudeBin: tools.claudeBin, readOnly: vaultWriteProtectedPaths(ctx.root) })
         options.managedSettings = {
-            permissions: { deny: buildAgentDeny(denyEntries) },
+            permissions: { deny: rules.deny },
         }
+        if (rules.readOnlyShell && typeof options.systemPrompt === 'object' && 'append' in options.systemPrompt)
+            options.systemPrompt = { ...options.systemPrompt, append: `${options.systemPrompt.append}\n\n${READ_ONLY_SHELL_NOTE}` }
         options.sandbox = {
             enabled: true,
             failIfUnavailable: sandboxFailIfUnavailable(denyEntries),
             allowUnsandboxedCommands: false,
             filesystem: {
-                denyRead: claudeSandboxDenyRead(denyEntries, ctx.root),
+                denyRead: rules.denyRead,
                 // The daemon starts what `.daemon/processes` names outside any sandbox, and other programs
                 // run what the rest of these files name.
-                denyWrite: sandboxDenyWrite(denyEntries, ctx.root, process.platform, vaultWriteProtectedPaths(ctx.root)),
+                denyWrite: rules.denyWrite,
                 allowWrite: sessionAllowWrite(denyEntries, ctx.root, process.platform, {
                     held: process.platform === 'linux' && claudeHoldsFolders(tools.claudeBin),
                     closed: closedByClaudeSettings(ctx.root, options.settingSources),
@@ -394,7 +395,8 @@ export function buildQueryOptions(
         // EnterWorktree goes too: git, run outside the sandbox, would check out the hidden notes again.
         options.disallowedTools = [...TOOLS_OFF_WHEN_HIDING]
         // The sandbox holds the shell alone. The file tools are held to the same places here.
-        options.hooks = guardWrites(writeReach(ctx.root, denyEntries, { sources: options.settingSources }), options.hooks as HooksForQuery | undefined)
+        const reach = writeReach(ctx.root, denyEntries, { sources: options.settingSources })
+        options.hooks = guardWrites(rules.readOnlyShell ? holdHidden(reach, denyEntries) : reach, options.hooks as HooksForQuery | undefined)
     }
 
     return options

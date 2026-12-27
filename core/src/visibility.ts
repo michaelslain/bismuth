@@ -2059,9 +2059,9 @@ const rulePlaces = (paths: string[], platform: NodeJS.Platform): string[] =>
     platform === 'linux' ? Array.from(new Set(paths.map(p => linkSpellings(p).at(-1)!))) : paths
 
 /** What Claude Code's sandbox takes for a pattern in a path. */
-const SANDBOX_PATTERN = /[[\]*?]/
+export const SANDBOX_PATTERN = /[[\]*?]/
 
-const bracketsOpen = (path: string): string => path.replace(/[[\]]/g, '?')
+export const bracketsOpen = (path: string): string => path.replace(/[[\]]/g, '?')
 
 /** `paths` as Claude Code's sandbox needs them on Linux. It reads a path with a pattern character as a
  *  pattern, where `[1]` is the one character `1`, so such a path is listed with its brackets left to `?` as
@@ -2074,7 +2074,7 @@ const sandboxForms = (paths: string[]): string[] => Array.from(new Set(paths.fla
  * the shell's command line is too long to start. A pattern that starts at once costs one rule;
  * {@link heldFolders} names the folders above it once.
  */
-const early = (path: string): string => bracketsOpen(path).replace(/[a-z0-9]/i, '?')
+export const early = (path: string): string => bracketsOpen(path).replace(/[a-z0-9]/i, '?')
 
 /** What `named` closes, for the sandbox. Linux's looks a pattern up on the disk, so there it starts at the
  *  folder, and a folder it finds is closed with all that is in it. */

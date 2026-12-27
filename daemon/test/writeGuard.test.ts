@@ -1,7 +1,11 @@
-import { expect, test } from 'bun:test'
+import { afterAll, expect, test } from 'bun:test'
+import { chmodSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { buildQueryOptions } from '../src/daemon/session'
 import { writeReach } from '../../core/src/agentWriteReach.ts'
 import { guardWrites } from '../../core/src/agentWriteGuard.ts'
+import { READ_ONLY_SHELL_NOTE } from '../../core/src/claudeRules.ts'
+import { sweepTempDirs, tempDir } from '../../core/test/tempDirs'
 import type { HooksForQuery } from '../src/daemon/runHooks'
 import type { VaultContext } from '../src/lib/config'
 
@@ -59,3 +63,29 @@ test('a session has the guard where the vault hides something, and no hook where
     expect((await before(o.hooks!, outside)).hookSpecificOutput?.permissionDecision).toBe('deny')
     expect(await before(o.hooks!, inside)).toEqual({})
 })
+
+;(process.platform === 'win32' ? test.skip : test)('on macOS an old Claude Code that has no room for the rules gets a shell that writes nothing in the vault', async () => {
+    const real = process.platform
+    const bin = join(tempDir('claude-bin-'), 'claude')
+    writeFileSync(bin, "#!/bin/sh\necho '2.1.186 (Claude Code)'\n")
+    chmodSync(bin, 0o755)
+    const ctx = { root: '/vault', name: 'bot', memoryDir: '/vault/.daemon/memory' } as unknown as VaultContext
+    const hidden = (n: number) => Array.from({ length: n }, (_, i) => ({ rel: `f${i}/s.md`, abs: `/vault/f${i}/s.md` }))
+    Object.defineProperty(process, 'platform', { value: 'darwin' })
+    try {
+        for (const [n, readOnly] of [[2, false], [600, true]] as const) {
+            const o = buildQueryOptions(ctx, undefined, undefined, { persona: 'x', claudeBin: bin }, hidden(n))
+            expect((o.sandbox as { filesystem: { denyWrite: string[] } }).filesystem.denyWrite.includes('/vault'), String(n)).toBe(readOnly)
+            expect((o.systemPrompt as { append: string }).append.includes(READ_ONLY_SHELL_NOTE), String(n)).toBe(readOnly)
+            const deny = (o.managedSettings as { permissions: { deny: string[] } }).permissions.deny
+            expect(deny.some(r => r.startsWith('Edit(')), String(n)).toBe(!readOnly)
+            // the file tools are kept from the hidden notes by the rules or by the check
+            const write = await before(o.hooks!, { ...inside, tool_input: { file_path: 'f1/s.md' } })
+            expect(write.hookSpecificOutput?.permissionDecision, String(n)).toBe(readOnly ? 'deny' : undefined)
+        }
+    } finally {
+        Object.defineProperty(process, 'platform', { value: real })
+    }
+})
+
+afterAll(sweepTempDirs)

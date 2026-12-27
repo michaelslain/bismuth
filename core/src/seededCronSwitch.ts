@@ -13,7 +13,9 @@
 //     reconcileSettings calls it before pruning the key, and the daemon calls it before seeding,
 //     because either process can reach an upgraded vault first.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { writeFileAtomicSync } from './atomicWrite'
+import { isStrayLink } from './strayLink'
 
 /** Crons the daemon seeds into every vault (daemon/src/daemon/defaultCrons.ts; a daemon test pins
  *  the two lists equal). Switching one whose file is missing saves the choice instead of failing. */
@@ -85,7 +87,8 @@ function readPending(home: string): Record<string, boolean> {
 
 function writePending(home: string, pending: Record<string, boolean>): void {
     mkdirSync(join(home, 'crons'), { recursive: true })
-    writeFileSync(pendingPath(home), JSON.stringify(pending, null, 2) + '\n')
+    // by a rename, which takes the place of a link and does not write through it
+    writeFileAtomicSync(pendingPath(home), JSON.stringify(pending, null, 2) + '\n')
 }
 
 /** Save the switch for a seeded cron whose file the daemon has not written yet (`home` is the
@@ -126,7 +129,8 @@ export function migrateDreamSwitch(home: string, legacyOn: boolean): boolean {
         } catch {
             return false
         }
-        if (enabledLine(md) !== undefined) return false
+        // a link to another file of the vault is no cron of the person's, and that file is not one to change
+        if (enabledLine(md) !== undefined || isStrayLink(dirname(home), '.daemon/crons/dream.md')) return false
         writeFileSync(file, withEnabled(md, legacyOn))
         return true
     }

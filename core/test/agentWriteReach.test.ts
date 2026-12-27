@@ -47,6 +47,11 @@ describe('writeRefusal', () => {
             expect(at(p), p).toContain('cannot change its settings')
     })
 
+    test('spaces around a path change nothing', () => {
+        for (const p of [' /etc/cron.d/x', '.settings ', ' .daemon/processes/p.md', ' ~/.zshrc']) expect(at(p), p).toBeDefined()
+        expect(at(' new.md')).toBeUndefined()
+    })
+
     test('a link in a linked folder is read from where that folder is', () => {
         const base = realpathSync(makeVault({ 'v/a/b/c/x.md': 'x', 'v/p/x.md': 'x' }))
         const v = join(base, 'v')

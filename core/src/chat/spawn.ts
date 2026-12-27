@@ -14,15 +14,13 @@ import { turnHold } from '../agentBackends/confinement'
 import { withoutCloudEnv } from '../agentBackends/localModel'
 import { isTurnFolder } from '../agentBackends/localModelProbe'
 import { claudeHoldsFolders, closedByClaudeSettings, type SettingSource } from '../claudeSettings'
-import { chatWriteReach } from '../agentWriteReach'
+import { chatWriteReach, holdHidden } from '../agentWriteReach'
+import { claudeRules, READ_ONLY_SHELL_NOTE, type ClaudeRules } from '../claudeRules'
 import { skillsAtStart, skillsFromElsewhere } from '../sessionSkills'
 import { guardWrites, refusalFor, type SessionHooks } from '../agentWriteGuard'
 import {
-    buildAgentDeny,
-    claudeSandboxDenyRead,
     sessionAllowWrite,
     TOOLS_OFF_WHEN_HIDING,
-    sandboxDenyWrite,
     sandboxFailIfUnavailable,
     isDeniedPath,
     type DenyEntry,
@@ -82,6 +80,7 @@ export function buildChatSandboxOption(
     appAccess?: AgentAppAccess,
     claudeBin?: string,
     settingSources?: readonly SettingSource[],
+    rules: ClaudeRules = claudeRules(denyEntries, cwd, { claudeBin }),
 ): Record<string, unknown> | undefined {
     if (!hidesAnything(denyEntries)) return undefined
     return {
@@ -89,8 +88,8 @@ export function buildChatSandboxOption(
         failIfUnavailable: sandboxFailIfUnavailable(denyEntries),
         allowUnsandboxedCommands: false,
         filesystem: {
-            denyRead: claudeSandboxDenyRead(denyEntries, cwd),
-            denyWrite: sandboxDenyWrite(denyEntries, cwd),
+            denyRead: rules.denyRead,
+            denyWrite: rules.denyWrite,
             allowWrite: sessionAllowWrite(denyEntries, cwd, process.platform, {
                 held: process.platform === 'linux' && claudeHoldsFolders(claudeBin),
                 closed: closedByClaudeSettings(cwd, settingSources),
@@ -125,7 +124,9 @@ export function spawnChatQuery(
     resume?: string,
 ): boolean {
     // Where the file tools may write in a vault that hides something: what its shell may (agentWriteReach.ts).
-    const reach = hidesAnything(denyEntries) ? chatWriteReach(session.cwd, denyEntries) : undefined
+    const rules = claudeRules(denyEntries, session.cwd, { claudeBin: session.bin })
+    const shellReach = hidesAnything(denyEntries) ? chatWriteReach(session.cwd, denyEntries) : undefined
+    const reach = shellReach && rules.readOnlyShell ? holdHidden(shellReach, denyEntries) : shellReach
 
     // canUseTool fires ONLY for tools not already allowed by the user's settings (pre-allowed tools
     // run silently — correct Claude Code behavior). It reads session.deniedEntries LIVE so a respawn
@@ -227,6 +228,7 @@ export function spawnChatQuery(
     const localWindow = session.local
         ? session.local.windows[session.local.model]
         : null
+    const notes = [session.lineRefNote, rules.readOnlyShell && !held ? READ_ONLY_SHELL_NOTE : ''].filter(Boolean).join('\n\n')
     const oneTurn = !!session.local && isTurnFolder(session.cwd)
     const tier = oneTurn ? 'lean' : claudeTier(localWindow)
 
@@ -337,11 +339,8 @@ export function spawnChatQuery(
                 // (chatLineRefNote.ts), and, in a vault, who the agent is and that the `bismuth` CLI
                 // is the way into Bismuth: chatInstructions.ts, which every backend shares.
                 systemPrompt: tierHasBrain(tier)
-                    ? claudeChatSystemPrompt(session.cwd, session.lineRefNote)
-                    : claudeSmallWindowSystemPrompt(
-                          session.cwd,
-                          session.lineRefNote,
-                      ),
+                    ? claudeChatSystemPrompt(session.cwd, notes)
+                    : claudeSmallWindowSystemPrompt(session.cwd, notes),
                 // The SDK CanUseTool type carries many optional fields we don't read; cast our narrow
                 // closure to it. (canUseTool ALSO carries the AskUserQuestion interactive-question flow — see
                 // the ASK_USER_QUESTION_TOOL branch above.)
@@ -368,7 +367,7 @@ export function spawnChatQuery(
                     ? {
                           managedSettings: {
                               permissions: {
-                                  deny: buildAgentDeny(denyEntries),
+                                  deny: rules.deny,
                               },
                           },
                           ...(held
@@ -380,6 +379,7 @@ export function spawnChatQuery(
                                         appAccess,
                                         session.bin,
                                         tierIsLean(tier) ? CLAUDE_TURN_OPTIONS.settingSources : undefined,
+                                        rules,
                                     ),
                                 }),
                       }
