@@ -13,7 +13,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { cronActivityEvent, cronSeams, fireFileChangeCron, loadCronJobs, loadRunning } from '../src/daemon/cron'
+import { cronActivityEvent, cronSeams, fireFileChangeCron, loadCronJobs, loadRunning, recoverInterruptedCrons } from '../src/daemon/cron'
 import { processPageTriggers } from '../src/daemon/pages'
 import { processButtonTriggers } from '../src/daemon/buttons'
 import { recorderHooks } from '../src/daemon/runHooks'
@@ -294,6 +294,136 @@ test('a recorder that throws at every call leaves the result and the log as they
     expect(started!.event).toBe('started')
     expect(readFileSync(join(ctx.root, 'notes/a.md'), 'utf-8')).toBe('two\n')
     expect(Object.keys(await loadRunning(ctx))).toEqual([])
+})
+
+// ── waitFor and the running list ────────────────────────────────────────────
+
+/** Fires cron `t` with a session that ends at once and a launched process that ends when told to.
+ *  `spend()` uses up the cron's `timeout`. */
+async function fireWaiting(cron: string) {
+    const ctx = await setup(cron)
+    const waiting = { alive: true, looks: 0, budget: 0, stopped: false, spend: () => {} }
+    cronSeams.waitPollMs = 5
+    cronSeams.send = (async () => ({ result: '[CRON_RESULT:SUCCESS]', sessionId: 's' })) as typeof cronSeams.send
+    cronSeams.processRunning = async () => {
+        waiting.looks++
+        return waiting.alive
+    }
+    cronSeams.awakeTimeout = (ms, onExpire) => {
+        waiting.budget = ms
+        waiting.spend = onExpire
+        return () => {
+            waiting.stopped = true
+        }
+    }
+    const done = fireCron(ctx)
+    await until('the wait to begin', () => waiting.looks > 2)
+    return { ctx, waiting, done }
+}
+
+test('a cron waiting for its process stays running however long the machine slept, until the process ends', async () => {
+    const realNow = Date.now
+    const { ctx, waiting, done } = await fireWaiting('timeout: 60\nwaitFor: build-it\n')
+    try {
+        // a night asleep: the wall clock is far past the timeout, the awake time is not
+        Date.now = () => realNow() + 9 * 3600_000
+        const before = waiting.looks
+        await until('more looks after waking', () => waiting.looks > before + 3)
+        expect(Object.keys(await loadRunning(ctx))).toEqual(['t'])
+        expect(cronEvents(ctx).some(e => e.event === 'finished')).toBe(false)
+    } finally {
+        Date.now = realNow
+        waiting.alive = false
+        await done
+    }
+    expect(waiting).toMatchObject({ budget: 60_000, stopped: true })
+})
+
+test('the wait ends when the timeout is used up awake; timeout: 0 never runs out', async () => {
+    const { waiting, done } = await fireWaiting('timeout: 60\nwaitFor: build-it\n')
+    waiting.spend()
+    await done
+    expect(waiting.alive).toBe(true)
+
+    const open = await fireWaiting('timeout: 0\nwaitFor: build-it\n')
+    expect(open.waiting.budget).toBe(0)
+    open.waiting.alive = false
+    await open.done
+})
+
+test('an error before the session starts leaves the cron neither listed as running nor claimed', async () => {
+    const ctx = await setup()
+    let sent = 0
+    cronSeams.send = (async () => {
+        sent++
+        return { result: '[CRON_RESULT:SUCCESS]', sessionId: 's' }
+    }) as typeof cronSeams.send
+    const job = (await loadCronJobs(ctx)).find(j => j.name === 't')!
+    if (job.on !== 'file-change') throw new Error('no job')
+    let listed: string[] = []
+    // the start line reads the model, right after the cron is listed as running
+    const broken = Object.defineProperty({ ...job }, 'model', {
+        get() {
+            listed = Object.keys(JSON.parse(readFileSync(ctx.runningFile, 'utf-8')))
+            throw new Error('no start')
+        },
+    })
+    await expect(fireFileChangeCron(ctx, broken, ['inbox.md'])).rejects.toThrow('no start')
+    expect(listed).toEqual(['t'])
+    expect(await loadRunning(ctx)).toEqual({})
+    await fireCron(ctx)
+    expect(sent).toBe(1)
+})
+
+test('a cron a dead daemon left running, with nothing to do when recovered, is not listed as running', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'bismuth-runact-stale-'))
+    made.push(root)
+    const ctx = vaultPaths(root)
+    put(root, '.daemon/crons/t.md', '---\nname: t\non: file-change\nwatch: inbox.md\nincremental: true\n---\n\nx\n')
+    writeFileSync(ctx.runningFile, JSON.stringify({ t: { startedAt: '2026-10-22T10:00:00.000Z' } }))
+    await recoverInterruptedCrons(ctx)
+    expect(cronEvents(ctx).map(e => e.event)).toEqual(['skipped'])
+    expect(await loadRunning(ctx)).toEqual({})
+})
+
+test('a recovery that fails to start keeps the entry, so the next boot runs it', async () => {
+    const ctx = await setup()
+    let sent = 0
+    cronSeams.send = (async () => {
+        sent++
+        return { result: '[CRON_RESULT:SUCCESS]', sessionId: 's' }
+    }) as typeof cronSeams.send
+    writeFileSync(ctx.runningFile, JSON.stringify({ t: { startedAt: '2026-10-22T10:00:00.000Z' } }))
+    // looked up between the running entry and the session: the start fails there
+    const { startRecorder } = cronSeams
+    Object.defineProperty(cronSeams, 'startRecorder', {
+        configurable: true,
+        get() {
+            throw new Error('no start')
+        },
+    })
+    try {
+        await expect(recoverInterruptedCrons(ctx)).rejects.toThrow('no start')
+    } finally {
+        Object.defineProperty(cronSeams, 'startRecorder', { value: startRecorder, configurable: true, enumerable: true, writable: true })
+    }
+    expect(Object.keys(await loadRunning(ctx))).toEqual(['t'])
+    await recoverInterruptedCrons(ctx)
+    await until('the recovered run to end', async () => Object.keys(await loadRunning(ctx)).length === 0)
+    expect(sent).toBe(1)
+})
+
+test('a skipped cron leaves the running entry of another cron of the same name', async () => {
+    const ctx = await setup()
+    put(ctx.root, '.daemon/crons/t2.md', '---\nname: t\non: file-change\nwatch: x.md\nincremental: true\n---\n\nx\n')
+    const live = { t: { startedAt: '2026-12-23T10:05:00.000Z' } }
+    writeFileSync(ctx.runningFile, JSON.stringify(live))
+    rmSync(join(ctx.root, '.git'), { recursive: true }) // nothing to diff: the incremental cron skips
+    const job = (await loadCronJobs(ctx)).find(j => j.file === 't2')!
+    if (job.on !== 'file-change') throw new Error('no job')
+    await fireFileChangeCron(ctx, job, ['x.md'])
+    expect(cronEvents(ctx).map(e => e.event)).toEqual(['skipped'])
+    expect(await loadRunning(ctx)).toEqual(live)
 })
 
 // ── pages and buttons ───────────────────────────────────────────────────────

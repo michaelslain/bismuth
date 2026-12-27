@@ -50,6 +50,19 @@ import {
     type Recurrence,
 } from '../../../core/src/calendar'
 
+/** The calendar file a command was given. A date in its place (`calendar day 2026-12-02`) means the file
+ *  was left out, unless a calendar has that name: a daily note with that name is not one. */
+async function calendarArg(vault: string, given: string | undefined): Promise<string> {
+    const find = '`bismuth calendar bases` lists the calendar files'
+    if (!given) fail(`<basePath> required: ${find}`)
+    if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(given)) {
+        const text = await readNote(vault, resolveBasePath(vault, given)).catch(() => '')
+        if (!isCalendarBase(readBaseConfigRaw(text) ?? {}))
+            fail(`<basePath> required: ${given} is a date, and the calendar file goes before it; ${find}`)
+    }
+    return given
+}
+
 /** Read + parse a calendar base file into its frontmatter + events. */
 async function readCalendar(vault: string, given: string) {
     const path = resolveBasePath(vault, given)
@@ -218,8 +231,8 @@ export const commands: CommandMap = {
         usage: '<basePath> [--from YYYY-MM-DD --to YYYY-MM-DD]',
         run: async args => {
             const vault = requireVault(args)
-            const [path] = positionals(args)
-            if (!path) fail('<basePath> required')
+            const [given] = positionals(args)
+            const path = await calendarArg(vault, given)
             const { events } = await readCalendar(vault, path)
             out(
                 eventsInWindow(events, flag(args, 'from'), flag(args, 'to')),
@@ -234,8 +247,8 @@ export const commands: CommandMap = {
         usage: '<basePath> <from> <to>',
         run: async args => {
             const vault = requireVault(args)
-            const [path, from, to] = positionals(args)
-            if (!path) fail('<basePath> required')
+            const [given, from, to] = positionals(args)
+            const path = await calendarArg(vault, given)
             if (!from || !to) fail('<from> and <to> (YYYY-MM-DD) required')
             const { events } = await readCalendar(vault, path)
             out(eventsForRange(events, from, to), args)
@@ -247,8 +260,8 @@ export const commands: CommandMap = {
         usage: '<basePath> <id>',
         run: async args => {
             const vault = requireVault(args)
-            const [path, id] = positionals(args)
-            if (!path) fail('<basePath> required')
+            const [given, id] = positionals(args)
+            const path = await calendarArg(vault, given)
             if (!id) fail('<id> required')
             const { events } = await readCalendar(vault, path)
             const event = findEvent(events, id)
@@ -263,8 +276,8 @@ export const commands: CommandMap = {
         usage: '<basePath> <text> [--from YYYY-MM-DD --to YYYY-MM-DD]',
         run: async args => {
             const vault = requireVault(args)
-            const [path, ...words] = positionals(args)
-            if (!path) fail('<basePath> required')
+            const [given, ...words] = positionals(args)
+            const path = await calendarArg(vault, given)
             const text = words.join(' ').trim()
             if (!text) fail('<text> required')
             const { events } = await readCalendar(vault, path)
@@ -284,8 +297,8 @@ export const commands: CommandMap = {
         usage: '<basePath> <date>',
         run: async args => {
             const vault = requireVault(args)
-            const [path, date] = positionals(args)
-            if (!path) fail('<basePath> required')
+            const [given, date] = positionals(args)
+            const path = await calendarArg(vault, given)
             if (!date) fail('<date> (YYYY-MM-DD) required')
             const { events } = await readCalendar(vault, path)
             out(eventsForDay(events, date), args)
@@ -297,8 +310,8 @@ export const commands: CommandMap = {
         usage: '<basePath> <date>',
         run: async args => {
             const vault = requireVault(args)
-            const [path, date] = positionals(args)
-            if (!path) fail('<basePath> required')
+            const [given, date] = positionals(args)
+            const path = await calendarArg(vault, given)
             if (!date) fail('<date> (YYYY-MM-DD) required')
             const { events } = await readCalendar(vault, path)
             const pairs = detectOverlaps(eventsForDay(events, date))
@@ -312,8 +325,8 @@ export const commands: CommandMap = {
         usage: "<basePath> --date YYYY-MM-DD --title '...' [--start HH:MM --end HH:MM] [--rrule 'FREQ=WEEKLY;BYDAY=MO']",
         run: async args => {
             const vault = requireVault(args)
-            const [path] = positionals(args)
-            if (!path) fail('<basePath> required')
+            const [given] = positionals(args)
+            const path = await calendarArg(vault, given)
             const fields = eventFieldsFromArgs(args)
             if (!fields.date) fail('--date (YYYY-MM-DD) required')
             // --rrule: an iCal RRULE as an alternative to --recurrence JSON (--recurrence wins).
@@ -349,8 +362,8 @@ export const commands: CommandMap = {
         usage: '<basePath> <id> [--date YYYY-MM-DD --start HH:MM --end HH:MM]',
         run: async args => {
             const vault = requireVault(args)
-            const [path, id] = positionals(args)
-            if (!path) fail('<basePath> required')
+            const [given, id] = positionals(args)
+            const path = await calendarArg(vault, given)
             if (!id) fail('<id> required')
             const updates = eventFieldsFromArgs(args)
             if (Object.keys(updates).length === 0)
@@ -377,8 +390,8 @@ export const commands: CommandMap = {
         usage: '<basePath> <id>',
         run: async args => {
             const vault = requireVault(args)
-            const [path, id] = positionals(args)
-            if (!path) fail('<basePath> required')
+            const [given, id] = positionals(args)
+            const path = await calendarArg(vault, given)
             if (!id) fail('<id> required')
             await holdNote(vault, resolveBasePath(vault, path), async () => {
                 const { frontmatter, events, format, path: file, text } = await readCalendar(
@@ -398,8 +411,8 @@ export const commands: CommandMap = {
         usage: '<basePath> <id> <date> [--title/--start/--end/--json …]',
         run: async args => {
             const vault = requireVault(args)
-            const [path, id, date] = positionals(args)
-            if (!path) fail('<basePath> required')
+            const [given, id, date] = positionals(args)
+            const path = await calendarArg(vault, given)
             if (!id) fail('<id> (recurring event) required')
             if (!date) fail('<date> (YYYY-MM-DD occurrence) required')
             const updates = eventFieldsFromArgs(args)
@@ -427,8 +440,8 @@ export const commands: CommandMap = {
         usage: '<basePath> <id> <date>',
         run: async args => {
             const vault = requireVault(args)
-            const [path, id, date] = positionals(args)
-            if (!path) fail('<basePath> required')
+            const [given, id, date] = positionals(args)
+            const path = await calendarArg(vault, given)
             if (!id) fail('<id> (recurring event) required')
             if (!date) fail('<date> (YYYY-MM-DD occurrence) required')
             await holdNote(vault, resolveBasePath(vault, path), async () => {
@@ -448,8 +461,8 @@ export const commands: CommandMap = {
         usage: '<basePath>',
         run: async args => {
             const vault = requireVault(args)
-            const [path] = positionals(args)
-            if (!path) fail('<basePath> required')
+            const [given] = positionals(args)
+            const path = await calendarArg(vault, given)
             const { frontmatter } = await readCalendar(vault, path)
             out(categoriesOf(frontmatter), args)
         },
@@ -461,8 +474,8 @@ export const commands: CommandMap = {
         usage: "<basePath> <name> [--color '#b00020']",
         run: async args => {
             const vault = requireVault(args)
-            const [path, name] = positionals(args)
-            if (!path) fail('<basePath> required')
+            const [given, name] = positionals(args)
+            const path = await calendarArg(vault, given)
             if (!name) fail('<name> required')
             const next = await holdNote(vault, resolveBasePath(vault, path), async () => {
                 const { frontmatter, events, format, path: file, text } = await readCalendar(
@@ -486,8 +499,8 @@ export const commands: CommandMap = {
         usage: '<basePath> <name> [--rename <newName>] [--color <c>]',
         run: async args => {
             const vault = requireVault(args)
-            const [path, name] = positionals(args)
-            if (!path) fail('<basePath> required')
+            const [given, name] = positionals(args)
+            const path = await calendarArg(vault, given)
             if (!name) fail('<name> required')
             const rename = flag(args, 'rename')
             const color = flag(args, 'color')
@@ -515,8 +528,8 @@ export const commands: CommandMap = {
         usage: '<basePath> <name> [--reassign <otherCategory>]',
         run: async args => {
             const vault = requireVault(args)
-            const [path, name] = positionals(args)
-            if (!path) fail('<basePath> required')
+            const [given, name] = positionals(args)
+            const path = await calendarArg(vault, given)
             if (!name) fail('<name> required')
             const next = await holdNote(vault, resolveBasePath(vault, path), async () => {
                 const { frontmatter, events, format, path: file, text } = await readCalendar(

@@ -555,6 +555,44 @@ const calendarArgValidationCases: {
     },
 ]
 
+const DATE_FOR_FILE = '2026-12-02 is a date, and the calendar file goes before it; `bismuth calendar bases` lists the calendar files'
+for (const sub of [
+    ['list'],
+    ['range', '2026-12-09'],
+    ['day'],
+    ['get'],
+    ['search', 'dentist'],
+    ['overlaps'],
+    ['add', '--title', 'x'],
+    ['move', 'some-id'],
+    ['delete', 'some-id'],
+    ['override', 'some-id'],
+    ['delete-occurrence', 'some-id'],
+    ['categories'],
+    ['category', 'add'],
+    ['category', 'update'],
+    ['category', 'remove'],
+]) {
+    const at = sub[0] === 'category' ? 2 : 1
+    const args = ['calendar', ...sub.slice(0, at), '2026-12-02', ...sub.slice(at)]
+    calendarArgValidationCases.push({
+        label: `\`${args.join(' ')}\` (a date for the calendar file)`,
+        args,
+        expect: DATE_FOR_FILE,
+    })
+}
+
+test('a daily note named by the date is not the calendar file, a calendar of that name is', async () => {
+    const vault = makeVault({ '2026-12-02.md': '# wednesday\n' })
+    const daily = await runCli(vault, 'calendar', 'day', '2026-12-02')
+    expect(daily.code).toBe(1)
+    expect(daily.err).toContain(DATE_FOR_FILE)
+    expect((await runCli(vault, 'calendar', 'create', '2026-12-03')).code).toBe(0)
+    const named = await runCli(vault, 'calendar', 'day', '2026-12-03', '2026-12-03')
+    expect(named.code).toBe(0)
+    expect(named.json).toEqual([])
+})
+
 for (const c of calendarArgValidationCases) {
     test(`${c.label} fails non-zero with a usable message`, async () => {
         const result = await runCli(calendarArgValidationVault, ...c.args)

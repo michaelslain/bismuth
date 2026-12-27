@@ -1,6 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
 import {
     query,
     type CanUseTool,
@@ -17,7 +15,8 @@ import { withoutCloudEnv } from '../agentBackends/localModel'
 import { isTurnFolder } from '../agentBackends/localModelProbe'
 import {
     buildAgentDeny,
-    buildSandboxDenyPaths,
+    claudeSandboxDenyRead,
+    sandboxAllowWrite,
     sandboxDenyWrite,
     sandboxFailIfUnavailable,
     isDeniedPath,
@@ -54,7 +53,7 @@ import {
  * mirroring sandboxDenyRead's own double-guard in visibility.ts). Extracted from spawnChatQuery so
  * it is unit-testable without spawning the real SDK query().
  *
- * `denyRead` comes from `buildSandboxDenyPaths`, not `sandboxDenyRead`: the restricted files and
+ * `denyRead` comes from `claudeSandboxDenyRead`, not `sandboxDenyRead`: the restricted files and
  * `.git` are only two thirds of the set. The third is the owner-token run record — read it and the
  * HTTP surface hands back every hidden note unfiltered, which makes a deny list that omits it
  * self-defeating. See that function's doc comment.
@@ -83,12 +82,9 @@ export function buildChatSandboxOption(
         failIfUnavailable: sandboxFailIfUnavailable(denyEntries),
         allowUnsandboxedCommands: false,
         filesystem: {
-            denyRead: buildSandboxDenyPaths(denyEntries, cwd),
+            denyRead: claudeSandboxDenyRead(denyEntries, cwd),
             denyWrite: sandboxDenyWrite(denyEntries, cwd),
-            // Writes default to cwd + temp; ~/Downloads is where the app's own export lands, and an
-            // unrestricted vault's chat (no sandbox) can write there. Never wider: a write to
-            // ~/Library or a shell rc file would run code outside the sandbox.
-            allowWrite: [join(homedir(), 'Downloads')],
+            allowWrite: sandboxAllowWrite(),
         },
         // The app's own port, so `bismuth app …` works from the shell (agentAppAccess.ts).
         ...(appAccess ? { network: { allowedDomains: appAccess.allowedDomains } } : {}),

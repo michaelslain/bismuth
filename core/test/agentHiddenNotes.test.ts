@@ -2,7 +2,7 @@
 // its sandbox shuts, writes to the git history, the text of logged errors, stale summaries, and the turns a
 // command runs for it.
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { confineArgv, holdTurn, resolveConfinement, turnHold } from '../src/agentBackends/confinement'
 import { materializeSandboxProfile, SANDBOX_EXEC_PATH } from '../src/agentBackends/sandboxWrapper'
@@ -17,7 +17,7 @@ import type { ChatSink } from '../src/chat'
 import { createInvalidation, type InvalidationDeps } from '../src/server/invalidation'
 import { sessions, type ChatSession } from '../src/chat/registry'
 import {
-    buildAgentDeny, buildDenyPaths, buildSandboxDenyPaths, inAgentSandbox, isDeniedPath, resolveDenyPlan, sandboxDenyRead, sandboxDenyWrite,
+    buildAgentDeny, buildDenyPaths, buildSandboxDenyPaths, claudeSandboxDenyRead, inAgentSandbox, isDeniedPath, resolveDenyPlan, sandboxDenyRead, sandboxDenyWrite,
     type DenyEntry,
 } from '../src/visibility'
 import { writeDeniedPath } from '../src/readDenied'
@@ -111,6 +111,93 @@ describe('what a script may not write', () => {
         expect(linux.every(p => existsSync(p))).toBe(true)
         expect(sandboxDenyWrite([], vault)).toEqual([])
     })
+
+    test('a hidden file at its real place, when the vault reaches it through a link', async () => {
+        const outside = realpathSync(makeVault({ 'in.md': 'x' }))
+        const vault = realpathSync(makeVault({ 'a.md': 'x', '.settings': 'folderVisibility:\n  Dl: hidden\n' }))
+        symlinkSync(outside, join(vault, 'Dl'))
+        const deny = await buildDenyPaths(vault, 'daemon')
+        const real = (paths: string[]) => paths.filter(p => p === outside || p.startsWith(`${outside}/`))
+        // a link to one file, hidden by its own folder, and a name the macOS sandbox reads as a pattern
+        const files = realpathSync(makeVault({ 'one.md': 'x', 'two [1].md': 'x', 'other.md': 'x' }))
+        const linked = realpathSync(makeVault({ 'open.md': 'x', '.settings': 'folderVisibility:\n  P: hidden\n' }))
+        mkdirSync(join(linked, 'P'))
+        symlinkSync(join(files, 'one.md'), join(linked, 'P/one.md'))
+        symlinkSync(join(files, 'two [1].md'), join(linked, 'P/two.md'))
+        symlinkSync(join(linked, 'open.md'), join(linked, 'P/open.md'))
+        const each = await buildDenyPaths(linked, 'daemon')
+        for (const list of [sandboxDenyWrite(each, linked, 'darwin'), sandboxDenyWrite(each, linked, 'linux'), sandboxDenyRead(each, linked)]) {
+            expect(list).toContain(join(files, 'one.md'))
+            expect(list).toContain(join(files, 'two [1].md'))
+            expect(list).not.toContain(join(files, 'other.md'))
+            expect(list).not.toContain(join(linked, 'open.md'))
+        }
+        expect(sandboxDenyWrite(each, linked, 'darwin')).toContain(join(files, 'two ?1?.md'))
+        expect(isDeniedPath(each, 'open.md')).toBe(false)
+        // the file tools are held at the real place by a rule from the root of the disk
+        for (const rule of [`Read(/${join(files, 'one.md')})`, `Edit(/${join(files, 'two ?1?.md')})`]) expect(buildAgentDeny(each)).toContain(rule)
+
+        for (const platform of ['darwin', 'linux'] as const) {
+            expect(claudeSandboxDenyRead(each, linked, platform)).toContain(join(files, 'two ?1?.md'))
+            const closed = real(sandboxDenyWrite(deny, vault, platform))
+            expect(closed).not.toEqual([])
+            expect(closed).toEqual(real(sandboxDenyRead(deny, vault)))
+        }
+    })
+})
+
+describe('a folder with a pattern character in its name, above a linked hidden file', () => {
+    const at = async (vaultIn = '') => {
+        const outside = realpathSync(makeVault({ 'C [1]/sub/one.md': 'x', 'C [1]/v/.keep': '' }))
+        const vault = vaultIn ? join(outside, vaultIn) : realpathSync(makeVault({ 'a.md': 'x' }))
+        mkdirSync(join(vault, 'P/in [2]'), { recursive: true })
+        writeFileSync(join(vault, '.settings'), 'folderVisibility:\n  P: hidden\n')
+        writeFileSync(join(vault, 'P/in [2]/b.md'), 'x')
+        symlinkSync(join(outside, 'C [1]/sub/one.md'), join(vault, 'P/one.md'))
+        return { outside, vault, deny: await buildDenyPaths(vault, 'daemon') }
+    }
+
+    test('is itself closed to a rename on macOS, and nothing above or beside it', async () => {
+        const { outside, vault, deny } = await at()
+        const list = sandboxDenyWrite(deny, vault, 'darwin')
+        expect(list).toContain(join(outside, 'C ?1?'))
+        expect(list).toContain(join(outside, 'C ?1?/sub'))
+        expect(list).not.toContain(join(outside, 'C ?1?/**'))
+        expect(list).not.toContain(outside)
+        // a folder of the vault may hold visible notes the agent writes
+        expect(list).not.toContain(join(vault, 'P/in ?2?'))
+        expect(sandboxDenyWrite(deny, vault, 'linux')).not.toContain(join(outside, 'C ?1?'))
+    })
+
+    test('is closed to a rename while the hidden folder in it is still empty', async () => {
+        const outside = realpathSync(makeVault({ 'C [1]/in/.keep': '' }))
+        const vault = realpathSync(makeVault({ '.settings': 'folderVisibility:\n  P: hidden\n' }))
+        symlinkSync(join(outside, 'C [1]/in'), join(vault, 'P'))
+        const list = sandboxDenyWrite(await buildDenyPaths(vault, 'daemon'), vault, 'darwin')
+        for (const folder of ['C ?1?', 'C ?1?/in']) expect(list).toContain(join(outside, folder))
+    })
+
+    test('stays open when it holds the vault too', async () => {
+        const { outside, vault, deny } = await at('C [1]/v')
+        const list = sandboxDenyWrite(deny, vault, 'darwin')
+        expect(list).toContain(join(outside, 'C ?1?/sub'))
+        expect(list).not.toContain(join(outside, 'C ?1?'))
+    })
+})
+
+test('a hidden link does not hide an outside file that a visible path leads to as well', async () => {
+    const outside = realpathSync(makeVault({ 'x.md': 'x', 'y.md': 'x', 'n/z.md': 'x' }))
+    const vault = realpathSync(makeVault({ '.settings': 'folderVisibility:\n  P: hidden\n' }))
+    for (const d of ['P', 'Public']) mkdirSync(join(vault, d))
+    symlinkSync(join(outside, 'x.md'), join(vault, 'P/x.md'))
+    symlinkSync(join(outside, 'x.md'), join(vault, 'Public/x.md'))
+    symlinkSync(join(outside, 'y.md'), join(vault, 'P/y.md'))
+    symlinkSync(join(outside, 'n/z.md'), join(vault, 'P/z.md'))
+    symlinkSync(join(outside, 'n'), join(vault, 'Notes'))
+    const deny = await buildDenyPaths(vault, 'daemon')
+    for (const p of ['P/x.md', 'P/y.md', 'P/z.md', join(outside, 'y.md')]) expect(isDeniedPath(deny, p), p).toBe(true)
+    for (const p of ['Public/x.md', 'Notes/z.md', join(outside, 'x.md'), join(outside, 'n/z.md')]) expect(isDeniedPath(deny, p), p).toBe(false)
+    expect(sandboxDenyRead(deny, vault)).not.toContain(join(outside, 'x.md'))
 })
 
 test('a shell counts as an agent sandbox when claude marks it, and not otherwise', () => {
