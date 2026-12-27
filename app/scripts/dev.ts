@@ -33,7 +33,10 @@ import { join } from 'node:path'
 import { concurrently } from 'concurrently'
 import { resolveDevVault, describeChoice } from './devVault'
 import { SWIFT_HELPERS, helperIsStale } from './buildUtils'
+import { requireBun } from './bunVersion'
 import { mintOwnerToken } from '../../core/src/ownerToken'
+
+requireBun()
 
 const native = process.argv.includes('--app')
 const binariesDir = join(import.meta.dir, '..', 'src-tauri', 'binaries')

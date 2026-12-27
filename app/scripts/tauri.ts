@@ -18,7 +18,10 @@
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { tauriCommand } from './buildUtils'
+import { requireBun } from './bunVersion'
 import { findSigningIdentity } from './signingIdentity'
+
+requireBun()
 
 const args = process.argv.slice(2)
 const identity = findSigningIdentity()

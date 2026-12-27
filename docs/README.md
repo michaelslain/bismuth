@@ -19,8 +19,8 @@ only when the [daemon](daemon/overview.md) is enabled.
 Download the file for your system from
 [github.com/michaelslain/bismuth/releases](https://github.com/michaelslain/bismuth/releases); the
 [first-open steps](overview/install.md#download-bismuth) cover the warning macOS and Windows show.
-To build it from source on macOS instead, you need [Bun](https://bun.sh/docs/installation) and
-Rust:
+To build it from source on macOS instead, you need [Bun](https://bun.sh/docs/installation)
+1.4.3 or newer and Rust:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh

@@ -150,11 +150,13 @@ A failed update leaves the installed app untouched and shows the reason in a toa
 | `the Bismuth clone has <n> commits origin/main lacks — reset saves them…` | The clone and `origin/main` diverged | Click **reset** in the toast (see the section on a diverged clone) |
 | `git pull failed` | The pull itself failed, for example offline or a broken remote | Read the log, then run `git pull --ff-only origin main` in the clone |
 | `git branch failed` or `git reset failed` | The reset could not save the backup branch or move the clone | Read the log; the clone is unchanged when the branch step failed |
+| `Bun <version> (<path>) is too old for Bismuth…` | The pulled source needs a newer Bun than the one at that path | Run `bun upgrade`, or `brew upgrade bun` if Homebrew installed it, then update again |
+| `couldn't check the Bun version` | The version check itself did not run | Read the log |
 | `bun install failed` | A pulled dependency did not resolve | Read the log, then run `bun install` in the clone |
 | `build failed` | The Tauri build failed | Read the log |
 | `node_modules holds old packages` | The build found old editor packages, and clearing and installing again left them there | Delete every `node_modules` folder in the clone, run `bun install`, then update again |
 
-The `git … failed`, `bun install failed` and `build failed` messages name the full log, `bismuth-update-build.log` in the system temp directory (under `/var/folders/` on macOS).
+The `git … failed`, `couldn't check the Bun version`, `bun install failed` and `build failed` messages name the full log, `bismuth-update-build.log` in the system temp directory (under `/var/folders/` on macOS).
 
 Messages for a downloaded copy:
 
@@ -196,6 +198,7 @@ run time     updateCheck.ts ──poll──> GET /update/status        (selfUpd
                                               diverged? stop, or with {reset: true}:
                                                 git branch backup/pre-update-<t> + git reset --hard origin/main
                                               else git pull --ff-only
+                                              Bun too old? stop, naming the version to get
                                               bun install --frozen-lockfile
                                               bun run tauri build --bundles app
                                               old packages? clear node_modules, install, build once more
@@ -245,13 +248,14 @@ A release build skips these git steps: `releaseStatus()` returns `behind: 0`, `a
 
 ### Apply
 
-`startUpdate()` claims the slot synchronously (a second concurrent call returns the current state; `pulling`, `building`, `downloading` and `installing` all count as busy). With a release origin it hands over to `startReleaseUpdate()` (see "Release update"). Otherwise it validates the build and starts `runPipeline` without awaiting it, so `POST /update/apply` returns at once. Validation requires a build origin and `BISMUTH_APP_PATH`, an available update, and a clean clone. The pipeline first counts `git rev-list --count origin/main..HEAD` (ahead) and `HEAD..origin/main` (behind). When both are above zero the clone has diverged: without `resetToUpstream` the run ends in the error phase with `diverged: {ahead, behind}`, and with it the pipeline runs `git branch <backupBranchName()> HEAD` and `git reset --hard origin/main` (60 seconds each) in place of the pull, and every later progress state carries `backupBranch`. `POST /update/apply` passes `resetToUpstream` only for a body of `{reset: true}`. Then the pipeline runs three commands with these time limits:
+`startUpdate()` claims the slot synchronously (a second concurrent call returns the current state; `pulling`, `building`, `downloading` and `installing` all count as busy). With a release origin it hands over to `startReleaseUpdate()` (see "Release update"). Otherwise it validates the build and starts `runPipeline` without awaiting it, so `POST /update/apply` returns at once. Validation requires a build origin and `BISMUTH_APP_PATH`, an available update, and a clean clone. The pipeline first counts `git rev-list --count origin/main..HEAD` (ahead) and `HEAD..origin/main` (behind). When both are above zero the clone has diverged: without `resetToUpstream` the run ends in the error phase with `diverged: {ahead, behind}`, and with it the pipeline runs `git branch <backupBranchName()> HEAD` and `git reset --hard origin/main` (60 seconds each) in place of the pull, and every later progress state carries `backupBranch`. `POST /update/apply` passes `resetToUpstream` only for a body of `{reset: true}`. Then the pipeline runs these commands in order, each with a time limit:
 
 1. `git pull --ff-only origin main` in the clone (120 seconds), skipped after a reset.
-2. `bun install --frozen-lockfile` in the clone (300 seconds). A plain `bun install` could rewrite the committed `bun.lock` and leave the clone dirty, which would block the next update.
-3. `bun run tauri build --bundles app` in `app/` (900 seconds). `--bundles app` skips the dmg, because only the `.app` is swapped and dmg packaging is the flakiest step. If a signing identity exists (see [install](install.md#macos-folder-permissions-surviving-updates)) it is passed as `APPLE_SIGNING_IDENTITY`.
+2. `bun app/scripts/bunVersion.ts` in the clone (60 seconds). It exits 1 with the message to show when that Bun is older than the pulled tree's `MIN_BUN`, and the run ends in the error phase with that message.
+3. `bun install --frozen-lockfile` in the clone (300 seconds). A plain `bun install` could rewrite the committed `bun.lock` and leave the clone dirty, which would block the next update.
+4. `bun run tauri build --bundles app` in `app/` (900 seconds). `--bundles app` skips the dmg, because only the `.app` is swapped and dmg packaging is the flakiest step. If a signing identity exists (see [install](install.md#macos-folder-permissions-surviving-updates)) it is passed as `APPLE_SIGNING_IDENTITY`.
 
-The build refuses to make an app from old packages: `app/scripts/singleCopies.ts` fails it when an editor package is in the app twice or at a version other than the one in `bun.lock`, which an install over old links can leave behind while exiting 0. The pipeline knows that failure by the plugin's name (`OLD_PACKAGES`), deletes the clone's own `node_modules` folders with `clearInstalledPackages()` (a `node_modules` that is a link stays), and runs steps 2 and 3 once more. A second refusal ends in the error `node_modules holds old packages`, which says what to delete.
+The build refuses to make an app from old packages: `app/scripts/singleCopies.ts` fails it when an editor package is in the app twice or at a version other than the one in `bun.lock`, which an install over old links can leave behind while exiting 0. The pipeline knows that failure by the plugin's name (`OLD_PACKAGES`), deletes the clone's own `node_modules` folders with `clearInstalledPackages()` (a `node_modules` that is a link stays), and runs steps 3 and 4 once more. A second refusal ends in the error `node_modules holds old packages`, which says what to delete.
 
 `bun` is found with `Bun.which` over `buildPath()`: `claudeLookupPath()` from `core/src/claudeWhich.ts` plus `~/.cargo/bin`. A Finder-launched sidecar inherits only the minimal launchd `PATH`, so git, bun and cargo would not resolve otherwise. `GET /update/progress` returns the in-memory `{ phase, message?, log?, diverged?, backupBranch?, cancelling? }`, where `phase` is `idle`, `pulling`, `building`, `downloading`, `installing`, `ready`, `error` or `cancelled`, `percent` is a whole 0 to 100 only while downloading with a known size, and `log` is the last 2000 characters of the failing step. Every command, with its full output and exit code, goes to `bismuth-update-build.log`, truncated at the start of each run.
 

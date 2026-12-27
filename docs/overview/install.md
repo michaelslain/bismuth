@@ -65,11 +65,13 @@ Building from source makes the macOS app and dmg with `bun run build:app`, and t
 
 | Tool | Minimum | Needed for |
 |---|---|---|
-| Bun | 1.0 | Runtime, package manager, test runner and bundler for every workspace |
+| Bun | 1.4.3 | Runtime, package manager, test runner and bundler for every workspace |
 | Node.js | 20 | Some native addons and the Tauri toolchain |
 | Rust | Current stable | The native build (`tauri build`); not needed for browser-only development |
 
-Install Bun from [bun.sh](https://bun.sh/docs/installation). To install Rust, accept the installer's default and load it into your current shell, because the installer only updates `PATH` for new shells:
+Install Bun from [bun.sh](https://bun.sh/docs/installation), and check the version you have with `bun --version`. The build, the dev scripts and a source update stop with a message when Bun is older than the minimum, because the app carries the Bun it is built with: with 1.3 it crashes when it first lays out the graph, and before 1.4.3 a command it runs can hang. `bun upgrade` gets the newest one, or `brew upgrade bun` if Homebrew installed it.
+
+To install Rust, accept the installer's default and load it into your current shell, because the installer only updates `PATH` for new shells:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
@@ -204,6 +206,7 @@ Pass an exact path to run one test file: `bun test core/test/wikilinks.test.ts`.
 |---|---|---|
 | `set BOTH BISMUTH_VAULT and BISMUTH_MEMORY, or neither ...` | Only one of the pair is exported | Export both, or unset both |
 | `usage: server --vault ... --memory ...` | Standalone backend started without both paths | Pass the flags or export the variables |
+| `Bun <version> (<path>) is too old for Bismuth ...` | That Bun is older than the minimum | Run `bun upgrade`, or `brew upgrade bun` if Homebrew installed it |
 | `Port 1420 is already in use` | Another Vite instance runs | Stop it, or start Vite with `--port` as in the second-instance recipe |
 | `Port 4321 is already in use` | Another backend runs | Stop it, or run the standalone backend with `--port` |
 | `ENOENT` when the vault watch starts | The vault folder does not exist | Create the folder first |
@@ -250,4 +253,4 @@ The shortcut Cmd+Ctrl+Opt+Shift+R calls `reset_first_run`, which deletes the `in
 
 Core answers a request from `localhost`, `127.0.0.1` or `[::1]` on any port, or from the Tauri webview, with that origin in `Access-Control-Allow-Origin`, methods `GET,PUT,POST,OPTIONS`, and headers `Content-Type, X-Bismuth-Token, If-None-Match, Range`, so Vite on any port and the Tauri webview reach it with no proxy. It never answers with `*`, and an origin outside that list gets `403 forbidden origin`; see [Access](../api/http-reference.md#access).
 
-Source: `package.json`, `app/package.json`, `app/scripts/dev.ts`, `app/scripts/devVault.ts`, `app/scripts/tauri.ts`, `app/scripts/signingIdentity.ts`, `app/scripts/build-core-sidecar.ts`, `app/scripts/build-daemon-sidecar.ts`, `app/scripts/build-notifier.ts`, `app/scripts/build-service.ts`, `app/scripts/build-vision.ts`, `app/scripts/stubHelper.ts`, `app/scripts/bundle-relay.ts`, `app/scripts/buildUtils.ts`, `app/scripts/postbuild-clean.ts`, `app/vite.config.ts`, `app/src-tauri/tauri.conf.json`, `app/src-tauri/Entitlements.plist`, `app/src-tauri/src/lib.rs`, `app/src/index.tsx`, `app/src/api.ts`, `app/src/intro/introSlides.ts`, `app/src/intro/VaultIntro.tsx`, `app/src/intro/MorphOverlay.tsx`, `app/src/intro/morph/snapshotSlide.ts`, `app/src/intro/morph/morphPlan.ts`, `app/src/intro/morph/morphFrame.ts`, `app/src/intro/firstRunHandoff.ts`, `app/src/chat/chatSessions.ts`, `app/src/storageKeys.ts`, `core/src/server.ts`, `core/src/server/cli.ts`, `core/src/ownerWatch.ts`, `core/src/embedWorker.ts`, `core/src/routes/context.ts`, `core/src/bismuthInstall.ts`, `core/src/daemonInstall.ts`, `cli/src/commands/install.ts`
+Source: `package.json`, `app/package.json`, `app/scripts/dev.ts`, `app/scripts/devVault.ts`, `app/scripts/tauri.ts`, `app/scripts/signingIdentity.ts`, `app/scripts/build-core-sidecar.ts`, `app/scripts/build-daemon-sidecar.ts`, `app/scripts/build-notifier.ts`, `app/scripts/build-service.ts`, `app/scripts/build-vision.ts`, `app/scripts/stubHelper.ts`, `app/scripts/bundle-relay.ts`, `app/scripts/buildUtils.ts`, `app/scripts/bunVersion.ts`, `app/scripts/postbuild-clean.ts`, `app/vite.config.ts`, `app/src-tauri/tauri.conf.json`, `app/src-tauri/Entitlements.plist`, `app/src-tauri/src/lib.rs`, `app/src/index.tsx`, `app/src/api.ts`, `app/src/intro/introSlides.ts`, `app/src/intro/VaultIntro.tsx`, `app/src/intro/MorphOverlay.tsx`, `app/src/intro/morph/snapshotSlide.ts`, `app/src/intro/morph/morphPlan.ts`, `app/src/intro/morph/morphFrame.ts`, `app/src/intro/firstRunHandoff.ts`, `app/src/chat/chatSessions.ts`, `app/src/storageKeys.ts`, `core/src/server.ts`, `core/src/server/cli.ts`, `core/src/ownerWatch.ts`, `core/src/embedWorker.ts`, `core/src/routes/context.ts`, `core/src/bismuthInstall.ts`, `core/src/daemonInstall.ts`, `cli/src/commands/install.ts`

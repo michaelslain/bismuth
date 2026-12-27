@@ -675,6 +675,9 @@ async function countRange(
  *  (app/scripts/singleCopies.ts), as it stands in the failed build's output. */
 export const OLD_PACKAGES = 'bismuth-single-copies'
 
+/** The clone's own check of the Bun that will build it: exits 1 with what to tell the person. */
+export const BUN_CHECK = 'app/scripts/bunVersion.ts'
+
 /** Delete the clone's own node_modules folders, the root's and each workspace's, so the next install
  *  starts clean. A folder that is a link belongs to another checkout and stays. */
 export async function clearInstalledPackages(repoRoot: string): Promise<void> {
@@ -774,6 +777,22 @@ export async function runPipeline(
         // Resolve bun from PATH: in the COMPILED sidecar process.execPath is the sidecar
         // binary, NOT bun, so we must look bun up (buildPath includes ~/.bun/bin).
         const bun = Bun.which('bun', { PATH: buildPath() }) ?? 'bun'
+        // Asked of the tree just pulled, whose minimum may be newer than this app's, and before the
+        // install, which an old Bun can already fail for reasons that name no version.
+        const bunCheck = await proc([bun, BUN_CHECK], { cwd: repoRoot, timeoutMs: 60_000, signal })
+        appendUpdateLog(logPath, `${bun} ${BUN_CHECK}`, bunCheck)
+        if (stopped()) return
+        if (bunCheck.code !== 0) {
+            // Its own line: Bun can print a warning about the CPU before it.
+            const refusal = /^Bun .+ is too old .+$/m.exec(bunCheck.stderr)?.[0]
+            state = {
+                phase: 'error',
+                message: refusal ?? `couldn't check the Bun version — full log: ${logPath}`,
+                ...kept,
+                log: tail(`${bunCheck.stderr}\n${bunCheck.stdout}`),
+            }
+            return
+        }
         // `--frozen-lockfile`: bun.lock is committed, and a plain `bun install` could rewrite
         // it, leaving the clone dirty — and startUpdate() refuses to run against a dirty
         // clone, so the NEXT update would be blocked.

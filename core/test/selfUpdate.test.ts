@@ -6,7 +6,9 @@ import { clearManifestCache, type ReleaseDeps } from '../src/releaseUpdate'
 import { makeTestKey, signBytes } from './minisignHelper'
 import { tempDir } from './helpers'
 import { SINGLE_COPIES } from '../../app/scripts/singleCopies'
+import { tooOldBun } from '../../app/scripts/bunVersion'
 import {
+    BUN_CHECK,
     OLD_PACKAGES,
     cancelUpdate,
     clearInstalledPackages,
@@ -241,12 +243,14 @@ test('runPipeline runs pull, install, then build, in order', async () => {
         'git rev-list --count HEAD..origin/main',
     ])
     expect(calls[2]).toBe('git pull --ff-only origin main')
-    expect(calls[3]).toContain('install --frozen-lockfile')
-    expect(calls[4]).toContain('run tauri build --bundles app')
+    expect(calls[3]).toEndWith(` ${BUN_CHECK}`)
+    expect(calls[4]).toContain('install --frozen-lockfile')
+    expect(calls[5]).toContain('run tauri build --bundles app')
     expect(seenProc[0].cwd).toBe('/repo')
-    expect(seenProc[0].cmd).toContain('install')
-    expect(seenProc[0].cmd).toContain('--frozen-lockfile')
-    expect(seenProc[1].cwd).toBe(join('/repo', 'app'))
+    expect(seenProc[1].cwd).toBe('/repo')
+    expect(seenProc[1].cmd).toContain('install')
+    expect(seenProc[1].cmd).toContain('--frozen-lockfile')
+    expect(seenProc[2].cwd).toBe(join('/repo', 'app'))
     expect(relaunched).toBe(true)
 })
 
@@ -297,13 +301,45 @@ test('runPipeline: a cancel during the notice starts no relauncher', async () =>
     expect(getUpdateProgress().phase).toBe('cancelled')
 })
 
+test('a too old Bun stops the update before the install, saying which version to get', async () => {
+    // The refusal is the check script's own, so the two ends cannot drift apart.
+    const refusal = tooOldBun('1.3.14', '/opt/homebrew/bin/bun')!
+    expect(existsSync(join(import.meta.dir, '../..', BUN_CHECK))).toBe(true)
+    const steps: string[][] = []
+    let relaunched = false
+    const run = (stderr: string) =>
+        runPipeline('/repo', '/Applications/Bismuth.app', {
+            git: async () => ({ code: 0, stdout: '', stderr: '' }),
+            proc: async cmd => {
+                steps.push(cmd.slice(1))
+                return { code: 1, stdout: '', stderr }
+            },
+            signingIdentity: async () => null,
+            spawnRelauncher: () => {
+                relaunched = true
+            },
+            logPath: testLogPath('old-bun'),
+        })
+    await run(`${refusal}\n`)
+    expect(steps).toEqual([[BUN_CHECK]])
+    expect(relaunched).toBe(false)
+    expect(getUpdateProgress().phase).toBe('error')
+    expect(getUpdateProgress().message).toBe(refusal)
+    await run(`warn: CPU lacks AVX support, strange crashes may occur.\n${refusal}\n`)
+    expect(getUpdateProgress().message).toBe(refusal)
+    // Any other failure of the check is no version refusal: point at the log instead.
+    await run('error: Module not found')
+    expect(getUpdateProgress().message).toContain("couldn't check the Bun version")
+    expect(getUpdateProgress().message).toContain(testLogPath('old-bun'))
+})
+
 test('install failure stops before the build and reports the log path', async () => {
     const git: GitRunner = async () => ({ code: 0, stdout: '', stderr: '' })
     const buildCalls: string[][] = []
     const proc: ProcRunner = async cmd => {
         if (cmd.includes('install'))
             return { code: 1, stdout: '', stderr: 'Could not resolve: "heic-convert"' }
-        buildCalls.push(cmd)
+        if (!cmd.includes(BUN_CHECK)) buildCalls.push(cmd)
         return { code: 0, stdout: '', stderr: '' }
     }
     const logPath = testLogPath('install-fail')
@@ -335,6 +371,7 @@ function oldLinkRun(opts: { reinstallHeals: boolean }) {
     mkdirSync(join(dir, 'node_modules/.bun'), { recursive: true })
     const steps: string[] = []
     const proc: ProcRunner = async cmd => {
+        if (cmd.includes(BUN_CHECK)) return { code: 0, stdout: '', stderr: '' }
         const install = cmd.includes('install')
         steps.push(install ? 'install' : 'build')
         if (install && !opts.reinstallHeals) mkdirSync(old, { recursive: true })
@@ -472,6 +509,7 @@ test('resetToUpstream saves HEAD on a backup branch, resets, then installs and b
     expect(calls.slice(2)).toEqual([
         'git branch backup/pre-update-20261013T184405Z HEAD',
         'git reset --hard origin/main',
+        BUN_CHECK,
         'install --frozen-lockfile',
         'run tauri build --bundles app',
     ])

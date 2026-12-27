@@ -38,6 +38,11 @@ import {
     ortPackageDirOf,
     targetTriple,
 } from './buildUtils'
+import { requireBun } from './bunVersion'
+
+// Its own check, beside tauri.ts's: this Bun is the one compiled into the backend, and
+// beforeBuildCommand takes it from PATH.
+requireBun()
 
 const here = import.meta.dir
 const appDir = join(here, '..') // app/

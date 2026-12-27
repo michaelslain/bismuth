@@ -18,6 +18,7 @@ A healthy machine prints `bismuth doctor // all clear`. Otherwise each line name
 | `Couldn't open the folder picker: <reason>` or `Open folder failed: <reason>` | The folder dialog failed, or no backend could start for the chosen folder. | See [folders and windows](status-messages.md#folders-and-windows). |
 | Notes and the chat message box never open, and the error log says `Unrecognized extension value in extension set` | The app was built from a checkout whose `node_modules` holds old packages beside the right ones. `bun install` can report `no changes` and leave them. | Delete every `node_modules` folder in the checkout, run `bun install`, and build again. |
 | A build stops with `node_modules holds old packages` | The same leftovers, found before they reach an app. | The same. |
+| A build, a dev run or an update stops with `Bun <version> (<path>) is too old for Bismuth` | The Bun at that path is older than the [minimum](install.md#build-the-app-from-source). | Run `bun upgrade`, or `brew upgrade bun` if Homebrew installed it, then try again. |
 | Dev data looks wrong after experiments | Dev builds write to their vault. | Delete the generated `.dev-vault/` folder at the repo root and restart. |
 
 ## The graph or sidebar looks out of date
