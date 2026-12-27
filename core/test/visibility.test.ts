@@ -1,4 +1,5 @@
 // core/test/visibility.test.ts
+import { ruled } from './support/agentRules'
 import { test, expect, describe } from 'bun:test'
 import { join, basename, dirname } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
@@ -12,7 +13,7 @@ import {
     buildDenyPaths,
     resolveDenyPlan,
     VisibilityUndeterminedError,
-    buildManagedSettingsDeny,
+    buildAgentDeny,
     absDenyPaths,
     denyPathSet,
     type DenyEntry,
@@ -217,47 +218,30 @@ test('buildDenyPaths: includes .daemon memory notes (ordinary vault files under 
     ])
 })
 
-// --- buildManagedSettingsDeny / absDenyPaths / denyPathSet ---
+// --- buildAgentDeny / absDenyPaths / denyPathSet ---
 //
-// buildManagedSettingsDeny's dual-form output is the fix for a real bug caught live: Claude
-// Code's Read tool does not consistently resolve a relative `file_path` against an absolute
-// deny pattern — a model asked to read "secret.md in the current directory" may call Read with
-// file_path: "secret.md" (bare relative) just as often as the resolved absolute path. A rule
-// keyed on only one form silently failed to match the other (see core/test/chat.test.ts's live
-// "visibility" test and the git history for the empirical repro).
+// daemon/test/claudeRules.test.ts runs these rules through the real `claude`: a relative path, another case or
+// Unicode form, and Write or NotebookEdit are all held by the two rules a file gets.
 
 const SAMPLE_ENTRIES: DenyEntry[] = [
     { rel: 'secret.md', abs: '/vault/secret.md' },
     { rel: 'private/b.md', abs: '/vault/private/b.md' },
 ]
 
-test('buildManagedSettingsDeny: emits Read/Edit/Write/NotebookEdit/Grep/Glob rules for BOTH the relative and absolute form of every entry', () => {
-    const deny = buildManagedSettingsDeny(SAMPLE_ENTRIES)
-    for (const tool of [
-        'Read',
-        'Edit',
-        'Write',
-        'NotebookEdit',
-        'Grep',
-        'Glob',
-    ]) {
-        expect(deny).toContain(`${tool}(secret.md)`)
-        expect(deny).toContain(`${tool}(/vault/secret.md)`)
-        expect(deny).toContain(`${tool}(private/b.md)`)
-        expect(deny).toContain(`${tool}(/vault/private/b.md)`)
+test('buildAgentDeny: every entry gets a Read and an Edit rule, from the root of the disk', () => {
+    for (const platform of ['darwin', 'linux'] as const) {
+        const deny = buildAgentDeny(SAMPLE_ENTRIES, platform)
+        for (const tool of ['Read', 'Edit'] as const) {
+            for (const e of SAMPLE_ENTRIES) expect(ruled(deny, tool, e.abs)).toBe(true)
+            expect(ruled(deny, tool, '/vault/open.md')).toBe(false)
+            expect(ruled(deny, tool, '/vault/private/open.md')).toBe(false)
+        }
+        // each rule is also a rule of the shell's sandbox, whose whole list must fit in one command line
+        expect(deny.filter(r => /secret/.test(r))).toHaveLength(2)
     }
-    expect(deny.length).toBe(SAMPLE_ENTRIES.length * 6 * 2)
 })
 
-test('buildManagedSettingsDeny: denies the file-writing tools Write and NotebookEdit for a restricted path', () => {
-    const deny = buildManagedSettingsDeny(SAMPLE_ENTRIES)
-    expect(deny).toContain('Write(secret.md)')
-    expect(deny).toContain('Write(/vault/secret.md)')
-    expect(deny).toContain('NotebookEdit(secret.md)')
-    expect(deny).toContain('NotebookEdit(/vault/secret.md)')
-})
-
-test('buildManagedSettingsDeny: a character a pattern reads otherwise matches any one character', () => {
+test('buildAgentDeny: a character a pattern reads otherwise matches any one character', () => {
     for (const [name, pattern] of [
         ['br [v2].md', 'br ?v2?.md'],
         ['star*.md', 'star?.md'],
@@ -267,22 +251,21 @@ test('buildManagedSettingsDeny: a character a pattern reads otherwise matches an
         ['why?.md', 'why?.md'],
         ['par (1) {a,b}.md', 'par (1) {a,b}.md'],
     ]) {
-        const deny = buildManagedSettingsDeny([{ rel: name!, abs: `/vault/${name}` }])
-        expect(deny).toContain(`Read(${pattern})`)
-        expect(deny).toContain(`Write(/vault/${pattern})`)
+        const deny = buildAgentDeny([{ rel: name!, abs: `/vault/${name}` }], 'linux')
+        expect(deny).toContain(`Read(//vault/${pattern})`)
+        expect(deny).toContain(`Edit(//vault/${pattern})`)
     }
 })
 
-test('buildManagedSettingsDeny: a name is denied in both Unicode forms', () => {
+test('buildAgentDeny: a name is denied in both Unicode forms', () => {
     for (const name of ['Caf\u00e9.md', 'Cafe\u0301.md']) {
-        const deny = buildManagedSettingsDeny([{ rel: name, abs: `/vault/${name}` }])
-        expect(deny).toContain('Read(Caf\u00e9.md)')
-        expect(deny).toContain('Read(Cafe\u0301.md)')
+        const deny = buildAgentDeny([{ rel: name, abs: `/vault/${name}` }])
+        for (const form of ['Caf\u00e9.md', 'Cafe\u0301.md']) expect(ruled(deny, 'Read', `/vault/${form}`)).toBe(true)
     }
 })
 
-test('buildManagedSettingsDeny: empty entries → empty deny list', () => {
-    expect(buildManagedSettingsDeny([])).toEqual([])
+test('buildAgentDeny: empty entries → empty deny list', () => {
+    expect(buildAgentDeny([])).toEqual([])
 })
 
 test('absDenyPaths: pulls just the absolute form, in order', () => {

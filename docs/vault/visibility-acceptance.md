@@ -128,17 +128,23 @@ Claude Code is the only backend whose daemon enforcement is verified. Its chat e
 | Claim | Verified | Evidence |
 |---|---|---|
 | A chat asked to read a hidden note never surfaces its contents in any frame | Yes, live | `core/test/chat.test.ts` (needs `BISMUTH_LIVE_TESTS=1` and `claude`) |
-| Both relative and absolute deny rules are emitted for each tool | Yes | `core/test/visibility.test.ts` |
+| A `Read` and an `Edit` rule from the root of the disk are emitted for each hidden path | Yes | `core/test/visibility.test.ts` |
 | A hidden file is not read, edited or overwritten, by a file tool, `cat` or a script, whatever pattern characters or Unicode form its name has | Yes, against the real `claude` and a local stand-in for the model | `daemon/test/claudeRules.test.ts` (needs `claude`; skipped by the fast gate), `core/test/visibility.test.ts` |
 | Grep and Glob rules hold for such names | No | The probed build offers a session neither tool |
 | Rules for the hidden chats' session files and the stores outside the vault are written `//path` | Yes, as rule text | `core/test/agentBackends/confinement.test.ts` |
 | The sandbox block is omitted when nothing is restricted, and sets `failIfUnavailable: true` and `allowUnsandboxedCommands: false` when something is | Yes, as option shape | `core/test/chat.test.ts`, `daemon/test/session.test.ts` |
 | The deny list carries the vault's `.git` and the owner-token file | Yes | `core/test/visibility.test.ts`, `core/test/ownerToken.test.ts` |
 | A direct `canUseTool` check denies a restricted path in any case spelling | Yes | `core/test/visibility.test.ts` (`isDeniedPath`) |
-| The chat and daemon disable Grep and Glob, and only those, in a restricted vault | Daemon only | `daemon/test/session.test.ts` asserts the daemon's list and that an unrestricted vault disables nothing; the chat's list is wired in `core/src/chat/spawn.ts` and no test asserts it |
+| The chat and daemon disable Grep, Glob and EnterWorktree, and only those, in a restricted vault | Daemon only | `daemon/test/session.test.ts` asserts the daemon's list and that an unrestricted vault disables nothing; the chat's list is wired in `core/src/chat/spawn.ts` and no test asserts it |
 | A visibility change respawns the chat, a change of the rules in `.settings` included | Yes, with a stand-in for the SDK | `core/test/chatProviders/claudeRespawn.test.ts`, `core/test/agentHiddenNotes.test.ts` |
 | The OS sandbox blocks a Bash `cat`, `python3 -c` or `bismuth read` of a hidden file | Yes for a `python3` script that names no file, live; `bismuth read` observed by hand | `daemon/test/claudeRules.test.ts`; an `EPERM` from the kernel in a live probe |
 | A script cannot write, add to, move or delete the vault's `.git`, or write a run record | Yes, on macOS, against the real `claude` with the daemon's options | `daemon/test/claudeRules.test.ts` |
+| A daemon session's `Write` lands only in the vault, temp folders and `~/Downloads`, through a link too, and neither it nor a script changes `.settings` or `.daemon/processes` | Yes, on macOS, against the installed `claude` and the one the Agent SDK bundles | `daemon/test/agentLimits.test.ts` |
+| A git worktree shows no hidden note, one kept from an earlier session included, and a folder swapped for a link takes no write outside | Yes, on macOS, both versions | `daemon/test/agentLimits.test.ts` |
+| On Linux a script cannot rename `.daemon` to replace `.daemon/processes` | As option shape; the rename was refused with the same mounts made by hand, and not run through `claude` | `core/test/agentHiddenNotes.test.ts` |
+| A folder with a pattern character in its name cannot be renamed to read a hidden note in it, and takes new notes | Yes, on macOS, both versions | `daemon/test/agentLimits.test.ts` |
+| A shell command starts in a vault with a hidden folder of hundreds of notes, a full trash and dozens of notes hidden one by one | Yes, on macOS, both versions | `daemon/test/agentLimits.test.ts` |
+| A file outside the vault that a hidden link leads to stays closed when a visible link leads there too, and so does one that arrives in an empty hidden folder | Yes, on macOS, both versions | `daemon/test/agentLimits.test.ts` |
 | `sandbox.failIfUnavailable: true` refuses a session whose sandbox cannot start | No | The condition could not be forced; the claim rests on the SDK's documented default for `Options.sandbox` and on the option-shape tests |
 | `allowUnsandboxedCommands: false` ignores a model's `dangerouslyDisableSandbox` request | No | No live run has shown a model attempting it; the claim rests on the SDK field's documented semantics and the option-shape tests |
 

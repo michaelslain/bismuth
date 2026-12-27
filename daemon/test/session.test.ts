@@ -16,6 +16,7 @@ import { buildCodexEnv } from '../src/daemon/codexSession.ts'
 import type { VaultContext } from '../src/lib/config.ts'
 import { ownerTokenDenyPath } from '../../core/src/ownerToken.ts'
 import { claudeSandboxDenyRead } from '../../core/src/visibility.ts'
+import { holds, ruled } from '../../core/test/support/agentRules.ts'
 import {
     BISMUTH_BIN_DIR,
     HOST_CLAUDE_SESSION_VARS,
@@ -204,7 +205,7 @@ test('buildQueryOptions: a restricted vault disables Grep and Glob but keeps bis
     const o = buildQueryOptions(ctx, undefined, undefined, { persona: 'x' }, [
         { rel: 'secret.md', abs: '/vault/secret.md' },
     ])
-    expect(o.disallowedTools).toEqual(['Grep', 'Glob'])
+    expect(o.disallowedTools).toEqual(['Grep', 'Glob', 'EnterWorktree'])
     const open = buildQueryOptions(ctx, undefined, undefined, { persona: 'x' }, [])
     expect(open.disallowedTools).toBeUndefined()
 })
@@ -214,7 +215,7 @@ test('buildQueryOptions: a restricted vault denies the file tools the folder of 
         { rel: 'secret.md', abs: '/vault/secret.md' },
     ])
     const { permissions } = o.managedSettings as { permissions: { deny: string[] } }
-    expect(permissions.deny).toContain(`Read(/${process.env.BISMUTH_RUN_DIR}/**)`)
+    expect(ruled(permissions.deny, 'Read', `${process.env.BISMUTH_RUN_DIR}/v.json`)).toBe(true)
 })
 
 test("buildQueryOptions gives the session's Bash the CLI: CLAUDE_ENV_FILE survives Claude Code's PATH swap, BISMUTH_VAULT aims flagless commands", () => {
@@ -267,10 +268,8 @@ test('buildQueryOptions: sandbox.filesystem.denyRead covers the owner-token run 
     const denyRead =
         (o.sandbox as { filesystem?: { denyRead?: string[] } } | undefined)
             ?.filesystem?.denyRead ?? []
-    expect(denyRead).toContain(ownerTokenDenyPath())
-    // and it still covers what it always covered
-    expect(denyRead).toContain('/vault/secret.md')
-    expect(denyRead).toContain('/vault/.git')
+    for (const path of [join(ownerTokenDenyPath(), 'v.json'), '/vault/secret.md', '/vault/.git/HEAD']) expect(holds(denyRead, path), path).toBe(true)
+    expect(holds(denyRead, '/vault/open.md')).toBe(false)
 })
 
 // Claude Code's sandbox limits writes to the vault and temp, so a run told to save a file to Downloads is
@@ -279,9 +278,9 @@ test('buildQueryOptions: a restricted vault can write to ~/Downloads and nothing
     const entries = [{ rel: 'secret [1].md', abs: '/vault/secret [1].md' }]
     const o = buildQueryOptions(ctx, undefined, undefined, { persona: 'x' }, entries)
     const fs = o.sandbox?.filesystem
-    expect(fs?.allowWrite).toEqual([join(homedir(), 'Downloads')])
+    expect(fs?.allowWrite).toEqual([join(homedir(), 'Downloads'), ...(process.platform === 'linux' ? ['/vault/.daemon'] : [])])
     expect(fs?.denyRead).toEqual(claudeSandboxDenyRead(entries, ctx.root))
-    expect(fs?.denyRead).toContain('/vault/secret ?1?.md')
+    expect(holds(fs?.denyRead ?? [], '/vault/secret [1].md')).toBe(true)
 })
 
 test('buildQueryOptions resumes an existing session unless newSession is set', () => {

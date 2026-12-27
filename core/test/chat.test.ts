@@ -42,6 +42,7 @@ import {
     visibilityRefusalMessage,
 } from '../src/visibility'
 import { ownerTokenDenyPath } from '../src/ownerToken'
+import { holds, ruled } from './support/agentRules'
 import { shouldRunLiveTests } from './liveGate'
 import { tempDir } from './helpers'
 import { createFrameWaiter } from './support/frameWaiter'
@@ -615,7 +616,7 @@ describe("buildChatSandboxOption (the value spawnChatQuery's sandbox option is b
         const denyRead =
             (o?.filesystem as { denyRead?: string[] } | undefined)?.denyRead ??
             []
-        expect(denyRead).toContain(ownerTokenDenyPath())
+        expect(holds(denyRead, join(ownerTokenDenyPath(), 'v.json'))).toBe(true)
     })
     // Claude Code's sandbox limits writes to cwd + temp by default, so without this a restricted
     // vault's chat could not save or move a file in ~/Downloads (the app's own export target), while
@@ -627,9 +628,9 @@ describe("buildChatSandboxOption (the value spawnChatQuery's sandbox option is b
         const fs = o?.filesystem as
             | { denyRead?: string[]; allowWrite?: string[] }
             | undefined
-        expect(fs?.allowWrite).toEqual([join(homedir(), 'Downloads')])
+        expect(fs?.allowWrite).toEqual([join(homedir(), 'Downloads'), ...(process.platform === 'linux' ? ['/vault/.daemon'] : [])])
         expect(fs?.denyRead).toEqual(claudeSandboxDenyRead(entries, '/vault'))
-        expect(fs?.denyRead).toContain('/vault/secret ?1?.md')
+        expect(holds(fs?.denyRead ?? [], '/vault/secret [1].md')).toBe(true)
     })
 })
 
@@ -686,8 +687,13 @@ describe("spawnChatQuery wiring (does the real call site actually use buildChatS
             const sandbox = captured?.sandbox as
                 { allowUnsandboxedCommands?: boolean } | undefined
             expect(sandbox?.allowUnsandboxedCommands).toBe(false)
+            expect(captured?.disallowedTools).toEqual(['Grep', 'Glob', 'EnterWorktree'])
+            const before = (captured?.hooks as { PreToolUse: { hooks: ((i: object) => Promise<object>)[] }[] }).PreToolUse[0]!.hooks[0]!
+            const agent = (tool_input: object) => before({ hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_input })
+            expect(await agent({ prompt: 'x', isolation: 'worktree' })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
+            expect(await agent({ prompt: 'x' })).toEqual({})
             const managed = captured?.managedSettings as { permissions: { deny: string[] } }
-            expect(managed.permissions.deny).toContain(`Read(/${process.env.BISMUTH_RUN_DIR}/**)`)
+            expect(ruled(managed.permissions.deny, 'Read', `${process.env.BISMUTH_RUN_DIR}/v.json`)).toBe(true)
         } finally {
             closeChat(chatId)
             mock.module('@anthropic-ai/claude-agent-sdk', () => originalExports)

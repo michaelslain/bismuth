@@ -225,8 +225,8 @@ interface WalkedFile {
  * out from under us mid-walk — it existed when its parent was listed and does not now, so there is
  * nothing behind it to miss. (ENOENT on the ROOT is not that case: the vault we were asked about is
  * not there, which is a question we cannot answer rather than an answer of "nothing".) The other is a
- * folder that the sandbox of this very process shuts and `hiddenFolder` says a rule hides: whatever it
- * holds is hidden, so the folder stands for its files.
+ * folder that the sandbox of this very process shuts and `hiddenFolder` says a rule hides, by this path or by
+ * another that leads to the same place: whatever it holds is hidden, so the folder stands for its files.
  */
 async function listVisibilityFiles(
     root: string,
@@ -235,9 +235,15 @@ async function listVisibilityFiles(
     /** Filled with each folder that has a `.git`. */
     repos: WalkedFile[] = [],
     hiddenFolder: (rel: string) => boolean = () => false,
+    /** Filled with each folder below the root that could be listed, and where it really is. */
+    dirs: Map<string, string> = new Map(),
 ): Promise<WalkedFile[]> {
     const out: WalkedFile[] = []
     let budget = maxEntries
+    /** The real places of the folders a rule hides, and the shut folders no rule hides by the path walked. */
+    const hiddenPlaces = new Set<string>()
+    const shut: { place: string; error: VisibilityUndeterminedError }[] = []
+    let own: string[] | undefined
 
     const walk = async (
         absDir: string,
@@ -246,6 +252,8 @@ async function listVisibilityFiles(
         chain: string[],
     ): Promise<void> => {
         let entries
+        const hiddenHere = relDir !== '' && hiddenFolder(relDir)
+        if (hiddenHere) hiddenPlaces.add(canonDir)
         try {
             entries = await readdir(absDir, { withFileTypes: true })
         } catch (e) {
@@ -258,14 +266,18 @@ async function listVisibilityFiles(
                 return
             // EPERM is the sandbox's answer. EACCES is a `chmod`, which an agent can do to hide from the checks
             // what a folder holds, and outside a sandbox no folder is shut to begin with.
-            if (relDir !== '' && (e as NodeJS.ErrnoException)?.code === 'EPERM' && inAgentSandbox() && hiddenFolder(relDir)) {
-                out.push({ rel: relDir, canonicalAbs: canonDir, closed: true })
-                return
-            }
-            throw new VisibilityUndeterminedError(
+            const error = new VisibilityUndeterminedError(
                 `cannot list ${relDir === '' ? 'the vault root' : relDir}: ${e instanceof Error ? e.message : String(e)}`,
             )
+            if (relDir === '' || (e as NodeJS.ErrnoException)?.code !== 'EPERM' || !inAgentSandbox()) throw error
+            // closed by a rule of its own, by whichever path the walk met it
+            own ??= [...worktreeFolders(root), ...runFolders(root)]
+            if (own.some(p => isWithin(canonDir, p))) return
+            out.push({ rel: relDir, canonicalAbs: canonDir, closed: true })
+            if (!hiddenHere) shut.push({ place: canonDir, error })
+            return
         }
+        if (relDir !== '') dirs.set(relDir, canonDir)
         for (const d of entries) {
             if (d.name === '.git') repos.push({ rel: relDir, canonicalAbs: canonDir })
             if (d.name === '.git' || d.name === '.settings') continue
@@ -310,6 +322,7 @@ async function listVisibilityFiles(
     }
 
     await walk(root, '', canonicalRoot, [canonicalRoot])
+    for (const { place, error } of shut) if (!Array.from(hiddenPlaces).some(h => isWithin(place, h))) throw error
     return out
 }
 
@@ -602,18 +615,31 @@ function applyStemInheritance(files: ResolvedFile[]): void {
     }
 }
 
+const inTrash = (rel: string): boolean => rel === '.trash' || rel.startsWith('.trash/')
+
 /**
  * A path that reaches a file through a symlink, the link itself or a folder on the way, is at least as
  * restricted as the file at its own place: the folder rules are looked up by name, so `Public/link.md`
- * leading to `Private/secret.md` would otherwise read as visible. Only the file's own place counts. A
- * link that sits in a hidden folder does not hide the visible file it leads to.
+ * leading to `Private/secret.md` would otherwise read as visible. For a file of the vault only its own
+ * place counts, so a link that sits in a hidden folder does not hide the visible file it leads to.
+ *
+ * A file outside the vault has no level of its own, so the strictest path that leads to it counts for all
+ * of them. A visible path must not open it: an agent's script can make a link, and nothing on the disk tells
+ * it from one the person made. The person opens such a file with a `visibility` key in it. A link in the
+ * trash counts too: it may be all that is left of a hidden path. Only a file with a key is spared by it.
  */
 function applyLinkTargets(files: ResolvedFile[]): void {
     const linked = files.filter(f => f.target !== undefined || f.canonicalAbs !== f.abs)
     if (linked.length === 0) return
     const real = new Map(files.filter(f => f.target === undefined && f.canonicalAbs === f.abs).map(f => [f.abs, f.visibility]))
+    const outside = new Map<string, Visibility>()
     for (const f of linked) {
-        const v = real.get(f.target ?? f.canonicalAbs)
+        const place = f.target ?? f.canonicalAbs
+        if (!(inTrash(f.rel) && f.explicit) && !real.has(place) && VISIBILITY_RANK[f.visibility] > VISIBILITY_RANK[outside.get(place) ?? 'all']) outside.set(place, f.visibility)
+    }
+    for (const f of linked) {
+        const place = f.target ?? f.canonicalAbs
+        const v = real.get(place) ?? outside.get(place)
         if (v !== undefined && VISIBILITY_RANK[v] > VISIBILITY_RANK[f.visibility]) f.visibility = v
     }
 }
@@ -626,7 +652,7 @@ function applyLinkTargets(files: ResolvedFile[]): void {
  * path it is readable at: a file under a symlinked DIRECTORY is equally readable at the path with
  * the link resolved, and which of the two a tool reports depends on whether it resolved the link.
  * The other spellings go in `aliases`, and every consumer that emits absolute paths (absDenyPaths,
- * buildManagedSettingsDeny, denyPathSet, the isDeniedPath index) emits all of them.
+ * buildAgentDeny, denyPathSet, the isDeniedPath index) emits all of them.
  */
 export interface DenyEntry {
     /** Vault-relative path (e.g. "private/secret.md"); for a chat log, its absolute path. */
@@ -655,6 +681,46 @@ export function unseenForms(entries: DenyEntry[]): string[] {
     return unseenByList.get(entries) ?? []
 }
 
+/** Every spelling of each folder that is hidden whole: a rule hides it and nothing visible is in it. By the
+ *  list {@link buildDenyPaths} returned. One rule for such a folder stands in for a rule per file. */
+const wholeByList = new WeakMap<DenyEntry[], string[]>()
+
+/** Where Claude Code checks out a git worktree. It runs git itself, outside its sandbox, so a worktree of a
+ *  vault holds a copy of every committed note, the hidden ones too, under a path no rule of the person names. */
+const WORKTREES = '.claude/worktrees'
+
+/** The {@link WORKTREES} folders for a list that hides notes, whether or not they are there yet. */
+const worktreesByList = new WeakMap<DenyEntry[], string[]>()
+
+/** The lists that hide the whole trash. */
+const trashHiddenLists = new WeakSet<DenyEntry[]>()
+
+/** Every spelling of the {@link WORKTREES} folder of the vault, of each repository around it and of the one
+ *  whose worktree the vault is, without a folder that the vault itself is in. */
+function worktreeFolders(vaultRoot: string): string[] {
+    const roots = bothSpellings(vaultRoot)
+    const repos = gitHistoryPaths(vaultRoot).filter(p => basename(p) === '.git').map(dirname)
+    const out = new Set([...roots, ...repos].flatMap(d => bothSpellings(join(d, WORKTREES))))
+    return Array.from(out).filter(p => !roots.some(r => isWithin(r, p)))
+}
+
+/** `paths` with `folders` in place of everything inside them. Each path is in the result or under a folder
+ *  that is, so a rule list made from it covers every path. */
+export function foldInto(paths: string[], folders: string[]): string[] {
+    const set = new Set(folders)
+    const inside = new Map<string, boolean>()
+    /** Whether `dir` is one of the folders or inside one. */
+    const isInside = (dir: string): boolean => {
+        let v = inside.get(dir)
+        if (v === undefined) {
+            v = set.has(dir) || (dir !== dirname(dir) && isInside(dirname(dir)))
+            inside.set(dir, v)
+        }
+        return v
+    }
+    return Array.from(new Set([...folders, ...paths])).filter(p => !isInside(dirname(p)))
+}
+
 /** Whether `entries` hides anything: a file, a past chat, or a folder a rule hides that holds no file yet. */
 export function hidesAnything(entries: DenyEntry[]): boolean {
     return entries.length > 0 || unseenForms(entries).length > 0
@@ -663,6 +729,12 @@ export function hidesAnything(entries: DenyEntry[]): boolean {
 /** Where the daemon records what its runs changed (core/src/daemonRuns/store.ts), and where core notes
  *  the app's own saves while a run records (core/src/daemonRuns/userWrites.ts). Both name hidden files. */
 const RUN_FOLDERS = ['.daemon/logs/runs', '.daemon/state']
+
+export const runFolders = (vaultRoot: string): string[] => RUN_FOLDERS.flatMap(r => bothSpellings(join(vaultRoot, r)))
+
+/** Claude Code's tools that read past the rules of a vault that hides something: a search of the whole vault
+ *  returns a hidden file's lines, and a git worktree is a copy of the notes ({@link WORKTREES}). */
+export const TOOLS_OFF_WHEN_HIDING: readonly string[] = ['Grep', 'Glob', 'EnterWorktree']
 
 /** A note or other vault file the vault itself marks off-limits, or a closed folder of them: what a count
  *  of hidden notes counts. */
@@ -853,12 +925,16 @@ async function walkDenyEntries(
     const cascadeCache = new Map<string, Visibility>()
     const fold = nameFoldFor(canonicalRoot)
     const inMemory = (rel: string) => rel === '.daemon/memory' || rel.startsWith('.daemon/memory/')
+    const ruleHides = (dir: string) => !isVisibleToChannel(cascadeForDir(dir, folderVisibility, cascadeCache, fold), channel)
+    const dirs = new Map<string, string>()
     const walked = await listVisibilityFiles(
         root,
         canonicalRoot,
         opts.maxEntries,
         repos,
-        rel => !inMemory(rel) && !isVisibleToChannel(cascadeForDir(rel, folderVisibility, cascadeCache, fold), channel),
+        // an agent's sandbox shuts a trashed folder whole, whichever rule hid what was in it
+        rel => inTrash(rel) || (!inMemory(rel) && ruleHides(rel)),
+        dirs,
     )
 
     const resolved = await mapWithConcurrency(
@@ -901,8 +977,6 @@ async function walkDenyEntries(
     // folder, rule left behind). When nothing is restricted the trash adds nothing: non-Claude chat
     // backends refuse to start when any entry is restricted, so a rule-free vault must stay at zero
     // even with a non-empty trash.
-    const inTrash = (rel: string) =>
-        rel === '.trash' || rel.startsWith('.trash/')
     const folderRestricts = Object.values(folderVisibility).some(
         v => !isVisibleToChannel(v, channel),
     )
@@ -916,8 +990,7 @@ async function walkDenyEntries(
     applyLinkTargets(resolved)
     const hiddenRepos = repos.filter(
         r =>
-            (trashHidden && inTrash(r.rel)) ||
-            !isVisibleToChannel(cascadeForDir(r.rel, folderVisibility, cascadeCache, fold), channel),
+            (trashHidden && inTrash(r.rel)) || ruleHides(r.rel),
     )
 
     // Past chats hidden from this channel (`.settings` chatVisibility) are entries too, so every
@@ -935,13 +1008,8 @@ async function walkDenyEntries(
     //    matched nothing at all. Vaults under /Users are unaffected, which is why this hid so well.
     //  - a link to a FILE outside the vault (target). One to a file of this vault gives no alias: that
     //    file is an entry of its own when it is hidden, and a link in a hidden folder leaves it visible.
-    //    Nor does one to a file that a visible path of the vault leads to as well: the person shows that
-    //    file by that path. The walk cannot tell a link the person made from one an agent's script made.
-    const shown = new Set(
-        resolved
-            .filter(f => isVisibleToChannel(f.visibility, channel))
-            .map(f => f.target ?? f.canonicalAbs),
-    )
+    //    Nor does a link in the trash to a file that its own `visibility` key shows.
+    const shown = new Set(resolved.filter(f => f.explicit && isVisibleToChannel(f.visibility, channel)).map(f => f.target ?? f.canonicalAbs))
     const entries: DenyEntry[] = (
         resolved
             .filter(f => !isVisibleToChannel(f.visibility, channel))
@@ -954,7 +1022,7 @@ async function walkDenyEntries(
                     ...new Set([
                         f.canonicalAbs,
                         join(root, f.rel),
-                        ...(f.target !== undefined && !f.target.startsWith(join(canonicalRoot, sep)) && !shown.has(f.target) ? [f.target] : []),
+                        ...(f.target !== undefined && !f.target.startsWith(join(canonicalRoot, sep)) && !(inTrash(f.rel) && shown.has(f.target)) ? [f.target] : []),
                     ]),
                 ].filter(a => a !== f.abs)
                 return {
@@ -978,11 +1046,55 @@ async function walkDenyEntries(
         }
         if (entries[0]) entries[0].repos = Array.from(new Set(hiddenRepos.flatMap(r => [join(canonicalRoot, r.rel), r.canonicalAbs])))
     }
-    const runs = entries.length > 0 ? (await Promise.all(RUN_FOLDERS.map(r => runRecordsEntry(root, canonicalRoot, r)))).flat() : []
+    const notes = entries.length > 0
+    const runs = notes ? (await Promise.all([...RUN_FOLDERS, WORKTREES].map(r => runRecordsEntry(root, canonicalRoot, r)))).flat() : []
     const list = [...entries, ...runs, ...chatEntries]
     if (unseen.length > 0) unseenByList.set(list, Array.from(new Set(unseen.flatMap(u => u.forms))))
+    const visible = resolved.filter(f => isVisibleToChannel(f.visibility, channel)).map(f => f.dir)
+    for (const [rel, v] of Object.entries(folderVisibility)) if (isVisibleToChannel(v, channel)) visible.push(rel)
+    const worktrees = notes || unseen.length > 0 ? worktreeFolders(root) : []
+    worktreesByList.set(list, worktrees)
+    wholeByList.set(list, [...wholeFolders({ root, canonicalRoot, dirs, visible, ruleHides, fold }), ...worktrees])
+    if (trashHidden) trashHiddenLists.add(list)
     return list
 }
+
+/**
+ * The folders for {@link wholeByList}: each one that a rule hides and that is neither one of `visible` (the
+ * folders that hold a visible file, or that a rule shows) nor above one, without those inside another.
+ * `.daemon` is never one, because the agent works in it, and neither is the trash, where it deletes to.
+ *
+ * A folder reached through a link is also named at its real place, when that is outside the vault: one inside
+ * is visible or hidden by its own name. A real place that holds the vault, the home folder or
+ * {@link sandboxAllowWrite} stays a list of files.
+ */
+function wholeFolders({ root, canonicalRoot, dirs, visible, ruleHides, fold }: {
+    root: string
+    canonicalRoot: string
+    dirs: Map<string, string>
+    visible: string[]
+    ruleHides: (dir: string) => boolean
+    fold: NameFold
+}): string[] {
+    const open = new Set<string>()
+    for (const dir of visible) for (let at = dir; at !== '' && !open.has(fold(at)); at = splitRelPath(at).dir) open.add(fold(at))
+    const kept = (rel: string) => ['.daemon', '.trash'].includes(fold(rel.split('/')[0]!))
+    const whole = (rel: string) => rel !== '' && !kept(rel) && ruleHides(rel) && !open.has(fold(rel))
+    const needed = [canonicalRoot, homedir(), ...sandboxAllowWrite()].flatMap(bothSpellings)
+    const out = new Set<string>()
+    for (const [rel, real] of dirs) {
+        if (!whole(rel)) continue
+        const { dir, base } = splitRelPath(rel)
+        const top = !whole(dir)
+        if (top) for (const at of [canonicalRoot, root]) out.add(join(at, rel))
+        // below another whole folder, only a link leads to a place that one does not cover
+        const linked = real !== join(dirs.get(dir) ?? canonicalRoot, base)
+        if ((top || linked) && !isWithin(real, canonicalRoot) && !needed.some(p => isWithin(p, real))) out.add(real)
+    }
+    return Array.from(out)
+}
+
+const isWithin = (p: string, folder: string): boolean => p === folder || p.startsWith(folder.endsWith(sep) ? folder : folder + sep)
 
 /** What a caller already has of a file: its text, or `true` when it was read but its text is not at hand. */
 export type ReadAlready = string | true
@@ -1112,24 +1224,6 @@ async function chatDenyEntries(
     })
 }
 
-/**
- * Build the full `managedSettings.permissions.deny` rule list from buildDenyPaths' output — BOTH
- * the relative AND absolute form of every denied path, for each of Read/Edit/Write/NotebookEdit/Grep/Glob. Both
- * forms are load-bearing: empirically (see the visibility-controls spike), Claude Code's Read
- * tool does NOT consistently resolve a relative `file_path` against an absolute deny pattern — a
- * model asked to read "secret.md in the current directory" may call Read with `file_path:
- * "secret.md"` (bare relative) just as often as the fully-resolved absolute path, and a deny rule
- * keyed on only one form silently fails to match the other. An alias is written `//path`, from the root of
- * the disk: its place may lie outside the vault, where Claude Code would read `/path` as one inside it.
- */
-export function buildManagedSettingsDeny(entries: DenyEntry[]): string[] {
-    return entries.flatMap(e => {
-        const paths = [e.rel, e.abs, ...(e.aliases ?? []).map(a => (a.startsWith('/') ? `/${a}` : a))].flatMap(rulePaths)
-        // a folder entry covers what is in it, too
-        return (e.kind === 'runs' || e.kind === 'folder' ? paths.flatMap(p => [p, `${p}/**`]) : paths).flatMap(toolRules)
-    })
-}
-
 /** `path` as the text a rule names it by, one per Unicode form: the file tools match a rule in one
  *  form against a name the disk may store in the other. Claude Code reads that text as a pattern, for
  *  its file tools and again for the sandbox it gives Bash, and the two do not agree on a backslash
@@ -1139,22 +1233,74 @@ function rulePaths(path: string): string[] {
     return Array.from(new Set([pattern.normalize('NFC'), pattern.normalize('NFD')]))
 }
 
-const toolRules = (path: string): string[] =>
-    (['Read', 'Edit', 'Write', 'NotebookEdit', 'Grep', 'Glob'] as const).map(tool => `${tool}(${path})`)
+/**
+ * The `managedSettings.permissions.deny` list an agent session starts with: every spelling of what `entries`
+ * hides, the folders a rule hides that hold nothing yet, and the {@link machineDenyPaths}.
+ *
+ * Two rules per path. `Edit` covers Write and NotebookEdit too, and either one covers what is in a folder and
+ * a path the model gives relative to the vault. A path is written `//path`, from the root of the disk: Claude
+ * Code reads `/path` as one under the folder the rule came from. It gives the same rules to the sandbox of its
+ * shell, where the whole list must fit in one command line ({@link early}).
+ */
+export function buildAgentDeny(entries: DenyEntry[], platform: NodeJS.Platform = process.platform): string[] {
+    if (!hidesAnything(entries)) return []
+    const unseen = [...unseenForms(entries), ...(worktreesByList.get(entries) ?? [])]
+    const { paths, trash } = foldedFor([...absDenyPaths(entries), ...unseen], entries, platform)
+    const all = [...paths, ...machineDenyPaths()]
+    // On Linux the sandbox stands a file in for a missing path it may not write.
+    const empty = new Set(platform === 'linux' ? unseen.filter(p => !existsSync(p)) : [])
+    const from = (path: string) => (platform === 'darwin' ? early(path) : path)
+    const patterns = (list: string[]) => [
+        ...list.flatMap(rulePaths).map(from),
+        ...trash.flatMap(t => rulePaths(t.folder).map(f => `${from(f)}/${t.names}`)),
+    ]
+    const rules = (tool: string, list: string[]) => patterns(list).map(p => `${tool}(${p.startsWith('/') ? '/' : ''}${p})`)
+    return Array.from(new Set([...rules('Read', all), ...rules('Edit', all.filter(p => !empty.has(p)))]))
+}
+
+/** A pattern for some of what is in `folder`: `names` is matched against one name. */
+type NamesIn = { folder: string; names: string }
 
 /**
- * The `managedSettings.permissions.deny` list an agent session starts with:
- * {@link buildManagedSettingsDeny}, plus rules for what lies outside the vault, the
- * {@link machineDenyPaths} and the session files of hidden chats. Claude Code reads `Read(/x)` as a
- * path under the folder the rule came from, and only `//x` as a path from the root of the disk.
+ * `paths` in as few rules as macOS allows: a folder hidden whole for what is in it, and `trash` for the files
+ * in the trash. Linux keeps the list. There the sandbox lays an empty folder over a denied one, and what a
+ * script writes in it would be lost without an error.
  */
-export function buildAgentDeny(entries: DenyEntry[]): string[] {
-    if (!hidesAnything(entries)) return []
-    const outside = [...machineDenyPaths(), ...entries.filter(e => e.kind === 'chat').flatMap(absForms)]
-    return [
-        ...buildManagedSettingsDeny(entries),
-        ...outside.flatMap(rulePaths).flatMap(p => [`/${p}`, `/${p}/**`]).flatMap(toolRules),
-    ]
+function foldedFor(paths: string[], entries: DenyEntry[], platform: NodeJS.Platform): { paths: string[]; trash: NamesIn[] } {
+    if (platform !== 'darwin') return { paths, trash: [] }
+    const { covers, trash } = trashNames(entries)
+    return { paths: foldInto(paths.filter(p => !covers(p)), wholeByList.get(entries) ?? []), trash }
+}
+
+const TRASHED = /^(\d{13})-/
+
+/**
+ * The hidden files of the trash as patterns. A name there starts with the time of its deletion
+ * (`stampedTrashPath`), so a few patterns cover every name up to the newest one. What an agent deletes while
+ * its session runs gets a later time, and it can still restore that. None when the trash is not hidden as a
+ * whole: an earlier name may then be a visible file.
+ */
+function trashNames(entries: DenyEntry[], now = Date.now()): { covers: (path: string) => boolean; trash: NamesIn[] } {
+    const folders = new Set<string>()
+    let newest = 0
+    for (const e of trashHiddenLists.has(entries) ? entries : []) {
+        const stamp = e.kind === 'chat' || !e.rel.startsWith('.trash/') ? undefined : TRASHED.exec(e.rel.slice('.trash/'.length))?.[1]
+        if (stamp === undefined || Number(stamp) > now) continue
+        newest = Math.max(newest, Number(stamp))
+        for (const form of absForms(e)) if (form.endsWith(`/${e.rel}`)) folders.add(form.slice(0, -e.rel.length) + '.trash')
+    }
+    const covers = (path: string) => {
+        const at = path.lastIndexOf('/.trash/')
+        const stamp = at < 0 ? undefined : TRASHED.exec(path.slice(at + '/.trash/'.length))?.[1]
+        return stamp !== undefined && Number(stamp) <= newest && folders.has(path.slice(0, at) + '/.trash')
+    }
+    const digits = String(newest)
+    const names = [`${digits}-*`]
+    for (let i = 0; i < digits.length; i++) {
+        const d = Number(digits[i])
+        if (d > 0) names.push(`${digits.slice(0, i)}${d === 1 ? '0' : `[0-${d - 1}]`}*`)
+    }
+    return { covers, trash: Array.from(folders).flatMap(folder => names.map(n => ({ folder, names: n }))) }
 }
 
 /** The absolute paths only — what `sandbox.filesystem.denyRead` requires. Every spelling of every
@@ -1440,7 +1586,8 @@ export function sandboxDenyRead(
         ...(notes
             ? [
                   ...gitHistoryPaths(vaultRoot, entries),
-                  ...RUN_FOLDERS.map(r => join(vaultRoot, r)),
+                  ...runFolders(vaultRoot),
+                  ...(worktreesByList.get(entries) ?? []),
                   ...unseen.flatMap(f => [f, join(f, '.git')]),
               ]
             : []),
@@ -1448,8 +1595,9 @@ export function sandboxDenyRead(
 }
 
 /**
- * What an agent's own shell may not write either: the hidden files, the git history and the run records. A
- * sandbox that refuses a read does not refuse a write, and a script could overwrite what it cannot see.
+ * What an agent's own shell may not write either: the hidden files, the git history and the run records, and
+ * the {@link AGENT_PROTECTED_PATHS}, which decide what is hidden or run outside the sandbox. A sandbox that
+ * refuses a read does not refuse a write, and a script could overwrite what it cannot see.
  * Where {@link sandboxAllowWrite} opens the real place of a file reached through a link, macOS would
  * otherwise let a script overwrite the file, or rename it and read it under the new name.
  *
@@ -1460,13 +1608,25 @@ export function sandboxDenyWrite(
     entries: DenyEntry[],
     vaultRoot: string,
     platform: NodeJS.Platform = process.platform,
+    /** More paths that a script may read and not write. */
+    readOnly: string[] = [],
 ): string[] {
-    if (unseenForms(entries).length === 0 && !entries.some(isNoteEntry)) return []
-    const paths = [...absDenyPaths(entries), ...gitHistoryPaths(vaultRoot, entries), ...RUN_FOLDERS.flatMap(r => bothSpellings(join(vaultRoot, r)))]
-    if (platform !== 'darwin') return sandboxForms(paths.filter(p => existsSync(p)), platform)
+    if (!hidesAnything(entries)) return []
+    const notes = unseenForms(entries).length > 0 || entries.some(isNoteEntry)
+    const hidden = notes ? [...absDenyPaths(entries), ...gitHistoryPaths(vaultRoot, entries), ...runFolders(vaultRoot), ...(worktreesByList.get(entries) ?? [])] : []
+    const rules = [...AGENT_PROTECTED_PATHS.flatMap(p => bothSpellings(join(vaultRoot, p))), ...readOnly]
+    if (platform !== 'darwin') return sandboxForms([...hidden, ...rules].filter(p => existsSync(p)))
+    const { paths, trash } = foldedFor(hidden, entries, platform)
+    const all = Array.from(new Set([...paths, ...rules]))
     // a hidden folder that holds nothing yet is held itself, for what arrives in it while the session runs
-    const held = [...paths, ...unseenForms(entries).map(folder => join(folder, 'any'))]
-    return [...sandboxForms(paths, platform), ...pinnedFolders(held, vaultRoot).map(bracketsOpen)]
+    const held = [
+        ...all,
+        ...machineDenyPaths(),
+        ...[...unseenForms(entries), ...trash.map(t => t.folder)].map(folder => join(folder, 'any')),
+        // open to writes, and so open to being swapped for a link to a folder that is not
+        ...[...sandboxAllowWrite(), join(vaultRoot, '.daemon/memory')].flatMap(bothSpellings).map(folder => join(folder, '.bismuth-held')),
+    ]
+    return Array.from(new Set([...sandboxRules(all, entries, platform), ...trashForms(trash), ...heldFolders(held), ...pinnedFolders(held)]))
 }
 
 /** What Claude Code's sandbox takes for a pattern in a path. */
@@ -1474,35 +1634,57 @@ const SANDBOX_PATTERN = /[[\]*?]/
 
 const bracketsOpen = (path: string): string => path.replace(/[[\]]/g, '?')
 
+/** `paths` as Claude Code's sandbox needs them on Linux. It reads a path with a pattern character as a
+ *  pattern, where `[1]` is the one character `1`, so such a path is listed with its brackets left to `?` as
+ *  well. */
+const sandboxForms = (paths: string[]): string[] => Array.from(new Set(paths.flatMap(p => [p, bracketsOpen(p)])))
+
 /**
- * `paths` as Claude Code's sandbox needs them. It reads a path with a pattern character as a pattern, where
- * `[1]` is the one character `1`, so such a path is listed with its brackets left to `?` as well. On macOS a
- * pattern may match a folder and not what is in it, so `/**` is listed too.
+ * `path` as a pattern from its first letter on. Claude Code's macOS sandbox adds rules for every folder above a
+ * path it is given, down to the first pattern character, and some versions repeat them for each path until
+ * the shell's command line is too long to start. A pattern that starts at once costs one rule;
+ * {@link heldFolders} names the folders above it once.
  */
-function sandboxForms(paths: string[], platform: NodeJS.Platform): string[] {
-    return Array.from(new Set(paths.flatMap(p => {
-        if (!SANDBOX_PATTERN.test(p)) return [p]
-        const any = bracketsOpen(p)
-        return platform === 'darwin' ? [p, any, `${any}/**`] : [p, any]
-    })))
+const early = (path: string): string => bracketsOpen(path).replace(/[a-z0-9]/i, '?')
+
+const trashForms = (trash: NamesIn[]): string[] => trash.flatMap(t => [`${early(t.folder)}/${t.names}`, `${early(t.folder)}/${t.names}/**/*`])
+
+/** `paths` for the sandbox. On macOS each is an {@link early} pattern, and one that may be a folder is listed
+ *  with all that is in it as well: in some versions a pattern matches a folder and nothing below it. */
+function sandboxRules(paths: string[], entries: DenyEntry[], platform: NodeJS.Platform): string[] {
+    if (platform !== 'darwin') return sandboxForms(paths)
+    // a hidden chat may have a folder beside its log, and a `.git` alone stands for a hidden folder
+    const isFile = (e: DenyEntry) => (e.kind === 'chat' ? e.abs.endsWith('.jsonl') : e.kind === undefined && basename(e.abs) !== '.git')
+    const files = new Set(entries.filter(isFile).flatMap(absForms))
+    return Array.from(new Set(paths.flatMap(p => (files.has(p) ? [early(p)] : [early(p), `${early(p)}/**/*`]))))
+}
+
+/** One of `paths` for each folder that holds some, without the folders above another one: naming it holds
+ *  every folder on the way to it. */
+function heldFolders(paths: string[]): string[] {
+    const first = new Map<string, string>()
+    for (const p of paths) if (!first.has(dirname(p))) first.set(dirname(p), p)
+    const above = new Set<string>()
+    for (const folder of first.keys())
+        for (let d = folder; d !== dirname(d) && !above.has(dirname(d)); d = dirname(d)) above.add(dirname(d))
+    return Array.from(first).filter(([folder]) => !above.has(folder)).map(([, p]) => p)
 }
 
 /**
- * The folders outside the vault that hold one of `paths` and have a pattern character in their own path.
- * Claude Code keeps a script from renaming the folders above a denied path only as far down as the first such
- * character; renaming one below that would leave the denied file readable under a new path. A folder that
- * holds the vault, or the folder {@link sandboxAllowWrite} opens, is left out: some versions of the sandbox
- * close everything in a listed folder to writes.
+ * A pattern for each folder that holds one of `paths` and has a pattern character in its own path. Claude
+ * Code keeps a script from renaming the folders above a denied path, in some versions only as far down as the
+ * first such character; renaming one below that would leave the denied file readable under a new path.
+ *
+ * The pattern matches the folder and nothing in it, so a script still writes the visible notes there. That
+ * takes one ordinary character `c` of the path written `[]c]`, the set of `]` and `c`: the versions that need
+ * the pattern read it so, and those that would close all that is in the folder, and hold the folder by
+ * themselves, take `[]` for text and match nothing.
  */
-function pinnedFolders(paths: string[], vaultRoot: string): string[] {
-    const roots = bothSpellings(vaultRoot)
-    const open = [...roots, ...sandboxAllowWrite().flatMap(p => bothSpellings(p))]
-    const within = (p: string, folder: string) => p === folder || p.startsWith(`${folder}/`)
+function pinnedFolders(paths: string[]): string[] {
     const found = new Set<string>()
-    for (const p of paths)
-        for (let d = dirname(p); SANDBOX_PATTERN.test(d) && !roots.some(r => within(d, r)); d = dirname(d))
-            if (!open.some(o => within(o, d))) found.add(d)
-    return Array.from(found)
+    for (const p of paths) for (let d = dirname(p); SANDBOX_PATTERN.test(d) && !found.has(d); d = dirname(d)) found.add(d)
+    // the first ordinary character is in the name of a folder of the disk's root (`/Users`, `/Volumes`)
+    return Array.from(found, d => bracketsOpen(d).replace(/[a-z0-9]/i, '[]$&]'))
 }
 
 /**
@@ -1512,6 +1694,15 @@ function pinnedFolders(paths: string[], vaultRoot: string): string[] {
  */
 export function sandboxAllowWrite(): string[] {
     return [join(homedir(), 'Downloads')]
+}
+
+/**
+ * {@link sandboxAllowWrite} for a session in `vaultRoot`. On Linux it names `.daemon` too, which is open already:
+ * each path of the list is a mount of its own there, and a mount cannot be renamed. Without it a script moves
+ * `.daemon` away with its read-only `processes` and writes a new one in its place.
+ */
+export function sessionAllowWrite(vaultRoot: string, platform: NodeJS.Platform = process.platform): string[] {
+    return platform === 'linux' ? [...sandboxAllowWrite(), join(vaultRoot, '.daemon')] : sandboxAllowWrite()
 }
 
 /**
@@ -1550,7 +1741,8 @@ export function claudeSandboxDenyRead(
     vaultRoot: string,
     platform: NodeJS.Platform = process.platform,
 ): string[] {
-    return sandboxForms(buildSandboxDenyPaths(entries, vaultRoot), platform)
+    const { paths, trash } = foldedFor(buildSandboxDenyPaths(entries, vaultRoot), entries, platform)
+    return [...sandboxRules(paths, entries, platform), ...trashForms(trash)]
 }
 
 /**

@@ -16,11 +16,13 @@ import {
     buildDenyPaths,
     buildAgentDeny,
     claudeSandboxDenyRead,
-    sandboxAllowWrite,
+    sessionAllowWrite,
     sandboxDenyWrite,
     sandboxFailIfUnavailable,
     type DenyEntry,
     hidesAnything,
+    TOOLS_OFF_WHEN_HIDING,
+    vaultWriteProtectedPaths,
 } from '../../../core/src/visibility.ts'
 import { mcpBin, cliBin, docsDir } from '../../../core/src/installedTools.ts'
 import { recordDaemonSessionId } from './sessionIds.ts'
@@ -29,7 +31,9 @@ import { sendCodexMessage } from './codexSession.ts'
 import { resolveTier } from './tier.ts'
 import { buildDaemonPersona, DAEMON_PERSONA_CHANNELS } from './persona.ts'
 import { armSessionTimeout } from './awakeTimeout.ts'
-import { recorderHooks } from './runHooks.ts'
+import { recorderHooks, type HooksForQuery } from './runHooks.ts'
+import { guardWrites } from './writeGuard.ts'
+import { writeReach } from '../../../core/src/agentWriteReach.ts'
 import type { RunRecorder } from '../../../core/src/daemonRuns/recorder.ts'
 
 // The compiled daemon binary doesn't bundle the Agent SDK's native CLI, and runs under launchd with
@@ -337,10 +341,8 @@ export function buildQueryOptions(
         options.mcpServers = { bismuth: { command: tools.mcp, env } }
     }
 
-    // Visibility gate. Both path forms (relative + absolute) of every denied path — Claude Code's
-    // Read tool doesn't consistently resolve a relative file_path against an absolute-only deny
-    // (see buildAgentDeny). Omitted entirely when nothing is restricted, so an
-    // unrestricted vault is unaffected.
+    // Visibility gate. Omitted entirely when nothing is restricted, so an unrestricted vault is
+    // unaffected.
     //
     // `denyRead` comes from `claudeSandboxDenyRead`, not `sandboxDenyRead`: the restricted files and
     // `.git` are only two thirds of the set. The third is the owner-token run record — read it and
@@ -375,15 +377,20 @@ export function buildQueryOptions(
             allowUnsandboxedCommands: false,
             filesystem: {
                 denyRead: claudeSandboxDenyRead(denyEntries, ctx.root),
-                denyWrite: sandboxDenyWrite(denyEntries, ctx.root),
-                allowWrite: sandboxAllowWrite(),
+                // The daemon starts what `.daemon/processes` names outside any sandbox, and other programs
+                // run what the rest of these files name.
+                denyWrite: sandboxDenyWrite(denyEntries, ctx.root, process.platform, vaultWriteProtectedPaths(ctx.root)),
+                allowWrite: sessionAllowWrite(ctx.root),
             },
         }
         // When ANY file is restricted, hard-disable Grep/Glob: an unscoped whole-vault scan returns a
         // hidden file's lines, and the daemon has no canUseTool second layer, so an outright disable is
         // the only reliable gate. The bismuth_cli MCP tool stays: it runs through the same visibility
         // gate as `bismuth` in the session's own Bash (core/src/visibilityCliGate.ts gateCliArgs).
-        options.disallowedTools = ['Grep', 'Glob']
+        // EnterWorktree goes too: git, run outside the sandbox, would check out the hidden notes again.
+        options.disallowedTools = [...TOOLS_OFF_WHEN_HIDING]
+        // The sandbox holds the shell alone. The file tools are held to the same places here.
+        options.hooks = guardWrites(writeReach(ctx.root, denyEntries), options.hooks as HooksForQuery | undefined)
     }
 
     return options

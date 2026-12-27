@@ -2,6 +2,7 @@
 // The two mechanisms that keep a non-Claude agent away from hidden files: Bismuth's Seatbelt profile and
 // Codex's own permission profile. The darwin tests run the real `sandbox-exec`; the codex tests run the
 // real `codex sandbox` and skip when codex is missing.
+import { ruled } from '../support/agentRules'
 import { describe, expect, test } from 'bun:test'
 import {
     chmodSync,
@@ -1180,8 +1181,7 @@ describe('the machine directory in a vault that hides notes', () => {
         const entries = await buildDenyPaths(hiddenVault(), 'chat')
         for (const dir of stores()) {
             expect(buildSandboxDenyPaths(entries, '/v')).toContain(dir)
-            for (const rule of [`Read(/${dir})`, `Read(/${dir}/**)`, `Grep(/${dir}/**)`])
-                expect(buildAgentDeny(entries)).toContain(rule)
+            for (const tool of ['Read', 'Edit'] as const) expect(ruled(buildAgentDeny(entries), tool, `${dir}/x`)).toBe(true)
         }
         expect(buildSandboxDenyPaths([], '/v')).toEqual([])
         expect(buildAgentDeny([])).toEqual([])
@@ -1189,7 +1189,7 @@ describe('the machine directory in a vault that hides notes', () => {
 
     test('the session file of a hidden chat gets a rule from the root of the disk', () => {
         const file = '/claude/projects/-v/c1.jsonl'
-        expect(buildAgentDeny([{ rel: file, abs: file, kind: 'chat' }])).toContain(`Read(/${file})`)
+        expect(ruled(buildAgentDeny([{ rel: file, abs: file, kind: 'chat' }]), 'Read', file)).toBe(true)
     })
 
     onMac('a confined agent cannot read a file in any of them', async () => {

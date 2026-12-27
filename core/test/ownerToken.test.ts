@@ -1,4 +1,5 @@
 import { afterAll, test, expect } from 'bun:test'
+import { isPattern, patternSource } from './support/agentRules'
 import {
     existsSync,
     readFileSync,
@@ -687,7 +688,7 @@ test('POST /daemon/cron/delete, /daemon/process/delete and /daemon/pages/archive
 // Claude paths' own sandbox, not merely of Bismuth's opencode wrapper: Claude Code 2.1.220
 // (/Users/…/.local/share/claude/versions/2.1.220) spawns Bash tool calls as
 // `env … /usr/bin/sandbox-exec -p <profile> <shell> -c <cmd>` and compiles each
-// `sandbox.filesystem.denyRead` entry to `(deny file-read* (subpath "<abs>") (with message …))`
+// `sandbox.filesystem.denyRead` entry to `(deny file-read* (subpath "<abs>") (with message …))`, or to a `regex` when it is a pattern,
 // under a leading `(allow file-read*)` — the same primitive, on the same absolute paths, with no
 // cwd scoping. CLAUDE_PROFILE below reproduces that shape verbatim so this test fails for the same
 // reason a live session would.
@@ -700,7 +701,7 @@ function claudeShapedProfile(denyRead: string[]): string {
     for (const p of denyRead)
         lines.push(
             '(deny file-read*',
-            `  (subpath ${JSON.stringify(p)})`,
+            `  ${isPattern(p) ? `(regex ${JSON.stringify(patternSource(p))})` : `(subpath ${JSON.stringify(p)})`}`,
             '  (with message "visibility"))',
         )
     return `${lines.join('\n')}\n`

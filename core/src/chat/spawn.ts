@@ -13,10 +13,12 @@ import { can } from '../agentBackends/catalog'
 import { turnHold } from '../agentBackends/confinement'
 import { withoutCloudEnv } from '../agentBackends/localModel'
 import { isTurnFolder } from '../agentBackends/localModelProbe'
+import { worktreeRefusal } from '../agentWriteReach'
 import {
     buildAgentDeny,
     claudeSandboxDenyRead,
-    sandboxAllowWrite,
+    sessionAllowWrite,
+    TOOLS_OFF_WHEN_HIDING,
     sandboxDenyWrite,
     sandboxFailIfUnavailable,
     isDeniedPath,
@@ -84,7 +86,7 @@ export function buildChatSandboxOption(
         filesystem: {
             denyRead: claudeSandboxDenyRead(denyEntries, cwd),
             denyWrite: sandboxDenyWrite(denyEntries, cwd),
-            allowWrite: sandboxAllowWrite(),
+            allowWrite: sessionAllowWrite(cwd),
         },
         // The app's own port, so `bismuth app …` works from the shell (agentAppAccess.ts).
         ...(appAccess ? { network: { allowedDomains: appAccess.allowedDomains } } : {}),
@@ -196,7 +198,22 @@ export function spawnChatQuery(
     // runs through the same visibility gate as `bismuth` in the session's own shell
     // (core/src/visibilityCliGate.ts gateCliArgs, every --vault/--dir/env/cwd root checked), so
     // blocking it closed nothing and left a chat with no way into Bismuth.
-    const disallowedTools = hidesAnything(denyEntries) ? ['Grep', 'Glob'] : []
+    // EnterWorktree goes too: git, run outside the sandbox, would check out the hidden notes again.
+    const disallowedTools = hidesAnything(denyEntries) ? [...TOOLS_OFF_WHEN_HIDING] : []
+    // The same copy, made for an agent the chat starts.
+    const noWorktrees = {
+        PreToolUse: [
+            {
+                hooks: [
+                    async (input: HookInput) => {
+                        const reason = input.hook_event_name === 'PreToolUse' ? worktreeRefusal(input.tool_input) : undefined
+                        if (reason === undefined) return {}
+                        return { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'deny' as const, permissionDecisionReason: reason } }
+                    },
+                ],
+            },
+        ],
+    }
     // Only a sandboxed shell needs it: an open one reads the run registry like any other CLI call.
     const held = turnHold(session.cwd) !== undefined
     const appAccess = hidesAnything(denyEntries) && !held
@@ -378,6 +395,7 @@ export function spawnChatQuery(
                 ...(session.memoryDir
                     ? {
                           hooks: {
+                              ...(hidesAnything(denyEntries) ? noWorktrees : {}),
                               UserPromptSubmit: [
                                   {
                                       hooks: [
@@ -526,7 +544,9 @@ export function spawnChatQuery(
                               ],
                           },
                       }
-                    : {}),
+                    : hidesAnything(denyEntries)
+                      ? { hooks: noWorktrees }
+                      : {}),
                 disallowedTools,
                 // Last: it wins over the lean profile's own tools and servers.
                 ...(held ? HELD_TURN_OPTIONS : {}),

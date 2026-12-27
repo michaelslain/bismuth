@@ -3,11 +3,12 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { chmodSync, mkdirSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tempDir } from './helpers'
+import { ruled } from './support/agentRules'
 import { commitVault } from '../src/backup'
 import { hiddenRunPaths, historyClosed, ownerOnlyRunPath } from '../src/daemonRuns/hiddenFiles'
 import { writeBlob } from '../src/daemonRuns/store'
 import type { RunFile, RunRecord } from '../src/daemonRuns/types'
-import { buildDenyPaths, buildManagedSettingsDeny, isDeniedPath, sandboxDenyRead, type VisibilityChannel } from '../src/visibility'
+import { buildAgentDeny, buildDenyPaths, isDeniedPath, sandboxDenyRead, type VisibilityChannel } from '../src/visibility'
 import { resolveVisibilityGate } from '../src/agentBackends/visibilityGate'
 import { commandTier } from '../src/visibilityCliGate'
 
@@ -171,9 +172,7 @@ describe('the run records of a vault that hides notes', () => {
         expect(isDeniedPath(entries, run)).toBe(true)
         expect(isDeniedPath(entries, join(vault, run.toUpperCase()))).toBe(true)
         expect(isDeniedPath(entries, '.daemon/logs/dream.log')).toBe(false)
-        const rules = buildManagedSettingsDeny(entries)
-        expect(rules).toContain('Read(.daemon/logs/runs/**)')
-        expect(rules).toContain('Write(.daemon/logs/runs/**)')
+        for (const tool of ['Read', 'Edit'] as const) expect(ruled(buildAgentDeny(entries), tool, join(vault, run))).toBe(true)
     })
 
     test('a records folder the sandbox will not list does not make the vault undetermined', async () => {
@@ -210,7 +209,7 @@ describe('the run records of a vault that hides notes', () => {
         const entries = await buildDenyPaths(vault, 'chat')
         expect(entries.map(e => e.rel)).toEqual(['secret.md', '.daemon/state'])
         expect(isDeniedPath(entries, notes)).toBe(true)
-        expect(buildManagedSettingsDeny(entries)).toContain('Read(.daemon/state/**)')
+        expect(ruled(buildAgentDeny(entries), 'Read', join(vault, notes))).toBe(true)
         const bare = await vaultWith(SECRET)
         expect(sandboxDenyRead(await buildDenyPaths(bare, 'chat'), bare)).toContain(join(bare, '.daemon', 'state'))
     })

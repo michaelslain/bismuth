@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { tempDir } from './tempDirs'
+import { ruled } from './support/agentRules'
 import { realpath } from 'node:fs/promises'
 import {
     resolveVisibility,
@@ -20,7 +21,7 @@ import {
     resolveDenyPlan as coreResolveDenyPlan,
     MAX_WALK_ENTRIES,
     VisibilityUndeterminedError,
-    buildManagedSettingsDeny,
+    buildAgentDeny,
     absDenyPaths,
     sandboxFailIfUnavailable,
     type DenyEntry,
@@ -130,27 +131,11 @@ test('buildDenyPaths: includes .daemon memory notes', async () => {
     ])
 })
 
-// --- buildManagedSettingsDeny / absDenyPaths ---
+// --- absDenyPaths ---
 
 const SAMPLE_ENTRIES: DenyEntry[] = [
     { rel: 'secret.md', abs: '/vault/secret.md' },
 ]
-
-test('buildManagedSettingsDeny: emits Read/Edit/Write/NotebookEdit/Grep/Glob rules for BOTH path forms', () => {
-    const deny = buildManagedSettingsDeny(SAMPLE_ENTRIES)
-    for (const tool of [
-        'Read',
-        'Edit',
-        'Write',
-        'NotebookEdit',
-        'Grep',
-        'Glob',
-    ]) {
-        expect(deny).toContain(`${tool}(secret.md)`)
-        expect(deny).toContain(`${tool}(/vault/secret.md)`)
-    }
-    expect(deny.length).toBe(12)
-})
 
 test('absDenyPaths: pulls just the absolute form', () => {
     expect(absDenyPaths(SAMPLE_ENTRIES)).toEqual(['/vault/secret.md'])
@@ -346,10 +331,8 @@ test('buildDenyPaths: a symlinked directory is walked, so the subtree behind it 
     const abs = absDenyPaths(entries)
     expect(abs).toContain(join(canonical, 'link-to-hidden/inside.md'))
     expect(abs).toContain(join(canonical, 'real-hidden/inside.md'))
-    // ...and managedSettings covers every form too.
-    expect(buildManagedSettingsDeny(entries)).toContain(
-        `Read(${join(canonical, 'real-hidden/inside.md')})`,
-    )
+    // ...and the file tools' rules cover every form too.
+    for (const form of ['link-to-hidden/inside.md', 'real-hidden/inside.md']) expect(ruled(buildAgentDeny(entries), 'Read', join(canonical, form))).toBe(true)
 })
 
 test('buildDenyPaths: a symlink cycle terminates instead of recursing forever', async () => {

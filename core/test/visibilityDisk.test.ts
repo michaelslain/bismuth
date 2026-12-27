@@ -4,6 +4,7 @@
 import { describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { holds } from './support/agentRules'
 import { tempDir } from './helpers'
 import { ignoresCase, makeNameFold, nameFoldFor } from '../src/diskNames'
 import { resolveConfinement } from '../src/agentBackends/confinement'
@@ -93,7 +94,7 @@ describe('a hidden folder on a disk that is not mounted yet', () => {
             filesystem: { denyRead: string[] }
         }
         expect(option).toBeDefined()
-        expect(option.filesystem.denyRead).toContain(join(vault, 'Archive', '.git'))
+        expect(holds(option.filesystem.denyRead, join(vault, 'Archive', '.git', 'HEAD'))).toBe(true)
     })
 
     test('a vault with no rule hides nothing', async () => {

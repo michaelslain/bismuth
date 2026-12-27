@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path'
 import { readFolderVisibilityResult } from '../folderVisibility'
 import {
     buildSandboxDenyPaths,
+    foldInto,
     helperSecretPaths,
     hiddenCounts,
     hidesAnything,
@@ -238,23 +239,6 @@ async function wholeFolders(entries: DenyEntry[], cwd: string, channel: Visibili
         if (await look(rel).catch(() => false)) whole.push(rel)
     }
     return Array.from(new Set(whole.flatMap(rel => [join(root, rel), join(cwd, rel)])))
-}
-
-/** `paths` with `folders` in place of everything inside them. Each path is in the result or under a folder
- *  that is, so a rule list made from it covers every path. */
-function foldInto(paths: string[], folders: string[]): string[] {
-    const set = new Set(folders)
-    const inside = new Map<string, boolean>()
-    /** Whether `dir` is one of the folders or inside one. */
-    const isInside = (dir: string): boolean => {
-        let v = inside.get(dir)
-        if (v === undefined) {
-            v = set.has(dir) || (dir !== dirname(dir) && isInside(dirname(dir)))
-            inside.set(dir, v)
-        }
-        return v
-    }
-    return Array.from(new Set([...folders, ...paths])).filter(p => !isInside(dirname(p)))
 }
 
 function binaryStamp(bin: string): string {
