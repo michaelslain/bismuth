@@ -17,8 +17,8 @@ import type { ChatSink } from '../src/chat'
 import { createInvalidation, type InvalidationDeps } from '../src/server/invalidation'
 import { sessions, type ChatSession } from '../src/chat/registry'
 import {
-    buildAgentDeny, buildDenyPaths, buildSandboxDenyPaths, claudeSandboxDenyRead, inAgentSandbox, isDeniedPath, resolveDenyPlan, sandboxAllowWrite, sandboxDenyRead, sandboxDenyWrite,
-    sessionAllowWrite,
+    buildAgentDeny, buildDenyPaths, buildSandboxDenyPaths, claudeSandboxDenyRead, inAgentSandbox, isDeniedPath, mainCheckoutForms, resolveDenyPlan, sandboxAllowWrite, sandboxDenyRead, sandboxDenyWrite,
+    sessionAllowWrite, vaultWriteProtectedPaths,
     type DenyEntry,
 } from '../src/visibility'
 import { writeDeniedPath } from '../src/readDenied'
@@ -235,7 +235,7 @@ describe('a file outside the vault that a hidden path leads to', () => {
         expect(deny).toEqual([])
         for (const platform of ['darwin', 'linux'] as const)
             for (const tool of ['Read', 'Edit'] as const)
-                for (const p of [join(outside, 'later.md'), join(vault, 'P/later.md')]) expect(ruled(buildAgentDeny(deny, platform), tool, p), p).toBe(true)
+                for (const p of [join(outside, 'later.md'), ...(platform === 'darwin' ? [join(vault, 'P/later.md')] : [])]) expect(ruled(buildAgentDeny(deny, platform), tool, p), p).toBe(true)
         // Linux's sandbox would put a file where a missing path is
         const missing = realpathSync(makeVault({ '.settings': 'folderVisibility:\n  Gone: hidden\n' }))
         const rules = buildAgentDeny(await buildDenyPaths(missing, 'daemon'), 'linux')
@@ -649,4 +649,182 @@ describe('an open chat when the rules in .settings change', () => {
         for (let i = 0; i < 100 && !chat.visibilityDirty; i++) await Bun.sleep(10)
         expect(chat.visibilityDirty).toBe(true)
     })
+})
+
+describe('the settings, hooks and skills of Claude Code in a subfolder', () => {
+    test('are closed to a script on macOS at any depth, made later and moved in from a temp folder included', async () => {
+        const vault = realpathSync(makeVault({ 's.md': '---\nvisibility: hidden\n---\n', '.claude/notes.md': 'x' }))
+        const list = sandboxDenyWrite(await buildDenyPaths(vault, 'chat'), vault, 'darwin')
+        for (const p of ['a/.claude', 'a/.claude/skills/x/SKILL.md', 'a/b/c/.claude/settings.json']) expect(holds(list, join(vault, p)), p).toBe(true)
+        const elsewhere = sandboxDenyWrite([{ rel: 's.md', abs: '/v/s.md' }], '/v', 'darwin')
+        for (const p of ['/v/a/.claude', '/tmp/a/.claude/skills/x/SKILL.md', '/tmp/.claude', join(sandboxAllowWrite()[0]!, 'a/.claude/hooks')]) expect(holds(elsewhere, p), p).toBe(true)
+        for (const p of ['a/new.md', 'a/claude/x.md', 'a/.claude.md', '.claude/notes.md', '.claude/new.md']) expect(holds(list, join(vault, p)), p).toBe(false)
+    })
+
+    test('on Linux each folder that is there is read-only, and one in a closed worktree is left to that', async () => {
+        const vault = realpathSync(makeVault({ 's.md': '---\nvisibility: hidden\n---\n', 'a/.claude/skills/x/SKILL.md': 'x', '.claude/notes.md': 'x', '.claude/worktrees/w/.claude/a.md': 'x' }))
+        const list = sandboxDenyWrite(await buildDenyPaths(vault, 'chat'), vault, 'linux')
+        const at = join(vault, 'a/.claude')
+        expect(list).toContain(at)
+        expect(list).not.toContain(join(vault, '.claude'))
+        expect(list).not.toContain(join(vault, '.claude/worktrees/w/.claude'))
+        // Claude Code puts files there to keep these from being made, which it can only do before the folder is closed
+        expect(list.slice(list.indexOf(at) - 2, list.indexOf(at) + 1)).toEqual([join(at, 'commands'), join(at, 'agents'), at])
+    })
+
+    test('are closed on macOS in any letter case', async () => {
+        const vault = realpathSync(makeVault({ 's.md': '---\nvisibility: hidden\n---\n' }))
+        const list = sandboxDenyWrite(await buildDenyPaths(vault, 'chat'), vault, 'darwin')
+        for (const p of ['a/.CLAUDE/skills/x/SKILL.md', 'a/b/.Claude']) expect(holds(list, join(vault, p)), p).toBe(true)
+    })
+
+    test('do not close a vault in a temp folder that is a link', async () => {
+        const at = realpathSync(makeVault({ 'real/.claude/v/s.md': '---\nvisibility: hidden\n---\n' }))
+        symlinkSync(join(at, 'real'), join(at, 'tmp'))
+        const before = process.env.TMPDIR
+        process.env.TMPDIR = join(at, 'tmp')
+        try {
+            for (const top of ['real', 'tmp']) {
+                const vault = join(at, top, '.claude/v')
+                const list = sandboxDenyWrite(await buildDenyPaths(vault, 'chat'), vault, 'darwin')
+                for (const t of ['real', 'tmp']) expect(holds(list, join(at, t, '.claude/v/open.md')), `${top} ${t}`).toBe(false)
+            }
+        } finally {
+            if (before === undefined) delete process.env.TMPDIR
+            else process.env.TMPDIR = before
+        }
+    })
+
+    test('do not close a vault that is in such a folder itself', async () => {
+        const vault = realpathSync(makeVault({ '.claude/worktrees/v/s.md': '---\nvisibility: hidden\n---\n' })) + '/.claude/worktrees/v'
+        const list = sandboxDenyWrite(await buildDenyPaths(vault, 'chat'), vault, 'darwin')
+        expect(holds(list, join(vault, 'open.md'))).toBe(false)
+        expect(holds(list, join(vault, 'a/.claude/skills'))).toBe(true)
+    })
+})
+
+describe('the main checkout of a vault that is in a git worktree', () => {
+    const repo = (inside = '') => {
+        const main = realpathSync(makeVault({ '.git/HEAD': 'ref: refs/heads/main\n', '.git/worktrees/w/commondir': '../..\n', '.git/worktrees/w/HEAD': 'ref: refs/heads/w\n' }))
+        const top = realpathSync(makeVault({ '.git': `gitdir: ${main}/.git/worktrees/w\n` }))
+        const vault = join(top, inside)
+        mkdirSync(join(vault, 'Private'), { recursive: true })
+        writeFileSync(join(vault, 's.md'), '---\nvisibility: hidden\n---\n')
+        writeFileSync(join(vault, 'Private/a.md'), 'x')
+        writeFileSync(join(vault, '.settings'), 'folderVisibility:\n  Private: hidden\n  Later: hidden\n')
+        return { main: join(main, inside), vault }
+    }
+
+    test('has its copy of each hidden note closed, and no other', async () => {
+        for (const inside of ['', 'notes/v']) {
+            const { main, vault } = repo(inside)
+            const deny = await buildDenyPaths(vault, 'chat')
+            expect(deny.filter(e => e.kind === undefined).map(e => e.rel).sort()).toEqual(['Private/a.md', 's.md'])
+            for (const platform of ['darwin', 'linux'] as const) {
+                for (const p of ['s.md', 'Private/a.md', 'Later/new.md']) {
+                    expect(ruled(buildAgentDeny(deny, platform), 'Read', join(main, p)), p).toBe(true)
+                    expect(holds(claudeSandboxDenyRead(deny, vault, platform), join(main, p)), p).toBe(true)
+                }
+                expect(holds(claudeSandboxDenyRead(deny, vault, platform), join(main, 'open.md'))).toBe(false)
+            }
+            // one rule for a folder that is hidden whole, there as in the vault
+            expect(holds(claudeSandboxDenyRead(deny, vault, 'darwin'), join(main, 'Private/other.md'))).toBe(true)
+        }
+    })
+
+    test('stays closed when a folder of the vault, or the vault, gets a repository of its own', async () => {
+        for (const git of [{ '.git/HEAD': 'ref: refs/heads/main\n' }, { '.git': 'gitdir: /nowhere\n' }]) {
+            const { main, vault } = repo('notes/v')
+            for (const [f, text] of Object.entries(git)) {
+                mkdirSync(join(vault, f, '..'), { recursive: true })
+                writeFileSync(join(vault, f), text)
+            }
+            expect(holds(claudeSandboxDenyRead(await buildDenyPaths(vault, 'chat'), vault, 'linux'), join(main, 's.md'))).toBe(true)
+        }
+    })
+
+    test('has a note closed where a link to it leads', async () => {
+        const { main, vault } = repo('notes/v')
+        const top = join(main, '../..')
+        mkdirSync(join(top, 'shared'))
+        writeFileSync(join(top, 'shared/far.md'), 'x')
+        mkdirSync(join(main, 'Private'), { recursive: true })
+        writeFileSync(join(main, 'open.md'), 'x')
+        for (const [name, to] of [['a.md', '../../../shared/far.md'], ['b.md', '../open.md']] as const) symlinkSync(to, join(main, 'Private', name))
+        writeFileSync(join(vault, 'Private/b.md'), 'x')
+        for (const platform of ['darwin', 'linux'] as const) {
+            const list = claudeSandboxDenyRead(await buildDenyPaths(vault, 'chat'), vault, platform)
+            expect(holds(list, join(top, 'shared/far.md')), platform).toBe(true)
+            expect(holds(list, join(main, 'open.md')), platform).toBe(false)
+        }
+    })
+
+    test('never closes the vault itself, and an ordinary repository has none', async () => {
+        const main = realpathSync(makeVault({ '.git/HEAD': 'ref: refs/heads/main\n', '.git/worktrees/w/commondir': '../..\n', '.git/worktrees/w/HEAD': 'x' }))
+        const vault = join(main, 'wt/w')
+        mkdirSync(vault, { recursive: true })
+        writeFileSync(join(vault, '.git'), `gitdir: ${main}/.git/worktrees/w\n`)
+        writeFileSync(join(vault, '.settings'), 'folderVisibility:\n  wt: hidden\n')
+        expect(mainCheckoutForms(vault)('wt')).toEqual([])
+        expect(mainCheckoutForms(vault)('a.md')).toEqual([join(main, 'a.md')])
+        expect(holds(claudeSandboxDenyRead(await buildDenyPaths(vault, 'chat'), vault, 'linux'), join(vault, 'open.md'))).toBe(false)
+        expect(mainCheckoutForms(main)('a.md')).toEqual([])
+    })
+})
+
+test('a vault opened through a link is named at its real place on Linux, where a path is a mount', async () => {
+    const vault = realpathSync(makeVault({ 's.md': '---\nvisibility: hidden\n---\n', '.goose/recipes/r.yaml': 'x', '.settings': 'x: 1\n' }))
+    const link = join(realpathSync(makeVault({})), 'link')
+    symlinkSync(vault, link)
+    const deny = await buildDenyPaths(link, 'daemon')
+    const lists = [claudeSandboxDenyRead(deny, link, 'linux'), sandboxDenyWrite(deny, link, 'linux', vaultWriteProtectedPaths(link)), sessionAllowWrite(deny, link, 'linux'), buildAgentDeny(deny, 'linux')]
+    for (const list of lists) expect(list.filter(p => p.includes(link))).toEqual([])
+    expect(lists[0]).toContain(join(vault, 's.md'))
+    expect(lists[1]).toContain(join(vault, '.goose/recipes'))
+    // a mount cannot be renamed, so what is read-only in it stays in place
+    expect(lists[2]).toContain(join(vault, '.goose'))
+})
+
+test('a worktree beside the vault that is a link is closed at its real place, and one that leads to the vault is not', async () => {
+    const main = realpathSync(makeVault({ '.git/HEAD': 'ref: refs/heads/main\n', '.claude/worktrees/v/s.md': '---\nvisibility: hidden\n---\n', '.claude/worktrees/v/open.md': 'x' }))
+    const far = realpathSync(makeVault({ 's.md': 'x' }))
+    const vault = join(main, '.claude/worktrees/v')
+    symlinkSync(far, join(main, '.claude/worktrees/w'))
+    symlinkSync(vault, join(main, '.claude/worktrees/same'))
+    const list = claudeSandboxDenyRead(await buildDenyPaths(vault, 'chat'), vault, 'linux')
+    expect(holds(list, join(far, 's.md'))).toBe(true)
+    expect(holds(list, join(vault, 'open.md'))).toBe(false)
+})
+
+test('a hidden folder is closed at each place its links lead to, while nothing is there yet', async () => {
+    const away = realpathSync(makeVault({ 'x.md': 'x' }))
+    symlinkSync(join(away, 'disk'), join(away, 'hop'))
+    symlinkSync(join(away, 'loop'), join(away, 'loop'))
+    const vault = realpathSync(makeVault({ '.settings': 'folderVisibility:\n  Later: hidden\n  Loop: hidden\n' }))
+    symlinkSync(join(away, 'hop/notes'), join(vault, 'Later'))
+    symlinkSync(join(away, 'loop'), join(vault, 'Loop'))
+    const deny = await buildDenyPaths(vault, 'chat')
+    for (const platform of ['darwin', 'linux'] as const) expect(holds(claudeSandboxDenyRead(deny, vault, platform), join(away, 'disk/notes/a.md')), platform).toBe(true)
+})
+
+test.each([['a link that leads into itself', 1], ['a long chain of links', 30]])('%s does not hold up the start of a session', async (_, links) => {
+    const vault = realpathSync(makeVault({ '.settings': 'folderVisibility:\n  Later: hidden\n', 's.md': '---\nvisibility: hidden\n---\n' }))
+    const name = (i: number) => (i === 0 ? 'Later' : `L${i}`)
+    // macOS takes a link target of 1,024 characters at the most
+    for (let i = 0; i < links; i++) symlinkSync(`${name(links === 1 ? 0 : i + 1)}/${'a/'.repeat(process.platform === 'darwin' ? 500 : 1900)}a`, join(vault, name(i)))
+    const start = performance.now()
+    await buildDenyPaths(vault, 'chat')
+    expect(performance.now() - start).toBeLessThan(5000)
+})
+
+test('on Linux a `.settings` that is a link stays named, and a `.goose` that the person closed is not opened', async () => {
+    const away = realpathSync(makeVault({ 't': 'x: 1\n' }))
+    const vault = realpathSync(makeVault({ 's.md': '---\nvisibility: hidden\n---\n', '.goose/recipes/r.yaml': 'x' }))
+    symlinkSync(join(away, 't'), join(vault, '.settings'))
+    const deny = await buildDenyPaths(vault, 'chat')
+    const list = sandboxDenyWrite(deny, vault, 'linux')
+    for (const p of [join(vault, '.settings'), join(away, 't')]) expect(list).toContain(p)
+    const goose = join(vault, '.goose')
+    expect(sessionAllowWrite(deny, vault, 'linux')).toContain(goose)
+    expect(sessionAllowWrite(deny, vault, 'linux', { closed: f => f === goose })).not.toContain(goose)
 })

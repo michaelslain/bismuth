@@ -332,7 +332,10 @@ test('buildDenyPaths: a symlinked directory is walked, so the subtree behind it 
     expect(abs).toContain(join(canonical, 'link-to-hidden/inside.md'))
     expect(abs).toContain(join(canonical, 'real-hidden/inside.md'))
     // ...and the file tools' rules cover every form too.
-    for (const form of ['link-to-hidden/inside.md', 'real-hidden/inside.md']) expect(ruled(buildAgentDeny(entries), 'Read', join(canonical, form))).toBe(true)
+    for (const form of ['link-to-hidden/inside.md', 'real-hidden/inside.md']) expect(ruled(buildAgentDeny(entries, 'darwin'), 'Read', join(canonical, form))).toBe(true)
+    // ...on Linux the real place alone: Claude Code follows a link before it reads a rule, and its sandbox takes no path through one.
+    expect(ruled(buildAgentDeny(entries, 'linux'), 'Read', join(canonical, 'real-hidden/inside.md'))).toBe(true)
+    expect(ruled(buildAgentDeny(entries, 'linux'), 'Read', join(canonical, 'link-to-hidden/inside.md'))).toBe(false)
 })
 
 test('buildDenyPaths: a symlink cycle terminates instead of recursing forever', async () => {

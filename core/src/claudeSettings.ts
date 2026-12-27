@@ -2,7 +2,7 @@
 // What Bismuth has to know of the person's own Claude Code, to hold a session in a vault that hides something
 // without undoing their limits or refusing what Claude Code itself writes.
 import { execFileSync } from 'node:child_process'
-import { readFileSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { bothSpellings, sandboxAllowWrite } from './visibility'
@@ -12,10 +12,12 @@ export const claudeConfigDir = (): string => process.env.CLAUDE_CONFIG_DIR || jo
 export type SettingSource = 'user' | 'project' | 'local'
 const ALL_SOURCES: readonly SettingSource[] = ['user', 'project', 'local']
 
-type Settings = {
+export type Settings = {
     permissions?: { deny?: unknown }
     sandbox?: { filesystem?: { denyRead?: unknown } }
     autoMemoryDirectory?: unknown
+    hooks?: Record<string, unknown>
+    enabledPlugins?: Record<string, unknown>
 }
 
 function settingsAt(file: string): Settings {
@@ -25,6 +27,31 @@ function settingsAt(file: string): Settings {
     } catch {
         return {}
     }
+}
+
+/** Where the organisation that runs this computer sets Claude Code for everyone on it. */
+const MANAGED_FOLDER = process.platform === 'darwin' ? '/Library/Application Support/ClaudeCode' : '/etc/claude-code'
+
+function managedSettings(folder: string): Settings[] {
+    const more = join(folder, 'managed-settings.d')
+    let names: string[] = []
+    try {
+        names = readdirSync(more).filter(n => n.endsWith('.json'))
+    } catch {
+        // none
+    }
+    return [join(folder, 'managed-settings.json'), ...names.map(n => join(more, n))].map(settingsAt)
+}
+
+/** The Claude Code settings a session in `vaultRoot` loads: one for each of `sources`, and the managed ones,
+ *  which every session does. */
+export function loadedSettings(vaultRoot: string, sources: readonly SettingSource[] = ALL_SOURCES, managed: string = MANAGED_FOLDER): Settings[] {
+    const files: Record<SettingSource, string> = {
+        user: join(claudeConfigDir(), 'settings.json'),
+        project: join(vaultRoot, '.claude/settings.json'),
+        local: join(vaultRoot, '.claude/settings.local.json'),
+    }
+    return [...managedSettings(managed), ...sources.map(s => settingsAt(files[s]))]
 }
 
 const texts = (list: unknown): string[] => (Array.isArray(list) ? list.filter(x => typeof x === 'string') : [])
@@ -51,12 +78,7 @@ export function claudeMemoryDir(): string | undefined {
  */
 export function closedByClaudeSettings(vaultRoot: string, sources: readonly SettingSource[] = ALL_SOURCES): (folder: string) => boolean {
     const config = claudeConfigDir()
-    const files: Record<SettingSource, string> = {
-        user: join(config, 'settings.json'),
-        project: join(vaultRoot, '.claude/settings.json'),
-        local: join(vaultRoot, '.claude/settings.local.json'),
-    }
-    const patterns = sources.map(s => settingsAt(files[s])).flatMap(s => [
+    const patterns = loadedSettings(vaultRoot, sources).flatMap(s => [
         ...texts(s.permissions?.deny).flatMap(r => /^Read\((.+)\)$/.exec(r)?.[1] ?? []),
         ...texts(s.sandbox?.filesystem?.denyRead),
     ])

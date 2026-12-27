@@ -77,6 +77,9 @@ test("a chat's file tools reach what its shell may write, and the plans and note
         const project = (dir: string) => join(config, 'projects', dir.replace(/[^a-zA-Z0-9]/g, '-'))
         for (const p of ['new.md', '.mods/a/mod.js', '.claude/agent-memory/a.md', join(config, 'plans/p.md'), join(project(vault), 'memory/a.md'), join(project(repo), 'memory/a.md')]) expect(at(p), p).toBeUndefined()
         for (const p of ['.settings', '.daemon/processes/new.md', '.daemon/state/x', '.git/hooks/pre-commit', '.claude/settings.json', '.claude/settings.local.json', '.claude/hooks/a.sh', '.claude/skills/a/SKILL.md', '.mcp.json']) expect(at(p), p).toContain('cannot change its settings')
+        // in a subfolder too, and in a temp folder, from where a script could move it in
+        for (const p of ['a/.claude/settings.json', 'a/b/.claude/skills/x/SKILL.md', 'a/.CLAUDE/Hooks/x.sh', 'a/.mcp.json', '/tmp/x/.claude/skills/y/SKILL.md']) expect(at(p), p).toContain('cannot change its settings')
+        for (const p of ['a/.claude/plans/p.md', 'a/.claude/settings.md', 'a/skills/x.md', 'a/x.claude/skills/y.md']) expect(at(p), p).toBeUndefined()
         for (const p of [join(config, 'settings.json'), join(config, 'skills/a/SKILL.md'), join(project(vault), 'x.jsonl'), join(config, 'projects/other/memory/a.md'), '~/.zshrc']) expect(at(p), p).toContain('only in the vault')
     } finally {
         if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR

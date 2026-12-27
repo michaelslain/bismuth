@@ -26,7 +26,7 @@
 // and buildDenyPaths' doc comments for the extension/frontmatter/stem-inheritance fixes.
 import { closeSync, existsSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs'
 import { open, readdir, realpath, stat } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { winSegment } from './winSegment'
 import { FRONTMATTER_REGEX, parseFrontmatterData } from './frontmatter'
@@ -695,6 +695,9 @@ const worktreesByList = new WeakMap<DenyEntry[], string[]>()
 /** The worktrees that agents may get later beside a vault that is in one itself, by name. */
 const laterWorktreesByList = new WeakMap<DenyEntry[], NamesIn[]>()
 
+/** Each `.claude` folder below the top of the vault, at its real place, by list. */
+const nestedByList = new WeakMap<DenyEntry[], string[]>()
+
 /** The lists that hide the whole trash. */
 const trashHiddenLists = new WeakSet<DenyEntry[]>()
 
@@ -719,15 +722,42 @@ function worktreePlaces(vaultRoot: string): { closed: string[]; beside: string[]
     const out: ReturnType<typeof worktreePlaces> = { closed: [], beside: [], later: [] }
     for (const folder of new Set([...roots, ...repos].flatMap(d => bothSpellings(join(d, WORKTREES))))) {
         const own = roots.filter(r => isWithin(r, folder)).map(r => r.slice(folder.length + 1).split(sep)[0]!)
-        if (own.length === 0) out.closed.push(folder)
+        // a worktree that is a link holds its notes at another place
+        const alsoAt = (names: string[]) => names.flatMap(bothSpellings).filter(p => !roots.some(r => isWithin(r, p) || isWithin(p, r)))
+        if (own.length === 0) out.closed.push(folder, ...alsoAt(childDirs(folder).filter(isLink)))
         // a vault that is the folder itself holds its worktrees as its own notes
         else if (!own.includes('')) {
             const same = (name: string) => own.some(o => normalizeForCompare(o) === normalizeForCompare(name))
-            out.beside.push(...childDirs(folder, name => !same(name)))
+            out.beside.push(...alsoAt(childDirs(folder, name => !same(name))))
             if (!own.some(o => o.startsWith('agent-'))) out.later.push({ folder, names: AGENT_WORKTREES })
         }
     }
     return out
+}
+
+/**
+ * Where a path of the vault is in the main checkout, when the vault is in a git worktree: git keeps a second
+ * copy of each committed note there. A path that is a link there is also named where it leads, unless that is
+ * in the copy of the vault, whose notes count for themselves. Nothing for a vault that is in no worktree, and
+ * nothing for a path that holds the vault itself. A repository inside the worktree does not hide the worktree.
+ */
+export function mainCheckoutForms(vaultRoot: string): (rel: string) => string[] {
+    const real = realOr(vaultRoot)
+    const copies: string[] = []
+    for (let top = real; ; top = dirname(top)) {
+        for (const own of namedPaths(gitText(join(top, '.git')), 'gitdir: ')) {
+            const gitDir = stepTo(top, own)
+            const main = namedPaths(gitText(join(gitDir, 'commondir')), '').map(p => stepTo(gitDir, p)).find(p => basename(p) === '.git' && isGitFolder(p))
+            const copy = main && join(dirname(main), real.slice(top.length))
+            if (copy && copy !== real && !copies.includes(copy)) copies.push(copy)
+        }
+        if (top === dirname(top)) break
+    }
+    return rel =>
+        copies.flatMap(copy => {
+            const at = join(copy, rel)
+            return linkSteps(at).filter(p => p === at || !(isWithin(p, copy) || isWithin(p, real)))
+        }).filter(p => !isWithin(real, p))
 }
 
 /** `paths` with `folders` in place of everything inside them. Each path is in the result or under a folder
@@ -1074,15 +1104,23 @@ async function walkDenyEntries(
     }
     const notes = entries.length > 0
     const runs = notes ? (await Promise.all([...RUN_FOLDERS, WORKTREES].map(r => runRecordsEntry(root, canonicalRoot, r)))).flat() : []
+    const mirrored = mainCheckoutForms(root)
+    for (const e of entries) {
+        const more = mirrored(e.rel)
+        if (more.length > 0) e.aliases = Array.from(new Set([...(e.aliases ?? []), ...more]))
+    }
     const list = [...entries, ...runs, ...chatEntries]
-    if (unseen.length > 0) unseenByList.set(list, Array.from(new Set(unseen.flatMap(u => u.forms))))
+    if (unseen.length > 0) unseenByList.set(list, Array.from(new Set(unseen.flatMap(u => [...u.forms, ...mirrored(u.rel)]))))
     const visible = resolved.filter(f => isVisibleToChannel(f.visibility, channel)).map(f => f.dir)
     for (const [rel, v] of Object.entries(folderVisibility)) if (isVisibleToChannel(v, channel)) visible.push(rel)
     const places = notes || unseen.length > 0 ? worktreePlaces(root) : { closed: [], beside: [], later: [] }
     const worktrees = [...places.closed, ...places.beside]
     worktreesByList.set(list, worktrees)
+    nestedByList.set(list, Array.from(dirs).flatMap(([rel, real]) => (rel.endsWith(`/${CLAUDE_FOLDER}`) && !worktrees.some(w => isWithin(real, w)) ? [real] : [])))
     laterWorktreesByList.set(list, places.later)
-    wholeByList.set(list, [...wholeFolders({ root, canonicalRoot, dirs, visible, ruleHides, fold }), ...worktrees])
+    const whole = wholeFolders({ root, canonicalRoot, dirs, visible, ruleHides, fold })
+    const wholeRels = whole.filter(p => isWithin(p, canonicalRoot)).map(p => p.slice(canonicalRoot.length + 1))
+    wholeByList.set(list, [...whole, ...wholeRels.flatMap(mirrored), ...worktrees])
     if (trashHidden) trashHiddenLists.add(list)
     return list
 }
@@ -1187,7 +1225,7 @@ interface UnseenFolder {
 
 /** The folders a rule hides for `channel` that the walk found nothing in, and that have no `.git` of their
  *  own (those are held as repositories). Each is named by the rule's own spelling, joined onto the root as
- *  written and as resolved, and by the place a link at it leads to, so a disk that mounts there later is
+ *  written and as resolved, and by each place a link at it leads to, so a disk that mounts there later is
  *  covered whatever it brings. */
 function unseenFolders(
     root: string,
@@ -1206,17 +1244,7 @@ function unseenFolders(
     for (const [rel, v] of Object.entries(rules)) {
         if (!rel || rel.split('/').includes('..') || isVisibleToChannel(v, channel)) continue
         if (filled.has(fold(rel)) || held.has(fold(rel))) continue
-        const forms = new Set<string>()
-        for (const base of new Set([canonicalRoot, root])) {
-            const at = join(base, rel)
-            for (const form of bothSpellings(at)) forms.add(form)
-            try {
-                forms.add(resolve(dirname(at), readlinkSync(at)))
-            } catch {
-                // not a link
-            }
-        }
-        out.push({ rel, forms: Array.from(forms) })
+        out.push({ rel, forms: Array.from(new Set([canonicalRoot, root].flatMap(base => linkSteps(join(base, rel))))) })
     }
     return out
 }
@@ -1296,7 +1324,7 @@ type NamesIn = { folder: string; names: string }
  */
 function foldedFor(paths: string[], entries: DenyEntry[], platform: NodeJS.Platform): { paths: string[]; named: NamesIn[] } {
     const later = laterWorktreesByList.get(entries) ?? []
-    if (platform !== 'darwin') return { paths, named: later }
+    if (platform !== 'darwin') return { paths: mountPlaces(paths, platform), named: later }
     const { covers, trash } = trashNames(entries)
     return { paths: foldInto(paths.filter(p => !covers(p)), wholeByList.get(entries) ?? []), named: [...trash, ...later] }
 }
@@ -1644,7 +1672,8 @@ export function sandboxDenyWrite(
     const notes = unseenForms(entries).length > 0 || entries.some(isNoteEntry)
     const hidden = notes ? [...absDenyPaths(entries), ...gitHistoryPaths(vaultRoot, entries), ...runFolders(vaultRoot), ...(worktreesByList.get(entries) ?? [])] : []
     const rules = [...AGENT_PROTECTED_PATHS.flatMap(p => bothSpellings(join(vaultRoot, p))), ...readOnly]
-    if (platform !== 'darwin') return sandboxForms([...hidden, ...rules].filter(p => existsSync(p)))
+    if (platform !== 'darwin')
+        return sandboxForms(withStandIns([...mountPlaces([...hidden, ...(nestedByList.get(entries) ?? [])], platform), ...rulePlaces(rules, platform)].filter(p => existsSync(p))))
     const { paths, named } = foldedFor(hidden, entries, platform)
     const all = Array.from(new Set([...paths, ...rules]))
     // a hidden folder that holds nothing yet is held itself, for what arrives in it while the session runs
@@ -1655,8 +1684,53 @@ export function sandboxDenyWrite(
         // open to writes, and so open to being swapped for a link to a folder that is not
         ...[...sandboxAllowWrite(), join(vaultRoot, '.daemon/memory')].flatMap(bothSpellings).map(folder => join(folder, '.bismuth-held')),
     ]
-    return Array.from(new Set([...sandboxRules(all, entries, platform), ...namedForms(named, platform), ...heldFolders(held), ...pinnedFolders(held)]))
+    return Array.from(new Set([...sandboxRules(all, entries, platform), ...namedForms(named, platform), ...nestedPatterns(vaultRoot), ...heldFolders(held), ...pinnedFolders(held)]))
 }
+
+/** The folder that holds the settings, hooks and skills of Claude Code. */
+const CLAUDE_FOLDER = '.claude'
+/** {@link CLAUDE_FOLDER} in a pattern, in any case, since a disk on macOS takes each for the same folder. */
+const ANY_CLAUDE_FOLDER = CLAUDE_FOLDER.replace(/[a-z]/g, c => `[${c}${c.toUpperCase()}]`)
+
+/** What Claude Code's Linux sandbox keeps from being made in the {@link CLAUDE_FOLDER} of a session's folder
+ *  after it has closed the paths it was given. */
+const STAND_INS = ['commands', 'agents']
+
+/**
+ * `paths` with the {@link STAND_INS} of each {@link CLAUDE_FOLDER} before it. To keep a missing file from being
+ * made, the sandbox puts an empty one in its place, which it cannot do once the folder is read-only: some
+ * versions then start no command at all.
+ */
+const withStandIns = (paths: string[]): string[] =>
+    paths.flatMap(p => (basename(p) === CLAUDE_FOLDER ? [...STAND_INS.map(name => join(p, name)), p] : [p]))
+
+/**
+ * The patterns that keep a script on macOS from making, changing or moving a {@link CLAUDE_FOLDER} below the
+ * top of the vault. Claude Code runs what a skill in such a folder names outside the sandbox. The temp folders
+ * and {@link sandboxAllowWrite} are named as well, so that none is made there and moved in with a folder around
+ * it. One that holds the vault itself is not.
+ */
+function nestedPatterns(vaultRoot: string): string[] {
+    const roots = bothSpellings(vaultRoot)
+    const holdsVault = (top: string) => roots.some(r => isWithin(normalizeForCompare(r), normalizeForCompare(top)))
+    const others = [tmpdir(), '/tmp', ...sandboxAllowWrite()].map(bothSpellings).filter(top => !top.some(holdsVault)).flat()
+    return [...roots.map(r => `${bracketsOpen(r)}/*`), ...others.map(bracketsOpen)].flatMap(top => [`${top}/**/${ANY_CLAUDE_FOLDER}`, `${top}/**/${ANY_CLAUDE_FOLDER}/**/*`])
+}
+
+/**
+ * `paths` with the links on the way to each followed, on Linux. A path is a mount there, which holds a file under
+ * every name that leads to it, and some versions of Claude Code start no command when a path goes through a
+ * link. One that is a link itself is left out: what it leads to is in the list when it is hidden.
+ */
+const mountPlaces = (paths: string[], platform: NodeJS.Platform): string[] =>
+    platform === 'linux' ? Array.from(new Set(paths.filter(p => !isLink(p)).map(p => linkSpellings(p).at(-1)!))) : paths
+
+/**
+ * {@link mountPlaces} for paths that hold what runs with no limits. One that is a link itself is kept: some
+ * versions of Claude Code then start no command, and a script would else put a file of its own in its place.
+ */
+const rulePlaces = (paths: string[], platform: NodeJS.Platform): string[] =>
+    platform === 'linux' ? Array.from(new Set(paths.map(p => linkSpellings(p).at(-1)!))) : paths
 
 /** What Claude Code's sandbox takes for a pattern in a path. */
 const SANDBOX_PATTERN = /[[\]*?]/
@@ -1733,7 +1807,7 @@ export function sandboxAllowWrite(): string[] {
 /**
  * {@link sandboxAllowWrite} for a session in `vaultRoot`. On Linux it names folders that are open already too:
  * each path of the list is a mount of its own there, and a mount cannot be renamed. Without them a script moves
- * `.daemon` away with its read-only `processes` and writes a new one in its place, or moves a folder that holds
+ * `.daemon` or `.goose` away with what is read-only in it and writes a new one in its place, or moves a folder that holds
  * a hidden note, and its next command, whose sandbox closes the old path alone, reads the note at the new one.
  */
 export function sessionAllowWrite(
@@ -1745,8 +1819,11 @@ export function sessionAllowWrite(
     { held = false, closed = () => false }: { held?: boolean; closed?: (folder: string) => boolean } = {},
 ): string[] {
     if (platform !== 'linux') return sandboxAllowWrite()
-    const daemon = join(vaultRoot, '.daemon')
-    return [...sandboxAllowWrite(), daemon, ...(held ? [] : foldersAbove(entries, vaultRoot).filter(d => d !== daemon && !closed(d)))]
+    const vault = bothSpellings(vaultRoot).at(-1)!
+    const daemon = join(vault, '.daemon')
+    const goose = join(vault, '.goose')
+    const pinned = [daemon, ...(existsSync(goose) && !closed(goose) ? [goose] : [])]
+    return [...sandboxAllowWrite(), ...pinned, ...(held ? [] : foldersAbove(entries, vaultRoot).filter(d => !pinned.includes(d) && !closed(d)))]
 }
 
 /**
@@ -1938,6 +2015,29 @@ function isLink(path: string): boolean {
 
 /** {@link bothSpellings} of a link itself, not of what it leads to. */
 const linkSpellings = (path: string): string[] => bothSpellings(dirname(path)).map(d => join(d, basename(path)))
+
+/** As many links, and as long a path, as a system follows or takes at the most. */
+const MAX_LINKS = 64
+const MAX_PATH = 4096
+
+/** {@link bothSpellings} of `path` and of each place the links on it lead to, the last of which may be missing. */
+function linkSteps(path: string): string[] {
+    const out = new Set<string>()
+    const followed = new Set<string>()
+    for (let at: string | undefined = path; at !== undefined; ) {
+        const forms = bothSpellings(at)
+        for (const form of forms) out.add(form)
+        // what is left of a link in a resolved path leads to a place that is not there
+        const last = forms.at(-1)!
+        let link = last
+        while (link !== dirname(link) && !isLink(link)) link = dirname(link)
+        // one met again leads into itself, and past these sizes the system opens nothing
+        const ends = link === dirname(link) || followed.has(link) || followed.size >= MAX_LINKS || last.length > MAX_PATH
+        followed.add(link)
+        at = ends ? undefined : join(stepTo(dirname(link), readlinkSync(link)), last.slice(link.length))
+    }
+    return Array.from(out)
+}
 
 /** Both spellings of each path, once. */
 const spelled = (paths: string[]): string[] => Array.from(new Set(paths.flatMap(bothSpellings)))

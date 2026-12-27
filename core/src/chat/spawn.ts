@@ -15,6 +15,7 @@ import { withoutCloudEnv } from '../agentBackends/localModel'
 import { isTurnFolder } from '../agentBackends/localModelProbe'
 import { claudeHoldsFolders, closedByClaudeSettings, type SettingSource } from '../claudeSettings'
 import { chatWriteReach } from '../agentWriteReach'
+import { skillsAtStart, skillsFromElsewhere } from '../sessionSkills'
 import { guardWrites, refusalFor, type SessionHooks } from '../agentWriteGuard'
 import {
     buildAgentDeny,
@@ -564,6 +565,20 @@ export function spawnChatQuery(
         return false
     }
     session.q = q
+    // Claude Code answers this before the first turn, so it names no skill that a script made since.
+    const known = reach?.skills
+    if (reach && known) {
+        const learn = async () => {
+            const commands = await q.supportedCommands()
+            for (const name of skillsAtStart(session.cwd, commands.map(c => c.name))) known.add(name)
+        }
+        const start = learn().catch(() => {})
+        reach.learnSkills = async () => {
+            await start
+            const { skills } = await q.getContextUsage()
+            for (const name of skillsFromElsewhere(session.cwd, skills?.skillFrontmatter ?? [])) known.add(name)
+        }
+    }
     // Re-apply the user's chosen model on respawn. The SDK's query() options don't accept a base
     // model (unlike effort which has a spawn option), so we call setModel() again after the new
     // query is created (Bug #89).

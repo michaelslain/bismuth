@@ -7,7 +7,9 @@ import { lstatSync, readlinkSync, realpathSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { claudeProjectDirs } from '../../memory/src/chatVisibility'
-import { claudeConfigDir, claudeMemoryDir } from './claudeSettings'
+import { claudeConfigDir, claudeMemoryDir, type SettingSource } from './claudeSettings'
+import { agentAsksWorktree, makesOwnWorktrees } from './claudeWorktrees'
+import { calledSkill } from './sessionSkills'
 import {
     AGENT_PROTECTED_PATHS, bothSpellings, gitHistoryPaths, normalizeForCompare, runFolders, sandboxAllowWrite, vaultWriteProtectedPaths,
     type DenyEntry,
@@ -57,8 +59,17 @@ function climbsFromLink(path: string): boolean {
 
 const isWithin = (path: string, folder: string) => path === folder || path.startsWith(folder.endsWith(sep) ? folder : folder + sep)
 
-/** Where a session's file tools may write: in one of `open` and in none of `closed`. */
-export type WriteReach = { vaultRoot: string; open: string[]; closed: string[] }
+/** Where a session's file tools may write: in one of `open` and in none of `closed`. `sources` are the Claude
+ *  Code settings the session loads. `skills` are the ones it may run on Linux, for a session that finds more
+ *  while it runs, and `learnSkills` adds those that Claude Code has from outside the vault. */
+export type WriteReach = {
+    vaultRoot: string
+    open: string[]
+    closed: string[]
+    sources?: readonly SettingSource[]
+    skills?: Set<string>
+    learnSkills?: () => Promise<void>
+}
 
 /**
  * The reach of a session in `vaultRoot`, which is that of its shell: the vault, the temp folders and
@@ -69,10 +80,11 @@ export type WriteReach = { vaultRoot: string; open: string[]; closed: string[] }
 export function writeReach(
     vaultRoot: string,
     entries: DenyEntry[] = [],
-    { readOnly = vaultWriteProtectedPaths(vaultRoot), more = [] }: { readOnly?: string[]; more?: string[] } = {},
+    { readOnly = vaultWriteProtectedPaths(vaultRoot), more = [], sources }: { readOnly?: string[]; more?: string[]; sources?: readonly SettingSource[] } = {},
 ): WriteReach {
     return {
         vaultRoot,
+        sources,
         open: [vaultRoot, tmpdir(), '/tmp', ...sandboxAllowWrite(), ...more].flatMap(bothSpellings),
         closed: [...readOnly, ...gitHistoryPaths(vaultRoot, entries), ...runFolders(vaultRoot)].map(looseKey),
     }
@@ -86,21 +98,30 @@ const CLAUDE_PROJECT_CODE = ['.mcp.json', ...['settings.json', 'settings.local.j
  * {@link writeReach} for a chat. Its shell may write the vault's mods and the project config of other AI tools,
  * so its file tools may too, and neither may write {@link CLAUDE_PROJECT_CODE}. Claude Code has a chat write its plans and its own notes on the project with the
  * Write tool, in its config folder: those folders are open, and nothing else there is, since a skill or a
- * setting in it runs programs outside every sandbox.
+ * setting in it runs programs outside every sandbox. It may run no skill until its caller has put the ones it
+ * starts with in `skills`.
  */
-export function chatWriteReach(vaultRoot: string, entries: DenyEntry[] = []): WriteReach {
+export function chatWriteReach(vaultRoot: string, entries: DenyEntry[] = [], sources?: readonly SettingSource[]): WriteReach {
     // the notes are kept by the folder of the repository, when the vault is in one
     const repos = gitHistoryPaths(vaultRoot).filter(p => basename(p) === '.git').map(dirname)
     const projects = claudeProjectDirs([vaultRoot, ...repos].flatMap(bothSpellings))
-    return writeReach(vaultRoot, entries, {
+    const reach = writeReach(vaultRoot, entries, {
+        sources,
         readOnly: [...AGENT_PROTECTED_PATHS, ...CLAUDE_PROJECT_CODE].flatMap(p => bothSpellings(join(vaultRoot, p))),
         more: [join(claudeConfigDir(), 'plans'), ...projects.map(p => join(p, 'memory')), ...[claudeMemoryDir() ?? []].flat()],
     })
+    return { ...reach, skills: new Set() }
 }
+
+/** {@link CLAUDE_PROJECT_CODE} in any folder, as {@link looseKey} writes it. Claude Code runs what a skill in a
+ *  subfolder names, and the rest once it is started there. */
+const NESTED_CODE = new RegExp(`/(${CLAUDE_PROJECT_CODE.map(p => looseKey(p).replaceAll('.', '\\.')).join('|')})(/|$)`)
 
 /** One key for every spelling the disk may take for one name: it folds case further than
  *  {@link normalizeForCompare}, so that `ſ` is `s`. */
-const looseKey = (path: string): string => normalizeForCompare(normalizeForCompare(path).toUpperCase())
+function looseKey(path: string): string {
+    return normalizeForCompare(normalizeForCompare(path).toUpperCase())
+}
 
 /**
  * Why a file tool may not write `path`, in words for the model, or undefined when it may. `cwd` is the folder
@@ -110,13 +131,14 @@ const looseKey = (path: string): string => normalizeForCompare(normalizeForCompa
 export function writeRefusal(path: string, cwd: string, { open, closed }: WriteReach): string | undefined {
     const home = path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(1)) : path
     const place = climbsFromLink(home.startsWith(sep) ? home : `${cwd}${sep}${home}`) ? null : writePlace(resolve(cwd, home))
-    if (place === null || !open.some(folder => isWithin(place, folder)))
+    const folder = place === null ? undefined : open.find(f => isWithin(place, f))
+    if (place === null || folder === undefined)
         return (
             'This vault hides notes from AI, so files can be written only in the vault, in temp folders and in ~/Downloads. ' +
             'A link in the vault does not open the place it leads to. Do not try another way: say what you wanted to write and where.'
         )
     const at = looseKey(place)
-    if (closed.some(p => isWithin(at, p)))
+    if (closed.some(p => isWithin(at, p)) || NESTED_CODE.test(looseKey(place.slice(folder.length).replace(/^\/*/, '/'))))
         return (
             'This vault hides notes from AI, so an agent cannot change its settings, its background processes, ' +
             'its git history, the records of its runs or another file that sets what runs in it. ' +
@@ -128,20 +150,58 @@ export function writeRefusal(path: string, cwd: string, { open, closed }: WriteR
 export const WORKTREE_REFUSAL =
     'This vault hides notes from AI, and a git worktree would hold a copy of them. Start the agent without `isolation`.'
 
-/** Why a session may not make this tool call when it starts an agent in a git worktree, a copy of every note. */
-export const worktreeRefusal = (input: unknown): string | undefined =>
-    (input as Record<string, unknown> | null | undefined)?.isolation === 'worktree'
-        ? WORKTREE_REFUSAL
-        : undefined
+const AGENT_WORKTREE_REFUSAL =
+    'This vault hides notes from AI, and this agent asks for a git worktree of its own, which would hold a copy of them. Use another agent.'
 
-/** Why a session may not make this tool call, or undefined when it may. Only a call that writes a file, or
- *  one that {@link worktreeRefusal} names, is ever refused. */
-export function toolWriteRefusal(tool: string, input: unknown, cwd: string, reach: WriteReach): string | undefined {
-    const worktree = worktreeRefusal(input)
+const WORKFLOW_REFUSAL =
+    'This vault hides notes from AI, and a WorktreeCreate hook in the Claude Code settings makes a copy of the vault ' +
+    'for any agent of a workflow that asks for one. Do the work without a workflow, and say that the hook is why.'
+
+/**
+ * Why a session may not make this tool call when it starts an agent in a git worktree, a copy of every note.
+ * A session refuses to make a worktree (`WorktreeCreate` in agentWriteGuard.ts), but where the person has a
+ * hook of their own for it, that one makes it all the same: so the call is refused, by what the agent's own
+ * file asks for, and for a workflow, whose agents are not known before it runs, whenever there is such a hook.
+ */
+export function worktreeRefusal(tool: string, input: unknown, reach: WriteReach): string | undefined {
+    const call = (input ?? {}) as Record<string, unknown>
+    if (call.isolation === 'worktree') return WORKTREE_REFUSAL
+    if (typeof call.subagent_type === 'string' && agentAsksWorktree(call.subagent_type, reach.vaultRoot)) return AGENT_WORKTREE_REFUSAL
+    if (tool === 'Workflow' && makesOwnWorktrees(reach.vaultRoot, reach.sources)) return WORKFLOW_REFUSAL
+    return undefined
+}
+
+const LATER_SKILL_REFUSAL =
+    'This vault hides notes from AI, and a skill can run programs that could read them, so a chat runs only the skills it started with. ' +
+    'Do not try another way: say which skill you wanted. One kept in a subfolder has to be in the `.claude/skills` folder at the top of the vault, and a new one works in a new chat.'
+
+const knowsSkill = (input: unknown, { skills }: WriteReach): boolean =>
+    skills === undefined || skills.has(calledSkill(String(((input ?? {}) as Record<string, unknown>).skill)))
+
+/** As long as {@link learnCalledSkill} waits, well before Claude Code gives up on the check and goes on without it. */
+const LEARN_MS = 20_000
+
+/** Before {@link toolWriteRefusal}: asks Claude Code about a skill that `reach` does not know yet. */
+export async function learnCalledSkill(tool: string, input: unknown, reach: WriteReach, wait: number = LEARN_MS): Promise<void> {
+    if (tool !== 'Skill' || reach.learnSkills === undefined || knowsSkill(input, reach)) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<void>(done => (timer = setTimeout(done, wait)))
+    await Promise.race([reach.learnSkills().catch(() => {}), late])
+    clearTimeout(timer)
+}
+
+/** Why a session may not make this tool call, or undefined when it may. Only a call that writes a file, one
+ *  that {@link worktreeRefusal} names, or one that runs a skill the session did not start with is ever refused.
+ *  That last one is for Linux, whose sandbox cannot keep a script from making a skill in a subfolder. */
+export function toolWriteRefusal(tool: string, input: unknown, cwd: string, reach: WriteReach, platform: NodeJS.Platform = process.platform): string | undefined {
+    const worktree = worktreeRefusal(tool, input, reach)
     if (worktree !== undefined) return worktree
+    const call = (input ?? {}) as Record<string, unknown>
+    if (tool === 'Skill' && platform === 'linux' && reach.skills)
+        return knowsSkill(input, reach) ? undefined : LATER_SKILL_REFUSAL
     const key = FILE_KEY[tool]
     if (key === undefined) return undefined
-    const path = (input as Record<string, unknown> | null | undefined)?.[key]
+    const path = call[key]
     // Claude Code refuses a call that names no file.
     return typeof path === 'string' && path !== '' ? writeRefusal(path, cwd || reach.vaultRoot, reach) : undefined
 }

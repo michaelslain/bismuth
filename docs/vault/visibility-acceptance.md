@@ -14,7 +14,7 @@ A mechanism that should work because it resembles a verified one is listed as no
 | Claude Code sandbox options | Yes, as option shape | Unit tests |
 | OS read-deny (Seatbelt) against real reads | Yes, on macOS | Tests run real commands under a generated profile |
 | opencode, Codex, Goose, Gemini CLI, Cline and Hermes Agent in the chat | Yes, on macOS | The real CLIs run in the slow suites against a mock model |
-| Linux | Only that a script cannot move a folder to read a hidden note, and that worktrees stay closed | The real `claude` in the slow suites, where `bwrap` and `socat` are installed |
+| Linux | Only the rows for Claude Code that name Linux | The real `claude` in the slow suites, where `bwrap` and `socat` are installed |
 | Windows | No | Not exercised |
 
 ## How is a claim verified?
@@ -144,7 +144,10 @@ Claude Code is the only backend whose daemon enforcement is verified. Its chat e
 | A git worktree shows no hidden note, one kept from an earlier session included, and a folder swapped for a link takes no write outside | Yes, on macOS, both versions | `daemon/test/agentLimits.test.ts` |
 | A chat's `Write` lands only in the vault, temp folders, `~/Downloads` and Claude Code's own plans and notes, and not in `.settings` or `.daemon/processes`; in the mode that asks, it asks | As hook answers; run by hand on Linux through a chat session in bypass, accept edits, plan and asking mode, both versions | `core/test/chat.test.ts`, `core/test/agentWriteReach.test.ts`, `daemon/test/writeGuard.test.ts` |
 | On Linux a script cannot rename `.daemon`, or a folder that holds a hidden note, and read or replace what is in it | Yes, both versions; a folder with a pattern character in its name only with the installed one | `daemon/test/agentLimits.test.ts`, `core/test/agentHiddenNotes.test.ts` |
-| In a vault that is in a folder of worktrees, a hidden note in one beside it stays closed, one made while the session runs included; a workflow gets no worktree, and `git show` of the shared history shows none | Yes, on Linux, both versions | `daemon/test/agentLimits.test.ts` |
+| In a vault that is in a folder of worktrees, a hidden note in one beside it stays closed, one made while the session runs included; a workflow gets no worktree, `git show` of the shared history shows none, and the main checkout's copy stays closed | Yes, on Linux, both versions | `daemon/test/agentLimits.test.ts` |
+| On Linux a daemon's shell starts in a vault that has a `.claude` folder and is opened through a link, reads no hidden note there, and cannot swap `.goose` | Yes, both versions | `daemon/test/agentLimits.test.ts` |
+| A chat's shell and `Write` leave the `.claude` of a subfolder as it is, and a skill planted in one runs nothing, while the chat's own skills run | Yes, on Linux, both versions; on macOS as sandbox rules | `daemon/test/agentLimits.test.ts`, `core/test/agentHiddenNotes.test.ts`, `core/test/sessionSkills.test.ts` |
+| A `WorktreeCreate` hook in the person's own settings makes no copy of the vault for an agent or a workflow of a chat | Yes, on Linux, both versions | `daemon/test/agentLimits.test.ts`, `core/test/claudeWorktrees.test.ts` |
 | A folder with a pattern character in its name cannot be renamed to read a hidden note in it, and takes new notes | Yes, on macOS, both versions | `daemon/test/agentLimits.test.ts` |
 | A shell command starts in a vault with a hidden folder of hundreds of notes, a full trash and dozens of notes hidden one by one | Yes, on macOS, both versions | `daemon/test/agentLimits.test.ts` |
 | A file outside the vault that a hidden link leads to stays closed when a visible link leads there too, and so does one that arrives in an empty hidden folder | Yes, on macOS, both versions | `daemon/test/agentLimits.test.ts` |

@@ -394,7 +394,7 @@ export function buildQueryOptions(
         // EnterWorktree goes too: git, run outside the sandbox, would check out the hidden notes again.
         options.disallowedTools = [...TOOLS_OFF_WHEN_HIDING]
         // The sandbox holds the shell alone. The file tools are held to the same places here.
-        options.hooks = guardWrites(writeReach(ctx.root, denyEntries), options.hooks as HooksForQuery | undefined)
+        options.hooks = guardWrites(writeReach(ctx.root, denyEntries, { sources: options.settingSources }), options.hooks as HooksForQuery | undefined)
     }
 
     return options

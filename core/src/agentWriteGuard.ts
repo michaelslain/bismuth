@@ -3,7 +3,7 @@
 // call: a session may run with its permission prompts off, and Claude Code's deny rules cannot say "everywhere
 // but here". The hook runs for a subagent's calls too.
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
-import { toolWriteRefusal, WORKTREE_REFUSAL, worktreeRefusal, type WriteReach } from './agentWriteReach'
+import { learnCalledSkill, toolWriteRefusal, WORKTREE_REFUSAL, worktreeRefusal, type WriteReach } from './agentWriteReach'
 
 export type SessionHooks = NonNullable<Options['hooks']>
 type PreToolUse = NonNullable<SessionHooks['PreToolUse']>[number]['hooks'][number]
@@ -35,16 +35,17 @@ export function guardWrites(
 ): SessionHooks {
     const guard = (then: PreToolUse[]): PreToolUse => async (input, id, options) => {
         const call = input as unknown as { tool_name: string; tool_input: unknown; cwd?: string; permission_mode?: string }
+        await learnCalledSkill(call.tool_name, call.tool_input, reach)
         const refusal = refusalFor(call.tool_name, call.tool_input, call.cwd ?? '', reach)
         if (refusal !== undefined)
-            return answer(asksPerson(call.permission_mode) && worktreeRefusal(call.tool_input) === undefined ? 'ask' : 'deny', refusal)
+            return answer(asksPerson(call.permission_mode) && worktreeRefusal(call.tool_name, call.tool_input, reach) === undefined ? 'ask' : 'deny', refusal)
         let out = {}
         for (const hook of then) out = { ...out, ...(await hook(input, id, options)) }
         return out
     }
     const before = hooks.PreToolUse ?? []
-    // An agent's own file or a workflow can ask for a worktree too, which no tool call shows. A hook for this
-    // event makes the worktree in place of Claude Code, and one that fails makes none.
+    // A workflow can ask for a worktree too, which no tool call shows. A hook for this event makes the worktree in
+    // place of Claude Code, and one that fails makes none, unless the person has a hook of their own.
     const noWorktree = async () => {
         throw new Error(WORKTREE_REFUSAL)
     }
