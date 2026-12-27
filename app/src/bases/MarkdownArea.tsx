@@ -32,6 +32,7 @@ const MarkdownArea: Component<MarkdownAreaProps> = props => {
     return (
         <TextInput
             multiline
+            checkSpelling
             class={`${styles.area} ${props.class ?? ''}`}
             value={props.value}
             autofocus={props.autofocus}

@@ -37,6 +37,7 @@ const FlashcardEditModal: Component<FlashcardEditModalProps> = props => {
                     <SettingsField label="front">
                         <TextInput
                             multiline
+                            checkSpelling
                             class={styles.cardField}
                             value={front()}
                             placeholder="Front / prompt…"
@@ -46,6 +47,7 @@ const FlashcardEditModal: Component<FlashcardEditModalProps> = props => {
                     <SettingsField label="back">
                         <TextInput
                             multiline
+                            checkSpelling
                             class={styles.cardField}
                             value={back()}
                             placeholder="Back / answer…"

@@ -151,6 +151,7 @@ export function EventModal(props: { store: EventStore }) {
                         <SettingsField label="title">
                             <TextInput
                                 data-testid="event-modal-title"
+                                checkSpelling
                                 type="text"
                                 placeholder="untitled event"
                                 autofocus

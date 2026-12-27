@@ -6,7 +6,10 @@
 // with Select so every form control looks identical.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal, type JSX } from 'solid-js'
-import { expect } from 'storybook/test'
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
+import { loadHarperState } from '../editor/harperStore'
+import { removeDictionaryWord } from '../editor/harper'
+import MenuHost from './_MenuHost'
 import TextInput from './TextInput'
 import { TabScopeContext } from './tabScopeContext'
 
@@ -281,5 +284,91 @@ export const TabScoped: Story = {
         await expect(q('ts-default').getAttribute('tabindex')).toBe('0')
         await expect(q('ts-explicit').getAttribute('tabindex')).toBe('-1')
         await expect(q('ts-camel').getAttribute('tabindex')).toBe('-1')
+    },
+}
+
+const isMarked = (el: Element) => (el as HTMLElement).style.backgroundImage.includes('spelling')
+
+/** Right-click the letter at `at` of a one-line field. */
+function rightClickLetter(el: HTMLInputElement, at: number) {
+    const box = el.getBoundingClientRect()
+    const cs = getComputedStyle(el)
+    const pen = document.createElement('canvas').getContext('2d')!
+    pen.font = cs.font
+    const x = box.left + parseFloat(cs.paddingLeft) + pen.measureText(el.value.slice(0, at)).width
+    fireEvent.contextMenu(el, { clientX: x, clientY: box.top + box.height / 2 })
+}
+
+/** Try it: `checkSpelling` puts a note's red line under a misspelled word, and a right-click on the
+ *  word gives a note's fixes. A field without it (the last one, a path) shows none. */
+export const Spelling: Story = {
+    render: () => {
+        const [line, setLine] = createSignal('Ask Sam about the regenrated report')
+        const [text, setText] = createSignal(
+            'The first line wraps, because it is longer than the field is wide, and it holds a mispeled word.\n\nThe second one has anothr.',
+        )
+        const [path, setPath] = createSignal('notes/regenrated')
+        return (
+            <MenuHost>
+                <div style={{ display: 'flex', 'flex-direction': 'column', gap: '20px', width: '320px' }}>
+                    <Field label="prose">
+                        <TextInput checkSpelling value={line()} onInput={setLine} aria-label="prose" />
+                    </Field>
+                    <Field label="prose, multiline">
+                        <TextInput checkSpelling multiline rows={5} value={text()} onInput={setText} aria-label="long prose" />
+                    </Field>
+                    <Field label="a path">
+                        <TextInput value={path()} onInput={setPath} aria-label="path" />
+                    </Field>
+                </div>
+            </MenuHost>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const field = (name: string) => within(canvasElement).getByLabelText<HTMLInputElement>(name)
+        await waitFor(() => expect(isMarked(field('prose'))).toBe(true), { timeout: 20000 })
+        await waitFor(() => expect(isMarked(field('long prose'))).toBe(true), { timeout: 5000 })
+        await expect(isMarked(field('path'))).toBe(false)
+    },
+}
+
+/** The first fix takes the word's place, and the line goes. */
+export const SpellingFixed: Story = {
+    render: Spelling.render,
+    play: async ({ canvasElement }) => {
+        const el = within(canvasElement).getByLabelText<HTMLInputElement>('prose')
+        await waitFor(() => expect(isMarked(el)).toBe(true), { timeout: 20000 })
+        rightClickLetter(el, 'Ask Sam about the rege'.length)
+        const fix = await within(document.body).findByText('→ regenerated')
+        await userEvent.click(fix)
+        await expect(el.value).toBe('Ask Sam about the regenerated report')
+        await waitFor(() => expect(isMarked(el)).toBe(false), { timeout: 5000 })
+    },
+}
+
+/** A word added to the dictionary from one field loses its line in every field. */
+export const SpellingAddedToDictionary: Story = {
+    render: () => {
+        const [a, setA] = createSignal('the zorbified plan')
+        const [b, setB] = createSignal('one more zorbified plan')
+        return (
+            <MenuHost>
+                <div style={{ display: 'flex', 'flex-direction': 'column', gap: '20px', width: '320px' }}>
+                    <TextInput checkSpelling value={a()} onInput={setA} aria-label="first" />
+                    <TextInput checkSpelling value={b()} onInput={setB} aria-label="second" />
+                </div>
+            </MenuHost>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await removeDictionaryWord('zorbified')
+        const field = (name: string) => within(canvasElement).getByLabelText<HTMLInputElement>(name)
+        await waitFor(() => expect(isMarked(field('first')) && isMarked(field('second'))).toBe(true), { timeout: 20000 })
+        rightClickLetter(field('first'), 'the zorb'.length)
+        await userEvent.click(await within(document.body).findByText('Add to dictionary'))
+        await waitFor(() => expect(isMarked(field('first')) || isMarked(field('second'))).toBe(false), { timeout: 5000 })
+        await expect(loadHarperState().words).toContain('zorbified')
+        await removeDictionaryWord('zorbified')
+        await waitFor(() => expect(isMarked(field('second'))).toBe(true), { timeout: 5000 })
     },
 }

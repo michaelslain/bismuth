@@ -56,6 +56,7 @@ const FeedbackDraftForm: Component<FeedbackDraftFormProps> = props => {
             >
                 <SettingsField label="title">
                     <TextInput
+                        checkSpelling
                         value={props.draft.title}
                         onInput={title => props.onDraft({ title })}
                         placeholder="one line: what it is about"
@@ -65,6 +66,7 @@ const FeedbackDraftForm: Component<FeedbackDraftFormProps> = props => {
                 <SettingsField label="feedback">
                     <TextInput
                         multiline
+                        checkSpelling
                         rows={10}
                         value={props.draft.body}
                         onInput={body => props.onDraft({ body })}

@@ -348,6 +348,8 @@ export type CommentLayerController = {
     resolve(n: number): void
     /** Write the draft as a comment; false when nothing was written. */
     saveNew(text: string): boolean
+    /** The note's whole text. */
+    noteText(): string
 }
 
 /** Renders the layer into `host`; returns its dispose. */
@@ -421,6 +423,7 @@ function layerPlugin(mount: MountCommentLayer) {
             controller(): CommentLayerController {
                 const view = this.view
                 return {
+                    noteText: () => noteViewOf(view).state.doc.toString(),
                     subscribe: fn => {
                         this.listeners.add(fn)
                         fn(this.snapshot)

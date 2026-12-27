@@ -21,10 +21,10 @@ import { indentUnit } from '@codemirror/language'
 import { notePathFacet } from '../editor/tableState'
 import { markdownEditingExtensions } from '../editor/cellEditorExtensions'
 import { followingSettingsKeymap, type SettingsBinding } from '../editor/settingsKeymap'
-import { editorContextMenu } from '../editor/contextMenu'
+import { editorContextMenu, emojiAtSelection } from '../editor/contextMenu'
+import { fieldSpellcheck } from '../editor/harper'
 import { dictationSpot } from '../editor/dictationSpot'
 import { markFieldMenu, watchFieldLeave } from '../editor/fieldMenu'
-import { hasActiveMenu } from '../activeMenu'
 import { MATH_FIELD_KEYBINDINGS } from '../editor/mathFields'
 import type { NoteCandidate } from '../editor/wikilink'
 import { settings } from '../settings'
@@ -76,19 +76,6 @@ const FIELD_KEYBINDINGS: SettingsBinding[] = [
     { id: 'outdent', run: indentLess },
 ]
 
-/** A picked emoji goes to the field or column that was right-clicked. */
-function insertEmoji(view: EditorView, char: string): boolean {
-    if (!view.dom.isConnected) return false
-    const { from, to } = view.state.selection.main
-    view.dispatch({
-        changes: { from, to, insert: char },
-        selection: { anchor: from + char.length },
-        userEvent: 'input',
-    })
-    view.focus()
-    return true
-}
-
 export type MarkdownFieldProps = {
     value: string
     onInput: (value: string) => void
@@ -105,6 +92,10 @@ export type MarkdownFieldProps = {
     /** `false` for text that cannot hold side by side columns: a comment is one line, and properties
      *  are not markdown. */
     columns?: false
+    /** `false` for text that is not prose, such as a file's properties: no spell check. */
+    spelling?: false
+    /** The text of the note this field's words belong to, for its own `spellcheck:` key (a comment). */
+    noteText?: () => string
     /** The confirm key (Enter by default) calls this instead of breaking the line, for a one-line
      *  field that sends what it holds (a comment reply). An open completion popup still takes it. */
     onEnter?: () => void
@@ -142,8 +133,8 @@ export type MarkdownFieldProps = {
  * The right-click menu is the note's (editor/contextMenu.ts) without the rows for notes, parts and
  * comments.
  *
- * Deliberately lighter than the full note Editor in what it still omits: Harper spell/grammar,
- * `![[…]]` embeds, and click-to-navigate links. `noteNames`/`tagNames`/`notePath` are optional —
+ * Deliberately lighter than the full note Editor in what it still omits:
+ * `![[…]]` embeds and click-to-navigate links. `noteNames`/`tagNames`/`notePath` are optional —
  * a caller that passes none simply gets empty candidate lists, so no wikilink/tag popup opens.
  * NOTE this is NOT otherwise the pre-shared-stack behaviour: every caller now also gets the `/`
  * insert menu, `:emoji:` completion, task-signifier completion, Enter list continuation, and
@@ -160,6 +151,9 @@ function MarkdownField(props: MarkdownFieldProps) {
     // What the field and each side by side column in it run beside the shared markdown stack.
     const fieldExtras = (): Extension[] => [
         followingSettingsKeymap(FIELD_KEYBINDINGS),
+        // A field draws no embeds or parts, so its menu offers none. Ahead of the keys below, since an
+        // open menu takes them first.
+        editorContextMenu({ insertEmoji: emojiAtSelection, pageRows: false }),
         // The confirm and dismiss keys (ui-confirm / ui-dismiss, rebindable) reach a caller's
         // onEnter / onEscape before the shared stack's Enter list continuation; an open
         // completion popup still takes them.
@@ -167,11 +161,6 @@ function MarkdownField(props: MarkdownFieldProps) {
             EditorView.domEventHandlers({
                 keydown: (e, v) => {
                     if (completionStatus(v.state) === 'active') return false
-                    // An open menu picks its row with the confirm key, which must not also type.
-                    if (hasActiveMenu() && isConfirmKey(e)) {
-                        e.preventDefault()
-                        return true
-                    }
                     if (props.onEnter && isConfirmKey(e)) {
                         e.preventDefault()
                         props.onEnter()
@@ -187,8 +176,7 @@ function MarkdownField(props: MarkdownFieldProps) {
             }),
         ),
         dictationSpot,
-        // A field draws no embeds or parts, so its menu offers none.
-        editorContextMenu({ insertEmoji, pageRows: false }),
+        ...(props.spelling === false ? [] : [fieldSpellcheck(props.noteText)]),
     ]
 
     onMount(() => {

@@ -43,6 +43,9 @@
 }
 .cell:focus-within textarea { color: var(--fg); caret-color: var(--accent); border-bottom: var(--rule); box-shadow: none; }
 .cell:focus-within .cell-md { visibility: hidden; }
+/* At rest the rendered text shows and wraps its own way, so the raw text's spelling lines
+   (editor/inputSpelling.ts, inline) would sit under other words. */
+.cell:not(.draft, :focus-within) textarea { background-image: none !important; }
 .cell textarea::placeholder { color: transparent; }
 .cell:focus-within textarea::placeholder { color: var(--text-muted); }
 

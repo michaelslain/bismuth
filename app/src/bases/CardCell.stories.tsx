@@ -3,7 +3,7 @@
 // Both interactive stories hold real state and assert it in play().
 import { createSignal } from 'solid-js'
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { expect, userEvent } from 'storybook/test'
+import { expect, userEvent, waitFor } from 'storybook/test'
 import CardCell from './CardCell'
 
 const meta = {
@@ -117,5 +117,18 @@ export const Draft: Story = {
         expect(canvasElement.querySelector('[data-testid="enters"]')!.textContent).toBe('0')
         await userEvent.keyboard('{Enter}')
         expect(canvasElement.querySelector('[data-testid="enters"]')!.textContent).toBe('1')
+    },
+}
+
+/** A misspelled word has its red line while the cell is edited; at rest the cell shows the rendered
+ *  card, without one. */
+export const Spelling: Story = {
+    args: { field: 'front', value: 'The **capital** of Itally', placeholder: 'front…' },
+    play: async ({ canvasElement }) => {
+        const ta = area(canvasElement)
+        await waitFor(() => expect(ta.style.backgroundImage).toContain('spelling'), { timeout: 20000 })
+        await expect(getComputedStyle(ta).backgroundImage).toBe('none')
+        ta.focus()
+        await expect(getComputedStyle(ta).backgroundImage).toContain('spelling')
     },
 }

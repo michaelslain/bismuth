@@ -7,7 +7,8 @@
 // frame before content appears, same as the real app.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal } from 'solid-js'
-import { expect, waitFor } from 'storybook/test'
+import { expect, fireEvent, waitFor, within } from 'storybook/test'
+import MenuHost from './_MenuHost'
 import MilkdownField from './MilkdownField'
 
 const meta = {
@@ -114,5 +115,31 @@ export const Autofocused: Story = {
         const el = await editable(canvasElement)
         await waitFor(() => expect(document.activeElement).toBe(el))
         expect(getComputedStyle(el).outlineStyle).toBe('none')
+    },
+}
+
+/** Try it: the red lines and the right-click fixes of a note, with nothing marked in code or a quote. The play
+ *  fixes the first word. */
+export const Spelling: Story = {
+    render: () => (
+        <MenuHost>
+            <Controlled
+                initial={'Ship the regenrated report, **diferent** from March.\n\n- run `mispeled --all`\n- tell anothr reader\n\n`bismuth` is regenrated\n\n> a mispeled quote\n'}
+            />
+        </MenuHost>
+    ),
+    play: async ({ canvasElement }) => {
+        const el = await editable(canvasElement)
+        const marked = () => [...el.querySelectorAll('[data-spelling]')].map(m => m.textContent)
+        await waitFor(() => expect(marked()).toEqual(['regenrated', 'diferent', 'anothr', 'regenrated']), { timeout: 20000 })
+        const word = el.querySelector('[data-spelling]')!
+        const box = word.getBoundingClientRect()
+        fireEvent.contextMenu(word, { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 })
+        // The system selects the word on a right-click; the menu's Enter must not type over it.
+        getSelection()!.selectAllChildren(word)
+        await within(document.body).findByText('→ regenerated')
+        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+        await waitFor(() => expect(el.textContent).toContain('Ship the regenerated report, diferent'))
+        await waitFor(() => expect(marked()).toEqual(['diferent', 'anothr', 'regenrated']), { timeout: 5000 })
     },
 }

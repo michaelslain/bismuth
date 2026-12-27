@@ -13,7 +13,6 @@
 // it reads as the same underline field as every other value control; a caller's `class` only
 // adjusts one instance.
 import { onCleanup, onMount } from 'solid-js'
-import { settings } from '../settings'
 import FormControl from './FormControl'
 import styles from './MilkdownField.module.css'
 import type {
@@ -60,7 +59,6 @@ function MilkdownField(props: {
             return createDocEditor({
                 root,
                 value: props.value ?? '',
-                spellcheck: settings.editor.spellcheck,
                 onChange: md => props.onChange(md),
                 onBlur: () => props.onBlur?.(),
             }).then(h => {

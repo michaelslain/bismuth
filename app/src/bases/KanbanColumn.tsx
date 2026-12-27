@@ -243,6 +243,7 @@ const KanbanColumn: Component<KanbanColumnProps> = props => (
                 <Show when={props.composing}>
                     <TextInput
                         multiline
+                        checkSpelling
                         class={styles.kbComposer}
                         value={props.draft}
                         placeholder="card title (⏎ add, esc close)"

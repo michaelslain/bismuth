@@ -21,6 +21,7 @@ import { columnHostFacet, columnPlace, setColumnPlace } from './columnHost'
 import { columnEdit, columnsIn, textChange } from './columnsDoc'
 import { externalReconcileSpec } from './reconcileDispatch'
 import { tableSelectionGuard } from './tableWidget'
+import { reorderAroundLine } from './taskFold'
 import { isShown, partGone, sameShown, sectionAt, showPart, showPartInColumn, shownPart } from './showPart'
 
 const DOM_GLOBALS = [
@@ -506,6 +507,60 @@ describe('showPart', () => {
         }
         expect(wrong.slice(0, 5).join('\n-----\n')).toBe('')
         expect(shown).toBeGreaterThan(2500)
+    })
+
+    test('a part named under a heading stays under that heading', () => {
+        const after = (doc: string, anchor: string, next: string) => {
+            const view = mount(doc, anchor)
+            reload(view, next)
+            return partGone(view.state) ? null : [shownPart(view.state)!.from, partText(view)]
+        }
+        const day = (name: string, notes = '') => `## ${name}\n\n### Notes\n${notes}`
+        const log = (...days: string[]) => `# Log\n\n${days.join('\n\n')}`
+        // the two days trade places in one write, with lines of their own, alike, and with none
+        for (const [mon, tue] of [['a', 'b'], ['- [ ] ', '- [ ] '], ['', '']]) {
+            const next = log(day('Tue', tue), day('Mon', mon))
+            expect(after(log(day('Mon', mon), day('Tue', tue)), 'Mon#Notes', next)).toEqual([
+                next.indexOf('### Notes', next.indexOf('## Mon')),
+                mon ? `### Notes\n${mon}` : '### Notes',
+            ])
+        }
+        // the day is taken out and another one written
+        for (const notes of ['', 'standup'])
+            expect(after(log(day('Mon', notes)), 'Mon#Notes', log(day('Wed', notes)))).toBeNull()
+        expect(after(log(day('Mon'), day('Tue')), 'Mon#Notes', log(day('Tue'), day('Wed')))).toBeNull()
+        // a heading above that the name does not give may change
+        expect(after(log(day('Mon', 'a')), 'Mon#Notes', log(day('Mon', 'a')).replace('# Log', '# Diary'))?.[1]).toBe('### Notes\na')
+        // typed on, so it is more than the name stands for
+        const view = mount(log(day('Mon', 'a'), day('Tue', 'b')), 'Mon#Notes')
+        type(view, { from: shownPart(view.state)!.to, insert: '\n\n### More\nc' })
+        reload(view, view.state.doc.toString().replace('## Mon', '## Wed'))
+        expect(partGone(view.state)).toBe(true)
+    })
+
+    test('a task typed under one shown done task keeps the part when the list is put in order', () => {
+        const inOrder = (doc: string, typed = '\n- [ ] b') => {
+            const view = mount(doc, '^t')
+            type(view, { from: shownPart(view.state)!.to, insert: typed })
+            const line = view.state.doc.lineAt(shownPart(view.state)!.to).number
+            view.dispatch(reorderAroundLine(view.state, line)!)
+            return view
+        }
+        expect(partText(inOrder('- [x] a ^t'))).toBe('- [ ] b\n- [x] a ^t')
+        expect(partText(inOrder('- [ ] z\n- [x] a ^t'))).toBe('- [ ] b\n- [x] a ^t')
+        expect(partText(inOrder('intro\n\n- [ ] z\n- [x] a ^t\n- [x] y\n\nend'))).toBe('- [ ] b\n- [x] a ^t')
+        // a line indented under a task moves with it, also when another task has one that reads the same
+        const nested = inOrder('- [x] a ^t\n    - note\n- [ ] z\n    - note')
+        expect(nested.state.doc.toString()).toBe('- [ ] b\n- [ ] z\n    - note\n- [x] a ^t\n    - note')
+        expect(partText(nested)).toBe('- [ ] b\n- [ ] z\n    - note\n- [x] a ^t\n    - note')
+        // a line of the list that now stands between the two shows with them
+        const between = inOrder('- [x] y\n- [x] a ^t\n- [ ] c')
+        expect(between.state.doc.toString()).toBe('- [ ] b\n- [ ] c\n- [x] y\n- [x] a ^t')
+        expect(partText(between)).toBe('- [ ] b\n- [ ] c\n- [x] y\n- [x] a ^t')
+        // typing goes on in it
+        const { from } = shownPart(between.state)!
+        type(between, { from: from + 7, insert: '!' })
+        expect(partText(between)).toStartWith('- [ ] b!\n')
     })
 
     test('a selection outside after a change on disk moves into the part', () => {

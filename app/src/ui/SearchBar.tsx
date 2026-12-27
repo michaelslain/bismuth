@@ -72,6 +72,7 @@ function SearchBar(props: SearchBarProps) {
             <input
                 ref={local.inputRef}
                 class={styles['search-bar-input']}
+                spellcheck={false}
                 placeholder={local.placeholder}
                 aria-label={local['aria-label']}
                 aria-activedescendant={local['aria-activedescendant']}

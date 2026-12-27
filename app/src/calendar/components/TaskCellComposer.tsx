@@ -101,6 +101,7 @@ const TaskCellComposer: Component<TaskCellComposerProps> = props => {
                     />
                     <TextInput
                         plain
+                        checkSpelling
                         class={styles.input}
                         value={text()}
                         onInput={setText}

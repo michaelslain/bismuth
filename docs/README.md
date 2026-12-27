@@ -73,6 +73,7 @@ bun run build:app
 - [Authoring pages](editor/page-authoring.md) — for agents: the steps, a working page, where each part's keys are, and `bismuth note check`
 - [The graph block](editor/graph-block.md) — a ` ```graph ` fence that renders an editable graph inside a note
 - [Comments in notes](editor/comments.md) — `%%text%%` remarks in a note, marked `[n]` with threads as sidenotes in the margin; the AI replies through `bismuth comment`
+- [Spell check](editor/spell-check.md) — the red line under a misspelled word, its fixes and your dictionary
 - [Dictation](editor/dictation.md) — talk, and the words are typed at the cursor
 - [Template tokens and daily notes](templates/syntax.md) — `{{date}}`-style tokens, templates, and the daily note
 

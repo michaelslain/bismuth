@@ -9,13 +9,14 @@
 // (an empty editor whose autosave fired would overwrite the note's frontmatter), so a story
 // that only shows a spinner would be verifying that failure mode, not the editor.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
 import { EditorView } from '@codemirror/view'
 import { CardEditor } from './CardEditor'
 import { SAMPLE_ROWS } from '../ui/_baseFixtures'
 import { api } from '../api'
 import { settings, setSettings } from '../settings'
 import { spyApi } from './_apiSpy'
+import MenuHost from '../ui/_MenuHost'
 
 const meta = {
     title: 'Bases/CardEditor',
@@ -335,5 +336,42 @@ export const WriteFails: Story = {
                 /couldn't save/i,
             ),
         )
+    },
+}
+
+/** A misspelled word in a card has a note's red line and fixes. The menu's Enter picks the fix and
+ *  does not also break the line. */
+export const Spelling: Story = {
+    render: () => (
+        <MenuHost>
+            <Frame>
+                <CardEditor path={SAMPLE_ROWS[0].file.path} title={SAMPLE_ROWS[0].file.name} mode="body" />
+            </Frame>
+        </MenuHost>
+    ),
+    play: async ({ canvasElement }) => {
+        const content = await waitFor(() => {
+            const el = canvasElement.querySelector<HTMLElement>('.cm-content')
+            if (!el) throw new Error('no editor yet')
+            return el
+        })
+        const view = EditorView.findFromDOM(content)!
+        view.focus()
+        const text = 'Ship the regenrated plan\n\n'
+        view.dispatch({ changes: { from: 0, insert: text }, selection: { anchor: text.indexOf('rated') } })
+        const word = await waitFor(
+            () => {
+                const el = canvasElement.querySelector('.spell-mark')
+                expect(el?.textContent).toBe('regenrated')
+                return el!
+            },
+            { timeout: 20000 },
+        )
+        const box = word.getBoundingClientRect()
+        fireEvent.contextMenu(word, { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 })
+        await within(document.body).findByText('→ regenerated')
+        content.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+        await waitFor(() => expect(view.state.doc.line(1).text).toBe('Ship the regenerated plan'))
+        await expect(view.state.doc.line(2).text).toBe('')
     },
 }

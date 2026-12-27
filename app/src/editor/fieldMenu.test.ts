@@ -14,7 +14,9 @@ beforeAll(async () => {
         saved.set(name, Object.getOwnPropertyDescriptor(globals, name))
         globals[name] = name === 'window' ? dom : dom[name]
     }
-    fieldMenu = await import('./fieldMenu')
+    // its own copy: the module takes the window it finds as it loads, and another file may have loaded it
+    const own = './fieldMenu?own'
+    fieldMenu = await import(own)
 })
 afterAll(() => {
     closeActiveMenu()

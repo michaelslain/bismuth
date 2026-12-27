@@ -25,7 +25,8 @@ import {
     type TransactionSpec,
 } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, type DecorationSet } from '@codemirror/view'
-import { allSections, findSectionLines } from '../../../core/src/noteSection'
+import { allSections, findSectionLines, headingName } from '../../../core/src/noteSection'
+import { taskBlockOrder } from '../../../core/src/taskReorder'
 import { columnHostFacet, columnPlace, setColumnPlace } from './columnHost'
 import { columnsIn } from './columnsDoc'
 import { ExternalReload } from './reconcileDispatch'
@@ -213,8 +214,40 @@ function sectionAfter(before: Section[], after: Section[], mine: Section): Secti
     return found.length === 1 ? found[0]! : null
 }
 
+/** Whether line `at` is under the headings `anchor` names above its last one (`Mon` in `Mon#Notes`). */
+function underNamed(sections: Section[], anchor: string, at: number): boolean {
+    const parents = anchor.split('#').filter(h => h.trim()).slice(0, -1).map(headingName)
+    let found = 0
+    for (const s of sections) if (s.from < at && s.to > at && s.name === parents[found]) found++
+    return found === parents.length
+}
+
 const headingsIn = (sections: Section[], part: Lines) =>
     sections.filter(s => s.from >= part.from && s.from < part.to).map(s => `${s.level} ${s.name}`).join('\n')
+
+/** Where the part's lines are after the app put the task list around them in order (taskFold.ts), null
+ *  for any other change. Lines of the list that now stand between them show with them. */
+function afterTaskOrder(tr: Transaction, part: Lines): Lines | null {
+    if (tr.annotation(ExternalReload)) return null
+    const swaps: { from: number; to: number; insert: string }[] = []
+    tr.changes.iterChanges((from, to, _fromB, _toB, insert) => swaps.push({ from, to, insert: insert.toString() }), true)
+    const [swap, ...more] = swaps
+    if (!swap || more.length) return null
+    const { doc } = tr.startState
+    const old = doc.sliceString(swap.from, swap.to)
+    const a = old.split('\n')
+    const order = taskBlockOrder(a)
+    if (old === swap.insert || order.map(i => a[i]).join('\n') !== swap.insert) return null
+    const top = doc.lineAt(swap.from).number - 1
+    const inPart = a.map((_, i) => i).filter(i => i + top >= part.from && i + top < part.to)
+    if (!inPart.length) return null
+    const places = inPart.map(i => order.indexOf(i))
+    // lines of the part outside the list stay where they were
+    return {
+        from: Math.min(part.from < top ? part.from : Infinity, top + Math.min(...places)),
+        to: Math.max(part.to > top + a.length ? part.to : 0, top + Math.max(...places) + 1),
+    }
+}
 
 /** The part after a change that was not typed in it, null when it is gone or nothing tells which text
  *  it is now. A doubt is always null: what is typed next must never go into another part. */
@@ -247,14 +280,19 @@ function followed(anchor: string, part: Part, tr: Transaction): Part | null {
         const once = [a, b].every(lines => lines.filter(l => l.trimEnd().endsWith(id)).length === 1)
         if (same(findSectionLines(a, id), core)) return once ? padded(findSectionLines(b, id)) : null
     }
+    const ordered = afterTaskOrder(tr, core)
+    if (ordered) return padded(ordered)
     const before = sectionsOf(a)
     const after = sectionsOf(b)
     const mine = before.find(s => same(s, core))
-    if (mine) return padded(sectionAfter(before, after, mine))
+    const wasUnder = underNamed(before, anchor, core.from)
+    const stillUnder = (all: Section[]) => all.filter(s => !wasUnder || underNamed(all, anchor, s.from))
+    if (mine) return padded(sectionAfter(stillUnder(before), stillUnder(after), mine))
     // More than a name stands for, since the person typed on: it is where its first and last line are,
     // with the same headings in between.
     const near = followLines(a, b, core)
     if (!near || headingsIn(after, near) !== headingsIn(before, core)) return null
+    if (wasUnder && !underNamed(after, anchor, near.from)) return null
     const ends = a[core.from] === b[near.from] && a[core.to - 1] === b[near.to - 1]
     if (!ends) return null
     // a template gives other parts the same headings and ends: then every line has to be there

@@ -8,7 +8,7 @@
 // changed face between writing it and reading it back.
 // A component with no story is invisible to visual verification, which is to say untested.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { expect, userEvent, waitFor } from 'storybook/test'
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
 import { createSignal } from 'solid-js'
 import { EditorView } from '@codemirror/view'
 import type { MemoryCandidate } from '../../../core/src/memoryRef'
@@ -16,6 +16,7 @@ import { ChatComposer, type ComposerHandle } from './ChatComposer'
 import { expectProseFace, expectFamilyReallyLoaded } from '../ui/_fontFace'
 import './ChatComposer.module.css'
 import ChatTextBubble from './ChatTextBubble'
+import MenuHost from '../ui/_MenuHost'
 import { noteProseReady } from '../ui/_noteProseReady'
 
 const meta = {
@@ -311,5 +312,28 @@ export const SentReferences: Story = {
         )
         await expect(canvasElement.textContent).toMatch(/~5 min/)
         await expect(canvasElement.querySelector('.cm-strike')).not.toBeNull()
+    },
+}
+
+/** Try it: a misspelled word in a message has a note's red line, and a right-click on it gives the
+ *  fixes, which the keyboard picks from too. A mentioned file and a slash command are not marked. */
+export const Spelling: Story = {
+    render: () => (
+        <MenuHost>
+            <Composer initial="/recal @drafts/regenrated.md and tell me wich part is diferent" />
+        </MenuHost>
+    ),
+    play: async ({ canvasElement }) => {
+        const marks = () => [...canvasElement.querySelectorAll('.spell-mark')]
+        await waitFor(() => expect(marks().map(m => m.textContent)).toEqual(['wich', 'diferent']), { timeout: 20000 })
+        const box = marks()[1]!.getBoundingClientRect()
+        fireEvent.contextMenu(marks()[1]!, { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 })
+        await within(document.body).findByText('→ different')
+        // The composer keeps the focus, and an open menu takes its keys: Tab to the second fix, Enter
+        const content = canvasElement.querySelector('.cm-content')!
+        for (const key of ['Tab', 'Enter'])
+            content.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+        await waitFor(() => expect(content.textContent).toContain('part is divergent'))
+        await waitFor(() => expect(marks().map(m => m.textContent)).toEqual(['wich']), { timeout: 5000 })
     },
 }

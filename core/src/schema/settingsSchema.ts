@@ -309,7 +309,7 @@ export const SETTINGS_SCHEMA: Schema = {
         spellcheck: {
             type: 'boolean',
             default: true,
-            doc: 'Spell check the note body (Harper). A note\'s own `spellcheck:` frontmatter key overrides this for that note.',
+            doc: 'Spell check notes and the other fields that hold prose (Harper). A note\'s own `spellcheck:` frontmatter key overrides this for that note.',
         },
         findAsksAi: {
             type: 'boolean',
@@ -319,7 +319,7 @@ export const SETTINGS_SCHEMA: Schema = {
         grammarCheck: {
             type: 'boolean',
             default: false,
-            doc: 'Grammar + style check the note body (Harper). Independent of spellcheck; off by default.',
+            doc: 'Grammar + style check in notes and the other fields that hold prose (Harper). Independent of spellcheck; off by default.',
         },
         noteEmbed: {
             type: enumType(['heading', 'line', 'box', 'plain']),

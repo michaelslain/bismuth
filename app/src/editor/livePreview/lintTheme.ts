@@ -1,5 +1,6 @@
 // app/src/editor/livePreview/lintTheme.ts
 import type { ThemeSpec } from './themeSpec'
+import { squiggleBackground } from '../squiggle'
 
 export const lintTheme: ThemeSpec = {
     '.cm-diagnostic-error': { 'border-left': '3px solid var(--danger)' },
@@ -11,16 +12,7 @@ export const lintTheme: ThemeSpec = {
     '.cm-lintRange-error': { background: 'none' },
     '.cm-lintRange-warning': { background: 'none' },
     '.cm-lintRange-info': { background: 'none' },
-    '.spell-mark': {
-        background:
-            'url(\'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4"><path d="M0 3 Q2 1 4 3 T8 3" fill="none" stroke="%23ff9ea0" stroke-width="1.1"/></svg>\') left bottom repeat-x',
-    },
-    '.grammar-mark': {
-        background:
-            'url(\'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4"><path d="M0 3 Q2 1 4 3 T8 3" fill="none" stroke="%238fb4ff" stroke-width="1.1"/></svg>\') left bottom repeat-x',
-    },
-    '.property-mark': {
-        background:
-            'url(\'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4"><path d="M0 3 Q2 1 4 3 T8 3" fill="none" stroke="%23b89cff" stroke-width="1.1"/></svg>\') left bottom repeat-x',
-    },
+    '.spell-mark': { background: squiggleBackground('spelling') },
+    '.grammar-mark': { background: squiggleBackground('grammar') },
+    '.property-mark': { background: squiggleBackground('property') },
 }

@@ -22,6 +22,7 @@ const PromptInput: Component<PromptInputProps> = props => {
             </Text>
             <TextInput
                 plain
+                checkSpelling
                 class={styles.input}
                 value={local.value}
                 onInput={local.onInput}

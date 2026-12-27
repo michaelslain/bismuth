@@ -195,6 +195,7 @@ const ChatQuestionCard: Component<ChatQuestionCardProps> = props => {
                                             checked={!!sel.other[qi()].trim()}
                                         />
                                         <TextInput
+                                            checkSpelling
                                             class={styles['chat-question-other']}
                                             placeholder="other…"
                                             value={sel.other[qi()]}

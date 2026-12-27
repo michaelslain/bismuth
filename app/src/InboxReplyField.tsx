@@ -96,6 +96,7 @@ const InboxReplyField: Component<InboxReplyFieldProps> = props => {
                 <TextInput
                     multiline
                     plain
+                    checkSpelling
                     rows={1}
                     ref={el => {
                         field = el

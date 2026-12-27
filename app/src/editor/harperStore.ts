@@ -3,7 +3,7 @@
 // lints. Moves into settings.yaml after Fan-out C's settings migration lands.
 // Pure-ish: storage is injectable so the logic is unit-tested headless.
 
-const KEY = 'three-brains.harper'
+export const HARPER_KEY = 'three-brains.harper'
 
 export interface HarperState {
     words: string[] // personal dictionary words (-> WorkerLinter.importWords)
@@ -22,7 +22,7 @@ export function __setStorage(s: Storage): void {
 export function loadHarperState(): HarperState {
     if (!storage) return { words: [], ignoredLints: [] }
     try {
-        const raw = storage.getItem(KEY)
+        const raw = storage.getItem(HARPER_KEY)
         if (!raw) return { words: [], ignoredLints: [] }
         const parsed = JSON.parse(raw) as Partial<HarperState>
         return {
@@ -38,7 +38,7 @@ export function loadHarperState(): HarperState {
 
 function save(state: HarperState): void {
     if (!storage) return
-    storage.setItem(KEY, JSON.stringify(state))
+    storage.setItem(HARPER_KEY, JSON.stringify(state))
 }
 
 /** Canonical form of a personal-dictionary word. Harper treats a *lowercase*

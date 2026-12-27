@@ -7,8 +7,9 @@
 // and font is undefined, so the panel renders unpadded in the browser's default serif and measures
 // too short for its window.
 import '../global.css'
-import { onCleanup, onMount, type Component } from 'solid-js'
+import { Show, createSignal, onCleanup, onMount, type Component } from 'solid-js'
 import { api } from '../api'
+import { registerContextMenuEvents, type EditorMenuState } from '../app/registerContextMenuEvents'
 import { useSettingsCssVars } from '../app/useSettingsCssVars'
 import { ambientMood } from '../daemon/ambientMood'
 import { dueCount, refreshDaemonPages } from '../daemon/daemonInboxApi'
@@ -16,11 +17,21 @@ import { daemonSnapshotLoaded, refreshDaemonSnapshot } from '../daemon/daemonSna
 import { NEW_CHAT, hideJotPanel, openPageFromPanel, resizeJotPanel } from '../menuBar/shell'
 import { settings } from '../settings'
 import { INBOX_TAB } from '../tabIds'
+import { ContextMenu } from '../ui/ContextMenu'
 import DaemonPanel from './DaemonPanel'
 
 const JotWindow: Component = () => {
     useSettingsCssVars()
     let panel: HTMLDivElement | undefined
+    // The field's right-click menu for a misspelled word. App shows it in the main window.
+    const [menu, setMenu] = createSignal<EditorMenuState | null>(null)
+    onMount(() => registerContextMenuEvents({ setEditorMenu: setMenu, runEmojiLibrary: async () => {} }))
+    onMount(() => {
+        // The window hides when it loses the focus, and opens next time ready to type.
+        const close = () => setMenu(null)
+        window.addEventListener('blur', close)
+        onCleanup(() => window.removeEventListener('blur', close))
+    })
 
     const refresh = () => {
         if (!settings.daemon.enabled) return
@@ -45,17 +56,22 @@ const JotWindow: Component = () => {
     })
 
     return (
-        <DaemonPanel
-            ref={el => (panel = el)}
-            mood={ambientMood()}
-            loading={settings.daemon.enabled && !daemonSnapshotLoaded()}
-            toReview={settings.daemon.enabled ? dueCount() : 0}
-            onFile={async text => (await api.jot(text)).place}
-            onFiled={() => void hideJotPanel()}
-            onNewChat={() => void openPageFromPanel(NEW_CHAT)}
-            onOpenInbox={() => void openPageFromPanel(INBOX_TAB)}
-            onClose={() => void hideJotPanel()}
-        />
+        <>
+            <DaemonPanel
+                ref={el => (panel = el)}
+                mood={ambientMood()}
+                loading={settings.daemon.enabled && !daemonSnapshotLoaded()}
+                toReview={settings.daemon.enabled ? dueCount() : 0}
+                onFile={async text => (await api.jot(text)).place}
+                onFiled={() => void hideJotPanel()}
+                onNewChat={() => void openPageFromPanel(NEW_CHAT)}
+                onOpenInbox={() => void openPageFromPanel(INBOX_TAB)}
+                onClose={() => void hideJotPanel()}
+            />
+            <Show when={menu()}>
+                {m => <ContextMenu x={m().x} y={m().y} items={m().items} onClose={() => setMenu(null)} />}
+            </Show>
+        </>
     )
 }
 

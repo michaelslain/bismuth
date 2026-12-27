@@ -55,6 +55,7 @@ const CardCell: Component<CardCellProps> = props => {
             <TextInput
                 multiline
                 plain
+                checkSpelling
                 ref={el => props.inputRef?.(el)}
                 value={props.draft ? props.value : val()}
                 placeholder={props.placeholder}

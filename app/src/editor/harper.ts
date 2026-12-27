@@ -3,14 +3,19 @@
 // import this from core/ (the $bunfs WASM path bug). The pure offset/body/store
 // logic lives in sibling modules and is unit-tested headless; this file is the glue.
 //
+// `checkText` is the check itself, for any text. A CodeMirror editor draws what it finds through
+// `harperSpellcheck` (a note) or `fieldSpellcheck` (every other markdown field); the plain inputs
+// (editor/inputSpelling.ts) and the rich-text field (milkdown/spelling.ts) draw it themselves.
+//
 // Diagnostics carry quick-fix actions; the right-click menu that surfaces them is
 // the shared editorContextMenu (editor/contextMenu.ts), so spelling, grammar, and
 // property menus all look identical. Hover tooltips are suppressed (tooltipFilter).
+import { createEffect, createRoot, on } from 'solid-js'
 import { linter, type Diagnostic, type Action } from '@codemirror/lint'
 import { syntaxTree } from '@codemirror/language'
-import type { EditorView } from '@codemirror/view'
+import { ViewPlugin, type EditorView } from '@codemirror/view'
 import type { Extension } from '@codemirror/state'
-import { WorkerLinter, Dialect, type Lint } from 'harper.js'
+import { WorkerLinter, Dialect, SuggestionKind, type Lint } from 'harper.js'
 // Harper 2.x requires a BinaryModule to construct a Linter. The `harper.js/binary`
 // subpath ships a ready-made module that loads the WASM from its own URL — which is
 // exactly why vite.config.ts excludes `harper.js` from pre-bundling (so the WASM
@@ -18,6 +23,7 @@ import { WorkerLinter, Dialect, type Lint } from 'harper.js'
 import { binary } from 'harper.js/binary'
 import { scalarToUtf16 } from './harperOffsets'
 import {
+    HARPER_KEY,
     loadHarperState,
     addWord,
     removeWord,
@@ -25,8 +31,10 @@ import {
     normalizeDictWord,
 } from './harperStore'
 import { columnHostFacet, noteViewOf } from './columnHost'
-import { relintNeedsRefresh } from './relint'
+import { relintNeedsRefresh, requestRelint } from './relint'
 import { relintAllEditors } from '../editorRegistry'
+import { settings } from '../settings'
+import { inAddress, inQuote } from './address'
 import { spellingOn, spellcheckKeyChange } from './noteSpellcheck'
 
 // markClass per Harper diagnostic, chosen by lint kind: spelling vs grammar. Drives
@@ -44,6 +52,27 @@ export interface HarperOpts {
     spelling: boolean
     grammar: boolean
 }
+
+/** One thing the checker found in a text, at UTF-16 offsets of that text. */
+export type TextMark = {
+    from: number
+    to: number
+    /** The text at [from, to) when it was checked: a fix applies only while it still stands there. */
+    flagged: string
+    /** Spelling (a red line), else grammar or style (a blue one). */
+    spelling: boolean
+    message: string
+    fixes: TextFix[]
+}
+
+/** A row of the right-click menu: new words for the mark, or something to do. */
+export type TextFix = { name: string } & (
+    | { replacement: string; run?: undefined }
+    | { run: () => void; replacement?: undefined }
+)
+
+/** Which kinds of mark to give. */
+export type TextCheck = { spelling: boolean; grammar: boolean }
 
 /** Spelling lints (vs grammar/style/agreement). Drives both the squiggle color
  *  and the independent spelling/grammar enable gates. */
@@ -103,6 +132,50 @@ function prewarmOnIdle(): void {
     else setTimeout(start, 600)
 }
 
+const recheckers = new Set<() => void>()
+
+/** `check` runs when the same text may give other marks: a word added or removed, a mark ignored, a
+ *  setting changed. Returns what takes it off again. */
+export function onRecheck(check: () => void): () => void {
+    recheckers.add(check)
+    return () => void recheckers.delete(check)
+}
+
+function recheckAll(): void {
+    relintAllEditors()
+    recheckFields()
+}
+
+function recheckFields(): void {
+    for (const check of [...recheckers]) check()
+}
+
+// A note's editor is built anew when a setting changes; a field lives on.
+createRoot(() =>
+    createEffect(
+        on(() => [settings.editor.spellcheck, settings.editor.grammarCheck], recheckFields, { defer: true }),
+    ),
+)
+
+/** Put the saved dictionary into the live linter: it can add words but not take one out. */
+async function reloadDictionary(): Promise<void> {
+    // Normalize + dedupe the way ensureSetup does, so re-importing can't regress a legacy
+    // capitalized entry from case-insensitive back to case-sensitive.
+    const words = [...new Set(loadHarperState().words.map(normalizeDictWord).filter(Boolean))]
+    await ensureSetup()
+    const inst = getLinter()
+    await inst.clearWords()
+    if (words.length) await inst.importWords(words)
+    recheckAll()
+}
+
+// The jot panel is a window of its own that stays loaded, so a word added in either window reaches
+// the other one's linter here.
+if (typeof window !== 'undefined')
+    window.addEventListener('storage', e => {
+        if (e.key === HARPER_KEY && setupPromise) void reloadDictionary()
+    })
+
 /** Add a word to the personal dictionary and apply it everywhere: persist it, import
  *  it into the live linter, and re-lint every open editor so its squiggles clear at
  *  once. The single entry point for both the right-click action and the dictionary
@@ -113,7 +186,7 @@ export async function addDictionaryWord(word: string): Promise<void> {
     addWord(w)
     await ensureSetup()
     await getLinter().importWords([w])
-    relintAllEditors()
+    recheckAll()
 }
 
 /** Remove a user-added word from the personal dictionary and apply it everywhere:
@@ -122,19 +195,7 @@ export async function addDictionaryWord(word: string): Promise<void> {
  *  clearWords() + re-import of the survivors. Never touches the curated dictionary. */
 export async function removeDictionaryWord(word: string): Promise<void> {
     removeWord(normalizeDictWord(word))
-    // Normalize + dedupe the survivors the same way ensureSetup does, so re-importing
-    // them can't regress a legacy capitalized entry from case-insensitive back to
-    // case-sensitive (clearWords wiped the normalized form ensureSetup had loaded).
-    const remaining = [
-        ...new Set(
-            loadHarperState().words.map(normalizeDictWord).filter(Boolean),
-        ),
-    ]
-    await ensureSetup()
-    const inst = getLinter()
-    await inst.clearWords()
-    if (remaining.length) await inst.importWords(remaining)
-    relintAllEditors()
+    await reloadDictionary()
 }
 
 // Minimal slice of EditorView we need to re-validate a span at apply time.
@@ -160,87 +221,90 @@ export function spanStillMatches(
     return doc.sliceString(from, to) === flagged
 }
 
-/** Map one Harper Lint (scalar-indexed, relative to the linted body slice) to a
- *  CM Diagnostic at absolute document offsets, with quick-fix + dict/ignore actions. */
-function lintToDiagnostic(
-    view: EditorView,
-    bodyText: string,
-    bodyFrom: number,
-    lint: Lint,
-): Diagnostic {
+/** One Harper Lint (scalar-indexed) as a mark at UTF-16 offsets of `text`, with its fixes. */
+function markOf(text: string, lint: Lint): TextMark {
     const span = lint.span()
-    // Harper offsets are Unicode scalars relative to bodyText; remap to UTF-16,
-    // then shift by the body's absolute start offset in the full document.
-    const from = bodyFrom + scalarToUtf16(bodyText, span.start)
-    const to = bodyFrom + scalarToUtf16(bodyText, span.end)
-    const flagged = view.state.doc.sliceString(from, to)
-    // Spelling vs grammar/style/agreement — reused for both the squiggle color
-    // (markClass) and the "Add to dictionary" gate.
-    const isSpelling = isSpellingLint(lint)
-
-    const actions: Action[] = []
-    for (const sug of lint.suggestions()) {
-        const replacement = sug.get_replacement_text()
-        actions.push({
-            name: replacement === '' ? 'Remove' : `→ ${replacement}`,
-            apply(v: EditorView) {
-                // These quick-fixes are surfaced out-of-band via the shared right-click
-                // menu, so CM's diagnostic pipeline doesn't remap/clear them when the doc
-                // changes between lint resolution and apply. Re-validate the span: only
-                // dispatch if it still holds the originally-flagged text, else no-op.
-                if (spanStillMatches(v, from, to, flagged)) {
-                    v.dispatch({ changes: { from, to, insert: replacement } })
-                }
-            },
-        })
-    }
+    const from = scalarToUtf16(text, span.start)
+    const to = scalarToUtf16(text, span.end)
+    const flagged = text.slice(from, to)
+    const spelling = isSpellingLint(lint)
+    const fixes: TextFix[] = lint.suggestions().map(sug => {
+        const text = sug.get_replacement_text()
+        const replacement = sug.kind() === SuggestionKind.InsertAfter ? flagged + text : text
+        return { name: replacement === '' ? 'Remove' : `→ ${replacement}`, replacement }
+    })
     // "Add to dictionary" only for spelling lints — adding a multi-word grammar
     // phrase (e.g. "a apple") as a dictionary word is meaningless and pollutes the
     // user dictionary.
-    if (isSpelling && flagged) {
-        actions.push({
-            name: 'Add to dictionary',
-            apply() {
-                // Persist + import into the live linter + re-lint all open editors via the
-                // shared entry point (normalizes to the canonical lowercase form internally).
-                void addDictionaryWord(flagged)
-            },
-        })
-    }
+    if (spelling && flagged)
+        fixes.push({ name: 'Add to dictionary', run: () => void addDictionaryWord(flagged) })
     // "Ignore" this specific lint: persist its exported ignore blob.
-    actions.push({
+    fixes.push({
         name: 'Ignore',
-        apply() {
+        run: () => {
             const inst = getLinter()
             void (async () => {
-                await inst.ignoreLint(bodyText, lint)
+                await inst.ignoreLint(text, lint)
                 addIgnoredLint(await inst.exportIgnoredLints())
-                relintAllEditors()
+                recheckAll()
             })()
         },
     })
-    // Spell check off for the whole note: writes `spellcheck: false` into its frontmatter,
-    // and the doc change re-lints it clean.
-    if (isSpelling) {
-        actions.push({
-            name: 'Spell check off for this note',
-            apply(v: EditorView) {
-                const note = noteViewOf(v)
-                const change = spellcheckKeyChange(note.state.doc.toString(), false)
-                if (change) note.dispatch({ changes: change })
-            },
-        })
-    }
+    return { from, to, flagged, spelling, message: lint.message(), fixes }
+}
 
+/** What the checker finds in `text`, read as markdown, of the kinds asked for. */
+export async function checkText(text: string, { spelling, grammar }: TextCheck): Promise<TextMark[]> {
+    if ((!spelling && !grammar) || !text.trim()) return []
+    await ensureSetup()
+    const lints = await getLinter().lint(text, { language: 'markdown' })
+    return lints.filter(l => (isSpellingLint(l) ? spelling : grammar)).map(l => markOf(text, l))
+}
+
+/** What a field outside a note shows for its text: the kinds the settings turn on, and nothing inside
+ *  a quote, a path, an address, a link or a mention. */
+export async function checkField(text: string, spelling = settings.editor.spellcheck): Promise<TextMark[]> {
+    const marks = await checkText(text, { spelling, grammar: settings.editor.grammarCheck })
+    return marks.filter(m => !inQuote(text, m.from) && !(m.spelling && inAddress(text, m.from)))
+}
+
+/** A mark as a CodeMirror diagnostic, its offsets moved by where the checked text starts. */
+function toDiagnostic(mark: TextMark, offset: number): Diagnostic {
+    const from = offset + mark.from
+    const to = offset + mark.to
     return {
         from,
         to,
         severity: 'error',
-        message: lint.message(),
+        message: mark.message,
         // Spelling → red, everything else Harper flags (grammar/style/agreement…) → blue.
-        markClass: isSpelling ? SPELL_MARK : GRAMMAR_MARK,
-        actions,
+        markClass: mark.spelling ? SPELL_MARK : GRAMMAR_MARK,
+        actions: mark.fixes.map(
+            ({ name, replacement, run }): Action => ({
+                name,
+                apply(v: EditorView) {
+                    if (replacement === undefined) return run()
+                    // These quick-fixes are surfaced out-of-band via the shared right-click
+                    // menu, so CM's diagnostic pipeline doesn't remap/clear them when the doc
+                    // changes between lint resolution and apply. Re-validate the span: only
+                    // dispatch if it still holds the originally-flagged text, else no-op.
+                    if (spanStillMatches(v, from, to, mark.flagged))
+                        v.dispatch({ changes: { from, to, insert: replacement } })
+                },
+            }),
+        ),
     }
+}
+
+/** Spell check off for the whole note: writes `spellcheck: false` into its frontmatter, and the doc
+ *  change re-lints it clean. */
+const offForNote: Action = {
+    name: 'Spell check off for this note',
+    apply(v: EditorView) {
+        const note = noteViewOf(v)
+        const change = spellcheckKeyChange(note.state.doc.toString(), false)
+        if (change) note.dispatch({ changes: change })
+    },
 }
 
 /** True iff [from, to) intersects a Markdown Blockquote node in the syntax tree.
@@ -264,35 +328,12 @@ function inBlockquote(view: EditorView, from: number, to: number): boolean {
     return hit
 }
 
-export function harperSpellcheck(opts: HarperOpts): Extension {
-    if (opts.spelling || opts.grammar) prewarmOnIdle()
+/** The checker as a CodeMirror extension; `source` gives the marks of a view's text. */
+function proseLinter(source: (view: EditorView) => Promise<Diagnostic[]>): Extension {
     return linter(
-        async (view): Promise<Diagnostic[]> => {
-            const doc = view.state.doc.toString()
-            // The note's own `spellcheck:` key overrides editor.spellcheck for this note.
-            const spelling = spellingOn(noteViewOf(view).state.doc.toString(), opts.spelling)
-            if (!spelling && !opts.grammar) return []
-            await ensureSetup()
-            // a column has no properties: all of it is body
-            const { from, to } = view.state.facet(columnHostFacet)
-                ? { from: 0, to: doc.length }
-                : opts.getBodyRange(doc)
-            if (to <= from) return []
-            const bodyText = doc.slice(from, to)
-            const lints = await getLinter().lint(bodyText, {
-                language: 'markdown',
-            })
-            // Surface only the categories the user enabled — spelling and grammar
-            // toggle independently (editor.spellcheck / editor.grammarCheck).
-            const visible = lints.filter(l =>
-                isSpellingLint(l) ? spelling : opts.grammar,
-            )
-            // Drop diagnostics inside Markdown blockquotes (`> …`): quoted prose isn't the
-            // user's own writing, so spell/grammar squiggles there are noise (always on).
-            return visible
-                .map(l => lintToDiagnostic(view, bodyText, from, l))
-                .filter(d => !inBlockquote(view, d.from, d.to))
-        },
+        // Drop diagnostics inside Markdown blockquotes (`> …`): quoted prose isn't the
+        // user's own writing, so spell/grammar squiggles there are noise (always on).
+        async view => (await source(view)).filter(d => !inBlockquote(view, d.from, d.to)),
         {
             delay: 400,
             // "Add to dictionary" / "Ignore" mutate linter state without editing the doc,
@@ -304,4 +345,40 @@ export function harperSpellcheck(opts: HarperOpts): Extension {
             tooltipFilter: () => [],
         },
     )
+}
+
+export function harperSpellcheck(opts: HarperOpts): Extension {
+    if (opts.spelling || opts.grammar) prewarmOnIdle()
+    return proseLinter(async view => {
+        const doc = view.state.doc.toString()
+        // The note's own `spellcheck:` key overrides editor.spellcheck for this note.
+        const spelling = spellingOn(noteViewOf(view).state.doc.toString(), opts.spelling)
+        // a column has no properties: all of it is body
+        const { from, to } = view.state.facet(columnHostFacet)
+            ? { from: 0, to: doc.length }
+            : opts.getBodyRange(doc)
+        const marks = await checkText(doc.slice(from, to), { spelling, grammar: opts.grammar })
+        return marks.map(m => {
+            const d = toDiagnostic(m, from)
+            return m.spelling ? { ...d, actions: [...d.actions!, offForNote] } : d
+        })
+    })
+}
+
+/** Spell and grammar check for a CodeMirror field that is not a note's editor (a message, a comment,
+ *  a card). It follows the settings while the field is open. `noteText`: the note whose text the field
+ *  shows, for its own `spellcheck:` key. */
+export function fieldSpellcheck(noteText?: () => string): Extension {
+    if (settings.editor.spellcheck || settings.editor.grammarCheck) prewarmOnIdle()
+    return [
+        proseLinter(async view => {
+            const vault = settings.editor.spellcheck
+            const marks = await checkField(
+                view.state.doc.toString(),
+                noteText ? spellingOn(noteText(), vault) : vault,
+            )
+            return marks.map(m => toDiagnostic(m, 0))
+        }),
+        ViewPlugin.define(view => ({ destroy: onRecheck(() => requestRelint(view)) })),
+    ]
 }

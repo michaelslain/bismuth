@@ -10,8 +10,10 @@
 // options — see editor/emojiQuickAction.ts for the full #67 rationale.
 import { forEachDiagnostic, type Action } from '@codemirror/lint'
 import { EditorView } from '@codemirror/view'
-import type { Extension } from '@codemirror/state'
+import { Prec, type Extension } from '@codemirror/state'
 import { requestRelint } from './relint'
+import { markFieldMenu } from './fieldMenu'
+import { isMenuKey } from '../ui/menuKeys'
 import { emojiQuickAction, type EmojiInsert, type QuickActionSpec } from './emojiQuickAction'
 import { addCommentCommand, commentsField } from './comments'
 import { columnMenuItems } from './columnsMenu'
@@ -46,11 +48,34 @@ export type EditorMenuOptions = {
     /** `false` leaves out the rows that put a note or a part on the page, for text that draws
      *  neither. */
     pageRows?: boolean
+    /** Only a right-click on a mark opens this menu; off one the field keeps the system's own, for a
+     *  field whose paste takes more than text (the chat composer's pictures). */
+    marksOnly?: boolean
+}
+
+/** A picked emoji goes to the field or column that was right-clicked. */
+export function emojiAtSelection(view: EditorView, char: string): boolean {
+    if (!view.dom.isConnected) return false
+    const { from, to } = view.state.selection.main
+    view.dispatch({
+        changes: { from, to, insert: char },
+        selection: { anchor: from + char.length },
+        userEvent: 'input',
+    })
+    view.focus()
+    return true
 }
 
 export function editorContextMenu(options: EditorMenuOptions = {}): Extension {
-    const { insertEmoji, pageRows = true } = options
-    return EditorView.domEventHandlers({
+    const { insertEmoji, pageRows = true, marksOnly = false } = options
+    const menuKeys = EditorView.domEventHandlers({
+        keydown: e => {
+            if (!isMenuKey(e)) return false
+            e.preventDefault()
+            return true
+        },
+    })
+    const menu = EditorView.domEventHandlers({
         contextmenu(event, view) {
             // A task checkbox owns its own right-click (the status menu in livePreview's
             // contextmenu handler). This handler has higher precedence, and posAtCoords on
@@ -81,6 +106,10 @@ export function editorContextMenu(options: EditorMenuOptions = {}): Extension {
                         })
                 })
             }
+
+            if (marksOnly && !hits.length) return false
+            // Kept open, and the field kept as it is, while a row is picked (fieldMenu.ts).
+            if (marksOnly) markFieldMenu()
 
             event.preventDefault()
             event.stopPropagation() // don't also pop the pane's onContextMenu menu
@@ -219,4 +248,5 @@ export function editorContextMenu(options: EditorMenuOptions = {}): Extension {
             return true
         },
     })
+    return [Prec.highest(menuKeys), menu]
 }

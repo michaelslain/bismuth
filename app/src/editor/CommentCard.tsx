@@ -43,6 +43,8 @@ export type CommentCardProps = {
     /** A new comment left empty (Escape, blur or `[x]`), or the thread closed. */
     onCancel?: () => void
     noteNames?: () => NoteCandidate[]
+    /** The note the comment is in, for its own `spellcheck:` key. */
+    noteText?: () => string
     class?: string
 }
 
@@ -145,6 +147,7 @@ const CommentCard: Component<CommentCardProps> = props => {
                     columns={false}
                     aria-label="edit comment"
                     noteNames={props.noteNames}
+                    noteText={props.noteText}
                     class={styles.field}
                     focusRef={f => queueMicrotask(f)}
                     onEnter={saveEdit}
@@ -192,6 +195,7 @@ const CommentCard: Component<CommentCardProps> = props => {
                                 oneRow
                                 columns={false}
                                 noteNames={props.noteNames}
+                                noteText={props.noteText}
                                 class={styles.field}
                                 focusRef={f => (focusField = f)}
                                 onEnter={submit}
@@ -262,6 +266,7 @@ const CommentCard: Component<CommentCardProps> = props => {
                             oneRow
                             columns={false}
                             noteNames={props.noteNames}
+                            noteText={props.noteText}
                             class={styles.field}
                             focusRef={f => (focusField = f)}
                             onEnter={submit}

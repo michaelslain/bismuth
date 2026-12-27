@@ -366,6 +366,7 @@ export function CardEditModal(props: {
                         <SettingsField label="title">
                             <TextInput
                                 ref={titleRef}
+                                checkSpelling
                                 value={titleDraft()}
                                 placeholder="Untitled"
                                 onInput={setTitleDraft}

@@ -2,7 +2,7 @@
 // play files a thought and reads it back from where it went.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { onCleanup } from 'solid-js'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
 import { api, setTransport } from '../api'
 import { setSettings } from '../settings'
 import { fakeTransport } from '../ui/_fakeTransport'
@@ -47,5 +47,27 @@ export const FilesItsOwnNote: Story = {
             /^---\ncreated: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}\n---\n\nask Sam about the lease\n$/,
         )
         await expect(await api.read('Inbox.md')).toBe('- call the bank\n')
+    },
+}
+
+/** The panel is a window of its own, so it shows the fixes of a misspelled word itself. */
+export const Spelling: Story = {
+    render: () => {
+        setTransport(fakeTransport({ files: { 'Inbox.md': '' } }))
+        return <JotWindow />
+    },
+    play: async ({ canvasElement }) => {
+        const field = within(canvasElement).getByLabelText<HTMLInputElement>('Jot a thought')
+        await userEvent.type(field, 'diferent thought')
+        await waitFor(() => expect(field.style.backgroundImage).toContain('spelling'), { timeout: 20000 })
+        const box = field.getBoundingClientRect()
+        const cs = getComputedStyle(field)
+        fireEvent.contextMenu(field, {
+            clientX: box.left + parseFloat(cs.paddingLeft) + 20,
+            clientY: box.top + parseFloat(cs.paddingTop) + parseFloat(cs.lineHeight) / 2,
+        })
+        const fix = await within(document.body).findByText('→ different')
+        // the menu shows once it is placed
+        await waitFor(() => expect(fix).toBeVisible())
     },
 }

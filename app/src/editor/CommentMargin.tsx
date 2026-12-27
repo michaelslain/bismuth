@@ -81,6 +81,7 @@ const CommentMargin: Component<CommentMarginProps> = props => {
                             ref={observe}
                         >
                             <CommentCard
+                                noteText={props.controller.noteText}
                                 entries={c().entries}
                                 n={c().n}
                                 key={commentCardKey(c())}
@@ -104,6 +105,7 @@ const CommentMargin: Component<CommentMarginProps> = props => {
                         ref={observe}
                     >
                         <CommentCard
+                            noteText={props.controller.noteText}
                             entries={[]}
                             isNew
                             focused
@@ -137,6 +139,7 @@ const CommentMargin: Component<CommentMarginProps> = props => {
                                 <Show when={openComment()}>
                                     {c => (
                                         <CommentCard
+                                            noteText={props.controller.noteText}
                                             entries={c().entries}
                                             n={c().n}
                                             key={commentCardKey(c())}
@@ -156,6 +159,7 @@ const CommentMargin: Component<CommentMarginProps> = props => {
                             }
                         >
                             <CommentCard
+                                noteText={props.controller.noteText}
                                 entries={[]}
                                 popover
                                 isNew

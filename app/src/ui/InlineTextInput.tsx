@@ -59,6 +59,8 @@ function InlineTextInput(props: InlineTextInputProps) {
                 })
             }}
             value={initial}
+            // It holds a name: never the browser's own spell check.
+            spellcheck={false}
             aria-label={props.label}
             data-value-field={props.isValue ? '' : undefined}
             tabindex={props.tabindex ?? tabStop()}

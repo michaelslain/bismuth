@@ -46,6 +46,8 @@ import type { FileCandidate } from '../editor/atMention'
 import { autoCloseBrackets } from '../editor/autoCloseBrackets'
 import { MATH_FIELD_KEYBINDINGS } from '../editor/mathFields'
 import { cursor } from '../editor/cursorTheme'
+import { editorContextMenu, emojiAtSelection } from '../editor/contextMenu'
+import { fieldSpellcheck } from '../editor/harper'
 import { readNoteCached } from '../noteCache'
 
 /** Imperative handle ChatView drives the composer through — mirrors the old `ta?.focus()` /
@@ -259,6 +261,12 @@ export function ChatComposer(props: ChatComposerProps) {
                               ),
                           ]
                         : []),
+                    // Ahead of the keys below: an open menu's keys neither send the draft nor recall another.
+                    editorContextMenu({
+                        insertEmoji: emojiAtSelection,
+                        pageRows: false,
+                        marksOnly: true,
+                    }),
                     // Highest-precedence input handlers so the composer's own keys (Enter=send, etc.) win
                     // BEFORE CodeMirror's keymaps — EXCEPT when the vault autocomplete popup is open, where we
                     // defer so its keymap owns Arrow/Enter/Escape/Tab (accept + navigate the [[wikilink]] menu).
@@ -347,6 +355,7 @@ export function ChatComposer(props: ChatComposerProps) {
                         keymap.of([{ key: 'Tab', run: () => true, shift: () => true }]),
                     ),
                     composerTheme,
+                    fieldSpellcheck(),
                     argHintField,
                     argHintDecorations,
                     ...skillMarks(),

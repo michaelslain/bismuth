@@ -166,6 +166,7 @@ const TaskEditModal: Component<TaskEditModalProps> = props => {
                     <SettingsGrid>
                         <SettingsField label="description" span>
                             <TextInput
+                                checkSpelling
                                 value={description()}
                                 onInput={setDescription}
                             />

@@ -1,6 +1,8 @@
-import { splitProps, type JSX } from 'solid-js'
+import { createEffect, createSignal, onCleanup, onMount, splitProps, type JSX } from 'solid-js'
+import type { InputSpelling } from '../editor/inputSpelling'
 import FormControl from './FormControl'
 import { useTabStop } from './tabScopeContext'
+import { isMenuKey } from './menuKeys'
 import styles from './TextInput.module.css'
 
 export type TextInputProps = {
@@ -13,6 +15,10 @@ export type TextInputProps = {
      *  an inline rename — where the call site supplies its own typography AND focus state via
      *  `class`. */
     plain?: boolean
+    /** The text is prose (a message, a task, a card), so it is spell checked as a note is: the same red
+     *  line, right-click menu and dictionary, following `editor.spellcheck`. Leave it out for a name, a
+     *  path, an address or code. No field shows the browser's own spell check. */
+    checkSpelling?: boolean
     class?: string
 } & (
     | ({
@@ -44,8 +50,52 @@ function TextInput(props: TextInputProps) {
         'onInput',
         'multiline',
         'plain',
+        'checkSpelling',
         'class',
+        'ref',
+        'onKeyDown',
     ])
+    let own: HTMLInputElement | HTMLTextAreaElement | undefined
+    const ref = (el: HTMLInputElement | HTMLTextAreaElement) => {
+        own = el
+        // The compiler hands a component's `ref={variable}` over as a function too.
+        ;(local.ref as ((el: Element) => void) | undefined)?.(el)
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+        // An open menu's keys must not also send, save or break the line here.
+        if (isMenuKey(e)) {
+            e.preventDefault()
+            e.stopPropagation()
+            return
+        }
+        const handler = local.onKeyDown as JSX.EventHandlerUnion<Element, KeyboardEvent> | undefined
+        if (typeof handler === 'function') handler(e as Parameters<typeof handler>[0])
+        else handler?.[0](handler[1], e as Parameters<(typeof handler)[0]>[1])
+    }
+
+    const [spelling, setSpelling] = createSignal<InputSpelling>()
+    onMount(() => {
+        if (!local.checkSpelling) return
+        let gone = false
+        let watch: InputSpelling | undefined
+        // On demand: the checker stays out of the app's first load.
+        void import('../editor/inputSpelling').then(m => {
+            if (gone || !own) return
+            watch = m.watchInputSpelling(own)
+            setSpelling(watch)
+        })
+        onCleanup(() => {
+            gone = true
+            watch?.destroy()
+        })
+    })
+    // After the element took the new value.
+    createEffect(() => {
+        const watch = spelling()
+        void local.value
+        void (rest as { disabled?: boolean }).disabled
+        if (watch) queueMicrotask(watch.refresh)
+    })
     const tabStop = useTabStop()
     const stop = () => {
         const r = rest as {
@@ -59,20 +109,26 @@ function TextInput(props: TextInputProps) {
         if (local.multiline) {
             return (
                 <textarea
+                    ref={ref}
                     class={cls()}
+                    spellcheck={false}
                     value={local.value}
                     onInput={e => local.onInput(e.currentTarget.value)}
                     {...(rest as JSX.TextareaHTMLAttributes<HTMLTextAreaElement>)}
+                    onKeyDown={onKeyDown}
                     tabindex={stop()}
                 />
             )
         }
         return (
             <input
+                ref={ref}
                 class={cls()}
+                spellcheck={false}
                 value={local.value}
                 onInput={e => local.onInput(e.currentTarget.value)}
                 {...(rest as JSX.InputHTMLAttributes<HTMLInputElement>)}
+                onKeyDown={onKeyDown}
                 tabindex={stop()}
             />
         )
@@ -81,20 +137,26 @@ function TextInput(props: TextInputProps) {
         return (
             <FormControl
                 as="textarea"
+                ref={ref}
                 class={local.class}
+                spellcheck={false}
                 value={local.value}
                 onInput={e => local.onInput(e.currentTarget.value)}
                 {...(rest as JSX.TextareaHTMLAttributes<HTMLTextAreaElement>)}
+                onKeyDown={onKeyDown}
             />
         )
     }
     return (
         <FormControl
             as="input"
+            ref={ref}
             class={local.class}
+            spellcheck={false}
             value={local.value}
             onInput={e => local.onInput(e.currentTarget.value)}
             {...(rest as JSX.InputHTMLAttributes<HTMLInputElement>)}
+            onKeyDown={onKeyDown}
         />
     )
 }

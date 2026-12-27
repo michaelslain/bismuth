@@ -121,20 +121,27 @@ export function collectBlock(
 export function reorderTaskBlocks(content: string): string {
     const eol = content.includes('\r\n') ? '\r\n' : '\n'
     const lines = content.split(/\r?\n/)
+    return taskBlockOrder(lines).map(i => lines[i]).join(eol)
+}
+
+/** The order reorderTaskBlocks puts `lines` in: for each line of the result, its index in `lines`. */
+export function taskBlockOrder(lines: string[]): number[] {
     const fences = readFences(lines)
-    const out: string[] = []
+    const out: number[] = []
     let i = 0
     while (i < lines.length) {
         if (fences.code[i] || taskStatusOf(lines[i]) === null) {
-            out.push(lines[i])
+            out.push(i)
             i++
             continue
         }
         const { items, end } = collectBlock(lines, i, fences)
-        const open = items.filter(it => !isResolvedStatus(it.status))
-        const done = items.filter(it => isResolvedStatus(it.status))
-        for (const it of [...open, ...done]) out.push(...it.lines)
+        const open: number[] = []
+        const done: number[] = []
+        for (const it of items)
+            for (const _ of it.lines) (isResolvedStatus(it.status) ? done : open).push(i++)
+        out.push(...open, ...done)
         i = end
     }
-    return out.join(eol)
+    return out
 }

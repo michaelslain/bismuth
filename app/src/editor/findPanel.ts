@@ -238,6 +238,7 @@ function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefined, gui
     input.className = 'bismuth-find-input'
     input.placeholder = guide?.placeholder ?? 'find'
     input.setAttribute('aria-label', 'Find in note')
+    input.spellcheck = false
     // NOTE: intentionally NOT tagged `main-field`. CM's findNext/findPrevious end by
     // calling selectSearchInput(), which select-all's the `main-field` element. Since we
     // run a search on every keystroke, that would make each new character replace the whole

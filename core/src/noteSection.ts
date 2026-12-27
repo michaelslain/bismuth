@@ -11,7 +11,8 @@ const LIST_ITEM_RE = /^(\s*)(?:[-*+]|\d+[.)])\s/
  *  (`![[image.png]]^id`), or alone on its own line (`^id`). */
 const BLOCK_ID_TAIL = /(?:^|(?<=[\s\])]))\^([A-Za-z0-9-]+)\s*$/
 
-function normalize(s: string): string {
+/** A heading's text as anchors compare it: whatever the case and spacing. */
+export function headingName(s: string): string {
     return s.trim().replace(/\s+/g, ' ').toLowerCase()
 }
 
@@ -68,11 +69,11 @@ function columnAround(lines: string[], at: number): { last: number; blocks: Colu
 }
 
 function headingRangeOne(lines: string[], code: boolean[], heading: string): LineRange | null {
-    const want = normalize(heading)
+    const want = headingName(heading)
     for (let i = 0; i < lines.length; i++) {
         if (code[i]) continue
         const h = HEADING_RE.exec(lines[i])
-        if (!h || normalize(h[2]) !== want) continue
+        if (!h || headingName(h[2]) !== want) continue
         return { from: i, to: sectionEnd(lines, code, i, h[1].length) }
     }
     return null
@@ -189,7 +190,7 @@ export function allSections(lines: string[]): { from: number; to: number; level:
         const level = h[1]!.length
         let to = sectionEnd(body, code, i, level, top)
         while (to > i + 1 && !body[to - 1]!.trim()) to--
-        return [{ from: i + skip, to: to + skip, level, name: normalize(h[2]!) }]
+        return [{ from: i + skip, to: to + skip, level, name: headingName(h[2]!) }]
     })
 }
 

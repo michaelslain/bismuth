@@ -97,7 +97,7 @@ A `#` after the note name shows only that part of the note, live, under the titl
 
 In a note, you type in the part where it sits, and it saves to its own file, set off as `editor.noteEmbed` says.
 The rest of the note is out of view and out of reach: select all takes the part, and `Backspace` at its start leaves the text before alone.
-A heading you type in the part stays in view. When something else changes the note, the embed keeps to the part it shows, also beside another section of the same name. If that part is deleted, the embed shows whichever part the name matches, or says there is none.
+A heading you type in the part stays in view. When something else changes the note, the embed keeps to the part it shows, also beside another section of the same name, and a `#Parent#Child` part stays under its parent. If that part is deleted, the embed shows whichever part the name matches, or says there is none.
 Ink a part already holds shows. New ink does not go in there: draw mode works on whole notes.
 The button beside the title opens the note at that part.
 

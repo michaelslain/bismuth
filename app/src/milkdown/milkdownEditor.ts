@@ -33,6 +33,7 @@ import { inlineAtoms } from './inlineNodes'
 import { preserveAffixWhitespace } from './preserveWhitespace'
 import { markerAwareEmphasis, markerAwareStrong } from './emphasisMarker'
 import { clamp } from '../math'
+import { spellingPlugin } from './spelling'
 
 // A minimal `text`-node handler that writes plain text VERBATIM instead of letting
 // mdast-util-to-markdown apply its (very conservative) punctuation escaping. The default
@@ -121,8 +122,6 @@ export interface CreateDocEditorOptions {
     value: string
     /** Whether the user can type (default true). */
     editable?: boolean
-    /** Spellcheck toggle (settings.editor.spellcheck). */
-    spellcheck?: boolean
     /** Fired after every USER edit with the whole document's serialized markdown (never on a
      *  programmatic setMarkdown). The host keeps this as its draft + persists it however it likes. */
     onChange: (markdown: string) => void
@@ -168,14 +167,15 @@ export async function createDocEditor(
                 remarkStringifyOptionsCtx,
                 STRINGIFY_OPTIONS as unknown as Record<string, unknown>,
             )
-            // Only the onChange plugin — NO structural keymap, so Enter/lists/headings edit normally.
-            ctx.update(prosePluginsCtx, prev => [onChangePlugin, ...prev])
+            // The onChange and spelling plugins — NO structural keymap, so Enter/lists/headings edit normally.
+            ctx.update(prosePluginsCtx, prev => [onChangePlugin, spellingPlugin(), ...prev])
             ctx.update(editorViewOptionsCtx, prev => ({
                 ...prev,
                 editable: () => opts.editable !== false,
                 attributes: {
                     class: 'bismuth-doc-milkdown',
-                    spellcheck: opts.spellcheck ? 'true' : 'false',
+                    // spelling.ts checks it, with the person's own dictionary.
+                    spellcheck: 'false',
                 },
                 handleDOMEvents: {
                     blur: () => {

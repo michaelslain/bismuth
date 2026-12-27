@@ -1,16 +1,17 @@
 // Visual spec for <MarkdownField> — a standalone, always-live inline markdown editor
 // bound to a plain string (value + onInput), with zero vault/file coupling. It reuses
 // the same `livePreview` CodeMirror extension the note Editor uses, so bold/italic/
-// lists/checkboxes/links render rendered-yet-editable, with wikilink/tag completion, math and side
-// by side columns, but omits spell-check and embeds — meant for a single small field
+// lists/checkboxes/links render rendered-yet-editable, with wikilink/tag completion, math, side
+// by side columns and spell check, but omits embeds — meant for a single small field
 // (e.g. a calendar event's description), not a full note surface.
 //
 // Props: value + onInput (controlled), placeholder?, autofocus?, class?.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal, onCleanup, Show } from 'solid-js'
-import { expect, fireEvent, userEvent, waitFor } from 'storybook/test'
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
 import { EditorView } from '@codemirror/view'
 import MarkdownField from './MarkdownField'
+import MenuHost from './_MenuHost'
 import type { NoteCandidate } from '../editor/wikilink'
 import { settings, setSettings } from '../settings'
 import { ContextMenu } from './ContextMenu'
@@ -353,5 +354,29 @@ export const Columns: Story = {
         await waitFor(() =>
             expect(canvasElement.querySelector('[data-value]')?.getAttribute('data-value')).toContain('/ film'),
         )
+    },
+}
+
+/** Try it: a misspelled word has a note's red line, and a right-click on it gives the fixes. A path is
+ *  not marked. */
+export const Spelling: Story = {
+    render: () => {
+        const [text, setText] = createSignal('Send the regenrated report, see drafts/regenrated.md first')
+        return (
+            <MenuHost>
+                <div style={{ width: '360px' }}>
+                    <MarkdownField value={text()} onInput={setText} />
+                </div>
+            </MenuHost>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const marks = () => [...canvasElement.querySelectorAll('.spell-mark')]
+        await waitFor(() => expect(marks().map(m => m.textContent)).toEqual(['regenrated']), { timeout: 20000 })
+        const box = marks()[0]!.getBoundingClientRect()
+        fireEvent.contextMenu(marks()[0]!, { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 })
+        await userEvent.click(await within(document.body).findByText('→ regenerated'))
+        await waitFor(() => expect(marks()).toHaveLength(0), { timeout: 5000 })
+        await expect(canvasElement.textContent).toContain('Send the regenerated report')
     },
 }

@@ -47,6 +47,8 @@ import ErrorText from '../ui/ErrorText'
 import TextButton from '../ui/TextButton'
 import styles from './CardEditor.module.css'
 import { cursor } from '../editor/cursorTheme'
+import { editorContextMenu, emojiAtSelection } from '../editor/contextMenu'
+import { fieldSpellcheck } from '../editor/harper'
 import { recordError } from '../recordError'
 
 /**
@@ -198,6 +200,13 @@ export function CardEditor(props: {
                         : []),
                     EditorView.lineWrapping,
                     cardTheme,
+                    // The note's own `spellcheck:` key is in the text above the card's.
+                    fieldSpellcheck(() => prefix),
+                    editorContextMenu({
+                        insertEmoji: emojiAtSelection,
+                        pageRows: false,
+                        marksOnly: true,
+                    }),
                     autosave,
                     // Click a link/wikilink → navigate (like the note editor); other clicks fall through so
                     // livePreview places the cursor or toggles a task.
