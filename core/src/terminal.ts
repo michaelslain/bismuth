@@ -8,10 +8,13 @@ import {
     whichClaude,
     whichBinary,
     HOST_CLAUDE_SESSION_VARS,
+    FREE_AGENT_BIN_DIR,
+    appBundledBinDirs,
 } from './claudeWhich'
 
 export { HOST_CLAUDE_SESSION_VARS }
-import { BACKEND_LIST } from './agentBackends/catalog'
+import { BACKENDS, BACKEND_LIST, type BackendId } from './agentBackends/catalog'
+import { isUnderPath } from './posixPath'
 import { prune as relayPrune } from './relay'
 import { agentShellEnv } from './agentEnvFile'
 import { ownRunRecordPath } from './runRegistry'
@@ -525,6 +528,33 @@ function spawnSession(opts: SpawnOpts): Session {
 
 export function createTerminalSession(opts: SpawnOpts): Session {
     return spawnSession(opts)
+}
+
+/**
+ * Pure: what is typed into a new tab's shell to start a provider. Its bare name, so the shell's own
+ * PATH and the relay function decide what runs, as if the person had typed it. A copy the login shell
+ * cannot find (Bismuth's own download, one inside a desktop app) is named by its path instead, unless
+ * `shimmed`: the shell function already runs that copy.
+ */
+export function providerStartCommand(
+    binary: string,
+    path: string | null,
+    opts: { offPathDirs: string[]; shimmed: boolean },
+): string {
+    if (!path || opts.shimmed || !opts.offPathDirs.some(d => isUnderPath(path, d))) return binary
+    return `'${path.replaceAll("'", "'\\''")}'`
+}
+
+/** Type a provider's command into a session's shell. For a session just made: a shell reattached to may
+ *  be running anything. */
+export function startProvider(id: string, provider: BackendId): void {
+    const { binary } = BACKENDS[provider]
+    const zsh = defaultTerminalShell().endsWith('zsh')
+    const command = providerStartCommand(binary, whichBinary(binary), {
+        offPathDirs: [FREE_AGENT_BIN_DIR, ...appBundledBinDirs()],
+        shimmed: SHIM_AVAILABLE && (provider === 'claude' || (zsh && SHIM_SPECS.some(s => s.binary === binary))),
+    })
+    sessions.get(id)?.pty.write(`${command}\r`)
 }
 
 /**

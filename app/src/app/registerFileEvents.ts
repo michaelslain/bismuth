@@ -13,7 +13,7 @@ export type FileEventsDeps = {
     renamePath: (from: string, to: string) => void
     tabs: () => Tab[]
     updateTab: (id: string, fn: (t: Tab) => Tab) => void
-    openTerminal: () => void
+    openTerminal: (start?: string) => void
     setSidebarVisible: (visible: boolean) => void
     openTemplatePicker: () => void
 }
@@ -85,7 +85,9 @@ export function registerFileEvents(deps: FileEventsDeps): void {
     }
     // Chat auth popover's "Open terminal" (RE-FIX #90): ChatView can't reach the tab tree, so it
     // asks App to open a terminal tab (where the CLI-interactive `opencode auth login` runs).
-    const onOpenTerminal = () => openTerminal()
+    // `detail.start` names an ai provider the tab runs at once (openProviderTerminal).
+    const onOpenTerminal = (e: Event) =>
+        openTerminal((e as CustomEvent<{ start?: string } | null>).detail?.start)
     // A clicked `[[Folder/]]` link: the file tree selects the folder, so the sidebar must show.
     const onRevealFolder = () => setSidebarVisible(true)
     // The note editor's `/template` item: the picker is App's modal.

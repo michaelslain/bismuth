@@ -46,8 +46,14 @@ function editDistance(a: string, b: string): number {
     return row[n]
 }
 
+/** The names close enough to `name` to be what was meant, nearest first. */
+export function likelyNames(names: string[], name: string): string[] {
+    const most = Math.ceil(name.length / 3)
+    return nearestEnum(names, name).filter(n => editDistance(n.toLowerCase(), name.toLowerCase()) <= most)
+}
+
 /** Closest configured value(s) to `value`, nearest first. */
-function nearestEnum(values: string[], value: string): string[] {
+export function nearestEnum(values: string[], value: string): string[] {
     return [...values]
         .map(v => ({
             v,

@@ -160,6 +160,7 @@ import {
     isSentinel,
     setHomeProvider,
 } from './tabIds'
+import { startInTerminal } from './terminalStart'
 import { tabRailVisible } from './tabRailVisibility'
 import { routeTab } from './tabRouter'
 import { isPlainTab, tabStopsIn } from './ui/focusStops'
@@ -1136,7 +1137,12 @@ export default function App() {
     const setHomePage = () => setHome(focusedContent())
     const resetHomePage = () => setHome(GRAPH_TAB)
     const openSettings = () => openTool(SETTINGS_FILE)
-    const openTerminal = () => openTool(TERMINAL_PREFIX + crypto.randomUUID())
+    // `start` names an ai provider the new shell runs at once.
+    const openTerminal = (start?: string) => {
+        const id = TERMINAL_PREFIX + crypto.randomUUID()
+        if (start) startInTerminal(id, start)
+        openTool(id)
+    }
     // An empty pane's picked action (EmptyPane) fills THAT pane, never the focused one or a new
     // tab: its buttons stop mousedown propagation (so the pane is not focused first), so routing
     // through the focused pane would land in the wrong (previously focused) pane. `file` opens the
@@ -1638,7 +1644,7 @@ export default function App() {
         bindCommands(
             {
                 openSettings,
-                openTerminal,
+                openTerminal: () => openTerminal(),
                 openSearch,
                 newNote,
                 newFolder,
@@ -1995,7 +2001,7 @@ export default function App() {
     onMount(() => {
         const handle = connectUiControl(resolveWindowId(), {
             listTabs: () => listTabsSnapshot(),
-            openTab: ({ content, leafId }) => {
+            openTab: ({ content, leafId, start }) => {
                 // `newTab` is accepted for compatibility and ignored: an implicit open never
                 // replaces a pane with content (#56). Only a named pane (`--pane`) or a focused
                 // empty one is filled (decideControlOpen).
@@ -2009,6 +2015,7 @@ export default function App() {
                         ok: false,
                         error: 'opening chat tabs via app control is disabled',
                     }
+                if (start && id.startsWith(TERMINAL_PREFIX)) startInTerminal(id, start)
                 const target = resolveCompanionTarget(id)
                 const d = decideControlOpen(tabs(), activeTab(), target, leafId, home())
                 if (d.kind === 'error') return { ok: false, error: d.error }

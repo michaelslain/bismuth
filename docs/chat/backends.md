@@ -29,6 +29,55 @@ Use Claude Code unless you have a reason not to. It is the default, the most dee
 - A local model. Claude Code, Codex, opencode and Goose can run against a model on your machine. See [local-models.md](local-models.md).
 - Several installed: `chat.provider: auto` (the default) picks the first installed backend in picker order, Claude first. Name a backend in `.settings` to pin it; a named backend is never swapped for another.
 
+## How do I update, configure or open a provider?
+
+The chat's [model dialog](overview.md#the-model-dialog) shows one line for the connector it is on: the version on this computer, and beside it the newest one when that is newer.
+
+- **[update]** brings the provider to its newest version. It appears only when a newer one is out. The update keeps running when the dialog closes; a failure shows its reason on the line. Open chats keep the version they started with, so start a new chat to use the new one and see its models.
+- **[config]** opens the provider's own config file under its path, in the editor `.settings` opens in. The file is the one the provider reads outside Bismuth too. `[save]` refuses text Claude Code, Cline, Goose or Hermes could not load, and refuses to overwrite a file that changed since you opened it.
+- **[terminal]** opens a terminal tab with the provider already running.
+
+The config editor colors every provider's file and helps with it the way it helps with `.settings`: as you type it lists the settings that belong at that spot and the values one takes, each with its description and default, and it underlines an unknown name or a value that does not fit. Hover a mark to fix it. That help comes from the list of settings a provider publishes, so it depends on the provider:
+
+| Provider | Suggestions and marks | Asked from |
+|---|---|---|
+| Claude Code | yes | `json.schemastore.org` |
+| opencode | yes | `opencode.ai` |
+| OpenAI Codex | yes | the provider's GitHub repository |
+| Gemini CLI | yes | the provider's GitHub repository |
+| OpenClaw | yes | the installed program (`openclaw config schema`) |
+| Cline, Goose, Hermes Agent | no list is published: colors only | nothing |
+
+Bismuth asks for the list when you open the config, and keeps the answer for a day. The request carries nothing about you or your file, and the file never leaves your computer. Offline, with no list kept, the file opens with its colors alone. A mark follows the published list, which can be behind the program, so it is advice and never stops a save.
+
+An update runs what installed the provider: Homebrew, npm or bun for a copy they manage, the provider's own update command for the rest, and a fresh download for the opencode that Bismuth itself installed. A copy inside a desktop app has no `[update]`; the line names the app that updates it.
+
+Bismuth asks which version is newest only while the dialog shows that provider, or when you run `bismuth backends --latest` or `bismuth backends update`. The question goes to the npm registry, or to GitHub for Goose and Hermes, and carries nothing but the package name. Offline, the line shows the installed version alone.
+
+From a shell:
+
+```bash
+bismuth backends --installed --latest     # every installed provider, and which have a newer version
+bismuth backends update claude
+bismuth backends config claude            # prints the file; --content or --stdin saves it
+bismuth backends open claude              # a terminal tab in the running app
+```
+
+`update`, `config` and `open` refuse an AI session: they install software, show a file that can hold keys, and start a program outside any sandbox.
+
+| Provider | Config file | Moved by |
+|---|---|---|
+| Claude Code | `~/.claude/settings.json` | `CLAUDE_CONFIG_DIR` |
+| opencode | `~/.config/opencode/opencode.json`, or the `opencode.jsonc` or `config.json` there | `OPENCODE_CONFIG`, `XDG_CONFIG_HOME` |
+| OpenAI Codex | `~/.codex/config.toml` | `CODEX_HOME` |
+| Cline | `~/.cline/data/settings/providers.json` | `CLINE_DATA_DIR`, `CLINE_DIR` |
+| Gemini CLI | `~/.gemini/settings.json` | `GEMINI_CLI_HOME` |
+| Goose | `~/.config/goose/config.yaml` | `GOOSE_PATH_ROOT`, `XDG_CONFIG_HOME` |
+| OpenClaw | `~/.openclaw/openclaw.json` | `OPENCLAW_CONFIG_PATH`, `OPENCLAW_STATE_DIR` |
+| Hermes Agent | `~/.hermes/config.yaml` | `HERMES_HOME` |
+
+A variable counts only when the app's own environment has it. One set in a shell's startup file does not reach an app opened from the Finder.
+
 ## What does each backend support?
 
 Each cell below is the catalog's claim about that CLI.
@@ -193,6 +242,16 @@ The server's chat router, the `.settings` schema and the frontend all read it, i
   `GET /agents/free` reports the same order as `backends: {id, label, installed}[]`. The app keeps it in `app/src/chat/agentAvailability.ts` and resolves a tab with `resolveChatProvider(choice, setting, installed)`: a per-tab choice, then a `.settings` backend id, then `auto`.
   An `auto` chat does not spawn until that read lands (a failed read, such as on mobile, falls back to Claude), and with nothing installed it shows the setup screen without spawning.
 
+### Versions, updates and config files
+
+`providerUpdates.ts` reads a provider's version, looks up the newest one (`SOURCES`; an answer is kept for ten minutes) and plans the update from the binary's real path (`planUpdate`). Claude Code follows npm's `stable` tag when its settings choose that channel or it is Homebrew's `claude-code` cask, and `latest` otherwise; the update installs from the same tag. Hermes tags releases by date, so its version comes from the tagged release's `pyproject.toml`. One update per provider runs at a time, and a second request joins it. After an update the binary is asked for its version again: a success that left an older version in place is reported as a problem.
+
+`providerConfig.ts` owns where each config file is, the load check and the save. `providerSchema.ts` reads the list of settings a provider publishes (a JSON Schema) and keeps it for a day in memory; a failed read is not kept.
+
+The config editor (`app/src/chat/ProviderConfigEditor.tsx`) is the note editor with its `draft` prop: text from outside the vault, which only the dialog saves, and which an AI chat never receives as the selection. `app/src/editor/configText.ts` reads a half-written JSON or TOML file and says what the caret is on, `app/src/editor/jsonSchema.ts` says what the schema allows there, and `app/src/editor/configHelp.ts` turns both into suggestions and marks.
+
+The routes are in the [HTTP reference](../api/http-reference.md#one-provider-agentsprovider).
+
 ### Two standards carry most of the work
 
 - [Agent Client Protocol](https://agentclientprotocol.com) (ACP) is JSON-RPC 2.0 over stdio, originated by Zed and now under neutral governance. One client drives every ACP-speaking agent.
@@ -283,4 +342,4 @@ The model server records every request, so a scenario can read what the backend 
 In mock mode, a backend points at the mock server through its own environment variables or config (`targetEnv` in `targets.ts`, built on `backendMockEnv` in `core/test/support/backendEnv.ts`). A backend with no mapping there fails its cells rather than reach its real provider. Hermes reads a throwaway `HERMES_HOME/config.yaml`, Codex a custom provider, and Cline a throwaway `CLINE_DIR` holding its provider settings, the mock's window and Bismuth's MCP server.
 `report.ts` scores the cells and renders the matrix. `types.ts` holds every shape and the verdict definitions. The `parity` scenarios live in `bench/backendBench/parity/` (`turn.ts`, `control.ts`, `session.ts`, with shared `applies` helpers in `gates.ts`) and `scenarios/parity.ts` loads them as the `parity` suite.
 
-Source: `core/src/agentBackends/catalog.ts`, `core/src/agentBackends/visibilityGate.ts`, `core/src/agentBackends/confinement.ts`, `core/src/agentBackends/sandboxWrapper.ts`, `core/src/agentBackends/mcpRegistrars.ts`, `core/src/bismuthInstall.ts`, `core/src/chatProviders/index.ts`, `core/src/chatProviders/backends.ts`, `core/src/terminal.ts`, `core/src/relay.ts`, `daemon/src/daemon/session.ts`, `daemon/src/daemon/persona.ts`, `core/src/agentEnvFile.ts`, `core/src/agentCliNote.ts`, `app/src/chat/chatProvider.ts`, `app/src/chat/agentAvailability.ts`, `cli/src/commands/backends.ts`, `core/src/claudeWhich.ts`, `bench/backendBench.ts`, `bench/backendBench/run.ts`, `bench/backendBench/types.ts`, `bench/backendBench/targets.ts`, `bench/backendBench/mock.ts`, `bench/backendBench/driver.ts`, `bench/backendBench/vault.ts`, `bench/backendBench/report.ts`, `bench/backendBench/scenarios/parity.ts`, `bench/backendBench/parity/`
+Source: `core/src/agentBackends/catalog.ts`, `core/src/agentBackends/providerUpdates.ts`, `core/src/agentBackends/providerConfig.ts`, `core/src/agentBackends/providerSchema.ts`, `core/src/routes/agentProvider.ts`, `core/src/agentBackends/visibilityGate.ts`, `core/src/agentBackends/confinement.ts`, `core/src/agentBackends/sandboxWrapper.ts`, `core/src/agentBackends/mcpRegistrars.ts`, `core/src/bismuthInstall.ts`, `core/src/chatProviders/index.ts`, `core/src/chatProviders/backends.ts`, `core/src/terminal.ts`, `core/src/relay.ts`, `daemon/src/daemon/session.ts`, `daemon/src/daemon/persona.ts`, `core/src/agentEnvFile.ts`, `core/src/agentCliNote.ts`, `app/src/chat/chatProvider.ts`, `app/src/chat/agentAvailability.ts`, `app/src/chat/ProviderConfigEditor.tsx`, `app/src/editor/configHelp.ts`, `app/src/editor/configText.ts`, `app/src/editor/jsonSchema.ts`, `cli/src/commands/backends.ts`, `core/src/claudeWhich.ts`, `bench/backendBench.ts`, `bench/backendBench/run.ts`, `bench/backendBench/types.ts`, `bench/backendBench/targets.ts`, `bench/backendBench/mock.ts`, `bench/backendBench/driver.ts`, `bench/backendBench/vault.ts`, `bench/backendBench/report.ts`, `bench/backendBench/scenarios/parity.ts`, `bench/backendBench/parity/`

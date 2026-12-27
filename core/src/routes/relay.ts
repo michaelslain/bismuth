@@ -182,7 +182,8 @@ export default function relayRoutes(
                         !hidden?.(rel) && (await fa.statNote(cfg.vault, rel)) != null,
                 )
                 if (!resolved.ok) return error(resolved.error, 404)
-                sendArgs = { ...(args as object), content: resolved.content }
+                // `start` runs a program in the tab: only POST /agents/provider/open, owner-only, sends it.
+                sendArgs = { ...(args as object), content: resolved.content, start: undefined }
             }
             const target = resolveTarget(windowId)
             if (!target.ok) return error(target.error, target.status)

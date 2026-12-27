@@ -14,6 +14,7 @@ bismuth relay list      # from another tab: the session and its subagents appear
 
 Run the **Open Terminal** command from the command palette, or press `` Mod+` `` or `Mod+J` (the `terminal` keybinding; rebind it under `keybindings` in `.settings`). The tab starts a login shell in the vault directory, using `$SHELL`, else `/bin/sh` (PowerShell on Windows).
 
+- With an AI provider running. Press `[terminal]` in a chat's model dialog, or run `bismuth backends open <id>`; the tab starts that provider by itself ([open a provider](../chat/backends.md#how-do-i-update-configure-or-open-a-provider)). Reopening the app gives the tab a plain shell.
 - Reload and reconnect. Reloading the window or a network drop keeps the shell running. The tab reattaches to the same process for 30 seconds, with its working directory and environment intact.
 - Closing. Closing the tab, or exiting the shell, ends the process. When the shell exits, the tab closes itself, unless the shell died within 750 ms of connecting; then the tab stays open showing `[process exited]` so a startup error stays readable.
 - Dropping files. Drag a file from the file tree or the OS onto a terminal to insert its shell-quoted path at the prompt, followed by a space. See [draggables](../overview/draggables.md).

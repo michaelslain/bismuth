@@ -93,6 +93,10 @@ import { frontmatterBodyRange } from './editor/frontmatterUtils'
 import { hideFrontmatter } from './editor/hideFrontmatter'
 import { minimalChange, normalizeFrontmatterSpacing } from './editor/normalizeFrontmatter'
 import { isConfigBuffer, isSettingsBuffer } from './editor/settingsBuffer'
+import { useTabStop } from './ui/tabScopeContext'
+import { configHelp, configLanguage, indentIn } from './editor/configHelp'
+import type { ConfigFormat } from './editor/configText'
+import type { JsonSchema } from './editor/jsonSchema'
 import { InkOverlay } from './editor/InkOverlay'
 import { settingsSchemaFor } from '../../core/src/schema/themedSettingsSchema'
 import { customThemes, customThemeOverrides } from './customThemes'
@@ -190,6 +194,7 @@ import {
     hideTrailingBlankLineTheme,
     insetTheme,
     noteProseTheme,
+    panelTheme,
 } from './editor/noteProseTheme'
 import { autoCloseBrackets } from './editor/autoCloseBrackets'
 import { MATH_FIELD_KEYBINDINGS } from './editor/mathFields'
@@ -833,13 +838,20 @@ export function Editor(props: {
      *  external rewrite arriving over SSE) still land. For a buffer someone else writes, e.g. a
      *  daemon page's draft, which changes by replying, not by editing. Read once at view creation. */
     readOnly?: boolean
+    /** Set for a config file that is not in the vault, edited as a draft: it is colored and helped like
+     *  `.settings`, every edit goes to `onInput`, and nothing is read, saved or watched here. `path` only
+     *  names it, and `initialText` is its text. The host saves it. Read once at view creation, but for
+     *  `schema`, which may arrive later. */
+    draft?: { format: ConfigFormat; schema: () => JsonSchema | null; onInput: (text: string) => void; label: string }
 }) {
     let host!: HTMLDivElement
     let wrapper!: HTMLDivElement
     // The pane this editor sits in: its scroll spot is remembered per pane and across restarts
     // (paneScrollMemory.ts). Undefined outside a pane (a story, the inbox page).
     const paneChrome = usePaneChrome()
-    const paneLeafId = paneChrome?.leafId
+    const paneLeafId = props.draft ? undefined : paneChrome?.leafId
+    const tabStop = useTabStop()
+    const isConfig = (p: string | null): boolean => !!props.draft || isConfigBuffer(p)
     let view: EditorView | undefined
     let saveTimer: ReturnType<typeof setTimeout> | undefined
     // Debounce timer for the "sink a checked task below a newly-typed open one" reorder (B12).
@@ -1515,7 +1527,7 @@ export function Editor(props: {
         }
         const onNativeDrag = (e: Event): void => {
             const d = (e as CustomEvent<NativeDragDetail>).detail
-            if (!d) return
+            if (!d || props.draft) return
             // `leave` is a window-level "the drag ended without dropping on us" signal (it carries
             // no position/paths) — reset the in-app-drag tracking here too, in case `dragend` isn't
             // fired under wry for a drag that got reinterpreted as a native one partway through.
@@ -1543,6 +1555,7 @@ export function Editor(props: {
     createEffect(() => {
         propertySchemas() // track: re-run whenever the registry or a named schema changes
         customThemes() // track: a theme file edit changes the settings schema's theme enum
+        props.draft?.schema() // track: a config file's schema arrives after the file
         if (view) requestRelint(view) // forceLinting alone no-ops on a settled linter
     })
 
@@ -1573,10 +1586,10 @@ export function Editor(props: {
         const ed = {
             // A config file is built from none of these, so changing one there, from the file itself most of
             // all, must not rebuild it and drop its undo history.
-            lineNumbers: isConfigBuffer(path) || settings.editor.lineNumbers,
-            livePreview: !isConfigBuffer(path) && settings.editor.livePreview,
-            spellcheck: !isConfigBuffer(path) && settings.editor.spellcheck,
-            grammarCheck: !isConfigBuffer(path) && settings.editor.grammarCheck,
+            lineNumbers: isConfig(path) || settings.editor.lineNumbers,
+            livePreview: !isConfig(path) && settings.editor.livePreview,
+            spellcheck: !isConfig(path) && settings.editor.spellcheck,
+            grammarCheck: !isConfig(path) && settings.editor.grammarCheck,
         }
         // This note's effective property schema: the vault registry plus the named schemas its
         // folder binds and its own `schema:` key names, re-resolved from the live frontmatter.
@@ -1588,7 +1601,7 @@ export function Editor(props: {
         // the reader's position when the buffer's editor is recreated. `path` is this run's
         // buffer; during cleanup it still names the view being torn down.
         onCleanup(() => {
-            if (view && path && !props.within) {
+            if (view && path && !props.within && !props.draft) {
                 // Save BOTH a CodeMirror scroll SNAPSHOT (position-anchored — the reliable restore for a
                 // recreated CM view; a raw pixel offset lands at the bottom on a fresh view whose off-screen
                 // line heights aren't measured yet) AND a raw pixel offset (the fallback restore below —
@@ -1693,7 +1706,7 @@ export function Editor(props: {
         // rebuild (a settings change rebuilds the view of the same note).
         if (openEmittedFor !== path) {
             openEmittedFor = path
-            if (!isConfigBuffer(path) && !props.within) emitNoteEvent({ kind: 'note-open', path, text })
+            if (!isConfig(path) && !props.within) emitNoteEvent({ kind: 'note-open', path, text })
         }
 
         // The autosave write: the timer runs it once typing pauses, and `saveInPlace` runs it when the
@@ -1703,7 +1716,7 @@ export function Editor(props: {
             // it to the LIVE editor via a minimal diff (so the cursor stays put and the fix is
             // visible immediately, not only after a reload). Annotated ExternalReload so this
             // programmatic edit doesn't re-trigger autosave. Notes only — not config buffers.
-            const isMd = !isConfigBuffer(path)
+            const isMd = !isConfig(path)
             if (isMd && view) {
                 const cur = view.state.doc.toString()
                 const normalized = normalizeFrontmatterSpacing(cur)
@@ -1733,6 +1746,7 @@ export function Editor(props: {
         const autosave = EditorView.updateListener.of(u => {
             if (!u.docChanged) return
             if (u.transactions.some(tr => tr.annotation(ExternalReload))) return
+            if (props.draft) return props.draft.onInput(u.state.doc.toString())
             pendingSave = true // local change not yet on disk → block reconcile-revert
 
             // B12: sink a checked task below a newly-typed UNCHECKED one (reorder-on-type, mirroring
@@ -1744,7 +1758,7 @@ export function Editor(props: {
             // reorder is a real content change that must be persisted, so we let it re-enter this
             // listener (which reschedules the save). The re-entry is a no-op for reordering — the block
             // is now sorted, so reorderAroundLine returns null — so there's no loop. Notes only.
-            if (view && !isConfigBuffer(path)) {
+            if (view && !isConfig(path)) {
                 clearTimeout(reorderTimer)
                 reorderTimer = setTimeout(() => {
                     if (!view) return
@@ -1870,7 +1884,7 @@ export function Editor(props: {
             // In-editor find (Cmd/Ctrl+F by default) — custom bar, see editor/findPanel.ts.
             // The keybinding is wired below (host capture handler) so it stays rebindable. Enter on
             // a query with no literal match asks it as a question (askFromFind).
-            findExtension(() => (settings.editor.findAsksAi ? askFromFind : undefined), finder?.guide),
+            findExtension(() => (settings.editor.findAsksAi && !props.draft ? askFromFind : undefined), finder?.guide),
             ...(finder ? [finder.extension] : []),
             // Highlight find matches IN PLACE inside rendered table widgets (#31) — the find bar never
             // flips a table to raw source. No-op in buffers without tables (e.g. config YAML).
@@ -1897,7 +1911,7 @@ export function Editor(props: {
         // Config buffers render as YAML CODE — monospace, syntax-highlighted, NO
         // markdown rendering and NO spell/grammar check. settings.yaml additionally
         // validates the whole document against the fixed app-settings schema.
-        const isYaml = isConfigBuffer(path)
+        const isYaml = isConfig(path)
         // Auto-format on open: keep exactly one blank line between a note's frontmatter and
         // its body. Normalize the loaded text (so the editor shows it) and, if that changed
         // anything, write the reformat back so the file self-heals on disk. The editor doc
@@ -1933,7 +1947,7 @@ export function Editor(props: {
         // anchor it already had: `text` is that buffer's LIVE document, local edits included, so
         // claiming it as the base is what tells the merge those edits were never made.
         // A blank page opened on this name: whatever note had it before, what is typed here is not that one's.
-        if (saver.base() === undefined && text === '') void api.read(path, { fresh: true }).catch(() => {})
+        if (saver.base() === undefined && text === '' && !props.draft) void api.read(path, { fresh: true }).catch(() => {})
         if (saver.base() === undefined) saver.setBase(text, file)
         // Warm the path/template completion caches on settings open (async fetch) so the
         // FIRST `path`-typed popup has data instead of an empty list while it loads.
@@ -2259,15 +2273,24 @@ export function Editor(props: {
             ? [
                   ...base,
                   // YAML config keeps the conventional 2-space indent step.
-                  indentUnit.of('  '),
+                  indentUnit.of(props.draft ? indentIn(text) : '  '),
                   EditorState.tabSize.of(2),
                   // Code files (settings.yaml etc.) always show a line-number gutter — they
                   // are code, so numbering is useful regardless of the prose-note toggle.
                   lineNumbers(),
-                  yaml(),
+                  props.draft ? configLanguage(props.draft.format) : yaml(),
                   syntaxHighlighting(yamlHighlight),
                   codeFontTheme,
-                  foldBlocks(() => path, 'yaml', { hasGutter: true }),
+                  ...(props.draft
+                      ? [
+                            panelTheme,
+                            configHelp(props.draft.format, () => props.draft!.schema()),
+                            EditorView.contentAttributes.of({
+                                'aria-label': props.draft.label,
+                                tabindex: String(tabStop()),
+                            }),
+                        ]
+                      : [foldBlocks(() => path, 'yaml', { hasGutter: true })]),
                   ...(isSettingsBuffer(path)
                       ? [
                             yamlSchema({
@@ -2433,24 +2456,25 @@ export function Editor(props: {
                     ...(props.within ? [] : [EditorView.contentAttributes.of({ 'data-tab-home': '' })]),
                     EditorView.domEventHandlers({
                         focus: (_e, v) => {
-                            registerEditor(v)
+                            if (!props.draft) registerEditor(v)
                             return false
                         },
                     }),
-                    ...pointerExtensions(),
+                    ...(props.draft ? [] : pointerExtensions()),
                 ],
             }),
         })
         // Track every mounted editor (not just the focused one), so a custom-dictionary
         // edit can re-lint all open notes — without touching the last-focused view that
         // the template picker targets. unregisterEditor runs in the onCleanup above.
-        trackEditor(view)
+        // A file from outside the vault is never what an ai chat hears is selected, nor where a template goes.
+        if (!props.draft) trackEditor(view)
         // Typing a previous page left behind (the page went away before the write finished, see
         // editor/pendingEdit.ts): merged into the file as it is now, as an ordinary local change that
         // the autosave writes through the same merge as any other edit. Only a freshly-opened note: a
         // same-note rebuild already holds its own live edits. It runs once the view stands, outside
         // this effect's tracking: Solid tracks only up to the first await.
-        if (pathChanged) void recoverStash(path, text, view)
+        if (pathChanged && !props.draft) void recoverStash(path, text, view)
         if (caret) restoreCaret(view, caret)
         setEditorFlush(view, flushSaveAsync) // so a rename can persist this buffer before moving (B6)
         setCmView(view) // the ink overlay (Solid-side) reacts to view rebuilds through this
@@ -2545,7 +2569,7 @@ export function Editor(props: {
         cellBlurTick() // #46: re-run when a deferred disk pull is released by a cell blur
         savesLanded() // re-run when the last in-flight save lands
         const path = props.path
-        if (!path || !view) return
+        if (!path || !view || props.draft) return
         // Skip our own writes: if any of the changed paths is ours AND the doc
         // text already matches what's on disk, do nothing.
         // A move of a folder names only the folder, and the note may have just landed with it.

@@ -1,0 +1,28 @@
+/* app/src/chat/ProviderBar.module.css — the model dialog's connector line (ONE importer:
+   ProviderBar.tsx): the version at the names' left edge, the actions at the right gutter. The box
+   and its hairline are ui/Band's. */
+
+.root {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--sp-2);
+    margin-bottom: var(--sp-2);
+    overflow-wrap: anywhere;
+}
+.line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-1) var(--sp-4);
+    min-height: var(--h-control);
+}
+.version {
+    min-width: 0;
+}
+/* The button family's sibling distance, as in OpencodeProviderManager. */
+.actions {
+    display: flex;
+    gap: var(--bar-icon-gap);
+}

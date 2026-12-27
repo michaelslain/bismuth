@@ -164,6 +164,8 @@ function findBinary(dir: string): string | null {
 export async function installFreeAgent(
     ioIn?: Partial<FreeAgentIO>,
     onProgress?: (p: FreeAgentProgress) => void,
+    /** `replaceManaged` downloads again over a copy already in `binDir`; anyone else's is left alone. */
+    opts: { replaceManaged?: boolean } = {},
 ): Promise<FreeAgentProgress> {
     const io = resolveIO(ioIn)
     const emit = (p: FreeAgentProgress): FreeAgentProgress => {
@@ -174,7 +176,8 @@ export async function installFreeAgent(
     const fail = (message: string) => emit({ phase: 'error', message })
 
     const existing = io.which('opencode')
-    if (existing) {
+    const replacing = !!existing && !!opts.replaceManaged && isUnderPath(existing, io.binDir)
+    if (existing && !replacing) {
         const v = await io.exec([existing, '--version'], { timeoutMs: 15000 })
         if (v.code === 0) {
             return emit({
@@ -261,6 +264,11 @@ export async function installFreeAgent(
             await io
                 .exec(['xattr', '-d', 'com.apple.quarantine', found], { timeoutMs: 15000 })
                 .catch(() => null)
+        // A working copy is given up only for one that runs.
+        if (replacing) {
+            const v = await io.exec([found, '--version'], { timeoutMs: 15000 })
+            if (v.code !== 0) return fail(`the downloaded opencode did not run: ${v.stderr.trim()}`)
+        }
         mkdirSync(io.binDir, { recursive: true })
         const dest = join(io.binDir, 'opencode')
         renameSync(found, dest)

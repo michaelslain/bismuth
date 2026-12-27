@@ -12,6 +12,7 @@ import {
     type StubChatSessionInit,
 } from './_stubChatSession'
 import { settings, setSettings } from '../settings'
+import { resetFakeProviders } from '../ui/_fakeProviders'
 import type { ChatPreset } from './chatPresets'
 import type { ChatControlsView } from './ChatControls'
 import type { ChatModelOption } from './chatSession'
@@ -22,6 +23,7 @@ const meta = {
     title: 'Chat/ChatModelPicker',
     component: ChatModelPicker,
     parameters: { layout: 'fullscreen' },
+    beforeEach: resetFakeProviders,
 } satisfies Meta<typeof ChatModelPicker>
 
 export default meta
@@ -378,12 +380,42 @@ export const PresetsClickThrough: Story = {
             expect(current().some(t => t.includes('gpt-5-codex'))).toBe(true)
             expect(current().some(t => t.includes('codex review'))).toBe(true)
         })
+        // The name input takes the button's place and the rows' type, so nothing moves or grows.
+        const row = c.getByText('codex review')
+        const heading = c.getByText('connectors')
+        const before = [panel, heading].map(el => el.getBoundingClientRect())
         await userEvent.click(c.getByText('save'))
         const input = await c.findByLabelText('Preset name')
+        const held = () => [panel, heading].map(el => el.getBoundingClientRect())
+        await expect(held()).toEqual(before)
+        await expect(getComputedStyle(input).fontSize).toBe(getComputedStyle(row).fontSize)
+        await expect(getComputedStyle(input).fontFamily).toBe(getComputedStyle(row).fontFamily)
         await userEvent.clear(input)
         await userEvent.type(input, 'codex twin{Enter}')
         await waitFor(() =>
             expect(current().some(t => t.includes('codex twin'))).toBe(true),
         )
+    },
+}
+
+/** The line above the models, for the connector on screen: `[update]` brings claude code to the newest
+ *  version, `[config]` opens its own config file, and another connector shows its own line. */
+export const ProviderActions: Story = {
+    render: () => {
+        const session = liveSession()
+        return <ChatModelPicker {...{ session }} onClose={() => {}} />
+    },
+    play: async ({ canvasElement }) => {
+        const c = within(await findPanel(canvasElement))
+        await c.findByText('2.1.290 → 2.1.316')
+        await userEvent.click(c.getByText('config'))
+        const config = await within(document.body).findByRole('textbox', { name: 'claude code config' })
+        await expect(config.textContent).toContain('"model": "opus"')
+        await userEvent.click(within(document.body).getByText('cancel'))
+        await userEvent.click(c.getByText('openai codex'))
+        await c.findByText('0.151.0 → 0.158.0')
+        await expect(c.queryByText('update')).toBeNull()
+        await userEvent.click(c.getByText('claude code'))
+        await c.findByText('2.1.290 → 2.1.316')
     },
 }

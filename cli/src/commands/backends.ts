@@ -5,16 +5,25 @@
 // reports what is actually installed here, which is a different question and the one you want when
 // a chat tab shows a setup screen.
 //
-// Read-only and cheap: it resolves binaries and asks for version strings. It never runs an agent
-// turn, authenticates, spends money, starts a daemon, or writes config. Registering Bismuth's MCP
+// `bismuth backends` itself is read-only and cheap: it resolves binaries and asks for version strings
+// (`--latest` also asks npm or GitHub which is newest). It never runs an agent turn, authenticates,
+// spends money, starts a daemon, or writes config. `update`, `config` and `open` act on one provider,
+// the same actions the chat's model dialog has, and are the person's alone: they install software,
+// show and write a file that can hold keys, and start a program outside any sandbox. Registering Bismuth's MCP
 // server with a CLI is deliberately NOT here — that writes to files the user owns, so it stays an
 // explicit `bismuth install --mcp <cli>`.
 import type { CommandMap } from '../types'
-import { bool, out } from '../args'
+import { bool, fail, flag, out, positionals } from '../args'
+import { call, resolveCore } from '../http'
 import {
     checkBackends,
     type BackendReport,
 } from '../../../core/src/agentBackends/doctor'
+import { BACKEND_LIST, type BackendId } from '../../../core/src/agentBackends/catalog'
+import { providerId, readProviderConfig, saveProviderConfig } from '../../../core/src/agentBackends/providerConfig'
+import { providerStatus, updateProvider } from '../../../core/src/agentBackends/providerUpdates'
+import { cliIsAgentHand } from '../../../core/src/visibilityCliGate'
+import type { UiReply } from '../../../core/src/uiControl'
 import {
     installFreeAgent,
     type FreeAgentProgress,
@@ -30,7 +39,7 @@ export function formatBackendHint(id: string, hint: string): string {
 
 /** One human-readable line per backend. `--json` (via `out`) is the machine path; this is the
  *  default because the common use is a person checking why a provider won't start. */
-function formatTable(reports: BackendReport[]): string {
+function formatTable(reports: (BackendReport & { latest?: string | null; newer?: boolean })[]): string {
     const rows = reports.map(r => {
         // An adapter is fetched by npx on first use, so it has no installed version to show and must not
         // get a bare ✓ — the runner being present says nothing about whether the bridge will run.
@@ -39,7 +48,7 @@ function formatTable(reports: BackendReport[]): string {
             : r.installed
               ? r.problem
                   ? `! ${r.problem}`
-                  : (r.version ?? 'installed')
+                  : (r.version ?? 'installed') + (r.newer ? ` (${r.latest} is out)` : '')
               : 'not installed'
         const surfaces = [
             r.surfaces.chat ? 'chat' : null,
@@ -77,6 +86,19 @@ function formatTable(reports: BackendReport[]): string {
             lines.push(`  ${m.id}: ${formatBackendHint(m.id, m.hint!)}`)
     }
     return lines.join('\n')
+}
+
+/** The provider a command names, refusing an ai session. */
+function ownProvider(args: string[], command: string, ask: string): BackendId {
+    if (cliIsAgentHand()) fail(`backends ${command} is owner-only: ask the person to ${ask}`)
+    const [id] = positionals(args, ['json', 'pretty', 'path', 'stdin'])
+    const ids = BACKEND_LIST.filter(b => !b.hidden).map(b => b.id)
+    if (!id) fail(`usage: bismuth backends ${command} <id>, one of ${ids.join(', ')}`)
+    try {
+        return providerId(id)
+    } catch {
+        fail(`no ai provider "${id}": one of ${ids.join(', ')}`)
+    }
 }
 
 type Install = typeof installFreeAgent
@@ -128,15 +150,81 @@ export const commands: CommandMap = {
         usage: '[--json]',
         run: async args => runSetupFree(args),
     },
+    'backends update': {
+        summary: 'Update one agent CLI in place, with the package manager or updater that installed it; owner only',
+        usage: '<id> [--json]',
+        run: async args => {
+            const id = ownProvider(args, 'update', 'run it')
+            const before = await providerStatus(id)
+            if (!before.installed) fail(`${id} is not installed`)
+            if (!bool(args, 'json')) console.log(`updating ${id} ${before.version ?? ''}…`)
+            const problem = await updateProvider(id)
+            let after = await providerStatus(id)
+            // Only an unchanged version needs asking whether it is the newest.
+            if (!problem && after.version === before.version) after = await providerStatus(id, { latest: true })
+            if (problem) process.exitCode = 1
+            if (bool(args, 'json')) return out(after, args)
+            if (problem) console.error(`error: ${problem}`)
+            else
+                console.log(
+                    after.version !== before.version
+                        ? `${id} ${before.version ?? '(did not start)'} -> ${after.version}`
+                        : after.latest && !after.newer
+                          ? `${id} ${after.version} is the newest version`
+                          : `${id} is still ${after.version}: ${after.latest ? `${after.latest} is out` : 'could not check for a newer version'}`,
+                )
+        },
+    },
+    'backends config': {
+        summary:
+            "Print one agent CLI's own config file, or save it from --content or --stdin; --path prints where it is; owner only",
+        usage: '<id> [--path] [--content <text> | --stdin]',
+        run: async args => {
+            const id = ownProvider(args, 'config', 'open it from the model dialog of a chat')
+            const file = await readProviderConfig(id)
+            const text = bool(args, 'stdin') ? await Bun.stdin.text() : flag(args, 'content')
+            if (text !== undefined) {
+                // a failed command in front of the pipe sends nothing
+                if (!text.trim() && file.text?.trim()) fail(`nothing to save: ${file.path} is left as it is`)
+                await saveProviderConfig(id, text, file.text)
+                console.log(`saved ${file.path}`)
+            } else if (bool(args, 'path')) console.log(file.path)
+            else if (file.text === null) fail(`${id} has no config file yet: --content or --stdin makes ${file.path}`)
+            else process.stdout.write(file.text)
+        },
+    },
+    'backends open': {
+        summary: 'Open a terminal tab in the running app with one agent CLI started in it; owner only',
+        usage: '<id> [--window <id>] [--api <url>]',
+        run: async args => {
+            const id = ownProvider(args, 'open', 'open it from the model dialog of a chat')
+            const reply = (await call(
+                resolveCore(args),
+                'POST',
+                '/agents/provider/open',
+                { id, windowId: flag(args, 'window') },
+                base => `could not reach a running Bismuth app at ${base}: open the app, or pass --api <url>`,
+            )) as UiReply
+            if (!reply?.ok) fail(reply?.error ?? 'the app did not open the terminal')
+            out(reply.result, args)
+        },
+    },
     backends: {
         summary:
             'List agent backends: which CLIs are installed here, and which surfaces each supports',
-        usage: '[--json] [--installed]',
+        usage: '[--json] [--installed] [--latest]',
         run: async args => {
             const all = await checkBackends()
-            const reports = bool(args, 'installed')
-                ? all.filter(r => r.installed)
-                : all
+            const shown = bool(args, 'installed') ? all.filter(r => r.installed) : all
+            const reports = bool(args, 'latest')
+                ? await Promise.all(
+                      shown.map(async r => {
+                          if (!r.installed || r.adapterPackage) return r
+                          const { latest, newer } = await providerStatus(r.id as BackendId, { latest: true })
+                          return { ...r, latest, newer }
+                      }),
+                  )
+                : shown
             // `--json` is handled by out(); the readable table is the default for a human debugging a
             // provider that won't start.
             if (bool(args, 'json')) {

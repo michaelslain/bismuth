@@ -666,6 +666,23 @@ A second call while an install runs returns the running progress and starts no s
 If opencode is already on the machine, nothing downloads and the progress ends `ready` with `already-installed`.
 The download is hashed while it streams and compared with the sha256 digest GitHub publishes; a mismatch, a missing digest, a failed response, an archive without the binary or an unsupported platform ends in `error` and leaves nothing at the final path.
 
+### One provider (`/agents/provider`)
+
+These owner-only routes back the model dialog's provider line ([update, configure or open a provider](../chat/backends.md#how-do-i-update-configure-or-open-a-provider)). `id` is a backend id from the catalog; an unknown or hidden one is `404`. A lowered channel gets `403`.
+
+| Route | Request | Response |
+|---|---|---|
+| `GET /agents/provider` | `id`, `latest?` | `{id, label, installed, version, latest, newer, updating, problem?, fixed?, config}` |
+| `POST /agents/provider/update` | `{id}` | The same status, with `updating: true`. |
+| `GET /agents/provider/config` | `id` | `{path, text}`; `text` is `null` when there is no file. |
+| `GET /agents/provider/schema` | `id` | `{schema}`: the JSON Schema the provider publishes for that file, or `null`. |
+| `POST /agents/provider/config` | `{id, text, was}` | `{path, text}` as saved. |
+| `POST /agents/provider/open` | `{id, windowId?}` | The window's reply, as from `POST /ui/command`. |
+
+Only `latest=1` contacts the npm registry or GitHub; without it `latest` is `null` and `newer` is `false`.
+An update runs in the background, so poll `GET /agents/provider` until `updating` is `false`. `problem` is why the last update failed, and `fixed` is why this copy cannot be updated from here.
+`was` is the text the edit started from, or `null` for no file. A file that differs from it is `409`, and text the CLI could not load is `400`; neither writes anything.
+
 ## Google Calendar
 
 Google credentials, the token and the sync manifest live in `~/.bismuth/gcal`, outside any vault, and are shared by every core on the machine.
@@ -718,6 +735,7 @@ The route requires only a non-empty `action`; the app handles `list-tabs`, `open
 Without `windowId`, the single open window is used: none open is `404 no Bismuth window is open`, several is `409`.
 A window that never answers resolves `{ok: false}` after about 8 seconds.
 Two guards run first: `run-command` with an id outside the app-control allow-list is `403`, and `open-tab` with `::chat:` content is `403`.
+`open-tab` drops a `start` argument, so app control cannot run a program in a terminal tab.
 A missing `action` is `400 missing action`.
 On the chat key, `GET /ui/windows` labels each window by its id, `list-tabs` leaves out every pane showing a file hidden from the chat, a reply naming a hidden file is `{ok: false, error: "no such pane is open"}`, `open-tab` or `split-pane` of a hidden file is the same `404` as a missing file, and `path-moved` naming one is `400`.
 
@@ -792,7 +810,7 @@ A failed upgrade is `400 upgrade failed`; success is the Bun-managed `101`.
 |---|---|---|
 | `GET /chat` | `chatId?`, `rebind?` | The in-app visual chat. |
 | `GET /ui` | `w?` | The per-window app-control channel. |
-| `GET /terminal` | `cols`, `rows`, `termId?` | A terminal page over a PTY. |
+| `GET /terminal` | `cols`, `rows`, `termId?`, `start?` | A terminal page over a PTY. |
 
 ### GET /chat
 
@@ -836,6 +854,8 @@ A reconnect re-registers under the same id, and a stale close after a reconnect 
 1. If `termId` names a still-running PTY inside the grace window, the socket reattaches to the same shell, keeping its process, working directory and environment.
 2. Otherwise the server claims a pre-warmed login shell from its pool, so the prompt appears at once.
 3. Otherwise it spawns a fresh shell in the vault directory, reporting to this core's port.
+
+`start=<backend id>` types that backend's command into a shell from step 2 or 3, never into one reattached to.
 
 Frames from the client start with a tag byte.
 `0x00` followed by bytes is terminal input.

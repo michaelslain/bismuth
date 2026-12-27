@@ -283,3 +283,36 @@ t(
     },
     8000,
 )
+
+t(
+    'start=<provider> types it into a new shell once, and never into one reattached to',
+    async () => {
+        const { vault, memory } = await makeSampleVault()
+        const server = createServer({ vault, memory, port: 0 })
+        const url = `ws://localhost:${server.port}/terminal?cols=80&rows=24&termId=start-test`
+        const connect = async (extra: string) => {
+            const ws = new WebSocket(ownerSocketUrl(url + extra))
+            ws.binaryType = 'arraybuffer'
+            await new Promise<void>((resolve, reject) => {
+                ws.onopen = () => resolve()
+                ws.onerror = e => reject(e)
+            })
+            return ws
+        }
+        try {
+            const ws = await connect('&start=goose')
+            await collect(ws, s => s.includes('goose'))
+            await new Promise(r => setTimeout(r, 300))
+            ws.close(4000) // a dropped connection, not a closed tab
+            await new Promise(r => setTimeout(r, 100))
+            const again = await connect('&start=hermes')
+            sendStdin(again, 'echo still-$((40+2))\n')
+            const got = await collect(again, s => s.includes('still-42'))
+            expect(got).not.toContain('hermes')
+            again.close(1000)
+        } finally {
+            server.stop(true)
+        }
+    },
+    15000,
+)

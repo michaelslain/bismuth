@@ -37,6 +37,7 @@ import { settings } from '../settings'
 import type { TreeEntry } from '../../../core/src/graph'
 import type { Row, SourceSpec } from '../../../core/src/bases/types'
 import { parseFrontmatter } from '../../../core/src/frontmatter'
+import { fakeProviders, type FakeProvider } from './_fakeProviders'
 import { createFakeLinks, type FakeLinksSeed } from './_fakeLinks'
 import {
     editPdfHighlights,
@@ -107,6 +108,8 @@ export function sampleOpencodeLocal(): Pick<OpencodeProviderList, 'local' | 'sav
 }
 
 export interface FakeTransportSeed {
+    /** The `/agents/provider` routes: the ai providers on this pretend computer. Defaults to FAKE_PROVIDERS. */
+    providers?: Record<string, FakeProvider>
     /** GET /mods and POST /mods/switch: the mods page's rows. Defaults to MODS_FIXTURE. Copied once, so a switch sticks. */
     mods?: ModListEntry[]
     /** GET /feedback/errors — the device's saved errors a feedback report can attach. Defaults to
@@ -390,6 +393,7 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
         session: { ...h.session },
         frames: h.frames,
     }))
+    const providers = fakeProviders(seed.providers)
     const modRows = (seed.mods ?? MODS_FIXTURE).map(m => ({ ...m }))
     const chatTrash = new Map<string, (typeof chatRows)[number]>()
     let chatDefault: ChatVisibility = seed.chatVisibilityDefault ?? 'all'
@@ -853,6 +857,8 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
                 if (!read) throw new Error('pdf not found')
                 return read as unknown as T
             }
+            const provider = providers.get(pathname, params)
+            if (provider) return provider as unknown as T
             // Deliberately THROWS rather than returning empty: a silent {} lets a component render a
             // blank shell that looks like a passing story. A loud failure names the missing route.
             throw new Error(`fakeTransport: unhandled GET ${path}`)
@@ -1209,6 +1215,8 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
                     return { ok: true } as unknown as T
                 }
             }
+            const provider = providers.post(path, body)
+            if (provider) return structuredClone(provider) as unknown as T
             throw new Error(`fakeTransport: unhandled POST(json) ${path}`)
         },
         writeFileChecked: async (

@@ -130,13 +130,17 @@ async function syncDir(file: string): Promise<void> {
 
 /** Create `file` with `data`, whole or not at all; false when there is one already. A drive without hard
  *  links (exFAT, some network shares) gets it written in place, so a reader there may see part of it. */
-export async function createFileAtomic(file: string, data: string | Uint8Array): Promise<boolean> {
+export async function createFileAtomic(
+    file: string,
+    data: string | Uint8Array,
+    opts: { mode?: number } = {},
+): Promise<boolean> {
     const tmp = tmpPath(file)
     try {
-        await writeTmp(tmp, data, { sync: true })
+        await writeTmp(tmp, data, { ...opts, sync: true })
         await link(tmp, file).catch(async e => {
             if ((e as { code?: string }).code === 'EEXIST') throw e
-            const fh = await open(file, 'wx')
+            const fh = await open(file, 'wx', opts.mode)
             try {
                 await fh.writeFile(data)
                 await fh.sync()
@@ -171,8 +175,13 @@ export async function writeFileAtomic(
 }
 
 /** `r+` for a file that is there, so one renamed meanwhile is not made again (ENOENT). */
-async function writeInPlace(file: string, data: string | Uint8Array, flag: 'w' | 'r+'): Promise<void> {
-    const fh = await open(file, flag)
+async function writeInPlace(
+    file: string,
+    data: string | Uint8Array,
+    flag: 'w' | 'r+',
+    mode?: number,
+): Promise<void> {
+    const fh = await open(file, flag, mode)
     try {
         await fh.truncate()
         await fh.writeFile(data)
@@ -193,11 +202,11 @@ const gone = () => createError('ENOENT', 'moved or deleted while it was being sa
  *  and a Mac disk that cannot clone (the tags would be lost at every save).
  *
  *  Fails with ENOENT, and writes nothing, when the file loses its name while the new contents are written, or
- *  with `mustExist` has none to start with. */
+ *  with `mustExist` has none to start with. `mode` is for a file this makes; one that is there keeps its own. */
 export async function replaceFileAtomic(
     file: string,
     data: string | Uint8Array,
-    opts: { mustExist?: boolean } = {},
+    opts: { mustExist?: boolean; mode?: number } = {},
 ): Promise<void> {
     const old = await stat(file).catch(e => {
         if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
@@ -206,8 +215,8 @@ export async function replaceFileAtomic(
     if (!old) {
         if (opts.mustExist) throw gone()
         // a symlink to nothing is written through, which makes the file it names
-        if (await lstat(file).catch(() => null)) return writeInPlace(file, data, 'w')
-        return writeFileAtomic(file, data, { sync: true })
+        if (await lstat(file).catch(() => null)) return writeInPlace(file, data, 'w', opts.mode)
+        return writeFileAtomic(file, data, { sync: true, mode: opts.mode })
     }
     const real = realpathSync.native(file)
     if (old.nlink > 1) return writeInPlace(real, data, 'r+')

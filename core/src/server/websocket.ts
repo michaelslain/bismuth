@@ -11,6 +11,7 @@ import {
     claimPooledSession,
     attachSink,
     detachSink,
+    startProvider,
 } from '../terminal'
 import {
     sendMessage as chatSend,
@@ -30,7 +31,7 @@ import {
     resumeSession as chatResume,
     openSession as chatOpen,
 } from '../chatProviders'
-import { resolveBackendId } from '../agentBackends/catalog'
+import { BACKEND_LIST, resolveBackendId } from '../agentBackends/catalog'
 import { installedBackendIds } from '../freeAgent'
 import {
     registerWindow,
@@ -174,6 +175,9 @@ export function handleUpgrade(
             else scheduleSessionKill(session.id, reattachGraceMs())
             return withCors(error('upgrade failed', 400), req)
         }
+        // `start=<provider id>`: the tab was opened to run that provider.
+        const start = BACKEND_LIST.find(b => !b.hidden && b.id === url.searchParams.get('start'))
+        if (createdNew && start) startProvider(session.id, start.id)
         return new Response(null, { status: 101 }) // upgrade response is sent by Bun
     }
 

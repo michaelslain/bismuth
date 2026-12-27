@@ -169,6 +169,8 @@ import type {
     InstallResult,
 } from '../../core/src/bismuthInstall'
 import type { UpdateStatus, UpdateProgress } from '../../core/src/selfUpdate'
+import type { ProviderConfig } from '../../core/src/agentBackends/providerConfig'
+import type { ProviderStatus } from '../../core/src/agentBackends/providerUpdates'
 import type { FreeAgentStatus, FreeAgentProgress } from '../../core/src/freeAgent'
 import type { GcalStatus } from '../../core/src/gcal'
 import type { SyncResult } from '../../core/src/gcal/sync'
@@ -1135,6 +1137,18 @@ export const api = {
     // One-click free agent: opencode download state + start (idempotent server-side).
     freeAgentStatus: () => getJson<FreeAgentStatus>('/agents/free'),
     freeAgentInstall: () => postJson<FreeAgentProgress>('/agents/free/install', {}),
+    // One ai provider's version (`latest` also asks which is newest), its update, and its config file.
+    provider: (id: string, latest = false) =>
+        getJson<ProviderStatus>(`/agents/provider?id=${encodeURIComponent(id)}${latest ? '&latest=1' : ''}`),
+    updateProvider: (id: string) => postJson<ProviderStatus>('/agents/provider/update', { id }),
+    providerConfig: (id: string) =>
+        getJson<ProviderConfig>(`/agents/provider/config?id=${encodeURIComponent(id)}`),
+    // What that file may hold, as a JSON Schema; null from a provider that publishes none.
+    providerSchema: (id: string) =>
+        getJson<{ schema: Record<string, unknown> | null }>(`/agents/provider/schema?id=${encodeURIComponent(id)}`).then(r => r.schema),
+    // `was` is the text the edit started from (null for no file); a file changed since is refused.
+    saveProviderConfig: (id: string, text: string, was: string | null) =>
+        postJson<ProviderConfig>('/agents/provider/config', { id, text, was }),
 
     // Google Calendar sync — Phase 0: OAuth plumbing. Credentials + tokens live OUTSIDE
     // the vault (~/.bismuth/gcal). The consent URL opens in the system browser; the

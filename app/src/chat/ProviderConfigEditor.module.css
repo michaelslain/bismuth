@@ -1,0 +1,6 @@
+/* app/src/chat/ProviderConfigEditor.module.css — the box the editor fills in the config dialog (ONE
+   importer: ProviderConfigEditor.tsx). The editor takes its host's height and scrolls inside it. */
+
+.file {
+    height: min(60vh, 480px);
+}

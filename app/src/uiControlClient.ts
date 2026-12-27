@@ -32,7 +32,8 @@ export type { UiTabsSnapshot, RunCommandResult }
  *  caught and reported as `{ok:false}`. */
 export interface UiControlHandlers {
     listTabs(): UiTabsSnapshot
-    openTab(args: { content: string; newTab?: boolean; leafId?: string }): {
+    /** `start` names the ai provider a new terminal tab runs. */
+    openTab(args: { content: string; newTab?: boolean; leafId?: string; start?: string }): {
         ok: boolean
         error?: string
         opened?: string
@@ -167,6 +168,7 @@ export function connectUiControl(
                         content,
                         newTab: args?.newTab === true,
                         leafId,
+                        ...(typeof args?.start === 'string' ? { start: args.start } : {}),
                     })
                     if (!r.ok) return { ok: false, error: r.error }
                     const result: Record<string, string> = {

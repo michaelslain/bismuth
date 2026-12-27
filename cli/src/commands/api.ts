@@ -48,6 +48,10 @@ export const commands: CommandMap = {
                 fail(
                     'refused: doctor repairs go through `bismuth doctor` (safe fixes only for agents); the owner applies the rest',
                 )
+            if (isAgent && /^agents\/provider(\/|$)/.test(route))
+                fail(
+                    'refused: an ai provider\'s version, config file and updates are the owner\'s; ask them to open the model dialog of a chat',
+                )
             if (isAgent && protectedPathHit([path, apiRoute(path)]))
                 fail(
                     'refused: rule files and process definitions are off-limits to AI sessions',
@@ -57,6 +61,9 @@ export const commands: CommandMap = {
                 fail(
                     'refused: AI sessions may only GET through `bismuth api`; write files with the file commands',
                 )
+            const core = resolveCore(args)
+            // A path in the address would be joined in front of the route the refusals above read.
+            if (isAgent && new URL(core).pathname !== '/') fail('refused: --api takes http://host:port, with no path')
             const raw = flag(args, 'json')
             let body: unknown
             if (raw !== undefined) {
@@ -67,7 +74,7 @@ export const commands: CommandMap = {
                 }
             }
             out(
-                await call(resolveCore(args), method.toUpperCase(), path, body),
+                await call(core, method.toUpperCase(), path, body),
                 args,
             )
         },

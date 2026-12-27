@@ -2,7 +2,8 @@
 // The ONE model dialog (replaces the provider ▸ / model ▸ / effort ▸ context-menu submenus AND the
 // separate `[N providers]` pill): a left column of the saved presets (ChatPresetList — `chat.presets`
 // in .settings, each a connector + model + effort) above the connectors (claude code, codex,
-// opencode, …), and a right column holding the current connector's models, its effort levels, and
+// opencode, …), and a right column holding the current connector's version, update, config file and
+// terminal (ProviderBar), its models, its effort levels, and
 // — for opencode only — the provider manager (OpencodeProviderManager). Picking a preset moves the
 // connector ▸ too, and the right column then shows the model and effort it set. Every pick — connector, model, effort —
 // applies at once and keeps the dialog open; only `[x]`, Esc or the backdrop close it.
@@ -24,6 +25,7 @@ import SectionLabel from '../ui/SectionLabel'
 import EmptyState from '../ui/EmptyState'
 import TextButton from '../ui/TextButton'
 import ModelGroupHead from './ModelGroupHead'
+import ProviderBar from './ProviderBar'
 import { api } from '../api'
 import OpencodeProviderManager from './OpencodeProviderManager'
 import ChatPresetList from './ChatPresetList'
@@ -171,6 +173,7 @@ const ChatModelPicker: Component<ChatModelPickerProps> = props => {
                         </For>
                     </div>
                     <div class={styles.detail}>
+                        <ProviderBar provider={props.session.provider()} onClose={props.onClose} />
                         <Show when={props.session.provider() === 'opencode'}>
                             <div class={styles['models-head']}>
                                 <SectionLabel as="span">models</SectionLabel>

@@ -65,6 +65,14 @@ export const hideTrailingBlankLineTheme = EditorView.theme({
     '.cm-line:last-child:has(> br:only-child)': { display: 'none' },
 })
 
+// An editor inside a dialog: the dialog's own padding is the margin, and lines take the whole width.
+export const panelTheme = Prec.highest(
+    EditorView.theme({
+        '&.cm-editor .cm-scroller': { padding: '0', justifyContent: 'flex-start' },
+        '&.cm-editor .cm-content': { maxWidth: 'none', paddingTop: '0', paddingBottom: '0' },
+    }),
+)
+
 // A note shown inside another note's text: none of the page's own margins, and the empty last line of
 // a file that ends in a newline shows only while it is typed in.
 export const insetTheme = Prec.highest(

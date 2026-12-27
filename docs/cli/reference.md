@@ -39,7 +39,7 @@ The visibility gate for agents checks the same root when no `--vault`, `--dir` o
 | `--memory <dir>` | `graph`, `serve` | Memory (3rd brain) directory. Falls back to `BISMUTH_MEMORY`. The `memory` commands take `--memory` too but fall back to `BISMUTH_MEMORY_DIR`. |
 | `--pretty` | every command that prints JSON | Indents JSON with two spaces. |
 | `--api <url>` | server commands | Base URL of a running server. See [Which commands need a running server](#which-commands-need-a-running-server). |
-| `--json` | `backends`, `backends setup-free`, `doctor` | Prints JSON instead of a readable report. |
+| `--json` | `backends`, `backends setup-free`, `backends update`, `doctor` | Prints JSON instead of a readable report. |
 | `--json '<body>'` | `api`, `row add`, `row update`, `row set`, `calendar` writes | A JSON object value for the command's body. A different flag from the one above. |
 | `BISMUTH_DAEMON_DIR` | `daemon` | Machine-level daemon directory. Default `~/.bismuth/daemon`. Per-vault crons and processes live under `<vault>/.daemon` and are addressed with `--vault`. |
 | `BISMUTH_EMAIL_CONFIG` | `daemon email` | The email bridge's mail-account file. Default `~/.bismuth/email.json`. |
@@ -94,7 +94,7 @@ Every command prints through one helper.
 | A string | The string as-is, such as `ok` or `wrote out.pdf`. |
 | An object or array | One line of JSON, or two-space indented with `--pretty`. |
 
-Errors print `error: <message>` to stderr and exit `1`. `base validate`, `theme validate`, `daemon setup`, `daemon update`, `daemon stop`, `daemon restart`, `daemon email status`, `daemon email test` and `backends setup-free` also exit `1` when their result reports failure, after printing it.
+Errors print `error: <message>` to stderr and exit `1`. `base validate`, `theme validate`, `daemon setup`, `daemon update`, `daemon stop`, `daemon restart`, `daemon email status`, `daemon email test`, `backends setup-free` and `backends update` also exit `1` when their result reports failure, after printing it.
 
 ## Use the CLI as an AI agent
 
@@ -106,7 +106,7 @@ Channel `chat` hides notes marked `hidden`; channel `daemon` hides `hidden` and 
 
 | Tier | Commands | Behaviour |
 |---|---|---|
-| Always allowed | `backends`, `backup`, `daemon` (except `daemon changes` and `daemon undo`), `docs`, `doctor`, `errors`, `folder-icon`, `install`, `memory`, `page`, `uninstall`, `app`, `settings get`, `settings schema`, `settings find`, `settings deny-list`, `checkpoint advance`, `checkpoint ref` | Cannot print a note body. An agent's `checkpoint advance` and `checkpoint ref` still run only on a vault Bismuth knows or its memory folder. |
+| Always allowed | `backends` (except `backends update`, `backends config` and `backends open`), `backup`, `daemon` (except `daemon changes` and `daemon undo`), `docs`, `doctor`, `errors`, `folder-icon`, `install`, `memory`, `page`, `uninstall`, `app`, `settings get`, `settings schema`, `settings find`, `settings deny-list`, `checkpoint advance`, `checkpoint ref` | Cannot print a note body. An agent's `checkpoint advance` and `checkpoint ref` still run only on a vault Bismuth knows or its memory folder. |
 | Path-scoped | `read`, `write`, `move`, `delete`, `restore`, `mkdir`, `prop` (except `prop check`), `render`, `ocr`, `highlights`, `pdf`, `book`, `transcribe`, `transcript`, `button`, `plot`, `import anki` | Refused when an argument names a restricted note or folder. |
 | Filtered | `tree`, `templates`, `graph`, `search`, `replace`, `rows`, `row`, `base`, `task`, `card`, `calendar`, `gcal`, `relay`, `note`, `daily`, `map`, `brain`, `checkpoint diff`, `prop check`, `jot`, `comment`, `clip`, `links`, `find`, `ask`, `history`, `summary show`, `daemon changes`, `daemon undo` | Run, with restricted notes dropped before any count, group or summary. |
 | Refused | `api`, `serve`, `export`, `chat`, `update`, `settings set`, `settings unset`, `settings status-bar`, `folder-visibility`, any unlisted command | Exit non-zero with a reason. |
@@ -170,11 +170,14 @@ The same commands are reachable from the MCP server, covered in [app control](..
 
 ## backends
 
-Reports which agent CLIs are installed on this machine and which surfaces each supports (chat, terminal, relay, daemon, MCP, memory, local models). It never runs an agent turn, authenticates, or writes config.
+Reports which agent CLIs are installed on this machine and which surfaces each supports (chat, terminal, relay, daemon, MCP, memory, local models). `backends` itself never runs an agent turn, authenticates, or writes config.
 
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
-| `backends` | `[--json] [--installed]` | Prints a table, or JSON with `--json`. `--installed` hides backends that are not installed. | no |
+| `backends` | `[--json] [--installed] [--latest]` | Prints a table, or JSON with `--json`. `--installed` hides backends that are not installed. `--latest` also asks npm or GitHub for the newest version of each installed one. | no |
+| `backends update` | `<id> [--json]` | Updates one agent CLI with what installed it, and exits `1` when that fails. Refuses an AI session. | no |
+| `backends config` | `<id> [--path] [--content <text> \| --stdin]` | Prints the CLI's own config file, or its path with `--path`. `--content` or `--stdin` saves it. Refuses an AI session. | no |
+| `backends open` | `<id> [--window <id>]` | Opens a terminal tab with the CLI running in it. Refuses an AI session. | yes |
 | `backends setup-free` | `[--json]` | Downloads opencode into `~/.bismuth/agents/bin` so chat can run on free models without an account. Verifies the download against the release's sha256 digest and exits `1` on failure. | no |
 
 Registering Bismuth's MCP server with an agent CLI is `install --mcp`, not a backends command. The backend catalog is in [backends](../chat/backends.md).

@@ -52,6 +52,7 @@ import { fileRestrictedNow, textRestricted } from './visibility'
 import { folderRestricted } from './visibilityFilter'
 import { isOwnerWriteArea, normalizeVaultRel } from './writeGate'
 import { default as agentsRoutes } from './routes/agents'
+import { default as agentProviderRoutes } from './routes/agentProvider'
 import { default as basesRoutes, basesMutatingRoutes } from './routes/bases'
 import ankiImportRoutes from './routes/ankiImport'
 import linksMutatingRoutes from './routes/links'
@@ -583,6 +584,7 @@ export function createServer(cfg: CoreConfig) {
     }
     const routes: Record<string, Handler> = {
         ...agentsRoutes(ctx),
+        ...agentProviderRoutes(ctx),
         ...ankiImportRoutes(ctx),
         ...basesRoutes(ctx),
         ...transcribeRoutes(ctx),

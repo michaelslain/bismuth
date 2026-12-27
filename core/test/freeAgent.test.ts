@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import {
     existsSync,
     mkdirSync,
+    readFileSync,
     readdirSync,
     statSync,
     writeFileSync,
@@ -310,6 +311,33 @@ describe('installFreeAgent', () => {
         const r = await installFreeAgent(io)
         expect(r).toMatchObject({ phase: 'ready', action: 'installed' })
         expect(existsSync(mine)).toBe(true)
+    })
+
+    test('replaceManaged downloads over a working managed copy, and over no one else\'s', async () => {
+        const { io, calls, binDir } = fakeIO()
+        mkdirSync(binDir, { recursive: true })
+        const mine = join(binDir, 'opencode')
+        writeFileSync(mine, 'old')
+        io.which = () => mine
+        expect(await installFreeAgent(io, undefined, { replaceManaged: true })).toMatchObject({ action: 'installed' })
+        expect(readFileSync(mine, 'utf8')).toBe('#!/bin/sh\n')
+        calls.fetch.length = 0
+        io.which = () => '/opt/homebrew/bin/opencode'
+        expect(await installFreeAgent(io, undefined, { replaceManaged: true })).toMatchObject({ action: 'already-installed' })
+        expect(calls.fetch).toEqual([])
+    })
+
+    test('replaceManaged keeps the working copy when the download does not run', async () => {
+        const { io, binDir } = fakeIO()
+        mkdirSync(binDir, { recursive: true })
+        const mine = join(binDir, 'opencode')
+        writeFileSync(mine, 'old')
+        io.which = () => mine
+        const base = io.exec!
+        io.exec = async (cmd, o) =>
+            cmd[1] === '--version' ? { code: 1, stdout: '', stderr: 'bad build' } : base(cmd, o)
+        expect(await installFreeAgent(io, undefined, { replaceManaged: true })).toMatchObject({ phase: 'error' })
+        expect(readFileSync(mine, 'utf8')).toBe('old')
     })
 
     test('an unsupported platform reports that opencode has no build', async () => {

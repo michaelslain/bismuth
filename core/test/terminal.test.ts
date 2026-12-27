@@ -23,6 +23,7 @@ import {
     SHIM_RECORD_SEP,
     type BackendShimCandidate,
     type ShimSpec,
+    providerStartCommand,
 } from '../src/terminal'
 import {
     registerSession,
@@ -872,4 +873,15 @@ test('buildPtyEnv carries the run record path and never the token itself', () =>
     expect(env.BISMUTH_RUN_RECORD).toBe('/run/abc.json')
     expect(Object.keys(env).some(k => /^BISMUTH_.*TOKEN/.test(k))).toBe(false)
     expect('BISMUTH_RUN_RECORD' in buildPtyEnv({ ...ENV_BASE, realClaude: null })).toBe(false)
+})
+
+test('a provider is started by its bare name unless only its path would find it', () => {
+    const off = { offPathDirs: ['/home/me/.bismuth/agents/bin', "/Apps/It's.app/bin"], shimmed: false }
+    expect(providerStartCommand('goose', '/opt/homebrew/bin/goose', off)).toBe('goose')
+    expect(providerStartCommand('goose', null, off)).toBe('goose')
+    expect(providerStartCommand('opencode', '/home/me/.bismuth/agents/bin/opencode', off)).toBe(
+        "'/home/me/.bismuth/agents/bin/opencode'",
+    )
+    expect(providerStartCommand('codex', "/Apps/It's.app/bin/codex", off)).toBe("'/Apps/It'\\''s.app/bin/codex'")
+    expect(providerStartCommand('codex', "/Apps/It's.app/bin/codex", { ...off, shimmed: true })).toBe('codex')
 })

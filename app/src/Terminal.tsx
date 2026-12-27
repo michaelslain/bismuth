@@ -11,6 +11,7 @@ import { settings } from './settings'
 import { resolveAppearance } from './themes'
 import { customThemeOverrides } from './customThemes'
 import { socketUrl } from './api'
+import { clearTerminalStart, terminalStart } from './terminalStart'
 import { uploadDroppedFile } from './terminalDrop'
 import { pointInDropRect, type NativeDragDetail } from './nativeDrop'
 import { ensureContrast } from './terminalAnsi'
@@ -778,16 +779,22 @@ export function TerminalTab(props: {
         // exited (the user typed `exit`, Claude quit, etc.): we do NOT reconnect — we close
         // the tab, so a terminal you exit actually goes away instead of respawning.
         const termIdParam = encodeURIComponent(props.id)
+        // The provider this tab was opened to run, until the first connection has started it.
+        const startParam = () => {
+            const start = terminalStart(props.id)
+            return start ? `&start=${encodeURIComponent(start)}` : ''
+        }
         const connectWs = () => {
             ws = new WebSocket(
                 socketUrl(
-                    `/terminal?cols=${term!.cols}&rows=${term!.rows}&termId=${termIdParam}`,
+                    `/terminal?cols=${term!.cols}&rows=${term!.rows}&termId=${termIdParam}${startParam()}`,
                 ),
             )
             ws.binaryType = 'arraybuffer'
 
             ws.onopen = () => {
                 reconnectAttempt = 0
+                clearTerminalStart(props.id)
                 lastOpenAt = performance.now()
                 sendResize()
                 // Drain anything dropped before the socket was ready (see pendingDropPaths).

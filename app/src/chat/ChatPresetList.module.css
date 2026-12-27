@@ -26,10 +26,17 @@
     min-width: 0;
 }
 
-/* `+ save` starts on the names' left edge (past the ▸ slot). */
+/* `+ save` starts on the names' left edge (past the ▸ slot). The row's type is PickRow's, because the
+   name input takes its font from here, and its height is the button's, so nothing below moves when
+   the button turns into the input. */
 .save {
     display: flex;
+    align-items: center;
+    box-sizing: content-box;
+    height: var(--h-control);
     min-width: 0;
+    font-family: var(--ui-font-stack);
+    font-size: var(--fs-ui);
     padding: var(--sp-2) var(--sp-3) var(--sp-2) calc(var(--sp-5) + 2ch);
 }
 .input {
