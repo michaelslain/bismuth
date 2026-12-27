@@ -39,6 +39,9 @@ export type ChatHistoryRow = {
 export type ChatHistorySource = {
     /** Whether `sessionId` is one of this backend's ids. */
     owns(sessionId: string): boolean
+    /** Listing goes through the backend's own server, which may have to start first (seconds). A
+     *  `quick` listing leaves such a source out. */
+    startsServer?: true
     list(vault: string, scope: ChatScope): Promise<ChatHistoryRow[]>
     search(
         vault: string,
@@ -76,6 +79,7 @@ export const CHAT_HISTORY_SOURCES: Partial<Record<BackendId, ChatHistorySource>>
     // opencode chats are the user's own: they join the `user` and `all` scopes, never `daemon`.
     opencode: {
         owns: isOpencodeSessionId,
+        startsServer: true,
         list: (vault, scope) =>
             scope === 'daemon' ? Promise.resolve([]) : listOpencodeChats(vault),
         search: (vault, query, scope) =>
@@ -114,14 +118,18 @@ export const CHAT_HISTORY_SOURCES: Partial<Record<BackendId, ChatHistorySource>>
 
 const sources = () => Object.values(CHAT_HISTORY_SOURCES) as ChatHistorySource[]
 
-/** The newest `limit` chats across every source. */
+/** The newest `limit` chats across every source, or with `quick` across those read straight from
+ *  files, which the history dialog shows while a backend's server is still starting. */
 export async function listAllChats(
     vault: string,
     scope: ChatScope,
     limit = 50,
+    quick = false,
 ): Promise<ChatHistoryRow[]> {
     const lists = await Promise.all(
-        sources().map(s => s.list(vault, scope).catch(() => [])),
+        sources()
+            .filter(s => !(quick && s.startsServer))
+            .map(s => s.list(vault, scope).catch(() => [])),
     )
     return lists
         .flat()

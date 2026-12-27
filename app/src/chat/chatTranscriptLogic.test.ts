@@ -480,6 +480,32 @@ describe('applyChatFrame — the transcript-NEUTRAL frames', () => {
 })
 
 describe('buildTranscript', () => {
+    it('pairs results with calls exactly as applying each frame does', () => {
+        const use = (id: string): ChatFrame => ({ type: 'tool-use', id, name: 'Read', input: {} })
+        const result = (id: string, content: string): ChatFrame => ({
+            type: 'tool-result',
+            id,
+            content,
+            isError: content === 'bad',
+        })
+        const frames: ChatFrame[] = [
+            result('early', 'before its call'),
+            use('early'),
+            { type: 'user-message', text: 'go' },
+            use('a'),
+            use('b'),
+            { type: 'assistant-text', text: 'both' },
+            result('b', 'bad'),
+            { type: 'result', isError: false, numTurns: 1, costUsd: null },
+            use('a'), // an id used again: the first call takes the result
+            result('a', 'one'),
+            result('nobody', 'dropped'),
+        ]
+        const each: TurnItem[] = []
+        for (const f of frames) applyChatFrame(each, f)
+        expect(buildTranscript(frames)).toEqual(each)
+    })
+
     it('returns an empty transcript for no frames', () => {
         expect(buildTranscript([])).toEqual([])
     })

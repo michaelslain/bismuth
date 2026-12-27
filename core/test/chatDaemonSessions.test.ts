@@ -460,6 +460,22 @@ describe("listChatSessions — the History/resume picker lists only the user's c
         ])
     })
 
+    test('it reads further back until the scope has its rows, however many others are newer', async () => {
+        const daemon = Array.from({ length: 420 }, (_, i) => `swamp-${i}`)
+        daemon.forEach((label, i) => writeSession(label, 'daemon work', i + 1))
+        recordDaemonSessions(...daemon, 'old-daemon')
+        writeSession('old-user', 'the chat I want', 1000)
+        expect(
+            (await listChatSessions(vault, 2)).map(r => r.sessionId),
+        ).toEqual([sid('old-user')])
+        // and the other way round: the daemon's one chat behind many of the user's
+        recordDaemonSessions('old-daemon')
+        writeSession('old-daemon', 'daemon work', 2000)
+        expect(
+            (await listChatSessions(vault, 2, 'daemon')).map(r => r.sessionId),
+        ).toEqual([sid('old-daemon')])
+    })
+
     test("limit still caps the user's chats returned", async () => {
         for (let i = 0; i < 4; i++) writeSession(`user-${i}`, `chat ${i}`, i)
         writeSession('daemon-1', 'cron run', 10)

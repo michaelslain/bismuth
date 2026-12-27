@@ -1,7 +1,6 @@
 import { endChatToolWrites } from './chat/chatToolWrites'
 import { randomUUID } from 'node:crypto'
 import {
-    getSessionMessages,
     getSessionInfo,
     type Query,
     type SDKMessage,
@@ -70,7 +69,7 @@ import {
     formatMcpStatus,
     streamEventFrame,
 } from './chat/translate'
-import { resolveChatOrigin } from './chat/history'
+import { readSessionMessages, resolveChatOrigin } from './chat/history'
 import { captureToMemory } from './chat/memoryCapture'
 import { spawnChatQuery } from './chat/spawn'
 
@@ -485,7 +484,7 @@ async function createSession(
         try {
             savedModel =
                 sessionModelFromMessages(
-                    await getSessionMessages(resume, { dir: cwd }),
+                    await readSessionMessages(resume, cwd),
                 ) ?? undefined
         } catch {
             /* unreadable transcript — the CLI's own restore still applies */

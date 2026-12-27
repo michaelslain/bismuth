@@ -1179,9 +1179,10 @@ export const api = {
     // `scope` (user|daemon|all) is the picker's filter — the dedicated place to access daemon chats.
     // Sent to the SERVER, not applied to the response, because the scan pages the store until it has
     // a full page OF THAT SCOPE — see core/src/chat.ts. Omitted → the server's default, "user".
-    chatSessions: (scope?: ChatScope) =>
+    // `quick` leaves out a backend whose own server may have to start before it can list.
+    chatSessions: (scope?: ChatScope, quick?: boolean) =>
         getJson<{ sessions: ChatSessionInfo[] }>(
-            `/chat/sessions${scope ? `?scope=${encodeURIComponent(scope)}` : ''}`,
+            `/chat/sessions${scope ? `?scope=${encodeURIComponent(scope)}${quick ? '&quick=1' : ''}` : ''}`,
         ).then(r => r.sessions),
     chatSessionMessages: (id: string, provider?: string) =>
         getJson<{ frames: ChatFrame[] }>(

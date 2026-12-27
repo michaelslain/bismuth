@@ -19,6 +19,7 @@ import {
     resolveBackendId,
     type BackendId,
 } from '../agentBackends/catalog'
+import { framesForApp } from '../chat/historyFrames'
 import { privateChats } from './privateErase'
 import { resolveVisibilityGate } from '../agentBackends/visibilityGate'
 
@@ -233,7 +234,7 @@ export function resumeSession(
             // them last.
             sink({
                 type: 'history',
-                frames: log.frames.slice(),
+                frames: framesForApp(log.frames),
                 turnActive: log.turnActive,
             })
             chosen.rebindSink(chatId, sink, true)
@@ -326,7 +327,7 @@ async function sendDiskHistory(
         b.seedTranscript(chatId, merged)
         sink({
             type: 'history',
-            frames: merged,
+            frames: framesForApp(merged),
             turnActive: cur?.turnActive ?? false,
         })
         return
@@ -334,7 +335,7 @@ async function sendDiskHistory(
     if (pendingHistory.get(chatId) !== own) return
     pendingHistory.delete(chatId)
     keptTails.delete(`${chatId}:${sessionId}`)
-    sink({ type: 'history', frames, turnActive: false })
+    sink({ type: 'history', frames: framesForApp(frames), turnActive: false })
 }
 
 /** Replay a past session as ChatFrames — dispatched by the id's PROVIDER (each backend's store is

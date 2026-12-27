@@ -22,6 +22,7 @@ import {
     buildTranscript,
     type TurnItem,
 } from './chatTranscriptLogic'
+import type { ChatFrame } from '../../../core/src/chat'
 import EmptyState from '../ui/EmptyState'
 import TextButton from '../ui/TextButton'
 import Text from '../ui/Text'
@@ -930,7 +931,10 @@ export const ScrollKeptOnReturn: Story = {
         await noteProseReady(canvasElement, 1)
         await frames(60) // the mount-time restore lets go
         let list = listIn(canvasElement)
-        const target = list.children[200] as HTMLElement
+        // counted from the end: earlier messages are drawn as the reader nears them
+        const fromEnd = (l: HTMLElement) =>
+            l.children[l.children.length - 40] as HTMLElement
+        const target = fromEnd(list)
         list.scrollTop = target.offsetTop - list.offsetTop + 20
         list.dispatchEvent(new Event('scroll'))
         await frames(60) // the rows around it mount their note views
@@ -943,17 +947,63 @@ export const ScrollKeptOnReturn: Story = {
         await waitFor(
             () => {
                 list = listIn(canvasElement)
-                const row = list.children[200] as HTMLElement
+                const row = fromEnd(list)
                 const after = row.offsetTop - list.offsetTop - list.scrollTop
                 expect(Math.abs(after - before)).toBeLessThanOrEqual(2)
             },
             { timeout: 4000 },
         )
         await frames(60) // still there once every view near it has settled
-        const row = list.children[200] as HTMLElement
+        const row = fromEnd(list)
         await expect(
             Math.abs(row.offsetTop - list.offsetTop - list.scrollTop - before),
         ).toBeLessThanOrEqual(2)
+    },
+}
+
+/** A chat of 120 exchanges draws its end at once, and earlier messages as you scroll up to them: the
+ *  message you are reading stays where it is as they come in, and the first one can be reached. */
+export const EarlierOnScroll: Story = {
+    render: () => {
+        // one array, as a chat holds it: a call in the JSX would rebuild it on every read
+        const items = buildTranscript(longFrames(120))
+        return (
+            <div style={{ width: '760px', height: '720px', display: 'flex' }}>
+                <ChatTranscript
+                    items={items}
+                    persona="bismuth"
+                    awaitingReply={false}
+                    turnError={null}
+                    {...noop}
+                />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const total = buildTranscript(longFrames(120)).length
+        await noteProseReady(canvasElement, 1)
+        await frames(60)
+        const list = listIn(canvasElement)
+        await expect(list.children.length).toBeLessThan(total / 4)
+        await expect(
+            list.scrollHeight - list.scrollTop - list.clientHeight,
+        ).toBeLessThan(2)
+        const first = list.children[0] as HTMLElement
+        const drawn = list.children.length
+        // a wheel ends the mount-time restore, as a person's own scroll does
+        list.dispatchEvent(new WheelEvent('wheel'))
+        list.scrollTop = 100
+        const at = first.getBoundingClientRect().top
+        list.dispatchEvent(new Event('scroll'))
+        await expect(list.children.length).toBeGreaterThan(drawn)
+        await expect(
+            Math.abs(first.getBoundingClientRect().top - at),
+        ).toBeLessThanOrEqual(1)
+        for (let i = 0; i < 100 && list.children.length < total; i++) {
+            list.scrollTop = 0
+            await frames(1)
+        }
+        await expect(list.children.length).toBe(total)
     },
 }
 
@@ -1015,5 +1065,205 @@ export const UnmountWhileRestoring: Story = {
         await userEvent.click(canvas.getByRole('button', { name: 'show split' }))
         await expect(await canvas.findByTestId('split-pane')).toBeTruthy()
         await expect(canvas.queryByTestId('chat-pane')).toBeNull()
+    },
+}
+
+type ResumeHooks = {
+    __chatResume: () => void
+    __chatReply: (item: TurnItem) => void
+    __chatShown: (shown: boolean) => void
+}
+const hooks = () => window as unknown as ResumeHooks
+
+/** A past chat opening: the transcript is empty until its history arrives, all at once. */
+const ResumedChat: Component<{
+    items: TurnItem[]
+    chatId?: string
+}> = props => {
+    const [shown, setShown] = createSignal(true)
+    const [items, setItems] = createSignal<readonly TurnItem[]>([])
+    let appended: (force: boolean, history: boolean) => void = () => {}
+    const w = window as unknown as ResumeHooks
+    w.__chatResume = () => {
+        setItems(props.items)
+        appended(true, true)
+    }
+    w.__chatReply = item => {
+        setItems(all => [...all, item])
+        appended(false, false)
+    }
+    w.__chatShown = setShown
+    return (
+        <div style={{ width: '760px', height: '720px', display: 'flex' }}>
+            <Show when={shown()}>
+                <ChatTranscript
+                    items={items()}
+                    chatId={props.chatId}
+                    persona="bismuth"
+                    awaitingReply={false}
+                    turnError={null}
+                    subscribeAppend={l => {
+                        appended = l
+                        return () => {}
+                    }}
+                    {...noop}
+                />
+            </Show>
+        </div>
+    )
+}
+const resumeChat = async (root: HTMLElement) => {
+    await waitFor(() => expect(listIn(root)).toBeTruthy())
+    await frames(60) // the empty transcript's own hold lets go
+    hooks().__chatResume()
+    return listIn(root)
+}
+const fromTheEnd = (list: HTMLElement) =>
+    list.scrollHeight - list.scrollTop - list.clientHeight
+
+/** Prose whose note view is another height than its plain text: headings, lists and tables. */
+const writeUp = (parts: number) =>
+    Array.from(
+        { length: parts },
+        (_, i) =>
+            `## Part ${i}\n\nThe watcher sees two events for a rename and pairs them, so a note that moves keeps its links and its history.\n\n- the old path\n- the new path\n\n| a | b |\n|---|---|\n| ${i} | two |\n`,
+    ).join('\n')
+const LONG_REPLY = buildTranscript([
+    { type: 'user-message', text: 'Write it all up.' },
+    { type: 'assistant-text', text: writeUp(24) },
+])
+const MANY_REPLIES = buildTranscript(
+    Array.from({ length: 60 }, (_, i): ChatFrame[] => [
+        { type: 'user-message', text: `Question ${i}` },
+        { type: 'assistant-text', text: writeUp((i % 3) + 1) },
+        { type: 'done' },
+    ]).flat(),
+)
+const tall = (px: number) => {
+    const more = document.createElement('div')
+    more.style.height = `${px}px`
+    return more
+}
+/** Make the reply taller by hand, with no new text. */
+const growReply = (list: HTMLElement, by = 300) =>
+    list.children[1].append(tall(by))
+
+/** A past chat that is one long reply opens at the end of that reply, and stays there while its note
+ *  view draws, and when something in it grows later. */
+export const OpensAtEndLongReply: Story = {
+    render: () => <ResumedChat items={LONG_REPLY} />,
+    play: async ({ canvasElement }) => {
+        const list = await resumeChat(canvasElement)
+        await noteProseReady(canvasElement, 1)
+        await frames(90)
+        await expect(list.scrollHeight).toBeGreaterThan(list.clientHeight * 3)
+        await expect(fromTheEnd(list)).toBeLessThan(2)
+        // diagrams and pictures drawn late, close enough together to outrun a scroll event
+        for (let i = 0; i < 12; i++) {
+            growReply(list, 150)
+            await new Promise(r => setTimeout(r, 5))
+        }
+        await frames(6)
+        await expect(fromTheEnd(list)).toBeLessThan(2)
+        await expect(within(canvasElement).queryByText('latest')).toBeNull()
+        // and a reply that arrives whole
+        hooks().__chatReply(LONG_REPLY[1])
+        await frames(60)
+        await expect(fromTheEnd(list)).toBeLessThan(2)
+    },
+}
+
+/** Leave a past chat a moment after opening it: it still comes back at its end. */
+export const LeaveWhileOpening: Story = {
+    render: () => (
+        <ResumedChat items={MANY_REPLIES} chatId="story-leave-opening" />
+    ),
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(listIn(canvasElement)).toBeTruthy())
+        await frames(4) // the history lands while the empty transcript's own hold runs
+        hooks().__chatResume()
+        await frames(10)
+        hooks().__chatShown(false)
+        await frames(2)
+        hooks().__chatShown(true)
+        await frames(90)
+        await expect(fromTheEnd(listIn(canvasElement))).toBeLessThan(2)
+    },
+}
+
+/** A past chat of many messages opens at its last one. */
+export const OpensAtEndManyRows: Story = {
+    render: () => <ResumedChat items={MANY_REPLIES} />,
+    play: async ({ canvasElement }) => {
+        const list = await resumeChat(canvasElement)
+        await noteProseReady(canvasElement, 1)
+        await frames(90)
+        await expect(fromTheEnd(list)).toBeLessThan(2)
+    },
+}
+
+/** Scroll up as a wheel does: the event, then the move. */
+const wheelUp = (list: HTMLElement, by: number) => {
+    list.dispatchEvent(new WheelEvent('wheel'))
+    list.scrollTop -= by
+}
+/** The list stays where it is, off the end, when something below grows and when a reply arrives. */
+const expectLeftAlone = async (root: HTMLElement, list: HTMLElement) => {
+    await within(root).findByText('latest')
+    const at = list.scrollTop
+    list.children[list.children.length - 1].append(tall(300))
+    hooks().__chatReply(LONG_REPLY[1])
+    await frames(30)
+    await expect(Math.abs(list.scrollTop - at)).toBeLessThanOrEqual(1)
+}
+
+/** Someone who scrolls up while a past chat is still drawing is left where they went. */
+export const ScrollUpWhileOpening: Story = {
+    render: () => <ResumedChat items={LONG_REPLY} />,
+    play: async ({ canvasElement }) => {
+        const list = await resumeChat(canvasElement)
+        await frames(4)
+        growReply(list, 900)
+        await frames(2)
+        wheelUp(list, 600)
+        await frames(90)
+        await expect(fromTheEnd(list)).toBeGreaterThan(300)
+        await expectLeftAlone(canvasElement, list)
+    },
+}
+
+/** Someone at the end opens something tall and reads up in it: the next reply leaves them there. */
+export const ReadingAboveEnd: Story = {
+    render: () => <ResumedChat items={LONG_REPLY} />,
+    play: async ({ canvasElement }) => {
+        const list = await resumeChat(canvasElement)
+        await frames(90)
+        list.dispatchEvent(new PointerEvent('pointerdown'))
+        growReply(list, 1500)
+        await frames(3)
+        list.dispatchEvent(new WheelEvent('wheel'))
+        list.scrollTop += 300
+        await frames(3)
+        wheelUp(list, 100)
+        await frames(3)
+        await expectLeftAlone(canvasElement, list)
+    },
+}
+
+/** A wheel up during the `latest` glide stops it there, however far the chat grew meanwhile. */
+export const WheelStopsGlide: Story = {
+    render: () => <ResumedChat items={MANY_REPLIES} />,
+    play: async ({ canvasElement }) => {
+        const list = await resumeChat(canvasElement)
+        await frames(90)
+        wheelUp(list, 900)
+        await frames(3)
+        const pill = await within(canvasElement).findByText('latest')
+        list.children[list.children.length - 1].append(tall(3000))
+        await userEvent.click(pill)
+        await waitFor(() => expect(fromTheEnd(list)).toBeLessThan(1500))
+        wheelUp(list, 200)
+        await frames(3)
+        await expectLeftAlone(canvasElement, list)
     },
 }

@@ -38,7 +38,7 @@ g.document ??= {
 g.requestAnimationFrame ??= (f: () => void) => setTimeout(f, 0)
 
 /** Requests a case answers by hand, in the order it chooses. */
-const held: { body: any; answer: (body: unknown) => void }[] = []
+const held: { url: URL; body: any; answer: (body: unknown) => void }[] = []
 let holding = ''
 const json = (body: unknown) =>
     new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
@@ -47,11 +47,14 @@ g.fetch = async (u: unknown, init?: RequestInit) => {
     if (holding && url.pathname === holding)
         return new Promise<Response>(resolve =>
             held.push({
+                url,
                 body: JSON.parse((init?.body as string) || '{}'),
                 answer: body => resolve(json(body)),
             }),
         )
     if (url.pathname === '/chat/sessions') return json({ sessions: [] })
+    if (url.pathname === '/chat/delete')
+        return json({ sessionIds: JSON.parse(init!.body as string).sessionIds })
     return json(/tree|list|notes|tags|hidden|entries/.test(url.pathname) ? [] : {})
 }
 
@@ -338,13 +341,70 @@ function hit(sessionId: string) {
     await tick()
     s.history.setScope('daemon')
     await tick()
-    held[1]!.answer({ sessions: [hit('daemon-chat')] })
+    // Each scope asks twice, for everything and for what needs no backend's server.
+    const asks = (scope: string) =>
+        held.filter(h => h.url.searchParams.get('scope') === scope)
+    for (const h of asks('daemon')) h.answer({ sessions: [hit('daemon-chat')] })
     await tick()
-    held[0]!.answer({ sessions: [hit('user-chat')] })
+    for (const h of asks('user')) h.answer({ sessions: [hit('user-chat')] })
     await tick()
     out.lateScope = {
         rows: s.history.sessions().map((h: any) => h.sessionId),
         loading: s.history.loading(),
+    }
+    held.length = 0
+    holding = ''
+}
+{
+    // A second chat opens on the rows the last listing left, then takes the fresh ones. Nothing
+    // was ever listed under `all`, so its rows come first from the listing that needs no server.
+    const s = await open('list', 'codex')
+    const rows = () => ({
+        rows: s.history.sessions().map((h: any) => h.sessionId),
+        loading: s.history.loading(),
+    })
+    const ask = (scope: string, quick: boolean) =>
+        held.find(
+            h =>
+                h.url.searchParams.get('scope') === scope &&
+                h.url.searchParams.has('quick') === quick,
+        )
+    holding = '/chat/sessions'
+    s.history.toggle()
+    const opened = rows()
+    await tick()
+    const askedQuick = !!ask('user', true)
+    ask('user', false)!.answer({ sessions: [hit('newer'), hit('user-chat')] })
+    await tick()
+    const refreshed = rows()
+    s.history.setScope('all')
+    const unknown = rows()
+    await tick()
+    ask('all', true)!.answer({ sessions: [hit('from-file')] })
+    await tick()
+    const quick = rows()
+    ask('all', false)!.answer({ sessions: [hit('from-server'), hit('from-file')] })
+    await tick()
+    out.list = { opened, askedQuick, refreshed, unknown, quick, full: rows() }
+
+    // A delete takes the row off at once and answers before the list is read again. A listing asked
+    // for earlier that answers late, and another scope's kept rows, never bring the chat back.
+    held.length = 0
+    s.history.setScope('user')
+    await tick()
+    const late = ask('user', false)!
+    held.length = 0
+    const ids = await s.history.deleteChats({ sessionIds: ['user-chat'] })
+    const gone = rows()
+    late.answer({ sessions: [hit('newer'), hit('user-chat')] })
+    await tick()
+    const { heldChats } = await import('./chatList')
+    out.listEdit = {
+        ids,
+        gone,
+        askedQuick: !!ask('user', true),
+        after: rows(),
+        held: [heldChats('user'), heldChats('all')].map(r => r?.length ?? 0),
     }
     held.length = 0
     holding = ''

@@ -183,6 +183,16 @@ function appendStream(
     })
 }
 
+/** A tool call's result has arrived. */
+function settleCall(
+    part: ToolPart,
+    frame: Extract<ChatFrame, { type: 'tool-result' }>,
+): void {
+    part.result = frame.content
+    part.isError = frame.isError
+    part.pending = false
+}
+
 // ── The reducer ───────────────────────────────────────────────────────────────────────────
 
 /**
@@ -247,9 +257,7 @@ export function applyChatFrame(
                     p => p.kind === 'tool' && p.id === frame.id,
                 ) as ToolPart | undefined
                 if (part) {
-                    part.result = frame.content
-                    part.isError = frame.isError
-                    part.pending = false
+                    settleCall(part, frame)
                     break
                 }
             }
@@ -365,6 +373,20 @@ export function stripEditorContext(text: string): string {
  */
 export function buildTranscript(frames: readonly ChatFrame[]): TurnItem[] {
     const transcript: TurnItem[] = []
-    for (const frame of frames) applyChatFrame(transcript, frame)
+    // Each call by id, so a result finds its chip without a walk over the whole transcript (a long
+    // conversation holds thousands of both). The first call of an id wins, as in applyChatFrame.
+    const calls = new Map<string, ToolPart>()
+    for (const frame of frames) {
+        if (frame.type === 'tool-result') {
+            const call = calls.get(frame.id)
+            if (call) settleCall(call, frame)
+            continue
+        }
+        applyChatFrame(transcript, frame)
+        if (frame.type === 'tool-use' && !calls.has(frame.id)) {
+            const turn = transcript[waitingTail(transcript) - 1] as AssistantItem
+            calls.set(frame.id, turn.parts[turn.parts.length - 1] as ToolPart)
+        }
+    }
     return transcript
 }

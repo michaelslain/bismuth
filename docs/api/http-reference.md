@@ -612,7 +612,7 @@ Chat history routes are owner only because a transcript has no single path to ch
 
 | Route | Request | Response | Access and effects |
 |---|---|---|---|
-| `GET /chat/sessions` | `?scope=` optional | `{sessions: [{sessionId, summary, lastModified, origin, visibility?, ownVisibility?}]}`; `visibility` is the resolved level, omitted for `all`, and `ownVisibility` the chat's own entry, omitted when it takes the default. | owner only; none |
+| `GET /chat/sessions` | `?scope=&quick=` optional; `quick=1` leaves out backends that need a server started to list their chats | `{sessions: [{sessionId, summary, lastModified, origin, visibility?, ownVisibility?}]}`; `visibility` is the resolved level, omitted for `all`, and `ownVisibility` the chat's own entry, omitted when it takes the default. | owner only; none |
 | `GET /chat/session-messages` | `?id=&provider=` | `{frames: ChatFrame[]}`, empty without `id`. | owner only; none |
 | `POST /chat/search` | `{query?, scope?}` | `{hits}`, empty for an empty query; each hit carries `visibility` and `ownVisibility` like a session row. | owner only; none |
 | `GET /chat/visibility` | none | `{default}`, the level of every chat without its own. | owner only; none |

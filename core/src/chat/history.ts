@@ -26,8 +26,8 @@ import { translateSdkMessage } from './translate'
 // vault-review) READABLE — the dedicated place to access them (card row) — and `all` shows both
 // together, where the ORIGIN below is what tells them apart visually (the icon, same card row).
 //
-// Scope is resolved SERVER-SIDE, not by filtering a fetched page client-side, because the pager
-// below walks the store until it has `limit` sessions OF THAT SCOPE. The daemon mints ~50/day, so
+// Scope is resolved SERVER-SIDE, not by filtering a fetched page client-side, because the scan
+// below reads the store until it has `limit` sessions OF THAT SCOPE. The daemon mints ~50/day, so
 // any fixed page is easily all-daemon (or, inverted, all-user): a client-side filter would hand
 // back a near-empty list while the matching sessions sat just past the cutoff.
 
@@ -86,8 +86,6 @@ export function filterSessionsByScope<T extends { sessionId: string }>(
     return sessions.filter(s => !daemonIds.has(s.sessionId))
 }
 
-/** How many sessions one page of the store scan pulls. */
-export const SESSION_PAGE = 100
 /** Hard ceiling on sessions scanned in one call, so a store dominated by daemon sessions can't
  *  turn one History open into an unbounded read. */
 export const SESSION_SCAN_CAP = 2000
@@ -101,12 +99,10 @@ export type ScopedSession = Awaited<ReturnType<typeof listSessions>>[number] & {
  * Collect up to `want` of the newest sessions for `cwd` that belong to `scope`, each tagged with
  * its origin.
  *
- * Paginates rather than filtering one fixed page: the daemon mints a session per cron fire (~50/day
- * for the seeded crons), so the newest N sessions can be ALL daemon — filtering a single page would
- * hand the user an empty History while their chats sat just past the cutoff. Walking pages until
- * `want` sessions OF THE SCOPE are found keeps "the newest 50 chats" meaning the same thing it did
- * before the daemon existed, and makes the `daemon` scope reachable at all on a store where the
- * user's own chats happen to be newest. Bounded by SESSION_SCAN_CAP either way.
+ * Reads past the newest `want` rather than filtering one fixed page: the daemon mints a session per
+ * cron fire (~50/day for the seeded crons), so the newest N sessions can be ALL daemon, and
+ * filtering them alone would hand the user an empty History while their chats sat just past the
+ * cutoff. Bounded by SESSION_SCAN_CAP.
  */
 export async function listScopedSessions(
     cwd: string,
@@ -121,25 +117,28 @@ export async function listScopedSessions(
     // correctly iconed.
     await backfillLegacyDaemonSessions(cwd)
     const daemonIds = readDaemonSessionIds(cwd)
-    const out: ScopedSession[] = []
-    for (let offset = 0; out.length < want && offset < SESSION_SCAN_CAP;) {
-        const page = await listSessions({
-            dir: cwd,
-            limit: SESSION_PAGE,
-            offset,
-        })
-        if (page.length === 0) break
-        offset += page.length
-        for (const s of filterSessionsByScope(page, daemonIds, scope)) {
-            out.push({
-                ...s,
-                origin: resolveChatOrigin(s.sessionId, daemonIds),
-            })
-            if (out.length >= want) break
-        }
-        if (page.length < SESSION_PAGE) break // short page = store exhausted
+    if (scope === 'daemon' && daemonIds.size === 0) return []
+    // The store reads the start and end of every session it returns, and an offset re-reads the ones
+    // it skips. So ask from the top for as many as usually hold `want` of the scope, and for more only
+    // when they do not. The newest `want` + (every daemon session) always hold `want` of the user's.
+    const most = Math.min(
+        scope === 'all'
+            ? want
+            : scope === 'user'
+              ? want + daemonIds.size
+              : SESSION_SCAN_CAP,
+        SESSION_SCAN_CAP,
+    )
+    const first = Math.max(want, scope === 'user' ? 400 : 100)
+    for (let limit = Math.min(first, most); ; limit = most) {
+        const found = await listSessions({ dir: cwd, limit })
+        const rows = filterSessionsByScope(found, daemonIds, scope)
+        if (rows.length < want && found.length === limit && limit < most) continue
+        return rows.slice(0, want).map(s => ({
+            ...s,
+            origin: resolveChatOrigin(s.sessionId, daemonIds),
+        }))
     }
-    return out.slice(0, want)
 }
 
 /**
@@ -190,6 +189,25 @@ export async function listChatSessionIdsInScope(
     return sessions.map(s => s.sessionId)
 }
 
+const reading = new Map<string, Promise<SessionMessage[]>>()
+
+/** A session's messages from the store. Callers that ask while a read of the same session is running
+ *  share it: a resume asks twice (the replay, and the model the session was on), and a long session
+ *  takes hundreds of milliseconds to read. */
+export function readSessionMessages(
+    sessionId: string,
+    cwd: string,
+): Promise<SessionMessage[]> {
+    const key = `${cwd}\n${sessionId}`
+    const running = reading.get(key)
+    if (running) return running
+    const read = getSessionMessages(sessionId, { dir: cwd }).finally(() =>
+        reading.delete(key),
+    )
+    reading.set(key, read)
+    return read
+}
+
 /**
  * Replay a past session as ChatFrames, in order — the same frames the live drain loop would have
  * produced, via the single translateSdkMessage source of truth (live=false: assistant text/thinking/
@@ -202,7 +220,7 @@ export async function sessionHistoryFrames(
 ): Promise<ChatFrame[]> {
     let messages: SessionMessage[]
     try {
-        messages = await getSessionMessages(sessionId, { dir: cwd })
+        messages = await readSessionMessages(sessionId, cwd)
     } catch {
         return []
     }

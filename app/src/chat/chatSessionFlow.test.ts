@@ -94,6 +94,27 @@ describe('late history responses', () => {
     })
 })
 
+test('the history list opens on the rows last read, and never waits for a backend to start', () => {
+    expect(got.list).toEqual({
+        opened: { rows: ['user-chat'], loading: false },
+        askedQuick: false,
+        refreshed: { rows: ['newer', 'user-chat'], loading: false },
+        unknown: { rows: [], loading: true },
+        quick: { rows: ['from-file'], loading: false },
+        full: { rows: ['from-server', 'from-file'], loading: false },
+    })
+})
+
+test('a deleted chat leaves the list at once and no older listing brings it back', () => {
+    expect(got.listEdit).toEqual({
+        ids: ['user-chat'],
+        gone: { rows: ['newer'], loading: false },
+        askedQuick: false,
+        after: { rows: ['newer'], loading: false },
+        held: [0, 0],
+    })
+})
+
 test("resuming another backend's chat leaves the setup screen", () => {
     expect(got.resumeOtherBackend).toEqual({ provider: 'codex', setupError: null })
 })

@@ -48,6 +48,13 @@ import {
     sessionGoneAction,
     transcriptAfterHistory,
 } from './chatReconnect'
+import {
+    fetchChats,
+    forgetHeldChats,
+    heldChats,
+    primeChats,
+    sameChats,
+} from './chatList'
 import { applySubagentFrame, subagentsFromHistory } from './chatSubagents'
 import { api, socketUrl } from '../api'
 import { flushEditorByPath } from '../editorRegistry'
@@ -828,6 +835,7 @@ export function createChatSession(
         switch (frame.type) {
             case 'manifest': {
                 setManifest(frame.manifest)
+                primeChats()
                 if (!modeEnforced) {
                     // First manifest: push the header's desired mode + effort down (Claude-only
                     // capabilities), then resolve the model — enforce a fresh session's persisted
@@ -1854,21 +1862,32 @@ export function createChatSession(
         emitFocusRequest()
     }
 
-    /** `quiet` keeps the current rows on screen while refetching (after an edit), instead of
-     *  blanking the list to "Loading…". */
+    /** Opens on the rows last read for the scope and refreshes them; "Loading…" shows only when there
+     *  are none. `quiet` keeps the current rows on screen while refetching (after an edit). */
     const loadSessions = async (quiet = false) => {
         const seq = ++loadSeq
-        if (!quiet) setHistoryLoading(true)
+        const scope = historyScope()
+        const show = (list: ChatSessionInfo[]) => {
+            if (seq !== loadSeq) return
+            if (!sameChats(list, sessions())) setSessions(list)
+            setHistoryLoading(false)
+        }
+        if (!quiet) {
+            const kept = heldChats(scope)
+            if (kept) show(kept)
+            else setHistoryLoading(true)
+        }
         try {
             const [list, def] = await Promise.all([
-                api.chatSessions(historyScope()),
+                fetchChats(scope, quiet ? undefined : show),
                 api.chatVisibilityDefault().catch(() => defaultVisibility()),
             ])
             if (seq !== loadSeq) return
-            setSessions(list)
+            show(list)
             setDefaultVisibilityLevel(def)
         } catch {
-            if (seq === loadSeq && !quiet) setSessions([])
+            // Rows already on screen stay: they are the last ones known.
+            if (seq === loadSeq && historyLoading()) setSessions([])
         } finally {
             if (seq === loadSeq) setHistoryLoading(false)
         }
@@ -1882,8 +1901,10 @@ export function createChatSession(
         } catch (e) {
             pushFailureToast(`Chat change failed: ${(e as Error).message}`, e)
         }
-        await loadSessions(true)
+        forgetHeldChats()
+        const listed = loadSessions(true)
         setSearchTick(n => n + 1)
+        await listed
     }
 
     const selectHistoryScope = (scope: ChatScope) => {
@@ -2161,14 +2182,23 @@ export function createChatSession(
                 mutateHistory(() => api.setChatVisibility(sessionId, level)),
             setDefaultVisibility: level =>
                 mutateHistory(() => api.setChatDefaultVisibility(level)),
-            deleteChats: async target => {
-                let ids: string[] = []
-                await mutateHistory(async () => {
-                    ids = await api.deleteChats(target)
-                    forgetChatTitles(ids)
-                })
-                return ids
-            },
+            deleteChats: target =>
+                // Answers once the chats are gone, not once the list is read again: that read can
+                // wait seconds for a backend to start, and the undo is offered from here.
+                new Promise<string[]>(gone => {
+                    void mutateHistory(async () => {
+                        let ids: string[] = []
+                        try {
+                            ids = await api.deleteChats(target)
+                            forgetChatTitles(ids)
+                            setSessions(rows =>
+                                rows.filter(r => !ids.includes(r.sessionId)),
+                            )
+                        } finally {
+                            gone(ids)
+                        }
+                    })
+                }),
             restoreChats: ids =>
                 mutateHistory(async () => {
                     await api.restoreChats(ids)

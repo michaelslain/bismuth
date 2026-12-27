@@ -168,6 +168,8 @@ export default function agentsRoutes(
                 listAllChats(
                     cfg.vault,
                     parseChatScope(url.searchParams.get('scope')),
+                    undefined,
+                    url.searchParams.get('quick') === '1',
                 ),
                 chatRules(),
             ])

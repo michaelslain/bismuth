@@ -7,6 +7,7 @@
 // sits immediately after its argument text, not at the far column edge; name and argument are
 // separated by one normal gap, not a fixed wide column") — see ChatToolRow.module.css.
 import { createSignal, Show, type Component } from 'solid-js'
+import { TOOL_RESULT_SHOWN } from '../../../core/src/chat/historyFrames'
 import { Icon } from '../icons/Icon'
 import Text from '../ui/Text'
 import Disclosure from '../ui/Disclosure'
@@ -86,7 +87,10 @@ const ChatToolRow: Component<ChatToolRowProps> = props => {
                         <ChatToolInput
                             label={props.part.isError ? 'error' : 'result'}
                             error={props.part.isError}
-                            text={clamp(props.part.result ?? '', 4000)}
+                            text={clamp(
+                                props.part.result ?? '',
+                                TOOL_RESULT_SHOWN,
+                            )}
                         />
                     </Show>
                 </div>

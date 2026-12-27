@@ -40,6 +40,7 @@ import DaemonCrystal from '../daemon/DaemonCrystal'
 import type { DaemonMood } from '../daemon/daemonCrystalModel'
 import { avatarIndex } from './chatAvatar'
 import type { AssistantItem, TurnItem, UserItem } from './chatTranscriptLogic'
+import { startBefore, WINDOW_PIECES } from './chatTranscriptWindow'
 import {
     BOTTOM_SLACK,
     fromReplaySpot,
@@ -58,8 +59,16 @@ import type { SlashCommandState } from './chatSlashCommands'
 import styles from './ChatTranscript.module.css'
 import { reducedMotion } from '../reducedMotion'
 
-/** Input that means the person is scrolling the transcript themselves. */
-const INPUT_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
+/** Input that means the person is moving about the transcript themselves. */
+// `click` is here for a press with no pointer or key behind it (a screen reader).
+const INPUT_EVENTS = [
+    'wheel',
+    'touchstart',
+    'touchmove',
+    'pointerdown',
+    'keydown',
+    'click',
+] as const
 
 export type ChatTranscriptProps = {
     items: readonly TurnItem[]
@@ -146,6 +155,60 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
     const crystalAt = createMemo(() =>
         avatarIndex(props.items, props.awaitingReply),
     )
+    // The turns drawn: the end of the transcript, and earlier ones once the reader nears the top. A
+    // rebuilt transcript (a history frame, another chat) has a new first turn and starts at its end
+    // again; one that only grows keeps its start, so no turn on screen ever leaves.
+    const firstItem = createMemo(() => props.items[0])
+    const tailStart = createMemo(() => {
+        firstItem()
+        return untrack(() =>
+            startBefore(props.items, props.items.length, WINDOW_PIECES),
+        )
+    })
+    const [reached, setReached] = createSignal<{
+        first: TurnItem
+        from: number
+    }>()
+    const start = createMemo(() => {
+        const r = reached()
+        return r && r.first === firstItem()
+            ? Math.min(r.from, tailStart())
+            : tailStart()
+    })
+    const drawn = createMemo(() =>
+        start() ? props.items.slice(start()) : props.items,
+    )
+    const drawFrom = (from: number) =>
+        setReached({ first: props.items[0], from })
+
+    // Where the list last sat on its end. A scroll event arrives a frame late, when the rows may have
+    // grown again, so its distance to the end proves nothing. The person leaves the end by going up: a
+    // list still here, or moved down as rows above it grew, was not moved by them. That holds only until
+    // their next input (Infinity: every scroll is judged), since rows may have grown below it by then.
+    let pinned = Infinity
+    onMount(() => {
+        // The first of the list's input listeners, so the ones that end a hold judge afresh.
+        const release = () => (pinned = Infinity)
+        for (const ev of INPUT_EVENTS)
+            list.addEventListener(ev, release, { passive: true })
+    })
+
+    /** Draw the turns before those drawn now, with what is on screen kept where it is. */
+    const drawEarlier = () => {
+        const top = list.children[0] as HTMLElement
+        const was = top.offsetTop
+        const scroll = list.scrollTop
+        drawFrom(startBefore(props.items, start(), WINDOW_PIECES))
+        const added = top.offsetTop - was
+        list.scrollTop = scroll + added
+        pinned += added
+    }
+    /** Less than a pane of drawn turns above the reader, and more to draw. */
+    const nearsStart = () =>
+        start() > 0 &&
+        list.clientHeight > 0 &&
+        list.scrollTop < list.clientHeight
+
     const crystal = () => (
         <DaemonCrystal
             mood={
@@ -198,6 +261,7 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
         const bottom = () => list.scrollHeight - list.clientHeight
         if (duration <= 0) {
             list.scrollTop = list.scrollHeight
+            holdSpot({ bottom: true })
             return
         }
         const ease = easeFromCss(cs.getPropertyValue('--ease'))
@@ -209,16 +273,35 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
             const step = glideTop(from, bottom(), now - start, duration, ease)
             list.scrollTop = step.top
             if (!step.done) glide = requestAnimationFrame(tick)
-            else if (endGlide()) onListScroll()
+            else if (endGlide()) holdSpot({ bottom: true })
         }
         glide = requestAnimationFrame(tick)
     }
 
+    const pinToEnd = () => {
+        list.scrollTop = list.scrollHeight
+        pinned = list.scrollTop
+    }
+
+    /** Remember where this chat is scrolled, for coming back to it. */
+    const saveSpot = (spot: ChatScrollSpot, replay = spot) => {
+        // An empty transcript (a resumed session before its history lands) has no spot to keep.
+        if (!props.chatId || !props.items.length) return
+        saveChatScroll(props.chatId, spot)
+        const leaf = paneLeafId()
+        if (leaf) savePaneScroll(leaf, 'chat', props.chatId, replay)
+    }
+
+    let rowsSeen = props.items.length
     const scrollToBottom = (force = false, smooth = false) => {
-        // A forced jump (the button, a sent message) wins over a restore still holding its spot.
+        // A forced jump (the button, a sent message) wins over a restore still holding its spot. That
+        // one ends unsaved: rows a history frame just rebuilt sit at the top for a moment.
         if (force) {
-            endRestore()
+            dropRestore()
             setFollowing(true)
+            // Saved now: no scroll is judged while the end is held, and the person may leave by then.
+            saveSpot({ bottom: true })
+            setSelReply(null)
             // The person chose the bottom: a later resume must not send them back up.
             restoredSpot = undefined
         }
@@ -228,23 +311,44 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
         // notice still jumps at once.
         if (glide && !force) return
         endGlide()
+        // A row draws its note view only once it is on screen, and changes height as it does: a jump
+        // to the end, or a new row there, holds the end until that is over.
+        const newRow = props.items.length !== rowsSeen
+        rowsSeen = props.items.length
+        if (force || newRow) holdSpot({ bottom: true })
         queueMicrotask(() => {
-            if (list) list.scrollTop = list.scrollHeight
+            if (!list) return
+            pinToEnd()
+            // Turns too short to fill the pane leave nothing to scroll, so nothing would add more.
+            while (nearsStart()) {
+                drawEarlier()
+                pinToEnd()
+            }
         })
     }
 
-    // Each message's top in the list's content. Rows are the list's first `items.length` children
-    // (the empty slot renders only with no items). offsetTop ignores the list's own scroll.
+    // Each drawn message's top in the list's content. Rows are the list's first `drawn().length`
+    // children (the empty slot renders only with no items). offsetTop ignores the list's own scroll.
     const rowTops = () => {
-        const rows = Array.from(list.children).slice(0, props.items.length)
+        const rows = Array.from(list.children).slice(0, drawn().length)
         return rows.map(r => (r as HTMLElement).offsetTop - list.offsetTop)
     }
+    // A saved spot counts every turn of the transcript; the list holds those from `start()` on.
+    const currentSpot = (): ChatScrollSpot => {
+        const spot = spotAt(rowTops(), list)
+        return spot.bottom ? spot : { ...spot, row: spot.row + start() }
+    }
+    const topOf = (spot: ChatScrollSpot) =>
+        topFor(
+            spot.bottom ? spot : { ...spot, row: spot.row - start() },
+            rowTops(),
+            list,
+        )
 
     // Restoring: true from mount until the rows stop changing height or the person scrolls. While
     // it runs, the saved spot is re-applied every frame and scroll events do not overwrite it.
     let restoring = false
-    let endRestore = () => {}
-    // Ends the hold without saving where the list sits at that moment.
+    // Ends a hold without saving where the list sits at that moment.
     let dropRestore = () => {}
     // The spot this mount put back, counted in replayed rows (`toReplaySpot`), kept until the
     // person scrolls away from it. A resumed session (after a restart) sends its whole transcript
@@ -256,18 +360,40 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
     // tab, a split with no content), so reading `props.chatId` here threw mid-update and froze
     // the tab switch with the chat left on screen. The spot is unchanged while restoring anyway.
     onCleanup(() => dropRestore())
+    // A held end that has settled still follows the rows: a diagram, a picture or a slow machine can
+    // grow them later, with no scroll event and no new text. Over at the person's first input.
+    let leaveEnd = () => {}
+    onCleanup(() => leaveEnd())
+    const stayAtEnd = () => {
+        const rows = new ResizeObserver(() => {
+            if (following() && !restoring && !glide && list.clientHeight > 0)
+                pinToEnd()
+        })
+        for (const row of list.children) rows.observe(row)
+        const leave = () => {
+            rows.disconnect()
+            for (const ev of INPUT_EVENTS) list.removeEventListener(ev, leave)
+        }
+        for (const ev of INPUT_EVENTS)
+            list.addEventListener(ev, leave, { passive: true })
+        leaveEnd = leave
+    }
 
-    /** Hold `spot` while the transcript settles: a remount shows every message as plain text and
-     *  swaps in its note view as it nears the viewport (NoteProse `lazy`), and CodeMirror measures
-     *  after that, so the rows keep changing height for a while after the first frame. Ends once
-     *  the content height has been still for SETTLE_MS, after MAX_MS, or at the first wheel, touch,
-     *  pointer or key in the list. */
+    /** Hold `spot` while the transcript settles: after a remount, a resumed session or a jump to the
+     *  end, a message is plain text and swaps in its note view as it nears the viewport (NoteProse
+     *  `lazy`), and CodeMirror measures after that, so the rows keep changing height for a while.
+     *  Ends once the content height has been still for SETTLE_MS, after MAX_MS, or at the first
+     *  wheel, touch, pointer or key in the list. */
     const SETTLE_MS = 600
     const MAX_MS = 5000
     const holdSpot = (spot: ChatScrollSpot) => {
+        dropRestore()
+        leaveEnd()
         restoring = true
-        const start = performance.now()
-        let stillSince = start
+        if (!spot.bottom && spot.row < start())
+            drawFrom(startBefore(props.items, spot.row, WINDOW_PIECES))
+        const began = performance.now()
+        let stillSince = began
         let lastHeight = -1
         let frame = 0
         const teardown = () => {
@@ -282,20 +408,29 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
         }
         for (const ev of INPUT_EVENTS)
             list.addEventListener(ev, stop, { passive: true })
-        endRestore = stop
         dropRestore = teardown
         const tick = (now: number) => {
             if (!restoring) return
             if (list.clientHeight > 0) {
-                const top = topFor(spot, rowTops(), list)
-                if (Math.abs(list.scrollTop - top) > 1) list.scrollTop = top
+                const place = () => {
+                    const top = topOf(spot)
+                    if (Math.abs(list.scrollTop - top) > 1) list.scrollTop = top
+                }
+                place()
+                while (nearsStart()) {
+                    drawEarlier()
+                    place()
+                }
                 if (list.scrollHeight !== lastHeight) {
                     lastHeight = list.scrollHeight
                     stillSince = now
                 }
             } else stillSince = now
-            if (now - stillSince >= SETTLE_MS || now - start >= MAX_MS)
-                return stop()
+            if (now - stillSince >= SETTLE_MS || now - began >= MAX_MS) {
+                stop()
+                if (spot.bottom) stayAtEnd()
+                return
+            }
             frame = requestAnimationFrame(tick)
         }
         frame = requestAnimationFrame(tick)
@@ -361,8 +496,8 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
                 list.clientWidth === width ? Math.abs(gap) <= 2 : following()
             height = list.clientHeight
             width = list.clientWidth
-            if (onTail && !restoring && !glide)
-                list.scrollTop = list.scrollHeight
+            if (onTail && !restoring && !glide) pinToEnd()
+            if (nearsStart() && !restoring && !glide) drawEarlier()
         })
         observer.observe(list)
         onCleanup(() => observer.disconnect())
@@ -394,14 +529,18 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
 
     const onListScroll = () => {
         if (!list || restoring || glide || list.clientHeight === 0) return
+        if (nearsStart()) drawEarlier()
+        // The floating selection-reply button is anchored to a viewport position that scrolling
+        // invalidates — drop it (a fresh selection re-shows it).
+        if (selReply()) setSelReply(null)
+        if (following() && list.scrollTop > pinned - 1) return
         setFollowing(
             list.scrollHeight - list.scrollTop - list.clientHeight <
                 BOTTOM_SLACK,
         )
-        // An empty transcript (a resumed session before its history lands) has no spot to keep.
+        if (following()) pinned = list.scrollTop
         if (props.chatId && props.items.length) {
-            const spot = spotAt(rowTops(), list)
-            saveChatScroll(props.chatId, spot)
+            const spot = currentSpot()
             const replay = toReplaySpot(spot, props.items)
             // Moved away from the spot this mount put back, by any means: a later resume keeps
             // the reader where they are now.
@@ -410,12 +549,8 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
                 (replay.bottom || restoredSpot.bottom || replay.row !== restoredSpot.row)
             )
                 restoredSpot = undefined
-            const leaf = paneLeafId()
-            if (leaf) savePaneScroll(leaf, 'chat', props.chatId, replay)
+            saveSpot(spot, replay)
         }
-        // The floating selection-reply button is anchored to a viewport position that scrolling
-        // invalidates — drop it (a fresh selection re-shows it).
-        if (selReply()) setSelReply(null)
     }
 
     /** Right-click a prose bubble → Reply/Copy. Reply always quotes the WHOLE message (the floating
@@ -494,7 +629,7 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
                             </div>
                         </div>
                     </Show>
-                    <For each={props.items}>
+                    <For each={drawn()}>
                         {(item, i) => {
                             if (item.role === 'system')
                                 return <ChatSystemNote text={item.text} />
@@ -504,7 +639,7 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
                                         item={item as AssistantItem}
                                         persona={props.persona}
                                         avatar={
-                                            i() === crystalAt()
+                                            i() + start() === crystalAt()
                                                 ? crystal()
                                                 : undefined
                                         }

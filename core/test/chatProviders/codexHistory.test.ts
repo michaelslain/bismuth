@@ -116,6 +116,27 @@ describe('codex history', () => {
         expect(rows[1]!.lastModified).toBe(1_800_000_000_000)
     })
 
+    test('a thread started elsewhere shows its title once its own folder is the vault', async () => {
+        await listCodexChats(vault, 50, env)
+        const rows = await listCodexChats('/somewhere/else', 50, env)
+        expect(rows.map(r => r.summary)).toEqual(['x'])
+    })
+
+    test('the title is found past a long start, and once somebody has written', async () => {
+        const folder = tempDir('codex-long-')
+        const id = '01a1dc68-0000-7000-8000-000000000004'
+        // wider than one read, in characters that straddle its edge
+        const start = [
+            meta(id, folder),
+            JSON.stringify({ type: 'response_item', payload: { text: 'é'.repeat(200_000) } }),
+        ]
+        rollout(id, start, '15', 1_800_000_400)
+        expect((await listCodexChats(folder, 50, env)).map(r => r.summary)).toEqual(['codex chat'])
+        rollout(id, [...start, item('UserMessage', 'ça marche')], '15', 1_800_000_500)
+        const [row] = await listCodexChats(folder, 50, env)
+        expect(row).toMatchObject({ summary: 'ça marche', lastModified: 1_800_000_500_000 })
+    })
+
     test('replays a thread with the editor context stripped', async () => {
         expect(await codexHistoryFrames(A, env)).toEqual([
             { type: 'user-message', text: 'summarize my tasks' },

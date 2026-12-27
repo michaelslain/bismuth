@@ -1,5 +1,6 @@
 // The router gates the backend that will actually RUN, and a refused resume tears nothing down.
 import { test, expect, describe, beforeEach, afterEach } from 'bun:test'
+import { TOOL_RESULT_SHOWN } from '../../src/chat/historyFrames'
 import type { ChatFrame } from '../../src/chat'
 import {
     gate,
@@ -122,6 +123,31 @@ describe('resume answers', () => {
         await wait(50)
         expect(calls).toEqual(['cline.resume'])
         expect(frames).toEqual([{ type: 'history', frames: [], turnActive: false }])
+    })
+
+    test('tool output reaches the app cut to what a tool row shows, stored or live', async () => {
+        const log = [
+            { type: 'tool-result', id: 't', content: 'x'.repeat(50_000), isError: false },
+        ] as ChatFrame[]
+        const sent = () => {
+            const [h] = frames.splice(0).filter(f => f.type === 'history')
+            return (h as { frames: { content: string }[] }).frames[0]!.content.length
+        }
+        CHAT_BACKENDS.cline.seedTranscript = undefined
+        CHAT_BACKENDS.cline.sessionHistoryFrames = async () => log
+        resumeSession('c1', 's1', '/v', sink, undefined, 'cline')
+        await wait(50)
+        expect(sent()).toBe(TOOL_RESULT_SHOWN + 1)
+        CHAT_BACKENDS.cline.liveSessionId = () => 's1'
+        CHAT_BACKENDS.cline.transcriptLog = () => ({
+            frames: log,
+            turnActive: false,
+            prompts: [],
+            header: [],
+        })
+        CHAT_BACKENDS.cline.rebindSink = () => true
+        resumeSession('c1', 's1', '/v', sink, undefined, 'cline')
+        expect(sent()).toBe(TOOL_RESULT_SHOWN + 1)
     })
 
     test("the live session's own id: history, then a replayed rebind, then the unanswered prompts", async () => {

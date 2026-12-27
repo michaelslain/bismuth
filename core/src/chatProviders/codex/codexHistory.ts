@@ -11,7 +11,16 @@
 // `session_index.jsonl` beside `sessions/` names a thread (`thread_name`) once Codex titled it.
 // Verified against codex-cli 0.158.0-alpha (the ChatGPT app's bundled copy): threads from
 // `codex exec` and from the Codex desktop app.
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import {
+    closeSync,
+    existsSync,
+    openSync,
+    readdirSync,
+    readFileSync,
+    readSync,
+    realpathSync,
+    statSync,
+} from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -179,13 +188,86 @@ const real = (p: string) => {
 
 const trash = new Map<string, ReturnType<typeof setTimeout>>()
 
-type Thread = { row: CodexChatRow; frames: ChatFrame[] }
+/** What a history row needs, read from the start of a rollout file. `title` is the first message's,
+ *  empty when nobody has written one yet. */
+type CodexHead = { id: string; cwd: string; subagent: boolean; title: string }
+
+const HEAD_BYTES = 64 * 1024
+/** `full`: read past the first line too, looking for a title. */
+const heads = new Map<
+    string,
+    { mtime: number; full: boolean; head: CodexHead | null }
+>()
+
+/** The complete lines at the start of a file, read in growing steps until `enough` holds for them or
+ *  the file ends. */
+function readStart(path: string, enough: (text: string) => boolean): string {
+    const fd = openSync(path, 'r')
+    try {
+        let buf = Buffer.allocUnsafe(HEAD_BYTES)
+        let len = 0
+        for (;;) {
+            const n = readSync(fd, buf, len, buf.length - len, len)
+            len += n
+            if (n === 0) return buf.toString('utf8', 0, len)
+            const text = buf.toString('utf8', 0, buf.lastIndexOf(10, len - 1) + 1)
+            if (enough(text)) return text
+            if (len === buf.length) {
+                const grown = Buffer.allocUnsafe(buf.length * 2)
+                buf.copy(grown, 0, 0, len)
+                buf = grown
+            }
+        }
+    } finally {
+        closeSync(fd)
+    }
+}
+
+const firstPrompt = (r: CodexRollout | null) =>
+    r?.frames.find(f => f.type === 'user-message')
+
+/** A rollout's head. Only a thread started in the vault is read as far as its first message: every
+ *  project on the machine keeps its threads in the same folder, and a long one is many megabytes.
+ *  Codex only appends, so a head that has its title is kept however much the file grows. */
+function readHead(
+    path: string,
+    mtime: number,
+    here: (cwd: string) => boolean,
+): CodexHead | null {
+    const hit = heads.get(path)
+    if (hit) {
+        const settled =
+            hit.head && (hit.head.title || hit.head.subagent || !here(hit.head.cwd))
+        if (settled || (hit.mtime === mtime && hit.full)) return hit.head
+    }
+    let full = true
+    let head: CodexHead | null = null
+    try {
+        let r = parseCodexRollout(readStart(path, t => t.includes('\n')))
+        full = !r || here(r.cwd)
+        if (r && !r.subagent && full && !firstPrompt(r))
+            r = parseCodexRollout(readStart(path, t => !!firstPrompt(parseCodexRollout(t))))
+        if (r) {
+            const first = firstPrompt(r)
+            const title =
+                first?.type === 'user-message' ? titleFromPrompt(first.text) : ''
+            head = { id: r.id, cwd: r.cwd, subagent: r.subagent, title }
+        }
+    } catch {
+        head = null
+    }
+    heads.set(path, { mtime, full, head })
+    return head
+}
+
+type Thread = { row: CodexChatRow; path: string; mtime: number }
 
 /** The user's own Codex threads started in `cwd`, newest first, minus those in the trash. */
 function threads(cwd: string, env = process.env): Thread[] {
     const root = codexHome(env)
     if (!existsSync(join(root, 'sessions'))) return []
     const want = real(cwd)
+    const here = (dir: string) => dir === cwd || real(dir) === want
     const names = threadNames(root)
     const out: Thread[] = []
     for (const path of rolloutFiles(root)) {
@@ -195,22 +277,19 @@ function threads(cwd: string, env = process.env): Thread[] {
         } catch {
             continue
         }
-        const r = readRollout(path, mtime)
-        if (!r || r.subagent || trash.has(r.id) || !isCodexThreadId(r.id)) continue
-        if (r.cwd !== cwd && real(r.cwd) !== want) continue
-        const first = r.frames.find(f => f.type === 'user-message')
+        const h = readHead(path, mtime, here)
+        if (!h || h.subagent || trash.has(h.id) || !isCodexThreadId(h.id)) continue
+        if (!here(h.cwd)) continue
         out.push({
             row: {
-                sessionId: r.id,
-                summary:
-                    names.get(r.id) ||
-                    (first?.type === 'user-message' ? titleFromPrompt(first.text) : '') ||
-                    'codex chat',
+                sessionId: h.id,
+                summary: names.get(h.id) || h.title || 'codex chat',
                 lastModified: Math.round(mtime),
                 origin: 'user',
                 provider: 'codex',
             },
-            frames: r.frames,
+            path,
+            mtime,
         })
     }
     return out.sort((a, b) => b.row.lastModified - a.row.lastModified)
@@ -242,7 +321,8 @@ export async function searchCodexChats(
     const hits: (ChatSearchHit & { provider: 'codex' })[] = []
     try {
         for (const t of threads(cwd, env)) {
-            const texts = t.frames.map(f =>
+            const frames = readRollout(t.path, t.mtime)?.frames ?? []
+            const texts = frames.map(f =>
                 f.type === 'user-message' || f.type === 'assistant-text' ? f.text : '',
             )
             const hit = matchChatSession({ ...t.row, texts }, query)
