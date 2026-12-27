@@ -142,6 +142,11 @@ export function leaveGhost(el: HTMLElement, host: 'sibling' | 'body' = 'sibling'
     })
 }
 
+/** Resolves once every ghost on the page has faded out. */
+export async function ghostsGone(): Promise<void> {
+    while (document.querySelector(`[${GHOST}-host]`)) await new Promise(next => requestAnimationFrame(next))
+}
+
 /**
  * A `ref` for a floating surface: stamps the enter hook on the element and, when the owner that
  * rendered it is disposed (the caller's `<Show>` closing), leaves its ghost. Call it inside the

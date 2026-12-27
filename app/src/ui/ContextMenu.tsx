@@ -36,6 +36,8 @@ export function ContextMenu(props: {
     flipFrom?: number
     items: MenuItem[]
     quickActions?: QuickAction[]
+    /** The menu's box, for a window that makes room for it. */
+    ref?: (el: HTMLDivElement) => void
     onClose: () => void
 }) {
     let rootEl: HTMLDivElement | undefined
@@ -220,6 +222,7 @@ export function ContextMenu(props: {
                 ref={el => {
                     rootEl = el
                     measureMenu(el)
+                    props.ref?.(el)
                 }}
                 items={parentRows()}
                 active={nav.active()}

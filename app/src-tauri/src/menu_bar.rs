@@ -49,6 +49,8 @@ struct State {
     saved: bool,
     /// Clear space on each side of the content (macOS), for a saved jot that comes down from larger.
     room: (f64, f64),
+    /// Extra height under the content, or over it when `above`, for an open menu that is taller than the panel.
+    below: f64,
     /// The panel opened above an icon in a bottom taskbar, so it grows upwards.
     above: bool,
     /// The window that configures the shell: the main one, until it closes.
@@ -59,7 +61,7 @@ struct State {
 
 impl Default for MenuBar {
     fn default() -> Self {
-        MenuBar(Mutex::new(State { size: (320.0, 170.0), hidden_at: None, saved: false, room: (0.0, 0.0), above: false, driver: "main".into(), api: String::new() }))
+        MenuBar(Mutex::new(State { size: (320.0, 170.0), hidden_at: None, saved: false, room: (0.0, 0.0), below: 0.0, above: false, driver: "main".into(), api: String::new() }))
     }
 }
 
@@ -268,6 +270,7 @@ fn hide_panel(app: &tauri::AppHandle) {
         app.state::<MenuBar>().0.lock().unwrap().hidden_at = Some(Instant::now());
         let _ = panel.hide();
     }
+    set_below(app, &panel, 0.0);
     // Last: it brings a faded panel back to full strength.
     end_saved(app, &panel);
 }
@@ -293,6 +296,7 @@ fn show_saved(app: &tauri::AppHandle) {
     if !panel.is_visible().unwrap_or(false) {
         return;
     }
+    set_below(app, &panel, 0.0);
     // Set first: losing the keys would hide the panel.
     app.state::<MenuBar>().0.lock().unwrap().saved = true;
     #[cfg(target_os = "macos")]
@@ -372,10 +376,10 @@ pub fn jot_panel_size(app: tauri::AppHandle, width: f64, height: f64, room_x: f6
     if !(width >= 1.0 && height >= 1.0) {
         return;
     }
-    let (old, above) = {
+    let (old, below, above) = {
         let state = app.state::<MenuBar>();
         let mut s = state.0.lock().unwrap();
-        (std::mem::replace(&mut s.size, (width, height)), s.above)
+        (std::mem::replace(&mut s.size, (width, height)), s.below, s.above)
     };
     if let Some(panel) = app.get_webview_window(PANEL) {
         #[cfg(target_os = "macos")]
@@ -387,20 +391,71 @@ pub fn jot_panel_size(app: tauri::AppHandle, width: f64, height: f64, room_x: f6
                 (std::mem::replace(&mut s.room, room), room)
             };
             let _ = (old, above);
-            mac::set_room(&panel, (width, height), old_room, room);
+            mac::set_room(&panel, (width, height + below), old_room, room);
         }
         #[cfg(not(target_os = "macos"))]
         {
             let _ = (room_x, room_y);
-            if above && panel.is_visible().unwrap_or(false) {
-                if let (Ok(at), Ok(scale)) = (panel.outer_position(), panel.scale_factor()) {
-                    let up = ((height - old.1) * scale).round() as i32;
-                    let _ = panel.set_position(tauri::PhysicalPosition::new(at.x, at.y - up));
-                }
-            }
-            let _ = panel.set_size(tauri::LogicalSize::new(width, height));
+            resize(&panel, old.1 + below, (width, height + below), above);
         }
     }
+}
+
+/// A menu is open in the panel and needs the window to reach `below` further down, or `over` further
+/// up when the panel opened above its icon; both 0 once it has closed. On macOS the added part is
+/// clear, so the menu floats over what is below the panel. Returns whether the window grew upwards.
+#[tauri::command]
+pub fn jot_panel_menu(app: tauri::AppHandle, below: f64, over: f64) -> bool {
+    let Some(panel) = app.get_webview_window(PANEL) else { return false };
+    let (saved, above) = {
+        let state = app.state::<MenuBar>();
+        let s = state.0.lock().unwrap();
+        (s.saved, s.above)
+    };
+    // Put away, or on macOS showing a saved jot, since the menu opened: it gets no room. Elsewhere the
+    // field can stay in use after a save.
+    let open = panel.is_visible().unwrap_or(false) && !(saved && cfg!(target_os = "macos"));
+    let room = if above { over } else { below };
+    let room = if open && room.is_finite() { room.max(0.0) } else { 0.0 };
+    set_below(&app, &panel, room);
+    above && room > 0.0
+}
+
+fn set_below(app: &tauri::AppHandle, panel: &tauri::WebviewWindow, below: f64) {
+    let (size, old, above) = {
+        let state = app.state::<MenuBar>();
+        let mut s = state.0.lock().unwrap();
+        (s.size, std::mem::replace(&mut s.below, below), s.above)
+    };
+    if old == below {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = above;
+        // Clear before it grows and after it shrinks, so the added part is never seen filled.
+        if below > 0.0 {
+            mac::see_through(panel, true);
+        }
+        mac::set_room(panel, (size.0, size.1 + below), (0.0, 0.0), (0.0, 0.0));
+        if below == 0.0 {
+            mac::see_through(panel, false);
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    resize(panel, size.1 + old, (size.0, size.1 + below), above);
+}
+
+/// A panel that opened above its icon keeps its bottom edge, any other its top.
+#[cfg(not(target_os = "macos"))]
+fn resize(panel: &tauri::WebviewWindow, old_height: f64, size: (f64, f64), above: bool) {
+    if above && panel.is_visible().unwrap_or(false) {
+        if let (Ok(at), Ok(scale)) = (panel.outer_position(), panel.scale_factor()) {
+            let up = ((size.1 - old_height) * scale).round() as i32;
+            let _ = panel.set_position(tauri::PhysicalPosition::new(at.x, at.y - up));
+        }
+    }
+    let _ = panel.set_size(tauri::LogicalSize::new(size.0, size.1));
 }
 
 #[cfg(target_os = "linux")]

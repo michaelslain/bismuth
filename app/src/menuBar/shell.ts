@@ -39,6 +39,9 @@ export const endJotSaved = (fadeMs: number) => call<void>('jot_panel_saved_end',
 /** The panel's content size, and the clear room around it while a saved jot shows on macOS. */
 export const resizeJotPanel = (width: number, height: number, roomX = 0, roomY = 0) =>
     call<void>('jot_panel_size', { width, height, roomX, roomY })
+/** Reach `below` further down for an open menu, clear on macOS, or `over` further up when the panel
+ *  stands above its icon; true when it went up. Zeros give the room back. */
+export const roomForJotMenu = (room: { below: number; over: number }) => call<boolean>('jot_panel_menu', room)
 
 /** True in the one window that configures the icon and the shortcut. */
 export async function isMainWindow(): Promise<boolean> {
