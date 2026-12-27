@@ -23,7 +23,8 @@
 // one session store the way real opencode servers do; without it each server keeps its own. A
 // session's messages hold each finished turn's user message and reply, and an overflowed turn's user
 // message with its errored reply, as real opencode records them; `revert/stage` + `revert/commit`
-// drop a message and everything after it.
+// drop a message and everything after it. A stored session with an `info` record (id, title, time) is
+// listed by `GET /api/session`; `GET …/message` takes `order=desc` and `limit`.
 // FAKE_OPENCODE_EXTRAS=1 also scripts agents (`GET /api/agent`, `POST/GET /api/session/{id}…`), the
 // default model (`GET /api/model/default`) and a provider list holding `lmstudio` at
 // FAKE_LMSTUDIO_URL (with one model) beside a cloud one; without it those routes answer 404. Like
@@ -143,6 +144,7 @@ function injectedProviders(): Record<
     }
 }
 type FakeSession = {
+    info?: Record<string, unknown>
     messages: Record<string, unknown>[]
     agent?: string
     revert?: string
@@ -561,6 +563,11 @@ const server = Bun.serve({
             saveStore()
             return json({ data: { id } })
         }
+        if (path === '/api/session')
+            return json({
+                data: [...sessions.values()].flatMap(s => s.info ?? []),
+                cursor: {},
+            })
         const m = path.match(/^\/api\/session\/([^/]+)(\/.*)?$/)
         if (m) {
             const sid = m[1]
@@ -640,11 +647,12 @@ const server = Bun.serve({
                 permissionWaiters.get(p[1])?.(decision)
                 return new Response(null, { status: 204 })
             }
-            if (rest === '/message')
-                return json({
-                    data: sessions.get(sid)?.messages ?? [],
-                    cursor: {},
-                })
+            if (rest === '/message') {
+                const all = [...(sessions.get(sid)?.messages ?? [])]
+                if (url.searchParams.get('order') === 'desc') all.reverse()
+                const limit = Number(url.searchParams.get('limit') ?? all.length)
+                return json({ data: all.slice(0, limit), cursor: {} })
+            }
         }
         if (path.startsWith('/api/experimental/session/'))
             return new Response(null, { status: 204 })

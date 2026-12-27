@@ -20,6 +20,7 @@ import {
     restoreOpencodeChats,
     searchOpencodeChats,
     trashOpencodeChats,
+    warmOpencodeSearch,
 } from './opencode/opencodeHistory'
 import {
     isCodexThreadId,
@@ -91,6 +92,8 @@ export const CHAT_HISTORY_SOURCES: Partial<Record<BackendId, ChatHistorySource>>
             scope === 'daemon'
                 ? Promise.resolve([])
                 : searchOpencodeChats(vault, query),
+        warmSearch: (vault, scope) =>
+            scope === 'daemon' ? Promise.resolve() : warmOpencodeSearch(vault),
         remove: async (_, ids) => trashOpencodeChats(ids),
         removeScope: async (vault, scope) =>
             scope === 'daemon'
@@ -156,9 +159,15 @@ export async function searchAllChats(
     return lists.flat().sort((a, b) => b.lastModified - a.lastModified)
 }
 
-/** Start reading the text a search of `scope` will match, one source after another. */
-export async function warmAllChatSearch(vault: string, scope: ChatScope): Promise<void> {
-    for (const s of sources()) await s.warmSearch?.(vault, scope).catch(() => {})
+/** Start reading the text a search of `scope` will match, one source after another, leaving out with
+ *  `quick` the sources a quick listing leaves out. */
+export async function warmAllChatSearch(
+    vault: string,
+    scope: ChatScope,
+    quick = false,
+): Promise<void> {
+    for (const s of sources().filter(s => !(quick && s.startsServer)))
+        await s.warmSearch?.(vault, scope).catch(() => {})
 }
 
 /** The backend whose source owns `sessionId`, or null. */

@@ -82,6 +82,8 @@ export interface OpencodeV2Client {
     ): Promise<void>
     /** Every message of a session, oldest first (all pages). */
     messages(sessionId: string): Promise<unknown[]>
+    /** The newest message of a session, or null when it has none. */
+    lastMessage(sessionId: string): Promise<unknown>
     /** `GET /api/session?directory=…`: the directory's sessions, newest first, up to `limit`
      *  (verified live: `directory=` filters, `location[directory]=` is ignored on this route). */
     sessions(directory: string, limit: number): Promise<unknown[]>
@@ -291,6 +293,13 @@ export function createOpencodeV2Client(
                 cursor = next
             }
             return out
+        },
+        async lastMessage(sessionId) {
+            const j = await call(
+                'GET',
+                `/api/session/${sid(sessionId)}/message?order=desc&limit=1`,
+            )
+            return listOf(j)[0] ?? null
         },
         async sessions(directory, limit) {
             const out: unknown[] = []

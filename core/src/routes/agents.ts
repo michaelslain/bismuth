@@ -172,7 +172,7 @@ export default function agentsRoutes(
                 chatRules(),
             ])
             // A search of these chats usually comes next. After the list, so reading never delays it.
-            void warmAllChatSearch(cfg.vault, scope)
+            void warmAllChatSearch(cfg.vault, scope, quick)
             return ok({
                 sessions: sessions.map(s => ({
                     ...s,

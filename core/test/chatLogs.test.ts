@@ -192,9 +192,16 @@ test('the chat visibility and delete routes are owner-only and validate their bo
     }
 })
 
-test('listing the chats reads them ahead of a search', async () => {
+test('listing the chats reads them ahead of a search, a quick listing without starting opencode', async () => {
     const claude = CHAT_HISTORY_SOURCES.claude!
+    const opencode = CHAT_HISTORY_SOURCES.opencode!
     const { warmSearch } = claude
+    const warmOpencode = opencode.warmSearch
+    const askedOpencode: string[] = []
+    opencode.warmSearch = async (of, scope) => {
+        // An earlier test's server can still be reading ahead, for its own vault.
+        if (of === vault) askedOpencode.push(scope)
+    }
     const asked: string[] = []
     claude.warmSearch = async (_, scope) => void asked.push(scope)
     const server = createServer({ vault, port: 0 })
@@ -206,8 +213,10 @@ test('listing the chats reads them ahead of a search', async () => {
         expect((await list('scope=all')).status).toBe(200)
         expect((await list('quick=1')).status).toBe(200)
         expect(asked).toEqual(['all', 'user'])
+        expect(askedOpencode).toEqual(['all'])
     } finally {
         claude.warmSearch = warmSearch
+        opencode.warmSearch = warmOpencode
         server.stop(true)
     }
 })

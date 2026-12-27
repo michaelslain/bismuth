@@ -44,6 +44,10 @@ test('reading ahead for a search goes on past a source that fails', async () => 
         throw new Error('no store')
     }
     codex!.warmSearch = async (_, scope) => void asked.push(`codex ${scope}`)
+    opencode!.warmSearch = async (_, scope) => void asked.push(`opencode ${scope}`)
     await warmAllChatSearch('/v', 'user')
+    expect(asked).toEqual(['claude user', 'opencode user', 'codex user'])
+    asked.length = 0
+    await warmAllChatSearch('/v', 'user', true)
     expect(asked).toEqual(['claude user', 'codex user'])
 })

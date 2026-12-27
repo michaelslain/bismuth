@@ -1,11 +1,12 @@
 // The searchable text of past chats, held in memory between searches. A chat's transcript is mostly
-// tool output, so reading one costs far more than matching its text: only a chat whose file changed
+// tool output, so reading one costs far more than matching its text: only a chat that changed
 // since it was read is read again. Nothing is written to disk.
 
-/** One chat to search: `stamp` changes whenever its transcript does. */
+/** One chat to search: `stamp` changes whenever its transcript does. A chat with none, such as one
+ *  whose reply is still being written, is read on every pass. */
 export type ChatToRead = {
     id: string
-    stamp: string
+    stamp: string | null
     read: () => Promise<string[]>
 }
 
@@ -13,7 +14,7 @@ export type ChatToRead = {
 const IDLE_MS = 10 * 60 * 1000
 
 export class SearchTexts {
-    private held = new Map<string, { stamp: string; texts: Promise<string[]> }>()
+    private held = new Map<string, { stamp: string | null; texts: Promise<string[]> }>()
     /** The chats each list held when it was last read, until it goes idle. */
     private lists = new Map<
         string,
@@ -55,9 +56,10 @@ export class SearchTexts {
 
     private async textsOf({ id, stamp, read }: ChatToRead): Promise<string[]> {
         let entry = this.held.get(id)
-        if (entry?.stamp !== stamp) {
+        if (!entry || entry.stamp !== stamp) {
             entry = { stamp, texts: read() }
-            this.held.set(id, entry)
+            if (stamp === null) this.held.delete(id)
+            else this.held.set(id, entry)
         }
         try {
             return await entry.texts

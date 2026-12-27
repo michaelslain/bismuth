@@ -59,6 +59,17 @@ test('a failed read is visited empty and tried again', async () => {
     expect(got).toEqual([[], ['back']])
 })
 
+test('a chat with no stamp is read on every pass and never held', async () => {
+    const held = new SearchTexts()
+    const reads: string[] = []
+    const unstamped = chats(reads, 'a').map(c => ({ ...c, stamp: null }))
+    await held.each('l', chats(reads, 'a'))
+    await held.each('l', unstamped)
+    await held.each('l', unstamped)
+    await held.each('l', chats(reads, 'a'))
+    expect(reads).toEqual(['a', 'a', 'a', 'a'])
+})
+
 test('text goes when its chat leaves every list', async () => {
     const held = new SearchTexts()
     const reads: string[] = []
