@@ -96,7 +96,7 @@ const Demo: Component<{ scale: number; text: string; opener?: string; selecting?
             </div>
             <IconButton icon="ChevronRight" label="next page" disabled={page() >= pages() - 1} onClick={() => setPage(p => Math.min(pages() - 1, p + 1))} />
             <Text as="span" tone="muted" data-readout="">
-                {`p. ${page() + 1} // ${pages()}`}
+                {`${page() + 1}/${pages()}`}
             </Text>
             {props.selecting && (
                 <div style={{ display: 'flex', 'flex-direction': 'column', gap: 'var(--sp-3)', 'max-width': '420px' }}>
@@ -170,12 +170,12 @@ async function checkFlow(canvasElement: HTMLElement, g: PageGeometry, step: bool
     const flow = root.firstElementChild as HTMLElement
     const columns = Math.round((flow.scrollWidth + gap) / (g.column + gap))
     const readout = canvasElement.querySelector('[data-readout]')!
-    await waitFor(() => expect(readout.textContent).toBe(`p. 1 // ${columns}`))
+    await waitFor(() => expect(readout.textContent).toBe(`1/${columns}`))
     expect(columns).toBeGreaterThan(1)
     if (step) {
         const view = within(canvasElement)
         await userEvent.click(view.getByRole('button', { name: 'next page' }))
-        await waitFor(() => expect(readout.textContent).toBe(`p. 2 // ${columns}`))
+        await waitFor(() => expect(readout.textContent).toBe(`2/${columns}`))
         checkPage(0)
     }
 }

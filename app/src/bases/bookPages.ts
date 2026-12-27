@@ -139,9 +139,9 @@ export function runningHeads(
 
 export function pagedReadout(s: PagedSpread, total: number, exact: boolean): string {
     const of = `${exact ? '' : '~'}${total}`
-    if (s.left && s.right) return `pp. ${s.left.folio}–${s.right.folio} // ${of}`
+    if (s.left && s.right) return `${s.left.folio}–${s.right.folio}/${of}`
     const only = s.left ?? s.right
-    return `p. ${only ? only.folio : s.start + 1} // ${of}`
+    return `${only ? only.folio : s.start + 1}/${of}`
 }
 
 export function endPageText(bookTitle: string): string {

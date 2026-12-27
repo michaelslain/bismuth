@@ -987,6 +987,7 @@ export function BaseView(props: {
             <Show when={props.embeddedSource ? look()?.toolbar !== false : editPath()}>
                 <ViewBar
                     flush={!!props.embeddedSource}
+                    titleYields={activeType() === 'book'}
                     quiet={activeType() === 'book' && bookRest().quiet}
                     awake={bookRest().awake}
                     identity={

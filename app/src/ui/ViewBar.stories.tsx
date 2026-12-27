@@ -473,7 +473,7 @@ export const InSplitPane: Story = {
                             Topic 6: Market power and antitrust.pdf
                         </Crumb>
                     }
-                    readouts={<Text tone="muted">p. 8 / 56</Text>}
+                    readouts={<Text tone="muted">8/56</Text>}
                     config={<TextButton title="Fit width">fit</TextButton>}
                     actions={<IconButton icon="PanelRight" label="Bookmarks" />}
                 />
@@ -564,7 +564,7 @@ function ManyControlsBar(props: { w: string; sm?: boolean }) {
         <Frame w={props.w}>
             <ViewBar
                 identity={<Crumb icon="FileText">annotated.pdf</Crumb>}
-                readouts={<Text tone="muted">p. 2 / 4</Text>}
+                readouts={<Text tone="muted">2/4</Text>}
                 config={
                     <>
                         <div
@@ -815,7 +815,7 @@ function UnmountBar() {
         <Frame w="260px">
             <ViewBar
                 identity={<Crumb icon="FileText">annotated.pdf</Crumb>}
-                readouts={<Text tone="muted">p. 2 / 4</Text>}
+                readouts={<Text tone="muted">2/4</Text>}
                 config={
                     <>
                         <Show when={on()}>

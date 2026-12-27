@@ -13,19 +13,17 @@
 //
 // Annotations share ONE owner: a single `createAnnotationStore` over the `<file>.draw` sidecar,
 // created while the file is an ink kind and handed to PageInk, HighlightLayer and BookmarksPanel
-// — one debounce, one undo stack, one writer. The bar above every kind is preview/PreviewBar (one
-// ViewBar, grouped by spacing). A PDF's trail reads, left to right: the page readout `p. N / M`
-// (preview/PageReadout — click to go to a page); the zoom group `− 100% + FIT`; the annotate group
-// HIGHLIGHT DRAW SCRATCH; then BOOKMARKS (a right-hand panel of the user's bookmarks above the
-// PDF's own outline) and the native-app actions. An image's bar has the same DRAW toggle and file
-// actions in the same places.
+// — one debounce, one undo stack, one writer. The bar above every kind is one
+// preview/PreviewFrame, whichever way the file is read, and its tools keep one order
+// (preview/ReadingTools). The viewer fills it through preview/PreviewBar, the reader through the
+// slots BookView hands up. A PDF's own tools here:
 //   • HIGHLIGHT is ONE-SHOT, not a mode: pressed with text selected in the PDF it highlights that
 //     selection and stays off; pressed with nothing selected it ARMS (shown selected) until the
 //     next selection is highlighted — or an existing highlight is clicked away — then disarms.
 //     Pressing it while armed disarms. Arming exits draw; entering draw disarms.
 //   • DRAW enters/exits the same draw mode as the `toggle-draw-mode` key.
 //   • SCRATCH is drawable scratch paper to the right of every page (the sidecar's `margin`).
-// Narrow panes shed controls through the shared collapse ladder (global.css's `ui/ui.css` section) — never a second row.
+// Narrow panes shed controls through the shared collapse ladder (ui/ViewBar) — never a second row.
 // HIGHLIGHT, DRAW and SCRATCH stay disabled until the sidecar has loaded, because `store.edit` is
 // a no-op before then.
 //
@@ -66,13 +64,12 @@ import PdfPages from './preview/PdfPages'
 import PageInk, { type PageInkPage } from './preview/PageInk'
 import HighlightLayer from './preview/HighlightLayer'
 import PreviewBar from './preview/PreviewBar'
+import PreviewFrame from './preview/PreviewFrame'
 import BookView from './bases/BookView'
 import type { ReadFlow, ReadView } from './bases/ReadModeSwitch'
 import { createTranscription, type TranscriptionController } from './bases/transcription'
 import TranscribeAll from './bases/TranscribeAll'
-import TranscribeProgress from './bases/TranscribeProgress'
-import Readout from './ui/Readout'
-import ViewBar, { Crumb, type ViewBarSlots } from './ui/ViewBar'
+import type { ViewBarSlots } from './ui/ViewBar'
 import ScratchTextLayer from './preview/ScratchTextLayer'
 import CodeFindBar from './preview/CodeFindBar'
 import CodePane from './preview/CodePane'
@@ -102,6 +99,7 @@ import { epubPaneState, registerPreviewPane, type PreviewReadMode } from './prev
 import createPaneLeafId from './preview/createPaneLeafId'
 import { visiblePageRange, type PageBox, type PageSize } from './preview/pageLayout'
 import {
+    adoptMovedPreviewView,
     isPdfPosition,
     loadPreviewView,
     persistPreviewViewFor,
@@ -123,6 +121,7 @@ import IconTextButton from './ui/IconTextButton'
 import { Loading } from './ui/EmptyState'
 import { isTauri } from './platform'
 import { openPathInDefaultApp, revealPath } from './appWindow'
+import { vaultTree } from './treeStore'
 import { pushToast, pushFailureToast } from './ui/ToastHost'
 import { recordError } from './recordError'
 import { settings, setSettings } from './settings'
@@ -141,6 +140,9 @@ const HEADER_ICON: Record<PreviewKind, string> = {
 // Cap highlighted matches so a 1-char query in a huge file can't explode the DOM / stall
 // the count. Beyond this we still show a "…+" count and highlight the first N.
 const MAX_MATCHES = 2000
+
+/** The middle of a picture, as fractions of it. */
+const CENTRE = { fx: 0.5, fy: 0.5 }
 
 export function PreviewView(props: {
     path: string
@@ -203,6 +205,10 @@ export function PreviewView(props: {
     // The view memory outlives a reload: production backs it with this vault's localStorage. A
     // story (`pdfLoad`/`imageSrc` set) never does, so a play() run cannot seed the next one.
     if (!props.pdfLoad && !props.imageSrc) persistPreviewViewFor(cacheScope())
+    const followMove = (p: string) => {
+        if (!props.pdfLoad && !props.imageSrc) adoptMovedPreviewView(p, () => vaultTree().map(e => e.path))
+    }
+    untrack(() => followMove(path()))
     // (First, so the state read below is the stored one.)
     // Both start from the remembered state, not a default the effect below corrects: the book reader
     // under this one is built in the same pass, and a late correction lands before the reader's own
@@ -215,7 +221,7 @@ export function PreviewView(props: {
         saved?.flow ?? (epub || saved?.readMode === 'pages' || saved?.readMode === 'text' ? 'flip' : 'scroll')
     const [readFlow, setReadFlow] = createSignal<ReadFlow>(flowOf(savedAtStart, epubAtStart))
     const inViewer = (v: ReadView, f: ReadFlow) => v === 'pages' && f === 'scroll'
-    const [bookLayout, setBookLayout] = createSignal<'spread' | 'single'>('spread')
+    const [bookLayout, setBookLayout] = createSignal<'spread' | 'single'>(savedAtStart?.bookLayout ?? 'spread')
     // Switching between the viewer and the book lands on the page the reader was on, and about as
     // far down it: the viewer's page and scroll into it open the book there, and the book's page
     // (or, in text, how far into a page's text it is) scrolls the viewer back to it.
@@ -230,6 +236,7 @@ export function PreviewView(props: {
     let bookAt: { leaf: number; frac: number } | undefined
     createEffect(
         on(path, p => {
+            followMove(p)
             const saved = loadPreviewView(p)
             // An epub has no pages to scroll: it is always read as text.
             setReadView(kind() === 'epub' ? 'text' : saved?.readMode ?? 'pages')
@@ -379,7 +386,7 @@ export function PreviewView(props: {
     // from `previewViewMemory` (fit-width the first time a file is opened). 1 = fit
     // width (PdfPages' own contract).
     // Pinch / ctrl+wheel apply at once, anchored at the pointer (PdfPages' `zoomAt`); the bar's
-    // − / + / fit glide (preview/createPreviewZoom).
+    // ‹ / › / fit glide (preview/createPreviewZoom).
     const pdfZoomCtl = createPreviewZoom({
         min: 0.25,
         max: 8,
@@ -464,7 +471,7 @@ export function PreviewView(props: {
     const [pdfPages, setPdfPages] = createSignal<PageInkPage[]>([])
     // The pages PdfPages gives DOM to; the ink and highlight overlays window themselves to it.
     const [pdfVisibleRange, setPdfVisibleRange] = createSignal<[number, number]>([0, -1])
-    // The loaded image's natural pixel size, for PreviewBar's readout slot — absent before load
+    // The loaded image's natural pixel size, for PreviewBar's place slot — absent before load
     // and after a load error, matching the PDF page-count readout's own absent-until-known shape.
     const [imageSize, setImageSize] = createSignal<{ w: number; h: number }>()
     const enterDraw = () => {
@@ -795,8 +802,10 @@ export function PreviewView(props: {
             if (key !== imageMemoryKey() || kind() !== 'image') return
             const zoom = imageZoom()
             // At the fit nothing scrolls: the anchor is meaningless, the centre stands in for it.
-            const at = zoom === 1 ? { fx: 0.5, fy: 0.5 } : imageAnchor
-            if (at) savePreviewView(key, { image: { zoom, ...at } })
+            // Read as text or side by side the viewer is not laid out and has no anchor of its own:
+            // the zoom is still the file's, over the spot the viewer was last left on.
+            const at = zoom === 1 ? CENTRE : (imageAnchor ?? (reading() ? (loadPreviewView(key)?.image ?? CENTRE) : undefined))
+            if (at) savePreviewView(key, { image: { zoom, fx: at.fx, fy: at.fy } })
         })
     }
     onCleanup(() => {
@@ -1261,11 +1270,7 @@ export function PreviewView(props: {
                 reading={inkable() ? () => ({ view: readView(), flow: readFlow() }) : undefined}
                 onReadView={pickReadView}
                 onReadFlow={pickReadFlow}
-                transcribeProgress={
-                    <Show when={inkable() && (transcription.progress() || transcription.installing())}>
-                        <Readout parts={[<TranscribeProgress transcription={transcription} lead={false} />]} />
-                    </Show>
-                }
+                transcription={transcription}
                 transcribe={
                     inkable() ? (
                         <TranscribeAll files={[path()]} pages={kind() === 'image' ? 1 : pageCount()} transcription={transcription} />
@@ -1274,14 +1279,13 @@ export function PreviewView(props: {
             />
                 }
             >
-                <ViewBar
-                    identity={<Crumb icon={HEADER_ICON[kind()]}>{isEpub() ? name().replace(/\.epub$/i, '') : name()}</Crumb>}
+                <PreviewFrame
+                    icon={HEADER_ICON[kind()]}
+                    name={isEpub() ? name().replace(/\.epub$/i, '') : name()}
                     quiet={reading() && bookRest().quiet}
                     awake={bookRest().awake}
-                    locus={bookSlots()?.locus}
-                    readouts={bookSlots()?.readouts}
-                    config={bookSlots()?.config}
-                    actions={bookSlots()?.actions}
+                    place={bookSlots()?.locus}
+                    tools={bookSlots()?.actions}
                 />
             </Show>
 
@@ -1330,6 +1334,7 @@ export function PreviewView(props: {
                         onDark={setPdfDark}
                         mergeMethod={mergeMethod}
                         onMergeMethod={pickMergeMethod}
+                        onOpenExternal={nativeActions() ? reveal => void openExternal(reveal) : undefined}
                         zoom={zoomCtl()}
                         transcription={transcription}
                         start={bookStart()}

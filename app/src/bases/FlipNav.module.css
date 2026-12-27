@@ -11,6 +11,9 @@
 }
 
 .where {
+    /* the digits' middle onto the arrows' (ui/ZoomSteps `.zoom`) */
+    position: relative;
+    top: var(--optical-nudge);
     flex: none;
     font-variant-numeric: tabular-nums;
 }

@@ -709,7 +709,7 @@ export const Pdf: Story = {
             canvasElement.querySelector(
                 '[data-testid="page-readout"] button',
             ) as HTMLButtonElement | null
-        await waitFor(() => expect(readoutBtn()?.textContent).toBe('p. 1 / 6'), PAGE_WAIT)
+        await waitFor(() => expect(readoutBtn()?.textContent).toBe('1/6'), PAGE_WAIT)
         // Desk ground: the body behind the page stack is the shared `--editor` desk (Task 4) —
         // PdfPages' own `.pdf-scroll` paints it, not `.preview-body` itself for this kind, but the
         // body must agree so no seam shows where one ends and the other begins.
@@ -747,14 +747,14 @@ export const PdfReadAsBook: Story = {
         await expect(await readState(canvasElement, 'scroll or flip')).toBe('scroll')
         await pickRead(canvasElement, 'scroll or flip', 'flip')
         await waitFor(() => expect(canvasElement.querySelector('[data-preview-book] [data-book]')).not.toBeNull(), PAGE_WAIT)
-        await waitFor(() => expect(canvas.getByText(/^p\. 1 \/ \d+$/)).toBeInTheDocument(), PAGE_WAIT)
+        await waitFor(() => expect(canvas.getByTestId('page-readout')).toHaveTextContent(/^1\/\d+$/), PAGE_WAIT)
         await expect(canvasElement.querySelector('[data-testid="page-readout"] button')).not.toBeNull()
         await expect(await readState(canvasElement, 'scroll or flip')).toBe('flip')
         // the flipped book rests its bar quiet
         await waitFor(() => expect(canvasElement.querySelector('[data-bar-quiet]')).not.toBeNull(), PAGE_WAIT)
         await pickRead(canvasElement, 'scroll or flip', 'scroll')
         await waitFor(() => expect(canvasElement.querySelector('[data-preview-book]')).toBeNull(), PAGE_WAIT)
-        await waitFor(() => expect(canvasElement.querySelector('[data-testid="page-readout"] button')?.textContent).toBe('p. 1 / 6'), PAGE_WAIT)
+        await waitFor(() => expect(canvasElement.querySelector('[data-testid="page-readout"] button')?.textContent).toBe('1/6'), PAGE_WAIT)
     },
 }
 
@@ -1230,7 +1230,7 @@ export const PdfSurvivesParentChurn: Story = {
         // Draw and an armed highlight exclude each other, so arming gets its own churn (no text
         // is selected, so the press ARMS rather than highlighting on the spot).
         const hlBtn = canvas.getByLabelText(
-            'Highlight text',
+            'highlight',
         ) as HTMLButtonElement
         await waitFor(() => expect(hlBtn.disabled).toBe(false))
         await fireEvent.click(hlBtn)
@@ -1319,7 +1319,7 @@ let served = new Map<string, Uint8Array>()
 const scrollElOf = (root: HTMLElement) =>
     root.querySelector(`.${pdfPagesStyles['pdf-scroll']}`) as HTMLElement | null
 const pressedOf = (el: HTMLElement) => el.getAttribute('aria-pressed')
-/** The loaded document's page count, off the bar's page readout (`p. 3 / 10`). Page rows exist
+/** The loaded document's page count, off the bar's page readout (`3/10`). Page rows exist
  *  only for the visible window, so counting `[data-pdf-page]` says nothing about the document. */
 const readoutPageCount = (root: HTMLElement) =>
     Number(
@@ -1343,9 +1343,9 @@ async function revealRow(root: HTMLElement, k: number): Promise<HTMLElement> {
     return root.querySelector<HTMLElement>(`[data-pdf-page="${k}"]`)!
 }
 /** The bar's BOOKMARKS toggle — by role, since the open panel's own section is also labelled
- *  "Bookmarks". */
+ *  "bookmarks". */
 const bookmarksBtn = (root: HTMLElement) =>
-    root.querySelector('button[aria-label="Bookmarks"]') as HTMLButtonElement
+    root.querySelector('button[aria-label="bookmarks"]') as HTMLButtonElement
 
 /** WCAG relative luminance of an sRGB colour. */
 function luminance(r: number, g: number, b: number): number {
@@ -1590,7 +1590,7 @@ export const PdfHighlightMarginBookmarks: Story = {
             timeout: 5000,
         })
         await expect(marginBtn.disabled).toBe(false)
-        await expect(pressedOf(canvas.getByLabelText('Highlight text'))).toBe(
+        await expect(pressedOf(canvas.getByLabelText('highlight'))).toBe(
             'false',
         )
 
@@ -1860,7 +1860,7 @@ export const PdfDarkModePhotosOff: Story = {
     play: async context => {
         await PdfDarkModeKeepsPhotos.play!(context)
         const { canvasElement } = context
-        await userEvent.click(within(canvasElement).getByLabelText('Dark mode'))
+        await userEvent.click(within(canvasElement).getByLabelText('dark pages'))
         await waitFor(() =>
             expect(
                 canvasElement.querySelector<HTMLCanvasElement>('[data-pdf-page="0"] [data-testid="pdf-photos"]')!.width,
@@ -1894,7 +1894,7 @@ export const PdfDarkMode: Story = {
         await waitFor(() => expect(pageCanvases().length).toBeGreaterThan(0), {
             timeout: 8000,
         })
-        const moon = canvas.getByLabelText('Dark mode')
+        const moon = canvas.getByLabelText('dark pages')
         await expect(pressedOf(moon)).toBe('true')
         for (const c of pageCanvases()) {
             await expect(getComputedStyle(c).filter).toContain('invert(1)')
@@ -2057,7 +2057,7 @@ export const PdfHighlightOneShot: Story = {
             },
             { timeout: 5000 },
         )
-        const hlBtn = canvas.getByLabelText('Highlight text') as HTMLButtonElement
+        const hlBtn = canvas.getByLabelText('highlight') as HTMLButtonElement
         const drawBtn = canvas.getByLabelText('Draw') as HTMLButtonElement
         await waitFor(() => expect(hlBtn.disabled).toBe(false))
         await expect(drawBtn.disabled).toBe(false)
@@ -2185,7 +2185,7 @@ export const PdfHighlightKey: Story = {
             },
             { timeout: 5000 },
         )
-        const hlBtn = canvas.getByLabelText('Highlight text') as HTMLButtonElement
+        const hlBtn = canvas.getByLabelText('highlight') as HTMLButtonElement
         await waitFor(() => expect(hlBtn.disabled).toBe(false))
         await expect(hlBtn.getAttribute('data-tooltip-keybinding')).toBe('highlight-text')
         const root = canvasElement.querySelector(
@@ -2239,7 +2239,7 @@ export const PdfHighlightColors: Story = {
             },
             { timeout: 5000 },
         )
-        const hlBtn = canvas.getByLabelText('Highlight text') as HTMLButtonElement
+        const hlBtn = canvas.getByLabelText('highlight') as HTMLButtonElement
         await waitFor(() => expect(hlBtn.disabled).toBe(false))
         const rects = () =>
             Array.from(
@@ -2314,7 +2314,7 @@ async function highlightFirstHalf(canvasElement: HTMLElement) {
         },
         { timeout: 5000 },
     )
-    const hlBtn = canvas.getByLabelText('Highlight text') as HTMLButtonElement
+    const hlBtn = canvas.getByLabelText('highlight') as HTMLButtonElement
     await waitFor(() => expect(hlBtn.disabled).toBe(false))
     const line = canvasElement.querySelector<HTMLElement>('[data-pdf-page="0"] span')!
     const len = (line.firstChild as Text).length
@@ -2473,7 +2473,7 @@ export const PdfHighlightUndoOutsideDrawMode: Story = {
         // remove it — the same one-click deletion HighlightLayer.tsx's `handleClick` performs (a
         // click landing on a highlight with a collapsed selection removes it).
         const hlBtn = canvas.getByLabelText(
-            'Highlight text',
+            'highlight',
         ) as HTMLButtonElement
         await waitFor(() => expect(hlBtn.disabled).toBe(false))
         await fireEvent.click(hlBtn)
@@ -2643,7 +2643,7 @@ export const PdfViewBarNarrow: Story = {
                 !!bar.querySelector('[data-bar-overflow]'),
                 `${w}px: [≡] present exactly when something dropped`,
             ).toBe(level4Hidden)
-            for (const label of ['Fit width', 'Highlight text', 'Draw', 'Scratch paper', 'Bookmarks']) {
+            for (const label of ['Fit width', 'highlight', 'Draw', 'Scratch paper', 'bookmarks']) {
                 expect(
                     within(bar).getByLabelText(label).getClientRects().length,
                     `${w}px: ${label} visible`,
@@ -2708,11 +2708,11 @@ export const PdfViewBarNarrow: Story = {
     },
 }
 
-/** The full-width PDF bar, loaded, as it ships: `p. N / M` · `− 100% + FIT` · highlight draw
- *  scratch · bookmarks · open / reveal. Four groups, separated by `--bar-crumb-gap` and by nothing
- *  else; controls inside a group at `--bar-icon-gap`. At rest on a fresh PDF at 100% the bar paints
+/** The full-width PDF bar, loaded, as it ships: `N/M` by the name, then draw
+ *  scratch · highlight · bookmarks · dark · `‹ 100% › fit` · transcribe · open / reveal · display,
+ *  one distance between them all. At rest on a fresh PDF at 100% the bar paints
  *  NO accent frame (FIT is a one-shot, never selected); SCRATCH on paints exactly one. Then the
- *  readout: scrolling to page 3 reads `p. 3 / 4`, and typing 2 + Enter scrolls back to page 2. */
+ *  readout: scrolling to page 3 reads `3/4`, and typing 2 + Enter scrolls back to page 2. */
 export const PdfViewBarLayout: Story = {
     render: () => {
         sidecarPuts = []
@@ -2735,14 +2735,13 @@ export const PdfViewBarLayout: Story = {
             canvasElement.querySelector(
                 '[data-testid="page-readout"] button',
             ) as HTMLButtonElement | null
-        await waitFor(() => expect(readoutBtn()?.textContent).toBe('p. 1 / 4'), {
+        await waitFor(() => expect(readoutBtn()?.textContent).toBe('1/4'), {
             timeout: 5000,
         })
         const drawBtn = canvas.getByLabelText('Draw') as HTMLButtonElement
         await waitFor(() => expect(drawBtn.disabled).toBe(false))
 
-        // One ink-to-ink spacing (~16.5px) between every pair of controls, no wider gaps, two annotate gaps (highlight/draw/
-        // scratch), one glyph size, one icon box, zero frames at rest.
+        // One ink-to-ink spacing (~16.5px) between every pair of controls, no wider gaps, one annotate gap (draw/scratch), one glyph size, one icon box, zero frames at rest.
         const rest = probeBar(bar)
         expect(
             rest.strayGaps,
@@ -2750,7 +2749,7 @@ export const PdfViewBarLayout: Story = {
         ).toEqual([])
         expect(median(rest.withinGaps), `within ink gaps ${JSON.stringify(rest.withinGaps)}`).toBeCloseTo(WITHIN_INK_GAP, 0)
         expect(rest.groupBoundaries, `wide gaps in ink gaps ${JSON.stringify(rest.inkGaps)}`).toBe(0)
-        expect(rest.annotateGaps, `annotate within-group gaps in ink gaps ${JSON.stringify(rest.inkGaps)}`).toBe(2)
+        expect(rest.annotateGaps, `annotate within-group gaps in ink gaps ${JSON.stringify(rest.inkGaps)}`).toBe(1)
         expect(rest.glyphSizes).toEqual(['12x12'])
         expect(rest.iconHeights, 'icon-only heights').toHaveLength(1)
         expect(rest.iconWidths.normal.length, 'normal icon widths').toBeLessThanOrEqual(1)
@@ -2760,18 +2759,21 @@ export const PdfViewBarLayout: Story = {
         const fitBtn = canvas.getByLabelText('Fit width') as HTMLButtonElement
         await expect(pressedOf(fitBtn)).toBeNull() // a one-shot, never a toggle
 
-        // Order: readout < zoom < FIT < highlight < draw < scratch < bookmarks < open < reveal.
+        // Order: readout, this mode's own tools, marks, how the page looks, the file, display.
         const order = [
             readoutBtn()!,
+            drawBtn,
+            canvas.getByLabelText('Scratch paper'),
+            canvas.getByLabelText('highlight'),
+            bookmarksBtn(canvasElement),
+            canvas.getByLabelText('dark pages'),
             canvas.getByLabelText('Zoom out'),
             canvas.getByLabelText('Zoom in'),
             fitBtn,
-            canvas.getByLabelText('Highlight text'),
-            drawBtn,
-            canvas.getByLabelText('Scratch paper'),
-            bookmarksBtn(canvasElement),
+            canvas.getByLabelText('transcribe all'),
             canvas.getByLabelText('Open in default app'),
             canvas.getByLabelText('Reveal in file manager'),
+            canvas.getByLabelText('display'),
         ].map(el => el.getBoundingClientRect())
         for (let i = 1; i < order.length; i++) {
             expect(order[i]!.left, `control ${i} after control ${i - 1}`).toBeGreaterThanOrEqual(
@@ -2797,7 +2799,7 @@ export const PdfViewBarLayout: Story = {
         await fireEvent.click(scratchBtn)
         await waitFor(() => expect(pressedOf(scratchBtn)).toBe('false'))
 
-        // Readout: scroll to page 3 → p. 3 / 4.
+        // Readout: scroll to page 3 → 3/4.
         const scrollEl = scrollElOf(canvasElement)!
         await waitFor(() =>
             expect(scrollEl.scrollHeight).toBeGreaterThan(scrollEl.clientHeight + 200),
@@ -2805,7 +2807,7 @@ export const PdfViewBarLayout: Story = {
         const page2 = await revealRow(canvasElement, 2)
         scrollEl.scrollTop = page2.offsetTop
         await fireEvent.scroll(scrollEl)
-        await waitFor(() => expect(readoutBtn()?.textContent).toBe('p. 3 / 4'))
+        await waitFor(() => expect(readoutBtn()?.textContent).toBe('3/4'))
         // Click → input; 2 + Enter → page index 1 at the top, readout follows (onCurrentPage → 1).
         await fireEvent.click(readoutBtn()!)
         const input = (await canvas.findByLabelText('Go to page (1–4)')) as HTMLInputElement
@@ -2822,10 +2824,10 @@ export const PdfViewBarLayout: Story = {
         await waitFor(() =>
             expect(scrollEl.scrollTop).toBeCloseTo(page1.offsetTop - pad, 0),
         )
-        await waitFor(() => expect(readoutBtn()?.textContent).toBe('p. 2 / 4'))
+        await waitFor(() => expect(readoutBtn()?.textContent).toBe('2/4'))
         // PageReadout re-focuses its own button after a commit (see PageReadout.tsx's `refocus`)
         // so the input can unmount without dropping focus out of the preview — but that leaves a
-        // `:focus-visible` ring on `p. 2 / 4` in this story's final shot, which reads as a painted
+        // `:focus-visible` ring on `2/4` in this story's final shot, which reads as a painted
         // rest-state frame rather than the transient focus outline it actually is. Blur it so the
         // shot shows the bar's true idle state.
         await waitFor(() => expect(document.activeElement).toBe(readoutBtn()))
@@ -2960,7 +2962,7 @@ export const PdfRemountRestoresView: Story = {
                 ) as HTMLElement
                 scrollEl.scrollTop = page5.offsetTop + 60
                 await fireEvent.scroll(scrollEl)
-                expect(readoutBtn()?.textContent).toBe('p. 6 / 10')
+                expect(readoutBtn()?.textContent).toBe('6/10')
             },
             { timeout: 5000 },
         )
@@ -2996,7 +2998,7 @@ export const PdfRemountRestoresView: Story = {
         await expect(newScrollEl).not.toBeNull()
         await waitFor(() => expect(canvas.getByText('120%').textContent).toBe(recordedZoomLabel))
         await waitFor(() => expect(pressedOf(bookmarksBtn(canvasElement))).toBe(recordedPanelOpen))
-        await waitFor(() => expect(readoutBtn()?.textContent).toBe('p. 6 / 10'))
+        await waitFor(() => expect(readoutBtn()?.textContent).toBe('6/10'))
         await waitFor(() =>
             expect(
                 Math.abs(newScrollEl.scrollTop - recordedScrollTop),
@@ -3212,7 +3214,7 @@ export const PdfLeaveAndReturnKeepsHighlights: Story = {
             () => expect(firstSpan()?.getBoundingClientRect().width ?? 0).toBeGreaterThan(0),
             { timeout: 8000 },
         )
-        const hlBtn = canvas.getByLabelText('Highlight text') as HTMLButtonElement
+        const hlBtn = canvas.getByLabelText('highlight') as HTMLButtonElement
         await waitFor(() => expect(hlBtn.disabled).toBe(false))
 
         // Highlight the first line, the way a person does: select, then press.
@@ -3299,7 +3301,7 @@ export const PdfPanelEdges: Story = {
             ),
         ).toBeLessThan(1)
 
-        fireEvent.click(canvas.getByLabelText('Bookmarks'))
+        fireEvent.click(canvas.getByLabelText('bookmarks'))
         await waitFor(() => expect(bookmarksEdge()).not.toBeNull())
         const column = bookmarksEdge()!.nextElementSibling as HTMLElement
         await expect(column.getBoundingClientRect().width).toBe(260)
@@ -3319,7 +3321,7 @@ export const PdfPanelEdges: Story = {
         // The bookmarks line's chevron hides the column, the same as the bar's toggle.
         fireEvent.click(bookmarksEdge()!.querySelector('[data-edge-button] button')!)
         await waitFor(() => expect(bookmarksEdge()).toBeNull())
-        await expect(pressedOf(canvas.getByLabelText('Bookmarks') as HTMLButtonElement)).toBe(
+        await expect(pressedOf(canvas.getByLabelText('bookmarks') as HTMLButtonElement)).toBe(
             'false',
         )
     },
@@ -3471,7 +3473,7 @@ export const PdfPreviewHighlightRemoveFromPreview: Story = {
             },
             { timeout: 8000 },
         )
-        const hlBtn = canvas.getByLabelText('Highlight text') as HTMLButtonElement
+        const hlBtn = canvas.getByLabelText('highlight') as HTMLButtonElement
         await waitFor(() => expect(hlBtn.disabled).toBe(false))
         await fireEvent.click(hlBtn)
         await expect(pressedOf(hlBtn)).toBe('true')
@@ -3628,7 +3630,7 @@ export const PdfHighlightEncryptedStaysInSidecar: Story = {
             expect(hlRects(canvasElement).length).toBe(1)
             expect(hlRects(canvasElement)[0]!.getBoundingClientRect().width).toBeGreaterThan(0)
         }, PAGE_WAIT)
-        const hlBtn = canvas.getByLabelText('Highlight text') as HTMLButtonElement
+        const hlBtn = canvas.getByLabelText('highlight') as HTMLButtonElement
         await waitFor(() => expect(hlBtn.disabled).toBe(false), PAGE_WAIT)
         await fireEvent.click(hlBtn)
         const box = hlRects(canvasElement)[0]!.getBoundingClientRect()
@@ -3687,7 +3689,7 @@ export const PdfHighlightSaveBatchesAndUndoes: Story = {
             },
             { timeout: 8000 },
         )
-        const hlBtn = canvas.getByLabelText('Highlight text') as HTMLButtonElement
+        const hlBtn = canvas.getByLabelText('highlight') as HTMLButtonElement
         await waitFor(() => expect(hlBtn.disabled).toBe(false))
         const [first, second] = Array.from(
             canvasElement.querySelectorAll<HTMLElement>('[data-pdf-page="0"] span'),
@@ -3873,7 +3875,7 @@ function readerSetup(file: string, mode: 'text' | 'side', have: number[], auto: 
     }
 }
 const reader = (file: string) => (
-    <div style={{ height: '100vh' }}>
+    <div data-testid="reader-pane" style={{ height: '100vh' }}>
         <PreviewView path={file} tagNames={NO_TAGS} transcription={fk.controller()} pdfLoad={file === READER_PDF ? () => Promise.resolve(buildChurnTestPdf()) : undefined} />
     </div>
 )
@@ -3945,7 +3947,7 @@ export const PdfSideBySide: Story = {
     play: async ({ canvasElement }) => {
         await waitFor(() => expect(canvasElement.querySelectorAll('[data-side-by-side] [data-row-key]').length).toBe(6), { timeout: 8000 })
         await waitFor(() => expect(canvasElement.querySelector<HTMLCanvasElement>('[data-row-key] canvas')!.width).toBeGreaterThan(0), { timeout: 8000 })
-        await waitFor(() => expect(canvasElement.textContent).toContain('p. 1 / 6'))
+        await waitFor(() => expect(canvasElement.textContent).toContain('1/6'))
     },
 }
 
@@ -3975,7 +3977,7 @@ export const PdfTranscribing: Story = {
     render: () => reader(READER_PDF),
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
-        await waitFor(() => expect(shown(canvasElement)).toContain('p. 1 / 6 // transcribing 1 of 6'), PAGE_WAIT)
+        await waitFor(() => expect(shown(canvasElement)).toContain('1/6 // transcribing 1 of 6'), PAGE_WAIT)
         await fk.tick(2)
         await waitFor(() => expect(shown(canvasElement)).toContain('transcribing 2 of 6 // about 5 min left'), PAGE_WAIT)
         await userEvent.click(canvas.getByRole('button', { name: 'cancel' }))
@@ -4249,7 +4251,7 @@ export const PdfHighlightColorsInPane: Story = {
         )
     },
     play: async ({ canvasElement }) => {
-        const hlBtn = within(canvasElement).getByLabelText('Highlight text') as HTMLButtonElement
+        const hlBtn = within(canvasElement).getByLabelText('highlight') as HTMLButtonElement
         await waitFor(() => expect(hlBtn.disabled).toBe(false), { timeout: 5000 })
         const rows = () =>
             Array.from(document.querySelectorAll<HTMLElement>('[data-popover-row]')).map(
@@ -4339,6 +4341,107 @@ export const PdfReaderKeepsZoom: Story = {
         await pickRead(canvasElement, 'read as', 'pages')
         await waitFor(() => expect(canvasElement.querySelector('[data-preview-book]')).toBeNull())
         await expect(zoomPct(canvasElement)).toBe('249%')
+    },
+}
+
+/** Where every painted control of the bar sits, by name, measured from the bar's right edge. */
+const toolPlaces = (root: HTMLElement) => {
+    const bar = root.querySelector<HTMLElement>('[data-viewbar]')!
+    const right = bar.getBoundingClientRect().right
+    const painted = [...bar.querySelectorAll<HTMLElement>('[data-testid="vb-trail"] button')].filter(b => b.getClientRects().length > 0)
+    return new Map(painted.map(b => [b.getAttribute('aria-label') ?? b.textContent ?? '', Math.round(right - b.getBoundingClientRect().right)]))
+}
+/** Goes through every way of reading and checks that what two of them share never moves, in a pane of
+ *  each of `widths`. `shared` names the tools every way has: on the bar of every way or, where a
+ *  narrow pane has no room, of none. A PDF's page stays by the name throughout. */
+async function toolbarHoldsStill(root: HTMLElement, shared: string[], widths = [1000]) {
+    const pane = root.querySelector<HTMLElement>('[data-testid="reader-pane"]')!
+    const first = new Map<number, Map<string, number>>()
+    for (const view of ['pages', 'text', 'side by side']) {
+        for (const flow of ['scroll', 'flip']) {
+            await pickRead(root, 'read as', view)
+            await pickRead(root, 'scroll or flip', flow)
+            for (const width of widths) {
+                pane.style.width = `${width}px`
+                if (!first.has(width)) {
+                    // nothing to compare the first way with, so its bar gets time to settle
+                    await new Promise(r => setTimeout(r, 250))
+                    first.set(width, toolPlaces(root))
+                }
+                await waitFor(() => {
+                    const now = toolPlaces(root)
+                    for (const name of shared) {
+                        if (width >= 1000) expect(now.has(name), `${name} in ${view}, ${flow}`).toBe(true)
+                        expect(now.get(name), `${name} at ${width}px in ${view}, ${flow}`).toBe(first.get(width)!.get(name))
+                    }
+                    if (!shared.includes('bookmarks')) return // an image has no pages to be on
+                    const place = root.querySelector('[data-testid="vb-locus"] [data-bar-drop="1"]')
+                    expect(place?.getClientRects().length, `the page at ${width}px in ${view}, ${flow}`).toBeGreaterThan(0)
+                }, { timeout: 4000 })
+            }
+        }
+    }
+    pane.style.width = ''
+}
+const PDF_SHARED = ['highlight', 'bookmarks', 'dark pages', 'Zoom out', 'Zoom in', 'Fit width', 'transcribe all', 'display']
+
+/** A PDF read every way there is: the tools the ways share stay where they are, and only what one of
+ *  them has for itself comes and goes, at the run's left end. */
+export const PdfToolbarHoldsStill: Story = {
+    name: 'Pdf toolbar holds still',
+    beforeEach: () => {
+        const restore = readerSetup(READER_PDF, 'text', [1, 2, 3, 4, 5, 6], false)
+        clearPreviewView(READER_PDF)
+        return restore
+    },
+    render: () => reader(READER_PDF),
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelectorAll('[data-pdf-page]').length).toBeGreaterThan(0), { timeout: 8000 })
+        await toolbarHoldsStill(canvasElement, PDF_SHARED)
+    },
+}
+
+/** The same in split panes: every way drops the same tools at the same width. */
+export const PdfNarrowToolbarHoldsStill: Story = {
+    name: 'Pdf narrow toolbar holds still',
+    // one page of six has text, so the reader leads with `transcribe 5 pages`
+    beforeEach: () => {
+        const restore = readerSetup(READER_PDF, 'text', [1], false)
+        clearPreviewView(READER_PDF)
+        return restore
+    },
+    render: () => reader(READER_PDF),
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelectorAll('[data-pdf-page]').length).toBeGreaterThan(0), { timeout: 8000 })
+        await toolbarHoldsStill(canvasElement, PDF_SHARED, [600, 520, 480, 380])
+    },
+}
+
+/** The same for an image, whose viewer has fewer tools than its reader. */
+export const ImageToolbarHoldsStill: Story = {
+    name: 'Image toolbar holds still',
+    beforeEach: () => {
+        const restore = readerSetup(READER_IMAGE, 'text', [1], false)
+        clearPreviewView(READER_IMAGE)
+        return restore
+    },
+    render: () => reader(READER_IMAGE),
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelector('[data-viewbar]')).not.toBeNull(), { timeout: 8000 })
+        await toolbarHoldsStill(canvasElement, ['Zoom out', 'Zoom in', 'Fit width', 'transcribe all', 'display'])
+    },
+}
+
+/** An image zoomed while its text shows beside it opens at that zoom again. */
+export const ImageSideKeepsZoom: Story = {
+    name: 'Image side by side keeps its zoom',
+    beforeEach: () => readerSetup(READER_IMAGE, 'side', [1], false),
+    render: () => reader(READER_IMAGE),
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelector('[data-side-by-side]')).not.toBeNull(), { timeout: 8000 })
+        await zoomInTimes(canvasElement, 2)
+        await waitFor(() => expect(zoomPct(canvasElement)).toBe('144%'))
+        await waitFor(() => expect(loadPreviewView(READER_IMAGE)?.image?.zoom).toBeCloseTo(1.44, 2), { timeout: 3000 })
     },
 }
 

@@ -22,6 +22,8 @@ export type BarSettingsProps = {
     /** Trigger icon name. Defaults to `Settings2` (sliders). */
     icon?: string
     rows: BarSettingsRow[]
+    /** Nothing to set right now: the trigger keeps its place, disabled. */
+    disabled?: boolean
     /** Starts open, for stories. */
     defaultOpen?: boolean
     class?: string
@@ -43,6 +45,7 @@ const BarSettings: Component<BarSettingsProps> = props => {
             aria-haspopup="true"
             aria-expanded={open()}
             class={props.class}
+            disabled={props.disabled}
             data-bar-settings
             ref={setAnchor}
             onClick={e => {

@@ -18,10 +18,13 @@ import {
     api,
     apiBase,
     cacheScope,
+    windowVault,
     summarizeSync,
 } from './api'
 import { persistPaneScrollFor, remapPaneScroll } from './paneScrollMemory'
+import { persistPreviewViewFor } from './preview/previewViewMemory'
 import {
+    GRAPH_CACHE_KEY,
     readArray,
     readCache,
     writeCache,
@@ -337,14 +340,6 @@ const SIDEBAR_STORAGE_KEY = 'bismuth-sidebar-visible-v1'
 // belong in a file the user hand-edits. The KEYBINDING is still a settings key (and so
 // remappable) — see core/src/keybindings.ts's `toggle-tab-rail`.
 const TAB_RAIL_PINNED_STORAGE_KEY = 'bismuth-tab-rail-pinned-v1'
-// Bump this whenever core/src/layout-cache.ts's CACHE_VERSION changes in a way that moves
-// positions: this cache seeds the graph() signal directly from localStorage on boot (below),
-// and AsciiGraphRenderer early-returns on an unchanged structural signature
-// (graphStability.ts, which deliberately excludes positions) — so a stale-but-structurally-
-// identical cached layout silently survives a server-side CACHE_VERSION bump until the NEXT
-// launch. Bumping this key forces one cold boot (no instant-paint) that repaints with the
-// new positions immediately instead of self-healing a launch late.
-const GRAPH_CACHE_KEY = 'bismuth-graph-cache-v2'
 // Max width of the floating drag-ghost. A pane header spans the whole pane, which
 // looked oversized as a ghost; cap it to a tab-like chip.
 const GHOST_MAX_W = 200
@@ -437,6 +432,8 @@ export default function App() {
     // Each pane's scroll spot is stored under its leaf id, and this load minted new ids: move the
     // stored spots onto them before any pane mounts and reads its own (paneScrollMemory.ts).
     persistPaneScrollFor(cacheScope(), restored.ids)
+    // Before any file is opened, so a rename or move made first carries the file's saved view along.
+    persistPreviewViewFor(cacheScope())
     // What a new tab, a first launch and closing the last tab open: the `homePage` setting, the graph
     // by default. A home file that is gone reads as the graph, not as a blank note under its name.
     // Deleted paths are held until the next tree lands, since the cached one still lists them.
@@ -1294,6 +1291,8 @@ export default function App() {
         const url = new URL(globalThis.location.href)
         url.search = ''
         url.searchParams.set('api', apiBase())
+        const vault = windowVault()
+        if (vault) url.searchParams.set('vault', vault)
         if (!(await openAppWindow(url.pathname + url.search)))
             pushFailureToast("Couldn't open a new window")
     }
@@ -1325,6 +1324,8 @@ export default function App() {
             const win = new URL(globalThis.location.href)
             win.search = '' // drop any inherited ?api= before pinning the new backend
             win.searchParams.set('api', url)
+            // the backend's port is new at every launch; the folder is what the window's saved state is kept under
+            win.searchParams.set('vault', folder)
             if (!(await openAppWindow(win.pathname + win.search))) {
                 pushFailureToast("Folder server started, but the window couldn't open")
                 return // keep the modal open for a retry

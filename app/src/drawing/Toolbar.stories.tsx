@@ -74,7 +74,7 @@ export const Full: Story = {
         expect(canvasElement.querySelector('[data-tooltip="Pen"]')).not.toBeNull()
         expect(canvasElement.querySelector('[data-tooltip="Eraser"]')).not.toBeNull()
         expect(canvasElement.querySelector('[data-tooltip="Lasso"]')).toBeNull()
-        // Undo/redo are bare `normal` IconButtons; the zoom is the PDF zoom's `− 100% +` run.
+        // Undo/redo are bare `normal` IconButtons; the zoom is the PDF zoom's `‹ 100% ›` run.
         expect(
             canvasElement.querySelector('[aria-label="Undo"]'),
         ).not.toBeNull()
@@ -127,8 +127,8 @@ export const Full: Story = {
                 `group border-right (${g.getAttribute('class')})`,
             ).toBe(0)
         }
-        // The zoom group's ink gaps (`−` `100%` `+` `reset`) match the tool group's, glyph art to
-        // glyph art: an svg's art is its getBBox mapped to the screen, a label's is its canvas ink.
+        // `‹ 100% ›` is drawn tight and even, and `reset` stands off it by the tool group's gap, glyph
+        // art to glyph art: an svg's art is its getBBox mapped to the screen, a label's is its canvas ink.
         const art = (el: Element) => {
             const svg = el.querySelector('svg')
             if (svg && el.tagName === 'BUTTON') {
@@ -153,7 +153,7 @@ export const Full: Story = {
         const label = [...steps.querySelectorAll('span')].find(
             e => !e.childElementCount && /%$/.test(e.textContent!),
         )!
-        const zoomGaps = gapsOf([
+        const [before, after, reset] = gapsOf([
             canvasElement.querySelector('[aria-label="Zoom out"]')!,
             label,
             canvasElement.querySelector('[aria-label="Zoom in"]')!,
@@ -165,12 +165,10 @@ export const Full: Story = {
             ),
         )
         const toolMedian = [...toolGaps].sort((a, b) => a - b)[1]!
-        for (const g of zoomGaps) {
-            expect(
-                Math.abs(g - toolMedian),
-                `zoom ink gaps ${JSON.stringify(zoomGaps)} vs tool gaps ${JSON.stringify(toolGaps)}`,
-            ).toBeLessThanOrEqual(1)
-        }
+        const said = `zoom ink gaps ${JSON.stringify([before, after, reset])} vs tool gaps ${JSON.stringify(toolGaps)}`
+        expect(Math.abs(before! - after!), said).toBeLessThanOrEqual(1.5)
+        expect(Math.max(before!, after!), said).toBeLessThan(toolMedian * 0.75)
+        expect(Math.abs(reset! - toolMedian), said).toBeLessThanOrEqual(1)
         // The size dots: dot art to dot art, the group's mean ink gap matches the tool group's mean.
         const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
         const dots = sizeButtons.map(b => b.querySelector('circle')!.getBoundingClientRect())

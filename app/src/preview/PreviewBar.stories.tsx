@@ -14,6 +14,7 @@ import {
     OPTICAL_LINE_TOLERANCE,
     opticalCentre,
     probeBar,
+    INK_GAP_TOLERANCE,
     WITHIN_INK_GAP,
 } from '../ui/_previewBarAssertions'
 
@@ -95,8 +96,8 @@ const barOf = (root: HTMLElement) => root.querySelector('[data-viewbar]') as HTM
  *  ~16.5px, with no wider gap anywhere — one glyph size, one icon box (every icon reserves
  *  the same unpainted `[ ]` room, so the box is the same whether the control is a toggle or a plain
  *  icon), all inside the band on one centre line, and a visible filename. `annotatePairs` is the number
- *  of adjacent-control pairs INSIDE the annotate group — 2 for highlight+draw+scratch (pdf), 0 for
- *  draw alone (image). */
+ *  of adjacent-control pairs INSIDE the annotate group — 1 for draw+scratch (pdf), 0 for draw
+ *  alone (image). */
 function expectCalm(bar: HTMLElement, annotatePairs: number) {
     const p = probeBar(bar)
     expect(
@@ -105,6 +106,10 @@ function expectCalm(bar: HTMLElement, annotatePairs: number) {
     ).toEqual([])
     const said = `ink gaps ${JSON.stringify(p.inkGaps)}: want every gap ${WITHIN_INK_GAP}`
     if (p.withinGaps.length) expect(median(p.withinGaps), said).toBeCloseTo(WITHIN_INK_GAP, 0)
+    if (p.zoomGaps.length) {
+        expect(Math.max(...p.zoomGaps), `zoom gaps ${JSON.stringify(p.zoomGaps)}`).toBeLessThan(WITHIN_INK_GAP * 0.75)
+        expect(Math.abs(p.zoomGaps[0]! - p.zoomGaps[1]!), 'zoom gaps even').toBeLessThanOrEqual(INK_GAP_TOLERANCE)
+    }
     expect(p.groupBoundaries, `wide gaps in ink gaps ${JSON.stringify(p.inkGaps)}`).toBe(0)
     expect(p.annotateGaps, `annotate within-group gaps in ink gaps ${JSON.stringify(p.inkGaps)}`).toBe(
         annotatePairs,
@@ -125,7 +130,7 @@ function expectCalm(bar: HTMLElement, annotatePairs: number) {
     return p
 }
 
-/** A freshly opened PDF at 100%: `p. 1 / 12` · `− 100% + FIT` · highlight draw scratch · bookmarks.
+/** A freshly opened PDF at 100%: `1/12` by the name, then draw scratch · highlight · bookmarks · dark · `‹ 100% › fit`.
  *  Zero accent frames at rest (FIT is a one-shot, never selected) AND with any toggle on — the
  *  button family draws no border for a selected state (DESIGN.md: "states are colour and weight,
  *  nothing drawn"). SCRATCH on raises `selectedCount` to one, BOOKMARKS open to two, with frames
@@ -135,7 +140,7 @@ export const Pdf: Story = {
     play: async ({ canvasElement }) => {
         const bar = barOf(canvasElement)
         const canvas = within(bar)
-        const p = expectCalm(bar, 2)
+        const p = expectCalm(bar, 1)
         await expect(p.frames, 'accent frames at rest').toBe(0)
         await expect(p.selectedCount, 'selected controls at rest').toBe(0)
         const fit = canvas.getByLabelText('Fit width')
@@ -159,13 +164,13 @@ export const Pdf: Story = {
         await waitFor(() => expect(scratch.getAttribute('aria-pressed')).toBe('true'))
         await expect(probeBar(bar).frames, 'accent frames, scratch on').toBe(0)
         await expect(probeBar(bar).selectedCount, 'scratch on').toBe(1)
-        const bookmarks = canvas.getByLabelText('Bookmarks')
+        const bookmarks = canvas.getByLabelText('bookmarks')
         await fireEvent.click(bookmarks)
         await waitFor(() => expect(bookmarks.getAttribute('aria-pressed')).toBe('true'))
         await expect(probeBar(bar).frames, 'accent frames, scratch on + bookmarks open').toBe(0)
         await expect(probeBar(bar).selectedCount, 'scratch on + bookmarks open').toBe(2)
         // Toggling on never moves anything: no frame is drawn, so nothing shifts.
-        expectCalm(bar, 2)
+        expectCalm(bar, 1)
         await fireEvent.click(scratch)
         await fireEvent.click(bookmarks)
         await waitFor(() => expect(probeBar(bar).selectedCount).toBe(0))
@@ -184,8 +189,8 @@ export const PdfHighlightColorMenu: Story = {
     render: () => <Harness width={1000} kind="pdf" />,
     play: async ({ canvasElement }) => {
         const bar = barOf(canvasElement)
-        expectCalm(bar, 2)
-        const hl = within(bar).getByLabelText('Highlight text')
+        expectCalm(bar, 1)
+        const hl = within(bar).getByLabelText('highlight')
         await expect(hl.getAttribute('data-tooltip')).toContain('yellow')
         // the glyph is drawn in the current colour: yellow now (red and green high, blue low)
         // a color-mix() computes to `color(srgb r g b)` in 0..1, so scale that form to 0..255
@@ -226,7 +231,7 @@ export const PdfHighlightColorMenuOpen: Story = {
         </div>
     ),
     play: async ({ canvasElement }) => {
-        const hl = within(barOf(canvasElement)).getByLabelText('Highlight text')
+        const hl = within(barOf(canvasElement)).getByLabelText('highlight')
         const r = hl.getBoundingClientRect()
         await fireEvent.contextMenu(hl, { clientX: r.left + 4, clientY: r.bottom })
         await waitFor(() => expect(menuOf()).not.toBeNull())
@@ -249,7 +254,7 @@ export const NotReady: Story = {
         const muted = getComputedStyle(probe).color
         probe.remove()
         await expect(faint).not.toBe(muted)
-        for (const label of ['Highlight text', 'Draw', 'Scratch paper']) {
+        for (const label of ['highlight', 'Draw', 'Scratch paper']) {
             const btn = within(bar).getByLabelText(label) as HTMLButtonElement
             await expect(btn.disabled, `${label} disabled`).toBe(true)
             await expect(getComputedStyle(btn).color, `${label} ink`).toBe(faint)
@@ -268,25 +273,24 @@ export const PdfModesOn: Story = {
     render: () => <Harness width={1000} kind="pdf" draw scratch panel />,
     play: async ({ canvasElement }) => {
         const bar = barOf(canvasElement)
-        const p = expectCalm(bar, 2)
+        const p = expectCalm(bar, 1)
         await expect(p.frames, 'accent frames').toBe(0)
         await expect(p.selectedCount).toBe(3)
-        for (const label of ['Draw', 'Scratch paper', 'Bookmarks']) {
+        for (const label of ['Draw', 'Scratch paper', 'bookmarks']) {
             await expect(within(bar).getByLabelText(label).getAttribute('aria-pressed')).toBe('true')
         }
-        await expect(within(bar).getByLabelText('Highlight text').getAttribute('aria-pressed')).toBe(
+        await expect(within(bar).getByLabelText('highlight').getAttribute('aria-pressed')).toBe(
             'false',
         )
     },
 }
 
-/** Dark mode on: the moon is the one selected control, in its own group after the annotate
- *  tools, and pressing it turns it off again. */
+/** Dark mode on: the moon is the one selected control, in its own group after bookmarks, and pressing it turns it off again. */
 export const PdfDarkOn: Story = {
     render: () => <Harness width={1000} kind="pdf" dark />,
     play: async ({ canvasElement }) => {
         const bar = barOf(canvasElement)
-        const moon = within(bar).getByLabelText('Dark mode')
+        const moon = within(bar).getByLabelText('dark pages')
         await expect(moon.getAttribute('aria-pressed')).toBe('true')
         await expect(probeBar(bar).selectedCount).toBe(1)
         await expect(probeBar(bar).frames).toBe(0)
@@ -345,13 +349,13 @@ export const Image: Story = {
         for (const label of ['Zoom out', 'Zoom in', 'Fit width']) {
             await expect(canvas.getByLabelText(label)).toBeInTheDocument()
         }
-        for (const label of ['Highlight text', 'Scratch paper', 'Bookmarks']) {
+        for (const label of ['highlight', 'Scratch paper', 'bookmarks']) {
             await expect(canvas.queryByLabelText(label)).toBeNull()
         }
         await expect(bar.querySelector('[data-testid="page-readout"]')).toBeNull()
-        // No natural size known → no readouts region at all (image-size readout is the only
-        // thing that region ever holds for an image).
-        await expect(bar.querySelector('[data-testid="vb-readouts"]')).toBeNull()
+        // No natural size known → no place region at all (its size is the only thing that region
+        // ever holds for an image).
+        await expect(bar.querySelector('[data-testid="vb-locus"]')).toBeNull()
 
         // The image bar's Draw button actually works — no test previously pressed it.
         const draw = canvas.getByLabelText('Draw')
@@ -367,8 +371,8 @@ export const Image: Story = {
     },
 }
 
-/** An image whose natural pixel size is known: `W × H` in the readouts region (the same slot the
- *  PDF page readout occupies), muted like every other readout, dropping at bar-drop level 2. */
+/** An image whose natural pixel size is known: `W × H` beside the name (the same slot the
+ *  PDF page readout occupies), muted like every other readout, dropping at bar-drop level 1. */
 export const ImageWithSize: Story = {
     render: () => (
         <Harness
@@ -381,10 +385,10 @@ export const ImageWithSize: Story = {
     play: async ({ canvasElement }) => {
         const bar = barOf(canvasElement)
         expectCalm(bar, 0)
-        const readouts = bar.querySelector('[data-testid="vb-readouts"]') as HTMLElement
+        const readouts = bar.querySelector('[data-testid="vb-locus"]') as HTMLElement
         await expect(readouts).toBeInTheDocument()
         const label = within(readouts).getByText('1600 × 900')
-        await expect(label.closest('[data-bar-drop]')?.getAttribute('data-bar-drop')).toBe('2')
+        await expect(label.closest('[data-bar-drop]')?.getAttribute('data-bar-drop')).toBe('1')
 
         // Muted like every other readout: the same colour a probe resolves --text-muted to.
         const probe = document.createElement('span')
@@ -415,10 +419,7 @@ export const Narrow: Story = {
         await waitFor(() =>
             expect(bar.querySelectorAll('[data-bar-hidden]').length, 'fit settled').toBeGreaterThan(0),
         )
-        // 3 seams, not 2: fit | annotate | bookmarks as before, plus bookmarks | [≡]. The trigger is
-        // the trail's last control and sits one seam (~24.7px ink to ink) after bookmarks, so the
-        // two-distance rule holds: every gap is ~16.7 (inside a group) or ~24.5 (a seam).
-        const p = expectCalm(bar, 2)
+        const p = expectCalm(bar, 1)
         await expect(p.frames).toBe(0)
         await expect(bar.getBoundingClientRect().height).toBeCloseTo(36, 0)
         const title = bar.querySelector('[data-testid="crumb-title"]') as HTMLElement
@@ -427,11 +428,12 @@ export const Narrow: Story = {
         for (const label of ['Zoom in', 'Zoom out', 'Open in default app', 'Reveal in file manager']) {
             await expect(canvas.getByLabelText(label).getClientRects().length, label).toBe(0)
         }
+        // the page is the last to go: `1/12` still has room beside the cut name
         await expect(
             (bar.querySelector('[data-testid="page-readout"]') as HTMLElement).getClientRects()
                 .length,
-        ).toBe(0)
-        for (const label of ['Fit width', 'Highlight text', 'Draw', 'Scratch paper', 'Bookmarks']) {
+        ).toBeGreaterThan(0)
+        for (const label of ['Fit width', 'highlight', 'Draw', 'Scratch paper', 'bookmarks']) {
             await expect(canvas.getByLabelText(label).getClientRects().length, label).toBeGreaterThan(0)
         }
 
@@ -446,37 +448,37 @@ export const Narrow: Story = {
 }
 
 /** A 480px pane (the trail lost its to-markdown glyph, so 500px now holds the zoom steps) where the full trail plus the filename's 7ch minimum does not fit: the level-4 elements
- *  (zoom steps, dark mode, the file actions) are dropped for fit (`data-bar-hidden`)
- *  and `More controls` is the trail's last control. Opening it lists them, and a toggle pressed in
- *  the panel is the real one: dark mode turns on. Those assertions need ui/ViewBar's fit-driven drop
+ *  (zoom steps, the file actions), then dark pages (level 3), are dropped for fit (`data-bar-hidden`)
+ *  and `More controls` is the trail's first control, so the ones after it have not moved. Opening it lists them, and a toggle pressed in
+ *  the panel is the real one: dark pages turn on. Those assertions need ui/ViewBar's fit-driven drop
  *  (the pdf-bar-redesign overflow task): they read `data-bar-hidden` and the `More controls` label. */
 export const PdfNarrowOverflow: Story = {
     render: () => <Harness width={480} kind="pdf" native />,
     play: async ({ canvasElement }) => {
         const bar = barOf(canvasElement)
-        const level4 = Array.from(bar.querySelectorAll<HTMLElement>('[data-bar-drop="4"]'))
-        await expect(level4.length, 'level-4 elements').toBeGreaterThan(0)
+        const level4 = Array.from(bar.querySelectorAll<HTMLElement>('[data-bar-drop="4"], [data-bar-drop="3"]'))
+        await expect(level4.length, 'level-4 and 3 elements').toBe(3)
         // The fit rule measures after layout (a ResizeObserver): wait for it to settle.
         await waitFor(() =>
-            expect(level4.every(el => el.hasAttribute('data-bar-hidden')), 'level 4 hidden').toBe(true),
+            expect(level4.every(el => el.hasAttribute('data-bar-hidden')), 'levels 4 and 3 hidden').toBe(true),
         )
         for (const el of level4) {
             await expect(el.hasAttribute('data-bar-hidden'), 'level-4 element hidden').toBe(true)
         }
         const more = within(bar).getByLabelText('More controls')
         const trail = bar.querySelector('[data-testid="vb-trail"]') as HTMLElement
-        await expect(trail.lastElementChild, 'More controls is the trail last child').toBe(more)
+        await expect(trail.firstElementChild, 'More controls is the trail first child').toBe(more)
         // What does not drop at this width stays put.
-        for (const label of ['Fit width', 'Highlight text', 'Draw', 'Scratch paper', 'Bookmarks']) {
+        for (const label of ['Fit width', 'highlight', 'Draw', 'Scratch paper', 'bookmarks']) {
             await expect(within(bar).getByLabelText(label).getClientRects().length, label).toBeGreaterThan(0)
         }
         await fireEvent.click(more)
         const dark = await waitFor(() => {
-            const el = within(document.body).getByLabelText('Dark mode')
+            const el = within(document.body).getByLabelText('dark pages')
             if (!el.getClientRects().length) throw new Error('dark mode not shown in the panel')
             return el
         })
-        // One row per label, in bar order: zoom, dark mode, file. The file actions share one row.
+        // One row per label, in bar order: dark pages, page zoom, file. The file actions share one row.
         const panel = dark.closest('[data-popover]') as HTMLElement
         // No tooltip over the panel (focus rests on the rows, not a control), the panel sits inside
         // the bar's right edge, and every plain icon in it rests muted like its bar neighbours.
@@ -516,7 +518,7 @@ export const PdfNarrowFits: Story = {
         const bar = barOf(canvasElement)
         await expect(bar.querySelectorAll('[data-bar-hidden]').length, 'hidden elements').toBe(0)
         await expect(within(bar).queryByLabelText('More controls')).toBeNull()
-        for (const label of ['Zoom in', 'Dark mode', 'Open in default app']) {
+        for (const label of ['Zoom in', 'dark pages', 'Open in default app']) {
             await expect(within(bar).getByLabelText(label).getClientRects().length, label).toBeGreaterThan(0)
         }
         const p = probeBar(bar)
@@ -530,7 +532,7 @@ export const WithNativeActions: Story = {
     render: () => <Harness width={1000} kind="pdf" native />,
     play: async ({ canvasElement }) => {
         const bar = barOf(canvasElement)
-        const p = expectCalm(bar, 2)
+        const p = expectCalm(bar, 1)
         await expect(p.frames).toBe(0)
         const open = within(bar).getByLabelText('Open in default app')
         const zoomIn = within(bar).getByLabelText('Zoom in')
@@ -565,9 +567,9 @@ export const Code: Story = {
             'Zoom in',
             'Zoom out',
             'Fit width',
-            'Highlight text',
+            'highlight',
             'Scratch paper',
-            'Bookmarks',
+            'bookmarks',
         ]) {
             await expect(canvas.queryByLabelText(label)).toBeNull()
         }
@@ -592,9 +594,9 @@ export const External: Story = {
             'Zoom in',
             'Zoom out',
             'Fit width',
-            'Highlight text',
+            'highlight',
             'Scratch paper',
-            'Bookmarks',
+            'bookmarks',
         ]) {
             await expect(canvas.queryByLabelText(label)).toBeNull()
         }

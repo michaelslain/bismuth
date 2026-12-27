@@ -98,7 +98,7 @@ function PdfStage(props: {
     )
 }
 
-/** Drives the ViewBar's `p. N / M` readout (`PageReadout.tsx`) the way a person would: click it,
+/** Drives the ViewBar's `N/M` readout (`PageReadout.tsx`) the way a person would: click it,
  *  type a 1-based page number, Enter — which calls the real `PdfPagesController.scrollToPage`,
  *  the same path a bookmark click uses. A REAL scroll (final review, finding 2: no more relying
  *  on an unrealistically tall stage to put a page in the DOM without ever scrolling to it). */
@@ -123,7 +123,7 @@ async function scrollToPageViaReadout(root: HTMLElement, page1Based: number) {
     fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
 }
 
-/** The document has loaded with `n` pages: read off the bar's page readout (`p. 1 / 12`), since
+/** The document has loaded with `n` pages: read off the bar's page readout (`1/12`), since
  *  PdfPages mounts page rows only for the visible window — counting `[data-pdf-page]` says how
  *  many pages are near the viewport, not how many the document has. Then at least page 0's row
  *  is mounted, so geometry probes have something to measure. */
@@ -194,7 +194,7 @@ export const PdfTypeBesidePage3: Story = {
             expect(
                 canvasElement.querySelector('[data-testid="page-readout"] button')
                     ?.textContent,
-            ).toContain('p. 3 / 4'),
+            ).toContain('3/4'),
         )
         await waitFor(() =>
             expect(

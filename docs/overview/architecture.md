@@ -46,7 +46,7 @@ The merged graph then gets community labels. Detection is hierarchical Louvain, 
 
 The backend listens on port 4321 by default. The app resolves the backend URL at runtime, first match wins:
 
-1. the `?api=<url>` query parameter, which "Open folder" sets for a sibling backend in a new window
+1. the `?api=<url>` query parameter, which "Open folder" sets for a sibling backend in a new window (with `?vault=<path>`, so what is remembered per vault does not depend on the port)
 2. `window.__BISMUTH_API__`, injected by the bundled Tauri shell for the backend it spawned on a free port
 3. the `VITE_API_BASE` build variable
 4. `http://localhost:4321`

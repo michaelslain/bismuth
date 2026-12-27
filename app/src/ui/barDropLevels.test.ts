@@ -1,9 +1,9 @@
 // app/src/ui/barDropLevels.test.ts
 //
 // WHY THIS EXISTS. A trail control opts into the view bar's fit-driven drop with a `data-bar-drop`
-// attribute (1-4, 4 drops first; see ui/barFit.ts). ViewBar.tsx stamps `data-bar-hidden` on what does
+// attribute (1-5, 5 drops first; see ui/barFit.ts). ViewBar.tsx stamps `data-bar-hidden` on what does
 // not fit and ViewBar.module.css has the one rule that hides it. NOTHING typechecks a `data-`
-// attribute: tag a control `data-bar-drop="5"` and it lands on the DOM and never drops, no error and
+// attribute: tag a control `data-bar-drop="6"` and it lands on the DOM and never drops, no error and
 // no warning. This pins the three strings that have to agree: the levels call sites write, the
 // levels barFit.ts defines, and the stylesheet's `[data-bar-hidden]` rule. It also pins that no
 // stylesheet rule hides a `data-bar-drop` element by a fixed container width any more, which would

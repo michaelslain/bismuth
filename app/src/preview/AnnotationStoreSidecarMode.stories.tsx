@@ -119,7 +119,7 @@ export const ForeignHighlightsShowAndStayOutOfSidecar: Story = {
         const rects = hlRects(canvasElement)
         await expect(rects.length).toBe(1 + foreign.length)
         for (const r of rects) await expect(r.getBoundingClientRect().width).toBeGreaterThan(0)
-        const hlBtn = canvas.getByLabelText('Highlight text') as HTMLButtonElement
+        const hlBtn = canvas.getByLabelText('highlight') as HTMLButtonElement
         await waitFor(() => expect(hlBtn.disabled).toBe(false))
         await fireEvent.click(hlBtn)
         // The last foreign highlight is topmost where the single-line ones overlap.

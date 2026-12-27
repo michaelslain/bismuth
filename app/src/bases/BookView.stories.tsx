@@ -126,6 +126,7 @@ function Harness(props: { w: number; h?: number; paged?: boolean; onRest?: (rest
                     identity={<Crumb icon="BookOpen">notebook</Crumb>}
                     quiet={rest().quiet}
                     awake={rest().awake}
+                    locus={slots()?.locus}
                     readouts={slots()?.readouts}
                     config={slots()?.config}
                     actions={slots()?.actions}
@@ -160,9 +161,9 @@ const shown = (el: HTMLElement) => {
     return c.textContent ?? ''
 }
 const readout = (root: HTMLElement) => {
-    const n = within(root.querySelector<HTMLElement>('[data-testid="book-bar"]')!).queryByText(/^pp?\. \d/)
+    const n = root.querySelector<HTMLElement>('[data-testid="book-bar"] [data-testid="page-readout"]')
     // the page number is its own button; the readout line around it also holds the transcription's progress
-    return n ? shown(n.closest<HTMLElement>('[data-testid="page-readout"]')?.parentElement ?? n) : undefined
+    return n && /^\d/.test(n.textContent ?? '') ? shown(n.closest<HTMLElement>('[data-bar-region]') ?? n) : undefined
 }
 
 const host = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-book]')!
@@ -192,15 +193,15 @@ export const Empty: Story = {
 export const Cover: Story = {
     beforeEach: () => serveFixtures(6),
     render: () => <Harness w={900} rows={images(6)} />,
-    play: async ({ canvasElement }) => ready(canvasElement, 'p. 1 / 6'),
+    play: async ({ canvasElement }) => ready(canvasElement, '1/6'),
 }
 
 export const Spread: Story = {
     beforeEach: () => serveFixtures(8),
     render: () => <Harness w={900} rows={images(8)} />,
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 8')
-        await pressNext(canvasElement, 1, 'pp. 2–3 / 8')
+        await ready(canvasElement, '1/8')
+        await pressNext(canvasElement, 1, '2–3/8')
     },
 }
 
@@ -212,15 +213,15 @@ export const ScrollMode: Story = {
     render: () => <Harness w={900} h={700} rows={images(6)} view={bookView({ bookMode: 'scroll' })} />,
     play: async ({ canvasElement }) => {
         await waitFor(() => expect(canvasElement.querySelectorAll('[data-book-scroll-page]')).toHaveLength(6), { timeout: 8000 })
-        await waitFor(() => expect(readout(canvasElement)).toBe('p. 1 / 6'), { timeout: 8000 })
+        await waitFor(() => expect(readout(canvasElement)).toBe('1/6'), { timeout: 8000 })
         const col = canvasElement.querySelector<HTMLElement>('[data-book-scroll]')!
         const third = canvasElement.querySelector<HTMLElement>('[data-book-scroll-page="2"]')!
         col.scrollTop = third.offsetTop - col.offsetTop + 4
         col.dispatchEvent(new Event('scroll'))
-        await waitFor(() => expect(readout(canvasElement)).toBe('p. 3 / 6'), { timeout: 8000 })
+        await waitFor(() => expect(readout(canvasElement)).toBe('3/6'), { timeout: 8000 })
         await expect(await readState(canvasElement, 'scroll or flip')).toBe('scroll')
         await pickRead(canvasElement, 'scroll or flip', 'flip')
-        await waitFor(() => expect(readout(canvasElement)).toBe('pp. 2–3 / 6'), { timeout: 8000 })
+        await waitFor(() => expect(readout(canvasElement)).toBe('2–3/6'), { timeout: 8000 })
         await expect(canvasElement.querySelector('[data-book-scroll]')).toBeNull()
     },
 }
@@ -231,8 +232,8 @@ export const LandscapePages: Story = {
     beforeEach: () => serveFixtures(8, true),
     render: () => <Harness w={1100} rows={images(8)} />,
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 8')
-        await pressNext(canvasElement, 1, 'pp. 2–3 / 8')
+        await ready(canvasElement, '1/8')
+        await pressNext(canvasElement, 1, '2–3/8')
         const r = canvasElement.querySelector('[data-book-page="right"]')!.getBoundingClientRect()
         await expect(r.width / r.height).toBeCloseTo(4 / 3, 1)
     },
@@ -241,14 +242,14 @@ export const LandscapePages: Story = {
 export const Single: Story = {
     beforeEach: () => serveFixtures(8),
     render: () => <Harness w={900} rows={images(8)} view={bookView({ bookLayout: 'single' })} />,
-    play: async ({ canvasElement }) => ready(canvasElement, 'p. 1 / 8'),
+    play: async ({ canvasElement }) => ready(canvasElement, '1/8'),
 }
 
 export const NarrowPane: Story = {
     beforeEach: () => serveFixtures(8),
     render: () => <Harness w={480} rows={images(8)} />,
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 8')
+        await ready(canvasElement, '1/8')
         expect(canvasElement.querySelector('[data-book-page="left"]')).toBeNull()
         // the bar drops its controls into [≡] before it squeezes the crumb to `n…`
         const title = canvasElement.querySelector<HTMLElement>('[data-bar-title]')!
@@ -264,7 +265,7 @@ export const DisplayPanel: Story = {
     render: () => <Harness w={900} rows={images(8)} />,
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
-        await ready(canvasElement, 'p. 1 / 8')
+        await ready(canvasElement, '1/8')
         for (const name of ['highlight', 'bookmarks', 'add pages', 'display'])
             await expect(c.getByRole('button', { name })).toBeInTheDocument()
         await expect(c.queryByRole('button', { name: 'transcript' })).toBeNull()
@@ -279,7 +280,7 @@ export const DisplayPanel: Story = {
         await userEvent.click(within(panel).getByText('single'))
         await waitFor(() => expect(canvasElement.querySelector('[data-book-page="left"]')).toBeNull(), { timeout: 8000 })
         await userEvent.keyboard('{Escape}')
-        await pressNext(canvasElement, 1, 'p. 2 / 8')
+        await pressNext(canvasElement, 1, '2/8')
     },
 }
 
@@ -287,8 +288,8 @@ export const OddCountEnd: Story = {
     beforeEach: () => serveFixtures(5),
     render: () => <Harness w={900} rows={images(5)} />,
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 5')
-        await pressNext(canvasElement, 2, 'pp. 4–5 / 5')
+        await ready(canvasElement, '1/5')
+        await pressNext(canvasElement, 2, '4–5/5')
     },
 }
 
@@ -296,8 +297,8 @@ export const EvenCountEnd: Story = {
     beforeEach: () => serveFixtures(6),
     render: () => <Harness w={900} rows={images(6)} />,
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 6')
-        await pressNext(canvasElement, 3, 'p. 6 / 6')
+        await ready(canvasElement, '1/6')
+        await pressNext(canvasElement, 3, '6/6')
     },
 }
 
@@ -306,7 +307,7 @@ export const MissingPage: Story = {
     beforeEach: () => serveFixtures(4),
     render: () => <Harness w={900} rows={[row('pages/lost scan.png'), ...images(4)]} />,
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 5')
+        await ready(canvasElement, '1/5')
         await expect(within(canvasElement).getByText('missing: lost scan.png')).toBeInTheDocument()
     },
 }
@@ -316,8 +317,8 @@ export const MissingPageStillTurns: Story = {
     beforeEach: () => serveFixtures(4),
     render: () => <Harness w={900} rows={[row('pages/lost scan.png'), ...images(4)]} />,
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 5')
-        await pressNext(canvasElement, 1, 'pp. 2–3 / 5')
+        await ready(canvasElement, '1/5')
+        await pressNext(canvasElement, 1, '2–3/5')
     },
 }
 
@@ -325,8 +326,8 @@ export const TurnForwardByKey: Story = {
     beforeEach: () => serveFixtures(6),
     render: () => <Harness w={900} rows={images(6)} />,
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 6')
-        await pressNext(canvasElement, 1, 'pp. 2–3 / 6')
+        await ready(canvasElement, '1/6')
+        await pressNext(canvasElement, 1, '2–3/6')
     },
 }
 
@@ -361,9 +362,9 @@ export const DragTurn: Story = {
     beforeEach: () => serveFixtures(6),
     render: () => <Harness w={900} rows={images(6)} />,
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 6')
+        await ready(canvasElement, '1/6')
         await dragFromRightEdge(canvasElement, [0.9, 0.8, 0.65, 0.5, 0.42])
-        await waitFor(() => expect(readout(canvasElement)).toBe('pp. 2–3 / 6'), { timeout: 8000 })
+        await waitFor(() => expect(readout(canvasElement)).toBe('2–3/6'), { timeout: 8000 })
     },
 }
 
@@ -371,10 +372,10 @@ export const DragFallBack: Story = {
     beforeEach: () => serveFixtures(6),
     render: () => <Harness w={900} rows={images(6)} />,
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 6')
+        await ready(canvasElement, '1/6')
         await dragFromRightEdge(canvasElement, [0.9, 0.8, 0.7, 0.66])
         await waitFor(() => expect(host(canvasElement).dataset.turnState).toBe('settled'), { timeout: 8000 })
-        await expect(readout(canvasElement)).toBe('p. 1 / 6')
+        await expect(readout(canvasElement)).toBe('1/6')
     },
 }
 
@@ -384,7 +385,7 @@ export const MixedImagesAndPdf: Story = {
     play: async ({ canvasElement }) => {
         await waitFor(
             () => {
-                const m = readout(canvasElement)?.match(/^p\. 1 \/ (\d+)$/)
+                const m = readout(canvasElement)?.match(/^1\/(\d+)$/)
                 expect(m && Number(m[1])).toBeGreaterThanOrEqual(4)
             },
             { timeout: 8000 },
@@ -398,8 +399,8 @@ export const FullBook: Story = {
     render: () => <Harness w={1100} h={720} rows={images(6)} />,
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
-        await ready(canvasElement, 'p. 1 / 6')
-        await pressNext(canvasElement, 2, 'pp. 4–5 / 6')
+        await ready(canvasElement, '1/6')
+        await pressNext(canvasElement, 2, '4–5/6')
         // every page has text: no transcript icon, no panel, no transcribe button
         await expect(c.queryByRole('button', { name: 'transcript' })).toBeNull()
         await expect(c.queryByText(/^text \/\//)).toBeNull()
@@ -434,9 +435,9 @@ const pdfPageOne = async () => (await api.pdfHighlights(PDF_PATH)).pages[0]?.len
 
 /** Turns to the first PDF leaf (left page of the second spread), arms `highlight` and drags on it. */
 async function dragOnPdfLeaf(root: HTMLElement) {
-    await waitFor(() => expect(readout(root)).toMatch(/^p\. 1 \/ \d+$/), { timeout: 8000 })
+    await waitFor(() => expect(readout(root)).toMatch(/^1\/\d+$/), { timeout: 8000 })
     await waitFor(() => expect(host(root).hasAttribute('data-book-prefetched')).toBe(true), { timeout: 8000 })
-    await pressNext(root, 1, readout(root)!.replace(/^p\. 1/, 'pp. 2–3'))
+    await pressNext(root, 1, readout(root)!.replace(/^1\b/, '2–3'))
     await annotationsReady(root)
     await userEvent.click(within(root).getByRole('button', { name: 'highlight' }))
     const layer = root.querySelector<HTMLElement>('[data-book-highlights]')!
@@ -560,15 +561,15 @@ export const BookmarksPanelOpen: Story = {
     render: () => <Harness w={1100} h={720} rows={images(6)} />,
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
-        await ready(canvasElement, 'p. 1 / 6')
+        await ready(canvasElement, '1/6')
         await userEvent.click(c.getByRole('button', { name: 'bookmarks' }))
         await waitFor(() => expect(canvasElement.querySelector('[data-book-bookmarks]')).not.toBeNull())
         await annotationsReady(canvasElement)
         await userEvent.click(c.getByRole('button', { name: 'Bookmark this page' }))
         await waitFor(() => expect(c.getByText('Page 1')).toBeInTheDocument())
-        await pressNext(canvasElement, 2, 'pp. 4–5 / 6')
+        await pressNext(canvasElement, 2, '4–5/6')
         await userEvent.click(c.getByText('Page 1'))
-        await waitFor(() => expect(readout(canvasElement)).toBe('p. 1 / 6'), { timeout: 8000 })
+        await waitFor(() => expect(readout(canvasElement)).toBe('1/6'), { timeout: 8000 })
     },
 }
 
@@ -578,7 +579,7 @@ export const RegionHighlight: Story = {
     render: () => <Harness w={1100} h={720} rows={images(6)} />,
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
-        await ready(canvasElement, 'p. 1 / 6')
+        await ready(canvasElement, '1/6')
         await annotationsReady(canvasElement)
         await userEvent.click(c.getByRole('button', { name: 'highlight' }))
         const layer = canvasElement.querySelector<HTMLElement>('[data-book-highlights]')!
@@ -685,7 +686,7 @@ export const TextMode: Story = {
         // stored pages with no job record in this run show no reader
         await expect(statusOf(first)).toBe('')
         await expect(canvasElement.querySelector('[data-text-spread]')).toBeNull()
-        await waitFor(() => expect(shown(barNode(canvasElement))).toContain('p. 1 / 3'))
+        await waitFor(() => expect(shown(barNode(canvasElement))).toContain('1/3'))
         // one column: every section starts at the same left edge
         await expect(new Set(sections(canvasElement).map(s => Math.round(s.getBoundingClientRect().left))).size).toBe(1)
     },
@@ -697,7 +698,7 @@ export const PageMenu: Story = {
     beforeEach: () => withText(3),
     render: () => textBook(3, 'pages'),
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 3')
+        await ready(canvasElement, '1/3')
         rightClick(canvasElement.querySelector<HTMLElement>('[data-book-page="right"]')!)
         for (const label of ['read again on-device', 'read again with the math reader', 'read again with ai'])
             await bodyText().findByText(label)
@@ -712,7 +713,7 @@ export const ReadAgainWithEngine: Story = {
     beforeEach: () => withText(3),
     render: () => textBook(3, 'pages'),
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 3')
+        await ready(canvasElement, '1/3')
         rightClick(canvasElement.querySelector<HTMLElement>('[data-book-page="right"]')!)
         await userEvent.click(await bodyText().findByText('read again with ai'))
         await waitFor(() => expect(fk.calls.at(-1)).toMatchObject({ file: imagePath(1), pages: [1], engine: 'ai' }))
@@ -731,7 +732,7 @@ export const Transcribing: Story = {
     beforeEach: () => startFake({ count: 6, auto: true }),
     render: () => textBook(6, 'text'),
     play: async ({ canvasElement }) => {
-        await waitFor(() => expect(shown(barNode(canvasElement))).toContain('p. 1 / 6 // transcribing 1 of 6'), { timeout: 8000 })
+        await waitFor(() => expect(shown(barNode(canvasElement))).toContain('1/6 // transcribing 1 of 6'), { timeout: 8000 })
         await waitFor(() => expect(sections(canvasElement).length).toBe(6))
         await expect(statusOf(sections(canvasElement)[3])).toBe('queued')
         await expect(sections(canvasElement)[3].querySelector('.cm-placeholder')?.textContent).toBe('no text yet')
@@ -818,7 +819,7 @@ export const SideBySide: Story = {
         await expect(Math.abs(image.top - text.top)).toBeLessThan(2)
         await expect(image.width / row.getBoundingClientRect().width).toBeGreaterThan(0.4)
         await expect(image.width / row.getBoundingClientRect().width).toBeLessThan(0.55)
-        await waitFor(() => expect(shown(barNode(canvasElement))).toContain('p. 1 / 3'))
+        await waitFor(() => expect(shown(barNode(canvasElement))).toContain('1/3'))
         await waitFor(() => expect(row.querySelector('canvas')!.width).toBeGreaterThan(0))
     },
 }
@@ -921,14 +922,14 @@ export const SideBySideKeys: Story = {
     render: () => textBook(3, 'side', 1000),
     play: async ({ canvasElement }) => {
         await sideReady(canvasElement, 3)
-        await waitFor(() => expect(shown(barNode(canvasElement))).toContain('p. 1 / 3'))
+        await waitFor(() => expect(shown(barNode(canvasElement))).toContain('1/3'))
         await userEvent.keyboard('{ArrowRight}')
-        await waitFor(() => expect(shown(barNode(canvasElement))).toContain('p. 2 / 3'))
+        await waitFor(() => expect(shown(barNode(canvasElement))).toContain('2/3'))
         const scroller = canvasElement.querySelector<HTMLElement>('[data-side-by-side]')!
         const second = canvasElement.querySelectorAll<HTMLElement>('[data-row-key]')[1]
         await waitFor(() => expect(Math.abs(second.getBoundingClientRect().top - scroller.getBoundingClientRect().top)).toBeLessThan(40))
         await userEvent.keyboard('{ArrowLeft}')
-        await waitFor(() => expect(shown(barNode(canvasElement))).toContain('p. 1 / 3'))
+        await waitFor(() => expect(shown(barNode(canvasElement))).toContain('1/3'))
     },
 }
 
@@ -941,9 +942,9 @@ export const TextFlip: Story = {
         await paged(canvasElement)
         await expect(await readState(canvasElement, 'scroll or flip')).toBe('flip')
         await expect(sections(canvasElement).length).toBe(0)
-        await waitFor(() => expect(shown(barNode(canvasElement))).toMatch(/pp\. 1–2\s*\/\/\s*3/))
+        await waitFor(() => expect(shown(barNode(canvasElement))).toMatch(/1–2\/3/))
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', repeat: true, bubbles: true, cancelable: true }))
-        await waitFor(() => expect(shown(barNode(canvasElement))).toMatch(/p\. 3\s*\/\/\s*3/), { timeout: 8000 })
+        await waitFor(() => expect(shown(barNode(canvasElement))).toMatch(/3\/3/), { timeout: 8000 })
     },
 }
 
@@ -959,7 +960,7 @@ export const SideBySideFlip: Story = {
         await waitFor(() => expect(editorOf(canvasElement.querySelector<HTMLElement>('[data-row-key]')!)?.textContent).toContain('Page 2'), { timeout: 8000 })
         await pickRead(canvasElement, 'scroll or flip', 'scroll')
         await sideReady(canvasElement, 3)
-        await waitFor(() => expect(shown(barNode(canvasElement))).toContain('p. 2 / 3'))
+        await waitFor(() => expect(shown(barNode(canvasElement))).toContain('2/3'))
         await expect(c.queryByRole('button', { name: 'next page' })).toBeNull()
     },
 }
@@ -1109,21 +1110,21 @@ export const SwitchKeepsPlace: Story = {
         let at = 0
         await waitFor(() => {
             scrollToSection(canvasElement, 3, 60)
-            at = Number(/p\. (\d+) \/ 6/.exec(barNode(canvasElement).textContent ?? '')?.[1])
+            at = Number(/(\d+)\/6/.exec(barNode(canvasElement).textContent ?? '')?.[1])
             expect(at).toBeGreaterThan(2)
         })
         await pickRead(canvasElement, 'read as', 'pages')
         await waitFor(() => {
-            const m = /pp?\. (\d+)(?:–(\d+))? \/ 6/.exec(barNode(canvasElement).textContent ?? '')
+            const m = /(\d+)(?:–(\d+))?\/6/.exec(barNode(canvasElement).textContent ?? '')
             expect(Number(m?.[1])).toBeLessThanOrEqual(at)
             expect(Number(m?.[2] ?? m?.[1])).toBeGreaterThanOrEqual(at)
         }, { timeout: 8000 })
         await pickRead(canvasElement, 'read as', 'side by side')
         await sideReady(canvasElement, 6)
-        await waitFor(() => expect(shown(barNode(canvasElement))).toContain(`p. ${at} / 6`), { timeout: 8000 })
+        await waitFor(() => expect(shown(barNode(canvasElement))).toContain(`${at}/6`), { timeout: 8000 })
         await pickRead(canvasElement, 'read as', 'text')
         await textReady(canvasElement, 6)
-        await waitFor(() => expect(shown(barNode(canvasElement))).toContain(`p. ${at} / 6`), { timeout: 8000 })
+        await waitFor(() => expect(shown(barNode(canvasElement))).toContain(`${at}/6`), { timeout: 8000 })
     },
 }
 
@@ -1133,7 +1134,7 @@ export const TextDisabledWithoutTranscripts: Story = {
     beforeEach: () => startFake({ count: 3 }),
     render: () => textBook(3, 'pages'),
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 3')
+        await ready(canvasElement, '1/3')
         for (const name of ['text', 'side by side']) {
             const row = await readRow(canvasElement, name)
             await expect(row.disabled).toBe(true)
@@ -1178,7 +1179,7 @@ export const DarkPages: Story = {
     beforeEach: () => serveFixtures(0),
     render: () => <Harness w={1100} h={720} rows={[row(PDF_PATH)]} view={bookView({ bookDark: true })} />,
     play: async ({ canvasElement }) => {
-        await waitFor(() => expect(readout(canvasElement)).toMatch(/^p\. 1 \/ \d+$/), { timeout: 8000 })
+        await waitFor(() => expect(readout(canvasElement)).toMatch(/^1\/\d+$/), { timeout: 8000 })
         await waitFor(() => expect(host(canvasElement).hasAttribute('data-book-prefetched')).toBe(true), { timeout: 8000 })
         const canvas = canvasElement.querySelector<HTMLCanvasElement>('[data-book-page="right"] canvas')!
         await waitFor(() => expect(canvas.width).toBeGreaterThan(10), { timeout: 8000 })
@@ -1280,7 +1281,7 @@ export const PageRowsJoinPaneMenu: Story = {
         </div>
     ),
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 4')
+        await ready(canvasElement, '1/4')
         delete document.body.dataset.paneMenu
         rightClick(canvasElement.querySelector<HTMLElement>('[data-book-page="right"]')!)
         await waitFor(() =>
@@ -1318,10 +1319,10 @@ export const EditPages: Story = {
         <Harness w={1100} h={720} basePath="notebook.base.jsonl" rows={images(5).map((r, i) => ({ ...r, index: i }))} />
     ),
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 5')
+        await ready(canvasElement, '1/5')
         await userEvent.click(within(canvasElement).getByRole('button', { name: 'edit pages' }))
         // the settings for reading are away while the sorter is up: no mode reads as chosen behind it
-        await waitFor(() => expect(within(canvasElement).queryByRole('button', { name: 'display' })).toBeNull())
+        await waitFor(() => expect(within(canvasElement).getByRole('button', { name: 'display' })).toBeDisabled())
         const tiles = () => canvasElement.querySelectorAll('[data-book-edit-tile]')
         await waitFor(() => expect(tiles().length).toBe(5))
         await waitFor(() => expect(canvasElement.querySelectorAll('[data-book-edit-tile] canvas').length).toBe(5), { timeout: 8000 })
@@ -1381,7 +1382,7 @@ export const PdfEditPages: Story = {
         return (
             <div style={{ width: '1100px', height: '720px', display: 'flex', 'flex-direction': 'column' }}>
                 <div data-testid="book-bar">
-                    <ViewBar identity={<Crumb icon="FileText">lecture.pdf</Crumb>} readouts={slots()?.readouts} config={slots()?.config} actions={slots()?.actions} />
+                    <ViewBar identity={<Crumb icon="FileText">lecture.pdf</Crumb>} locus={slots()?.locus} readouts={slots()?.readouts} config={slots()?.config} actions={slots()?.actions} />
                 </div>
                 <div style={{ flex: 1, 'min-height': 0 }}>
                     <BookView rows={[]} files={[PDF_PATH]} view={bookView()} ownsRows={false} onChange={() => {}} onBarSlots={setSlots} />
@@ -1391,8 +1392,8 @@ export const PdfEditPages: Story = {
     },
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
-        await waitFor(() => expect(readout(canvasElement)).toMatch(/^p\. 1 \/ \d+$/), { timeout: 8000 })
-        const pages = Number(readout(canvasElement)!.match(/\/ (\d+)$/)![1])
+        await waitFor(() => expect(readout(canvasElement)).toMatch(/^1\/\d+$/), { timeout: 8000 })
+        const pages = Number(readout(canvasElement)!.match(/\/(\d+)$/)![1])
         await waitFor(() => expect(inkReads).toBeGreaterThan(0))
         const reads = inkReads
         await openSorter(canvasElement)
@@ -1491,7 +1492,7 @@ export const PdfRearrangedOutside: Story = {
     beforeEach: () => serveBars([1, 2, 3]),
     render: () => <Harness w={1100} h={720} rows={[row(PDF_PATH)]} />,
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 3')
+        await ready(canvasElement, '1/3')
         await annotationsReady(canvasElement)
         await expect(coverBar(canvasElement)).toBe(1)
         // while the book asks which pages the file has now, it still shows the old ones
@@ -1512,7 +1513,7 @@ export const PdfRearrangedOutside: Story = {
             await waitFor(() => expect(coverBar(canvasElement)).toBe(3), { timeout: 8000 })
             await waitFor(() => expect(toasts().some(t => t.message.startsWith('the pages of lecture.pdf were rearranged'))).toBe(true), { timeout: 8000 })
             await expect(await boxesOnDisk()).toEqual([0, 0, 0])
-            await ready(canvasElement, 'p. 1 / 3')
+            await ready(canvasElement, '1/3')
             await annotationsReady(canvasElement)
             // saved over with the same pages: the box waits for the answer, then stays
             slow()
@@ -1529,7 +1530,7 @@ export const PdfRearrangedOutside: Story = {
         // fewer pages
         rewriteOutside([2, 3])
         await waitFor(() => expect(coverBar(canvasElement)).toBe(2), { timeout: 8000 })
-        await waitFor(() => expect(readout(canvasElement)).toBe('p. 1 / 2'), { timeout: 8000 })
+        await waitFor(() => expect(readout(canvasElement)).toBe('1/2'), { timeout: 8000 })
         // the server knows only that something in the vault changed
         putBars([3, 2])
         fileEvents!.emit({ version: ++eventVersion, paths: [], dirty: { graph: true, tree: true } })
@@ -1544,7 +1545,7 @@ export const PdfRewrittenMidEdit: Story = {
     beforeEach: () => serveBars([1, 2, 3]),
     render: () => <Harness w={1100} h={720} rows={[row(PDF_PATH)]} />,
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 3')
+        await ready(canvasElement, '1/3')
         await annotationsReady(canvasElement)
         const { pdfPageInfo, pdfHighlights } = api
         let answer = () => {}
@@ -1722,7 +1723,7 @@ export const PdfEditPagesChangedOnDisk: Story = {
         return (
             <div style={{ width: '1100px', height: '720px', display: 'flex', 'flex-direction': 'column' }}>
                 <div data-testid="book-bar">
-                    <ViewBar identity={<Crumb icon="FileText">lecture.pdf</Crumb>} readouts={slots()?.readouts} config={slots()?.config} actions={slots()?.actions} />
+                    <ViewBar identity={<Crumb icon="FileText">lecture.pdf</Crumb>} locus={slots()?.locus} readouts={slots()?.readouts} config={slots()?.config} actions={slots()?.actions} />
                 </div>
                 <div style={{ flex: 1, 'min-height': 0 }}>
                     <BookView rows={[]} files={[PDF_PATH]} view={bookView()} ownsRows={false} onChange={() => {}} onBarSlots={setSlots} />
@@ -1732,7 +1733,7 @@ export const PdfEditPagesChangedOnDisk: Story = {
     },
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
-        await waitFor(() => expect(readout(canvasElement)).toMatch(/^p\. 1 \/ \d+$/), { timeout: 8000 })
+        await waitFor(() => expect(readout(canvasElement)).toMatch(/^1\/\d+$/), { timeout: 8000 })
         growBack.push(servePages(6))
         const reads = inkReads
         await openSorter(canvasElement)
@@ -1799,7 +1800,7 @@ export const PdfMergeVersion: Story = {
         return (
             <div style={{ width: '1100px', height: '720px', display: 'flex', 'flex-direction': 'column' }}>
                 <div data-testid="book-bar">
-                    <ViewBar identity={<Crumb icon="FileText">lecture.pdf</Crumb>} readouts={slots()?.readouts} config={slots()?.config} actions={slots()?.actions} />
+                    <ViewBar identity={<Crumb icon="FileText">lecture.pdf</Crumb>} locus={slots()?.locus} readouts={slots()?.readouts} config={slots()?.config} actions={slots()?.actions} />
                 </div>
                 <div style={{ flex: 1, 'min-height': 0 }}>
                     <BookView rows={[]} files={[PDF_PATH]} view={bookView()} ownsRows={false} onChange={() => {}} onBarSlots={setSlots} />
@@ -1809,8 +1810,8 @@ export const PdfMergeVersion: Story = {
     },
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
-        await waitFor(() => expect(readout(canvasElement)).toMatch(/^p\. 1 \/ \d+$/), { timeout: 8000 })
-        mergePages = Number(readout(canvasElement)!.match(/\/ (\d+)$/)![1])
+        await waitFor(() => expect(readout(canvasElement)).toMatch(/^1\/\d+$/), { timeout: 8000 })
+        mergePages = Number(readout(canvasElement)!.match(/\/(\d+)$/)![1])
         const n = mergePages
         await openSorter(canvasElement)
         await waitFor(() => expect(canvasElement.querySelectorAll('[data-book-edit-tile]').length).toBe(n))
@@ -1898,7 +1899,7 @@ export const PdfMergeComparing: Story = {
         return (
             <div style={{ width: '1100px', height: '720px', display: 'flex', 'flex-direction': 'column' }}>
                 <div data-testid="book-bar">
-                    <ViewBar identity={<Crumb icon="FileText">lecture.pdf</Crumb>} readouts={slots()?.readouts} config={slots()?.config} actions={slots()?.actions} />
+                    <ViewBar identity={<Crumb icon="FileText">lecture.pdf</Crumb>} locus={slots()?.locus} readouts={slots()?.readouts} config={slots()?.config} actions={slots()?.actions} />
                 </div>
                 <div style={{ flex: 1, 'min-height': 0 }}>
                     <BookView rows={[]} files={[PDF_PATH]} view={bookView()} ownsRows={false} onChange={() => {}} onBarSlots={setSlots} />
@@ -1908,7 +1909,7 @@ export const PdfMergeComparing: Story = {
     },
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
-        await waitFor(() => expect(readout(canvasElement)).toMatch(/^p\. 1 \/ \d+$/), { timeout: 8000 })
+        await waitFor(() => expect(readout(canvasElement)).toMatch(/^1\/\d+$/), { timeout: 8000 })
         await openSorter(canvasElement)
         const doc = new jsPDF()
         doc.text('page 1', 20, 60)
@@ -2009,7 +2010,7 @@ const renderMerge = () => {
         <>
             <div style={{ width: '1100px', height: '720px', display: 'flex', 'flex-direction': 'column' }}>
                 <div data-testid="book-bar">
-                    <ViewBar identity={<Crumb icon="FileText">lecture.pdf</Crumb>} readouts={slots()?.readouts} config={slots()?.config} actions={slots()?.actions} />
+                    <ViewBar identity={<Crumb icon="FileText">lecture.pdf</Crumb>} locus={slots()?.locus} readouts={slots()?.readouts} config={slots()?.config} actions={slots()?.actions} />
                 </div>
                 <div style={{ flex: 1, 'min-height': 0 }}>
                     <Show when={open()}>
@@ -2023,8 +2024,8 @@ const renderMerge = () => {
 }
 /** Open the sorter on the fixture pdf and pick a newer copy of it (two pages more) to merge in. */
 const openAndPick = async (root: HTMLElement) => {
-    await waitFor(() => expect(readout(root)).toMatch(/^p\. 1 \/ \d+$/), { timeout: 8000 })
-    matchPages = Number(readout(root)!.match(/\/ (\d+)$/)![1])
+    await waitFor(() => expect(readout(root)).toMatch(/^1\/\d+$/), { timeout: 8000 })
+    matchPages = Number(readout(root)!.match(/\/(\d+)$/)![1])
     await openSorter(root)
     await waitFor(() => expect(root.querySelectorAll('[data-book-edit-tile]').length).toBe(matchPages))
     const doc = new jsPDF()
@@ -2064,7 +2065,7 @@ export const PdfMergeMethodInDisplay: Story = {
     render: renderMerge,
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
-        await waitFor(() => expect(readout(canvasElement)).toMatch(/^p\. 1 \/ \d+$/), { timeout: 8000 })
+        await waitFor(() => expect(readout(canvasElement)).toMatch(/^1\/\d+$/), { timeout: 8000 })
         const reading = await openDisplay(canvasElement)
         await expect(within(reading).getByText('move by')).toBeTruthy()
         await expect(within(reading).getByText('merge by')).toBeTruthy()
@@ -2083,7 +2084,7 @@ export const PdfMergeMethodInDisplay: Story = {
         const head = canvasElement.querySelector<HTMLElement>('[data-book-page-editor]')!.firstElementChild as HTMLElement
         for (const name of ['algorithm', 'ai']) await expect(within(head).queryByRole('button', { name })).toBeNull()
         // the panel is the reader's: away while the sorter is open, whole again after it
-        await expect(c.queryByRole('button', { name: 'display' })).toBeNull()
+        await expect(c.getByRole('button', { name: 'display' })).toBeDisabled()
         await userEvent.click(c.getByRole('button', { name: 'cancel' }))
         await waitFor(() => expect(canvasElement.querySelector('[data-book-page-editor]')).toBeNull())
         const after = await openDisplay(canvasElement)
@@ -2381,7 +2382,7 @@ export const PdfMergeLeftWhileSaving: Story = {
             showMerge(false)
             await waitFor(() => expect(sorterOf(canvasElement)).toBeNull())
             showMerge(true)
-            await waitFor(() => expect(readout(canvasElement)).toMatch(/^p\. 1/), { timeout: 8000 })
+            await waitFor(() => expect(readout(canvasElement)).toMatch(/^1\b/), { timeout: 8000 })
             await new Promise(r => setTimeout(r, 200))
             await expect(sorterOf(canvasElement)).toBeNull()
         }
@@ -2540,7 +2541,7 @@ export const PdfSaveWhilePrefetchWaits: Story = {
         return (
             <div style={{ width: '1100px', height: '720px', display: 'flex', 'flex-direction': 'column' }}>
                 <div data-testid="book-bar">
-                    <ViewBar identity={<Crumb icon="FileText">lecture.pdf</Crumb>} readouts={slots()?.readouts} config={slots()?.config} actions={slots()?.actions} />
+                    <ViewBar identity={<Crumb icon="FileText">lecture.pdf</Crumb>} locus={slots()?.locus} readouts={slots()?.readouts} config={slots()?.config} actions={slots()?.actions} />
                 </div>
                 <div style={{ flex: 1, 'min-height': 0 }}>
                     <BookView rows={[]} files={[PDF_PATH]} view={bookView()} ownsRows={false} onChange={() => {}} onBarSlots={setSlots} />
@@ -2551,7 +2552,7 @@ export const PdfSaveWhilePrefetchWaits: Story = {
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
         const pages = 6
-        await waitFor(() => expect(readout(canvasElement)).toBe(`p. 1 / ${pages}`), { timeout: 8000 })
+        await waitFor(() => expect(readout(canvasElement)).toBe(`1/${pages}`), { timeout: 8000 })
         // the spreads either side are waiting for an idle moment
         await waitFor(() => expect(heldIdle.length).toBeGreaterThan(0), { timeout: 8000 })
         await openSorter(canvasElement)
@@ -2560,7 +2561,7 @@ export const PdfSaveWhilePrefetchWaits: Story = {
         await userEvent.click(c.getByRole('button', { name: 'save' }))
         await waitFor(() => expect(canvasElement.querySelector('[data-book-page-editor]')).toBeNull(), { timeout: 8000 })
         // the book is counted again and shows its first page, and nothing threw on the way
-        await waitFor(() => expect(readout(canvasElement)).toBe(`p. 1 / ${pages}`), { timeout: 8000 })
+        await waitFor(() => expect(readout(canvasElement)).toBe(`1/${pages}`), { timeout: 8000 })
         await new Promise(r => setTimeout(r, 300))
         await expect(idleRejections).toEqual([])
     },
@@ -2573,7 +2574,7 @@ export const BurstTurns: Story = {
     beforeEach: () => serveFixtures(12),
     render: () => <Harness w={1100} h={720} rows={images(12)} />,
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 12')
+        await ready(canvasElement, '1/12')
         const layers = new Set<Element>()
         const watch = new MutationObserver(() => {
             const l = canvasElement.querySelector('[data-book] [data-turn-state] canvas')
@@ -2584,7 +2585,7 @@ export const BurstTurns: Story = {
             await userEvent.keyboard('{ArrowRight}')
             await new Promise(r => setTimeout(r, 40))
         }
-        await waitFor(() => expect(readout(canvasElement)).toBe('pp. 8–9 / 12'), { timeout: 8000 })
+        await waitFor(() => expect(readout(canvasElement)).toBe('8–9/12'), { timeout: 8000 })
         await waitFor(() => expect(host(canvasElement).dataset.turnState).toBe('settled'), { timeout: 8000 })
         watch.disconnect()
         await expect(layers.size).toBe(1)
@@ -2604,7 +2605,7 @@ export const TranscribeButton: Story = {
     beforeEach: () => startFake({ count: 6, have: [1, 2, 3] }),
     render: () => pagesBook(6),
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 6')
+        await ready(canvasElement, '1/6')
         const button = await transcribeBtn(canvasElement, 'transcribe 3 pages')
         await expect(fk.calls.length).toBe(0)
         await userEvent.click(button)
@@ -2614,7 +2615,7 @@ export const TranscribeButton: Story = {
         await waitFor(() => expect(fk.calls.map(c => c.file).sort()).toEqual([imagePath(4), imagePath(5), imagePath(6)]))
         await expect(fk.calls.every(c => !c.engine)).toBe(true)
         await fk.tick(8)
-        await waitFor(() => expect(readout(canvasElement)).toBe('p. 1 / 6'), { timeout: 8000 })
+        await waitFor(() => expect(readout(canvasElement)).toBe('1/6'), { timeout: 8000 })
         await expect(barText(canvasElement).queryByRole('button', { name: transcribeRe })).toBeNull()
     },
 }
@@ -2625,7 +2626,7 @@ export const TranscribeOnePage: Story = {
     beforeEach: () => startFake({ count: 4, have: [1, 2, 3] }),
     render: () => pagesBook(4, 900),
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 4')
+        await ready(canvasElement, '1/4')
         await transcribeBtn(canvasElement, 'transcribe 1 page')
     },
 }
@@ -2641,7 +2642,7 @@ export const AutoTranscribes: Story = {
         await expect(fk.calls.length).toBe(3)
         await expect(fk.calls.every(c => !c.engine)).toBe(true)
         await fk.tick(8)
-        await waitFor(() => expect(readout(canvasElement)).toBe('p. 1 / 4'), { timeout: 8000 })
+        await waitFor(() => expect(readout(canvasElement)).toBe('1/4'), { timeout: 8000 })
     },
 }
 
@@ -2651,7 +2652,7 @@ export const AutoOff: Story = {
     beforeEach: () => startFake({ count: 4 }),
     render: () => pagesBook(4, 900),
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 4')
+        await ready(canvasElement, '1/4')
         const button = await transcribeBtn(canvasElement, 'transcribe 4 pages')
         await expect(fk.calls.length).toBe(0)
         await expect((await readRow(canvasElement, 'text')).disabled).toBe(true)
@@ -2831,7 +2832,7 @@ export const RemountMidRun: Story = {
         return <Show when={remountOn()}><Mount /></Show>
     },
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 6')
+        await ready(canvasElement, '1/6')
         await userEvent.click(await transcribeBtn(canvasElement, 'transcribe 6 pages'))
         await waitFor(() => expect(readout(canvasElement)).toContain('transcribing 1 of 6'), { timeout: 8000 })
         await fk.tick(4)
@@ -2910,7 +2911,7 @@ export const HighlightColorsInPane: Story = {
         )
     },
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 8')
+        await ready(canvasElement, '1/8')
         const btn = within(canvasElement).getByRole('button', { name: 'highlight' })
         const rows = () =>
             Array.from(document.querySelectorAll<HTMLElement>('[data-popover-row]')).map(r => r.textContent ?? '')
@@ -3084,22 +3085,22 @@ const reopenStory = (bookMode: ViewConfig['bookMode'], expected: string): Story 
 })
 
 /** Back to a tab on page 8 of a flipped PDF: page 8 again, and the place is never saved as page 1 on the way. */
-export const ReopensOnItsPageFlipped: Story = { ...reopenStory(undefined, 'pp. 8–9 / 12') }
+export const ReopensOnItsPageFlipped: Story = { ...reopenStory(undefined, '8–9/12') }
 
 /** The same for text read as one column. */
-export const ReopensOnItsPageInText: Story = { ...reopenStory('text', 'p. 8 / 12') }
+export const ReopensOnItsPageInText: Story = { ...reopenStory('text', '8/12') }
 
 /** The bar's page number takes a typed page: press it, type, Enter. */
 export const TypeAPageNumber: Story = {
     beforeEach: () => serveFixtures(10),
     render: () => <Harness w={900} rows={images(10)} />,
     play: async ({ canvasElement }) => {
-        await ready(canvasElement, 'p. 1 / 10')
+        await ready(canvasElement, '1/10')
         await userEvent.click(barText(canvasElement).getByRole('button', { name: /go to page/i }))
         const input = barText(canvasElement).getByRole('textbox')
         await userEvent.clear(input)
         await userEvent.type(input, '7{Enter}')
-        await waitFor(() => expect(readout(canvasElement)).toBe('pp. 6–7 / 10'), { timeout: 8000 })
+        await waitFor(() => expect(readout(canvasElement)).toBe('6–7/10'), { timeout: 8000 })
     },
 }
 
@@ -3175,7 +3176,7 @@ export const PageZoomSideBySide: Story = {
     },
 }
 
-/** A narrow pane: `−`/`+` leave the bar for `[≡]` under `page zoom`, and the menu still zooms. */
+/** A narrow pane: `‹`/`›` leave the bar for `[≡]` under `page zoom`, and the menu still zooms. */
 export const PageZoomNarrow: Story = {
     name: 'Page zoom narrow',
     beforeEach: () => serveFixtures(4),
@@ -3228,7 +3229,7 @@ const epubReady = (root: HTMLElement) =>
         { timeout: 8000 },
     )
 
-/** An epub reads in text mode: a divider per chapter titled by the chapter, `ch. N / M` in the bar,
+/** An epub reads in text mode: a divider per chapter titled by the chapter, `ch. N/M` in the bar,
  *  the figure inline, and none of a scan's controls. */
 export const EpubText: Story = {
     name: 'Epub Text',
@@ -3240,7 +3241,7 @@ export const EpubText: Story = {
         await expect(labels[0]).toContain('Economy')
         await expect(labels[1]).toContain('Where I Lived')
         await expect(labels[2]).toContain('chapter 3')
-        await waitFor(() => expect(shown(barNode(canvasElement))).toContain('ch. 1 / 5'))
+        await waitFor(() => expect(shown(barNode(canvasElement))).toContain('ch. 1/5'))
         const bar = barText(canvasElement)
         for (const gone of ['dark pages', 'edit pages', 'add pages']) await expect(bar.queryByRole('button', { name: gone })).toBeNull()
         await expect(bar.queryByText(/^transcribe/)).toBeNull()
@@ -3349,7 +3350,7 @@ export const EpubPaged: Story = {
     render: () => pagedEpub(),
     play: async ({ canvasElement }) => {
         await paged(canvasElement)
-        await waitFor(() => expect(bar(canvasElement)).toMatch(/Economy\s*\/\/\s*pp\. 1–2\s*\/\/\s*\d+/))
+        await waitFor(() => expect(bar(canvasElement)).toMatch(/Economy\s*\/\/\s*1–2\/\d+/))
         await expect(bar(canvasElement)).not.toContain('~')
         await expect(canvasElement.querySelectorAll('[data-page-side]').length).toBe(2)
         await expect(sections(canvasElement).length).toBe(0)
@@ -3363,7 +3364,7 @@ export const EpubPagedNarrow: Story = {
     render: () => pagedEpub(480),
     play: async ({ canvasElement }) => {
         await paged(canvasElement)
-        await waitFor(() => expect(bar(canvasElement)).toMatch(/p\. 1\s*\/\/\s*\d+/))
+        await waitFor(() => expect(bar(canvasElement)).toMatch(/1\/\d+/))
         await expect(canvasElement.querySelectorAll('[data-page-side]').length).toBe(1)
     },
 }
@@ -3376,7 +3377,7 @@ export const EpubPagedBarNarrow: Story = {
     play: async ({ canvasElement }) => {
         await paged(canvasElement)
         const line = () =>
-            within(barNode(canvasElement)).queryByText(/^p\. 1/)?.closest<HTMLElement>('[data-testid="page-readout"]')?.parentElement ?? undefined
+            within(barNode(canvasElement)).queryByText(/^1\b/)?.closest<HTMLElement>('[data-bar-region]') ?? undefined
         await waitFor(() => expect(line()).toBeDefined())
         // innerText skips what the bar hid: the chapter part is gone and so is its separator
         await waitFor(() => expect(line()!.innerText).not.toContain('Economy'))
@@ -3447,13 +3448,13 @@ export const EpubPagedHighlight: Story = {
     },
     play: async ({ canvasElement }) => {
         await paged(canvasElement)
-        const before = bar(canvasElement).match(/pp\. \d+–\d+/)?.[0]
+        const before = bar(canvasElement).match(/\d+–\d+/)?.[0]
         const words = selectIn(leftFlow(canvasElement), /\w+ \w+ \w+ \w+/)
         await userEvent.click(barText(canvasElement).getByRole('button', { name: 'highlight' }))
         await waitFor(() => expect(fk.saves.at(-1)).toMatchObject({ file: EPUB_PATH, page: 1 }), { timeout: 8000 })
         await expect(fk.saves.at(-1)!.text).toContain(`==${words}==`)
         await waitFor(() => expect(canvasElement.querySelector('[data-companion]')?.textContent).toContain(`==${words}==`))
-        await expect(bar(canvasElement).match(/pp\. \d+–\d+/)?.[0]).toBe(before)
+        await expect(bar(canvasElement).match(/\d+–\d+/)?.[0]).toBe(before)
         // the key on a selection inside the mark takes it off
         await pagedReady(canvasElement)
         const marked = [...leftFlow(canvasElement).querySelectorAll<HTMLElement>('span[data-from]')].find(u => u.textContent === words)!
@@ -3481,7 +3482,7 @@ export const EpubFlipToScroll: Story = {
         await pickRead(canvasElement, 'scroll or flip', 'scroll')
         await waitFor(() => expect(sections(canvasElement).length).toBe(5), { timeout: 8000 })
         await expect(canvasElement.querySelector('[data-paged-book]')).toBeNull()
-        await waitFor(() => expect(bar(canvasElement)).toMatch(/ch\. [123] \/ 5/))
+        await waitFor(() => expect(bar(canvasElement)).toMatch(/ch\. [123]\/5/))
         await pickRead(canvasElement, 'scroll or flip', 'flip')
         await pagedReady(canvasElement)
         await waitFor(() => expect(sheetText(canvasElement)).toContain('Where I Lived'))
@@ -3592,7 +3593,7 @@ export const EpubBookmark: Story = {
     play: async ({ canvasElement }) => {
         await paged(canvasElement)
         heldKey('ArrowRight')
-        await waitFor(() => expect(bar(canvasElement)).toMatch(/pp\. 3–4/), { timeout: 8000 })
+        await waitFor(() => expect(bar(canvasElement)).toMatch(/3–4/), { timeout: 8000 })
         await userEvent.click(barText(canvasElement).getByRole('button', { name: 'bookmarks' }))
         await waitFor(() => expect(within(canvasElement).getByRole('button', { name: 'Bookmark this chapter' })).toBeEnabled(), { timeout: 8000 })
         await userEvent.click(within(canvasElement).getByRole('button', { name: 'Bookmark this chapter' }))
@@ -3602,7 +3603,7 @@ export const EpubBookmark: Story = {
         await userEvent.click(within(await openMenu()).getByText('Sounds'))
         await waitFor(() => expect(bar(canvasElement)).toContain('Sounds'))
         await userEvent.click(within(panel()).getByText('Economy'))
-        await waitFor(() => expect(bar(canvasElement)).toMatch(/Economy\s*\/\/\s*pp?\. 1/), { timeout: 8000 })
+        await waitFor(() => expect(bar(canvasElement)).toMatch(/Economy\s*\/\/\s*1/), { timeout: 8000 })
     },
 }
 
@@ -3620,7 +3621,7 @@ export const PdfTextPaged: Story = {
         await pagedReady(canvasElement)
         const heads = () => [...canvasElement.querySelectorAll('[data-running-head]')].map(h => h.textContent)
         await waitFor(() => expect(heads()).toEqual(expect.arrayContaining(['lecture', 'page 1'])), { timeout: 8000 })
-        await expect(bar(canvasElement)).toMatch(/pp?\. 1/)
+        await expect(bar(canvasElement)).toMatch(/1(–2)?\/\d/)
         await expect(bar(canvasElement)).not.toContain('chapter')
     },
 }

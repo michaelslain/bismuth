@@ -691,7 +691,7 @@ function PdfPages(props: PdfPagesProps) {
                 apply()
                 return
             }
-            // No pointer (the − / + / fit glide): the viewport's centre, except that a reader at
+            // No pointer (the ‹ / › / fit glide): the viewport's centre, except that a reader at
             // the very top stays at the top rather than drifting into the page.
             const r = el.getBoundingClientRect()
             const atTop = el.scrollTop <= 0

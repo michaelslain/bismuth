@@ -96,3 +96,11 @@ export const IconTrigger: Story = {
         await waitFor(() => expect(document.querySelector('[data-bar-settings-panel]')).not.toBeNull())
     },
 }
+
+/** Nothing to set right now: the trigger keeps its place and cannot be pressed. */
+export const Disabled: Story = {
+    render: () => <BarSettings label="display" rows={[]} disabled />,
+    play: async ({ canvasElement }) => {
+        await expect(within(canvasElement).getByRole('button', { name: 'display' })).toBeDisabled()
+    },
+}

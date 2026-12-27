@@ -1,6 +1,6 @@
 // app/src/preview/createPreviewZoom.ts
 // A preview surface's zoom level, wired to zoomGesture.ts: pinch / ctrl+wheel apply at once,
-// anchored at the pointer; the − / + / fit controls glide there (`animateZoom`) and keep the
+// anchored at the pointer; the ‹ / › / fit controls glide there (`animateZoom`) and keep the
 // surface's own centre anchor. Shared by the PDF tab and the image tab (PreviewView) and the
 // in-note PDF embed (editor/PdfEmbed), so all three zoom identically.
 //
@@ -21,7 +21,7 @@ export type PreviewZoom = {
     zoom: Accessor<number>
     /** Jump straight to `z` (a restore / reset) — no glide, no anchor. */
     set: (z: number) => void
-    /** Glide by `factor` — the − / + buttons. */
+    /** Glide by `factor` — the ‹ / › buttons. */
     stepBy: (factor: number) => void
     /** Glide back to 1. */
     fit: () => void
@@ -31,7 +31,7 @@ export type PreviewZoom = {
     attach: (el: HTMLElement) => void
     /** Jump to `z` at once (clamped), anchored at the surface's centre: the CLI's `zoom --to`. */
     jump: (z: number) => void
-    /** The surface's own bounds, for the − / + disabled states. */
+    /** The surface's own bounds, for the ‹ / › disabled states. */
     atMin: () => boolean
     atMax: () => boolean
     /** Take over anchoring while a different surface shows (the reader over the same file):

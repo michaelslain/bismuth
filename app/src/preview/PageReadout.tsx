@@ -1,11 +1,11 @@
 // app/src/preview/PageReadout.tsx
-// The PDF's reading position in the ViewBar's `readouts` slot: `p. N / M`. Clicking it edits the
+// The reading position beside a file's name: `N/M`, the total fainter. Clicking it edits the
 // page number in place — Enter (or blur) goes there, Escape leaves the position alone — so the
 // readout doubles as go-to-page without a separate control taking bar width.
 //
 // The rest state is a ui/PlainButton rather than a Label, because it IS a control: it has to be
 // focusable, announce itself, and take a click. PlainButton is an unstyled real `<button>` — its
-// look (lowercase "p.", muted ink, tabular digits) comes entirely from `.readout`, not from
+// look (muted ink, tabular digits) comes entirely from `.readout`, not from
 // overriding a ui/Button KIND class — see PageReadout.module.css.
 // The edit state composes ui/InlineTextInput, the app's one inline-edit input (Enter/blur commits
 // exactly once, Escape cancels).
@@ -13,14 +13,13 @@
 // NOTHING MOVES WHEN EDITING STARTS. The two states are laid out on the same character grid: the
 // rest button has no side padding, the input is as wide as the current page number's digits
 // (`--readout-digits`, in `ch`; it grows with what is typed where the engine has `field-sizing`),
-// and the edit state's gap is one cell — the space the rest text has there. Before this the rest
-// button's own padding plus a 5ch input put the readout ~10px wider and the `p.` glyph ~16px left
-// the moment it was clicked.
+// and the edit state has no gap, as the rest text has none.
 import { pageReadout } from '../bases/bookNav'
 import { createSignal, onCleanup, Show } from 'solid-js'
 import PlainButton from '../ui/PlainButton'
 import InlineTextInput from '../ui/InlineTextInput'
 import Label from '../ui/Label'
+import Text from '../ui/Text'
 import styles from './PageReadout.module.css'
 
 export type PageReadoutProps = {
@@ -30,7 +29,7 @@ export type PageReadoutProps = {
     count: () => number
     /** Go to a page, 0-based and already clamped into range. */
     onGo: (index: number) => void
-    /** What the readout says at rest, when that is not `p. N / M` (`pp. 2–3 / 48` on a spread). */
+    /** What the readout says at rest, when that is not `N/M` (`2–3/48` on a spread). */
     label?: () => string
     class?: string
 }
@@ -63,6 +62,9 @@ function PageReadout(props: PageReadoutProps) {
         if (index !== null) props.onGo(index)
         refocus()
     }
+    const label = () => props.label?.() ?? pageReadout(props.current() + 1, props.count())
+    /** Where the total starts: the page is what is read, so what it is out of rests fainter. */
+    const total = () => (label().includes('/') ? label().lastIndexOf('/') : label().length)
     const cancel = () => {
         if (gone) return
         setEditing(false)
@@ -85,13 +87,13 @@ function PageReadout(props: PageReadoutProps) {
                         aria-label={`Page ${props.current() + 1} of ${props.count()}, go to page`}
                         onClick={() => setEditing(true)}
                     >
-                        {props.label?.() ?? pageReadout(props.current() + 1, props.count())}
+                        {label().slice(0, total())}
+                        <Text as="span" size="inherit" weight="inherit" tone="faint">
+                            {label().slice(total())}
+                        </Text>
                     </PlainButton>
                 }
             >
-                <Label tone="muted" class={styles.prefix}>
-                    p.
-                </Label>
                 <InlineTextInput
                     value={String(props.current() + 1)}
                     label={`Go to page (1–${props.count()})`}
@@ -99,8 +101,8 @@ function PageReadout(props: PageReadoutProps) {
                     onCommit={commit}
                     onCancel={cancel}
                 />
-                <Label tone="muted" class={styles.suffix}>
-                    {`/ ${props.count()}`}
+                <Label tone="faint">
+                    {`/${props.count()}`}
                 </Label>
             </Show>
         </div>

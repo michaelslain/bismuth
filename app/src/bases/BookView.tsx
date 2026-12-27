@@ -19,17 +19,17 @@ import { claimNativeDrop } from '../nativeDropRouting'
 import { pointInDropRect, type NativeDragDetail } from '../nativeDrop'
 import { FONT_STACKS, settings, setSettings } from '../settings'
 import { acquireAnnotationStore, flushAnnotationStore, retireAnnotationStore, storeEpoch, whenReady } from '../preview/sharedAnnotationStore'
-import HighlightColorMenu from '../preview/HighlightColorMenu'
-import { highlightColor, highlightTint, setHighlightColor } from '../preview/highlightColor'
-import BarSettings from '../ui/BarSettings'
+import ReadingPlace from '../preview/ReadingPlace'
+import ReadingTools from '../preview/ReadingTools'
+import ToolGroup from '../preview/ToolGroup'
+import { highlightColor, setHighlightColor } from '../preview/highlightColor'
+import type { BarSettingsRow } from '../ui/BarSettings'
 import IconButton from '../ui/IconButton'
-import Readout from '../ui/Readout'
 import SegmentedToggle from '../ui/SegmentedToggle'
 import FilePicker from '../ui/FilePicker'
 import Text from '../ui/Text'
 import TextButton from '../ui/TextButton'
 import ZoomSteps from '../ui/ZoomSteps'
-import PdfZoom from '../preview/PdfZoom'
 import createPreviewZoom, { type PreviewZoom } from '../preview/createPreviewZoom'
 import { attachZoomGestures } from '../preview/zoomGesture'
 import { registerPreviewPane, type PreviewReadMode } from '../preview/previewPanes'
@@ -104,7 +104,6 @@ import BookPageImage from './BookPageImage'
 import PageReadout from '../preview/PageReadout'
 import PageStatus from './PageStatus'
 import TranscribeAll from './TranscribeAll'
-import TranscribeProgress from './TranscribeProgress'
 import type { LocateBox } from './LocateLayer'
 import { boxesForQuote, lineAtPoint } from './transcriptLocate'
 import { onceByKey } from './onceByKey'
@@ -147,6 +146,8 @@ export type BookViewProps = {
      *  sidecar). Unset: the `pdfMerge.method` setting until this view is told otherwise. */
     mergeMethod?: () => MergeMethod
     onMergeMethod?: (method: MergeMethod) => void
+    /** Open the file in its default app, or reveal it (`true`); the bar shows the two only when set. */
+    onOpenExternal?: (reveal: boolean) => void
     /** Where to open: a notebook page, and how far down it the reader was (0..1). */
     start?: { leaf: number; frac?: number }
     /** Where the reader is, as a notebook page and how far into it, whenever that changes. */
@@ -1504,7 +1505,6 @@ const BookView: Component<BookViewProps> = props => {
 
     // region highlights
     const [armed, setArmed] = createSignal(false)
-    const [colorMenu, setColorMenu] = createSignal<{ x: number; y: number } | null>(null)
     const sizeOf = (f: Face | undefined) => {
         if (f?.kind !== 'ready') return undefined
         const src = f.source as { width?: number; height?: number }
@@ -1560,7 +1560,7 @@ const BookView: Component<BookViewProps> = props => {
     // sits inside a section's editor, so this listens on the window rather than past the editor
     onMount(() => {
         const onHighlightKey = (e: KeyboardEvent) => {
-            if (e.defaultPrevented || e.repeat || !texty() || host.offsetParent === null) return
+            if (e.defaultPrevented || e.repeat || !leaves().length || staged() || host.offsetParent === null) return
             if (!(e.target instanceof Node) || !host.contains(e.target)) return
             if (!matchesKeybinding(e, settings.keybindings['highlight-text'])) return
             e.preventDefault()
@@ -2332,256 +2332,220 @@ const BookView: Component<BookViewProps> = props => {
     })
 
     // ── bar ──
-    onMount(() => {
-        props.onBarSlots({
-            readouts: (
-                <Show when={count() > 0}>
-                    <Show
-                        when={pagedText() ? pagedAt() : undefined}
-                        fallback={
-                    <Readout
-                        parts={[
-                            <>
-                                <PageReadout
-                                    current={() => (scrolling() || texty() ? cur() : (spread().left ?? spread().right ?? 0))}
-                                    count={count}
-                                    onGo={jump}
-                                    label={() =>
-                                        allEpub()
-                                            ? chapterReadout(cur() + 1, leaves().length)
-                                            : scrolling() || texty()
-                                            ? pageReadout(cur() + 1, Math.max(leaves().length, transcription.progress()?.total ?? 0))
-                                            : readoutFor(spread(), count())
-                                    }
-                                />
-                                <Show when={!allEpub()}>
-                                    <TranscribeProgress transcription={transcription} />
-                                </Show>
-                            </>,
-                        ]}
+    /** Why the page zoom does nothing here; undefined where it works. */
+    const zoomUnavailable = () => {
+        if (count() === 0) return 'no pages to zoom'
+        if (zoomable()) return undefined
+        if (staged()) return 'no page zoom while pages are edited'
+        return mode() === 'text' ? 'text has its own size, under display' : 'scrolled pages fit the pane'
+    }
+    /** The bar tools only the reader has. */
+    const ownTools = () => (
+        <>
+            <Show when={emptyLeaves().length > 0 && !transcription.progress()}>
+                <ToolGroup words data-bar-drop="5" data-bar-menu-label="transcribe">
+                    <TextButton onClick={transcribeAll}>
+                        {`transcribe ${emptyLeaves().length} ${emptyLeaves().length === 1 ? 'page' : 'pages'}`}
+                    </TextButton>
+                </ToolGroup>
+            </Show>
+            <Show when={!props.files && !allEpub()}>
+                <ToolGroup data-bar-drop="4" data-bar-menu-label="add pages">
+                    <IconButton icon="Plus" bracketRoom label="add pages" onClick={addPages} />
+                </ToolGroup>
+            </Show>
+            <Show when={canEditPages()}>
+                <ToolGroup data-bar-drop="3" data-bar-menu-label="edit pages">
+                    <IconButton
+                        icon="LayoutGrid"
+                        label="edit pages"
+                        title="add, move and remove pages"
+                        variant={staged() ? 'selected' : 'unselected'}
+                        onClick={() => (staged() ? closePageEditor() : openPageEditor())}
                     />
-                        }
-                    >
-                        {at => (
-                            <Readout
-                                parts={[
-                                    <>
-                                        <Show when={allEpub()}>
-                                            <Text as="span" inherit data-bar-drop="1" data-bar-menu-label="chapter">
-                                                {pagedSections()[at().leaf]?.head ?? ''}
-                                                {' // '}
-                                            </Text>
-                                        </Show>
-                                        <PageReadout
-                                            current={() => at().start}
-                                            count={() => at().total}
-                                            onGo={g => pagedH?.goToPage(g)}
-                                            label={() => at().readout}
-                                        />
-                                        <Show when={!allEpub()}>
-                                            <TranscribeProgress transcription={transcription} />
-                                        </Show>
-                                    </>,
-                                ]}
-                            />
-                        )}
-                    </Show>
+                </ToolGroup>
+            </Show>
+            <Show when={allEpub() && count() > 1}>
+                <ToolGroup data-bar-drop="2" data-bar-menu-label="contents">
+                    <IconButton
+                        icon="ListOrdered"
+                        label="contents"
+                        variant={contentsMenu() ? 'selected' : 'unselected'}
+                        onClick={(e: MouseEvent) => {
+                            const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+                            setContentsMenu({ x: r.left, y: r.bottom })
+                        }}
+                    />
+                </ToolGroup>
+            </Show>
+            <Show when={mode() === 'text' && leaves().length > 0 && !staged()}>
+                <ToolGroup data-bar-drop="2" data-bar-menu-label="find">
+                    <IconButton
+                        icon="Search"
+                        label="find"
+                        variant={findOpen() ? 'selected' : 'unselected'}
+                        onClick={() => (findOpen() ? closeFind() : setFindOpen(true))}
+                    />
+                </ToolGroup>
+            </Show>
+        </>
+    )
+    /** The display panel's rows: what shows, how it moves, and the settings a person sets once. */
+    const displayRows = (): BarSettingsRow[] => [
+        {
+            label: 'show',
+            control: (
+                <Show
+                    when={allEpub()}
+                    fallback={
+                        <ReadModeSwitch
+                            view={mode()}
+                            onView={chooseView}
+                            textUnavailable={textAllowed() ? undefined : 'no page is transcribed yet'}
+                        />
+                    }
+                >
+                    <SegmentedToggle<ReadView>
+                        options={[
+                            { id: 'pages', label: 'pages', disabled: true, title: NO_PAGE_PICTURES },
+                            { id: 'text', label: 'text' },
+                            { id: 'side', label: 'side by side', disabled: true, title: NO_PAGE_PICTURES },
+                        ]}
+                        value="text"
+                        onChange={() => {}}
+                    />
                 </Show>
             ),
-            config: (
-                <Show when={zoomable() && count() > 0}>
-                    <PdfZoom
-                        wide
-                        class={styles.zoom}
-                        menuLabel="page zoom"
-                        zoom={pageZoom}
-                        onZoomBy={stepZoom}
-                        onFit={() => zoomCtl().fit()}
-                        atMin={() => pageZoom() <= 1}
-                        atMax={() => zoomCtl().atMax()}
+        },
+        {
+            label: 'move by',
+            control: <FlowToggle flow={flow()} onFlow={chooseFlow} />,
+        },
+        ...(allEpub() && !pagedText() ? [] : [{
+            label: 'layout',
+            control: (
+                <SegmentedToggle<'auto' | 'single'>
+                    options={[
+                        {
+                            id: 'auto',
+                            label: 'auto',
+                            title: 'two pages when the pane fits them, else one',
+                        },
+                        { id: 'single', label: 'single' },
+                    ]}
+                    value={requested() === 'single' ? 'single' : 'auto'}
+                    onChange={id => chooseLayout(id === 'single' ? 'single' : 'spread')}
+                />
+            ),
+        }]),
+        {
+            label: 'text size',
+            control: (
+                <ZoomSteps
+                    zoom={textScale}
+                    onZoomOut={() => stepText(-1)}
+                    onZoomIn={() => stepText(1)}
+                    zoomOutDisabled={textScale() <= TEXT_SCALES[0]}
+                    zoomInDisabled={textScale() >= TEXT_SCALES[TEXT_SCALES.length - 1]}
+                    outLabel="smaller text"
+                    inLabel="larger text"
+                    menuLabel="text size"
+                    data-testid="book-text-size"
+                />
+            ),
+        },
+        ...(pdfFile()
+            ? [{ label: 'merge by', control: <MergeMethodToggle method={mergeMethod()} onMethod={chooseMergeMethod} /> }]
+            : []),
+    ]
+    onMount(() => {
+        props.onBarSlots({
+            locus: (
+                <Show when={count() > 0}>
+                    <ReadingPlace
+                        chapter={allEpub() && pagedText() && pagedAt() ? pagedSections()[pagedAt()!.leaf]?.head : undefined}
+                        transcription={allEpub() ? undefined : transcription}
+                        place={
+                            <Show
+                                when={pagedText() ? pagedAt() : undefined}
+                                fallback={
+                                    <PageReadout
+                                        current={() => (scrolling() || texty() ? cur() : (spread().left ?? spread().right ?? 0))}
+                                        count={count}
+                                        onGo={jump}
+                                        label={() =>
+                                            allEpub()
+                                                ? chapterReadout(cur() + 1, leaves().length)
+                                                : scrolling() || texty()
+                                                  ? pageReadout(cur() + 1, Math.max(leaves().length, transcription.progress()?.total ?? 0))
+                                                  : readoutFor(spread(), count())
+                                        }
+                                    />
+                                }
+                            >
+                                {at => (
+                                    <PageReadout
+                                        current={() => at().start}
+                                        count={() => at().total}
+                                        onGo={g => pagedH?.goToPage(g)}
+                                        label={() => at().readout}
+                                    />
+                                )}
+                            </Show>
+                        }
                     />
                 </Show>
             ),
             actions: (
-                <>
-                    <Show when={emptyLeaves().length > 0 && !transcription.progress()}>
-                        <Text as="span" inherit data-bar-drop="3" data-bar-menu-label="transcribe">
-                            <TextButton onClick={transcribeAll}>
-                                {`transcribe ${emptyLeaves().length} ${emptyLeaves().length === 1 ? 'page' : 'pages'}`}
-                            </TextButton>
-                        </Text>
-                    </Show>
-                    <Show when={count() > 0 && !allEpub()}>
-                        <Text as="span" inherit data-bar-drop="3" data-bar-menu-label="transcribe all">
-                            <TranscribeAll files={[...new Set(refs().map(r => r.file))]} pages={count()} transcription={transcription} />
-                        </Text>
-                    </Show>
-                    <Show when={allEpub() && count() > 1}>
-                        <Text as="span" inherit data-bar-drop="2" data-bar-menu-label="contents">
-                            <IconButton
-                                icon="ListOrdered"
-                                label="contents"
-                                variant={contentsMenu() ? 'selected' : 'unselected'}
-                                onClick={(e: MouseEvent) => {
-                                    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
-                                    setContentsMenu({ x: r.left, y: r.bottom })
-                                }}
-                            />
-                        </Text>
-                    </Show>
-                    <Show when={mode() === 'text' && leaves().length > 0 && !staged()}>
-                        <Text as="span" inherit data-bar-drop="2" data-bar-menu-label="find">
-                            <IconButton
-                                icon="Search"
-                                label="find"
-                                variant={findOpen() ? 'selected' : 'unselected'}
-                                onClick={() => (findOpen() ? closeFind() : setFindOpen(true))}
-                            />
-                        </Text>
-                    </Show>
-                    <IconButton
-                        icon="Highlighter"
-                        label="highlight"
-                        tint={armed() ? highlightTint(highlightColor()) : undefined}
-                        title={
+                <ReadingTools
+                    own={ownTools()}
+                    highlight={{
+                        armed: () => armed() && !texty(),
+                        color: highlightColor,
+                        ready: () => leaves().length > 0,
+                        title: () =>
                             texty()
                                 ? 'highlight the selected words, or take the highlight off a selection inside one'
                                 : armed()
                                   ? 'drag on a page to highlight a region, click a box to remove it (click to cancel, right-click for colours)'
-                                  : 'highlight a region of a page (right-click for colours)'
-                        }
-                        variant={armed() && !texty() ? 'selected' : 'unselected'}
-                        disabled={leaves().length === 0}
-                        onClick={onHighlightClick}
-                        // The right-click is this button's own: bubbling on to PaneLeaf would open
-                        // the pane menu, which closes this one (activeMenu.ts).
-                        onContextMenu={(e: MouseEvent) => {
-                            e.preventDefault()
-                            e.stopPropagation()
-                            if (leaves().length > 0) setColorMenu({ x: e.clientX, y: e.clientY })
-                        }}
-                    />
-                    <Show when={colorMenu()}>
-                        {m => (
-                            <HighlightColorMenu
-                                x={m().x}
-                                y={m().y}
-                                value={highlightColor()}
-                                onPick={c => {
-                                    setHighlightColor(c)
-                                    setArmed(true)
-                                }}
-                                onClose={() => setColorMenu(null)}
-                            />
-                        )}
-                    </Show>
-                    <Text as="span" inherit data-bar-drop="2" data-bar-menu-label="bookmarks">
-                        <IconButton
-                            icon="Bookmark"
-                            label="bookmarks"
-                            variant={bookmarksOpen() ? 'selected' : 'unselected'}
-                            onClick={toggleBookmarks}
-                        />
-                    </Text>
-                    <Show when={!allEpub() && !(texty() && flipping())}>
-                        <Text as="span" inherit data-bar-drop="2" data-bar-menu-label="dark pages">
-                            <IconButton
-                                icon="Moon"
-                                label="dark pages"
-                                variant={dark() ? 'selected' : 'unselected'}
-                                onClick={toggleDark}
-                            />
-                        </Text>
-                    </Show>
-                    <Show when={canEditPages()}>
-                        <Text as="span" inherit data-bar-drop="3" data-bar-menu-label="edit pages">
-                            <IconButton
-                                icon="LayoutGrid"
-                                label="edit pages"
-                                title="add, move and remove pages"
-                                variant={staged() ? 'selected' : 'unselected'}
-                                onClick={() => (staged() ? closePageEditor() : openPageEditor())}
-                            />
-                        </Text>
-                    </Show>
-                    <Show when={!props.files && !allEpub()}>
-                        <Text as="span" inherit data-bar-drop="4" data-bar-menu-label="add pages">
-                            <IconButton icon="Plus" label="add pages" title="add pages" quiet onClick={addPages} />
-                        </Text>
-                    </Show>
-                    <Show when={leaves().length > 0 && !staged()}>
-                        <BarSettings
-                            label="display"
-                            rows={[
-                                {
-                                    label: 'show',
-                                    control: (
-                                        <Show
-                                            when={allEpub()}
-                                            fallback={
-                                                <ReadModeSwitch
-                                                    view={mode()}
-                                                    onView={chooseView}
-                                                    textUnavailable={textAllowed() ? undefined : 'no page is transcribed yet'}
-                                                />
-                                            }
-                                        >
-                                            <SegmentedToggle<ReadView>
-                                                options={[
-                                                    { id: 'pages', label: 'pages', disabled: true, title: NO_PAGE_PICTURES },
-                                                    { id: 'text', label: 'text' },
-                                                    { id: 'side', label: 'side by side', disabled: true, title: NO_PAGE_PICTURES },
-                                                ]}
-                                                value="text"
-                                                onChange={() => {}}
-                                            />
-                                        </Show>
-                                    ),
-                                },
-                                {
-                                    label: 'move by',
-                                    control: <FlowToggle flow={flow()} onFlow={chooseFlow} />,
-                                },
-                                ...(allEpub() && !pagedText() ? [] : [{
-                                    label: 'layout',
-                                    control: (
-                                        <SegmentedToggle<'auto' | 'single'>
-                                            options={[
-                                                {
-                                                    id: 'auto',
-                                                    label: 'auto',
-                                                    title: 'two pages when the pane fits them, else one',
-                                                },
-                                                { id: 'single', label: 'single' },
-                                            ]}
-                                            value={requested() === 'single' ? 'single' : 'auto'}
-                                            onChange={id => chooseLayout(id === 'single' ? 'single' : 'spread')}
-                                        />
-                                    ),
-                                }]),
-                                {
-                                    label: 'text size',
-                                    control: (
-                                        <ZoomSteps
-                                            zoom={textScale}
-                                            onZoomOut={() => stepText(-1)}
-                                            onZoomIn={() => stepText(1)}
-                                            zoomOutDisabled={textScale() <= TEXT_SCALES[0]}
-                                            zoomInDisabled={textScale() >= TEXT_SCALES[TEXT_SCALES.length - 1]}
-                                            outLabel="smaller text"
-                                            inLabel="larger text"
-                                            menuLabel="text size"
-                                            data-testid="book-text-size"
-                                        />
-                                    ),
-                                },
-                                ...(pdfFile()
-                                    ? [{ label: 'merge by', control: <MergeMethodToggle method={mergeMethod()} onMethod={chooseMergeMethod} /> }]
-                                    : []),
-                            ]}
-                        />
-                    </Show>
-                </>
+                                  : 'highlight a region of a page (right-click for colours)',
+                        onPress: onHighlightClick,
+                        onColor: c => {
+                            setHighlightColor(c)
+                            setArmed(true)
+                        },
+                    }}
+                    bookmarks={{ open: bookmarksOpen, onToggle: toggleBookmarks }}
+                    dark={
+                        allEpub()
+                            ? undefined
+                            : {
+                                  on: dark,
+                                  unavailable: () => (texty() && flipping() ? 'dark pages: not in flipped text' : undefined),
+                                  onToggle: toggleDark,
+                              }
+                    }
+                    zoom={
+                        allEpub()
+                            ? undefined
+                            : {
+                                  zoom: () => Math.max(1, zoomCtl().zoom()),
+                                  atMin: () => pageZoom() <= 1,
+                                  atMax: () => zoomCtl().atMax(),
+                                  unavailable: zoomUnavailable,
+                                  onZoomBy: stepZoom,
+                                  onFit: () => zoomCtl().fit(),
+                              }
+                    }
+                    transcribe={
+                        <Show when={!allEpub()}>
+                            <TranscribeAll files={[...new Set(refs().map(r => r.file))]} pages={count()} transcription={transcription} />
+                        </Show>
+                    }
+                    onOpenExternal={props.onOpenExternal}
+                    display={displayRows()}
+                    displayDisabled={count() === 0 || !!staged()}
+                />
             ),
         })
     })

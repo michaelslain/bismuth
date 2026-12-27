@@ -6,6 +6,9 @@ import {
     readRaw,
     writeRaw,
     readArray,
+    writeKept,
+    TREE_CACHE_KEY,
+    GRAPH_CACHE_KEY,
 } from './viewCache'
 
 /** Minimal in-memory Storage stub (Bun test env has no localStorage). */
@@ -95,4 +98,29 @@ test('readArray keeps accepted entries and reads junk as empty', () => {
     writeCache('o', { not: 'array' })
     expect(readArray('o', isStr)).toEqual([])
     expect(readArray('missing', isStr)).toEqual([])
+})
+
+test('writeKept makes room by dropping rebuildable seeds, another address first, and nothing else', () => {
+    const map = installMemoryStorage()
+    const set = localStorage.setItem
+    // room for three keys: a fourth is refused
+    localStorage.setItem = (k: string, v: string) => {
+        if (!map.has(k) && map.size >= 3) throw new Error('QuotaExceededError')
+        set(k, v)
+    }
+    const mine = scopedKey(TREE_CACHE_KEY, '/vault')
+    const other = scopedKey(GRAPH_CACHE_KEY, 'http://localhost:50123')
+    // the keys of a real Storage are its entries; the stub's own are its methods
+    const store = new Proxy(localStorage, { ownKeys: () => [...map.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true, value: '' }) })
+    ;(globalThis as any).localStorage = store
+    writeCache(mine, ['a'])
+    writeCache(other, ['b'])
+    writeCache('views', 1)
+    expect(writeKept('kept', { a: 1 })).toBe(true)
+    expect([...map.keys()].sort()).toEqual([mine, 'kept', 'views'].sort())
+    expect(writeKept('kept-2', 2)).toBe(true)
+    expect(map.has(mine)).toBe(false)
+    // nothing left to give up: said, not thrown
+    expect(writeKept('kept-3', 3)).toBe(false)
+    expect(map.has('views')).toBe(true)
 })

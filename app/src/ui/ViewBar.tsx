@@ -36,15 +36,20 @@ const menuLabel = (el: HTMLElement): string => {
     return src.toLowerCase()
 }
 
-/** A trail region is hidden with its elements when nothing visible is left in it. A region holding
- *  text, or no element at all, is never hidden. */
+/** A trail region is hidden with its elements when nothing visible is left in it, however
+ *  deep: a line around the dropped page readout goes with it. A region holding text, or no element
+ *  at all, is never hidden. */
 const regionEmpty = (region: HTMLElement): boolean => {
     const kids = [...region.childNodes].filter(
         n => n.nodeType === 1 || (n.nodeType === 3 && n.textContent?.trim()),
     )
     return (
         kids.length > 0 &&
-        kids.every(k => k.nodeType === 1 && (k as HTMLElement).hasAttribute('data-bar-hidden'))
+        kids.every(
+            k =>
+                k.nodeType === 1 &&
+                ((k as HTMLElement).hasAttribute('data-bar-hidden') || regionEmpty(k as HTMLElement)),
+        )
     )
 }
 
@@ -95,12 +100,19 @@ export type ViewBarProps = ViewBarSlots & {
     /** No inline padding, passed straight to `Band`'s `flush`. For a host that owns the bar's side
      *  padding itself (BaseView) instead of zeroing it with a doubled selector. */
     flush?: boolean
-    /** A resting state for a bar that should stay out of the way (the paged reader's): the identity
-     *  and readouts regions rest at `--faint` and take their normal tones on hover, `:focus-within`
+    /** A resting state for a bar that should stay out of the way (the paged reader's): the identity,
+     *  locus and readouts regions rest at `--faint` and take their normal tones on hover, `:focus-within`
      *  or `awake`. Colour steps only; `opacity` is never touched. */
     quiet?: boolean
     /** Brings a `quiet` bar's tones back without the pointer or focus (a tap on the page). */
     awake?: boolean
+    /** The title is cut before a level 1 element leaves the bar (a reader's page number stays beside a
+     *  long file name). Otherwise everything droppable leaves before a title gives up a character. */
+    titleYields?: boolean
+    /** Puts [≡] before the trail's controls, not after: they are anchored to the right edge, so none
+     *  of them moves when it comes and goes. Its room is kept even while it is absent, so a bar whose
+     *  controls change drops a level at one width whether or not another level has already gone. */
+    overflowFirst?: boolean
 }
 
 /**
@@ -248,9 +260,12 @@ function ViewBar(props: ViewBarProps) {
             let trigW = measureTrigger(gap) ?? triggerWidth
             if (trig) trig.style.display = 'none'
             apply([])
+            // a consumer can hold room for controls it does not have right now (`[data-bar-measuring]`)
+            bar.setAttribute('data-bar-measuring', 'whole')
             const all = needed()
             let hidden: number[] = []
-            if (all > available) {
+            const kept = () => (props.overflowFirst ? (trigW ?? 30) : 0)
+            if (all + kept() > available) {
                 if (trigW === undefined) {
                     setProbing(true)
                     trigW = measureTrigger(gap)
@@ -266,14 +281,21 @@ function ViewBar(props: ViewBarProps) {
                 }
                 hidden = dropsToFit({
                     available,
-                    fixed: widths[widths.length - 1]!,
+                    fixed: widths[widths.length - 1]! + kept(),
                     groups: BAR_DROP_LEVELS.map((level, i) => ({
                         level,
                         width: widths[i]! - widths[i + 1]!,
                     })),
-                    trigger: trigW ?? 30,
+                    trigger: props.overflowFirst ? 0 : (trigW ?? 30),
                 }).hiddenLevels
+                if (props.titleYields && hidden.includes(1)) {
+                    const butLast = hidden.filter(level => level !== 1)
+                    apply(butLast)
+                    bar.setAttribute('data-bar-measuring', 'cut')
+                    if (needed() + (trigW ?? 30) <= available) hidden = butLast
+                }
             }
+            bar.removeAttribute('data-bar-measuring')
             apply(hidden)
             if (trig) trig.style.display = ''
             setDropped(
@@ -316,6 +338,12 @@ function ViewBar(props: ViewBarProps) {
     })
     createEffect(on(panelOpen, open => open || refit(), { defer: true }))
 
+    const overflow = () => (
+        <Show when={dropped().length > 0 || probing()}>
+            <BarOverflow items={dropped()} open={panelOpen()} onOpenChange={setPanelOpen} />
+        </Show>
+    )
+
     // Every region wrapper below carries `styles.vbRegion` in addition to its own slot class —
     // purely so the collapse ladder (ViewBar.module.css) can find "any of the six regions" without
     // a `[class^='vb-']` prefix match, which breaks the moment these classes are hashed (a hashed
@@ -327,6 +355,7 @@ function ViewBar(props: ViewBarProps) {
             class={cx(styles.viewbar, props.class)}
             data-viewbar
             data-bar-quiet={props.quiet ? '' : undefined}
+            data-bar-title-yields={props.titleYields ? '' : undefined}
             data-bar-awake={props.quiet && props.awake ? '' : undefined}
             data-pane-chrome={ownsChrome() ? '' : undefined}
             data-pane-dim={ownsChrome() && !pane!.focused() ? '' : undefined}
@@ -371,6 +400,7 @@ function ViewBar(props: ViewBarProps) {
                 class={cx(styles['vb-trail'], props.parts?.trail)}
                 data-testid="vb-trail"
             >
+                <Show when={props.overflowFirst}>{overflow()}</Show>
                 <Show when={filled(readouts)}>
                     <div
                         class={`${styles.vbRegion} ${cx(styles['vb-readouts'], props.parts?.readouts)}`}
@@ -400,9 +430,7 @@ function ViewBar(props: ViewBarProps) {
                 </Show>
                 {/* [≡]: only while a droppable element is hidden (or being measured). Before the pane's
                     [×], which stays the trail's outermost control. */}
-                <Show when={dropped().length > 0 || probing()}>
-                    <BarOverflow items={dropped()} open={panelOpen()} onOpenChange={setPanelOpen} />
-                </Show>
+                <Show when={!props.overflowFirst}>{overflow()}</Show>
                 {/* The pane's [×]: last in the trail, after the primary action, and never on the
                     collapse ladder (no data-bar-drop, no vbRegion) — it is the only close a split
                     pane has. Handlers are PaneHeader.tsx's, verbatim. */}

@@ -127,7 +127,7 @@ The app caches view state in `localStorage` so the next launch paints instantly.
 | `bismuth:ui:zoom` | The UI zoom percentage |
 | `bismuth-frecency-v1` | Decayed use counts that rank the command palette and the switcher |
 | `bismuth-folds:<note path>` | Fold blocks locked open in one note |
-| `bismuth-preview-view::<vault>` | Where each PDF and image was left: zoom, scroll position and the bookmarks panel, scoped to one vault (its path in the desktop app, its backend address in a browser) |
+| `bismuth-preview-view::<vault>` | Where each PDF, image and epub was left: how it is read (pages, text or side by side; scroll or flip), zoom, place and the bookmarks panel, scoped to one vault (its path in the desktop app, its backend address in a browser) |
 | `bismuth-pane-scroll-v1::<vault>` | Where each pane was scrolled, per pane and per file (note, PDF or chat), so every pane of a split reopens at its own place after a restart; scoped like the row above |
 | `bismuth:table-size:<note path>` | Resized table column widths and row heights |
 | `bismuth.chat.*`, `bismuth-chat-sessions-v1`, `bismuth-chat-colors-v1`, `bismuth-chat-names-v1` | Last chat provider, model, effort and permission mode, and each chat's session id, tint and `/rename` name |
@@ -163,7 +163,7 @@ A save of your own file goes through `replaceFileAtomic` (`core/src/atomicWrite.
 
 ### Browser keys
 
-`app/src/viewCache.ts` wraps every `localStorage` access in `try`/`catch` and scopes caches with `scopedKey(key, apiBase)`. `localStorage` is shared by every window of one origin, which is why the tab layout is keyed by window id (`app/src/windowId.ts`) and the tree and graph caches by backend. The theme-variable key is declared in `app/src/storageKeys.ts` and read by the inline script in `app/index.html`. Bump `GRAPH_CACHE_KEY` in `app/src/App.tsx` whenever the layout `CACHE_VERSION` changes.
+`app/src/viewCache.ts` wraps every `localStorage` access in `try`/`catch` and scopes caches with `scopedKey(key, apiBase)`. `localStorage` is shared by every window of one origin, which is why the tab layout is keyed by window id (`app/src/windowId.ts`) and the tree and graph caches by backend. The theme-variable key is declared in `app/src/storageKeys.ts` and read by the inline script in `app/index.html`. `writeKept` stores what cannot be rebuilt: when storage is full it drops a cached tree or graph to make room. Bump `GRAPH_CACHE_KEY` in `app/src/viewCache.ts` whenever the layout `CACHE_VERSION` changes.
 
 `app/src/paneScrollMemory.ts` keys each pane's scroll spot by its leaf id and kind and keeps the file path beside it, so a pane now showing another file starts at that file's own place. Leaf ids are minted again on every load, so `App.tsx` hands it the old-to-new id map that `deserializeTabs` returns and the stored spots are re-keyed. Writes are debounced and merged into what storage holds, so two windows keep each other's spots. A note's spot is a document position and an offset (`app/src/editor/scrollSpot.ts`), so it survives lines above it changing height.
 

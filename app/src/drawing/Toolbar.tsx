@@ -351,14 +351,13 @@ export function Toolbar(props: {
                         props.onResetZoom
                     }
                 >
-                    {/* The same `− 100% +` run the PDF zoom draws, plus a bracket command for the way
+                    {/* The same `‹ 100% ›` run the PDF zoom draws, plus a bracket command for the way
                     back (PdfZoom's `[fit]`; here it resets to 100%). */}
                     <div
                         class={`${styles['draw-group']} ${styles['draw-group-icons']} ${styles['draw-group-zoom']}`}
                     >
                         <ZoomSteps
                             wide
-                            class={styles['draw-zoom']}
                             zoom={props.zoom!}
                             onZoomOut={() => props.onZoomOut!()}
                             onZoomIn={() => props.onZoomIn!()}
@@ -368,6 +367,7 @@ export function Toolbar(props: {
                         />
                         <TextButton
                             quiet
+                            class={styles['draw-reset']}
                             title="Reset zoom"
                             aria-label="Reset zoom"
                             onClick={() => props.onResetZoom!()}

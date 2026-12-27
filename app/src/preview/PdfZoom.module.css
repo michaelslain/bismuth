@@ -6,10 +6,15 @@
   gap: var(--bar-icon-gap);
   flex: 0 0 auto;
 }
-/* `wide`: inside a bar whose icons carry unpainted bracket room, one step up keeps `−` `100%` `+`
-   `fit` at the same glyph-to-glyph distance as the icon pairs beside them. */
+/* `wide`: inside a bar whose icons carry unpainted bracket room, one step up keeps `fit`, which has
+   none, as far from `›` as the icon pairs beside them are from each other. */
 .wide {
-  /* Same ink compensation as ui/ZoomSteps `.wide`, so `+` and `fit` sit as far apart as `−` `100%`. */
+  /* the drawing dock's ink compensation (drawing/Toolbar.module.css), at this group's own inset */
   --ink-inset: 0.7px;
   gap: calc(var(--sp-5) - 2 * var(--ink-inset));
+}
+/* `fit` stands on the percentage's own line (ui/ZoomSteps `.zoom`). */
+.fit {
+  position: relative;
+  top: var(--bar-text-drop, var(--optical-nudge));
 }

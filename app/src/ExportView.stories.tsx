@@ -157,7 +157,7 @@ const CAL_BODY = [
 
 /** A plain note as PDF — the pane's default format. The desk is the PDF tab's own viewer: the real
  *  pdf.js pages edge to edge (no sheet frame around them), and the bar carries the PDF tab's
- *  `p. N / M` readout and `− 100% + fit` zoom. The rail's last line names the file it writes. */
+ *  `N/M` readout and `‹ 100% › fit` zoom. The rail's last line names the file it writes. */
 export const NotePdf: Story = {
     render: () => {
         fresh()
@@ -173,7 +173,7 @@ export const NotePdf: Story = {
         await waitFor(() => {
             const pdf = canvasElement.querySelector('[data-export-pdf]')
             expect(pdf?.querySelectorAll('canvas').length ?? 0).toBeGreaterThanOrEqual(2)
-            expect(canvas.getByText('p. 1 / 2')).toBeInTheDocument()
+            expect(canvas.getByTestId('page-readout')).toHaveTextContent('1/2')
             expect(canvas.getByText('100%')).toBeInTheDocument()
         })
         await waitFor(() => {
@@ -610,7 +610,7 @@ export const KeepsPlaceOnRerender: Story = {
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
         await waitFor(() =>
-            expect(canvas.getByText('p. 1 / 2')).toBeInTheDocument(),
+            expect(canvas.getByTestId('page-readout')).toHaveTextContent('1/2'),
         )
         const scroller = () =>
             [...canvasElement.querySelectorAll<HTMLElement>('[data-export-pdf] *')].find(
@@ -621,7 +621,7 @@ export const KeepsPlaceOnRerender: Story = {
         s.scrollTop = s.scrollHeight
         s.dispatchEvent(new Event('scroll'))
         await waitFor(() =>
-            expect(canvas.getByText('p. 2 / 2')).toBeInTheDocument(),
+            expect(canvas.getByTestId('page-readout')).toHaveTextContent('2/2'),
         )
 
         const rail = canvas.getByText('include')
@@ -640,7 +640,7 @@ export const KeepsPlaceOnRerender: Story = {
                 '[data-export-pdf] canvas',
             ) as HTMLCanvasElement | null
             expect(first && inkedPct(first)).toBeGreaterThan(0.005)
-            expect(canvas.getByText('p. 2 / 2')).toBeInTheDocument()
+            expect(canvas.getByTestId('page-readout')).toHaveTextContent('2/2')
         })
         watch.disconnect()
         expect(railLeft).toBe(false)

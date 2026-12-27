@@ -11,7 +11,7 @@
 const painted = (el: Element) => el.getClientRects().length > 0
 
 /** The bar's CONTROLS in reading order: the page readout's button, every trail button, and the zoom
- *  percentage between − and + (a readout, but it occupies the row like a control does). */
+ *  percentage between ‹ and › (a readout, but it occupies the row like a control does). */
 export function barItems(bar: HTMLElement): HTMLElement[] {
     const trail = bar.querySelector('[data-testid="vb-trail"]') as HTMLElement | null
     if (!trail) return []
@@ -106,8 +106,8 @@ function textRange(el: HTMLElement): Range {
 
 let measureCtx: CanvasRenderingContext2D | null = null
 
-/** The vertical centre a person reads a control on: an icon's glyph centre, or a text run's
- *  x-height box centre (baseline minus half the x-height, from the run's own font metrics). One
+/** The vertical centre a person reads a control on: an icon's glyph centre, or the
+ *  middle of a text run's digits (baseline minus half a digit's height, from the run's own font metrics). One
  *  optical line means every control's centre sits within OPTICAL_LINE_TOLERANCE of the others. */
 export function opticalCentre(el: HTMLElement): number {
     const svg = el.querySelector('svg')
@@ -122,7 +122,7 @@ export function opticalCentre(el: HTMLElement): number {
     measureCtx ??= document.createElement('canvas').getContext('2d')
     const ctx = measureCtx!
     ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`
-    const m = ctx.measureText('x')
+    const m = ctx.measureText('0')
     return r.top + m.fontBoundingBoxAscent - m.actualBoundingBoxAscent / 2
 }
 
@@ -154,8 +154,11 @@ export type BarProbe = {
     /** Horizontal distance between the BOXES of each pair of adjacent controls (diagnostic only —
      *  the bar's rule is about ink, below). */
     gaps: number[]
-    /** Horizontal distance between the visible ink of each pair of adjacent controls. */
+    /** Horizontal distance between the visible ink of each pair of adjacent controls, the two inside
+     *  `‹ 100% ›` left out. */
     inkGaps: number[]
+    /** Those two: want both the same, and under the bar's distance. */
+    zoomGaps: number[]
     /** Ink gaps below SEAM_INK_GAP: every neighbour pair, when the bar is right. */
     withinGaps: number[]
     /** Ink gaps at or above SEAM_INK_GAP: stray wide gaps. Want none. */
@@ -192,14 +195,15 @@ export type BarProbe = {
     outside: string[]
     /** Pairs of controls that overlap. Want none. */
     overlaps: string[]
-    /** Largest |control centre − bar centre| on the y axis. */
+    /** Largest |icon box centre − bar centre| on the y axis. Words are held to `lineSpread`: their boxes
+     *  drop so that their ink lands on the icons' line. */
     maxCentreOffset: number
     crumbWidth: number
     /** Distinct resting ink colours of the bar's controls that are not selected and not disabled.
      *  The bar is one tone family at rest, so want exactly one (--text-muted). */
     restTones: string[]
-    /** Largest minus smallest optical centre across the controls (icon glyph centre, text x-height
-     *  centre). Want at most OPTICAL_LINE_TOLERANCE. */
+    /** Largest minus smallest optical centre across the controls (icon glyph centre, the middle
+     *  of a text's digits). Want at most OPTICAL_LINE_TOLERANCE. */
     lineSpread: number
 }
 
@@ -211,9 +215,14 @@ export function probeBar(bar: HTMLElement): BarProbe {
     const rects = items.map(el => el.getBoundingClientRect())
     const gaps = rects.slice(1).map((r, i) => Math.round((r.left - rects[i]!.right) * 10) / 10)
     const inks = items.map(inkRect)
-    const inkGaps = inks
+    const pairs = inks
         .slice(1)
         .map((r, i) => Math.round((r.left - inks[i]!.right) * 10) / 10)
+    // `‹ 100% ›` is one control drawn tight: its two inner gaps are not the bar's distance
+    const inSteps = items.map(el => el.closest('[data-testid="pdf-zoom-steps"]'))
+    const tight = (i: number) => !!inSteps[i] && inSteps[i] === inSteps[i + 1]
+    const inkGaps = pairs.filter((_, i) => !tight(i))
+    const zoomGaps = pairs.filter((_, i) => tight(i))
     const withinGaps = inkGaps.filter(g => g < SEAM_INK_GAP)
     const seamGaps = inkGaps.filter(g => g >= SEAM_INK_GAP)
     const uneven = (xs: number[]) => {
@@ -290,7 +299,10 @@ export function probeBar(bar: HTMLElement): BarProbe {
         }
     }
     const centre = (b.top + b.bottom) / 2
-    const maxCentreOffset = Math.max(0, ...rects.map(r => Math.abs((r.top + r.bottom) / 2 - centre)))
+    const maxCentreOffset = Math.max(
+        0,
+        ...items.flatMap((el, i) => (isIconButton(el) ? [Math.abs((rects[i]!.top + rects[i]!.bottom) / 2 - centre)] : [])),
+    )
     const title = bar.querySelector('[data-testid="crumb-title"]') as HTMLElement | null
     const annotate = bar.querySelector('[data-testid="preview-annotate"]') as HTMLElement | null
     const annotateButtons = annotate
@@ -305,6 +317,7 @@ export function probeBar(bar: HTMLElement): BarProbe {
         lineSpread,
         gaps,
         inkGaps,
+        zoomGaps,
         withinGaps,
         seamGaps,
         unevenWithin,

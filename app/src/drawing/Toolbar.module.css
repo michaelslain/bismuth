@@ -58,12 +58,9 @@
    air each side; closing it by 4px puts the dot-to-dot ink gap on the dock's ~17px rhythm. */
 .draw-group-size { --ink-inset: 4px; }
 
-/* The zoom group: `−` `100%` `+` `reset`. ui/ZoomSteps steps its internal gap up to --sp-5 inside a
-   bar whose icons carry unpainted bracket room, which `--ink-inset` (the air an icon keeps inside
-   its own box) does not reach, so the run read ~2.4px wider ink to ink than the other groups. The
-   run and the `reset` beside it close up by the same two insets the group formula takes off
-   --bar-icon-gap, from --sp-5: `−` `100%` `+` `reset` then sit the groups' ~16.5px apart.
-   `.draw-group .draw-zoom` is two classes so it outranks ZoomSteps' own `.wide` gap whatever the
-   stylesheet order. */
+/* The zoom group: `‹ 100% ›` (ui/ZoomSteps, which owns its own spacing) and `reset`. The word has no
+   bracket room, so the group's gap steps up to --sp-5, less the two insets the group formula takes
+   off --bar-icon-gap: `reset` then sits the groups' ~16.5px off the `›`. */
 .draw-group-zoom { gap: calc(var(--sp-5) - 2 * var(--ink-inset)); }
-.draw-group .draw-zoom { gap: calc(var(--sp-5) - 2 * var(--ink-inset)); }
+/* `reset` stands on the percentage's line (ui/ZoomSteps `.zoom`). */
+.draw-reset { position: relative; top: var(--optical-nudge); }

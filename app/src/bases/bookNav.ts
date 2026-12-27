@@ -73,7 +73,7 @@ export function stepFromKey<E>(
     return null
 }
 
-/** The bar readout for the spread on screen: `p. 1 / 48`, or `pp. 2–3 / 48` for two pages. */
+/** The bar readout for the spread on screen: `1/48`, or `2–3/48` for two pages. */
 /** The page number under the book, the way a reading app prints it: `16–17 of 31` on a spread,
  *  `1 of 31` for a lone page. */
 export function folioFor(spread: Spread, count: number): string {
@@ -90,18 +90,18 @@ export const pageCountsKnown = (refs: { file: string; kind: string }[], counts: 
 export const transcriptChanged = (paths: string[], file: string): boolean => paths.length === 0 || paths.includes(`${file}.md`)
 
 /** Where you are in a document: page (from 1) of count, the one counter every reader shows. */
-export const pageReadout = (page: number, count: number): string => `p. ${page} / ${count}`
+export const pageReadout = (page: number, count: number): string => `${page}/${count}`
 
 export function readoutFor(spread: Spread, count: number): string {
     const { left, right } = spread
     if (left !== undefined && right !== undefined)
-        return `pp. ${left + 1}–${right + 1} / ${count}`
+        return `${left + 1}–${right + 1}/${count}`
     const only = right ?? left ?? 0
     return pageReadout(only + 1, count)
 }
 
 /** Where you are in an epub: chapter (from 1) of count, the epub's form of `pageReadout`. */
-export const chapterReadout = (chapter: number, count: number): string => `ch. ${chapter} / ${count}`
+export const chapterReadout = (chapter: number, count: number): string => `ch. ${chapter}/${count}`
 
 /** An epub section's divider label: the chapter's title, `chapter N` when the book names none. */
 export const chapterLabel = (index: number, title: string | undefined): string => title?.trim() || `chapter ${index}`

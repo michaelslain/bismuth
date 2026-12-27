@@ -9,7 +9,7 @@ import {
     onCleanup,
 } from 'solid-js'
 import { api, cacheScope } from './api'
-import { readCache, writeCache, scopedKey } from './viewCache'
+import { readCache, writeCache, scopedKey, TREE_CACHE_KEY } from './viewCache'
 import { lastChange } from './serverVersion'
 import { refreshVaultTree } from './treeStore'
 import { ContextMenu, type MenuItem } from './ui/ContextMenu'
@@ -70,8 +70,6 @@ import { buildTree, reconcileTree, type TreeNode } from './fileTreeModel'
 // hides `.md`. Markdown notes and YAML configs alike. Shared with core (`noteStem`, which derives
 // a template's `{{title}}`) so the two can't disagree about where a name ends.
 const displayName = (name: string) => name.replace(NOTE_EXT_RE, '')
-
-const TREE_CACHE_KEY = 'bismuth-tree-cache-v1'
 
 function sortedChildren(node: TreeNode): TreeNode[] {
     // The system entries — the `.daemon` folder + the `.settings` file — always sink to the bottom

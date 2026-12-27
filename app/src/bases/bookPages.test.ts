@@ -48,13 +48,13 @@ describe('spreads', () => {
         expect(s.left?.folio).toBe(7)
         expect(s.right).toBeUndefined()
         expect(s.endPage).toBe(true)
-        expect(pagedReadout(s, 7, true)).toBe('p. 7 // 7')
+        expect(pagedReadout(s, 7, true)).toBe('7/7')
     })
     test('N = 8 ends on start 6 with two pages', () => {
         const s = pagedSpread(ex(8), 6, 'spread', [false])
         expect(spreadStartOf(7, 8, 'spread')).toBe(6)
         expect(s.endPage).toBe(false)
-        expect(pagedReadout(s, 8, true)).toBe('pp. 7–8 // 8')
+        expect(pagedReadout(s, 8, true)).toBe('7–8/8')
     })
     test('single layout fills left only', () => {
         const s = pagedSpread(ex(5), 3, 'single', [false])
@@ -97,7 +97,7 @@ describe('heads, readout, contents', () => {
     })
     test('estimates carry a tilde', () => {
         const s = pagedSpread(ex(8), 0, 'spread', [false])
-        expect(pagedReadout(s, 412, false)).toBe('pp. 1–2 // ~412')
+        expect(pagedReadout(s, 412, false)).toBe('1–2/~412')
         expect(contentsRows(heads, [0, 6], false, 1)).toEqual([
             { label: 'One', detail: '~1', current: false },
             { label: 'Two', detail: '~7', current: true },

@@ -17,36 +17,36 @@ test('everything fits: nothing hides and the trigger is not charged', () => {
 
 test('one pixel short hides level 4 only', () => {
     // 100 + 30 + 200 = 330
-    expect(dropsToFit({ ...base, available: 379 }).hiddenLevels).toEqual([4])
-    expect(dropsToFit({ ...base, available: 330 }).hiddenLevels).toEqual([4])
+    expect(dropsToFit({ ...base, available: 379 }).hiddenLevels).toEqual([5, 4])
+    expect(dropsToFit({ ...base, available: 330 }).hiddenLevels).toEqual([5, 4])
 })
 
 test('levels drop cumulatively in the order 4, 3, 2, 1', () => {
     // after 4 and 3: 100 + 30 + 140 = 270
-    expect(dropsToFit({ ...base, available: 329 }).hiddenLevels).toEqual([4, 3])
-    expect(dropsToFit({ ...base, available: 270 }).hiddenLevels).toEqual([4, 3])
+    expect(dropsToFit({ ...base, available: 329 }).hiddenLevels).toEqual([5, 4, 3])
+    expect(dropsToFit({ ...base, available: 270 }).hiddenLevels).toEqual([5, 4, 3])
     // after 4, 3, 2: 100 + 30 + 40 = 170
-    expect(dropsToFit({ ...base, available: 269 }).hiddenLevels).toEqual([4, 3, 2])
-    expect(dropsToFit({ ...base, available: 170 }).hiddenLevels).toEqual([4, 3, 2])
+    expect(dropsToFit({ ...base, available: 269 }).hiddenLevels).toEqual([5, 4, 3, 2])
+    expect(dropsToFit({ ...base, available: 170 }).hiddenLevels).toEqual([5, 4, 3, 2])
     // after all: 100 + 30 = 130
-    expect(dropsToFit({ ...base, available: 169 }).hiddenLevels).toEqual([4, 3, 2, 1])
-    expect(dropsToFit({ ...base, available: 130 }).hiddenLevels).toEqual([4, 3, 2, 1])
+    expect(dropsToFit({ ...base, available: 169 }).hiddenLevels).toEqual([5, 4, 3, 2, 1])
+    expect(dropsToFit({ ...base, available: 130 }).hiddenLevels).toEqual([5, 4, 3, 2, 1])
 })
 
 test('the trigger is charged only when something hides', () => {
     // fixed + total = 380 fits at 380 with no trigger; hiding level 4 needs the trigger's 30 too.
     expect(dropsToFit({ ...base, available: 380 }).hiddenLevels).toEqual([])
     // 340 would fit the remaining 200 + fixed 100 = 300 + trigger 30 = 330 <= 340
-    expect(dropsToFit({ ...base, available: 340 }).hiddenLevels).toEqual([4])
+    expect(dropsToFit({ ...base, available: 340 }).hiddenLevels).toEqual([5, 4])
     // a trigger wider than the freed space pushes the drop one level deeper
     expect(
         dropsToFit({ ...base, trigger: 90, available: 375 }).hiddenLevels,
-    ).toEqual([4, 3])
+    ).toEqual([5, 4, 3])
 })
 
 test('floor: when even all four hidden does not fit, all four are returned', () => {
-    expect(dropsToFit({ ...base, available: 50 }).hiddenLevels).toEqual([4, 3, 2, 1])
-    expect(dropsToFit({ ...base, available: 0 }).hiddenLevels).toEqual([4, 3, 2, 1])
+    expect(dropsToFit({ ...base, available: 50 }).hiddenLevels).toEqual([5, 4, 3, 2, 1])
+    expect(dropsToFit({ ...base, available: 0 }).hiddenLevels).toEqual([5, 4, 3, 2, 1])
 })
 
 test('several elements sharing a level drop together', () => {
@@ -57,8 +57,8 @@ test('several elements sharing a level drop together', () => {
     ]
     const input = { fixed: 100, groups: shared, trigger: 20 }
     // total 150 -> 250; hiding level 4 frees 100: 100 + 20 + 50 = 170
-    expect(dropsToFit({ ...input, available: 249 }).hiddenLevels).toEqual([4])
-    expect(dropsToFit({ ...input, available: 170 }).hiddenLevels).toEqual([4])
+    expect(dropsToFit({ ...input, available: 249 }).hiddenLevels).toEqual([5, 4])
+    expect(dropsToFit({ ...input, available: 170 }).hiddenLevels).toEqual([5, 4])
 })
 
 test('no groups: nothing to hide whether it fits or not, never a crash', () => {
@@ -76,7 +76,7 @@ test('net saving: a level no wider than the trigger is not hidden for it', () =>
     expect(dropsToFit({ ...equal, available: 110 }).hiddenLevels).toEqual([])
     // one pixel wider than the trigger is a gain and hides
     const wider = { fixed: 100, groups: [{ level: 4 as const, width: 31 }], trigger: 30 }
-    expect(dropsToFit({ ...wider, available: 130 }).hiddenLevels).toEqual([4])
+    expect(dropsToFit({ ...wider, available: 130 }).hiddenLevels).toEqual([5, 4])
 })
 
 test('net saving is judged on the cumulative set: small levels add up to a gain', () => {
@@ -89,7 +89,7 @@ test('net saving is judged on the cumulative set: small levels add up to a gain'
         trigger: 30,
     }
     // level 4 alone frees 20 (< 30); 4 and 3 free 40 (> 30) and fit at 100 + 30 = 130
-    expect(dropsToFit({ ...small, available: 130 }).hiddenLevels).toEqual([4, 3])
+    expect(dropsToFit({ ...small, available: 130 }).hiddenLevels).toEqual([5, 4, 3])
 })
 
 test('no oscillation at the threshold: the result is a pure function of the width', () => {

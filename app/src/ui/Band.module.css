@@ -28,6 +28,10 @@
   padding: 0 var(--sp-5);
   border-bottom: var(--rule-soft);
   box-sizing: border-box;
+  /* The hairline leaves an odd row, so glyphs round half a pixel down and words half a pixel up: a
+     word set among icons (the zoom's `100%` and `fit`, a worded command) drops two pixels, not the one
+     of --optical-nudge, to stand on their centre line. */
+  --bar-text-drop: 2px;
 }
 /* `rule="none"`: no hairline at all (a band inside a surface that draws its own edge). */
 .rule-none {

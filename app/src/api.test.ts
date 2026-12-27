@@ -183,6 +183,15 @@ describe('resolveCacheScope (stable per-vault cache namespacing)', () => {
             ),
         ).toBe('http://localhost:9999')
     })
+    test('a window its opener named a vault for shares the scope of every other window on it', () => {
+        const vault = '/Users/me/my vault'
+        const main = resolveCacheScope('', 'http://localhost:51823', vault)
+        const q = new URLSearchParams({ api: 'http://localhost:51823', vault })
+        expect(resolveCacheScope(`?${q}`, 'http://localhost:51823')).toBe(main)
+        q.set('api', 'http://localhost:62991')
+        q.set('vault', `${vault}/`)
+        expect(resolveCacheScope(`?${q}`, 'http://localhost:62991')).toBe(main)
+    })
     test('falls back to the backend URL when no vault is injected (dev)', () => {
         expect(resolveCacheScope('', 'http://localhost:4321', undefined)).toBe(
             'http://localhost:4321',

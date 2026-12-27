@@ -61,7 +61,7 @@
 
 .export-pdf {
   /* The PDF tab's own page stack, at the PDF tab's own width: fit-width at 100%, and the bar's
-     − / + / fit (or pinch, ctrl/cmd+wheel) from there. */
+     ‹ / › / fit (or pinch, ctrl/cmd+wheel) from there. */
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;

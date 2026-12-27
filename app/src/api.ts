@@ -38,23 +38,33 @@ const BASE = resolveBase(
  * returned. The Tauri shell injects `__BISMUTH_VAULT__` (the vault path) so the key can
  * be stable AND still per-vault.
  *
- * A window opened with `?api=` ("Open folder") is pointed at a DIFFERENT backend than the
- * one the shell injected, so the injected vault is not its vault — it falls back to the
- * backend URL, exactly as before. Pure, so it is unit-testable.
+ * A window opened with `?api=` (New window, Open folder) is pointed at a backend of its own, so
+ * the vault the shell injected is not known to be its vault. Its opener names the vault in `?vault=`,
+ * which wins; without one it falls back to the backend URL. It namespaces caches and nothing else.
+ * Pure, so it is unit-testable.
  */
 export function resolveCacheScope(
     search: string | undefined,
     base: string,
     injectedVault?: string,
 ): string {
-    let overridden = false
-    try {
-        overridden = !!new URLSearchParams(search ?? '').get('api')
-    } catch {
-        // malformed search — treat as no override
-    }
-    return !overridden && injectedVault ? injectedVault : base
+    return resolveWindowVault(search, injectedVault) ?? base
 }
+
+/** The vault path this window was opened on, when the shell or the window's opener said it. */
+export function resolveWindowVault(search: string | undefined, injectedVault?: string): string | undefined {
+    const params = new URLSearchParams(search ?? '')
+    const named = params.get('vault')?.replace(/(?!^)\/+$/, '')
+    if (named) return named
+    return params.get('api') ? undefined : injectedVault || undefined
+}
+
+/** This window's vault path (see resolveWindowVault), to name it to a window it opens. */
+export const windowVault = (): string | undefined =>
+    resolveWindowVault(
+        globalThis.location?.search,
+        (globalThis as { __BISMUTH_VAULT__?: string }).__BISMUTH_VAULT__,
+    )
 
 /** The cache-namespacing identity for this window (see resolveCacheScope). */
 export const cacheScope = (): string =>

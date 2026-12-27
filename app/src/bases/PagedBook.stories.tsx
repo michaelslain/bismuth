@@ -344,7 +344,7 @@ export const LastSpread: Story = {
         await waitFor(() => expect(num(root, 'start')).toBe(Math.floor((total - 1) / 2) * 2))
         await ready(root)
         await expect(root.querySelector('[data-end-page]')?.textContent).toBe('end // Walden')
-        await expect(readout(root)).toBe(`p. ${total} // ${total}`)
+        await expect(readout(root)).toBe(`${total}/${total}`)
     },
 }
 
@@ -454,7 +454,7 @@ export const Measured: Story = {
         await ready(root)
         await measured(root)
         await waitFor(() => expect(readout(root)).not.toContain('~'))
-        await expect(readout(root)).toMatch(/^pp\. \d+–\d+ \/\/ \d+$/)
+        await expect(readout(root)).toMatch(/^\d+–\d+\/\d+$/)
     },
 }
 

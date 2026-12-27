@@ -1,6 +1,6 @@
 /* app/src/preview/PageReadout.module.css — the PDF page readout (preview/PageReadout.tsx ONLY).
    The rest state is a ui/PlainButton (an unstyled real `<button>`) for focus + click, so `.readout`
-   is its ENTIRE look — lowercase "p.", muted ink, no rest frame, reading as a READOUT rather than
+   is its ENTIRE look — muted ink, no rest frame, reading as a READOUT rather than
    one more uppercase toggle beside the mode buttons. No doubled selector is needed any more: there
    is no `.btn--text.btn--normal` to outrank, since PlainButton carries no ui/Button KIND class at
    all. `height`/`display`/`cursor` below are written directly, in place of the `.btn` base rule a
@@ -9,8 +9,6 @@
 .page-readout {
   display: inline-flex;
   align-items: center;
-  /* One character cell — the space the rest text has between `p.` / the number / `/`. */
-  gap: 1ch;
   white-space: nowrap;
   font-size: var(--fs-ui);
   font-variant-numeric: tabular-nums;
@@ -25,7 +23,7 @@
   font-size: var(--fs-ui);
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
-  /* No side padding: the rest text must start where the edit state's `p.` starts. */
+  /* No side padding: the rest text must start where the edit state's field starts. */
   padding: var(--sp-1) 0;
 }
 .readout:hover:not(:disabled) {
@@ -33,17 +31,12 @@
   background: var(--hover-bg);
 }
 
-.prefix,
-.suffix {
-  flex: 0 0 auto;
-}
-
 /* As many cells as the current page number has digits, so the field opens at exactly the room the
    rest text's number does and clicking the readout moves nothing. That is a MINIMUM, not a width:
    `field-sizing: content` grows the field as a longer number is typed, but an explicit `width`
    switches it off (measured in Chrome: `width: 1ch` + "12" stayed 1 digit wide and scrolled), so
-   `width` is `auto`. Engines without field-sizing keep the minimum and scroll. Left-aligned, so the
-   digit sits right after `p.` in both states. */
+   `width` is `auto`. Engines without field-sizing keep the minimum and scroll. Left-aligned, so
+   the digit starts where it does at rest. */
 .input {
   width: auto;
   min-width: calc(var(--readout-digits, 1) * 1ch);

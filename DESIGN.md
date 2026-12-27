@@ -601,8 +601,8 @@ the accent. An outline appears only when it means something.
     inside a larger clickable header.
   - **Picker grids keep their own marks.** A selected cell in a symbol, colour or swatch grid
     keeps the grid's own selection mark and does not draw `[▣]`.
-  - **One zoom cluster.** Zoom reads `− 100% +` with the percentage as a muted label and an
-    optional `[fit]`, as `preview/PdfZoom.tsx` draws it.
+  - **One zoom cluster.** Zoom reads `‹ 100% ›` with the chevrons close around a muted
+    percentage so the three read as one control, and an optional `[fit]`, as `preview/PdfZoom.tsx` draws it.
 
 ### Tooltip
 - **One bubble names an icon-only control:** `TooltipHost`, mounted once per document, reads `data-tooltip="<text>"` from the element under the pointer or holding keyboard focus-visible. The text is the control's name as written: no case change, no tracking.

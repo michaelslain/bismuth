@@ -1,9 +1,9 @@
 // app/src/editor/PdfEmbed.tsx
 // The rendered face of a `![[file.pdf]]` / `![](file.pdf)` embed in a note (editor/embedBlock.ts):
 // the SAME pdf.js page stack the PDF preview tab uses (preview/PdfPages), inside a card whose
-// header names the file and carries the preview tab's zoom group `− 100% + fit` (preview/PdfZoom,
+// header names the file and carries the preview tab's zoom group `‹ 100% › fit` (preview/PdfZoom,
 // plus pinch and ctrl/cmd+wheel over the pages, anchored at the pointer — preview/createPreviewZoom)
-// and the `p. N / M` readout (preview/PageReadout — click to jump).
+// and the `N/M` readout (preview/PageReadout — click to jump).
 //
 // It replaces a bare `<iframe src=…pdf>`, which handed the PDF to the webview's NATIVE viewer:
 // WKWebView ignores the `#toolbar=0` open-parameter and floats its own grey zoom/open/download
@@ -64,8 +64,7 @@ function PdfEmbed(props: PdfEmbedProps) {
                 It used to be a hand-built ~24px strip with its own padding and border, so an embed
                 and the full-page preview of the same PDF sat on two different axes at two
                 different heights. The control ORDER follows PreviewBar too: the page readout
-                (which page am I on) reads before the zoom group (how big is it), i.e. ViewBar's
-                `readouts` slot before its `config` slot. */}
+                (which page am I on) reads before the zoom group (how big is it). */}
             <Band class={styles['pdf-embed-head']}>
                 <Label fill tone="muted" class={styles['pdf-embed-name']}>
                     {props.name}

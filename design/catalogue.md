@@ -104,7 +104,7 @@ composed from these; a part it needs and cannot find here is added to the folder
 - `ValueChip`: CSS colour for the brackets and label. Default `--accent`.
 - `ViewBar`: The canonical view header used across content views (graph, bases, calendar,
 - `Wordmark`: 'body' = --fs-body (top strip), 'hero' = --fs-hero. Default 'body'.
-- `ZoomSteps`: The one zoom-step shape `− 100% +`: two bare icon buttons around a muted percentage. The preview
+- `ZoomSteps`: The one zoom-step shape `‹ 100% ›`: two chevrons close around a muted percentage, read as one
 
 ## app/src/ui/ascii
 

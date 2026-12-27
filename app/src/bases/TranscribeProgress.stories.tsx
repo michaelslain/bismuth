@@ -34,9 +34,9 @@ export const Default: Story = {
 
 /** After a page number in one readout. */
 export const AfterAPageNumber: Story = {
-    render: () => <>p. 3 / 12<Running /></>,
+    render: () => <>3/12<Running /></>,
     play: async ({ canvasElement }) => {
-        await expect(canvasElement.textContent).toContain('p. 3 / 12 // transcribing 4 of 12')
+        await expect(canvasElement.textContent).toContain('3/12 // transcribing 4 of 12')
     },
 }
 

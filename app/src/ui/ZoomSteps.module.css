@@ -1,31 +1,33 @@
-/* app/src/ui/ZoomSteps.module.css — the `− 100% +` run (ui/ZoomSteps.tsx ONLY). */
+/* app/src/ui/ZoomSteps.module.css — the `‹ 100% ›` run (ui/ZoomSteps.tsx ONLY). */
 
+/* The chevrons sit close to the number, closer than two controls ever do, so the three read as one. */
 .group {
   display: inline-flex;
   align-items: center;
-  gap: var(--bar-icon-gap);
+  gap: var(--sp-1);
   flex: 0 0 auto;
 }
 
-/* `wide`: inside a bar whose icons carry unpainted bracket room (the step buttons then reserve it
-   too), one step up keeps `−` `100%` `+` at the same glyph-to-glyph distance as the icon pairs
-   beside them: the percentage has no bracket room of its own. */
+/* `wide`: the step buttons reserve unpainted bracket room on both sides. The outer side keeps the
+   run at the bar's distance from its neighbours; the inner side is given back here. A chevron is narrower than the icons around
+   it, so 2px more of its air comes off each outer edge. */
 .wide {
-  /* The dock's ink compensation (drawing/Toolbar.module.css), at the run's own inset: the step
-     glyphs keep ~0.7px of air inside their boxes, which --sp-5 alone leaves in the measured gap. */
-  --ink-inset: 0.7px;
-  gap: calc(var(--sp-5) - 2 * var(--ink-inset));
+  --bracket-room: 4px;
+  --chevron-air: 2px;
+  margin-inline: calc(-1 * var(--chevron-air));
+  gap: calc(var(--sp-1) - var(--bracket-room));
 }
 
-/* The zoom percentage between − and +: tabular digits in a `100%`-wide box so the cluster does not
-   jitter as the digit count changes. No side padding of its own: `−`, `100%`, `+` and `fit` then
-   sit the same ink distance apart as every other pair of plain controls in the bar (the
-   control-to-control gap is --bar-icon-gap and nothing else). `Label` renders a plain (inline)
-   span, so `text-align: center` is what centres the digits. Digits carry no descenders, so the
-   number sits on the same x-height line as the page readout and the `fit` label beside it (the
-   readout, an unnudged PlainButton, is the reference): a `top: 1px` drop here once put it a pixel
-   under them. */
+/* The percentage: tabular digits in a `100%`-wide box so the run does not jitter as the digit count
+   changes. `Label` renders a plain (inline) span, so `text-align: center` is what centres the digits.
+   The face draws its capitals and digits high in the line box, so centring the box leaves the number
+   above the chevrons; it drops by what puts the middle of the digits on the middle of the glyphs. A
+   bar whose row lands on a half pixel (ui/Band) states a larger drop. */
 .zoom {
+  /* a button label's own line, so the number and `fit` round to the same baseline */
+  line-height: var(--lh-tight);
+  position: relative;
+  top: var(--bar-text-drop, var(--optical-nudge));
   min-width: 4ch;
   text-align: center;
   font-variant-numeric: tabular-nums;

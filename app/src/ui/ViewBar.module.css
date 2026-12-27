@@ -209,12 +209,12 @@
    `data-bar-drop` controls are not among them: they leave by fit, below.
 
    ── `data-bar-drop`: FIT-DRIVEN, NOT WIDTH-DRIVEN ──────────────────────────────────────────────
-   A trail element tagged `data-bar-drop="1|2|3|4"` is DROPPABLE, and nothing here decides when it
+   A trail element tagged `data-bar-drop="1|2|3|4|5"` is DROPPABLE, and nothing here decides when it
    goes. ui/ViewBar.tsx measures the bar and ui/barFit.ts (`dropsToFit`) picks the levels to hide:
-   4 first, then 3, 2, 1, cumulatively, only when what is left would not otherwise fit. ViewBar sets
+   5 first, then 4, 3, 2, 1, cumulatively, only when what is left would not otherwise fit. ViewBar sets
    `data-bar-hidden` on every element (and on a trail region left holding only hidden elements) and
    the one rule below hides it. A hidden element is reachable through the [≡] panel (ui/BarOverflow),
-   which appears only while something is hidden. The number is an ORDER, not a width: 4 is the first
+   which appears only while something is hidden. The number is an ORDER, not a width: 5 is the first
    control a bar is willing to lose, 1 the last. An unmarked element never drops.
 
    Before this the levels were fixed container widths (650/570/500/465) measured against the chat and
@@ -320,14 +320,41 @@
   .viewbar[data-bar-quiet] .vb-lead :is(.vb-identity, .crumb, .crumb b) { flex-shrink: 1; min-width: 0; }
   .viewbar[data-bar-quiet] .vb-identity .crumb b { overflow: hidden; text-overflow: ellipsis; }
 }
+/* ── A title that yields (`titleYields`) ──────────────────────────────────────────────────────
+   A reading bar: the title ellipsizes, down to its icon and 7ch, before the place beside it leaves the
+   bar or is cut. 15px is Crumb's default `iconSize`. While ViewBar measures the `cut` bar, the title
+   stands at that minimum. The minimum holds only on a tight bar: on a wide one it would keep a short
+   title away from the place. The shrink factor is that large because a smaller one takes a fraction of
+   a pixel off the place too, enough to cut its last word to an ellipsis. */
+.viewbar[data-bar-title-yields] .vb-identity {
+  --title-min: calc(15px + var(--sp-4) + 7ch);
+  font-size: var(--fs-ui);
+  flex-shrink: 100000;
+}
+/* Name and place are words end to end, so the whole lead drops onto the tools' line (ui/Band). */
+.viewbar[data-bar-title-yields] .vb-lead {
+  position: relative;
+  top: var(--bar-text-drop);
+}
+.viewbar[data-bar-title-yields][data-bar-measuring='cut'] .vb-identity { max-width: var(--title-min); }
+/* Room for `12–13/48`, so a flipped page's longer readout drops no tool a scrolled one keeps. */
+.viewbar[data-bar-title-yields][data-bar-measuring='whole'] .vb-locus:not([data-bar-hidden]) { min-width: 9ch; }
+@container viewbar (max-width: 700px) {
+  .viewbar[data-bar-title-yields] .vb-identity { min-width: min(var(--title-min), 100%); }
+}
+@container viewbar (max-width: 430px) {
+  .viewbar[data-bar-title-yields] .vb-lead { overflow: hidden; mask-image: none; }
+  .viewbar[data-bar-title-yields] .vb-lead :is(.crumb, .crumb b, .vb-locus) { flex-shrink: 1; min-width: 0; }
+  .viewbar[data-bar-title-yields] .vb-lead .vb-identity { flex-shrink: 100000; }
+}
 /* ── The quiet bar (`quiet` / `awake`) ────────────────────────────────────────────────────────
    A reader's bar rests at --faint and wakes on hover, focus inside it, or the `awake` prop. COLOUR
    STEPS ONLY, never `opacity`: an opacity fade dims the bar's icons and focus rings with its text.
-   Only the two regions that SAY something rest (identity, readouts); the icon controls keep their
+   Only the regions that SAY something rest (identity, locus, readouts); the icon controls keep their
    own tones. Every descendant is set (not just the region) because Text, Readout and the crumb's
    `b` each carry their own colour; `svg` is left alone so the crumb's icon keeps its own --faint. */
-.viewbar[data-bar-quiet] :is(.vb-identity, .vb-readouts),
-.viewbar[data-bar-quiet] :is(.vb-identity, .vb-readouts) *:not(svg) {
+.viewbar[data-bar-quiet] :is(.vb-identity, .vb-locus, .vb-readouts),
+.viewbar[data-bar-quiet] :is(.vb-identity, .vb-locus, .vb-readouts) *:not(svg) {
     color: var(--faint);
     transition: color var(--dur) var(--ease);
 }
@@ -335,7 +362,7 @@
 .viewbar[data-bar-quiet]:is(:hover, :focus-within, [data-bar-awake]) .vb-identity *:not(svg) {
     color: var(--fg);
 }
-.viewbar[data-bar-quiet]:is(:hover, :focus-within, [data-bar-awake]) .vb-readouts,
-.viewbar[data-bar-quiet]:is(:hover, :focus-within, [data-bar-awake]) .vb-readouts *:not(svg) {
+.viewbar[data-bar-quiet]:is(:hover, :focus-within, [data-bar-awake]) :is(.vb-locus, .vb-readouts),
+.viewbar[data-bar-quiet]:is(:hover, :focus-within, [data-bar-awake]) :is(.vb-locus, .vb-readouts) *:not(svg) {
     color: var(--text-muted);
 }

@@ -1,5 +1,5 @@
 // app/src/preview/PdfZoom.stories.tsx
-// Visual spec for <PdfZoom> — the `− 100% + fit` group shared by the PDF preview bar and the
+// Visual spec for <PdfZoom> — the `‹ 100% › fit` group shared by the PDF preview bar and the
 // in-note PDF embed's header.
 import { createSignal } from 'solid-js'
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
@@ -50,4 +50,12 @@ export const Default: Story = {
  *  they land on the bar's own glyph-to-glyph distance. */
 export const Wide: Story = {
     args: { zoom: () => 1, onZoomBy: () => {}, onFit: () => {}, wide: true },
+}
+
+/** Zoom does nothing where the reader is: the whole run stays, disabled. */
+export const Unavailable: Story = {
+    args: { zoom: () => 1.44, onZoomBy: () => {}, onFit: () => {}, unavailable: 'text has its own size, under display' },
+    play: async ({ canvasElement }) => {
+        for (const b of canvasElement.querySelectorAll('button')) expect(b.disabled).toBe(true)
+    },
 }

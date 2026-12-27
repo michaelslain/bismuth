@@ -26,11 +26,11 @@ export const Default: Story = {
     render: () => <Flipping start={3} pages={10} />,
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
-        await expect(c.getByText('p. 3 / 10')).toBeInTheDocument()
+        await expect(c.getByTestId('page-readout')).toHaveTextContent('3/10')
         await userEvent.click(c.getByRole('button', { name: 'next page' }))
-        await expect(c.getByText('p. 4 / 10')).toBeInTheDocument()
+        await expect(c.getByTestId('page-readout')).toHaveTextContent('4/10')
         await userEvent.click(c.getByRole('button', { name: 'previous page' }))
-        await expect(c.getByText('p. 3 / 10')).toBeInTheDocument()
+        await expect(c.getByTestId('page-readout')).toHaveTextContent('3/10')
     },
 }
 
@@ -54,6 +54,6 @@ export const TypeAPage: Story = {
         const input = c.getByRole('textbox')
         await userEvent.clear(input)
         await userEvent.type(input, '99{Enter}')
-        await expect(c.getByText('p. 10 / 10')).toBeInTheDocument()
+        await expect(c.getByTestId('page-readout')).toHaveTextContent('10/10')
     },
 }

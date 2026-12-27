@@ -1,5 +1,5 @@
 // app/src/preview/PageReadout.stories.tsx
-// Visual + behavioural spec for <PageReadout> — the PDF's `p. N / M` in the ViewBar's readouts
+// Visual + behavioural spec for <PageReadout> — the PDF's `N/M` in the ViewBar's readouts
 // slot, which edits in place to go to a page. Mounted inside a real ui/ViewBar so the readout is
 // measured in the bar it ships in, not floating on a blank canvas.
 import { createSignal, Show } from 'solid-js'
@@ -41,7 +41,7 @@ function Harness(props: { start: number; count: number }) {
     )
 }
 
-/** Rest: `p. 3 / 12`, lowercase, muted, no frame — a readout, not another toggle. */
+/** Rest: `3/12`, lowercase, muted, no frame — a readout, not another toggle. */
 export const Rest: Story = {
     render: () => {
         gone = []
@@ -50,7 +50,7 @@ export const Rest: Story = {
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
         const btn = await canvas.findByRole('button', { name: /Page 3 of 12/ })
-        await expect(btn.textContent).toBe('p. 3 / 12')
+        await expect(btn.textContent).toBe('3/12')
         const cs = getComputedStyle(btn)
         await expect(cs.textTransform).toBe('none')
         // No rest frame: the readout is a ui/PlainButton, which resets `border: 0` outright — no
@@ -91,7 +91,7 @@ export const GoToPage: Story = {
         await expect(
             (await canvas.findByRole('button', { name: /Page 7 of 12/ }))
                 .textContent,
-        ).toBe('p. 7 / 12')
+        ).toBe('7/12')
 
         // Escape: no navigation.
         await fireEvent.click(canvas.getByRole('button', { name: /Page 7/ }))
@@ -122,7 +122,7 @@ export const GoToPage: Story = {
     },
 }
 
-/** The edit state, left open for the shot: `p. [3] / 12` in the bar. */
+/** The edit state, left open for the shot: `[3]/12` in the bar. */
 export const Editing: Story = {
     render: () => {
         gone = []
@@ -139,7 +139,7 @@ export const Editing: Story = {
         const restBox = wrap.getBoundingClientRect()
         await fireEvent.click(restBtn)
         const input = await canvas.findByLabelText('Go to page (1–12)')
-        // Nothing moves when editing starts: the readout keeps its width, and its `p.` and `/ 12`
+        // Nothing moves when editing starts: the readout keeps its width, and its number and `/12`
         // stay where the rest text had them (it reflowed ~10px wider and ~16px left before).
         const editBox = wrap.getBoundingClientRect()
         await expect(Math.abs(editBox.width - restBox.width)).toBeLessThanOrEqual(1)
@@ -170,13 +170,13 @@ export const SpreadLabel: Story = {
         <div style={{ width: '520px' }}>
             <ViewBar
                 identity={<Crumb icon="BookOpen">notebook</Crumb>}
-                readouts={<PageReadout current={() => 1} count={() => 48} onGo={() => {}} label={() => 'pp. 2–3 / 48'} />}
+                readouts={<PageReadout current={() => 1} count={() => 48} onGo={() => {}} label={() => '2–3/48'} />}
             />
         </div>
     ),
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
-        await expect(c.getByText('pp. 2–3 / 48')).toBeInTheDocument()
+        await expect(c.getByTestId('page-readout')).toHaveTextContent('2–3/48')
     },
 }
 

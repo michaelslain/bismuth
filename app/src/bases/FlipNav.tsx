@@ -13,7 +13,7 @@ export type FlipNavProps = {
     onStep: (dir: 1 | -1) => void
     /** Go to a page, from 0, typed into the page number. */
     onGo: (index: number) => void
-    /** What the readout says at rest, in place of `p. N / M` (`ch. 3 / 12` for an epub). */
+    /** What the readout says at rest, in place of `N/M` (`ch. 3/12` for an epub). */
     label?: () => string
     class?: string
 }

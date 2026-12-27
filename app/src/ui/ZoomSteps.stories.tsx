@@ -1,5 +1,5 @@
 // app/src/ui/ZoomSteps.stories.tsx
-// Visual spec for <ZoomSteps> — the `− 100% +` run shared by the preview zoom and the drawing dock.
+// Visual spec for <ZoomSteps> — the `‹ 100% ›` run shared by the preview zoom and the drawing dock.
 import { createSignal } from 'solid-js'
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent, waitFor } from 'storybook/test'
@@ -26,7 +26,7 @@ const Live = () => {
     )
 }
 
-/** Rest at 100%; + and − step the percentage. */
+/** Rest at 100%; › and ‹ step the percentage. */
 export const Default: Story = {
     args: { zoom: () => 1, onZoomOut: noop, onZoomIn: noop },
     render: () => <Live />,
@@ -69,4 +69,17 @@ export const AtLimit: Story = {
 /** `size="sm"` reaches both step buttons (the drawing dock's register). */
 export const Small: Story = {
     args: { zoom: () => 1, onZoomOut: noop, onZoomIn: noop, size: 'sm' },
+}
+
+/** Zoom does nothing where the reader is: both steps stay, disabled, and say why. */
+export const Unavailable: Story = {
+    args: { zoom: () => 1.44, onZoomOut: noop, onZoomIn: noop, unavailable: 'text has its own size, under display' },
+    play: async ({ canvasElement }) => {
+        for (const name of ['Zoom out', 'Zoom in']) {
+            const b = canvasElement.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!
+            expect(b.disabled).toBe(true)
+            expect(b.getAttribute('data-tooltip')).toBe('text has its own size, under display')
+        }
+        expect(canvasElement.textContent).toContain('144%')
+    },
 }

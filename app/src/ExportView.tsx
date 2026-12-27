@@ -350,8 +350,8 @@ export function ExportView(props: {
     const shown = () => (result.error ? undefined : result.latest)
     const rendering = () => result.loading && !!result.latest
 
-    // The PDF preview is the PDF tab's own viewer: PdfPages with the same zoom (− / + / fit, pinch,
-    // ctrl/cmd+wheel anchored at the pointer — createPreviewZoom) and the same `p. N / M` readout.
+    // The PDF preview is the PDF tab's own viewer: PdfPages with the same zoom (‹ / › / fit, pinch,
+    // ctrl/cmd+wheel anchored at the pointer — createPreviewZoom) and the same `N/M` readout.
     // ONE PdfPages stays mounted across re-renders; a new render only hands it a new `load`, and
     // the reader's last position is handed back as `initialPosition` so they stay on their page.
     let pdfController: PdfPagesController | undefined

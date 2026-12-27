@@ -34,7 +34,7 @@ const Box = (props: { children: any }) => (
     <div style={{ width: '680px', height: '520px' }}>{props.children}</div>
 )
 
-/** Rest state: the header names the file and reads `p. 1 / 3`; real pages are painted. */
+/** Rest state: the header names the file and reads `1/3`; real pages are painted. */
 export const Default: Story = {
     args: { load, name: 'papers/handbook.pdf' },
     render: args => (
@@ -56,7 +56,7 @@ export const Default: Story = {
             expect(
                 canvasElement.querySelector('[data-testid="page-readout"]')
                     ?.textContent,
-            ).toContain('1 / 3'),
+            ).toContain('1/3'),
         )
         // The page stack owns its clicks, so a text selection never reveals the embed's source.
         expect(
@@ -159,7 +159,7 @@ export const StartsOnPage: Story = {
                 expect(
                     canvasElement.querySelector('[data-testid="page-readout"]')
                         ?.textContent,
-                ).toContain('2 / 3'),
+                ).toContain('2/3'),
             { timeout: 5000 },
         )
     },
@@ -181,7 +181,7 @@ export const LongName: Story = {
             const el = canvasElement.querySelector(
                 '[data-testid="page-readout"]',
             ) as HTMLElement | null
-            expect(el?.textContent).toContain('1 / 3')
+            expect(el?.textContent).toContain('1/3')
             return el!
         })
         const card = readout.closest('[data-embed-own-click]')!.parentElement!

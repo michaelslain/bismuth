@@ -1,6 +1,7 @@
 // app/src/preview/previewViewMemory.test.ts
 import { describe, expect, test } from 'bun:test'
 import {
+    adoptMovedPreviewView,
     clearPreviewView,
     loadPreviewView,
     renamePreviewView,
@@ -198,5 +199,169 @@ describe('previewViewMemory storage', () => {
         expect(
             loadPreviewView(`fill-${PREVIEW_VIEW_CAP - 1}.pdf`),
         ).toBeDefined()
+    })
+
+    /** A window of its own: the module again, with its own memory, over the same storage. */
+    let windows = 0
+    const openWindow = (): Promise<typeof import('./previewViewMemory')> => import(`./previewViewMemory.ts?window=${++windows}`)
+
+    test('two windows of one vault never drop or undo each other\'s views', async () => {
+        const { storage } = backing([])
+        const [a, b] = [await openWindow(), await openWindow()]
+        a.attachPreviewViewStorage(storage)
+        a.savePreviewView('scan.pdf', { readMode: 'side' })
+        b.attachPreviewViewStorage(storage)
+        a.savePreviewView('scan.pdf', { readMode: 'text' })
+        b.savePreviewView('other.pdf', { readMode: 'side' })
+        expect(b.loadPreviewView('scan.pdf')?.readMode).toBe('text')
+        expect(a.loadPreviewView('other.pdf')?.readMode).toBe('side')
+        const next = await openWindow()
+        next.attachPreviewViewStorage(storage)
+        expect(next.loadPreviewView('scan.pdf')?.readMode).toBe('text')
+        expect(next.loadPreviewView('other.pdf')?.readMode).toBe('side')
+    })
+
+    test('a rename in one window holds in another, and the old path stays gone', async () => {
+        const { storage } = backing([])
+        const [a, b] = [await openWindow(), await openWindow()]
+        a.attachPreviewViewStorage(storage)
+        a.savePreviewView('in/scan.pdf', { readMode: 'side' })
+        b.attachPreviewViewStorage(storage)
+        a.renamePreviewView('in', 'done')
+        a.flushPreviewView()
+        b.savePreviewView('other.pdf', { readMode: 'text' })
+        const next = await openWindow()
+        next.attachPreviewViewStorage(storage)
+        expect(next.loadPreviewView('done/scan.pdf')?.readMode).toBe('side')
+        expect(next.loadPreviewView('in/scan.pdf')).toBeUndefined()
+    })
+
+    test('a picked mode is stored at once: quitting right after keeps it', async () => {
+        const { storage } = backing([])
+        const a = await openWindow()
+        a.attachPreviewViewStorage(storage)
+        a.savePreviewView('quit.pdf', { readMode: 'side', flow: 'scroll' })
+        const next = await openWindow()
+        next.attachPreviewViewStorage(storage)
+        expect(next.loadPreviewView('quit.pdf')).toMatchObject({ readMode: 'side', flow: 'scroll' })
+    })
+
+    test('a view that could not be stored still wins over the older stored one, and is stored later', async () => {
+        const box = { stored: [['full.pdf', { zoom: 1, panelOpen: false, readMode: 'side' }]] as unknown, full: true }
+        const a = await openWindow()
+        a.attachPreviewViewStorage({
+            read: () => box.stored,
+            write: entries => {
+                if (box.full) return false
+                box.stored = entries
+            },
+        })
+        a.savePreviewView('full.pdf', { readMode: 'text' })
+        expect(a.loadPreviewView('full.pdf')?.readMode).toBe('text')
+        box.full = false
+        a.flushPreviewView()
+        expect((box.stored as [string, PreviewViewState][])[0]![1].readMode).toBe('text')
+    })
+
+    test('a file moved outside the app takes its view along, unless which file it was cannot be told', async () => {
+        const { storage } = backing([])
+        const a = await openWindow()
+        a.attachPreviewViewStorage(storage)
+        a.savePreviewView('inbox/scan.pdf', { readMode: 'side' })
+        a.savePreviewView('kept/twin.pdf', { readMode: 'side' })
+        a.savePreviewView('one/two.pdf', { readMode: 'side' })
+        a.savePreviewView('two/two.pdf', { readMode: 'text' })
+        const vault = () => ['done/scan.pdf', 'kept/twin.pdf', 'new/twin.pdf', 'new/two.pdf']
+        for (const p of vault()) a.adoptMovedPreviewView(p, vault)
+        expect(a.loadPreviewView('done/scan.pdf')?.readMode).toBe('side')
+        expect(a.loadPreviewView('inbox/scan.pdf')).toBeUndefined()
+        expect(a.loadPreviewView('kept/twin.pdf')?.readMode).toBe('side')
+        expect(a.loadPreviewView('new/twin.pdf')).toBeUndefined()
+        expect(a.loadPreviewView('new/two.pdf')).toBeUndefined()
+    })
+
+    test('a path the vault does not list yet adopts nothing', () => {
+        savePreviewView('old/late.pdf', { readMode: 'side' })
+        adoptMovedPreviewView('new/late.pdf', () => [])
+        expect(loadPreviewView('new/late.pdf')).toBeUndefined()
+    })
+
+    test('a scroll in one window keeps the mode picked in another, even while its own scroll waits', async () => {
+        const { storage } = backing([])
+        const [a, b] = [await openWindow(), await openWindow()]
+        a.attachPreviewViewStorage(storage)
+        a.savePreviewView('scan.pdf', { readMode: 'side' })
+        b.attachPreviewViewStorage(storage)
+        const at = { index: 3, yFraction: 0, xFraction: 0 }
+        b.savePreviewView('scan.pdf', { position: at })
+        a.savePreviewView('scan.pdf', { readMode: 'text' })
+        expect(b.loadPreviewView('scan.pdf')).toMatchObject({ readMode: 'text', position: at })
+        b.flushPreviewView()
+        const next = await openWindow()
+        next.attachPreviewViewStorage(storage)
+        expect(next.loadPreviewView('scan.pdf')).toMatchObject({ readMode: 'text', position: at })
+    })
+
+    test('a file renamed in one window leaves nothing behind in another for a namesake to take', async () => {
+        const { storage } = backing([])
+        const [a, b] = [await openWindow(), await openWindow()]
+        a.attachPreviewViewStorage(storage)
+        a.savePreviewView('in/scan.pdf', { readMode: 'side' })
+        b.attachPreviewViewStorage(storage)
+        a.renamePreviewView('in', 'done')
+        a.flushPreviewView()
+        expect(b.loadPreviewView('in/scan.pdf')).toBeUndefined()
+        b.adoptMovedPreviewView('new/scan.pdf', () => ['done/scan.pdf', 'new/scan.pdf'])
+        expect(b.loadPreviewView('new/scan.pdf')).toBeUndefined()
+    })
+
+    test('a deleted file keeps its view for its own path, and a namesake elsewhere does not get it', async () => {
+        const { storage } = backing([])
+        const a = await openWindow()
+        a.attachPreviewViewStorage(storage)
+        a.savePreviewView('math/scan.pdf', { readMode: 'side', zoom: 3 })
+        a.markPreviewViewDeleted('math')
+        a.adoptMovedPreviewView('history/scan.pdf', () => ['history/scan.pdf'])
+        expect(a.loadPreviewView('history/scan.pdf')).toBeUndefined()
+        expect(a.loadPreviewView('math/scan.pdf')).toMatchObject({ readMode: 'side', zoom: 3 })
+        // put back, read, and then moved outside the app: it is a file like any other again
+        a.savePreviewView('math/scan.pdf', { zoom: 2 })
+        a.adoptMovedPreviewView('history/scan.pdf', () => ['history/scan.pdf'])
+        expect(a.loadPreviewView('history/scan.pdf')).toMatchObject({ readMode: 'side', zoom: 2 })
+    })
+
+    test('a file moved to where a deleted one was brings its own view, or none, never the deleted one', async () => {
+        const { storage } = backing([])
+        const a = await openWindow()
+        a.attachPreviewViewStorage(storage)
+        for (const path of ['done/scan.pdf', 'done/bare.pdf']) a.savePreviewView(path, { readMode: 'side', flow: 'flip' })
+        a.markPreviewViewDeleted('done')
+        a.savePreviewView('in/scan.pdf', { zoom: 2 })
+        a.renamePreviewView('in/scan.pdf', 'done/scan.pdf')
+        a.renamePreviewView('in/bare.pdf', 'done/bare.pdf')
+        a.savePreviewView('done/scan.pdf', { panelOpen: true })
+        a.flushPreviewView()
+        const next = await openWindow()
+        next.attachPreviewViewStorage(storage)
+        for (const w of [a, next]) {
+            expect(w.loadPreviewView('done/scan.pdf')).toEqual({ zoom: 2, panelOpen: true })
+            expect(w.loadPreviewView('done/bare.pdf')).toBeUndefined()
+        }
+    })
+
+    test('a deleted file put back and then moved keeps its view, however often the move is told', async () => {
+        const { storage } = backing([])
+        const a = await openWindow()
+        a.attachPreviewViewStorage(storage)
+        a.savePreviewView('in/scan.pdf', { readMode: 'side' })
+        a.markPreviewViewDeleted('in/scan.pdf')
+        a.renamePreviewView('in/scan.pdf', 'out/scan.pdf')
+        a.renamePreviewView('in/scan.pdf', 'out/scan.pdf')
+        expect(a.loadPreviewView('out/scan.pdf')?.readMode).toBe('side')
+        // the same with the folder it is in
+        a.markPreviewViewDeleted('out')
+        a.renamePreviewView('out', 'far')
+        a.renamePreviewView('out', 'far')
+        expect(a.loadPreviewView('far/scan.pdf')?.readMode).toBe('side')
     })
 })

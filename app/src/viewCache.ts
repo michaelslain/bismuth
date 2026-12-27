@@ -55,10 +55,47 @@ export function readArray<T>(
 }
 
 export function writeCache(key: string, value: unknown): void {
+    // unavailable or over quota — skip caching; the app works without it
+    trySet(key, JSON.stringify(value))
+}
+
+function trySet(key: string, value: string): boolean {
     try {
-        if (typeof localStorage === 'undefined') return
-        localStorage.setItem(key, JSON.stringify(value))
+        if (typeof localStorage === 'undefined') return false
+        localStorage.setItem(key, value)
+        return true
     } catch {
-        // unavailable or over quota — skip caching; the app works without it
+        return false
     }
+}
+
+/** The boot seeds, which the next fetch rebuilds. They are by far the largest entries. */
+export const TREE_CACHE_KEY = 'bismuth-tree-cache-v1'
+// Bump this whenever core/src/layout-cache.ts's CACHE_VERSION changes in a way that moves
+// positions: this cache seeds the graph() signal directly from localStorage on boot (below),
+// and AsciiGraphRenderer early-returns on an unchanged structural signature
+// (graphStability.ts, which deliberately excludes positions) — so a stale-but-structurally-
+// identical cached layout silently survives a server-side CACHE_VERSION bump until the NEXT
+// launch. Bumping this key forces one cold boot (no instant-paint) that repaints with the
+// new positions immediately instead of self-healing a launch late.
+export const GRAPH_CACHE_KEY = 'bismuth-graph-cache-v2'
+const SEED = /^bismuth-(tree|graph)-cache-/
+
+/** `writeCache` for what cannot be fetched again (how a file was left). When storage is full, boot
+ *  seeds are dropped until it fits: first those of a backend address, which a later launch cannot
+ *  reach again (its port is new each time), then the rest. False when nothing could be written. */
+export function writeKept(key: string, value: unknown): boolean {
+    const json = JSON.stringify(value)
+    if (trySet(key, json)) return true
+    try {
+        const seeds = Object.keys(localStorage).filter(k => SEED.test(k))
+        const byAddress = (k: string) => (/::https?:/.test(k) ? 0 : 1)
+        for (const seed of seeds.sort((a, b) => byAddress(a) - byAddress(b))) {
+            localStorage.removeItem(seed)
+            if (trySet(key, json)) return true
+        }
+    } catch {
+        // storage unavailable
+    }
+    return false
 }
