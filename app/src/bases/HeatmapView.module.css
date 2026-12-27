@@ -19,7 +19,10 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--sp-4);
+  flex-wrap: wrap;
+  /* As wide as the grid, never wider: the grid is sized to the pane, so the legend wraps inside it. */
+  contain: inline-size;
+  gap: var(--sp-1) var(--sp-4);
   font-size: var(--fs-micro);
   color: var(--text-muted);
   font-family: var(--ui-font-stack);

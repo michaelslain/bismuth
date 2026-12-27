@@ -15,13 +15,14 @@
 //
 // This module must import NOTHING with runtime IO. The imports below are: two other pure
 // task modules (`taskFields`, `taskReorder` — both already documented as frontend-safe, for
-// the identical reason), `./tags` (pure — see its own file), and a TYPE ONLY from `./tasks`
+// the identical reason), `./tags` and `./noteComments` (pure — see their own files), and a TYPE ONLY from `./tasks`
 // (erased at build, so it does not recreate the very edge this file exists to avoid).
 import type { TaskStatus, Priority } from './tasks'
-import { parseFields } from './taskFields'
+import { parseFields, type ParsedFields } from './taskFields'
 import { statusFromChar } from './taskReorder'
 import { INLINE_TAG_REGEX } from './tags'
 import { codeFenceMask } from './codeFences'
+import { editAroundComments, stripComments } from './noteComments'
 
 export interface Task {
     path: string // vault-relative file path
@@ -30,7 +31,7 @@ export interface Task {
     indent: string // leading whitespace
     status: TaskStatus
     statusChar: string // the raw character between the brackets
-    description: string // task text with bracket fields stripped, trimmed (tags kept)
+    description: string // task text with bracket fields and comments stripped, trimmed (tags kept)
     priority: Priority
     tags: string[] // #tags found in the description (without leading #)
     due?: string // [due YYYY-MM-DD]
@@ -48,6 +49,17 @@ export interface Task {
 // `./tasks` for every existing `from "./tasks"` importer.
 export const TASK_LINE = /^(\s*)[-*+] \[(.)\] (.*)\r?$/
 
+/** The fields of a task's body, with its comments out of the text in `rest`. What a comment says is no
+ *  field, nor is a bracket that holds one: the writers (tasks.ts, taskEdit.ts) read it the same way. */
+export function readFields(body: string): ParsedFields {
+    let fields: ParsedFields | undefined
+    const rest = editAroundComments(body, masked => {
+        fields = parseFields(masked)
+        return fields.rest
+    })
+    return { ...fields!, rest: stripComments(rest).replace(/\s+/g, ' ').trim() }
+}
+
 export function parseTaskLine(
     line: string,
     path: string,
@@ -60,7 +72,7 @@ export function parseTaskLine(
     // Bracket fields are the whole grammar. An emoji signifier is not read, not stripped
     // and not special in any way — it stays in the description as the literal text it is,
     // so nothing is silently eaten off a line this parser does not understand.
-    const fields = parseFields(body)
+    const fields = readFields(body)
     const rest = fields.rest
     const tags = [
         ...new Set([...rest.matchAll(INLINE_TAG_REGEX)].map(t => t[1])),

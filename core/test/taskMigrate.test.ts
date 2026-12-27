@@ -234,3 +234,10 @@ test('a recurrence signifier with a variation selector reads its rule cleanly', 
         '- [ ] rent [every month]',
     )
 })
+
+test('a comment on a task is no reason to flag its line', () => {
+    expect(migrateTaskLine('- [ ] buy ==milk==%%which?%% 📅 2026-09-14')).toEqual({
+        line: '- [ ] buy ==milk==%%which?%% [due 2026-09-14]',
+        flagged: false,
+    })
+})

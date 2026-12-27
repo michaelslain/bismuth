@@ -333,22 +333,36 @@ export const OldDataOnly: Story = {
     },
 }
 
-/** A ~300px pane — the grid still renders without horizontal overflow (columns floor at 20). */
+/** A narrow column of a page (~260px): the grid renders without horizontal overflow, and the legend wraps
+ *  under it, so no tier is cut off. */
 export const Narrow: Story = {
     render: () => {
         const view = { type: 'heatmap' as const, x: 'date', y: 'words' }
         const today = todayISO()
-        const rows: Row[] = Array.from({ length: 10 }, (_, i) =>
-            entryRow(i, addDaysISO(today, i - 9), 100 + i * 20),
+        const rows: Row[] = Array.from({ length: 60 }, (_, i) =>
+            entryRow(i, addDaysISO(today, -2 * i), 120 + ((i * 137) % 1900)),
         )
         return (
-            <div style={{ width: '300px' }}>
+            <div style={{ width: '260px' }}>
                 <HeatmapView
                     result={sampleViewResult(rows, { view })}
                     config={sampleBaseConfig({ view })}
                 />
             </div>
         )
+    },
+    play: async ({ canvasElement }) => {
+        const last = await waitFor(() => {
+            const el = [...canvasElement.querySelectorAll<HTMLElement>('span')].find(s =>
+                s.textContent?.startsWith('// words'),
+            )
+            if (!el) throw new Error('legend not yet rendered')
+            return el
+        })
+        const column = canvasElement.querySelector<HTMLElement>('[style*="260px"]')!
+        const right = column.getBoundingClientRect().right
+        for (const entry of last.parentElement!.children)
+            expect(entry.getBoundingClientRect().right).toBeLessThanOrEqual(right)
     },
 }
 

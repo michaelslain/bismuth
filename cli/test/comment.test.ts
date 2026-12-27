@@ -167,7 +167,7 @@ describe('comment reply and resolve', () => {
         expect(a.code).toBe(0)
         expect(read(v, 'talk.md')).toBe('a claim here\nsecond %%check this%%\n')
         await runCli(['comment', 'resolve', 'talk.md', '1'], OWNER)
-        expect(read(v, 'talk.md')).toBe('a claim here\nsecond\n')
+        expect(read(v, 'talk.md')).toBe('a claim here\nsecond \n')
     })
     test('a number out of range exits non-zero naming it', async () => {
         const v = vaultWith()
@@ -227,6 +227,18 @@ describe('comment add leaves the rest of the note as it was', () => {
         await runCli(['comment', 'resolve', 'n.md', '1'], OWNER)
         expect(read(vault, 'n.md')).toBe('ends with ==mine==\nnext\n')
     })
+    test('a comment on a blank line leaves the paragraphs apart once resolved', async () => {
+        const { vault, md } = await add('one\n\ntwo\n', ['--line', '2'])
+        expect(md).toBe('one\n%%c%%\ntwo\n')
+        await runCli(['comment', 'resolve', 'n.md', '1'], OWNER)
+        expect(read(vault, 'n.md')).toBe('one\n\ntwo\n')
+    })
+    test('a byte order mark at the start of the file stays', async () => {
+        const { vault, md } = await add('\uFEFF---\ntags: [a]\n---\none\n', ['--on', 'one'])
+        expect(md).toBe('\uFEFF---\ntags: [a]\n---\n==one==%%c%%\n')
+        await runCli(['comment', 'resolve', 'n.md', '1'], OWNER)
+        expect(read(vault, 'n.md')).toBe('\uFEFF---\ntags: [a]\n---\none\n')
+    })
     test('--on takes the whole word before a part of one, and still finds a part', async () => {
         expect((await add('this essay is good\n', ['--on', 'is'])).md).toBe('this essay ==is==%%c%% good\n')
         expect((await add('this essay\n', ['--on', 'is'])).md).toBe('th==is==%%c%% essay\n')
@@ -249,6 +261,18 @@ describe('comment add leaves the rest of the note as it was', () => {
         expect((await add('- one\n- two ^b\n\n^list\n', [])).md).toBe('- one\n- two%%c%% ^b\n\n^list\n')
         expect((await add('[[x]]^id\n', ['--on', '[[x]]'])).md).toBe('==[[x]]==%%c%% ^id\n')
         expect((await add('[a](b.md)^id\n', [])).md).toBe('[a](b.md)%%c%% ^id\n')
+        // brackets inside the address, and a link through a reference
+        expect((await add('[a](b_(c).md)^id\n', [])).md).toBe('[a](b_(c).md)%%c%% ^id\n')
+        expect((await add('[a](<b (c.md>)^id\n', [])).md).toBe('[a](<b (c.md>)%%c%% ^id\n')
+        expect((await add('[a](b.md "see (x")^id\n', [])).md).toBe('[a](b.md "see (x")%%c%% ^id\n')
+        expect((await add('[a](b.md "see (x") b.md\n', ['--on', 'b.md'])).md).toBe('[a](b.md "see (x") ==b.md==%%c%%\n')
+        expect((await add('[a][ref]^id\n\n[ref]: b.md\n', ['--line', '1'])).md).toBe(
+            '[a][ref]%%c%% ^id\n\n[ref]: b.md\n',
+        )
+        expect((await add('[Ref][]^id\n\n[ref]: b.md\n', ['--on', '[Ref][]'])).md).toBe(
+            '==[Ref][]==%%c%% ^id\n\n[ref]: b.md\n',
+        )
+        expect((await add('y = m[i][j]^2\n', [])).md).toBe('y = m[i][j]^2%%c%%\n')
         // a power is no block id, so nothing is added that resolving would leave behind
         expect((await add('y = (x+1)^2\n', [])).md).toBe('y = (x+1)^2%%c%%\n')
         expect((await add('y = (x+1)^2\n', ['--on', '(x+1)'])).md).toBe('y = ==(x+1)==%%c%%^2\n')

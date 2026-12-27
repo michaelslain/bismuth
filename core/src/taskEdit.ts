@@ -8,8 +8,9 @@
 // seam for these; `app/src/bases/taskEdit.ts` is the frontend seam that calls those routes.
 import type { Priority } from './tasks'
 import { createError } from './error'
-import { TASK_LINE } from './taskParse'
+import { TASK_LINE, readFields } from './taskParse'
 import { parseFields, formatDateField, DATE_KEYS } from './taskFields'
+import { carryComments, editAroundComments, parseComments } from './noteComments'
 
 export type TaskPatch = {
     description?: string
@@ -33,7 +34,8 @@ const PRIORITY_BRACKET: Record<Exclude<Priority, 'none'>, string> = {
  * `created`, `cancelled`, `every <rule>`) untouched. `patch.due`/`scheduled`/`start`/`priority`
  * set to `null` removes that field; `undefined` (the key simply absent) leaves it as-is.
  * `patch.description` replaces the description text (tags stay, same as parseFields.rest);
- * omitted leaves it as-is. Fields are re-emitted in the canonical order
+ * omitted leaves it as-is. The caller sees a description without its comments, so comments are
+ * carried over to the new text. Fields are re-emitted in the canonical order
  * `taskMigrate.ts` already uses (dates due/scheduled/start/done/created/cancelled, then
  * priority, then recurrence) so re-editing a line repeatedly is idempotent in layout, not just
  * content. Throws `"not a task line"` if given a non-task line, matching setTaskLineDate/
@@ -45,10 +47,30 @@ export function updateTaskLineFields(line: string, patch: TaskPatch): string {
     const m = TASK_LINE.exec(bare)
     if (!m) throw createError('EINVAL', 'not a task line', 400)
     const [, indent, statusChar, body] = m
+    const written = patch.description?.trim()
+    const description = written === readFields(body).rest ? undefined : written
+    const update = (carry: Carry) => editAroundComments(body, b => updateBody(b, { ...patch, description }, carry))
+    let newBody = update(carryComments)
+    if (description !== undefined) {
+        // A lone %% or an open code span in the new words takes the marks of a comment after it: the
+        // comments then go first.
+        const left = parseComments(newBody).map(c => newBody.slice(c.body.from, c.body.to))
+        const kept = parseComments(body).every(c => {
+            const i = left.indexOf(body.slice(c.body.from, c.body.to))
+            return i !== -1 && left.splice(i, 1)
+        })
+        if (!kept) newBody = update((old, next) => [...(old.match(/\uE000\d+\uE001/g) ?? []), next].join(' '))
+    }
+    return `${indent}- [${statusChar}] ${newBody}${cr}`
+}
 
+type Carry = (old: string, next: string) => string
+
+/** The new body for `patch`. `body` holds its comments as tokens, and `carry` puts them in a new description. */
+function updateBody(body: string, patch: TaskPatch, carry: Carry): string {
     const fields = parseFields(body)
     const description =
-        patch.description !== undefined ? patch.description.trim() : fields.rest
+        patch.description === undefined ? fields.rest : carry(fields.rest, patch.description)
 
     const dates = { ...fields.dates }
     for (const key of ['due', 'scheduled', 'start'] as const) {
@@ -69,13 +91,11 @@ export function updateTaskLineFields(line: string, patch: TaskPatch): string {
     if (priority && priority !== 'none') parts.push(PRIORITY_BRACKET[priority])
     if (fields.recurrence) parts.push(`[${fields.recurrence}]`)
 
-    const newBody = parts
+    return parts
         .filter(p => p.length > 0)
         .join(' ')
         .replace(/\s+/g, ' ')
         .trim()
-
-    return `${indent}- [${statusChar}] ${newBody}${cr}`
 }
 
 export function leadingWidth(line: string): number {

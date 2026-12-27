@@ -4,6 +4,7 @@
 // the rendered chip drift apart.
 import type { Priority } from './tasks'
 import { addDaysISO, isRealISODate } from './dates'
+import { holdsComment } from './noteComments'
 
 export type FieldKey =
     | 'due'
@@ -120,7 +121,7 @@ export function parseFields(body: string): ParsedFields {
 
     FIELD_SCAN.lastIndex = 0
     for (const m of body.matchAll(FIELD_SCAN)) {
-        const parsed = classify(m[1])
+        const parsed = holdsComment(m[1]) ? null : classify(m[1])
         if (!parsed) continue
         if (parsed.kind === 'date') {
             // First occurrence of a key wins, so a duplicate is inert rather than

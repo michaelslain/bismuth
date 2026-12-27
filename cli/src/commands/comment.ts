@@ -41,24 +41,47 @@ const positionals = (args: string[]) =>
 
 type Range = { from: number; to: number }
 
+/** The address part of a markdown link, `](…)`, title included. Both may hold brackets of their own. */
+const ADDRESS = String.raw`\]\((?:<[^<>\n]*>)?(?:\\.|[^()\\\n]|\((?:\\.|[^()\\\n]|\([^()\n]*\))*\))*(?:\s"[^"\n]*"|\s'[^'\n]*')?\)`
+
+const LINK_TARGET = new RegExp(String.raw`\[\[[^\]\n]*\]\]|${ADDRESS}|https?:\/\/[^\s)]+`, 'g')
+
 /** Link targets: marks inside one break the link. The words of a markdown link are ordinary text. */
 function linkTargets(md: string): Range[] {
-    return [...md.matchAll(/\[\[[^\]\n]*\]\]|\]\([^)\n]*\)|https?:\/\/[^\s)]+/g)].map(m => ({
+    return [...md.matchAll(LINK_TARGET)].map(m => ({
         from: m.index,
         to: m.index + m[0].length,
     }))
 }
 
-/** A block id where it counts, at the end of a line: after a space, a link or an embed, or alone.
- *  The `^2` of `(x+1)^2` is none. */
-const BLOCK_ID = /(?:^|(?<=\s|\]\]|\]\([^)\n]*\)))\^[A-Za-z0-9-]+[ \t\r]*$/
+const BLOCK_ID = /\^[A-Za-z0-9-]+[ \t\r]*$/
+const ENDS_IN_LINK = new RegExp(`(?:\\]\\]|${ADDRESS})$`)
+
+/** Whether `text` ends in a `[words][ref]` or `[ref][]` link: one whose ref the note defines, so the
+ *  `m[i][j]` of `m[i][j]^2` is none. */
+function endsInRefLink(md: string, text: string): boolean {
+    const m = /\[([^[\]]*)\]\[([^[\]]*)\]$/.exec(text)
+    if (!m) return false
+    const key = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase()
+    const ref = key(m[2]) || key(m[1])
+    return [...md.matchAll(/^ {0,3}\[([^[\]]+)\]:/gm)].some(d => key(d[1]) === ref)
+}
+
+/** Where the block id of `line` starts, or -1. An id counts at the end of a line, after a space, a link
+ *  or an embed, or alone. The `^2` of `(x+1)^2` is none. */
+function blockIdIn(md: string, line: string): number {
+    const at = line.search(BLOCK_ID)
+    if (at === -1) return -1
+    const before = line.slice(0, at)
+    return /^$|\s$/.test(before) || ENDS_IN_LINK.test(before) || endsInRefLink(md, before) ? at : -1
+}
 
 /** Where the block id of the line holding `pos` starts, or Infinity when it has none. */
 function blockIdStart(md: string, pos: number): number {
     const start = md.lastIndexOf('\n', pos - 1) + 1
     const end = md.indexOf('\n', pos)
-    const id = BLOCK_ID.exec(md.slice(start, end === -1 ? md.length : end))
-    return id ? start + id.index : Infinity
+    const id = blockIdIn(md, md.slice(start, end === -1 ? md.length : end))
+    return id === -1 ? Infinity : start + id
 }
 
 /** Whether `at` starts or ends in the middle of a word. */
@@ -145,7 +168,8 @@ function lineRange(md: string, n: number): Range {
 function endOfWords(md: string, to: number): number {
     const start = md.lastIndexOf('\n', to - 1) + 1
     const line = md.slice(start, to)
-    const words = line.replace(BLOCK_ID, '').trimEnd()
+    const id = blockIdIn(md, line)
+    const words = (id === -1 ? line : line.slice(0, id)).trimEnd()
     if (words) return start + words.length
     const above = md.slice(0, start).trimEnd().length
     return line.trim() && above ? endOfWords(md, above) : to

@@ -759,7 +759,7 @@ Reads and writes comments inside a note. A comment is plain text in the note: `%
 | `comment add` | `<path> "<text>" [--on "<exact words>"] [--line <n>] [--job <name> [--about <n>]] [--as ai\|user]` | Adds a comment at the end of the note, at the end of line `n`, or attached to the first occurrence of the words. | no |
 | `comment seen` | `<path> --job <name>` | Prints `{path, lines}`: the lines the job's comments were about, settled ones included, that have not changed since. | no |
 | `comment reply` | `<path> <n> "<text>" [--as ai\|user]` | Appends a reply to comment `n`. | no |
-| `comment resolve` | `<path> <n>` | Removes comment `n` and its `==` marks, keeping the attached words. | no |
+| `comment resolve` | `<path> <n>` | Removes comment `n` and its `==` marks, keeping the attached words, the spaces and the line around it. | no |
 
 `--as` defaults to `ai` when the CLI runs as an agent and to `user` otherwise.
 `--on` fails when the words do not occur outside code, math, link targets and existing comments, and prefers whole words to a part of a longer one.

@@ -294,3 +294,67 @@ test('cards directly below an answer fence keep their own schedules through ever
         }
     }
 })
+
+test('a comment is no part of a card', async () => {
+    const vault = await vaultWith({
+        'a.md': '#flashcards\n\nsome ==words==%%is this right?%%\n\nQ %%hm%%:: ==A==%%sure? a::b%%\n\n%%old :: card%%\n\nreal ==cloze== here %%c%%\n',
+    })
+    expect((await collectCards(vault)).map(c => [c.type, c.question, c.answer])).toEqual([
+        ['single-basic', 'Q', 'A'],
+        ['cloze', 'real [...] here', 'real cloze here'],
+    ])
+})
+
+test('a review writes past a comment and leaves it as it was', async () => {
+    const vault = await vaultWith({
+        'a.md': '#flashcards\n\nQ :: A %%over\ntwo lines%%\n\n%%alone%%\nfront\n?\nback ==w==%%x%%\nend %%y\nz%%\n\nB :: C%%d%%\n',
+    })
+    const review = async (i: number) => {
+        const card = (await collectCards(vault))[i]
+        await applyReview(vault, card.id, 'good', TODAY, card.question)
+    }
+    for (const i of [0, 1, 2]) await review(i)
+    const once = await readNote(vault, 'a.md')
+    expect(once.replace(/ ?<!--SR:.*?-->(<!--FSRS:.*?-->)?/g, '§')).toBe(
+        '#flashcards\n\nQ :: A %%over\ntwo lines%%§\n\n%%alone%%\nfront\n?\nback ==w==%%x%%\nend %%y\nz%%\n§\n\nB :: C%%d%%§\n',
+    )
+    // each schedule is read back, and a second review replaces it
+    expect((await collectCards(vault)).every(c => c.due !== null)).toBe(true)
+    for (const i of [0, 1, 2]) await review(i)
+    const twice = await readNote(vault, 'a.md')
+    expect(twice.match(/<!--SR:/g)).toHaveLength(3)
+    expect(twice.split('\n')).toHaveLength(once.split('\n').length)
+})
+
+test('a schedule written before a comment that runs over lines is moved, never doubled', async () => {
+    const vault = await vaultWith({
+        'a.md': '#flashcards\n\nQ :: A <!--SR:!2026-05-01,3,250--> %%over\ntwo%%\n',
+    })
+    const [card] = await collectCards(vault)
+    expect(card.due).toBe('2026-05-01')
+    await applyReview(vault, card.id, 'good', TODAY)
+    expect((await readNote(vault, 'a.md')).match(/<!--SR:/g)).toHaveLength(1)
+    expect((await collectCards(vault))[0].due! > TODAY).toBe(true)
+})
+
+test('a review leaves every schedule but its own card alone', async () => {
+    const review = async (md: string, i: number) => {
+        const vault = await vaultWith({ 'a.md': `#flashcards\n\n${md}\n` })
+        const card = (await collectCards(vault))[i]
+        await applyReview(vault, card.id, 'good', TODAY, card.question)
+        return (await readNote(vault, 'a.md')).slice('#flashcards\n\n'.length)
+    }
+    // two stray %% in cards of their own, blocks apart
+    const first = 'what does %%time do :: times <!--SR:!2027-01-01,30,250-->\n\ncapital :: Paris <!--SR:!2027-04-01,30,250-->\n\n'
+    const strays = await review(`${first}what does %%bash do :: runs bash <!--SR:!2026-01-01,3,250-->`, 2)
+    expect(strays.startsWith(first)).toBe(true)
+    expect(strays.match(/<!--SR:/g)).toHaveLength(3)
+    // schedules a comment quotes
+    const quoted = 'Q :: A %%old:\nQ :: B <!--SR:!2027-01-01,30,250-->\nend%%'
+    expect((await review(quoted, 0)).startsWith(`${quoted} <!--SR:`)).toBe(true)
+    const multi = 'Q\n?\nA\n<!--SR:!2026-01-01,3,250--> %%was <!--SR:!2027-01-01,30,250-->\nok%%'
+    expect(await review(multi, 0)).toMatch(/^Q\n\?\nA\n<!--SR:[^>]*--><!--FSRS:[^>]*--> %%was <!--SR:!2027-01-01,30,250-->\nok%%\n$/)
+    // a comment that ends on the schedule's line
+    const tail = await review('Q\n?\nA\n%%a\nb%% <!--SR:!2026-05-01,27,250-->', 0)
+    expect(tail).toMatch(/^Q\n\?\nA\n<!--SR:[^>]*--><!--FSRS:[^>]*--> %%a\nb%%\n$/)
+})

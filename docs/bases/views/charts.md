@@ -224,7 +224,7 @@ That base is a collection (it has no `source:`), so clicking a day logs a value 
 - The grid shows as many weeks as fit the pane, up to 53, and ends at today or the latest dated row, whichever is later.
 - Under the grid, one line counts days with a value above 0 and the current and longest runs of consecutive days: `18 days logged // current streak 0 days // longest streak 18 days`. The current streak is 0 unless the latest logged day is today or yesterday.
 
-A day's glyph comes from where its value falls between the series minimum and maximum, split into thirds. A legend under the grid prints each glyph's value range and what is plotted, such as `. none  - 50–149  + 150–248  # 249–347 // words per day`.
+A day's glyph comes from where its value falls between the series minimum and maximum, split into thirds. A legend under the grid prints each glyph's value range and what is plotted, such as `. none  - 50–149  + 150–248  # 249–347 // words per day`. The legend is never wider than the grid; in a narrow column it wraps onto more lines.
 
 | glyph | meaning |
 |---|---|

@@ -232,6 +232,14 @@ function pick(md: string, n: number): NoteComment {
     return c
 }
 
+/** Whether a comment at `i` needs a space before it: a `%` would fuse with the opening %%, and `==`
+ *  would make the person's own highlight this comment's anchor, whose marks go when the comment is
+ *  resolved. The %% that ends another comment needs none. */
+function needsPad(md: string, i: number, comments: NoteComment[]): boolean {
+    if (md[i - 1] === '%') return !comments.some(c => c.to === i)
+    return md.slice(Math.max(0, i - 2), i) === '=='
+}
+
 export function addCommentChange(
     md: string,
     at: Range,
@@ -261,9 +269,10 @@ export function addCommentChange(
     }
     let change: TextChange
     if (!ranged) {
-        // a `%` before it would fuse with the opening %%, and `==` would make the person's own
-        // highlight this comment's anchor, whose marks go when the comment is resolved
-        const pad = md[from - 1] === '%' || md.slice(from - 2, from) === '==' ? ' ' : ''
+        // Past a space that follows such marks the comment goes before that space with a pad of its
+        // own, so the space resolving takes is always the one added here.
+        if (md[from - 1] === ' ' && needsPad(md, from - 1, existing)) from = to = from - 1
+        const pad = needsPad(md, from, existing) ? ' ' : ''
         change = { from, to, insert: `${pad}%%${body}%%` }
     } else {
         const words = md.slice(from, to)
@@ -318,8 +327,9 @@ export function editEntryChange(
     return { from: c.body.from, to: c.body.to, insert: serialize(entries) }
 }
 
-/** What removing comment `c` (keeping its anchor words) does to `md`. */
-function removal(md: string, c: NoteComment): TextChange {
+/** What leaving comment `c` out of the text a reader sees does to `md`: its anchor words stay, and the
+ *  space or the line it had to itself goes with it. */
+function hiding(md: string, c: NoteComment): TextChange {
     if (c.anchor) return { from: c.from, to: c.to, insert: c.anchor.text }
     let from = c.from
     let to = c.to
@@ -335,8 +345,19 @@ function removal(md: string, c: NoteComment): TextChange {
     return { from, to, insert: '' }
 }
 
+/** Removes comment `n` from the note, keeping its anchor words. Everything else is the person's: of the
+ *  spaces around it only the pad `addCommentChange` put before it goes, and never a line break. */
 export function resolveChange(md: string, n: number): TextChange {
-    return removal(md, pick(md, n))
+    const c = pick(md, n)
+    const all = parseComments(md)
+    // a comment that starts right here needs the space, or its marks would fuse with those before it
+    const fuses = all.some(o => o.from === c.to && !o.anchor)
+    if (c.anchor) {
+        const pad = fuses && c.anchor.text.endsWith('%') ? ' ' : ''
+        return { from: c.from, to: c.to, insert: c.anchor.text + pad }
+    }
+    const padded = md[c.from - 1] === ' ' && needsPad(md, c.from - 1, all)
+    return { from: padded && !fuses ? c.from - 1 : c.from, to: c.to, insert: '' }
 }
 
 export function applyChange(md: string, c: TextChange): string {
@@ -347,9 +368,136 @@ export function stripComments(md: string): string {
     const cs = parseComments(md)
     let out = md
     for (let i = cs.length - 1; i >= 0; i--) {
-        out = applyChange(out, removal(out, cs[i]))
+        out = applyChange(out, hiding(out, cs[i]))
     }
     return out
+}
+
+/** The comments that sit inside one block of text. A pair of `%%` with a blank line between them is as
+ *  likely two stray marks, and what reads a note block by block leaves it as text. */
+export function commentsInBlocks(md: string): NoteComment[] {
+    return parseComments(md).filter(c => !/\n[ \t\r]*\n/.test(md.slice(c.body.from, c.body.to)))
+}
+
+/** `stripComments` for the comments inside one block, with the lines of `md` that each line of the result was read from (0-based, both
+ *  ends included): a comment over several lines joins the lines it starts and ends on. */
+export function stripCommentsByLine(md: string): { text: string; lines: { first: number; last: number }[] } {
+    const cs = commentsInBlocks(md)
+    // for each character of `text`, the line of `md` it sits on
+    let line = 0
+    const at = Array.from(md.split(''), ch => (ch === '\n' ? line++ : line))
+    let text = md
+    for (let i = cs.length - 1; i >= 0; i--) {
+        const c = cs[i]
+        const change = hiding(text, c)
+        const kept = change.insert.split('').map(() => at[c.from])
+        at.splice(change.from, change.to - change.from, ...kept)
+        text = applyChange(text, change)
+    }
+    let pos = 0
+    const lines = text.split('\n').map(l => {
+        const end = pos + l.length
+        const read = { first: at[pos] ?? line, last: at[end] ?? line }
+        pos = end + 1
+        return read
+    })
+    return { text, lines }
+}
+
+/** Whether text an `editAroundComments` edit was given holds a comment. */
+export const holdsComment = (masked: string): boolean => masked.includes('\uE000')
+
+const MASKED = /(==\s*==)?\uE000(\d+)\uE001/g
+
+/** Runs `edit` on `md`, or on the `range` of it, with each `%%…%%` replaced by a token, and puts the
+ *  comments back in what it returns, so an edit never reads or changes what a comment says. An anchor
+ *  left with no words loses its marks. */
+export function editAroundComments(
+    md: string,
+    edit: (masked: string) => string,
+    { range = { from: 0, to: md.length }, comments = parseComments(md) }: { range?: Range; comments?: NoteComment[] } = {},
+): string {
+    const cs = comments
+        .map(c => ({
+            anchored: !!c.anchor,
+            from: Math.max(c.body.from - 2, range.from),
+            to: Math.min(c.to, range.to),
+        }))
+        .filter(c => c.from < c.to)
+    let masked = md.slice(range.from, range.to)
+    for (let i = cs.length - 1; i >= 0; i--)
+        masked = applyChange(masked, { from: cs[i].from - range.from, to: cs[i].to - range.from, insert: `\uE000${i}\uE001` })
+    return edit(masked).replace(MASKED, (_, empty: string | undefined, i: string, at: number, all: string) => {
+        const { anchored, from, to } = cs[Number(i)]
+        const marks = anchored ? '' : (empty ?? '')
+        // marks the edit moved up against the comment are kept apart from it; ones already there stay
+        const meets = (before: string) => before.endsWith('%') || (!anchored && before.endsWith('=='))
+        const pad = meets(all.slice(0, at) + marks) && !meets(md.slice(0, from)) ? ' ' : ''
+        return `${marks}${pad}${md.slice(from, to)}`
+    })
+}
+
+/** `next`, the new wording of a text, with the comment tokens of the old one (`masked`, see
+ *  `editAroundComments`) carried over. A comment on or beside words that did not change stays there; one
+ *  on words that did goes at the end. What changed is what lies between the start and the end both
+ *  wordings share, spaces aside. */
+export function carryComments(masked: string, next: string): string {
+    /** `before` and `after`: the characters right beside it, '' for a space or an end of the text. */
+    type Mark = { token: string; from: number; to: number; before: string; after: string }
+    const marks: Mark[] = []
+    let old = ''
+    let last = 0
+    const read = (text: string) => (old += text.replace(/\s/g, ''))
+    for (const m of masked.matchAll(/(?:==((?:(?!==|\uE000).)+)==)?(\uE000\d+\uE001)/g)) {
+        read(masked.slice(last, m.index))
+        const from = old.length
+        read(m[1] ?? '')
+        last = m.index + m[0].length
+        const beside = (i: number) => (masked[i] ?? '').trim()
+        marks.push({ token: m[2], from, to: old.length, before: beside(m.index - 1), after: beside(last) })
+    }
+    read(masked.slice(last))
+
+    // where each character that is no space sits in `next`
+    const at = [...next.matchAll(/\S/g)].map(m => m.index)
+    const same = (i: number, j: number) => old[i] === next[at[j]]
+    const most = Math.min(old.length, at.length)
+    let head = 0
+    while (head < most && same(head, head)) head++
+    let tail = 0
+    while (tail < most - head && same(old.length - 1 - tail, at.length - 1 - tail)) tail++
+    const beside = (i: number) => (next[i] ?? '').trim()
+    const joins = (i: number) => /^[\p{L}\p{N}\p{M}_]{2}/u.test(next.slice(i - 1, i + 1))
+    /** The space a comment on no words needs before it at `i`: the one it had, or one that keeps it off a
+     *  % or ==, as in `needsPad`. */
+    const leadOf = (before: string, i: number) => (!before || /(?:%|==)$/.test(next.slice(0, i)) ? ' ' : '')
+    /** The place in `next` of the old characters `from`..`to`, or null when they changed. */
+    const placeOf = ({ from, to, before, after }: Mark): Range | null => {
+        // a comment on no words sits after the character before it
+        const first = from === to ? from - 1 : from
+        const shift = to <= head ? 0 : first >= old.length - tail ? at.length - old.length : null
+        if (shift === null || first < 0) return null
+        const end = at[to - 1 + shift] + 1
+        const start = from === to ? end : at[first + shift]
+        const kept = beside(end) === after
+        // on no words: what follows it is still a space, or still runs on from it
+        if (from === to) return beside(end) === '' || (kept && !leadOf(before, end)) ? { from: end, to: end } : null
+        // on words: they are no part of a longer word that was not there before
+        const grew = joins(end) && !kept
+        const led = start > 0 && joins(start) && beside(start - 1) !== before
+        return grew || led ? null : { from: start, to: end }
+    }
+
+    let out = next
+    const loose: string[] = []
+    for (const mark of marks.reverse()) {
+        const place = placeOf(mark)
+        if (!place) loose.unshift(mark.token)
+        else if (place.from === place.to) {
+            out = applyChange(out, { ...place, insert: leadOf(mark.before, place.from) + mark.token })
+        } else out = applyChange(out, { ...place, insert: `==${next.slice(place.from, place.to)}==${mark.token}` })
+    }
+    return [out, ...loose].join(' ')
 }
 
 export function formatCommentsForAgent(

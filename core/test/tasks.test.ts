@@ -778,3 +778,64 @@ test('the next occurrence of a recurring task carries no done date', () => {
     ])
         expect(out.split('\n')[0]).toBe('- [ ] a [every week] [due 2026-01-08]')
 })
+
+const COMMENTED = '- [ ] call ==the bank==%%which one? [high] [due 2026-01-01]%% [due 2026-09-14] #home %%[ai] ok [done 2026-01-01]%%'
+
+test('a task shows its words without their comments, and reads no field inside one', () => {
+    const t = parseTaskLine(COMMENTED, 'a.md', 0)!
+    expect(t.description).toBe('call the bank #home')
+    expect([t.due, t.priority, t.done, t.tags]).toEqual(['2026-09-14', 'none', undefined, ['home']])
+    expect(t.raw).toBe(COMMENTED)
+})
+
+test('writing a task keeps its comments as they are', () => {
+    const moved = '- [ ] call ==the bank==%%which one? [high] [due 2026-01-01]%% #home %%[ai] ok [done 2026-01-01]%% [due 2026-10-01]'
+    expect(setTaskLineDate(COMMENTED, 'due', '2026-10-01')).toBe(moved)
+    expect(updateTaskLineFields(COMMENTED, { description: 'call the bank #home', due: '2026-10-01' })).toBe(moved)
+    const done = applyTaskToggle(COMMENTED, 0, undefined, '2026-09-15')
+    expect(done).toBe(`${COMMENTED.replace('[ ]', '[x]')} [done 2026-09-15]`)
+    expect(applyTaskToggle(done, 0, undefined, '2026-09-15')).toBe(COMMENTED)
+    const weekly = '- [ ] a %%was [due 2026-01-01]%% [due 2026-09-14] [every week]'
+    expect(applyTaskToggle(weekly, 0, undefined, '2026-09-15').split('\n')[0]).toBe(
+        '- [ ] a %%was [due 2026-01-01]%% [due 2026-09-21] [every week]',
+    )
+})
+
+test('new words for a task carry its comments over', () => {
+    const line = '- [ ] call ==the bank==%%which?%% now %%soon%% [high]'
+    const say = (l: string, description: string) => updateTaskLineFields(l, { description }).slice('- [ ] '.length)
+    // on words that stay as they are, wherever else the new ones hold the same word
+    expect(say(line, 'ring the bank now')).toBe('ring ==the bank==%%which?%% now %%soon%% [high]')
+    expect(say(line, 'call the bank now or later')).toBe('call ==the bank==%%which?%% now %%soon%% or later [high]')
+    expect(say('- [ ] a bank or the ==bank==%%w%%', 'a bank, or the bank')).toBe('a bank, or the ==bank==%%w%%')
+    // on words that changed: at the end, so a link, code or a longer word is left whole
+    expect(say('- [ ] go to ==bank==%%w%%', 'go to http://bank.com')).toBe('go to http://bank.com %%w%%')
+    expect(say('- [ ] go to ==bank==%%w%%', 'go to banks')).toBe('go to banks %%w%%')
+    expect(say('- [ ] it ==is==%%sure%% ok', 'this is ok')).toBe('this ==is==%%sure%% ok')
+    expect(say('- [ ] ==is==%%sure%% ok', 'this ok')).toBe('this ok %%sure%%')
+    expect(say('- [ ] pay ==[due 2026-09-14]==%%sure?%%', 'pay the rent')).toBe('pay %%sure?%% the rent [due 2026-09-14]')
+    // a comment beside a word that grew, or a gap that closed
+    expect(say('- [ ] water plant %%n%%', 'water plants')).toBe('water plants %%n%%')
+    expect(say('- [ ] call bob %%c%%', 'call bob, tonight')).toBe('call bob, tonight %%c%%')
+    expect(say('- [ ] pay %%c%% rent', 'payment')).toBe('payment %%c%%')
+    expect(say('- [ ] ==bank==%%w%% s', 'banks')).toBe('banks %%w%%')
+    expect(say('- [ ] pay %%c%% rent', 'pay rent today')).toBe('pay %%c%% rent today')
+    // marks in the new words that would take the comment's
+    expect(say('- [ ] run ==a==%%which%% x', '50%% b')).toBe('%%which%% 50%% b')
+    expect(say('- [ ] run %%x%%', 'use `%%')).toBe('%%x%% use `%%')
+    expect(updateTaskLineFields(line, { description: 'pay rent 5%' })).toBe('- [ ] pay rent 5% %%which?%% %%soon%% [high]')
+})
+
+test('a comment on a field that goes stays, without empty marks', () => {
+    const line = '- [ ] pay ==[due 2026-09-14]==%%sure?%%'
+    expect(parseTaskLine(line, 'a.md', 0)!.due).toBe('2026-09-14')
+    expect(setTaskLineDate(line, 'due', '2026-10-01')).toBe('- [ ] pay %%sure?%% [due 2026-10-01]')
+    expect(updateTaskLineFields(line, { due: null })).toBe('- [ ] pay %%sure?%%')
+    // a comment inside the brackets: no field to read, so a new one takes effect
+    const inside = '- [ ] rent [due ==2026-09-14==%%why%%]'
+    expect(parseTaskLine(inside, 'a.md', 0)!.due).toBeUndefined()
+    expect(parseTaskLine(setTaskLineDate(inside, 'due', '2026-10-01'), 'a.md', 0)!.due).toBe('2026-10-01')
+    expect(parseTaskLine('- [ ] x [every week %%why%%]', 'a.md', 0)!.recurrence).toBeUndefined()
+    // marks that were there before stay as they were
+    expect(applyTaskToggle('- [ ] ==%%note%%a', 0, 'x', '2026-09-15')).toBe('- [x] ==%%note%%a [done 2026-09-15]')
+})

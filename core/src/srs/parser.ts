@@ -1,6 +1,7 @@
 import type { ParsedCard, SchedulingInfo } from './types'
 import { parseScheduling, SR_COMMENT_RE, stripScheduling } from './scheduler'
 import { readFences, type Fences } from '../codeFences'
+import { stripCommentsByLine } from '../noteComments'
 
 const BASE_TAG = 'flashcards'
 export const CLOZE_RE = /==[^=]+==|\{\{[^}]+\}\}|\*\*[^*]+\*\*/g
@@ -92,7 +93,7 @@ function opensAgain(fence: string[]): boolean {
 function holdsCards(lines: string[], scheduled: boolean): boolean {
     const last = lines.at(-1)
     const claimed = !scheduled && last !== undefined && isScheduleLine(last)
-    return parseCards(lines.join('\n')).some(c => {
+    return parseText(lines.join('\n')).some(c => {
         if (c.type === 'multi-basic' || c.type === 'multi-reversed') return true
         if (c.scheduling.length > 0) return c.inlineSchedule || scheduled
         if (c.type === 'cloze' || claimed) return false
@@ -180,8 +181,20 @@ function countCloze(text: string): number {
     return m ? m.length : 0
 }
 
-/** Parse all flashcards out of a note body, in document order. */
+/** Parse all flashcards out of a note body, in document order. Comments are no part of a card; the line
+ *  numbers of a card are the body's own. */
 export function parseCards(body: string): ParsedCard[] {
+    if (!body.includes('%%')) return parseText(body)
+    const { text, lines } = stripCommentsByLine(body)
+    return parseText(text).map(card => ({
+        ...card,
+        startLine: lines[card.startLine].first,
+        endLine: lines[card.endLine].last,
+        scheduleLine: lines[card.scheduleLine]?.first ?? -1,
+    }))
+}
+
+function parseText(body: string): ParsedCard[] {
     const cards: ParsedCard[] = []
     const allLines = body.split('\n')
     const fences = readFences(allLines.map(l => l.replace(/\r$/, '')))

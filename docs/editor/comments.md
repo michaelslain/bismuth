@@ -62,7 +62,7 @@ Open the thread. The reply field is its last branch, and the opening comment's l
 
 - **Reply.** Type in the `reply` field (or click the reply icon to jump to it) and press Enter. Your reply is stored with a `[user]` tag.
 - **Edit an entry.** Click its text, change it, and press Enter. Escape cancels the edit.
-- **Resolve.** Press `[x]`. The comment is removed and, for an attached comment, its words stay as plain text. Resolving an inline comment also removes the space that padded it, or its whole line when it stood alone.
+- **Resolve.** Press `[x]`. The comment is removed and, for an attached comment, its words stay as plain text. Everything else in the note stays as you wrote it: the spaces around the comment, and the line it stood alone on, which is left blank. The one space that goes is the one Bismuth puts between a comment and a `%` or `==` right before it, where the marks would otherwise run together.
 
 Adding, replying, editing and resolving are each one undo step.
 
@@ -110,10 +110,13 @@ Rendered note text never shows a comment, and attached words appear as plain tex
 
 - rendered note bodies and table cells
 - embedded notes
-- base card faces and flashcards
+- base card faces and flashcards, where a comment is never read as a card or as part of one, unless it holds a blank line
+- a task's words in task lists, where a `[due …]` or another field inside a comment does not count
 - HTML, PDF and PNG exports
 
 A Markdown export writes the note source unchanged, so its comments stay in the file. Code and math keep their `%%` text, as they do in the editor.
+
+Reviewing a card, ticking a task, or changing its dates keeps the comments on it. When you reword a task, a comment on words that did not change stays on them, and any other goes to the end of the task.
 
 ## What goes wrong?
 
@@ -125,7 +128,7 @@ A Markdown export writes the note source unchanged, so its comments stay in the 
 
 ## How it works
 
-`core/src/noteComments.ts` is the pure module that owns the syntax. `parseComments` scans the note once, skipping the frontmatter and fenced-code ranges from `blockRanges` and inline code and math spans, and returns each comment's number, offsets, anchor, entries and line. The change builders (`addCommentChange`, `replyChange`, `editEntryChange`, `resolveChange`) each return one text change, so every caller applies a comment edit the same way. `addCommentChange` reparses its own result and throws when the comment would not come back as one more comment. `stripComments` removes comments and anchor marks for rendering, and `formatCommentsForAgent` writes the numbered block the AI reads.
+`core/src/noteComments.ts` is the pure module that owns the syntax. `parseComments` scans the note once, skipping the frontmatter and fenced-code ranges from `blockRanges` and inline code and math spans, and returns each comment's number, offsets, anchor, entries and line. The change builders (`addCommentChange`, `replyChange`, `editEntryChange`, `resolveChange`) each return one text change, so every caller applies a comment edit the same way. `addCommentChange` reparses its own result and throws when the comment would not come back as one more comment. `resolveChange` takes back only what `addCommentChange` wrote. `stripComments` removes comments and anchor marks for rendering, with the space or the line a comment had to itself; `stripCommentsByLine` also says which lines of the note each line came from, so the card parser (`core/src/srs/parser.ts`) can write a schedule back. `editAroundComments` runs a task line edit (`core/src/tasks.ts`, `core/src/taskEdit.ts`) with the comments out of its reach, and `formatCommentsForAgent` writes the numbered block the AI reads.
 
 `app/src/editor/comments.ts` is the CodeMirror extension: a state field of the parsed comments, the `[n]` marker and accent-fill decorations, the click handlers, `addCommentCommand` and `addCommentInLastEditor`, and a layer that hands the threads their snapshot. Every write is one transaction with its own undo step. `CommentCard.tsx` is one thread (gutter, opening comment, tree of replies, reply field), `CommentWords.tsx` draws one entry's author mark and renders its text through `ui/NoteProse`, and the fields are `ui/MarkdownField` with `oneRow`. The thread's rows run on `--prose-row`, the note's own line, and its stylesheet takes back the note editor's scroller and content padding, which a CodeMirror theme otherwise passes to every editor nested inside it. `CommentMargin.tsx` places margin threads after the prose column and the narrow-pane popover, and `commentStack.ts` stacks overlapping threads and decides whether a pane is wide enough. The context-menu row is in `contextMenu.ts`; the `add-comment` id is in `KEYBINDING_CATALOG` (`core/src/keybindings.ts`) and `COMMAND_CATALOG` (`core/src/commands.ts`).
 

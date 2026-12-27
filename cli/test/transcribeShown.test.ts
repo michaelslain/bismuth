@@ -1,8 +1,9 @@
 // A real `bismuth transcribe` process and a real server on the same vault: the app's list of what is
 // running shows the run, its pages move, and it goes when the run ends or is killed. The on-device
-// reader is a shell script that waits for a file before it answers each page.
+// reader is a shell script that waits for a file before it answers each page, and gives up once the
+// run that started it or the folder it watches is gone.
 import { afterEach, expect, test } from 'bun:test'
-import { chmodSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createServer } from '../../core/src/server'
 import { readRunRecords } from '../../core/src/runRegistry'
@@ -23,7 +24,7 @@ async function setUp() {
     writeFileSync(join(vault, 'a.pdf'), await pdfOfWidths([100, 100, 100, 100]))
     const helper = join(gates, 'vision.sh')
     // vision.sh <file> [--pages <n>]: with no pages it is asked for the whole file, and never answers
-    writeFileSync(helper, `#!/bin/sh\nwhile [ ! -e "${gates}/\${3:-all}" ]; do sleep 0.02; done\necho "[{\\"page\\":$3,\\"text\\":\\"words $3\\",\\"confidence\\":0.9}]"\n`)
+    writeFileSync(helper, `#!/bin/sh\necho $$ > "${gates}/pid.tmp" && mv "${gates}/pid.tmp" "${gates}/pid"\nwhile [ ! -e "${gates}/\${3:-all}" ]; do\n  [ -d "${gates}" ] && kill -0 $PPID 2>/dev/null || exit 1\n  sleep 0.02\ndone\necho "[{\\"page\\":$3,\\"text\\":\\"words $3\\",\\"confidence\\":0.9}]"\n`)
     chmodSync(helper, 0o755)
     const run = (file: string) =>
         Bun.spawn([process.execPath, 'run', CLI, 'transcribe', file, '--engine', 'on-device', '--vault', vault], {
@@ -44,7 +45,7 @@ async function setUp() {
         }
         return { server, at, until }
     }
-    return { vault, open: (n: number) => writeFileSync(join(gates, String(n)), ''), run, serve }
+    return { vault, gates, helper, open: (n: number) => writeFileSync(join(gates, String(n)), ''), run, serve }
 }
 const done = (list: TranscribeJobState[]) => list[0]?.pages.filter(p => p.status === 'done').length
 
@@ -97,5 +98,40 @@ test.skipIf(process.platform === 'win32')('a killed one leaves the list, and an 
     } finally {
         proc.kill(9)
         server.stop(true)
+    }
+}, 30_000)
+
+const alive = (pid: number) => {
+    try {
+        process.kill(pid, 0)
+        return true
+    } catch {
+        return false
+    }
+}
+const soon = async (ok: () => boolean, ms = 10_000) => {
+    for (const t = Date.now(); !ok() && Date.now() - t < ms; ) await Bun.sleep(20)
+    return ok()
+}
+
+test.skipIf(process.platform === 'win32')('the stand-in reader stops when its run is killed and when its folder goes', async () => {
+    const killed = await setUp()
+    const proc = killed.run('a.pdf')
+    try {
+        expect(await soon(() => existsSync(join(killed.gates, 'pid')))).toBe(true)
+    } finally {
+        proc.kill(9)
+    }
+    const pid = Number(readFileSync(join(killed.gates, 'pid'), 'utf8'))
+    expect(await soon(() => !alive(pid))).toBe(true)
+
+    const swept = await setUp()
+    const reader = Bun.spawn([swept.helper, 'a.pdf'], { stdout: 'ignore', stderr: 'ignore' })
+    try {
+        expect(await soon(() => existsSync(join(swept.gates, 'pid')))).toBe(true)
+        rmSync(swept.gates, { recursive: true })
+        expect(await soon(() => reader.exitCode !== null)).toBe(true)
+    } finally {
+        reader.kill(9)
     }
 }, 30_000)

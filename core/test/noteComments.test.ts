@@ -9,6 +9,7 @@ import {
     replyChange,
     resolveChange,
     stripComments,
+    stripCommentsByLine,
 } from '../src/noteComments'
 
 describe('parseComments', () => {
@@ -163,11 +164,13 @@ describe('changes', () => {
         expect(applyChange(e0, resolveChange(e0, 1))).toBe('x big y')
     })
 
-    test('resolve inline removes the comment and its padding', () => {
-        const md = 'a %%c%%\nb'
-        expect(applyChange(md, resolveChange(md, 1))).toBe('a\nb')
-        const own = 'a\n%%c%%\nb'
-        expect(applyChange(own, resolveChange(own, 1))).toBe('a\nb')
+    test('resolve keeps the spaces and the line around a comment', () => {
+        const resolved = (md: string) => applyChange(md, resolveChange(md, 1))
+        expect(resolved('a %%c%%\nb')).toBe('a \nb')
+        expect(resolved('one\n%%c%%\ntwo')).toBe('one\n\ntwo')
+        expect(resolved('  %%c%%  - item')).toBe('    - item')
+        expect(resolved('a %%c%% b')).toBe('a  b')
+        expect(resolved('one  %%c%%\r\ntwo')).toBe('one  \r\ntwo')
     })
 
     test('%% and newlines in written text are neutralised', () => {
@@ -332,5 +335,65 @@ describe('a comment that would not come back as itself is refused', () => {
         const next = applyChange(md, addCommentChange(md, { from: 10, to: 10 }, 'c', 'ai'))
         expect(next).toBe('my ==own== %%[ai] c%%')
         expect(applyChange(next, resolveChange(next, 1))).toBe(md)
+    })
+})
+
+describe('resolving gives back the note as it was before the comment', () => {
+    test('at every spot a comment can go', () => {
+        const notes = [
+            'one\n\ntwo\n',
+            '    - item  with   gaps \n\t\n  \nlast  \nline',
+            ' 50% up, 5%  and ==mine== or ==mine==\n==hl== ',
+            'a\r\n\r\nb  \r\n',
+            'half %% of it',
+            'a === b ==% c',
+            'x %%one%% y%%two%%\n==z==%%three%% 9% %%four%% ==hl== %%five%%=1',
+        ]
+        for (const md of notes) {
+            const before = parseComments(md)
+            for (let at = 0; at <= md.length; at++) {
+                let change
+                try {
+                    change = addCommentChange(md, { from: at, to: at }, 'c', 'user')
+                } catch {
+                    continue
+                }
+                const next = applyChange(md, change)
+                const added = parseComments(next).find(c => c.to === change.from + change.insert.length)!
+                expect(added.anchor).toBeNull()
+                expect(applyChange(next, resolveChange(next, added.n))).toBe(md)
+                expect(parseComments(next)).toHaveLength(before.length + 1)
+            }
+        }
+    })
+    test('one of two comments side by side leaves the other whole', () => {
+        for (const start of ['50%', '==hl==', 'word', '==50%==%%w%%']) {
+            const at = { from: start.length, to: start.length }
+            const one = applyChange(start, addCommentChange(start, at, 'x', 'user'))
+            const end = { from: one.length, to: one.length }
+            const two = applyChange(one, addCommentChange(one, end, 'y', 'user'))
+            const texts = (md: string) => parseComments(md).map(c => c.entries[0].text)
+            for (const n of parseComments(two).map(c => c.n)) {
+                const left = texts(two).filter((_, i) => i !== n - 1)
+                const md = applyChange(two, resolveChange(two, n))
+                expect(texts(md)).toEqual(left)
+                expect(parseComments(md).filter(c => c.anchor).length).toBe(start.includes('%%w') && n > 1 ? 1 : 0)
+            }
+        }
+    })
+})
+
+describe('stripCommentsByLine', () => {
+    test('the text is stripComments, each line with the lines it was read from', () => {
+        const md = 'a\n%%gone%%\nb %%over\ntwo%% c\n==d==%%x%%\n%%y\nz%%'
+        const { text, lines } = stripCommentsByLine(md)
+        expect(text).toBe(stripComments(md))
+        expect(text).toBe('a\nb c\nd\n')
+        expect(lines).toEqual([
+            { first: 0, last: 0 },
+            { first: 2, last: 3 },
+            { first: 4, last: 4 },
+            { first: 6, last: 6 },
+        ])
     })
 })

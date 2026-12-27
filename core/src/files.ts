@@ -12,6 +12,9 @@ import {
     utimesSync,
     linkSync,
     readFileSync,
+    openSync,
+    readSync,
+    closeSync,
     constants,
 } from 'node:fs'
 import { access, open, readdir, rm, stat } from 'node:fs/promises'
@@ -401,8 +404,27 @@ export function fileExists(root: string, rel: string): boolean {
     return existsSync(resolveInVault(root, rel))
 }
 
-/** Give a note new contents, whole or not at all (atomicWrite.ts). `mustExist`: the caller has just read it,
- *  so a note that is gone by now was moved, and is not made again (ENOENT). */
+/** Whether a file starts with a UTF-8 byte order mark. */
+function startsWithBom(full: string): boolean {
+    let fd: number
+    try {
+        fd = openSync(full, 'r')
+    } catch {
+        return false
+    }
+    try {
+        const head = Buffer.alloc(3)
+        return readSync(fd, head, 0, 3, 0) === 3 && head.equals(Buffer.from([0xef, 0xbb, 0xbf]))
+    } catch {
+        return false
+    } finally {
+        closeSync(fd)
+    }
+}
+
+/** Give a note new contents, whole or not at all (atomicWrite.ts). A byte order mark the file starts with
+ *  stays: `readNote` leaves it out of the text, so no caller has it to write back. `mustExist`: the caller
+ *  has just read it, so a note that is gone by now was moved, and is not made again (ENOENT). */
 export async function writeNote(
     root: string,
     rel: string,
@@ -416,7 +438,8 @@ export async function writeNote(
         if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
     })
     const before = fileKey(full)
-    await replaceFileAtomic(full, contents, opts)
+    const bom = !contents.startsWith('\uFEFF') && startsWithBom(full) ? '\uFEFF' : ''
+    await replaceFileAtomic(full, bom + contents, opts)
     noteWritten(full, before)
 }
 

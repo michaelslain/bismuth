@@ -4,6 +4,7 @@ import { parseFrontmatter } from '../frontmatter'
 import { extractTags } from '../tags'
 import { createError } from '../error'
 import { holdNote } from '../noteWriteLock'
+import { commentsInBlocks, editAroundComments } from '../noteComments'
 import { parseCards, deckPathsFromTags, CLOZE_RE } from './parser'
 import {
     schedule,
@@ -242,18 +243,28 @@ function rewriteCardSchedule(
     srComment: string,
 ): string {
     const lines = body.split('\n')
+    // A comment can put the end of a card's line on a later line of the note, and may quote a schedule
+    // of its own, which is not the card's.
+    const comments = commentsInBlocks(body)
+    const offset = (line: number) => lines.slice(0, line).reduce((n, l) => n + l.length + 1, 0)
+    const rewrite = (first: number, last: number, edit: (text: string) => string) => {
+        const range = { from: offset(first), to: offset(last) + lines[last].length }
+        lines.splice(first, last - first + 1, editAroundComments(body, edit, { range, comments }))
+    }
     if (pc.inlineSchedule) {
-        const i = pc.startLine
-        const clean = stripScheduling(lines[i])
-        lines[i] = `${clean} ${srComment}`
+        rewrite(pc.startLine, pc.endLine, text => `${stripScheduling(text)} ${srComment}`)
     } else if (pc.scheduleLine >= 0 && pc.scheduleLine < pc.endLine) {
         // written inside the answer's code fence by an earlier review: it moves below the card
         lines.splice(pc.endLine + 1, 0, srComment)
         const rest = stripScheduling(lines[pc.scheduleLine]).replace(/^ /, '')
         lines.splice(pc.scheduleLine, 1, ...(rest.trim() ? [rest] : []))
     } else if (pc.scheduleLine >= 0) {
-        const rest = stripScheduling(lines[pc.scheduleLine]).trim()
-        lines[pc.scheduleLine] = rest ? `${srComment} ${rest}` : srComment
+        // the whole of a comment that ends or starts on the schedule's line, so nothing lands inside it
+        let first = pc.scheduleLine
+        while (comments.some(c => c.from < offset(first) && c.to > offset(first))) first--
+        let last = pc.scheduleLine
+        while (comments.some(c => c.from < offset(last + 1) && c.to >= offset(last + 1))) last++
+        rewrite(first, last, text => `${srComment} ${stripScheduling(text).trim()}`.trimEnd())
     } else {
         lines.splice(pc.endLine + 1, 0, srComment)
     }

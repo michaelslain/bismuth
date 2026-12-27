@@ -25,6 +25,7 @@ import {
 } from './taskFields'
 import { TASK_LINE, parseTaskLine, extractTasks } from './taskParse'
 import { readFences } from './codeFences'
+import { editAroundComments } from './noteComments'
 import type { Task } from './taskParse'
 
 export type TaskStatus = 'todo' | 'done' | 'in-progress' | 'cancelled' | 'other'
@@ -51,20 +52,23 @@ function advanceRecurringBody(
     body: string,
     rule: string,
 ): { body: string; advanced: boolean } {
-    let out = body
     let advanced = false
-    // Only the schedulable dates roll forward — done/created/cancelled never recur.
-    for (const key of ['due', 'scheduled', 'start'] as const) {
-        const re = new RegExp(`\\[${key} (\\d{4}-\\d{2}-\\d{2})\\]`)
-        const m = re.exec(out)
-        if (m) {
-            const next = advanceDateByRecurrence(m[1], rule)
-            if (next) {
-                out = out.replace(m[0], formatDateField(key, next))
-                advanced = true
+    const out = editAroundComments(body, b => {
+        let out = b
+        // Only the schedulable dates roll forward — done/created/cancelled never recur.
+        for (const key of ['due', 'scheduled', 'start'] as const) {
+            const re = new RegExp(`\\[${key} (\\d{4}-\\d{2}-\\d{2})\\]`)
+            const m = re.exec(out)
+            if (m) {
+                const next = advanceDateByRecurrence(m[1], rule)
+                if (next) {
+                    out = out.replace(m[0], formatDateField(key, next))
+                    advanced = true
+                }
             }
         }
-    }
+        return out
+    })
     return { body: out, advanced }
 }
 
@@ -93,11 +97,16 @@ const DONE_ANY = new RegExp(DONE_SOURCE)
 const DONE_ANY_ALL = new RegExp(DONE_SOURCE, 'g')
 
 function stripDone(body: string): string {
-    return body.replace(DONE_ANY_ALL, '').trimEnd()
+    return editAroundComments(body, b => b.replace(DONE_ANY_ALL, '').trimEnd())
 }
 
 function withDone(body: string, today: string): string {
-    return DONE_ANY.test(body)
+    let done = false
+    editAroundComments(body, b => {
+        done = DONE_ANY.test(b)
+        return b
+    })
+    return done
         ? body.trimEnd()
         : `${body.trimEnd()} ${formatDateField('done', today)}`
 }
@@ -180,7 +189,7 @@ export function setTaskLineDate(
     const bracketRe = new RegExp(
         `\\s*(?<!\\[)\\[${field} \\d{4}-\\d{2}-\\d{2}\\](?!\\()`,
     )
-    const stripped = body.replace(bracketRe, '').trimEnd()
+    const stripped = editAroundComments(body, b => b.replace(bracketRe, '').trimEnd())
     return `${indent}- [${statusChar}] ${stripped} ${formatDateField(field, iso)}${cr}`
 }
 

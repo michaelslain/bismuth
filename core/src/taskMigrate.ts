@@ -6,6 +6,7 @@
 import { parseTaskLine, type Task } from './tasks'
 import { readLegacyLine, hasLegacySignifier } from './taskLegacy'
 import { DATE_KEYS, formatDateField } from './taskFields'
+import { readFields } from './taskParse'
 
 function sameTags(before: string[], after: string[]): boolean {
     if (before.length !== after.length) return false
@@ -27,7 +28,8 @@ function sameTags(before: string[], after: string[]): boolean {
 // migration report names the line for a human to look at.
 export function fieldsSurvived(before: Task, after: Task): boolean {
     if (before.statusChar !== after.statusChar) return false
-    if (before.description !== after.description) return false
+    // the legacy reader keeps a comment in the description; `parseTaskLine` does not
+    if (readFields(before.description).rest !== after.description) return false
     if (before.priority !== after.priority) return false
     if (before.recurrence !== after.recurrence) return false
     if (!sameTags(before.tags, after.tags)) return false
