@@ -15,7 +15,7 @@ import { DEFAULT_DAEMON_IDENTITY } from '../src/daemon/persona.ts'
 import { buildCodexEnv } from '../src/daemon/codexSession.ts'
 import type { VaultContext } from '../src/lib/config.ts'
 import { ownerTokenDenyPath } from '../../core/src/ownerToken.ts'
-import { buildSandboxDenyPaths } from '../../core/src/visibility.ts'
+import { claudeSandboxDenyRead } from '../../core/src/visibility.ts'
 import {
     BISMUTH_BIN_DIR,
     HOST_CLAUDE_SESSION_VARS,
@@ -276,11 +276,12 @@ test('buildQueryOptions: sandbox.filesystem.denyRead covers the owner-token run 
 // Claude Code's sandbox limits writes to the vault and temp, so a run told to save a file to Downloads is
 // refused there without this. Only that folder, and the denies stay as they are.
 test('buildQueryOptions: a restricted vault can write to ~/Downloads and nothing wider', () => {
-    const entries = [{ rel: 'secret.md', abs: '/vault/secret.md' }]
+    const entries = [{ rel: 'secret [1].md', abs: '/vault/secret [1].md' }]
     const o = buildQueryOptions(ctx, undefined, undefined, { persona: 'x' }, entries)
     const fs = o.sandbox?.filesystem
     expect(fs?.allowWrite).toEqual([join(homedir(), 'Downloads')])
-    expect(fs?.denyRead).toEqual(buildSandboxDenyPaths(entries, ctx.root))
+    expect(fs?.denyRead).toEqual(claudeSandboxDenyRead(entries, ctx.root))
+    expect(fs?.denyRead).toContain('/vault/secret ?1?.md')
 })
 
 test('buildQueryOptions resumes an existing session unless newSession is set', () => {

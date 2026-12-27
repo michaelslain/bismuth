@@ -37,7 +37,7 @@ import {
 } from '../src/chat'
 import { whichClaude } from '../src/claudeWhich'
 import {
-    buildSandboxDenyPaths,
+    claudeSandboxDenyRead,
     sandboxFailIfUnavailable,
     visibilityRefusalMessage,
 } from '../src/visibility'
@@ -622,13 +622,14 @@ describe("buildChatSandboxOption (the value spawnChatQuery's sandbox option is b
     // an unrestricted vault's chat, with no sandbox, can. Only that folder: a write to ~/Library or a
     // shell rc file would run code outside the sandbox that could read hidden notes.
     test('allowWrite adds ~/Downloads and nothing wider, beside an unchanged denyRead', () => {
-        const entries = [{ rel: 'secret.md', abs: '/vault/secret.md' }]
+        const entries = [{ rel: 'secret [1].md', abs: '/vault/secret [1].md' }]
         const o = buildChatSandboxOption(entries, '/vault')
         const fs = o?.filesystem as
             | { denyRead?: string[]; allowWrite?: string[] }
             | undefined
         expect(fs?.allowWrite).toEqual([join(homedir(), 'Downloads')])
-        expect(fs?.denyRead).toEqual(buildSandboxDenyPaths(entries, '/vault'))
+        expect(fs?.denyRead).toEqual(claudeSandboxDenyRead(entries, '/vault'))
+        expect(fs?.denyRead).toContain('/vault/secret ?1?.md')
     })
 })
 

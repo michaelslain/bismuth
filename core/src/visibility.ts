@@ -935,6 +935,13 @@ async function walkDenyEntries(
     //    matched nothing at all. Vaults under /Users are unaffected, which is why this hid so well.
     //  - a link to a FILE outside the vault (target). One to a file of this vault gives no alias: that
     //    file is an entry of its own when it is hidden, and a link in a hidden folder leaves it visible.
+    //    Nor does one to a file that a visible path of the vault leads to as well: the person shows that
+    //    file by that path. The walk cannot tell a link the person made from one an agent's script made.
+    const shown = new Set(
+        resolved
+            .filter(f => isVisibleToChannel(f.visibility, channel))
+            .map(f => f.target ?? f.canonicalAbs),
+    )
     const entries: DenyEntry[] = (
         resolved
             .filter(f => !isVisibleToChannel(f.visibility, channel))
@@ -947,7 +954,7 @@ async function walkDenyEntries(
                     ...new Set([
                         f.canonicalAbs,
                         join(root, f.rel),
-                        ...(f.target !== undefined && !f.target.startsWith(join(canonicalRoot, sep)) ? [f.target] : []),
+                        ...(f.target !== undefined && !f.target.startsWith(join(canonicalRoot, sep)) && !shown.has(f.target) ? [f.target] : []),
                     ]),
                 ].filter(a => a !== f.abs)
                 return {
@@ -1112,11 +1119,12 @@ async function chatDenyEntries(
  * tool does NOT consistently resolve a relative `file_path` against an absolute deny pattern — a
  * model asked to read "secret.md in the current directory" may call Read with `file_path:
  * "secret.md"` (bare relative) just as often as the fully-resolved absolute path, and a deny rule
- * keyed on only one form silently fails to match the other.
+ * keyed on only one form silently fails to match the other. An alias is written `//path`, from the root of
+ * the disk: its place may lie outside the vault, where Claude Code would read `/path` as one inside it.
  */
 export function buildManagedSettingsDeny(entries: DenyEntry[]): string[] {
     return entries.flatMap(e => {
-        const paths = [e.rel, ...absForms(e)].flatMap(rulePaths)
+        const paths = [e.rel, e.abs, ...(e.aliases ?? []).map(a => (a.startsWith('/') ? `/${a}` : a))].flatMap(rulePaths)
         // a folder entry covers what is in it, too
         return (e.kind === 'runs' || e.kind === 'folder' ? paths.flatMap(p => [p, `${p}/**`]) : paths).flatMap(toolRules)
     })
@@ -1442,12 +1450,11 @@ export function sandboxDenyRead(
 /**
  * What an agent's own shell may not write either: the hidden files, the git history and the run records. A
  * sandbox that refuses a read does not refuse a write, and a script could overwrite what it cannot see.
- * Claude Code also takes the `Edit` rules of {@link buildAgentDeny} for its sandbox's writes, but those miss
- * the real place of a file reached through a link. Where {@link sandboxAllowWrite} opens that place, macOS
- * would let a script overwrite the file, or rename it and read it under the new name.
+ * Where {@link sandboxAllowWrite} opens the real place of a file reached through a link, macOS would
+ * otherwise let a script overwrite the file, or rename it and read it under the new name.
  *
- * On Linux the sandbox stands a file in for a missing path, so there only what exists is named. On macOS it
- * reads a path as a pattern, where `[1]` is the one character `1`, so a bracket is left to `?` as well.
+ * On Linux the sandbox stands a file in for a missing path, so there only what exists is named. On macOS
+ * {@link pinnedFolders} are named too; on Linux a denied file stays closed when a folder above it is renamed.
  */
 export function sandboxDenyWrite(
     entries: DenyEntry[],
@@ -1456,7 +1463,46 @@ export function sandboxDenyWrite(
 ): string[] {
     if (unseenForms(entries).length === 0 && !entries.some(isNoteEntry)) return []
     const paths = [...absDenyPaths(entries), ...gitHistoryPaths(vaultRoot, entries), ...RUN_FOLDERS.flatMap(r => bothSpellings(join(vaultRoot, r)))]
-    return Array.from(new Set(platform === 'darwin' ? paths.flatMap(p => [p, p.replace(/[[\]]/g, '?')]) : paths.filter(p => existsSync(p))))
+    if (platform !== 'darwin') return sandboxForms(paths.filter(p => existsSync(p)), platform)
+    // a hidden folder that holds nothing yet is held itself, for what arrives in it while the session runs
+    const held = [...paths, ...unseenForms(entries).map(folder => join(folder, 'any'))]
+    return [...sandboxForms(paths, platform), ...pinnedFolders(held, vaultRoot).map(bracketsOpen)]
+}
+
+/** What Claude Code's sandbox takes for a pattern in a path. */
+const SANDBOX_PATTERN = /[[\]*?]/
+
+const bracketsOpen = (path: string): string => path.replace(/[[\]]/g, '?')
+
+/**
+ * `paths` as Claude Code's sandbox needs them. It reads a path with a pattern character as a pattern, where
+ * `[1]` is the one character `1`, so such a path is listed with its brackets left to `?` as well. On macOS a
+ * pattern may match a folder and not what is in it, so `/**` is listed too.
+ */
+function sandboxForms(paths: string[], platform: NodeJS.Platform): string[] {
+    return Array.from(new Set(paths.flatMap(p => {
+        if (!SANDBOX_PATTERN.test(p)) return [p]
+        const any = bracketsOpen(p)
+        return platform === 'darwin' ? [p, any, `${any}/**`] : [p, any]
+    })))
+}
+
+/**
+ * The folders outside the vault that hold one of `paths` and have a pattern character in their own path.
+ * Claude Code keeps a script from renaming the folders above a denied path only as far down as the first such
+ * character; renaming one below that would leave the denied file readable under a new path. A folder that
+ * holds the vault, or the folder {@link sandboxAllowWrite} opens, is left out: some versions of the sandbox
+ * close everything in a listed folder to writes.
+ */
+function pinnedFolders(paths: string[], vaultRoot: string): string[] {
+    const roots = bothSpellings(vaultRoot)
+    const open = [...roots, ...sandboxAllowWrite().flatMap(p => bothSpellings(p))]
+    const within = (p: string, folder: string) => p === folder || p.startsWith(`${folder}/`)
+    const found = new Set<string>()
+    for (const p of paths)
+        for (let d = dirname(p); SANDBOX_PATTERN.test(d) && !roots.some(r => within(d, r)); d = dirname(d))
+            if (!open.some(o => within(o, d))) found.add(d)
+    return Array.from(found)
 }
 
 /**
@@ -1496,6 +1542,15 @@ export function buildSandboxDenyPaths(
     const base = sandboxDenyRead(entries, vaultRoot)
     if (base.length === 0) return []
     return [...base, ...machineDenyPaths()]
+}
+
+/** {@link buildSandboxDenyPaths} for Claude Code's own sandbox, which reads a path as a pattern. */
+export function claudeSandboxDenyRead(
+    entries: DenyEntry[],
+    vaultRoot: string,
+    platform: NodeJS.Platform = process.platform,
+): string[] {
+    return sandboxForms(buildSandboxDenyPaths(entries, vaultRoot), platform)
 }
 
 /**

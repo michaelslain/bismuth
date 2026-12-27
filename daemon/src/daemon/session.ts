@@ -15,7 +15,7 @@ import { BACKEND_LIST } from '../../../core/src/agentBackends/catalog.ts'
 import {
     buildDenyPaths,
     buildAgentDeny,
-    buildSandboxDenyPaths,
+    claudeSandboxDenyRead,
     sandboxAllowWrite,
     sandboxDenyWrite,
     sandboxFailIfUnavailable,
@@ -342,7 +342,7 @@ export function buildQueryOptions(
     // (see buildAgentDeny). Omitted entirely when nothing is restricted, so an
     // unrestricted vault is unaffected.
     //
-    // `denyRead` comes from `buildSandboxDenyPaths`, not `sandboxDenyRead`: the restricted files and
+    // `denyRead` comes from `claudeSandboxDenyRead`, not `sandboxDenyRead`: the restricted files and
     // `.git` are only two thirds of the set. The third is the owner-token run record — read it and
     // core's HTTP surface hands this session every hidden note unfiltered, whatever the tool gate
     // says. See buildSandboxDenyPaths' doc comment.
@@ -374,7 +374,7 @@ export function buildQueryOptions(
             failIfUnavailable: sandboxFailIfUnavailable(denyEntries),
             allowUnsandboxedCommands: false,
             filesystem: {
-                denyRead: buildSandboxDenyPaths(denyEntries, ctx.root),
+                denyRead: claudeSandboxDenyRead(denyEntries, ctx.root),
                 denyWrite: sandboxDenyWrite(denyEntries, ctx.root),
                 allowWrite: sandboxAllowWrite(),
             },

@@ -15,7 +15,7 @@ import { withoutCloudEnv } from '../agentBackends/localModel'
 import { isTurnFolder } from '../agentBackends/localModelProbe'
 import {
     buildAgentDeny,
-    buildSandboxDenyPaths,
+    claudeSandboxDenyRead,
     sandboxAllowWrite,
     sandboxDenyWrite,
     sandboxFailIfUnavailable,
@@ -53,7 +53,7 @@ import {
  * mirroring sandboxDenyRead's own double-guard in visibility.ts). Extracted from spawnChatQuery so
  * it is unit-testable without spawning the real SDK query().
  *
- * `denyRead` comes from `buildSandboxDenyPaths`, not `sandboxDenyRead`: the restricted files and
+ * `denyRead` comes from `claudeSandboxDenyRead`, not `sandboxDenyRead`: the restricted files and
  * `.git` are only two thirds of the set. The third is the owner-token run record — read it and the
  * HTTP surface hands back every hidden note unfiltered, which makes a deny list that omits it
  * self-defeating. See that function's doc comment.
@@ -82,7 +82,7 @@ export function buildChatSandboxOption(
         failIfUnavailable: sandboxFailIfUnavailable(denyEntries),
         allowUnsandboxedCommands: false,
         filesystem: {
-            denyRead: buildSandboxDenyPaths(denyEntries, cwd),
+            denyRead: claudeSandboxDenyRead(denyEntries, cwd),
             denyWrite: sandboxDenyWrite(denyEntries, cwd),
             allowWrite: sandboxAllowWrite(),
         },
