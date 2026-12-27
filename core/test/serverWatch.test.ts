@@ -466,9 +466,9 @@ test('the per-request deny list is cached per vault version, and invalidated by 
     // A raw timing assertion (warm < cold) is what the audit's benchmark shape suggests, but wall-clock
     // deltas flake under CI/sandbox scheduling jitter. A call counter around buildDenyPaths gives the
     // same signal deterministically: the walk (visibility.ts's exported entry point) must run exactly
-    // once per vault version, no matter how many non-owner requests ask in between, and must run AGAIN
-    // the moment an edit bumps the version — that second half is the one that actually matters (a stale
-    // cache serving permissive data past an edit is the bug class to avoid).
+    // once while the vault is unchanged, no matter how many non-owner requests ask in between, and must
+    // run AGAIN after an edit — that second half is the one that actually matters (a stale cache serving
+    // permissive data past an edit is the bug class to avoid).
     const { vault, memory } = await makeSampleVault()
     await Bun.write(
         join(vault, 'Private', 'secret.md'),
@@ -504,7 +504,19 @@ test('the per-request deny list is cached per vault version, and invalidated by 
             r => r.status === 200,
         )
         expect(after.status).toBe(200)
-        expect(walkSpy).toHaveBeenCalledTimes(2)
+        // At least one fresh walk, not exactly one: the server drops the list when it starts taking an
+        // edit in and again when its feeds have followed, so a poll landing between the two walks as
+        // well, is still refused, and must not leave its list behind.
+        expect(walkSpy.mock.calls.length).toBeGreaterThan(1)
+
+        // Once the edit is published nothing drops the list, so of two more reads only the first may walk.
+        await events.quiesce()
+        const third = await agentFetch(`${base}/file?path=Private/secret.md`)
+        expect(third.status).toBe(200)
+        const walked = walkSpy.mock.calls.length
+        const fourth = await agentFetch(`${base}/file?path=Private/secret.md`)
+        expect(fourth.status).toBe(200)
+        expect(walkSpy).toHaveBeenCalledTimes(walked)
         await events.close()
     } finally {
         walkSpy.mockRestore()
