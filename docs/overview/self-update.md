@@ -152,8 +152,9 @@ A failed update leaves the installed app untouched and shows the reason in a toa
 | `git branch failed` or `git reset failed` | The reset could not save the backup branch or move the clone | Read the log; the clone is unchanged when the branch step failed |
 | `bun install failed` | A pulled dependency did not resolve | Read the log, then run `bun install` in the clone |
 | `build failed` | The Tauri build failed | Read the log |
+| `node_modules holds old packages` | The build found old editor packages, and clearing and installing again left them there | Delete every `node_modules` folder in the clone, run `bun install`, then update again |
 
-The pull, install and build failure messages name the full log, `bismuth-update-build.log` in the system temp directory (under `/var/folders/` on macOS).
+The `git … failed`, `bun install failed` and `build failed` messages name the full log, `bismuth-update-build.log` in the system temp directory (under `/var/folders/` on macOS).
 
 Messages for a downloaded copy:
 
@@ -197,6 +198,7 @@ run time     updateCheck.ts ──poll──> GET /update/status        (selfUpd
                                               else git pull --ff-only
                                               bun install --frozen-lockfile
                                               bun run tauri build --bundles app
+                                              old packages? clear node_modules, install, build once more
                                               spawn the detached relauncher
                 poll GET /update/progress: pulling, building, ready, cancelled
                 (a release build, instead of git/bun/tauri: downloading, installing, ready, cancelled;
@@ -248,6 +250,8 @@ A release build skips these git steps: `releaseStatus()` returns `behind: 0`, `a
 1. `git pull --ff-only origin main` in the clone (120 seconds), skipped after a reset.
 2. `bun install --frozen-lockfile` in the clone (300 seconds). A plain `bun install` could rewrite the committed `bun.lock` and leave the clone dirty, which would block the next update.
 3. `bun run tauri build --bundles app` in `app/` (900 seconds). `--bundles app` skips the dmg, because only the `.app` is swapped and dmg packaging is the flakiest step. If a signing identity exists (see [install](install.md#macos-folder-permissions-surviving-updates)) it is passed as `APPLE_SIGNING_IDENTITY`.
+
+The build refuses to make an app from old packages: `app/scripts/singleCopies.ts` fails it when an editor package is in the app twice or at a version other than the one in `bun.lock`, which an install over old links can leave behind while exiting 0. The pipeline knows that failure by the plugin's name (`OLD_PACKAGES`), deletes the clone's own `node_modules` folders with `clearInstalledPackages()` (a `node_modules` that is a link stays), and runs steps 2 and 3 once more. A second refusal ends in the error `node_modules holds old packages`, which says what to delete.
 
 `bun` is found with `Bun.which` over `buildPath()`: `claudeLookupPath()` from `core/src/claudeWhich.ts` plus `~/.cargo/bin`. A Finder-launched sidecar inherits only the minimal launchd `PATH`, so git, bun and cargo would not resolve otherwise. `GET /update/progress` returns the in-memory `{ phase, message?, log?, diverged?, backupBranch?, cancelling? }`, where `phase` is `idle`, `pulling`, `building`, `downloading`, `installing`, `ready`, `error` or `cancelled`, `percent` is a whole 0 to 100 only while downloading with a known size, and `log` is the last 2000 characters of the failing step. Every command, with its full output and exit code, goes to `bismuth-update-build.log`, truncated at the start of each run.
 

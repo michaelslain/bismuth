@@ -26,7 +26,8 @@
 //
 // Self-disables when there's no source build (no build-origin.json or no BISMUTH_APP_PATH) — e.g.
 // dev (`bun run dev:browser`). Never throws; failures surface as an "error" phase / a reason.
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { claudeLookupPath } from './claudeWhich'
@@ -670,6 +671,23 @@ async function countRange(
     return Number.isFinite(n) ? n : null
 }
 
+/** The name of the build plugin that refuses an app holding old copies of the editor packages
+ *  (app/scripts/singleCopies.ts), as it stands in the failed build's output. */
+export const OLD_PACKAGES = 'bismuth-single-copies'
+
+/** Delete the clone's own node_modules folders, the root's and each workspace's, so the next install
+ *  starts clean. A folder that is a link belongs to another checkout and stays. */
+export async function clearInstalledPackages(repoRoot: string): Promise<void> {
+    const { workspaces = [] } = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as {
+        workspaces?: string[]
+    }
+    for (const dir of ['.', ...workspaces]) {
+        const path = join(repoRoot, dir, 'node_modules')
+        if (lstatSync(path, { throwIfNoEntry: false })?.isDirectory())
+            await rm(path, { recursive: true, force: true })
+    }
+}
+
 export async function runPipeline(
     repoRoot: string,
     appPath: string,
@@ -760,22 +778,25 @@ export async function runPipeline(
         // it, leaving the clone dirty — and startUpdate() refuses to run against a dirty
         // clone, so the NEXT update would be blocked.
         const installArgs = ['install', '--frozen-lockfile']
-        const install = await proc([bun, ...installArgs], {
-            cwd: repoRoot,
-            timeoutMs: 300_000,
-            signal,
-        })
-        appendUpdateLog(logPath, `${bun} ${installArgs.join(' ')}`, install)
-        if (stopped()) return
-        if (install.code !== 0) {
+        // False when the run ended here, cancelled or failed.
+        const install = async (): Promise<boolean> => {
+            const r = await proc([bun, ...installArgs], {
+                cwd: repoRoot,
+                timeoutMs: 300_000,
+                signal,
+            })
+            appendUpdateLog(logPath, `${bun} ${installArgs.join(' ')}`, r)
+            if (stopped()) return false
+            if (r.code === 0) return true
             state = {
                 phase: 'error',
                 message: `bun install failed — full log: ${logPath}`,
                 ...kept,
-                log: tail(`${install.stderr}\n${install.stdout}`),
+                log: tail(`${r.stderr}\n${r.stdout}`),
             }
-            return
+            return false
         }
+        if (!(await install())) return
 
         state = {
             phase: 'building',
@@ -796,20 +817,37 @@ export async function runPipeline(
         const signingIdentity = await getSigningIdentity()
         if (stopped()) return
         const buildArgs = ['run', 'tauri', 'build', '--bundles', 'app']
-        const build = await proc([bun, ...buildArgs], {
-            cwd: join(repoRoot, 'app'),
-            timeoutMs: 900_000,
-            signal,
-            ...(signingIdentity
-                ? { env: { APPLE_SIGNING_IDENTITY: signingIdentity } }
-                : {}),
-        })
-        appendUpdateLog(logPath, `${bun} ${buildArgs.join(' ')}`, build)
+        const runBuild = async () => {
+            const r = await proc([bun, ...buildArgs], {
+                cwd: join(repoRoot, 'app'),
+                timeoutMs: 900_000,
+                signal,
+                ...(signingIdentity
+                    ? { env: { APPLE_SIGNING_IDENTITY: signingIdentity } }
+                    : {}),
+            })
+            appendUpdateLog(logPath, `${bun} ${buildArgs.join(' ')}`, r)
+            return r
+        }
+        let build = await runBuild()
+        const oldPackages = () => build.code !== 0 && `${build.stderr}${build.stdout}`.includes(OLD_PACKAGES)
         if (stopped()) return
+        // An install over old links can leave them in place and still exit 0. The build refuses to
+        // make an app from them; clear them, install again and build once more.
+        if (oldPackages()) {
+            state = { phase: 'building', message: 'clearing old packages and installing again…', ...kept }
+            await clearInstalledPackages(repoRoot)
+            if (stopped() || !(await install())) return
+            state = { phase: 'building', message: 'rebuilding Bismuth (this takes a few minutes)…', ...kept }
+            build = await runBuild()
+            if (stopped()) return
+        }
         if (build.code !== 0) {
             state = {
                 phase: 'error',
-                message: `build failed — full log: ${logPath}`,
+                message: oldPackages()
+                    ? `node_modules holds old packages — delete every node_modules folder in ${repoRoot}, run bun install there, then update again`
+                    : `build failed — full log: ${logPath}`,
                 ...kept,
                 log: tail(`${build.stderr}\n${build.stdout}`),
             }

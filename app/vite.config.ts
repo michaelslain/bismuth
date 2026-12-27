@@ -1,11 +1,16 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import solid from 'vite-plugin-solid'
+import { DEDUPE, singleCopies } from './scripts/singleCopies'
 
 const host = process.env.TAURI_DEV_HOST
 
 // https://vite.dev/config/
 export default defineConfig(async () => ({
-    plugins: [solid()],
+    plugins: [solid(), singleCopies(fileURLToPath(new URL('..', import.meta.url)))],
+
+    // One copy of each editor package, whatever node_modules links (scripts/singleCopies.ts).
+    resolve: { dedupe: DEDUPE },
 
     // Harper ships a large WASM blob it loads itself; let Vite serve it as-is rather than
     // pre-bundling through esbuild (which mangles the inlined worker + WASM path resolution).

@@ -52,6 +52,15 @@
     color: var(--faint);
 }
 
+.send {
+    display: flex;
+}
+/* A disabled button swallows the press: no mousedown reaches the box, and the browser moves focus
+   to the page. Let it through, so a press on the send icon of an empty box starts typing. */
+.send > :disabled {
+    pointer-events: none;
+}
+
 .attachments {
     display: flex;
     flex-wrap: wrap;

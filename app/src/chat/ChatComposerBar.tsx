@@ -22,6 +22,7 @@ import {
 import styles from './ChatComposerBar.module.css'
 import type { ChatSession } from './chatSession'
 import { ChatComposer, type ComposerHandle } from './ChatComposer'
+import Text from '../ui/Text'
 import IconButton from '../ui/IconButton'
 import MessageBox from '../ui/MessageBox'
 import PopoverList, { type PopoverRow } from '../ui/popover/PopoverList'
@@ -285,14 +286,17 @@ const ChatComposerBar: Component<ChatComposerBarProps> = props => {
         )
     }
 
-    // A pointerdown on `.box`'s own padding, or on the send button while it's disabled (no draft
-    // yet), still reaches this handler — but neither lands inside the CodeMirror content, so
-    // neither would otherwise focus the editor. `.cm-content` is CodeMirror's own generated class (never hashed — a plain-DOM
+    // A press on `.box`'s own padding, or on the send control with nothing to send (`.send` takes it
+    // for the disabled button), reaches this handler — but neither lands inside the CodeMirror
+    // content, so neither would otherwise focus the editor. `.cm-content` is CodeMirror's own generated class (never hashed — a plain-DOM
     // library, not a project component; see CLAUDE.md's `closest()` exception for exactly this
     // case), so `closest` here is reaching OUT of this component's tree into a third-party editor's
     // markup, not reading a sibling project component's class name.
-    const onBoxPointerDown = (e: PointerEvent) => {
+    // It is `mousedown`, whose default moves focus to what was pressed: left alone, that takes the
+    // focus straight back out of the editor.
+    const onBoxMouseDown = (e: MouseEvent) => {
         if (!(e.target as HTMLElement).closest('.cm-content')) {
+            e.preventDefault()
             composerHandle?.focus()
         }
     }
@@ -301,22 +305,32 @@ const ChatComposerBar: Component<ChatComposerBarProps> = props => {
         <div class={`${styles.bar} ${props.class ?? ''}`}>
             <MessageBox
                 class={styles.box}
-                onPointerDown={onBoxPointerDown}
+                onMouseDown={onBoxMouseDown}
                 action={
                     <Show
                         when={streaming()}
                         fallback={
-                            <IconButton
-                                icon="Send"
-                                label="Send message"
-                                keybinding="chat-send"
-                                onClick={doSend}
-                                disabled={
-                                    !props.session ||
-                                    (!draftValue().trim() &&
-                                        attachments().length === 0)
-                                }
-                            />
+                            // Holds the button's hover name too: with nothing to send, a press and the
+                            // pointer land here instead of on the button (see `.send`).
+                            <Text
+                                as="span"
+                                inherit
+                                class={styles.send}
+                                data-tooltip="Send message"
+                                data-tooltip-keybinding="chat-send"
+                            >
+                                <IconButton
+                                    icon="Send"
+                                    label="Send message"
+                                    keybinding="chat-send"
+                                    onClick={doSend}
+                                    disabled={
+                                        !props.session ||
+                                        (!draftValue().trim() &&
+                                            attachments().length === 0)
+                                    }
+                                />
+                            </Text>
                         }
                     >
                         <IconButton

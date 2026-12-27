@@ -62,7 +62,7 @@ import {
     withTrailingSeparator,
 } from './tagsFieldText'
 import styles from './TagsField.module.css'
-import { cursor } from '../editor/cursorTheme'
+import { cursor, cursorRoom } from '../editor/cursorTheme'
 
 export type TagsFieldProps = {
     /** The current values (bare — no `#`). */
@@ -389,6 +389,7 @@ const TagsField: Component<TagsFieldProps> = props => {
                     }),
                     fieldTheme,
                     cursor,
+                    cursorRoom,
                     ...(tags() ? [tagTokenHighlight] : []),
                     ...(props.placeholder ? [cmPlaceholder(props.placeholder)] : []),
                 ],

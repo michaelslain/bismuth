@@ -10,6 +10,7 @@ import {
     copyFileSync,
     statSync,
     rmSync,
+    readdirSync,
     readFileSync,
 } from 'node:fs'
 import {
@@ -33,6 +34,7 @@ import { migrateDreamSwitch } from './seededCronSwitch'
 import { loadRegistry, BUILTIN_PROPERTIES } from './schema/registry'
 import { loadSchemaSet, type PropertySchemaSet } from './schema/namedSchemas'
 import { SETTINGS_SCHEMA, DEFAULTS } from './schema/settingsSchema'
+import { THEMES_DIR } from './theme/customTheme'
 import { listCustomThemes } from './theme/themeFiles'
 import {
     parseSettingsText,
@@ -451,6 +453,28 @@ function migrateLegacyAppearance(doc: Document): boolean {
         if (isMap(parent)) (parent as YAMLMap).delete(key)
     }
     dropEmptiedSections(doc, ['editor']) // lineHeight may have been its only key
+    return true
+}
+
+/** The first theme names, which read as an unknown theme and so as `ink`: a vault set to `light` would
+ *  open dark. Only the name changes. A theme file whose name starts that way is the user's own, and
+ *  `theme: dark` may be `dark-academia` half typed: the file is left alone then. */
+const FIRST_THEMES: Readonly<Record<string, string>> = { light: 'paper', dark: 'ink' }
+
+function migrateFirstThemes(vault: string, doc: Document): boolean {
+    if (!isMap(doc.getIn(['appearance']))) return false
+    const theme = doc.getIn(['appearance', 'theme'])
+    if (typeof theme !== 'string' || !Object.hasOwn(FIRST_THEMES, theme)) return false
+    let files: string[] = []
+    try {
+        files = readdirSync(join(vault, THEMES_DIR))
+    } catch (e) {
+        // No folder: no themes of the user's own. One that cannot be read may hold them.
+        const code = (e as NodeJS.ErrnoException).code
+        if (code !== 'ENOENT' && code !== 'ENOTDIR') return false
+    }
+    if (files.some(f => f.startsWith(theme))) return false
+    doc.setIn(['appearance', 'theme'], FIRST_THEMES[theme])
     return true
 }
 
@@ -909,7 +933,7 @@ async function reconcilePass(vault: string, write: boolean): Promise<boolean> {
     const renamed = renameKeys(doc) // first, so everything after sees current key names
     const moved = moveKeys(doc, write) // same ordering constraint as renameKeys
     const renamedCommands = renameCommandRefs(doc)
-    const migratedAppearance = migrateLegacyAppearance(doc)
+    const migratedAppearance = migrateLegacyAppearance(doc) || migrateFirstThemes(vault, doc)
     // Before the prune drops daemon.dream: its value moves into the dream cron's own switch.
     migrateDreamSwitch(join(vault, '.daemon'), doc.getIn(['daemon', 'dream']) === true)
     const pruned = pruneRetiredKeys(doc)

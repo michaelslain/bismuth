@@ -45,7 +45,7 @@ import type { MemoryCandidate } from '../../../core/src/memoryRef'
 import type { FileCandidate } from '../editor/atMention'
 import { autoCloseBrackets } from '../editor/autoCloseBrackets'
 import { MATH_FIELD_KEYBINDINGS } from '../editor/mathFields'
-import { cursor } from '../editor/cursorTheme'
+import { cursor, cursorRoom } from '../editor/cursorTheme'
 import { editorContextMenu, emojiAtSelection } from '../editor/contextMenu'
 import { fieldSpellcheck } from '../editor/harper'
 import { readNoteCached } from '../noteCache'
@@ -81,7 +81,6 @@ const composerTheme = EditorView.theme({
         lineHeight: 'var(--prose-row)',
         overflowY: 'auto',
         maxHeight: '200px',
-        padding: '0',
     },
     // The vertical padding is published as --chat-composer-line-pad (chat/ChatComposerBar.module.css,
     // on `.box`) because the send
@@ -250,6 +249,7 @@ export function ChatComposer(props: ChatComposerProps) {
                 extensions: [
                     history(),
                     cursor,
+                    cursorRoom,
                     // 4-space Tab so list nesting clears the `1. ` marker uniformly — matches the note editor.
                     indentUnit.of('    '),
                     EditorState.tabSize.of(4),

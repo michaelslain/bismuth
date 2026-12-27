@@ -26,5 +26,16 @@ export const cursorTheme = EditorView.theme({
     '.cm-cursorLayer': { animationDuration: 'var(--cursor-blink) !important' },
 })
 
+/** Room for the bar in a field whose text starts at its scroller's edge. The bar is centred on the
+ *  text position, so half of it lies outside the text, where a scroller that clips cuts it: a 1px
+ *  bar whole, at every pane width that leaves the field off the pixel grid. The scroller grows by
+ *  one bar on each side and the text stays where it was. */
+export const cursorRoom = EditorView.theme({
+    '.cm-scroller': {
+        padding: '0 var(--cursor-width)',
+        margin: '0 calc(-1 * var(--cursor-width))',
+    },
+})
+
 /** drawSelection + the shared cursor look. Use in place of a bare `drawSelection()`. */
 export const cursor: Extension = [drawSelection(), cursorTheme]

@@ -7,7 +7,7 @@ import { parse } from 'yaml'
 import { DEFAULTS } from './schema/settingsSchema'
 import { settingsSchemaFor } from './schema/themedSettingsSchema'
 import { legacyTokens, parseTokenMap } from './theme/designTokens'
-import type { SchemaEntry } from './schema/types'
+import type { Schema, SchemaEntry } from './schema/types'
 import type { DailyNoteConfig } from './dailyNote'
 import { readFolderVisibilityFrom } from './folderVisibility'
 
@@ -37,6 +37,93 @@ export function keepLastGood(): (raw: string | null) => string | null {
     return raw => {
         if (raw !== null && parseSettingsText(raw).parseError) return good ?? raw
         return (good = raw)
+    }
+}
+
+/** An object-typed entry's own keys; undefined for any other type. */
+const fieldsOf = (entry: SchemaEntry | undefined): Schema | undefined =>
+    entry && typeof entry.type === 'object' && entry.type.kind === 'object' ? entry.type.fields : undefined
+
+/** Lay a section's stored keys over its defaults in `target`. A value of the wrong type, out of range
+ *  or not in its list keeps the default. `skip` names the keys the caller reads itself. */
+function overlayKeys(
+    target: Record<string, unknown>,
+    stored: Record<string, unknown>,
+    fields: Schema | undefined,
+    skip: readonly string[],
+): void {
+    for (const key of Object.keys(target)) {
+        if (skip.includes(key)) continue
+        const v = stored[key]
+        if (Array.isArray(target[key])) {
+            // List-typed leaf (e.g. editor.wrapSelectionChars): typeof "object" matches both
+            // arrays and plain objects, so a bare typeof check can't reject a malformed value —
+            // validate structurally instead and fall back to the default otherwise.
+            const listType = fields?.[key]?.type
+            const item =
+                listType && typeof listType === 'object' && listType.kind === 'list'
+                    ? listType.item
+                    : undefined
+            if (
+                item &&
+                typeof item === 'object' &&
+                item.kind === 'object' &&
+                Array.isArray(v)
+            ) {
+                // A list of objects (chat.presets): keep each object item, reduced to its
+                // schema's string-valued fields — a missing or non-string field reads as "",
+                // a non-object item is dropped. A string-only check here silently reset
+                // every such list to its default on read.
+                target[key] = v
+                    .filter(
+                        (el): el is Record<string, unknown> =>
+                            !!el && typeof el === 'object' && !Array.isArray(el),
+                    )
+                    .map(el =>
+                        Object.fromEntries(
+                            Object.keys(item.fields).map(f => [
+                                f,
+                                typeof el[f] === 'string' ? el[f] : '',
+                            ]),
+                        ),
+                    )
+                continue
+            }
+            if (Array.isArray(v) && v.every(el => typeof el === 'string'))
+                target[key] = v
+            continue
+        }
+        if (typeof v !== typeof target[key]) continue
+        const keySchema = fields?.[key]
+        const nested = fieldsOf(keySchema)
+        if (nested) {
+            // A section inside a section (daemon.recall): a file that sets one of its keys, or was
+            // written before the others existed, keeps their defaults.
+            if (v && !Array.isArray(v))
+                overlayKeys(target[key] as Record<string, unknown>, v as Record<string, unknown>, nested, [])
+            continue
+        }
+        if (
+            keySchema?.min !== undefined &&
+            typeof v === 'number' &&
+            v < keySchema.min
+        )
+            continue
+        if (
+            keySchema?.max !== undefined &&
+            typeof v === 'number' &&
+            v > keySchema.max
+        )
+            continue
+        const keyType = keySchema?.type
+        if (
+            keyType &&
+            typeof keyType === 'object' &&
+            keyType.kind === 'enum' &&
+            !keyType.values.includes(v as string)
+        )
+            continue
+        target[key] = v
     }
 }
 
@@ -102,6 +189,12 @@ export function serializeSettingsFromText(
             continue
         }
         if (!stored || typeof stored !== 'object') continue
+        // A list (statusBar) is one value: laid over the default by index, a shorter or longer list
+        // would keep the default's extra items or lose its own.
+        if (Array.isArray(out[section])) {
+            if (Array.isArray(stored)) (out as Record<string, unknown>)[section] = stored
+            continue
+        }
         const target = out[section]
         // Each top-level section is an object-typed SchemaEntry; its leaf fields live
         // under `type.fields`, so resolve the per-key schema from there (not off the
@@ -109,78 +202,8 @@ export function serializeSettingsFromText(
         const sectionEntry = themedSchema[
             section as keyof typeof themedSchema
         ] as SchemaEntry | undefined
-        const sectionType = sectionEntry?.type
-        const fields =
-            sectionType &&
-            typeof sectionType === 'object' &&
-            sectionType.kind === 'object'
-                ? sectionType.fields
-                : undefined
-        for (const key of Object.keys(target)) {
-            if (section === 'appearance' && key === 'tokens') continue // folded below
-            const v = (stored as Record<string, unknown>)[key]
-            if (Array.isArray(target[key])) {
-                // List-typed leaf (e.g. editor.wrapSelectionChars): typeof "object" matches both
-                // arrays and plain objects, so a bare typeof check can't reject a malformed value —
-                // validate structurally instead and fall back to the default otherwise.
-                const listType = fields?.[key]?.type
-                const item =
-                    listType && typeof listType === 'object' && listType.kind === 'list'
-                        ? listType.item
-                        : undefined
-                if (
-                    item &&
-                    typeof item === 'object' &&
-                    item.kind === 'object' &&
-                    Array.isArray(v)
-                ) {
-                    // A list of objects (chat.presets): keep each object item, reduced to its
-                    // schema's string-valued fields — a missing or non-string field reads as "",
-                    // a non-object item is dropped. A string-only check here silently reset
-                    // every such list to its default on read.
-                    target[key] = v
-                        .filter(
-                            (el): el is Record<string, unknown> =>
-                                !!el && typeof el === 'object' && !Array.isArray(el),
-                        )
-                        .map(el =>
-                            Object.fromEntries(
-                                Object.keys(item.fields).map(f => [
-                                    f,
-                                    typeof el[f] === 'string' ? el[f] : '',
-                                ]),
-                            ),
-                        )
-                    continue
-                }
-                if (Array.isArray(v) && v.every(el => typeof el === 'string'))
-                    target[key] = v
-                continue
-            }
-            if (typeof v !== typeof target[key]) continue
-            const keySchema = fields?.[key]
-            if (
-                keySchema?.min !== undefined &&
-                typeof v === 'number' &&
-                v < keySchema.min
-            )
-                continue
-            if (
-                keySchema?.max !== undefined &&
-                typeof v === 'number' &&
-                v > keySchema.max
-            )
-                continue
-            const keyType = keySchema?.type
-            if (
-                keyType &&
-                typeof keyType === 'object' &&
-                keyType.kind === 'enum' &&
-                !keyType.values.includes(v as string)
-            )
-                continue
-            target[key] = v
-        }
+        const fields = fieldsOf(sectionEntry)
+        overlayKeys(target, stored as Record<string, unknown>, fields, section === 'appearance' ? ['tokens'] : [])
     }
     followTextSize(data.appearance, out.appearance)
     // appearance.tokens: legacy settings folded in, an explicit token winning over its legacy key.

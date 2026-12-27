@@ -10,14 +10,16 @@ export type MessageBoxProps = {
     children: JSX.Element
     /** The trailing control: send, or stop. */
     action: JSX.Element
-    onPointerDown?: (e: PointerEvent) => void
+    /** A press anywhere in the box. Prevent its default to keep the field's focus: the browser
+     *  otherwise moves focus to whatever was pressed, right after this runs. */
+    onMouseDown?: (e: MouseEvent) => void
     class?: string
 }
 
 const MessageBox: Component<MessageBoxProps> = props => (
     <div
         class={`${styles['message-box']} ${props.class ?? ''}`}
-        onPointerDown={e => props.onPointerDown?.(e)}
+        onMouseDown={e => props.onMouseDown?.(e)}
         data-testid="message-box"
     >
         {props.children}

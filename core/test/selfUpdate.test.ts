@@ -1,12 +1,15 @@
 import { test, expect } from 'bun:test'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { clearManifestCache, type ReleaseDeps } from '../src/releaseUpdate'
 import { makeTestKey, signBytes } from './minisignHelper'
 import { tempDir } from './helpers'
+import { SINGLE_COPIES } from '../../app/scripts/singleCopies'
 import {
+    OLD_PACKAGES,
     cancelUpdate,
+    clearInstalledPackages,
     getUpdateProgress,
     getUpdateStatus,
     runPipeline,
@@ -320,6 +323,73 @@ test('install failure stops before the build and reports the log path', async ()
     expect(progress.phase).toBe('error')
     expect(progress.message).toContain('bun install failed')
     expect(progress.message).toContain(logPath)
+})
+
+/** A clone whose install left an old @codemirror/state linked beside the right one, and a runner whose
+ *  build refuses it the way app/scripts/singleCopies.ts does. A plain install changes nothing. */
+function oldLinkRun(opts: { reinstallHeals: boolean }) {
+    const dir = tempDir('bismuth-old-link-')
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ workspaces: ['core', 'app'] }))
+    const old = join(dir, 'app/node_modules/@codemirror/state@6.6.0')
+    mkdirSync(old, { recursive: true })
+    mkdirSync(join(dir, 'node_modules/.bun'), { recursive: true })
+    const steps: string[] = []
+    const proc: ProcRunner = async cmd => {
+        const install = cmd.includes('install')
+        steps.push(install ? 'install' : 'build')
+        if (install && !opts.reinstallHeals) mkdirSync(old, { recursive: true })
+        return !install && existsSync(old)
+            ? { code: 1, stdout: 'x'.repeat(3000), stderr: `[${SINGLE_COPIES}] refused\n${'at frame\n'.repeat(300)}` }
+            : { code: 0, stdout: 'no changes', stderr: '' }
+    }
+    let relaunched = false
+    const run = () =>
+        runPipeline(dir, '/Applications/Bismuth.app', {
+            git: async () => ({ code: 0, stdout: '', stderr: '' }),
+            proc,
+            signingIdentity: async () => null,
+            spawnRelauncher: () => {
+                relaunched = true
+            },
+            logPath: join(dir, 'build.log'),
+        })
+    return { dir, run, steps, relaunched: () => relaunched }
+}
+
+test('an old package link left by the install is cleared, and the app is built again', async () => {
+    expect(OLD_PACKAGES).toBe(SINGLE_COPIES)
+    const r = oldLinkRun({ reinstallHeals: true })
+    await r.run()
+    expect(r.steps).toEqual(['install', 'build', 'install', 'build'])
+    expect(r.relaunched()).toBe(true)
+    expect(getUpdateProgress().phase).toBe('ready')
+})
+
+test('old packages that come back stop the update after one more try, saying what to do', async () => {
+    const r = oldLinkRun({ reinstallHeals: false })
+    await r.run()
+    expect(r.steps).toEqual(['install', 'build', 'install', 'build'])
+    expect(r.relaunched()).toBe(false)
+    expect(getUpdateProgress().phase).toBe('error')
+    // The toast shows only `message`, and `log` keeps only the output's end.
+    expect(getUpdateProgress().message).toContain(`delete every node_modules folder in ${r.dir}`)
+})
+
+test("clearing packages deletes only the clone's own node_modules folders", async () => {
+    const dir = tempDir('bismuth-clear-')
+    const other = tempDir('bismuth-other-')
+    writeFileSync(join(other, 'kept'), '')
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ workspaces: ['core', 'app', 'cli'] }))
+    for (const d of ['node_modules/x', 'core/node_modules/y', 'app/src', 'cli'])
+        mkdirSync(join(dir, d), { recursive: true })
+    // One package linked out of the clone, and one whole node_modules that belongs to another checkout.
+    symlinkSync(other, join(dir, 'node_modules/linked'))
+    symlinkSync(other, join(dir, 'cli/node_modules'))
+    await clearInstalledPackages(dir)
+    expect(existsSync(join(dir, 'node_modules'))).toBe(false)
+    expect(existsSync(join(dir, 'core/node_modules'))).toBe(false)
+    expect(existsSync(join(dir, 'app/src'))).toBe(true)
+    expect(existsSync(join(dir, 'cli/node_modules/kept'))).toBe(true)
 })
 
 test('pull failure never runs install', async () => {

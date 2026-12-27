@@ -1148,7 +1148,7 @@ describe('concurrent setSettingInFile', () => {
 
         // Fire multiple concurrent mutations
         await Promise.all([
-            setSettingInFile(vault, ['appearance', 'theme'], 'light'),
+            setSettingInFile(vault, ['appearance', 'theme'], 'paper'),
             setSettingInFile(vault, ['graph', 'spin'], false),
         ])
 
@@ -1160,7 +1160,7 @@ describe('concurrent setSettingInFile', () => {
 
         // And the updated values must be present
         const { data } = (await readSettings(vault))!
-        expect((data.appearance as any).theme).toBe('light')
+        expect((data.appearance as any).theme).toBe('paper')
         expect((data.graph as any).spin).toBe(false)
     })
 

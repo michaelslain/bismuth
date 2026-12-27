@@ -16,6 +16,8 @@ A healthy machine prints `bismuth doctor // all clear`. Otherwise each line name
 | `Port 1420 is already in use` or `Port 4321 is already in use` | Another Bismuth dev instance holds the port. | Stop the other instance. A second full dev instance needs its own backend and Vite port; see [install](install.md). |
 | A dev app opens, but notes are empty or requests fail with 401 `owner token required` | The backend and the frontend were started by hand with different owner tokens, so core refuses the app's requests. | Start both halves with one shared token; [install](install.md) has the commands. |
 | `Couldn't open the folder picker: <reason>` or `Open folder failed: <reason>` | The folder dialog failed, or no backend could start for the chosen folder. | See [folders and windows](status-messages.md#folders-and-windows). |
+| Notes and the chat message box never open, and the error log says `Unrecognized extension value in extension set` | The app was built from a checkout whose `node_modules` holds old packages beside the right ones. `bun install` can report `no changes` and leave them. | Delete every `node_modules` folder in the checkout, run `bun install`, and build again. |
+| A build stops with `node_modules holds old packages` | The same leftovers, found before they reach an app. | The same. |
 | Dev data looks wrong after experiments | Dev builds write to their vault. | Delete the generated `.dev-vault/` folder at the repo root and restart. |
 
 ## The graph or sidebar looks out of date

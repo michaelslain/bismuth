@@ -23,6 +23,7 @@ import {
     statSync,
     readFileSync,
     rmSync,
+    symlinkSync,
 } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -683,5 +684,75 @@ describe('open-daemon renamed to new-chat', () => {
         const out = await serializeSettingsForFrontend(vault)
         expect(out.tabBar).toEqual([{ command: 'new-chat', icon: 'Bot' }])
         rmSync(vault, { recursive: true, force: true })
+    })
+})
+
+describe('settings an older version wrote in part', () => {
+    async function feedOf(text: string, vault = emptyVault()) {
+        writeFileSync(join(vault, SETTINGS_FILE), text)
+        await reconcileSettings(vault)
+        const file = readFileSync(join(vault, SETTINGS_FILE), 'utf8')
+        const feed = (await serializeSettingsForFrontend(vault)) as any
+        return { feed, file }
+    }
+
+    test('a section inside a section keeps the defaults of the keys the file lacks', async () => {
+        const { feed: stock } = await feedOf('{}\n')
+        const { feed } = await feedOf('daemon:\n  enabled: true\n  recall:\n    chats: false\n')
+        expect(feed.daemon.recall).toEqual({ ...stock.daemon.recall, chats: false })
+        expect(feed.daemon.email).toEqual(stock.daemon.email)
+    })
+
+    test('a value of the wrong type inside a nested section reads as its default', async () => {
+        const { feed: stock } = await feedOf('{}\n')
+        const { feed } = await feedOf('daemon:\n  recall:\n    chats: sometimes\n  email: []\n')
+        expect(feed.daemon.recall).toEqual(stock.daemon.recall)
+        expect(feed.daemon.email).toEqual(stock.daemon.email)
+    })
+
+    test('a status bar with fewer or more items is exactly the list in the file', async () => {
+        for (const n of [1, 9]) {
+            const items = Array.from({ length: n }, (_, i) => `  - id: item${i}\n    text: t\n`).join('')
+            const { feed } = await feedOf(`statusBar:\n${items}`)
+            expect(feed.statusBar).toHaveLength(n)
+        }
+    })
+
+    test('the first theme names open as their look today, and the sizes stay', async () => {
+        const light = await feedOf('appearance:\n  theme: light # mine\n  editorFontSize: 19\n')
+        expect(light.feed.appearance.theme).toBe('paper')
+        expect(light.feed.appearance.editorFontSize).toBe(19)
+        expect(light.file).toContain('# mine')
+        expect((await feedOf('appearance:\n  theme: dark\n')).feed.appearance.theme).toBe('ink')
+    })
+
+    test('a name that may be a custom theme half typed is left alone', async () => {
+        const vault = emptyVault()
+        mkdirSync(join(vault, '.themes'))
+        writeFileSync(join(vault, '.themes/dark-academia.yaml'), '')
+        const { file } = await feedOf('appearance:\n  theme: dark\n', vault)
+        expect(file).toContain('theme: dark')
+    })
+
+    test('a .themes that is a file does not stop the settings from opening', async () => {
+        const vault = emptyVault()
+        writeFileSync(join(vault, '.themes'), '')
+        expect((await feedOf('appearance:\n  theme: light\n', vault)).feed.appearance.theme).toBe('paper')
+    })
+
+    test('a .themes that cannot be read leaves the name alone', async () => {
+        const vault = emptyVault()
+        // A link to itself: unreadable for every user, root included.
+        symlinkSync('.themes', join(vault, '.themes'))
+        const { file } = await feedOf('appearance:\n  theme: light\n', vault)
+        expect(file).toContain('theme: light')
+    })
+
+    test('a theme file named light is the one the vault opens in', async () => {
+        const vault = emptyVault()
+        mkdirSync(join(vault, '.themes'))
+        writeFileSync(join(vault, '.themes/light.yaml'), 'extends: riso\n')
+        const { file } = await feedOf('appearance:\n  theme: light\n', vault)
+        expect(file).toContain('theme: light')
     })
 })

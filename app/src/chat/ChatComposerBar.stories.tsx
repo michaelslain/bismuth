@@ -87,6 +87,50 @@ export const Empty: Story = {
     },
 }
 
+/** The typing line shows wherever you press in the box: its padding, its bottom edge or beside the
+ *  send button, in an empty box. The box stands off the pixel grid here, with the thinnest line the
+ *  settings allow, which is where the edge of the field would cut the line away. */
+export const PressAnywhereToType: Story = {
+    render: () => (
+        <div style={{ 'padding-left': '0.7px', '--cursor-width': '1px' }}>
+            <ChatComposerBar
+                session={makeStubChatSession()}
+                placeholder="Message Claude"
+                noteNames={noNames}
+                memoryNames={noNames}
+                tagNames={noNames}
+            />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        const box = canvasElement.querySelector<HTMLElement>('[data-testid="message-box"]')!
+        const content = cmContent(canvasElement)
+        const send = canvasElement.querySelector('button[aria-label="Send message"]')!.getBoundingClientRect()
+        // What a real press on the send icon lands on; the disabled button itself would swallow it.
+        const onSend = document.elementFromPoint(send.x + send.width / 2, send.y + send.height / 2)!
+        expect(onSend.closest('button')).toBeNull()
+        expect(onSend.closest('[data-tooltip]')).toHaveAttribute('data-tooltip', 'Send message')
+        for (const target of [box, onSend]) {
+            content.blur()
+            await userEvent.click(target)
+            await expect(content).toHaveFocus()
+        }
+        const line = await waitFor(() => {
+            const el = canvasElement.querySelector('.cm-cursor-primary')
+            const rect = el?.getBoundingClientRect()
+            // CodeMirror draws the line hidden until it has seen the focus.
+            if (!rect?.width) throw new Error('no typing line yet')
+            return rect
+        })
+        // The scroller clips, so the whole line has to lie inside it.
+        const field = canvasElement.querySelector('.cm-scroller')!.getBoundingClientRect()
+        expect(line.width).toBeGreaterThanOrEqual(1)
+        expect(line.left).toBeGreaterThanOrEqual(field.left)
+        expect(line.top).toBeGreaterThanOrEqual(field.top)
+        expect(line.bottom).toBeLessThanOrEqual(field.bottom)
+    },
+}
+
 /** A draft already in the box, and Enter sends it — the stub's `send()` is called, recording the
  *  call so the assertion doesn't depend on any real transport. */
 export const Drafting: Story = (() => {
