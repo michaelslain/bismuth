@@ -7,7 +7,7 @@ import { realpathSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { resolveInVault } from './files'
 import { toPosix } from './posixPath'
-import { isDeniedPath, isNoteEntry, type DenyEntry } from './visibility'
+import { isDeniedPath, isNoteEntry, isWorktreeEntry, type DenyEntry } from './visibility'
 import { normalizeVaultRel } from './writeGate'
 
 /** A segment in 8.3 short-name form (`PRIVAT~1`), which Windows expands to a long name. */
@@ -34,7 +34,7 @@ export function readDeniedPath(
 function holdsDenied(denied: DenyEntry[], rel: string): boolean {
     const fold = (p: string) => p.normalize('NFC').toLowerCase()
     const folder = `${fold(rel)}/`
-    return denied.some(d => isNoteEntry(d) && fold(d.rel).startsWith(folder))
+    return denied.some(d => (isNoteEntry(d) || isWorktreeEntry(d)) && fold(d.rel).startsWith(folder))
 }
 
 /** Whether a write to `rel` would change a file hidden from the caller, or a folder that holds one, as

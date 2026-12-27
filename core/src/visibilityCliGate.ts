@@ -79,12 +79,17 @@ import { findVaultRoot } from './findVaultRoot'
 import {
     AGENT_PROTECTED_PATHS,
     buildDenyPaths,
+    closedWorktrees,
     findDeniedEntry,
     hiddenCounts,
+    isNoteEntry,
     isVisibleToChat,
     isVisibleToDaemon,
+    isWorktreeEntry,
     normalizeForCompare,
+    otherCheckoutForms,
     resolveFolderVisibility,
+    unseenForms,
     type DenyEntry,
     type VisibilityChannel,
 } from './visibility'
@@ -558,9 +563,9 @@ export function decideCliGate(
             `settings. Do not try to reach it another way — tell the user it is hidden if they need to know.`,
     })
 
-    // A shut hidden folder is one entry named like a word (`Health`), and a filtered command's argv is mostly
-    // words: there only a path into it counts, which the scan below finds.
-    const named = tier === 'filtered' ? restricted.filter(e => e.kind !== 'folder') : restricted
+    // A shut hidden folder and a worktree are one entry each, named like a word (`Health`), and a filtered
+    // command's argv is mostly words: there only a path into it counts, which the scan below finds.
+    const named = tier === 'filtered' ? restricted.filter(e => e.kind !== 'folder' && !isWorktreeEntry(e)) : restricted
     for (const arg of args) {
         for (const candidate of pathCandidates(arg)) {
             const hit = findDeniedEntry(named, candidate)
@@ -584,7 +589,7 @@ export function decideCliGate(
         for (const form of [entry.rel, entry.abs]) {
             const folded = foldForScan(form)
             if (!folded) continue
-            if (entry.kind === 'folder') {
+            if (entry.kind === 'folder' || isWorktreeEntry(entry)) {
                 // `dev/` is also the end of `~/dev/` and `example.dev/`: a relative one counts where a path starts
                 const into = `${folded}/`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
                 const named = new RegExp(form === entry.abs ? into : `(?:^|[\\s"'\`=(\\[<,:])${into}`)
@@ -795,6 +800,36 @@ function enclosingVault(root: string): string | undefined {
     }
 }
 
+/** The argument that leads around the rules of the session's own vault, when that hides something: a `--vault` or
+ *  `--dir` in another checkout of its repository, whose older `.settings` would speak for the same notes, a
+ *  `--vault` above the vault or such a checkout, whose rules do not reach into it, or a path in a checkout outside
+ *  the vault. The session's vault is the one the environment names and the one the working directory sits in. */
+async function aroundOwnVault(
+    args: string[],
+    env: Record<string, string | undefined>,
+    channel: VisibilityChannel,
+): Promise<string | undefined> {
+    const named = argFlag(args, 'vault')
+    const roots = [named, argFlag(args, 'dir')].filter((v): v is string => !!v)
+    // any other relative path is one in the vault, or no path at all
+    const paths = args.flatMap(pathCandidates).filter(p => isAbsolute(p) || /(^|[\\/])\.\.[\\/]/.test(p))
+    if (roots.length + paths.length === 0) return undefined
+    const own = [env.BISMUTH_VAULT, findVaultRoot(process.cwd())].filter((v): v is string => !!v).map(realOrResolved)
+    const isIn = (p: string, folder: string) => p === folder || p.startsWith(folder.endsWith('/') ? folder : `${folder}/`)
+    const place = (p: string) => normalizeForCompare(realpathLoose(resolve(p)))
+    for (const vault of new Set(own)) {
+        const entries = await buildDenyPaths(vault, channel)
+        if (!entries.some(isNoteEntry) && unseenForms(entries).length === 0) continue
+        const at = place(vault)
+        const closed = [...closedWorktrees(entries), ...otherCheckoutForms(vault)('')].map(place)
+        const outside = closedWorktrees(entries).map(place).filter(w => !isIn(w, at))
+        if (named && place(named) !== at && [at, ...closed].some(w => isIn(w, place(named)))) return named
+        const hit = roots.find(p => place(p) !== at && closed.some(w => isIn(place(p), w))) ?? paths.find(p => outside.some(w => isIn(place(p), w)))
+        if (hit !== undefined) return hit
+    }
+    return undefined
+}
+
 /** Shared resolve-then-decide core for both entry points below. Never throws — any failure REFUSES,
  *  because a gate that opens when it malfunctions is not a gate. Returns `{allowed: true}`
  *  immediately when no vault is configured: with no vault there is nothing to protect, and refusing
@@ -810,6 +845,15 @@ async function resolveAndDecide(
     const roots = candidateRoots(args, env)
     if (roots.length === 0) return { allowed: true }
     try {
+        const around = await aroundOwnVault(args, env, channel)
+        if (around !== undefined) {
+            return {
+                allowed: false,
+                reason:
+                    `Refused: "${around}" leads to notes of this vault, or to a second copy of them in another git checkout, ` +
+                    `past the rules that mark some off-limits to AI sessions. Run the command on the vault itself.`,
+            }
+        }
         for (const root of roots) {
             const vault = enclosingVault(root)
             if (vault !== undefined) {
