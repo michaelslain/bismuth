@@ -223,8 +223,8 @@ export async function resolveIncrementalRun(
             ref,
             snapshot: delta.snapshot,
             files: filterCronPaths(delta.files),
-            // memory outside the vault has no history to diff, so every run is a full pass of it
-            firstRun: (delta.base === null && delta.snapshot !== null) || delta.outsideVault === true,
+            // an area no snapshot can be taken of has no history to diff, so every run is a full pass of it
+            firstRun: (delta.base === null && delta.snapshot !== null) || delta.unknown === true,
         })
     }
 

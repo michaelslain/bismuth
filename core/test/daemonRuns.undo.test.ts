@@ -15,6 +15,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { tempDir } from './helpers'
+import { personalGit, restoreGit } from './support/personalGit'
 import { commitVault } from '../src/backup'
 import { startRunRecorder } from '../src/daemonRuns/recorder'
 import { gitRaw, readBlob, readRun, runsDir, writeBlob, writeRun } from '../src/daemonRuns/store'
@@ -32,6 +33,7 @@ import { useSpawnBudget } from './spawnBudget'
 useSpawnBudget()
 
 afterEach(() => {
+    restoreGit()
     delete undoHooks.afterFile
 })
 
@@ -1187,11 +1189,12 @@ test('a put back and a redo are the person s writes to a run that is recording, 
 })
 
 test('a file git stores through a filter comes back as it was on disk, or is left when the filter fails', async () => {
+    personalGit() // a filter runs when the person's own git config names it
     const vault = tempDir('bismuth-undo-')
     await gitRaw(vault, ['init', '-q'])
     const rot = 'tr a-zA-Z n-za-mN-ZA-M'
-    await gitRaw(vault, ['config', 'filter.rot.clean', rot])
-    await gitRaw(vault, ['config', 'filter.rot.smudge', rot])
+    await gitRaw(vault, ['config', '--global', 'filter.rot.clean', rot])
+    await gitRaw(vault, ['config', '--global', 'filter.rot.smudge', rot])
     put(vault, '.gitattributes', '*.sec filter=rot\n')
     put(vault, 'a.sec', 'the real words')
     put(vault, 'b.md', 'plain')
@@ -1200,12 +1203,12 @@ test('a file git stores through a filter comes back as it was on disk, or is lef
         rmSync(join(vault, 'a.sec'))
         put(vault, 'b.md', 'changed')
     })
-    await gitRaw(vault, ['config', 'filter.rot.smudge', 'false'])
+    await gitRaw(vault, ['config', '--global', 'filter.rot.smudge', 'false'])
     const failed = await undoRun(vault, id)
     expect(failed).toEqual({ changed: ['b.md'], already: [], left: [{ path: 'a.sec', reason: 'unreadable' }] })
     expect(existsSync(join(vault, 'a.sec'))).toBe(false)
     await redoRun(vault, id)
-    await gitRaw(vault, ['config', 'filter.rot.smudge', rot])
+    await gitRaw(vault, ['config', '--global', 'filter.rot.smudge', rot])
     expect((await undoRun(vault, id)).left).toEqual([])
     expect(read(vault, 'a.sec')).toBe('the real words')
     expect((await redoRun(vault, id)).left).toEqual([])

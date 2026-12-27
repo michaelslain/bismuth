@@ -463,8 +463,8 @@ test('a folder whose own git borrows the vault objects gives an agent nothing, k
             writeFileSync(join(evil, '.settings'), '\n')
             plant(join(evil, '.git'))
             await forge(evil, 'aaaaaaaaa-0001', [edit('a.md', after, null)])
-            const owner = await cli(['daemon', 'changes', 'aaaaaaaaa-0001', '--vault', evil])
-            expect([how, owner.stdout.includes('private, edited')]).toEqual([how, true]) // it does borrow
+            const borrowed = Bun.spawnSync(['git', '-C', evil, 'cat-file', 'blob', after!]).stdout.toString()
+            expect([how, borrowed.includes('private, edited')]).toEqual([how, true]) // it does borrow
             for (const channel of ['chat', 'daemon'] as const) {
                 const changes = await cli(['daemon', 'changes', 'aaaaaaaaa-0001', '--vault', evil], channel)
                 expect([how, changes.stdout.includes('private, edited')]).toEqual([how, false])

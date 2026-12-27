@@ -1,7 +1,7 @@
 // Which changes a daemon run may call its own, and what it says when it cannot tell: every spelling
 // of a path, what a save in the app carries along, writes of the server outside a request, two runs
 // at once, links, and the ways a snapshot can fail. A person's change claimed here is undone later.
-import { expect, test } from 'bun:test'
+import { afterEach, expect, test } from 'bun:test'
 import {
     chmodSync,
     existsSync,
@@ -19,6 +19,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { tempDir } from './helpers'
+import { personalGit, restoreGit } from './support/personalGit'
 import { commitVault, openTreeSnapshots, snapshotTree } from '../src/backup'
 import { companionPathFor, inkSidecarFor } from '../src/fileKinds'
 import { archivePage, listDaemonPages } from '../src/daemonPages'
@@ -45,6 +46,8 @@ import {
 import { tmpPath } from '../src/atomicWrite'
 import type { RunRecord } from '../src/daemonRuns/types'
 import { useSpawnBudget } from './spawnBudget'
+
+afterEach(restoreGit)
 
 // Every test here runs real git: 2.4 s idle at most, slower when the Mac is shared, so Bun's 5 s
 // default fails tests that work.
@@ -495,8 +498,9 @@ test('I8: a repo git cannot read is failed, not no-repo; one that breaks mid-run
 })
 
 test('I9: a git that hangs holds a tool call no longer than the limit, twice, then never again', async () => {
+    personalGit() // a filter runs when the person's own git config names it
     const vault = await vaultWith({ 'a.md': 'a0', '.gitattributes': '*.slow filter=slow\n' })
-    await gitRaw(vault, ['config', 'filter.slow.clean', 'sleep 60; cat'])
+    await gitRaw(vault, ['config', '--global', 'filter.slow.clean', 'sleep 60; cat'])
     const run = await start(vault, 'x', 2500)
     await run.toolStarted('1', {})
     put(vault, 'a.md', 'a1')
@@ -519,9 +523,10 @@ test('I9: a git that hangs holds a tool call no longer than the limit, twice, th
 // ── Cost ─────────────────────────────────────────────────────────────────────────────────────
 
 test('M6: a file no backup holds yet is hashed once for the whole recording', async () => {
+    personalGit() // a filter runs when the person's own git config names it
     const vault = await vaultWith({ 'a.md': 'a0', '.gitattributes': '*.big filter=count\n' })
     const log = join(tempDir('bismuth-claims-'), 'calls')
-    await gitRaw(vault, ['config', 'filter.count.clean', `echo x >> '${log}'; cat`])
+    await gitRaw(vault, ['config', '--global', 'filter.count.clean', `echo x >> '${log}'; cat`])
     put(vault, 'n.big', 'x')
     const old = new Date(Date.now() - 60_000)
     utimesSync(join(vault, 'n.big'), old, old)

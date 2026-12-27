@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { cpus } from 'node:os'
 import { join } from 'node:path'
-import { gitEnv } from '../backup'
+import { gitEnv, gitSetup, snapshotsLeaveFolder } from '../backup'
 import { recordingActive } from './userWrites'
 import type { RunArea, RunRecord } from './types'
 
@@ -129,11 +129,12 @@ export async function gitRaw(
 
 const text = (r: GitResult): string => new TextDecoder().decode(r.out).trim()
 
-/** Whether the area has a repo of its own with at least one commit. A folder with no `.git` of its
+/** Whether the area has a repo of its own with at least one commit, whose `.git` does not lead out of
+ *  it. A folder with no `.git` of its
  *  own does not count, even inside another repo: git would answer for the outer one. */
 export async function areaRepoReady(vault: string, area: RunArea): Promise<boolean> {
     const root = areaRoot(vault, area)
-    if (!existsSync(join(root, '.git'))) return false
+    if (!existsSync(join(root, '.git')) || (await snapshotsLeaveFolder(root)) !== null) return false
     const r = await gitRaw(root, ['rev-parse', '--verify', '--quiet', 'HEAD'])
     return r.code === 0 && text(r) !== ''
 }
@@ -153,18 +154,27 @@ export async function readBlob(vault: string, area: RunArea, sha: string): Promi
     return r.out
 }
 
-/** The `-c` that makes git fail when `path`'s smudge filter does. Without it a filter that is not
- *  marked `required` fails silently and git hands back the stored form (a pointer, a cipher text). */
-async function strictFilter(root: string, path: string): Promise<string[]> {
+/** What a call that runs `path`'s smudge filter needs: the environment, and the `-c` that makes git
+ *  fail when the filter does. Without it a filter that is not marked `required` fails silently and git
+ *  hands back the stored form (a pointer, a cipher text). Throws when the filter is a program that only
+ *  the folder's own config names: it is not run, and the stored form may not be the file's. */
+async function strictFilter(
+    root: string,
+    path: string,
+): Promise<{ args: string[]; env: Record<string, string | undefined> }> {
     const attr = await gitRaw(root, ['check-attr', '-z', 'filter', '--', path])
     if (attr.code !== 0) throw new Error(`could not read the git attributes of ${path}`)
     const name = new TextDecoder().decode(attr.out).split('\0')[2] ?? ''
-    if (name === '' || name === 'unspecified' || name === 'unset' || name === 'set') return []
+    const { env, programs } = gitSetup(root)
+    if (name === 'unspecified' || name === 'unset' || name === 'set') return { args: [], env }
+    const own = (key: string) =>
+        key.startsWith(`filter.${name}.`) || (name === 'lfs' && key.startsWith('lfs.extension.'))
+    if (programs.blocked.some(own)) throw new Error(`the filter ${name} of ${path} is not run`)
     for (const key of ['smudge', 'process']) {
-        const r = await gitRaw(root, ['config', '--get', `filter.${name}.${key}`])
-        if (r.code === 0 && text(r) !== '') return ['-c', `filter.${name}.required=true`]
+        const r = await gitRaw(root, ['config', '--get', `filter.${name}.${key}`], { env })
+        if (r.code === 0 && text(r) !== '') return { args: ['-c', `filter.${name}.required=true`], env }
     }
-    return [] // no filter program: git stores and checks out the bytes as they are
+    return { args: [], env } // no filter program: git stores and checks out the bytes as they are
 }
 
 /** A blob a snapshot recorded for `path` (relative to the area), as the bytes the file had on disk:
@@ -177,15 +187,28 @@ export async function readFileBlob(
 ): Promise<Uint8Array> {
     checkSha(sha)
     const root = areaRoot(vault, area)
-    const strict = await strictFilter(root, path)
-    const r = await gitRaw(root, [...NO_CRLF, ...strict, 'cat-file', '--filters', `--path=${path}`, sha])
+    const { args, env } = await strictFilter(root, path)
+    const r = await gitRaw(root, [...NO_CRLF, ...args, 'cat-file', '--filters', `--path=${path}`, sha], { env })
     if (r.code !== 0) throw new Error(`blob ${sha} could not be read as ${path} in the ${area} repo`)
+    if (args.length === 0) return r.out
+    // a filter leaves what it did not store as it is
+    if (Buffer.from(r.out).equals(await readBlob(vault, area, sha))) return r.out
+    // Stored while the filter did not run, the blob is the file itself, and the filter has now changed
+    // it: only bytes that are stored as this blob again are the file's.
+    const again = await gitRaw(root, [...NO_CRLF, ...args, 'hash-object', '--stdin', `--path=${path}`], {
+        env,
+        stdin: r.out,
+    })
+    if (text(again) !== sha) throw new Error(`blob ${sha} was not stored through the filter of ${path}`)
     return r.out
 }
 
 /** Store bytes as a blob in the area's repo and return its id. */
 export async function writeBlob(vault: string, area: RunArea, bytes: Uint8Array): Promise<string> {
-    const r = await gitRaw(areaRoot(vault, area), ['hash-object', '-w', '--stdin'], { stdin: bytes })
+    const root = areaRoot(vault, area)
+    const leaves = await snapshotsLeaveFolder(root)
+    if (leaves !== null) throw new Error(`could not store a blob: ${leaves}`)
+    const r = await gitRaw(root, ['hash-object', '-w', '--stdin'], { stdin: bytes })
     const sha = text(r)
     if (r.code !== 0 || !SHA_RE.test(sha)) throw new Error('could not store a blob')
     return sha

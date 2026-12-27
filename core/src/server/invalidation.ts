@@ -1,12 +1,12 @@
 // core/src/server/invalidation.ts
 
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { statSync, readdirSync } from 'node:fs'
 import { isBasePath } from '../bases/baseFile'
 import { forgetParsedNotes, getParsedNote } from '../parsedNotes'
 import { walkDir } from '../files'
 import { isTreeListedName } from '../fileKinds'
-import { scheduleBackup, snapshotMessage } from '../backup'
+import { scheduleBackup, snapshotMessage, memoryHolder, memoryLeftOut } from '../backup'
 import { patchVaultRows } from '../basesData'
 import { patchTaskRows } from '../bases/tasksData'
 import { setPoolMemoryDir } from '../terminal'
@@ -475,11 +475,19 @@ export function createInvalidation(deps: InvalidationDeps) {
                         invalidateBrain(cfg.vault)
                         // Autosave the memory repo so it's revertable + gives the dream cron a commit
                         // history to diff against (refs/bismuth/dream). Coalesced so a burst of memory writes
-                        // doesn't spam commits; best-effort, never blocks.
-                        if (cfg.memory)
+                        // doesn't spam commits; best-effort, never blocks. Memory linked to a folder
+                        // of notes is in the vault's snapshots instead, when those are on. In a repo of the
+                        // person's, or left out by the vault's ignore rules, it is in none, and asking for
+                        // one says so in the error log.
+                        const inVault =
+                            !!cfg.memory && memoryHolder(cfg.memory) === dirname(dirname(resolve(cfg.memory)))
+                        const { vault } = deps.getAppConfig() as { vault?: { backupOnSave?: boolean } }
+                        if (cfg.memory && (!inVault || memoryLeftOut(cfg.memory) !== null))
                             scheduleBackup(cfg.memory, () =>
                                 snapshotMessage(new Date(), 'memory'),
                             )
+                        if (inVault && vault?.backupOnSave !== false)
+                            scheduleBackup(cfg.vault, () => snapshotMessage())
                     }
                     // A pure memory-dir batch (no vault paths, extent known) never touched the
                     // vault — skip the cache drops entirely.

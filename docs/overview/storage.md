@@ -72,7 +72,40 @@ Bismuth keeps a local-only git repository in the vault and commits to it as you 
 - `.trash/` is not excluded, so deleted items are committed unless you add a `.gitignore`.
 - The 3rd-brain memory directory is its own repository. Memory writes are snapshotted separately with `memory snapshot YYYY-MM-DD HH:MM` messages.
 - A memory folder that leads outside the vault, through a link or a `.git` that names a repository elsewhere, gets no snapshots (a git submodule or worktree does): Bismuth makes no repository there, commits nothing, and records that in the error log.
-- Git hooks and a `core.fsmonitor` program do not run during a snapshot, whether they come with the vault or from your own git configuration. A `post-commit` hook of yours runs on the commits you make yourself, not on Bismuth's. Other programs a repository's own `.git/config` names, such as a clean filter (git-lfs) or a signing program, do run, so look at that file before opening a folder with a `.git` from someone you do not trust.
+- A memory folder that links to a folder of notes in the vault gets no repository of its own, unless the vault ignores that folder: the vault's snapshots hold those notes, and with `vault.backupOnSave` on a memory write asks for a vault snapshot. In a repository of yours inside the vault, only what you commit there is kept, and the error log says so. One that already has a `.git` keeps it. A rule such as `brain/` ignores the folder. With one that ignores only files in it, such as `brain/*` or `*.md`, the ignored notes have no history, and the error log says so.
+- Git hooks and a `core.fsmonitor` program do not run during a snapshot, whether they come with the vault or from your own git configuration. A `post-commit` hook of yours runs on the commits you make yourself, not on Bismuth's.
+- A snapshot never downloads objects a repository lacks.
+
+### Which programs run during a snapshot?
+
+A snapshot runs a filter or signing program that your own git configuration names (`git config --global`), and never one that only the vault's or memory folder's `.git/config` names, because that file comes with a folder someone else made. The stock git-lfs, git-crypt, `gpg`, `gpgsm` and `ssh-keygen` commands installed on your machine are the exception: they run wherever they are set up, so `git lfs install --local` works. Git-lfs then keeps its files in the vault's `.git/lfs`, whatever the folder's `lfs.storage` says.
+
+When a program only the folder names is not run, the error log (`bismuth errors`) says which, and:
+
+- a file with that filter is stored as it is on disk
+- a filter marked `required` makes the snapshot fail, so a file meant to be encrypted is never stored plain
+- a commit that program would sign is made unsigned; if you sign all your commits, your own signing program is used, and the commit is unsigned only when that fails
+- a daemon run's change to a file with that filter cannot be put back, also for the time before you name the program yourself
+
+To have the program run, name it in your own configuration:
+
+```bash
+git config --global filter.myfilter.clean "my-filter --clean"
+```
+
+### When is a folder's `.git` refused?
+
+A vault or memory folder gets no snapshots, and the error log says why, when its git folder would make git write or read somewhere else:
+
+- a link inside `.git` leads out of it, such as `logs/HEAD`, `info/exclude`, `objects`, `refs`, `worktrees` or `lfs` (linked `hooks`, `info/attributes` and git-annex objects are fine)
+- `.git/commondir` names another repository
+- `core.worktree` names another folder
+- its index names a file outside the folder
+- its git settings hold a name that is not readable text, a value with another setting after a line break, or an `extensions.refStorage` that names a place
+
+A vault whose `.git` as a whole is elsewhere, through a link or a `.git` file, is snapshotted.
+
+### Which files does a snapshot leave out?
 
 The exclusion rules live in `.git/info/exclude` and are kept current on every snapshot. Lines you add by hand are left alone.
 
@@ -151,7 +184,7 @@ A save of your own file goes through `replaceFileAtomic` (`core/src/atomicWrite.
 
 ### Snapshots
 
-`core/src/backup.ts` runs every git call with the repo-location variables (`GIT_DIR`, `GIT_WORK_TREE` and similar) removed, with hooks and `core.fsmonitor` switched off (`gitEnv`; a call that writes passes its folder, so the hooks git 2.54 and later reads from the config are switched off by name). `assertTargets` refuses to commit when git resolves the vault to a different work tree, and `memoryOutsideVault` keeps snapshots, daemon checkpoints and the run recorder out of a memory folder that leads outside the vault. `ensureExclude` rewrites `.git/info/exclude` from `EXCLUDE_LINES`, an allow-list for `.daemon`, because a deny-list fails open when the daemon starts writing a new runtime file. The order of those lines is load-bearing: git cannot re-include a file whose parent directory is excluded. `commitVault` runs one commit at a time per vault within a process, and `core/src/staleGitLock.ts` decides when a lock is left over. A bulk edit whose only undo is the snapshot checks through `core/src/snapshotGuard.ts` that the commit holds each file it is about to change. `scheduleBackup` debounces per repository; its timing can be overridden with `BISMUTH_BACKUP_DEBOUNCE_MS` and `BISMUTH_BACKUP_MAX_WAIT_MS`.
+`core/src/backup.ts` runs every git call with the repo-location variables (`GIT_DIR`, `GIT_WORK_TREE` and similar) removed, with hooks, `core.fsmonitor` and downloads of missing objects switched off (`gitEnv`). A call that writes, or reads a file through its filters, passes its folder: `onlyOwnPrograms` (`core/src/gitPrograms.ts`) then reads which settings only that folder's config makes, replaces each program they name, for the repositories nested in it too, and checks that git took the replacement. A new git setting that names a program needs a rule there. `assertTargets` refuses to commit when git resolves the vault to a different work tree, and `snapshotsLeaveFolder` keeps daemon checkpoints and the run recorder out of a folder whose snapshots would leave it, with `gitDirLeak` (`core/src/gitDirReach.ts`) finding the links. `ensureExclude` rewrites `.git/info/exclude` from `EXCLUDE_LINES`, an allow-list for `.daemon`, because a deny-list fails open when the daemon starts writing a new runtime file. The order of those lines is load-bearing: git cannot re-include a file whose parent directory is excluded. `commitVault` runs one commit at a time per vault within a process, and `core/src/staleGitLock.ts` decides when a lock is left over. A bulk edit whose only undo is the snapshot checks through `core/src/snapshotGuard.ts` that the commit holds each file it is about to change. `scheduleBackup` debounces per repository; its timing can be overridden with `BISMUTH_BACKUP_DEBOUNCE_MS` and `BISMUTH_BACKUP_MAX_WAIT_MS`.
 
 ### Machine directory
 
@@ -169,4 +202,4 @@ A save of your own file goes through `replaceFileAtomic` (`core/src/atomicWrite.
 
 `app/src/paneScrollMemory.ts` keys each pane's scroll spot by its leaf id and kind and keeps the file path beside it, so a pane now showing another file starts at that file's own place. Leaf ids are minted again on every load, so `App.tsx` hands it the old-to-new id map that `deserializeTabs` returns and the stored spots are re-keyed. Writes are debounced and merged into what storage holds, so two windows keep each other's spots. A note's spot is a document position and an offset (`app/src/editor/scrollSpot.ts`), so it survives lines above it changing height.
 
-Source: `app/src/paneScrollMemory.ts`, `app/src/editor/scrollSpot.ts`, `core/src/files.ts`, `core/src/noteWriteLock.ts`, `core/src/fileKinds.ts`, `core/src/gcal/moveSynced.ts`, `core/src/atomicWrite.ts`, `core/src/noteIdentity.ts`, `core/src/backup.ts`, `core/src/staleGitLock.ts`, `core/src/snapshotGuard.ts`, `core/src/bismuthHome.ts`, `core/src/layout-cache.ts`, `core/src/runRegistry.ts`, `core/src/appErrors.ts`, `core/src/tmpFiles.ts`, `core/src/chatModelStore.ts`, `core/src/statusBarTrust.ts`, `core/src/bismuthInstall.ts`, `core/src/agentEnvFile.ts`, `core/src/notifierPointer.ts`, `core/src/gcal/manifest.ts`, `core/src/schema/settingsSchema.ts`, `app/src-tauri/src/lib.rs`, `app/src-tauri/src/window_frame.rs`, `app/src/viewCache.ts`, `app/src/windowId.ts`, `app/src/storageKeys.ts`, `app/src/App.tsx`, `app/src/settings.ts`
+Source: `app/src/paneScrollMemory.ts`, `app/src/editor/scrollSpot.ts`, `core/src/files.ts`, `core/src/noteWriteLock.ts`, `core/src/fileKinds.ts`, `core/src/gcal/moveSynced.ts`, `core/src/atomicWrite.ts`, `core/src/noteIdentity.ts`, `core/src/backup.ts`, `core/src/gitPrograms.ts`, `core/src/gitDirReach.ts`, `core/src/staleGitLock.ts`, `core/src/snapshotGuard.ts`, `core/src/bismuthHome.ts`, `core/src/layout-cache.ts`, `core/src/runRegistry.ts`, `core/src/appErrors.ts`, `core/src/tmpFiles.ts`, `core/src/chatModelStore.ts`, `core/src/statusBarTrust.ts`, `core/src/bismuthInstall.ts`, `core/src/agentEnvFile.ts`, `core/src/notifierPointer.ts`, `core/src/gcal/manifest.ts`, `core/src/schema/settingsSchema.ts`, `app/src-tauri/src/lib.rs`, `app/src-tauri/src/window_frame.rs`, `app/src/viewCache.ts`, `app/src/windowId.ts`, `app/src/storageKeys.ts`, `app/src/App.tsx`, `app/src/settings.ts`

@@ -19,7 +19,7 @@ import {
 } from '../src/backup'
 
 const git = (dir: string, ...args: string[]): string => {
-    const env = gitEnv() as Record<string, string>
+    const env = { ...gitEnv(), GIT_ALLOW_PROTOCOL: 'file' } as Record<string, string>
     const r = Bun.spawnSync(['git', '-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { env })
     if (!r.success) throw new Error(`git ${args.join(' ')}: ${r.stderr}`)
     return r.stdout.toString().trim()
@@ -242,7 +242,7 @@ test('a daemon checkpoint of memory outside the vault writes nothing there and s
     for (const target of [outside, join(outside, 'sub')]) {
         const memory = join(linkedVault('.daemon/memory', target), '.daemon', 'memory')
         const delta = await snapshotCheckpointDelta(memory, 'cron-dream')
-        expect(delta).toEqual({ base: null, head: null, snapshot: null, files: [], outsideVault: true })
+        expect(delta).toEqual({ base: null, head: null, snapshot: null, files: [], unknown: true })
         await advanceCheckpointRef(memory, 'cron-dream')
     }
     expect(objects()).toBe(before)

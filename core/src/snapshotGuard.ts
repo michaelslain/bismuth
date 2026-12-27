@@ -33,9 +33,10 @@ async function notInSnapshot(dir: string, rels: string[]): Promise<string[]> {
         if (sha) held.push({ rel, real, sha })
         else missing.push(rel)
     }
+    const env = gitEnv(dir) // hash-object reads the files through their filters
     for (let i = 0; i < held.length; i += 200) {
         const some = held.slice(i, i + 200)
-        const r = await runGit(dir, ['hash-object', '--', ...some.map(h => h.real)], gitEnv())
+        const r = await runGit(dir, ['hash-object', '--', ...some.map(h => h.real)], env)
         const now = r.code === 0 ? r.out.split('\n') : []
         missing.push(...some.filter((h, j) => now[j] !== h.sha).map(h => h.rel))
     }

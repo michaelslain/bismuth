@@ -15,13 +15,13 @@ afterAll(() => {
     else process.env.BISMUTH_BACKUP_DEBOUNCE_MS = saved
 })
 
-/** Waits until `file` is in the last commit of the memory folder's own repo. */
+/** Waits until `file` is in the last commit of the repo at `dir`. */
 const committed = async (dir: string, file: string): Promise<boolean> => {
     const until = Date.now() + WATCH_TIMEOUT_MS
     while (Date.now() < until) {
         if (existsSync(join(dir, '.git'))) {
             const env = gitEnv() as Record<string, string>
-            const r = Bun.spawnSync(['git', '-C', dir, 'ls-tree', '--name-only', 'HEAD'], { env })
+            const r = Bun.spawnSync(['git', '-C', dir, 'ls-tree', '-r', '--name-only', 'HEAD'], { env })
             if (r.stdout.toString().split('\n').includes(file)) return true
         }
         await Bun.sleep(50)
@@ -66,20 +66,23 @@ for (const [way, replace] of Object.entries(ways))
             mkdirSync(join(vault, '.daemon'))
             symlinkSync(join(vault, 'brain'), memory, process.platform === 'win32' ? 'junction' : 'dir')
         }
+        // a memory folder that is one of the vault's folders of notes is in the vault's own history
+        const [repo, at] = linked ? [vault, 'brain/'] : [memory, '']
         const server = createServer({ vault, memory, port: 0 })
         try {
             writeFileSync(join(memory, 'before.md'), 'before\n')
-            expect(await committed(memory, 'before.md')).toBe(true)
-            await backupSettled(memory)
+            expect(await committed(repo, `${at}before.md`)).toBe(true)
+            await backupSettled(repo)
             await replace(vault, memory)
             writeFileSync(join(memory, 'first.md'), 'first\n')
-            expect(await committed(memory, 'first.md')).toBe(true)
-            await backupSettled(memory)
+            expect(await committed(repo, `${at}first.md`)).toBe(true)
+            await backupSettled(repo)
             // written long after the folder came back, so only a live watch on it can tell
             writeFileSync(join(memory, 'second.md'), 'second\n')
-            expect(await committed(memory, 'second.md')).toBe(true)
+            expect(await committed(repo, `${at}second.md`)).toBe(true)
+            if (linked) expect(existsSync(join(memory, '.git'))).toBe(false)
         } finally {
             await server.stop(true)
-            await backupSettled(memory)
+            await backupSettled(repo)
         }
     }, 4 * WATCH_TIMEOUT_MS) // longer than its three waits, so a failed one says which

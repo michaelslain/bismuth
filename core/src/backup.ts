@@ -5,6 +5,7 @@ import {
     mkdirSync,
     readFileSync,
     copyFileSync,
+    readdirSync,
     statSync,
     utimesSync,
 } from 'node:fs'
@@ -17,6 +18,9 @@ import { createError } from './error'
 import { isUnderPath, samePathText } from './posixPath'
 import { recordServerError } from './appErrors'
 import { removeStaleLock } from './staleGitLock'
+import { onlyOwnPrograms, type FolderPrograms } from './gitPrograms'
+import { gitDirLeak } from './gitDirReach'
+import { realpathLoose } from './realPath'
 
 // Env vars that redirect WHICH REPOSITORY a git call operates on, regardless of the path given.
 //
@@ -46,35 +50,26 @@ export const GIT_LOCATION_VARS = [
 
 // Settings that win over a repo's own config. A folder someone else made can carry hooks, or name a
 // program as its file system monitor, and git would run them on every automatic snapshot. No hook is
-// ever found under /dev/null, on Windows either. GIT_CONFIG_PARAMETERS is what `git -c` itself sets, so
-// every git version reads it, it beats the config files, and it reaches the git that git starts inside
-// a nested repo.
-const NO_FOREIGN_PROGRAMS = "'core.hooksPath=/dev/null' 'core.fsmonitor=false'"
-
-/** What switches off the hooks the config `dir` resolves to names itself: `hook.<name>` (git 2.54 and
- *  later, untouched by core.hooksPath), and the one git's cleanup asks which objects to keep. */
-function configHooksOff(dir: string, env: Record<string, string | undefined>): [string, string][] {
-    let listed = ''
-    try {
-        const args = ['config', '--name-only', '-z', '--get-regexp', '^(hook\\..*|gc\\.recentobjectshook)$']
-        const r = Bun.spawnSync(['git', '-C', dir, ...args], { env: env as Record<string, string>, stderr: 'ignore' })
-        listed = r.stdout.toString()
-    } catch {
-        // no git to run: the call this is for says so
-    }
-    const off = new Map<string, string>()
-    for (const key of listed.split('\0').filter(Boolean)) {
-        if (key === 'gc.recentobjectshook') off.set('gc.auto', '0').set('maintenance.auto', 'false')
-        else if (key.indexOf('.') !== key.lastIndexOf('.'))
-            off.set(`${key.slice(0, key.lastIndexOf('.'))}.enabled`, 'false')
-    }
-    return [...off]
-}
+// ever found under /dev/null, on Windows either. log.showSignature starts the signing program to check
+// each commit a log names. GIT_CONFIG_PARAMETERS is what `git -c` itself sets, so every git version
+// reads it, it beats the config files, and it reaches the git that git starts inside a nested repo.
+const NO_FOREIGN_PROGRAMS = "'core.hooksPath=/dev/null' 'core.fsmonitor=false' 'log.showSignature=false'"
 
 /** The environment every git call in this module runs under: the caller's, minus the vars above, with
- *  the hooks and file system monitor of the repo it works in switched off. A call that writes to a
- *  repo (its index, a commit, a ref) names it as `dir`, for the hooks its config names. */
-export function gitEnv(dir?: string): Record<string, string | undefined> {
+ *  the hooks and file system monitor of the repo it works in switched off, and no download of an
+ *  object the repo lacks. A call that writes to a repo (its index, a commit, a ref) or reads a file
+ *  through its filters names it as `dir`, for the programs its config names (gitPrograms.ts);
+ *  `nested` are the repos inside it whose state git asks for too. Throws when a program its config names
+ *  cannot be kept from running. */
+export function gitEnv(dir?: string, nested?: string[]): Record<string, string | undefined> {
+    return gitSetup(dir, nested).env
+}
+
+/** {@link gitEnv}, with what the folder at `dir` asks for that is not run. */
+export function gitSetup(
+    dir?: string,
+    nested?: string[],
+): { env: Record<string, string | undefined>; programs: FolderPrograms } {
     const out: Record<string, string | undefined> = { ...process.env }
     for (const k of GIT_LOCATION_VARS) delete out[k]
     // after the caller's own, as the last one wins
@@ -82,15 +77,67 @@ export function gitEnv(dir?: string): Record<string, string | undefined> {
     // The status git asks of a nested repo then leaves its index alone, and so starts none of the hooks
     // that repo's own config names.
     out.GIT_OPTIONAL_LOCKS = '0'
-    if (dir === undefined) return out
-    let n = Number(out.GIT_CONFIG_COUNT) || 0
-    for (const [key, value] of configHooksOff(dir, out)) {
-        out[`GIT_CONFIG_KEY_${n}`] = key
-        out[`GIT_CONFIG_VALUE_${n}`] = value
-        n++
-        out.GIT_CONFIG_COUNT = String(n)
+    // A repo can name a remote to fetch missing objects from, and a program as the way to reach it. Git
+    // before 2.44 does not know the first of these, and stops at the second.
+    out.GIT_NO_LAZY_FETCH = '1'
+    out.GIT_ALLOW_PROTOCOL = 'none'
+    const programs = dir === undefined ? { blocked: [], unsigned: false } : onlyOwnPrograms(dir, out, nested)
+    return { env: out, programs }
+}
+
+/** The repos inside the one at `dir` that its index holds, and those inside them. `git add` asks each
+ *  for its status, which reads its files through the filters its own config names. `gone` are the paths
+ *  the index holds as a repo where a folder of plain files is now. Throws on an index that names a file
+ *  outside `dir`, which git would take into the snapshot. */
+async function nestedRepos(
+    dir: string,
+    env: Record<string, string | undefined>,
+    timeoutMs?: number,
+): Promise<{ found: string[]; gone: string[] }> {
+    const found: string[] = []
+    const gone: string[] = []
+    const seen = new Set<string>()
+    const visit = async (at: string, e: Record<string, string | undefined>): Promise<void> => {
+        const staged = await runGit(at, ['ls-files', '--stage', '-z'], e, timeoutMs)
+        for (const entry of staged.out.split('\0')) {
+            const path = entry.slice(entry.indexOf('\t') + 1)
+            if (/^\/|(^|[/\\])\.\.([/\\]|$)/.test(path))
+                throw createError('BACKUP_FAILED', `no snapshots of ${dir}: its git index names ${path}, outside the folder`)
+            if (!entry.startsWith('160000 ')) continue
+            const repo = join(at, path)
+            if (!existsSync(join(repo, '.git'))) {
+                // a name that is no text cannot be looked up
+                if (path.includes('\ufffd') && !existsSync(repo))
+                    throw createError('BACKUP_FAILED', `no snapshots of ${dir}: the repo ${path} in it has an unreadable name`)
+                if (at === dir && holdsFiles(repo) && !isSubmodule(dir, path)) gone.push(path)
+                continue
+            }
+            if (seen.has(realpathLoose(repo))) continue
+            seen.add(realpathLoose(repo))
+            found.push(repo)
+            await visit(repo, { ...e, GIT_INDEX_FILE: undefined })
+        }
     }
-    return out
+    await visit(dir, env)
+    return { found, gone }
+}
+
+/** Whether `.gitmodules` lists `path`: a submodule that is not checked out has no `.git` either. */
+function isSubmodule(dir: string, path: string): boolean {
+    try {
+        const lines = readFileSync(join(dir, '.gitmodules'), 'utf8').split('\n')
+        return lines.some(l => /^\s*path\s*=\s*"?(.*?)"?\s*$/.exec(l)?.[1] === path)
+    } catch {
+        return false
+    }
+}
+
+function holdsFiles(dir: string): boolean {
+    try {
+        return readdirSync(dir).length > 0
+    } catch {
+        return false
+    }
 }
 
 /**
@@ -109,27 +156,14 @@ export function gitEnv(dir?: string): Record<string, string | undefined> {
  * work tree, which is precisely what `--show-toplevel` reports.
  */
 async function assertTargets(dir: string): Promise<void> {
-    let top: string
-    try {
-        top = (
-            await $`git -C ${dir} rev-parse --show-toplevel`.env(gitEnv()).text()
-        ).trim()
-    } catch {
+    const top = await workTreeOf(dir)
+    if (top === null) {
         throw createError(
             'BACKUP_TARGET_UNRESOLVED',
             `git could not resolve a work tree for ${dir}`,
         )
     }
-    // `.native` expands a Windows 8.3 short name (`RUNNER~1`) and fixes its case; git prints the
-    // long, `/`-separated spelling, so the comparison treats both separators and case alike there.
-    const real = (p: string) => {
-        try {
-            return realpathSync.native(p)
-        } catch {
-            return resolve(p)
-        }
-    }
-    if (!samePathText(real(top), real(dir))) {
+    if (!sameFolder(top, dir)) {
         throw createError(
             'BACKUP_WRONG_REPO',
             `refusing to back up: git resolved ${dir} to the repository at ${top}. ` +
@@ -139,13 +173,32 @@ async function assertTargets(dir: string): Promise<void> {
     }
 }
 
+/** The work tree git resolves `dir` to, or null when it cannot. */
+async function workTreeOf(dir: string): Promise<string | null> {
+    const r = await runGit(dir, ['rev-parse', '--show-toplevel'], gitEnv())
+    return r.code === 0 ? r.out.trim() : null
+}
+
+function sameFolder(a: string, b: string): boolean {
+    // `.native` expands a Windows 8.3 short name (`RUNNER~1`) and fixes its case; git prints the
+    // long, `/`-separated spelling, so the comparison treats both separators and case alike there.
+    const real = (p: string) => {
+        try {
+            return realpathSync.native(p)
+        } catch {
+            return resolve(p)
+        }
+    }
+    return samePathText(real(a), real(b))
+}
+
 /**
  * Where a vault's memory folder (`<vault>/.daemon/memory`) leads when that is outside the vault: the
  * folder itself through a link, or the repo its `.git` names. Null for one inside, and for any other
  * folder. Snapshots there would turn a folder that is not part of the vault into a repo, or commit to
  * a repo that is not Bismuth's.
  */
-export async function memoryOutsideVault(dir: string): Promise<string | null> {
+async function memoryOutsideVault(dir: string): Promise<string | null> {
     const memory = resolve(dir)
     const daemon = dirname(memory)
     if (basename(memory) !== 'memory' || basename(daemon) !== '.daemon') return null
@@ -191,13 +244,113 @@ async function servesFolder(gitDir: string, folder: string): Promise<boolean> {
     return named !== '' && same(named, folder)
 }
 
-async function assertMemoryInVault(dir: string): Promise<void> {
+/** The repo whose history a memory folder at `dir` belongs in, when it leads to a folder of notes in the
+ *  vault that is no repo itself: the vault, or a repo of the person's in it. That repo would lose the
+ *  notes to one made there. Null for any other folder. */
+export function memoryHolder(dir: string): string | null {
+    const memory = resolve(dir)
+    const daemon = dirname(memory)
+    if (basename(memory) !== 'memory' || basename(daemon) !== '.daemon') return null
+    try {
+        const vault = realpathSync.native(dirname(daemon))
+        const real = realpathSync.native(memory)
+        if (!isUnderPath(real, vault) || isUnderPath(real, join(vault, '.daemon'))) return null
+        if (lstatSync(join(real, '.git'), { throwIfNoEntry: false })) return null
+        for (let at = dirname(real); at !== vault && isUnderPath(at, vault); at = dirname(at))
+            if (lstatSync(join(at, '.git'), { throwIfNoEntry: false })) return at
+        // without a repo of the vault's, git would answer by the rules of one around it
+        if (!existsSync(join(vault, '.git'))) return dirname(daemon)
+        // Only a folder the vault ignores as a whole gets a repo of its own. By rules like `brain/*` git
+        // still looks into the folder, would take that repo for one of its own, and then never saves a
+        // file there that the rules leave to the vault.
+        const ignored = askGit(vault, 'check-ignore', '-q', '--no-index', '--', real).exitCode === 0
+        return ignored ? null : dirname(daemon)
+    } catch {
+        return null
+    }
+}
+
+/** A read of the repo at `dir`, for the callers that cannot wait. */
+function askGit(dir: string, ...args: string[]) {
+    return Bun.spawnSync(['git', '-C', dir, ...args], { env: gitEnv() as Record<string, string>, stderr: 'ignore' })
+}
+
+/** A note of the memory folder at `dir` that has no history, or null: the vault holds the folder
+ *  ({@link memoryHolder}) and leaves the note out by a rule like `brain/*`. */
+export function memoryLeftOut(dir: string): string | null {
+    const vault = dirname(dirname(resolve(dir)))
+    if (memoryHolder(dir) !== vault || !existsSync(join(vault, '.git'))) return null
+    try {
+        const args = ['ls-files', '--others', '--ignored', '--exclude-standard', '-z', '--', realpathSync.native(dir)]
+        const out = askGit(realpathSync.native(vault), '--literal-pathspecs', ...args).stdout.toString()
+        return out.split('\0').find(path => path.endsWith('.md')) ?? null
+    } catch {
+        return null
+    }
+}
+
+/** What in the `.git` of `dir` would make git write outside the repo, or null: a link where git writes
+ *  its logs, objects, refs or index, or a `commondir` file in a `.git` folder of its own. A `.git`
+ *  that is a link or a file, and so leads to a repo elsewhere as a whole, is the person's setup. */
+async function gitDirLeaves(dir: string): Promise<string | null> {
+    const own = join(dir, '.git')
+    if (!lstatSync(own, { throwIfNoEntry: false })) return null
+    if (!existsSync(own)) return `${own} leads to nothing` // git init would make a repo at its far end
+    const [gitDir, commonDir] = (
+        await runGit(dir, ['rev-parse', '--git-dir', '--git-common-dir'], gitEnv())
+    ).out.split('\n')
+    if (!gitDir || !commonDir) return null // no repo git can use: the call this is for says so
+    try {
+        const at = realpathSync.native(resolve(dir, gitDir))
+        const common = realpathSync.native(resolve(dir, commonDir))
+        const ownFolder = isUnderPath(at, realpathSync.native(dir))
+        if (ownFolder && !isUnderPath(common, at)) return `${join(own, 'commondir')} leads to ${common}`
+        const leak = gitDirLeak(at, common)
+        return leak && `${leak.link} leads to ${leak.to}`
+    } catch (e) {
+        return `${own} cannot be read (${(e as Error).message})`
+    }
+}
+
+/** Why a snapshot of `dir` would read or write outside it, or null when it stays inside: its git
+ *  folder leads elsewhere, its `core.worktree` names another folder, or it is a memory folder outside
+ *  the vault. */
+export async function snapshotsLeaveFolder(dir: string): Promise<string | null> {
+    const memory = await memoryOutsideVault(dir)
+    if (memory !== null) return `${resolve(dir)} leads to ${memory}`
+    const leaves = await gitDirLeaves(dir)
+    if (leaves !== null || !existsSync(join(dir, '.git'))) return leaves
+    const top = await workTreeOf(dir)
+    return top === null || sameFolder(top, dir) ? null : `its git settings name ${top} as its folder`
+}
+
+async function assertStaysInside(dir: string): Promise<void> {
     const outside = await memoryOutsideVault(dir)
-    if (outside === null) return
-    throw createError(
-        'BACKUP_OUTSIDE_VAULT',
-        `no snapshots of the memory folder: ${resolve(dir)} leads to ${outside}, outside the vault`,
-    )
+    if (outside !== null)
+        throw createError(
+            'BACKUP_OUTSIDE_VAULT',
+            `no snapshots of the memory folder: ${resolve(dir)} leads to ${outside}, outside the vault`,
+        )
+    const holder = memoryHolder(dir)
+    const leftOut = holder === null ? null : memoryLeftOut(dir)
+    if (holder !== null)
+        throw createError(
+            'BACKUP_IN_VAULT',
+            `no snapshots of the memory folder by itself: ${resolve(dir)} leads to a folder of notes in the vault, which ` +
+                (holder === dirname(dirname(resolve(dir)))
+                    ? 'the snapshots of the vault hold' +
+                      (leftOut !== null
+                          ? `, but its ignore rules leave out ${leftOut}, which has no history. ` +
+                            'A rule for the folder itself, like `brain/`, gives its notes a history of their own'
+                          : '')
+                    : `belongs to the repo ${holder}: only what you commit there is kept`),
+        )
+    const leaves = await gitDirLeaves(dir)
+    if (leaves !== null)
+        throw createError(
+            'BACKUP_OUTSIDE_VAULT',
+            `no snapshots of ${resolve(dir)}, as they would be written outside its git folder: ${leaves}`,
+        )
 }
 
 /** Human-readable snapshot label, e.g. "vault snapshot 2026-05-27 14:30". `kind` lets the
@@ -264,7 +417,20 @@ function excludePathOf(dir: string): string {
     return join(dir, '.git', 'info', 'exclude')
 }
 
+/** Whether `.git/info/exclude` is, or would be made, outside the `.git` it is in. */
+function excludeLeaves(dir: string): boolean {
+    try {
+        const path = excludePathOf(dir)
+        // realpath throws on a link to nothing, where the file would be made
+        const at = lstatSync(path, { throwIfNoEntry: false }) ? realpathSync.native(path) : realpathLoose(dirname(path))
+        return !isUnderPath(at, realpathLoose(join(dir, '.git')))
+    } catch {
+        return true
+    }
+}
+
 function readExclude(dir: string): string {
+    if (excludeLeaves(dir)) return ''
     try {
         return readFileSync(excludePathOf(dir), 'utf8')
     } catch {
@@ -285,6 +451,7 @@ export function staleExcludeLines(dir: string): string[] {
 /** Rewrite `.git/info/exclude`: drop this module's stale lines, and when `add` is set append any
  *  EXCLUDE_LINES that are missing. Writes only when something changed. */
 function rewriteExclude(dir: string, add: boolean): void {
+    if (excludeLeaves(dir)) return
     const excludePath = excludePathOf(dir)
     const lines = readExclude(dir).split('\n')
     const stale = new Set(STALE_EXCLUDE_LINES)
@@ -324,7 +491,7 @@ function ensureExclude(dir: string): void {
 
 /** git init if needed + set a local identity so commits never block. Never adds a remote. */
 export async function ensureRepo(dir: string): Promise<void> {
-    await assertMemoryInVault(dir)
+    await assertStaysInside(dir)
     // Whether WE created this repo. The identity below is only for repos Bismuth made, so a user's
     // own git repo used as a vault keeps their name on its commits.
     const created = !existsSync(join(dir, '.git'))
@@ -364,6 +531,23 @@ function saidBy(err: string): string[] {
     return err.split('\n').filter(l => l.trim() !== '' && !/^(hint|warning):/.test(l))
 }
 
+/** What the person is told about the programs a snapshot did not run: which, what that changes, and how
+ *  to have them run. A program that signs is named only when the folder asks for signed commits. */
+function programsNotRun({ blocked, unsigned }: FolderPrograms): string[] {
+    const keys = blocked.filter(k => unsigned || !k.startsWith('gpg.'))
+    if (keys.length === 0) return []
+    const changes = [
+        ...(keys.some(k => !k.startsWith('gpg.')) ? ['files are stored without them'] : []),
+        ...(unsigned ? ['snapshots are not signed'] : []),
+    ]
+    return [
+        `not run, as only this folder's own git settings name these programs: ${keys.join(', ')}; ${changes.join(' and ')}. ` +
+            `To have one run, name it in your own git settings` +
+            // the folder chose the name: only a plain one is put in a command to copy
+            (/^[\w.-]+$/.test(keys[0]!) ? `: git config --global ${keys[0]} "<command>"` : ''),
+    ]
+}
+
 /** Run `fn` when every earlier turn for this vault is done. Not reentrant. */
 function inTurn<T>(dir: string, fn: () => Promise<T>): Promise<T> {
     const key = resolve(dir)
@@ -388,12 +572,14 @@ export function commitVault(dir: string, message: string): Promise<boolean> {
 /** {@link commitVault} without the turn. The sha of the commit it made, or null for none. */
 async function commitNow(dir: string, message: string): Promise<string | null> {
     await ensureRepo(dir)
-    const env = gitEnv(dir)
+    const nested = await nestedRepos(dir, gitEnv())
+    const { env, programs } = gitSetup(dir, nested.found)
     const git = (...args: string[]) => runGit(dir, args, env)
+    let notRun = programsNotRun(programs)
     const failed = (what: string, r: GitRun) =>
         createError(
             'BACKUP_FAILED',
-            `git ${what} failed: ${saidBy(r.err || r.out).join('\n') || `exit code ${r.code}`}`,
+            [`git ${what} failed: ${saidBy(r.err || r.out).join('\n') || `exit code ${r.code}`}`, ...notRun].join('\n'),
         )
 
     // The locks a commit takes: the index, HEAD, and the branch HEAD is on (none when detached).
@@ -403,20 +589,29 @@ async function commitNow(dir: string, message: string): Promise<string | null> {
         if (lock) removeStaleLock(dir, resolve(dir, lock))
     }
 
+    // git keeps a folder as a repo after its `.git` is gone, and never looks at the files in it
+    for (const path of nested.gone) await git('update-index', '--force-remove', '--', path)
     // Exit 1 with --ignore-errors: some path was left out and the rest is staged.
     const add = await git('add', '-A', '--ignore-errors', '--', '.')
     if (add.code !== 0 && add.code !== 1) throw failed('add', add)
     // Asks the index, not `git status`, which also lists what could not be staged.
-    const staged = await git('diff', '--cached', '--quiet', '--ignore-submodules=dirty')
+    const staged = await git('diff', '--cached', '--quiet', '--no-ext-diff', '--ignore-submodules=dirty')
     if (staged.code !== 0 && staged.code !== 1) throw failed('diff', staged)
     let made: string | null = null
     if (staged.code === 1) {
         // git's summary line names the commit it made, whatever HEAD is by the time it exits
-        const commit = await git('-c', 'core.abbrev=40', 'commit', '-m', message)
+        const make = (...set: string[]) => git('-c', 'core.abbrev=40', ...set, 'commit', '-m', message)
+        let commit = await make()
+        if (commit.code !== 0 && programs.blocked.some(k => k.startsWith('gpg.'))) {
+            // the person signs, and could only do so with the program that is not run
+            notRun = programsNotRun({ ...programs, unsigned: true })
+            commit = await make('-c', 'commit.gpgsign=false')
+        }
         if (commit.code !== 0) throw failed('commit', commit)
         made = /^\[[^\]]* ([0-9a-f]{40,64})\]/m.exec(commit.out)?.[1] ?? (await headSha(dir))
     }
-    if (add.code === 1) reportFailure(dir, `left out of the snapshot: ${saidBy(add.err).join('\n')}`)
+    const said = [...(add.code === 1 ? [`left out of the snapshot: ${saidBy(add.err).join('\n')}`] : []), ...notRun]
+    if (said.length > 0) reportFailure(dir, said.join('\n'))
     else reported.delete(resolve(dir))
     return made
 }
@@ -651,7 +846,7 @@ export async function checkpointDelta(
     }
 
     const base = (await $`git -C ${dir} rev-parse ${full}`.env(gitEnv()).text()).trim()
-    const out = await $`git -C ${dir} diff --name-status -z ${full} HEAD`.env(gitEnv()).text()
+    const out = await $`git -C ${dir} diff --no-ext-diff --name-status -z ${full} HEAD`.env(gitEnv()).text()
     return { base, head, files: parseNameStatus(out) }
 }
 
@@ -686,11 +881,14 @@ export async function advanceCheckpoint(
 export interface SnapshotDelta extends CheckpointDelta {
     /** Commit whose tree is the working tree as seen by this delta (advance the ref to it). */
     snapshot: string | null
-    /** A memory folder that leads outside the vault: nothing is snapshotted, so what changed is unknown. */
-    outsideVault?: true
+    /** No snapshot is taken, so what changed is unknown: one would leave the folder
+     *  ({@link snapshotsLeaveFolder}), or the vault's own snapshots hold it ({@link memoryHolder}). */
+    unknown?: true
 }
 
 async function isGitRepo(dir: string): Promise<boolean> {
+    // without one of its own, git would answer for a repo around it
+    if (!existsSync(join(dir, '.git'))) return false
     const r = await $`git -C ${dir} rev-parse --git-dir`.env(gitEnv()).nothrow().quiet()
     return r.exitCode === 0
 }
@@ -803,7 +1001,9 @@ export function openTreeSnapshots(
 
     const git = async (args: string[], index?: string): Promise<GitRun> => {
         const writes = ['add', 'read-tree', 'write-tree'].includes(args[0]!)
-        const env = { ...gitEnv(writes ? dir : undefined), ...(index === undefined ? {} : { GIT_INDEX_FILE: index }) }
+        const at = index === undefined ? {} : { GIT_INDEX_FILE: index }
+        const nested = args[0] === 'add' ? await nestedRepos(dir, { ...gitEnv(), ...at }, opts.timeoutMs) : null
+        const env = { ...gitEnv(writes ? dir : undefined, nested?.found), ...at }
         const r = await runGit(dir, [...config, ...optionalFilters, ...args], env, opts.timeoutMs)
         timedOut ||= r.timedOut
         return r
@@ -916,11 +1116,11 @@ export async function snapshotTree(dir: string): Promise<string | null> {
 
 /**
  * A commit whose tree is the current working tree (see {@link snapshotTree}); the commit is an
- * unreferenced object whose parent is HEAD. Null when `dir` is not a repo, has no HEAD, or is a memory
- * folder that leads outside the vault.
+ * unreferenced object whose parent is HEAD. Null when `dir` is not a repo, has no HEAD, or a
+ * snapshot would leave it ({@link snapshotsLeaveFolder}).
  */
 export async function snapshotWorkingTree(dir: string): Promise<string | null> {
-    if ((await memoryOutsideVault(dir)) !== null) return null
+    if (!(await isGitRepo(dir)) || (await snapshotsLeaveFolder(dir)) !== null) return null
     const tree = await snapshotTree(dir)
     if (!tree) return null
     const head = await headSha(dir)
@@ -952,7 +1152,8 @@ export async function snapshotCheckpointDelta(
     opts: { fallbackRefs?: string[] } = {},
 ): Promise<SnapshotDelta> {
     const empty = { base: null, head: null, snapshot: null, files: [] }
-    if ((await memoryOutsideVault(dir)) !== null) return { ...empty, outsideVault: true }
+    if (memoryHolder(dir) !== null || (await snapshotsLeaveFolder(dir)) !== null)
+        return { ...empty, unknown: true }
     if (!(await isGitRepo(dir))) return empty
     const head = await headSha(dir)
     if (!head) return empty
@@ -976,7 +1177,7 @@ export async function snapshotCheckpointDelta(
             .filter(Boolean)
             .map(path => ({ status: 'A', path }))
     } else {
-        const d = await $`git -C ${dir} diff --name-status -z ${base} ${snapshot}`.env(gitEnv())
+        const d = await $`git -C ${dir} diff --no-ext-diff --name-status -z ${base} ${snapshot}`.env(gitEnv())
             .nothrow()
             .quiet()
         files = parseNameStatus(d.stdout.toString())
@@ -987,7 +1188,7 @@ export async function snapshotCheckpointDelta(
 /**
  * Move the checkpoint ref to `to` (a snapshot sha from snapshotCheckpointDelta /
  * snapshotWorkingTree), or to a fresh snapshot of the working tree when omitted. Never commits to
- * a branch. No-op when `dir` isn't a repo yet, has no commits, or is memory outside the vault.
+ * a branch. No-op when `dir` isn't a repo yet, has no commits, or a snapshot would leave it.
  */
 export async function advanceCheckpointRef(
     dir: string,
@@ -995,7 +1196,7 @@ export async function advanceCheckpointRef(
     to?: string,
 ): Promise<void> {
     const path = refPath(ref)
-    if ((await memoryOutsideVault(dir)) !== null || !(await isGitRepo(dir))) return
+    if (!(await isGitRepo(dir)) || (await snapshotsLeaveFolder(dir)) !== null) return
     const target = to ?? (await snapshotWorkingTree(dir))
     if (!target) return
     await $`git -C ${dir} update-ref ${path} ${target}`.env(gitEnv(dir)).nothrow().quiet()
