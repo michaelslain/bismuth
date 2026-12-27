@@ -6,6 +6,8 @@ bases from them. There is no account, sync service or database. These docs serve
 people using the app, engineers working on it, and AI agents, which read them through Bismuth's MCP
 server.
 
+![A Bismuth window with a page of its own making: a year of nights as a chart, the next four days, progress bars and a to-do list](../.github/images/home.webp)
+
 | | what it is | where it lives |
 |---|---|---|
 | 2nd brain | your vault: notes, links, tags, properties | the folder you chose |
@@ -35,6 +37,42 @@ cd bismuth
 bun install
 bun run build:app
 ```
+
+## See it work
+
+Every picture and clip here is the app itself, open on a made-up vault about the night sky.
+
+**Write, and link as you write.** Type `[[` to link a note, and math is set as you leave the line.
+
+![Typing a sentence with a link to another note and a formula, then opening the linked note](../.github/images/write.webp)
+
+**Follow the links.** The graph draws every note. Point at one to see what it touches, zoom in, or find it by name.
+
+![Zooming into the graph, finding Orion by name and opening its note](../.github/images/explore.webp)
+
+**Put things side by side.** Drag any file to the edge of a pane to split it.
+
+![Dragging a board beside a note, then a chart under the board](../.github/images/layout.webp)
+
+**Move work along.** Drag a card and the change is saved in a file you own.
+
+![Dragging cards between the columns of a board](../.github/images/plan.webp)
+
+**Read and mark up.** Highlights are saved in the PDF itself, so other PDF readers show them too.
+
+![Highlighting two passages in a PDF](../.github/images/read.webp)
+
+**Remember it.** Cards come back when you are about to forget them.
+
+![Turning over and grading two flashcards](../.github/images/review.webp)
+
+### More ways it can look
+
+| | |
+|---|---|
+| ![The graph of a vault in the cathode theme](../.github/images/graph.webp) | ![A note with formulas beside a highlighted PDF, in the paper theme](../.github/images/study.webp) |
+| ![A month calendar in the riso theme](../.github/images/calendar.webp) | ![A board, a table and a flashcard in one tab](../.github/images/board.webp) |
+| ![A library of books as cards, in the paper theme](../.github/images/library.webp) | |
 
 ## Start here
 
