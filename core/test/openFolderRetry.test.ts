@@ -7,10 +7,8 @@ import { describe, expect, it } from 'bun:test'
 import { spawnVaultBackend } from '../src/openFolder'
 
 const vault = tempDir('of-retry-vault-')
-const memory = tempDir('of-retry-memory-')
 const base = {
     folder: vault,
-    memory,
     serverEntry: '/nonexistent/server.ts',
     waitMs: 2000,
     ownerToken: 'opener-token',
@@ -111,6 +109,29 @@ describe('spawnVaultBackend port-collision retry', () => {
         expect(envs[0]!.BISMUTH_OWNER_TOKEN).toBe('opener-token')
         // The rest of the environment (BISMUTH_APP_PID, bundle paths) still reaches the child.
         expect(envs[0]!.PATH).toBe(process.env.PATH)
+    })
+
+    it("leaves out the variables that name the opener's vault and memory", async () => {
+        const names = ['BISMUTH_VAULT', 'BISMUTH_MEMORY', 'BISMUTH_MEMORY_DIR']
+        const saved = names.map(n => process.env[n])
+        let child: Record<string, string | undefined> = {}
+        try {
+            for (const n of names) process.env[n] = '/opener'
+            await spawnVaultBackend({
+                ...base,
+                spawn: (_cmd, _cwd, env) => {
+                    child = env
+                    return liveChild(650)
+                },
+                probe: async () => true,
+            })
+        } finally {
+            names.forEach((n, i) => {
+                if (saved[i] === undefined) delete process.env[n]
+                else process.env[n] = saved[i]
+            })
+        }
+        expect(names.filter(n => n in child)).toEqual([])
     })
 
     it('hands the readiness probe the owner token it was given', async () => {

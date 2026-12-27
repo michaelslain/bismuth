@@ -165,7 +165,7 @@ These routes read, write and organise notes. Paths are vault-relative.
 | `POST /delete-property` | `{path, key}` | `ok`. `404 note not found`, `400` as above. | invalidates the note written |
 | `POST /set-properties` | `{writes: [{path, key, value}]}` | `{skipped: string[]}`: paths that did not exist or hold no properties. A write that fails leaves the others applied, and the route answers its error. | invalidates every written path |
 | `POST /backup` | none | `{scheduled: true}`. | none |
-| `POST /open-folder` | `{folder, memory?}` | `{url, vault}` of a new core for that folder, which answers to the same owner token. `400` when no memory directory is configured. | owner only; none |
+| `POST /open-folder` | `{folder}` | `{url, vault}` of a new core for that folder, which answers to the same owner token and runs on the folder's own `.daemon/memory`. | owner only; none |
 | `POST /list-dir` | `{path?, only?: "dir"\|"file"}` | `{entries: [{path, kind}]}` for a partial filesystem path, used for path-valued settings. | owner only; none |
 
 ### PUT /file and the `baseText` guard

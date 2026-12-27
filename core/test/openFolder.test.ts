@@ -1,6 +1,6 @@
 import { tempDir } from './helpers'
 import { describe, expect, it } from 'bun:test'
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -18,6 +18,18 @@ describe('validateVaultFolder', () => {
     it('accepts an existing directory', () => {
         const dir = tmp()
         expect(validateVaultFolder(dir)).toBe(dir)
+    })
+    it('makes a relative path absolute', () => {
+        expect(validateVaultFolder('.')).toBe(process.cwd())
+    })
+    it('checks the folder it returns when the path climbs out of a symlink', () => {
+        const root = tmp()
+        mkdirSync(join(root, 'real', 'sub'), { recursive: true })
+        mkdirSync(join(root, 'real', 'notes'))
+        mkdirSync(join(root, 'here'))
+        symlinkSync(join(root, 'real', 'sub'), join(root, 'here', 'link'))
+        // the OS reads this as real/notes; the absolute path is here/notes, which is not there
+        expect(() => validateVaultFolder(`${root}/here/link/../notes`)).toThrow(/not found/)
     })
     it('rejects a missing path', () => {
         expect(() => validateVaultFolder(missing())).toThrow()
@@ -50,7 +62,6 @@ describe('spawnVaultBackend', () => {
         await expect(
             spawnVaultBackend({
                 folder: missing(),
-                memory: tmp(),
                 serverEntry: 'server.ts',
                 ownerToken: 't',
                 spawn: () => {
@@ -63,24 +74,10 @@ describe('spawnVaultBackend', () => {
         expect(spawned).toBe(false)
     })
 
-    it('requires a memory dir', async () => {
-        await expect(
-            spawnVaultBackend({
-                folder: tmp(),
-                memory: '',
-                serverEntry: 'server.ts',
-                ownerToken: 't',
-                spawn: () => ({ pid: 1, kill() {} }),
-                probe: async () => true,
-            }),
-        ).rejects.toThrow()
-    })
-
     it('resolves to a url + pid once the child answers /version', async () => {
         const dir = tmp()
         const res = await spawnVaultBackend({
             folder: dir,
-            memory: dir,
             serverEntry: 'server.ts',
             ownerToken: 't',
             spawn: () => ({ pid: 42, kill() {} }),
@@ -96,7 +93,6 @@ describe('spawnVaultBackend', () => {
         let cmd: string[] = []
         const res = await spawnVaultBackend({
             folder: dir,
-            memory: dir,
             serverEntry: '/abs/server.ts',
             ownerToken: 't',
             spawn: c => {
@@ -110,6 +106,7 @@ describe('spawnVaultBackend', () => {
         expect(cmd[cmd.indexOf('--port') + 1]).toBe(portFromUrl)
         expect(cmd).toContain('/abs/server.ts')
         expect(cmd[cmd.indexOf('--vault') + 1]).toBe(dir)
+        expect(cmd[cmd.indexOf('--memory') + 1]).toBe(join(dir, '.daemon', 'memory'))
     })
 
     it('drops a non-existent cwd (compiled-binary /$bunfs/... dir) so spawn inherits a valid cwd', async () => {
@@ -117,7 +114,6 @@ describe('spawnVaultBackend', () => {
         let passedCwd: string | undefined = 'sentinel'
         await spawnVaultBackend({
             folder: dir,
-            memory: dir,
             serverEntry: '/abs/server.ts',
             ownerToken: 't',
             cwd: '/no/such/$bunfs/root', // virtual path that doesn't exist on disk
@@ -135,7 +131,6 @@ describe('spawnVaultBackend', () => {
         let passedCwd: string | undefined
         await spawnVaultBackend({
             folder: dir,
-            memory: dir,
             serverEntry: '/abs/server.ts',
             ownerToken: 't',
             cwd: dir, // a real directory
@@ -155,7 +150,6 @@ describe('spawnVaultBackend', () => {
         await expect(
             spawnVaultBackend({
                 folder: dir,
-                memory: dir,
                 serverEntry: 'server.ts',
                 ownerToken: 't',
                 waitMs: 5000, // long timeout — the early-exit detection should beat it
@@ -179,7 +173,6 @@ describe('spawnVaultBackend', () => {
         await expect(
             spawnVaultBackend({
                 folder: dir,
-                memory: dir,
                 serverEntry: 'server.ts',
                 ownerToken: 't',
                 waitMs: 250,

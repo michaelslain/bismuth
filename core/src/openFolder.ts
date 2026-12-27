@@ -11,9 +11,14 @@
 // the app shell; only the folder *picker* differs (native dialog vs. typed path).
 
 import { statSync, existsSync } from 'node:fs'
-import { basename } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { createServer } from 'node:net'
 import { createError } from './error'
+import { MEMORY_DIR } from './memoryRef'
+
+/** Variables a from-source core is started with that name ITS vault. A child that inherited them
+ *  would point a shell or agent of the opened folder at the opener's vault and memory. */
+const OPENER_VAULT_VARS = ['BISMUTH_VAULT', 'BISMUTH_MEMORY', 'BISMUTH_MEMORY_DIR'] as const
 
 /**
  * Build the argv to launch a core server for a vault on a port. Two runtimes:
@@ -26,9 +31,10 @@ import { createError } from './error'
 function coreLaunchArgv(
     serverEntry: string,
     vault: string,
-    memory: string,
     port: number,
 ): string[] {
+    // One folder, one brain: the memory is always the folder's own, never the opener's.
+    const memory = join(vault, MEMORY_DIR)
     const tail = ['--vault', vault, '--memory', memory, '--port', String(port)]
     const compiled = basename(process.execPath) !== 'bun'
     return compiled
@@ -41,16 +47,18 @@ export function validateVaultFolder(folder: unknown): string {
     if (typeof folder !== 'string' || folder.trim() === '') {
         throw createError('EINVAL', 'folder is required')
     }
+    // Absolute, because the child runs in another working directory than this one.
+    const abs = resolve(folder)
     let st
     try {
-        st = statSync(folder)
+        st = statSync(abs)
     } catch {
         throw createError('ENOENT', `Folder not found: ${folder}`)
     }
     if (!st.isDirectory()) {
         throw createError('EINVAL', `Not a folder: ${folder}`)
     }
-    return folder
+    return abs
 }
 
 /** Ask the OS for a currently-free TCP port (bind :0, read it back, release). */
@@ -79,8 +87,6 @@ export interface SpawnedBackend {
 
 export interface SpawnOptions {
     folder: string
-    /** 3rd-brain memory dir (required by the core server CLI). */
-    memory: string
     /** Absolute path to core/src/server.ts (the entry to re-launch). */
     serverEntry: string
     /** Working dir for the child (defaults to the server entry's dir). */
@@ -144,12 +150,15 @@ export async function spawnVaultBackend(
     opts: SpawnOptions,
 ): Promise<SpawnedBackend> {
     const vault = validateVaultFolder(opts.folder)
-    if (!opts.memory) throw createError('EINVAL', 'no memory dir configured')
     if (!opts.ownerToken)
         throw createError('EINVAL', 'no owner token for the folder backend')
     // The child inherits this process's environment (BISMUTH_APP_PID and the bundle paths among
     // it) with the owner token set explicitly, never left to whatever the parent was started with.
-    const env = { ...process.env, BISMUTH_OWNER_TOKEN: opts.ownerToken }
+    const env: Record<string, string | undefined> = {
+        ...process.env,
+        BISMUTH_OWNER_TOKEN: opts.ownerToken,
+    }
+    for (const name of OPENER_VAULT_VARS) delete env[name]
     const spawn = opts.spawn ?? defaultSpawn
     const probe = opts.probe ?? defaultProbe
     const attempts = Math.max(1, opts.attempts ?? 3)
@@ -172,7 +181,7 @@ export async function spawnVaultBackend(
         // cwd that isn't a real directory so the child just inherits the parent's valid cwd.
         const cwd = opts.cwd && existsSync(opts.cwd) ? opts.cwd : undefined
         const child = spawn(
-            coreLaunchArgv(opts.serverEntry, vault, opts.memory, port),
+            coreLaunchArgv(opts.serverEntry, vault, port),
             cwd,
             env,
         )

@@ -679,20 +679,13 @@ export default function vaultRoutes(
         // pointed at `folder` (process-per-vault, like Obsidian) and return its URL. The
         // frontend opens a window with `?api=<url>`. Read-only w.r.t. THIS vault (it only
         // launches a new process), so it lives in routes, not mutatingRoutes. The new
-        // backend reuses this server's memory dir unless one is supplied.
+        // backend runs on the folder's own memory, never this server's (openFolder.ts).
         // Owner-only: it starts a server, and the server it starts answers to this boot's owner
         // token, so the window that asked can open the folder as its owner.
         'POST /open-folder': ownerOnly(ctx, async (req, _url) => {
-            const { folder, memory } = (await req.json()) as {
-                folder: string
-                memory?: string
-            }
-            const mem = memory ?? cfg.memory
-            if (!mem)
-                throw new AppError('EINVAL', 'no memory dir configured', 400)
+            const { folder } = (await req.json()) as { folder: string }
             const spawned = await spawnVaultBackend({
                 folder,
-                memory: mem,
                 // The server's own entry, not this module: in dev the child is `bun run <entry>`
                 // (a compiled binary re-execs itself and ignores it, openFolder.ts).
                 serverEntry: join(import.meta.dir, '..', 'server.ts'),

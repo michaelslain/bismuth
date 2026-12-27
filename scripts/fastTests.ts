@@ -59,6 +59,7 @@ export const WATCHER_TESTS = [
     'core/test/serverWatch.test.ts',
     'core/test/sseRefresh.test.ts',
     'core/test/liveWatchReal.test.ts',
+    'core/test/openFolderMemory.test.ts',
     'core/test/bases/baseJsonlSurfaces.test.ts',
     'core/test/themesRoute.test.ts',
     'core/test/bootBaseSeed.test.ts',

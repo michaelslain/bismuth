@@ -164,7 +164,9 @@ The rules it follows when it writes a note:
 
 The package never picks a directory. Each caller passes one, or reads `BISMUTH_MEMORY_DIR`, and `getMemoryDir()` throws when that is unset, so a missing directory fails loudly instead of reading the wrong place. The daemon passes `<vault>/.daemon/memory` for each vault. Bismuth's terminal tabs set `BISMUTH_MEMORY_DIR` only when the vault's daemon is on, which is why memory is never active in a vault that has not enabled it.
 
-The memory folder is its own git repository, separate from the vault's. While the app runs, core commits it as notes change, which gives you revert and gives incremental crons a history to diff. The vault's own snapshots skip it.
+Every vault has a memory of its own. A folder opened with **Open folder…** gets a backend that runs on `<folder>/.daemon/memory`, never on the memory of the vault it was opened from.
+
+The memory folder is its own git repository, separate from the vault's. While the app runs, core commits it as notes change, starting with the first note in a vault that had no memory, which gives you revert and gives incremental crons a history to diff. The vault's own snapshots skip it.
 
 ### Parsing
 
@@ -185,4 +187,4 @@ The memory folder is its own git repository, separate from the vault's. While th
 | `sessionHistory.ts` | Parse a Claude Code session log for `bismuth history`, and apply the same budget to its sessions |
 | `search.ts` | `searchMemory`, a ranked search that returns whole notes (up to 10) above the prompt-mode score floor |
 
-Source: `memory/src/{graph,query,rank,pack,recall,search,health,digests,noteCache,transcript,resultBudget,sessionHistory}.ts`, `daemon/src/daemon/{brainReport,defaultCrons,nowFacts}.ts`, `mcp/src/memory.ts`, `cli/src/commands/memory.ts`, `core/src/{memoryRecall,memoryLinkBoost,backup}.ts`, `core/src/chat/memoryCapture.ts`, `relay/lib/memory.ts`
+Source: `memory/src/{graph,query,rank,pack,recall,search,health,digests,noteCache,transcript,resultBudget,sessionHistory}.ts`, `daemon/src/daemon/{brainReport,defaultCrons,nowFacts}.ts`, `mcp/src/memory.ts`, `cli/src/commands/memory.ts`, `core/src/{memoryRecall,memoryLinkBoost,backup,openFolder}.ts`, `core/src/chat/memoryCapture.ts`, `relay/lib/memory.ts`
