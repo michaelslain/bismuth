@@ -2694,7 +2694,7 @@ export default function App() {
     useDaemonInboxPoll({ refreshInbox })
     useInboxArrivals({ vaultPath, openPage: openFile, settingsRead: settingsHydrated })
     const sidebarPages = useSidebarPages(vaultPath)
-    useMenuBar({ openPage: openTool, newChat })
+    useMenuBar({ newChat })
     onMount(() =>
         registerFileEvents({
             openFile,

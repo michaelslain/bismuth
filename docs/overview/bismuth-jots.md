@@ -82,12 +82,12 @@ The icon is a bismuth crystal seen from above, and its lines show what the daemo
 | Icon | Meaning |
 |---|---|
 | Every square drawn, none filled | The daemon is running and has nothing for you |
-| A solid block inside the rim | Pages are waiting for your review |
+| A solid block inside the rim | Pages are waiting for your review in the [inbox](../daemon/overview.md#the-inbox-crons-services-and-log-pages) |
 | The middle square filled, its center open, the rest dim | It is working |
 | The top right corner broken away | A scheduled job failed in the last half hour |
 | The rim and the center alone | It is off or not running |
 
-Click the icon to open the panel. Below the jot field, **Review 2 pages** opens the [inbox](../daemon/overview.md#the-inbox-crons-services-and-log-pages), and **New chat**, shown when nothing waits, opens a [chat](../chat/overview.md). On Linux the icon opens a menu with **Jot a thought** and **New chat** instead, because a Linux tray reports no clicks.
+Click the icon to open the panel, whose crystal shows the same in color. On Linux the icon opens a menu instead, because a Linux tray reports no clicks: **Jot a thought** opens the panel, and **New chat** opens a [chat](../chat/overview.md).
 
 Set `app.menuBarIcon: false` in `.settings` to remove the icon. The shortcut keeps working without it.
 
@@ -105,7 +105,7 @@ A jot that is its own note is made by `createNewNote` (`core/src/newNoteFile.ts`
 
 The route is owner-only. An agent uses the command, which refuses when the jot note, or the jot folder, is hidden from it.
 
-The shell part is `app/src-tauri/src/menu_bar.rs`: the tray icon, the global shortcut and one hidden window at `/?panel=jot`, whose page is `JotWindow.tsx`. The main window configures it from `.settings` (`useMenuBar.ts`); when that window closes, another window on the same vault takes over and sends the icon as pixels drawn from the crystal model (`crystalIcon.ts`). On macOS the window is a non-activating panel, so it takes keys while another app stays in front.
+The shell part is `app/src-tauri/src/menu_bar.rs`: the tray icon, the global shortcut and one hidden window at `/?panel=jot`, whose page is `JotWindow.tsx`. The main window configures it from `.settings` (`useMenuBar.ts`); when that window closes, another window on the same vault takes over and sends the icon as pixels drawn from the crystal model (`crystalIcon.ts`). `JotWindow.tsx` reads the daemon's state each time the panel opens. On macOS the window is a non-activating panel, so it takes keys while another app stays in front.
 
 Once a jot is saved, `JotWindow.tsx` reads the note or the folder back and swaps the panel for `JotSaved.tsx` in the same window. The `jot_panel_saved` command keeps the window in sight and, on macOS, gives the keys and clicks back to the app below and clears the window around the sheet, so `jot_panel_size` can leave room for the sheet to come down from larger; `jot_panel_saved_end` fades it and hides it. A note that cannot be read back within half a second shows the stamp alone.
 

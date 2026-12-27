@@ -55,7 +55,7 @@ Daemon sessions get exactly one MCP server, Bismuth's, aimed at the vault. Your 
 
 ## Talk to the daemon and see its state
 
-Every [chat tab](../chat/overview.md) is a chat with the daemon: open one with **New chat**, the chat button in the tab rail toolbar, or **New chat** under the menu bar icon. While `daemon.enabled` is on, the chat goes under the daemon's name. It is not the session that runs crons, and it does not use `identity.md`. To add a cron or a service, ask for it there and approve the command it runs.
+Every [chat tab](../chat/overview.md) is a chat with the daemon: open one with **New chat** or the chat button in the tab rail toolbar. While `daemon.enabled` is on, the chat goes under the daemon's name. It is not the session that runs crons, and it does not use `identity.md`. To add a cron or a service, ask for it there and approve the command it runs.
 
 The status bar's `daemon:` readout shows the state in one word: `off` (`daemon.enabled` is false), `not running` (enabled, but the service is not up; run `bismuth daemon setup`), `idle`, or `working` (a cron or an inbox page is running).
 
@@ -72,7 +72,7 @@ Each list the daemon keeps is a page of its own, so it can sit in its own tab or
 | `::services` | **Open services** (`open-services`) | One per background process, `on` or `off` | Click to open the definition; `[ off ]` or `[ on ]`; right-click |
 | `::daemon-log` | **Open daemon log** (`open-daemon-log`) | Up to 500 activity events under day labels, newest first | `[x]` on hover; click a row to unfold it |
 
-The inbox also opens from the inbox button in the sidebar toolbar, the status bar's `inbox:` readout, the line under the [waiting pages in the sidebar](pages.md#how-you-are-told-a-page-exists) and **Review N pages** under the menu bar icon.
+The inbox also opens from the inbox button in the sidebar toolbar, the status bar's `inbox:` readout and the line under the [waiting pages in the sidebar](pages.md#how-you-are-told-a-page-exists).
 Its bar counts the pages that need you. Open pages come first (due, failed, working, then scheduled), and resolved pages follow under `resolved`. With nothing open it reads `nothing needs you`.
 
 The crons page lists enabled crons with the ones that need you, such as a failed one, first. A schedule reads in words with its day and time (`sundays at 18:00`, `weekdays at 17:00`), and disabled crons sit behind `show N disabled`.

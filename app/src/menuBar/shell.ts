@@ -4,7 +4,7 @@ import { apiBase } from '../api'
 import { isTauri } from '../platform'
 import { recordError } from '../recordError'
 
-const OPEN_PAGE = 'menu-bar-open-page'
+const OPEN_CHAT = 'menu-bar-new-chat'
 const TAKE_OVER = 'menu-bar-take-over'
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T | undefined> {
@@ -39,11 +39,6 @@ export const endJotSaved = (fadeMs: number) => call<void>('jot_panel_saved_end',
 /** The panel's content size, and the clear room around it while a saved jot shows on macOS. */
 export const resizeJotPanel = (width: number, height: number, roomX = 0, roomY = 0) =>
     call<void>('jot_panel_size', { width, height, roomX, roomY })
-/** In place of a page id: open a new chat. */
-export const NEW_CHAT = '::new-chat'
-
-/** Show a page (a `::` id) or a `NEW_CHAT` in the app's window. */
-export const openPageFromPanel = (page: string) => call<void>('jot_panel_open_page', { page })
 
 /** True in the one window that configures the icon and the shortcut. */
 export async function isMainWindow(): Promise<boolean> {
@@ -62,9 +57,9 @@ export async function onTakeOver(take: () => void): Promise<() => void> {
     })
 }
 
-/** Runs `open` with the page the panel or the tray menu sends the user to here. */
-export async function onOpenPageRequest(open: (page: string) => void): Promise<() => void> {
+/** Runs `open` when **New chat** is picked in the tray menu (Linux). */
+export async function onNewChatRequest(open: () => void): Promise<() => void> {
     if (!isTauri()) return () => {}
     const { getCurrentWindow } = await import('@tauri-apps/api/window')
-    return getCurrentWindow().listen<string>(OPEN_PAGE, e => open(e.payload))
+    return getCurrentWindow().listen(OPEN_CHAT, () => open())
 }

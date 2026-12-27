@@ -5,6 +5,7 @@ import { onCleanup } from 'solid-js'
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
 import { api, setTransport } from '../api'
 import { setSettings } from '../settings'
+import { sampleDaemonSnapshot } from '../ui/_daemonFixtures'
 import { fakeTransport } from '../ui/_fakeTransport'
 import JotWindow from './JotWindow'
 
@@ -101,6 +102,40 @@ export const FilesItsOwnNote: Story = {
             /^---\ncreated: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}\n---\n\nask Sam about the lease\n$/,
         )
         await expect(await api.read('Inbox.md')).toBe('- call the bank\n')
+    },
+}
+
+const snapshot = (running: boolean) =>
+    sampleDaemonSnapshot({
+        crons: [
+            {
+                name: 'answer-emails',
+                file: 'answer-emails',
+                schedule: '0 * * * *',
+                on: 'schedule',
+                watch: null,
+                enabled: true,
+                lastFired: null,
+                running,
+                startedAt: null,
+            },
+        ],
+    })
+
+/** The panel opens on what the daemon is doing now, not on what it did the last time. */
+export const CrystalShowsNow: Story = {
+    render: () => {
+        setSettings('daemon', 'enabled', true)
+        onCleanup(() => setSettings('daemon', 'enabled', false))
+        setTransport(fakeTransport({ daemonSnapshot: snapshot(false), daemonPages: [] }))
+        return <JotWindow />
+    },
+    play: async ({ canvasElement }) => {
+        const crystal = await within(canvasElement).findByRole('img', { name: 'daemon: ready' })
+        setTransport(fakeTransport({ daemonSnapshot: snapshot(true), daemonPages: [] }))
+        fireEvent(window, new Event('focus'))
+        // Well inside the time a change is held back for (MOOD_SETTLE_MS).
+        await waitFor(() => expect(crystal).toHaveAttribute('data-mood', 'busy'), { timeout: 1200 })
     },
 }
 

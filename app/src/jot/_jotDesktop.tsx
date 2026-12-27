@@ -11,7 +11,6 @@ import NoteProse from '../ui/NoteProse'
 
 export type DesktopApi = {
     file: (text: string) => Promise<void>
-    say: (what: string) => void
     close: () => void
 }
 
@@ -46,16 +45,13 @@ export function JotDesktop(props: {
 }) {
     const [open, setOpen] = createSignal(false)
     const [text, setText] = createSignal(START)
-    const [said, setSaid] = createSignal('')
     const api: DesktopApi = {
         file: async t => {
             setText(cur => `${cur}${jotBullet(t, new Date())}`)
         },
-        say: setSaid,
         close: () => setOpen(false),
     }
     const toggle = () => {
-        setSaid('')
         setOpen(o => !o)
         if (open()) props.onOpen?.()
     }
@@ -96,9 +92,6 @@ export function JotDesktop(props: {
             </div>
             <div style={{ position: 'absolute', left: '40px', bottom: '28px', color: '#fff', font: `13px/1.5 ${sys}` }}>
                 press Control + Option + J, or click the crystal in the menu bar
-                <Show when={said()}>
-                    <div data-testid="desktop-said">{said()}</div>
-                </Show>
                 {props.controls}
             </div>
             <Show when={!open() && props.after}>

@@ -35,7 +35,7 @@ export type DaemonCrystalProps = {
     size?: keyof typeof PX
     /** Whose mark it is, for its accessible name. Default `daemon`. */
     label?: string
-    /** True while the host has no snapshot yet: the first mood is provisional, so the first real one
+    /** True while the mood is provisional, because the host is still reading it: the first real one
      *  shows at once when this drops, with no settle delay. */
     loading?: boolean
     class?: string

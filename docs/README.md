@@ -148,7 +148,7 @@ bun run build:app
 - [HTTP API reference](api/http-reference.md) — every core server route, its body, response and auth
 - [Status messages](overview/status-messages.md) — what each toast and banner means and what to do
 - [Doctor](overview/doctor.md) — `bismuth doctor`: find and repair version skew and leftovers
-- [Bismuth Jots and the menu bar icon](overview/bismuth-jots.md) — file a thought from any app, and reach the daemon from the menu bar or system tray
+- [Bismuth Jots and the menu bar icon](overview/bismuth-jots.md) — file a thought from any app, and see what the daemon is doing from the menu bar or system tray
 - [Feedback](overview/feedback.md) — send feedback to Bismuth's developer, written or by an interview with your daemon
 - [Self-update](overview/self-update.md) — how the app updates itself in place
 - [Draggables](overview/draggables.md) — what each drag does on each drop surface

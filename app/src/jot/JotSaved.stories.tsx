@@ -99,7 +99,6 @@ function Desktop() {
             surface={api => (
                 <DaemonPanel
                     mood="idle"
-                    toReview={0}
                     onFile={async text => {
                         if (own()) setNames(n => [...n, text])
                         else setNote(n => n + jotBullet(text, new Date()))
@@ -108,8 +107,6 @@ function Desktop() {
                         api.close()
                         show(false)
                     }}
-                    onNewChat={() => api.say('Bismuth opens a new chat')}
-                    onOpenInbox={() => {}}
                     onClose={api.close}
                 />
             )}

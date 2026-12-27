@@ -12,11 +12,10 @@ import { api } from '../api'
 import { registerContextMenuEvents, type EditorMenuState } from '../app/registerContextMenuEvents'
 import { useSettingsCssVars } from '../app/useSettingsCssVars'
 import { ambientMood } from '../daemon/ambientMood'
-import { dueCount, refreshDaemonPages } from '../daemon/daemonInboxApi'
-import { daemonSnapshotLoaded, refreshDaemonSnapshot } from '../daemon/daemonSnapshotStore'
-import { NEW_CHAT, endJotSaved, hideJotPanel, openPageFromPanel, resizeJotPanel, showJotSaved } from '../menuBar/shell'
+import { refreshDaemonPages } from '../daemon/daemonInboxApi'
+import { refreshDaemonSnapshot } from '../daemon/daemonSnapshotStore'
+import { endJotSaved, hideJotPanel, resizeJotPanel, showJotSaved } from '../menuBar/shell'
 import { settings } from '../settings'
-import { INBOX_TAB } from '../tabIds'
 import { ContextMenu } from '../ui/ContextMenu'
 import DaemonPanel from './DaemonPanel'
 import JotSaved from './JotSaved'
@@ -125,10 +124,17 @@ const JotWindow: Component = () => {
         onCleanup(() => window.removeEventListener('blur', close))
     })
 
-    const refresh = () => {
+    // What the daemon was doing the last time the panel opened is old news, and DaemonCrystal holds a
+    // change back for a moment. Until both reads are in it counts as loading, so the first state it
+    // shows after that is the current one, at once.
+    const [current, setCurrent] = createSignal(false)
+    let reads = 0
+    const refresh = async () => {
         if (!settings.daemon.enabled) return
-        void refreshDaemonSnapshot()
-        void refreshDaemonPages()
+        const mine = ++reads
+        setCurrent(false)
+        await Promise.all([refreshDaemonSnapshot(), refreshDaemonPages()])
+        if (mine === reads) setCurrent(true)
     }
 
     onMount(() => {
@@ -140,7 +146,7 @@ const JotWindow: Component = () => {
             window.removeEventListener('focus', refresh)
             window.removeEventListener('focus', endSaved)
         })
-        refresh()
+        void refresh()
     })
 
     return (
@@ -151,14 +157,11 @@ const JotWindow: Component = () => {
                     <DaemonPanel
                         ref={sizesWindow}
                         mood={ambientMood()}
-                        loading={settings.daemon.enabled && !daemonSnapshotLoaded()}
-                        toReview={settings.daemon.enabled ? dueCount() : 0}
+                        loading={settings.daemon.enabled && !current()}
                         onFile={async text => {
                             last = { ...(await api.jot(text)), at: new Date() }
                         }}
                         onFiled={() => void showSaved()}
-                        onNewChat={() => void openPageFromPanel(NEW_CHAT)}
-                        onOpenInbox={() => void openPageFromPanel(INBOX_TAB)}
                         onClose={() => void hideJotPanel()}
                     />
                 }

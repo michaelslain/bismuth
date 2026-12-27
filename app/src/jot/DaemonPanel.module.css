@@ -1,9 +1,8 @@
 /* app/src/jot/DaemonPanel.module.css: DaemonPanel.tsx's own stylesheet. The panel is a menu box
-   (Popover tone="menu") whose row runs edge to edge. One space, --jot-space, stands between every
-   block, between the blocks and the box, and in from the sides, so the crystal, the `>`, the divider
-   and the row label start on one edge. The space is measured from the letters, not from the line
-   boxes: the field and the row give back the room their line adds above the capitals and below
-   the baseline, as a menu row's own gap is (global.css --popover-gap). */
+   (Popover tone="menu"). One space, --jot-space, stands between the blocks, between the blocks and
+   the box, and in from the sides, so the crystal and the `>` start on one edge. The space is measured
+   from the letters, not from the line boxes: the field gives back the room its line adds above the
+   capitals and below the baseline. */
 /* The panel's width is its own, never the window's: the window is sized to the panel
    (JotWindow.tsx), so a width taken from the window would shrink both, step by step. */
 .panel {
@@ -21,9 +20,7 @@
 }
 
 .head,
-.jot,
-.rule,
-.row {
+.jot {
     padding-inline: var(--jot-space);
 }
 
@@ -44,8 +41,4 @@
     font-family: var(--prose-font);
     font-size: var(--prose-font-size);
     margin-block: calc((1cap - var(--prose-row)) / 2);
-}
-
-.row {
-    margin-block: calc(-1 * var(--popover-gap));
 }

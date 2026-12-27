@@ -9,16 +9,14 @@ import { settings, settingsHydrated } from '../settings'
 import { settingsToCssVars } from '../settingsCssVars'
 import { pushToast } from '../ui/toastStore'
 import { drawCrystalIcon } from './crystalIcon'
-import { NEW_CHAT, isMainWindow, onOpenPageRequest, onTakeOver, setJotShortcuts, setMenuBarIcon } from './shell'
+import { isMainWindow, onNewChatRequest, onTakeOver, setJotShortcuts, setMenuBarIcon } from './shell'
 
-export function useMenuBar(deps: { openPage: (page: string) => void; newChat: () => void }): void {
+export function useMenuBar(deps: { newChat: () => void }): void {
     if (!isTauri()) return
     const [main, setMain] = createSignal(false)
     onMount(() => {
         void isMainWindow().then(setMain)
-        const unlisten = onOpenPageRequest(page =>
-            page === NEW_CHAT ? deps.newChat() : deps.openPage(page),
-        )
+        const unlisten = onNewChatRequest(deps.newChat)
         const unlistenTakeOver = onTakeOver(() => setMain(true))
         onCleanup(() => {
             void unlisten.then(f => f())
