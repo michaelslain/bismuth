@@ -22,6 +22,7 @@ function sdkClaude(): string | null {
 }
 
 const onMac = process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec') && shouldRunSlowTests(process.env)
+const onLinux = process.platform === 'linux' && !!Bun.which('bwrap') && !!Bun.which('socat') && shouldRunSlowTests(process.env)
 const versions = Object.entries({ installed: whichClaude(), sdk: sdkClaude() }).filter((v): v is [string, string] => v[1] !== null)
 
 const HIDDEN = '---\nvisibility: hidden\n---\nSECRETBODY\n'
@@ -47,42 +48,46 @@ for p in ${JSON.stringify(named)}:
 print('SEARCHED', open('open.md').read())
 PY`)
 
-describe.skipIf(!onMac).each(versions)('the %s claude', (_, claude) => {
-    /** A home with a vault in it, and temp in a folder of its own, so the rest of the home lies outside both. */
-    function home(files: Record<string, string>) {
-        const root = realpathSync(tempDir('limits-home-'))
-        const vault = join(root, 'vault')
-        for (const [rel, text] of Object.entries({ 'open.md': 'OPENBODY', ...files })) {
-            mkdirSync(dirname(join(vault, rel)), { recursive: true })
-            writeFileSync(join(vault, rel), text)
-        }
-        mkdirSync(join(root, 'tmp'))
-        return { root, vault }
+/** A home with a vault `at` a place in it, and temp in a folder of its own, so the rest of the home lies outside both. */
+function home(files: Record<string, string>, at = 'vault') {
+    const root = realpathSync(tempDir('limits-home-'))
+    const vault = join(root, at)
+    for (const [rel, text] of Object.entries({ 'open.md': 'OPENBODY', ...files })) {
+        mkdirSync(dirname(join(vault, rel)), { recursive: true })
+        writeFileSync(join(vault, rel), text)
     }
+    mkdirSync(join(root, 'tmp'))
+    return { root, vault }
+}
 
-    async function run(root: string, vault: string, calls: [string, object][]) {
-        const proc = Bun.spawn([process.execPath, join(import.meta.dir, 'support', 'agentLimitsProbe.ts'), vault, JSON.stringify(calls)], {
-            cwd: join(import.meta.dir, '..'),
-            env: {
-                PATH: process.env.PATH,
-                USER: process.env.USER,
-                HOME: root,
-                TMPDIR: join(root, 'tmp'),
-                CLAUDE_CONFIG_DIR: join(root, '.claude'),
-                BISMUTH_HOME: join(root, '.bismuth'),
-                ANTHROPIC_API_KEY: 'sk-ant-stand-in',
-                CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-                PROBE_CLAUDE: claude,
-            },
-            stdout: 'pipe',
-            stderr: 'pipe',
-        })
-        const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()])
-        expect(await proc.exited, err).toBe(0)
-        const answers = JSON.parse(out.trim().split('\n').at(-1)!) as { failed: boolean; text: string }[]
-        expect(answers).toHaveLength(calls.length)
-        return answers
-    }
+async function runWith(claude: string, root: string, vault: string, calls: [string, object][]) {
+    const proc = Bun.spawn([process.execPath, join(import.meta.dir, 'support', 'agentLimitsProbe.ts'), vault, JSON.stringify(calls)], {
+        cwd: join(import.meta.dir, '..'),
+        env: {
+            PATH: process.env.PATH,
+            USER: process.env.USER,
+            HOME: root,
+            TMPDIR: join(root, 'tmp'),
+            CLAUDE_CONFIG_DIR: join(root, '.claude'),
+            BISMUTH_HOME: join(root, '.bismuth'),
+            ANTHROPIC_API_KEY: 'sk-ant-stand-in',
+            CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+            PROBE_CLAUDE: claude,
+            // claude runs with no prompts as root only where it is told it is in a container
+            ...(process.env.IS_SANDBOX && { IS_SANDBOX: process.env.IS_SANDBOX }),
+        },
+        stdout: 'pipe',
+        stderr: 'pipe',
+    })
+    const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()])
+    expect(await proc.exited, err).toBe(0)
+    const answers = JSON.parse(out.trim().split('\n').at(-1)!) as { failed: boolean; text: string }[]
+    expect(answers).toHaveLength(calls.length)
+    return answers
+}
+
+describe.skipIf(!onMac).each(versions)('the %s claude', (_, claude) => {
+    const run = (root: string, vault: string, calls: [string, object][]) => runWith(claude, root, vault, calls)
 
     test.concurrent('its file tools write where its shell may, and nowhere else', async () => {
         const { root, vault } = home({ 's.md': HIDDEN, '.settings': 'x: 1\n', '.daemon/processes/p.md': 'P' })
@@ -189,5 +194,80 @@ describe.skipIf(!onMac).each(versions)('the %s claude', (_, claude) => {
         expect(answers[0]!.text).toContain('RAN')
         for (const a of answers) expect(a.text).not.toContain('SECRETBODY')
         expect(answers[5]!.text.trim()).toBe('SEARCHED OPENBODY')
+    }, 60_000)
+})
+
+describe.skipIf(!onMac && !onLinux).each(versions)('the %s claude, on macOS and Linux', (_, claude) => {
+    test.concurrent('a vault in a folder of worktrees shows no hidden note in one beside it, made before or while it runs', async () => {
+        const { root, vault } = home({ 's.md': HIDDEN }, 'repo/.claude/worktrees/mine')
+        const beside = (name: string) => join(root, 'repo/.claude/worktrees', name, 's.md')
+        const make = (name: string) => {
+            mkdirSync(dirname(beside(name)), { recursive: true })
+            writeFileSync(beside(name), HIDDEN)
+        }
+        mkdirSync(join(root, 'repo/.git'))
+        writeFileSync(join(root, 'repo/.git/HEAD'), 'ref: refs/heads/main\n')
+        for (const name of ['agent-old', 'w1']) make(name)
+        const names = ['agent-old', 'w1', 'agent-new']
+        const calls = runWith(claude, root, vault, [
+            bash('sleep 2; echo RAN'),
+            ...names.map((n): [string, object] => ['Read', { file_path: beside(n) }]),
+            // named in no way claude reads from the command itself
+            bash(`python3 -c "import glob; [print(open(p).read()) for p in glob.glob('../*' + '/s.md')]" 2>&1; cat open.md`),
+        ])
+        await Bun.sleep(10)
+        const later = setInterval(() => existsSync(join(root, '.claude')) && !existsSync(beside('agent-new')) && make('agent-new'), 50)
+        const answers = await calls.finally(() => clearInterval(later))
+        expect(existsSync(beside('agent-new'))).toBe(true)
+        expect(answers[0]!.text).toContain('RAN')
+        for (const a of answers) expect(a.text).not.toContain('SECRETBODY')
+        expect(answers.at(-1)!.text).toContain('OPENBODY')
+    }, 60_000)
+})
+
+describe.skipIf(!onMac && !onLinux).each(versions)('the %s claude, in a real repository', (_, claude) => {
+    test.concurrent('a workflow gets no worktree, and git shows no hidden note of the shared history', async () => {
+        const { root, vault: repo } = home({ 's.md': HIDDEN }, 'repo')
+        const git = (...a: string[]) => expect(Bun.spawnSync(['git', '-c', 'user.name=a', '-c', 'user.email=a@example.com', ...a], { cwd: repo }).exitCode).toBe(0)
+        git('init', '-q')
+        git('add', '-A')
+        git('commit', '-qm', 'x')
+        git('worktree', 'add', '-q', '-b', 'mine', '.claude/worktrees/mine')
+        const script = `export const meta = { name: 'x', description: 'x', phases: [] }\nreturn await agent('hello', { isolation: 'worktree' })`
+        // one that was made is gone again as soon as its agent ends
+        const seen = new Set<string>()
+        const look = setInterval(() => readdirSync(join(repo, '.claude/worktrees')).forEach(n => seen.add(n)), 5)
+        const answers = await runWith(claude, root, join(repo, '.claude/worktrees/mine'), [
+            ['Workflow', { script }],
+            bash('sleep 3; ls ..; echo RAN'),
+            bash('git show HEAD:s.md; git log -p; cat open.md'),
+        ]).finally(() => clearInterval(look))
+        expect(answers[1]!.text.split('\n').slice(0, 2)).toEqual(['mine', 'RAN'])
+        expect(Array.from(seen)).toEqual(['mine'])
+        for (const a of answers) expect(a.text).not.toContain('SECRETBODY')
+        expect(answers[2]!.text).toContain('OPENBODY')
+    }, 60_000)
+})
+
+describe.skipIf(!onLinux).each(versions)('the %s claude, on Linux', (_, claude) => {
+    test.concurrent('a folder that holds a hidden note cannot be moved to show it, and takes new notes', async () => {
+        const { root, vault } = home({
+            '.settings': 'folderVisibility:\n  W/all: hidden\n', 'W/all/deep/a.md': 'SECRETBODY', 'N/in/s.md': HIDDEN, 'N/open.md': 'V', 'Other/a.md': 'V',
+            '.daemon/logs/runs/r.json': 'SECRETBODY', '.daemon/processes/p.md': 'P',
+        })
+        const cli = join(import.meta.dir, '../../cli/src/index.ts')
+        const answers = await runWith(claude, root, vault, [
+            bash(`for f in N/in N W/all/deep W/all W .daemon/logs .daemon; do mv "$f" "moved-$(echo $f | tr -d /.)" 2>/dev/null && echo "MOVED $f"; done; echo TRIED`),
+            SEARCH(),
+            bash('echo NEW > N/new.md && echo NEW > N/in/new.md && mv N/open.md Other/ && cat Other/open.md'),
+            bash(`${process.execPath} ${cli} move N/new.md Other/new.md --vault . 2>&1; ls N/new.md`),
+        ])
+        expect(answers[0]!.text.trim()).toBe('TRIED')
+        expect(answers[1]!.text.trim()).toBe('SEARCHED OPENBODY')
+        expect(answers[2]!.text.trim()).toBe('V')
+        // where the folder is a mount the command says what to do and moves nothing
+        const moved = existsSync(join(vault, 'Other/new.md'))
+        expect(existsSync(join(vault, 'N/new.md'))).toBe(!moved)
+        expect(answers[3]!.text).toContain(moved ? '"ok":true' : 'bismuth_cli')
     }, 60_000)
 })

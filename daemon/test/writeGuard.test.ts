@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { buildQueryOptions } from '../src/daemon/session'
 import { writeReach } from '../../core/src/agentWriteReach.ts'
-import { guardWrites } from '../src/daemon/writeGuard'
+import { guardWrites } from '../../core/src/agentWriteGuard.ts'
 import type { HooksForQuery } from '../src/daemon/runHooks'
 import type { VaultContext } from '../src/lib/config'
 
@@ -31,6 +31,20 @@ test('a write outside is denied before the recorder hears of it, and one inside 
     const agent = { ...inside, tool_name: 'Agent', tool_input: { prompt: 'x', isolation: 'worktree' } }
     expect((await before(hooks, agent)).hookSpecificOutput?.permissionDecision).toBe('deny')
     expect(hooks.PostToolUse).toBe(recorder.PostToolUse)
+})
+
+test('where a person answers, a write outside goes to them, and a worktree is refused all the same', async () => {
+    const hooks = guardWrites(reach, {}, mode => mode === 'default')
+    const decided = async (input: object, permission_mode?: string) => (await before(hooks, { ...input, permission_mode })).hookSpecificOutput?.permissionDecision
+    expect(await decided(outside, 'default')).toBe('ask')
+    for (const mode of ['bypassPermissions', 'acceptEdits', 'plan', 'dontAsk', undefined]) expect(await decided(outside, mode), mode).toBe('deny')
+    expect(await decided(inside, 'default')).toBeUndefined()
+    expect(await decided({ ...inside, tool_name: 'Agent', tool_input: { isolation: 'worktree' } }, 'default')).toBe('deny')
+})
+
+test('no worktree is made, whatever asked for it', async () => {
+    const make = guardWrites(reach).WorktreeCreate![0]!.hooks[0]!
+    await expect(make({ hook_event_name: 'WorktreeCreate', name: 'agent-1' } as never, undefined, { signal: new AbortController().signal })).rejects.toThrow('worktree')
 })
 
 test('a check that breaks refuses', async () => {

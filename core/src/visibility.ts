@@ -689,19 +689,45 @@ const wholeByList = new WeakMap<DenyEntry[], string[]>()
  *  vault holds a copy of every committed note, the hidden ones too, under a path no rule of the person names. */
 const WORKTREES = '.claude/worktrees'
 
-/** The {@link WORKTREES} folders for a list that hides notes, whether or not they are there yet. */
+/** The folders of worktrees closed for a list that hides notes, those that are not there yet included. */
 const worktreesByList = new WeakMap<DenyEntry[], string[]>()
+
+/** The worktrees that agents may get later beside a vault that is in one itself, by name. */
+const laterWorktreesByList = new WeakMap<DenyEntry[], NamesIn[]>()
 
 /** The lists that hide the whole trash. */
 const trashHiddenLists = new WeakSet<DenyEntry[]>()
 
 /** Every spelling of the {@link WORKTREES} folder of the vault, of each repository around it and of the one
- *  whose worktree the vault is, without a folder that the vault itself is in. */
+ *  whose worktree the vault is. In place of a folder that the vault itself is in, the worktrees beside it. */
 function worktreeFolders(vaultRoot: string): string[] {
+    const { closed, beside } = worktreePlaces(vaultRoot)
+    return [...closed, ...beside]
+}
+
+/** What Claude Code calls the worktree it makes for an agent whose own file, or whose caller, asks for one. */
+const AGENT_WORKTREES = 'agent-*'
+
+/**
+ * The {@link WORKTREES} folders that are `closed` whole, and, for one that the vault itself is in, what is
+ * closed there: each worktree beside the vault's own (`beside`), and by name those that agents get later
+ * (`later`). When the vault's own worktree has such a name, only those that are there are closed.
+ */
+function worktreePlaces(vaultRoot: string): { closed: string[]; beside: string[]; later: NamesIn[] } {
     const roots = bothSpellings(vaultRoot)
     const repos = gitHistoryPaths(vaultRoot).filter(p => basename(p) === '.git').map(dirname)
-    const out = new Set([...roots, ...repos].flatMap(d => bothSpellings(join(d, WORKTREES))))
-    return Array.from(out).filter(p => !roots.some(r => isWithin(r, p)))
+    const out: ReturnType<typeof worktreePlaces> = { closed: [], beside: [], later: [] }
+    for (const folder of new Set([...roots, ...repos].flatMap(d => bothSpellings(join(d, WORKTREES))))) {
+        const own = roots.filter(r => isWithin(r, folder)).map(r => r.slice(folder.length + 1).split(sep)[0]!)
+        if (own.length === 0) out.closed.push(folder)
+        // a vault that is the folder itself holds its worktrees as its own notes
+        else if (!own.includes('')) {
+            const same = (name: string) => own.some(o => normalizeForCompare(o) === normalizeForCompare(name))
+            out.beside.push(...childDirs(folder, name => !same(name)))
+            if (!own.some(o => o.startsWith('agent-'))) out.later.push({ folder, names: AGENT_WORKTREES })
+        }
+    }
+    return out
 }
 
 /** `paths` with `folders` in place of everything inside them. Each path is in the result or under a folder
@@ -1052,8 +1078,10 @@ async function walkDenyEntries(
     if (unseen.length > 0) unseenByList.set(list, Array.from(new Set(unseen.flatMap(u => u.forms))))
     const visible = resolved.filter(f => isVisibleToChannel(f.visibility, channel)).map(f => f.dir)
     for (const [rel, v] of Object.entries(folderVisibility)) if (isVisibleToChannel(v, channel)) visible.push(rel)
-    const worktrees = notes || unseen.length > 0 ? worktreeFolders(root) : []
+    const places = notes || unseen.length > 0 ? worktreePlaces(root) : { closed: [], beside: [], later: [] }
+    const worktrees = [...places.closed, ...places.beside]
     worktreesByList.set(list, worktrees)
+    laterWorktreesByList.set(list, places.later)
     wholeByList.set(list, [...wholeFolders({ root, canonicalRoot, dirs, visible, ruleHides, fold }), ...worktrees])
     if (trashHidden) trashHiddenLists.add(list)
     return list
@@ -1245,14 +1273,14 @@ function rulePaths(path: string): string[] {
 export function buildAgentDeny(entries: DenyEntry[], platform: NodeJS.Platform = process.platform): string[] {
     if (!hidesAnything(entries)) return []
     const unseen = [...unseenForms(entries), ...(worktreesByList.get(entries) ?? [])]
-    const { paths, trash } = foldedFor([...absDenyPaths(entries), ...unseen], entries, platform)
+    const { paths, named } = foldedFor([...absDenyPaths(entries), ...unseen], entries, platform)
     const all = [...paths, ...machineDenyPaths()]
     // On Linux the sandbox stands a file in for a missing path it may not write.
     const empty = new Set(platform === 'linux' ? unseen.filter(p => !existsSync(p)) : [])
     const from = (path: string) => (platform === 'darwin' ? early(path) : path)
     const patterns = (list: string[]) => [
         ...list.flatMap(rulePaths).map(from),
-        ...trash.flatMap(t => rulePaths(t.folder).map(f => `${from(f)}/${t.names}`)),
+        ...named.flatMap(t => rulePaths(t.folder).map(f => `${from(f)}/${t.names}`)),
     ]
     const rules = (tool: string, list: string[]) => patterns(list).map(p => `${tool}(${p.startsWith('/') ? '/' : ''}${p})`)
     return Array.from(new Set([...rules('Read', all), ...rules('Edit', all.filter(p => !empty.has(p)))]))
@@ -1262,14 +1290,15 @@ export function buildAgentDeny(entries: DenyEntry[], platform: NodeJS.Platform =
 type NamesIn = { folder: string; names: string }
 
 /**
- * `paths` in as few rules as macOS allows: a folder hidden whole for what is in it, and `trash` for the files
+ * `paths` in as few rules as macOS allows: a folder hidden whole for what is in it, and `named` for the files
  * in the trash. Linux keeps the list. There the sandbox lays an empty folder over a denied one, and what a
- * script writes in it would be lost without an error.
+ * script writes in it would be lost without an error. On both, `named` holds the worktrees made later.
  */
-function foldedFor(paths: string[], entries: DenyEntry[], platform: NodeJS.Platform): { paths: string[]; trash: NamesIn[] } {
-    if (platform !== 'darwin') return { paths, trash: [] }
+function foldedFor(paths: string[], entries: DenyEntry[], platform: NodeJS.Platform): { paths: string[]; named: NamesIn[] } {
+    const later = laterWorktreesByList.get(entries) ?? []
+    if (platform !== 'darwin') return { paths, named: later }
     const { covers, trash } = trashNames(entries)
-    return { paths: foldInto(paths.filter(p => !covers(p)), wholeByList.get(entries) ?? []), trash }
+    return { paths: foldInto(paths.filter(p => !covers(p)), wholeByList.get(entries) ?? []), named: [...trash, ...later] }
 }
 
 const TRASHED = /^(\d{13})-/
@@ -1616,17 +1645,17 @@ export function sandboxDenyWrite(
     const hidden = notes ? [...absDenyPaths(entries), ...gitHistoryPaths(vaultRoot, entries), ...runFolders(vaultRoot), ...(worktreesByList.get(entries) ?? [])] : []
     const rules = [...AGENT_PROTECTED_PATHS.flatMap(p => bothSpellings(join(vaultRoot, p))), ...readOnly]
     if (platform !== 'darwin') return sandboxForms([...hidden, ...rules].filter(p => existsSync(p)))
-    const { paths, trash } = foldedFor(hidden, entries, platform)
+    const { paths, named } = foldedFor(hidden, entries, platform)
     const all = Array.from(new Set([...paths, ...rules]))
     // a hidden folder that holds nothing yet is held itself, for what arrives in it while the session runs
     const held = [
         ...all,
         ...machineDenyPaths(),
-        ...[...unseenForms(entries), ...trash.map(t => t.folder)].map(folder => join(folder, 'any')),
+        ...[...unseenForms(entries), ...named.map(t => t.folder)].map(folder => join(folder, 'any')),
         // open to writes, and so open to being swapped for a link to a folder that is not
         ...[...sandboxAllowWrite(), join(vaultRoot, '.daemon/memory')].flatMap(bothSpellings).map(folder => join(folder, '.bismuth-held')),
     ]
-    return Array.from(new Set([...sandboxRules(all, entries, platform), ...trashForms(trash), ...heldFolders(held), ...pinnedFolders(held)]))
+    return Array.from(new Set([...sandboxRules(all, entries, platform), ...namedForms(named, platform), ...heldFolders(held), ...pinnedFolders(held)]))
 }
 
 /** What Claude Code's sandbox takes for a pattern in a path. */
@@ -1647,7 +1676,12 @@ const sandboxForms = (paths: string[]): string[] => Array.from(new Set(paths.fla
  */
 const early = (path: string): string => bracketsOpen(path).replace(/[a-z0-9]/i, '?')
 
-const trashForms = (trash: NamesIn[]): string[] => trash.flatMap(t => [`${early(t.folder)}/${t.names}`, `${early(t.folder)}/${t.names}/**/*`])
+/** What `named` closes, for the sandbox. Linux's looks a pattern up on the disk, so there it starts at the
+ *  folder, and a folder it finds is closed with all that is in it. */
+const namedForms = (named: NamesIn[], platform: NodeJS.Platform): string[] =>
+    platform === 'darwin'
+        ? named.flatMap(t => [`${early(t.folder)}/${t.names}`, `${early(t.folder)}/${t.names}/**/*`])
+        : named.map(t => `${bracketsOpen(t.folder)}/${t.names}`)
 
 /** `paths` for the sandbox. On macOS each is an {@link early} pattern, and one that may be a folder is listed
  *  with all that is in it as well: in some versions a pattern matches a folder and nothing below it. */
@@ -1697,12 +1731,41 @@ export function sandboxAllowWrite(): string[] {
 }
 
 /**
- * {@link sandboxAllowWrite} for a session in `vaultRoot`. On Linux it names `.daemon` too, which is open already:
- * each path of the list is a mount of its own there, and a mount cannot be renamed. Without it a script moves
- * `.daemon` away with its read-only `processes` and writes a new one in its place.
+ * {@link sandboxAllowWrite} for a session in `vaultRoot`. On Linux it names folders that are open already too:
+ * each path of the list is a mount of its own there, and a mount cannot be renamed. Without them a script moves
+ * `.daemon` away with its read-only `processes` and writes a new one in its place, or moves a folder that holds
+ * a hidden note, and its next command, whose sandbox closes the old path alone, reads the note at the new one.
  */
-export function sessionAllowWrite(vaultRoot: string, platform: NodeJS.Platform = process.platform): string[] {
-    return platform === 'linux' ? [...sandboxAllowWrite(), join(vaultRoot, '.daemon')] : sandboxAllowWrite()
+export function sessionAllowWrite(
+    entries: DenyEntry[],
+    vaultRoot: string,
+    platform: NodeJS.Platform = process.platform,
+    /** `held`: this `claude` holds the folders above a closed path by itself. `closed`: folders that the
+     *  person's own settings close, which a path in this list would open again. */
+    { held = false, closed = () => false }: { held?: boolean; closed?: (folder: string) => boolean } = {},
+): string[] {
+    if (platform !== 'linux') return sandboxAllowWrite()
+    const daemon = join(vaultRoot, '.daemon')
+    return [...sandboxAllowWrite(), daemon, ...(held ? [] : foldersAbove(entries, vaultRoot).filter(d => d !== daemon && !closed(d)))]
+}
+
+/**
+ * The folders between a place a script may write and what is closed in it, each after the ones that hold it: a
+ * mount laid later over a folder would cover the ones below. A folder in a closed one is left out, since the
+ * sandbox would open it again, and so is a link, as the folder it leads to is named itself.
+ */
+function foldersAbove(entries: DenyEntry[], vaultRoot: string): string[] {
+    const closed = sandboxDenyRead(entries, vaultRoot)
+    const shut = new Set(closed)
+    const tops = [vaultRoot, ...sandboxAllowWrite()].map(realOr)
+    const found = new Set<string>()
+    for (const top of tops)
+        for (const path of closed) {
+            if (!isWithin(path, top)) continue
+            for (let d = dirname(path); d !== top && isWithin(d, top) && !found.has(d); d = dirname(d)) found.add(d)
+        }
+    const inShut = (dir: string): boolean => shut.has(dir) || (dir !== dirname(dir) && inShut(dirname(dir)))
+    return Array.from(found).filter(d => !inShut(d) && existsSync(d) && realOr(d) === d).sort((a, b) => a.length - b.length)
 }
 
 /**
@@ -1735,14 +1798,25 @@ export function buildSandboxDenyPaths(
     return [...base, ...machineDenyPaths()]
 }
 
+/** The history in the git folder that a vault in {@link WORKTREES} shares with its repository. Claude Code opens
+ *  that folder again for a session there, so what holds the text of notes is closed by itself too. */
+function sharedHistory(entries: DenyEntry[], vaultRoot: string): string[] {
+    if (!hidesAnything(entries) || !bothSpellings(vaultRoot).some(r => r.includes(`/${WORKTREES}/`))) return []
+    // each worktree has a folder of its own in there, with what a commit or a rebase under way holds
+    return gitHistoryPaths(vaultRoot, entries)
+        .flatMap(g => [g, ...childDirs(join(g, 'worktrees'))])
+        .flatMap(g => GIT_TEXT_PARTS.map(p => join(g, p)))
+        .filter(p => existsSync(p))
+}
+
 /** {@link buildSandboxDenyPaths} for Claude Code's own sandbox, which reads a path as a pattern. */
 export function claudeSandboxDenyRead(
     entries: DenyEntry[],
     vaultRoot: string,
     platform: NodeJS.Platform = process.platform,
 ): string[] {
-    const { paths, trash } = foldedFor(buildSandboxDenyPaths(entries, vaultRoot), entries, platform)
-    return [...sandboxRules(paths, entries, platform), ...trashForms(trash)]
+    const { paths, named } = foldedFor(buildSandboxDenyPaths(entries, vaultRoot), entries, platform)
+    return Array.from(new Set([...sandboxRules([...paths, ...sharedHistory(entries, vaultRoot)], entries, platform), ...namedForms(named, platform)]))
 }
 
 /**

@@ -32,7 +32,8 @@ import { resolveTier } from './tier.ts'
 import { buildDaemonPersona, DAEMON_PERSONA_CHANNELS } from './persona.ts'
 import { armSessionTimeout } from './awakeTimeout.ts'
 import { recorderHooks, type HooksForQuery } from './runHooks.ts'
-import { guardWrites } from './writeGuard.ts'
+import { claudeHoldsFolders, closedByClaudeSettings } from '../../../core/src/claudeSettings.ts'
+import { guardWrites } from '../../../core/src/agentWriteGuard.ts'
 import { writeReach } from '../../../core/src/agentWriteReach.ts'
 import type { RunRecorder } from '../../../core/src/daemonRuns/recorder.ts'
 
@@ -380,7 +381,10 @@ export function buildQueryOptions(
                 // The daemon starts what `.daemon/processes` names outside any sandbox, and other programs
                 // run what the rest of these files name.
                 denyWrite: sandboxDenyWrite(denyEntries, ctx.root, process.platform, vaultWriteProtectedPaths(ctx.root)),
-                allowWrite: sessionAllowWrite(ctx.root),
+                allowWrite: sessionAllowWrite(denyEntries, ctx.root, process.platform, {
+                    held: process.platform === 'linux' && claudeHoldsFolders(tools.claudeBin),
+                    closed: closedByClaudeSettings(ctx.root, options.settingSources),
+                }),
             },
         }
         // When ANY file is restricted, hard-disable Grep/Glob: an unscoped whole-vault scan returns a

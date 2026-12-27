@@ -35,6 +35,7 @@ import {
     type ChatFrame,
     type ChatSearchDoc,
 } from '../src/chat'
+import { sessions } from '../src/chat/registry'
 import { whichClaude } from '../src/claudeWhich'
 import {
     claudeSandboxDenyRead,
@@ -653,12 +654,14 @@ describe("spawnChatQuery wiring (does the real call site actually use buildChatS
         const originalExports = { ...sdk }
 
         let captured: Record<string, unknown> | undefined
+        // the session is there for as long as its query runs
+        const closed = Promise.withResolvers<void>()
         mock.module('@anthropic-ai/claude-agent-sdk', () => ({
             ...originalExports,
             query: (args: { options: Record<string, unknown> }) => {
                 captured = args.options
                 async function* empty() {
-                    /* no messages; the test never awaits the drain loop */
+                    await closed.promise
                 }
                 return Object.assign(empty(), {
                     supportedModels: async () => [],
@@ -667,7 +670,7 @@ describe("spawnChatQuery wiring (does the real call site actually use buildChatS
                     setModel: () => Promise.resolve(),
                     setPermissionMode: () => Promise.resolve(),
                     interrupt: () => Promise.resolve(),
-                    close: () => {},
+                    close: () => closed.resolve(),
                 })
             },
         }))
@@ -692,6 +695,21 @@ describe("spawnChatQuery wiring (does the real call site actually use buildChatS
             const agent = (tool_input: object) => before({ hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_input })
             expect(await agent({ prompt: 'x', isolation: 'worktree' })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
             expect(await agent({ prompt: 'x' })).toEqual({})
+            // its file tools are held where its shell is, and one that asks before a write asks about each of these
+            const write = (file_path: string, permission_mode: string) =>
+                before({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path }, cwd: vault, permission_mode })
+            for (const p of ['/opt/no-such/a', '.settings', '.daemon/processes/p.md'])
+                for (const [mode, permissionDecision] of [['bypassPermissions', 'deny'], ['acceptEdits', 'deny'], ['default', 'ask']] as const)
+                    expect(await write(p, mode), `${p} ${mode}`).toMatchObject({ hookSpecificOutput: { permissionDecision } })
+            expect(await write('new.md', 'bypassPermissions')).toEqual({})
+            const session = sessions.get(chatId)!
+            session.alwaysAllow.add('Write')
+            const ask = captured?.canUseTool as (tool: string, input: object, opts: object) => Promise<{ behavior: string }>
+            expect((await ask('Write', { file_path: join(vault, 'new.md') }, {})).behavior).toBe('allow')
+            const beyond = ask('Write', { file_path: '/opt/no-such/a' }, { toolUseID: 'w1' })
+            expect(session.pending.has('w1')).toBe(true)
+            session.pending.get('w1')!({ behavior: 'deny' })
+            expect((await beyond).behavior).toBe('deny')
             const managed = captured?.managedSettings as { permissions: { deny: string[] } }
             expect(ruled(managed.permissions.deny, 'Read', `${process.env.BISMUTH_RUN_DIR}/v.json`)).toBe(true)
         } finally {

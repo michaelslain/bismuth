@@ -13,7 +13,9 @@ import { can } from '../agentBackends/catalog'
 import { turnHold } from '../agentBackends/confinement'
 import { withoutCloudEnv } from '../agentBackends/localModel'
 import { isTurnFolder } from '../agentBackends/localModelProbe'
-import { worktreeRefusal } from '../agentWriteReach'
+import { claudeHoldsFolders, closedByClaudeSettings, type SettingSource } from '../claudeSettings'
+import { chatWriteReach } from '../agentWriteReach'
+import { guardWrites, refusalFor, type SessionHooks } from '../agentWriteGuard'
 import {
     buildAgentDeny,
     claudeSandboxDenyRead,
@@ -77,6 +79,8 @@ export function buildChatSandboxOption(
     denyEntries: DenyEntry[],
     cwd: string,
     appAccess?: AgentAppAccess,
+    claudeBin?: string,
+    settingSources?: readonly SettingSource[],
 ): Record<string, unknown> | undefined {
     if (!hidesAnything(denyEntries)) return undefined
     return {
@@ -86,7 +90,10 @@ export function buildChatSandboxOption(
         filesystem: {
             denyRead: claudeSandboxDenyRead(denyEntries, cwd),
             denyWrite: sandboxDenyWrite(denyEntries, cwd),
-            allowWrite: sessionAllowWrite(cwd),
+            allowWrite: sessionAllowWrite(denyEntries, cwd, process.platform, {
+                held: process.platform === 'linux' && claudeHoldsFolders(claudeBin),
+                closed: closedByClaudeSettings(cwd, settingSources),
+            }),
         },
         // The app's own port, so `bismuth app …` works from the shell (agentAppAccess.ts).
         ...(appAccess ? { network: { allowedDomains: appAccess.allowedDomains } } : {}),
@@ -116,6 +123,9 @@ export function spawnChatQuery(
     denyEntries: DenyEntry[],
     resume?: string,
 ): boolean {
+    // Where the file tools may write in a vault that hides something: what its shell may (agentWriteReach.ts).
+    const reach = hidesAnything(denyEntries) ? chatWriteReach(session.cwd, denyEntries) : undefined
+
     // canUseTool fires ONLY for tools not already allowed by the user's settings (pre-allowed tools
     // run silently — correct Claude Code behavior). It reads session.deniedEntries LIVE so a respawn
     // that swapped the set takes effect immediately.
@@ -164,7 +174,9 @@ export function spawnChatQuery(
                 emit(session, { type: 'question', id, questions })
             })
         }
-        if (session.alwaysAllow.has(toolName)) {
+        // "Always" was said of writes to the vault, not of one outside what the vault leaves open.
+        const beyond = reach !== undefined && refusalFor(toolName, toolInput, session.cwd, reach) !== undefined
+        if (session.alwaysAllow.has(toolName) && !beyond) {
             return Promise.resolve({
                 behavior: 'allow',
                 updatedInput: toolInput,
@@ -200,20 +212,9 @@ export function spawnChatQuery(
     // blocking it closed nothing and left a chat with no way into Bismuth.
     // EnterWorktree goes too: git, run outside the sandbox, would check out the hidden notes again.
     const disallowedTools = hidesAnything(denyEntries) ? [...TOOLS_OFF_WHEN_HIDING] : []
-    // The same copy, made for an agent the chat starts.
-    const noWorktrees = {
-        PreToolUse: [
-            {
-                hooks: [
-                    async (input: HookInput) => {
-                        const reason = input.hook_event_name === 'PreToolUse' ? worktreeRefusal(input.tool_input) : undefined
-                        if (reason === undefined) return {}
-                        return { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'deny' as const, permissionDecisionReason: reason } }
-                    },
-                ],
-            },
-        ],
-    }
+    // The sandbox holds the shell alone. The file tools are held to the same places here, and no agent is
+    // started in a worktree. In the one mode that asks before a write, the person decides about each.
+    const guard: SessionHooks = reach ? guardWrites(reach, {}, mode => mode === 'default') : {}
     // Only a sandboxed shell needs it: an open one reads the run registry like any other CLI call.
     const held = turnHold(session.cwd) !== undefined
     const appAccess = hidesAnything(denyEntries) && !held
@@ -376,6 +377,8 @@ export function spawnChatQuery(
                                         denyEntries,
                                         session.cwd,
                                         appAccess,
+                                        session.bin,
+                                        tierIsLean(tier) ? CLAUDE_TURN_OPTIONS.settingSources : undefined,
                                     ),
                                 }),
                       }
@@ -395,7 +398,7 @@ export function spawnChatQuery(
                 ...(session.memoryDir
                     ? {
                           hooks: {
-                              ...(hidesAnything(denyEntries) ? noWorktrees : {}),
+                              ...guard,
                               UserPromptSubmit: [
                                   {
                                       hooks: [
@@ -545,7 +548,7 @@ export function spawnChatQuery(
                           },
                       }
                     : hidesAnything(denyEntries)
-                      ? { hooks: noWorktrees }
+                      ? { hooks: guard }
                       : {}),
                 disallowedTools,
                 // Last: it wins over the lean profile's own tools and servers.

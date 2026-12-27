@@ -850,6 +850,35 @@ function carrySidecars(
     for (const p of [{ from, to }, ...pairs]) noteMoved(resolve(root, p.from), resolve(root, p.to))
 }
 
+/** The rename of a note or folder. In the sandbox of an agent's shell on Linux, a folder that holds a hidden
+ *  note is a mount of its own (`sessionAllowWrite`), and nothing can be renamed out of it or into it. */
+function renameEntry(fromAbs: string, toAbs: string): void {
+    try {
+        renameWithRetrySync(fromAbs, toAbs)
+    } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EXDEV' || !process.env.SANDBOX_RUNTIME) throw e
+        throw createError(
+            'EXDEV',
+            'this shell is sandboxed because the vault hides notes, so it cannot move files between these folders; call the bismuth_cli MCP tool with the same arguments',
+            409,
+        )
+    }
+}
+
+/** Sends to `.trash` what a person made that stands at a sidecar name of `to`, when the sidecar of `from` is
+ *  about to take that name. Throws when it cannot. */
+function trashOrphans(root: string, from: string, to: string): void {
+    for (const { from: f, to: t, kind } of sidecarPairs(from, to)) {
+        const [fAbs, tAbs] = [join(root, f), join(root, t)]
+        if (kind !== 'content' || !existsSync(tAbs) || sameFile(fAbs, tAbs)) continue
+        // left to `carrySidecars` when it has nothing to put in its place
+        if (!existsSync(fAbs)) continue
+        const trashAbs = join(root, stampedTrashPath(basename(t)))
+        mkdirSync(dirname(trashAbs), { recursive: true })
+        renameEntry(tAbs, trashAbs)
+    }
+}
+
 export function deleteEntry(
     root: string,
     path: string,
@@ -869,10 +898,12 @@ export function deleteEntry(
     }
     const trashAbs = join(root, trashPath)
     mkdirSync(dirname(trashAbs), { recursive: true })
-    renameWithRetrySync(fromAbs, trashAbs)
+    // asked before it moves: a relative link leads nowhere from the trash
+    const wasDir = statSync(fromAbs).isDirectory()
+    renameEntry(fromAbs, trashAbs)
     // Sidecars ride into the trash under the SAME stamped name, so a later restore
     // (moveEntry(trashPath, to)) carries them back to the restored path automatically.
-    carrySidecars(root, path, trashPath, statSync(trashAbs).isDirectory())
+    carrySidecars(root, path, trashPath, wasDir)
     return { trashPath }
 }
 
@@ -963,7 +994,15 @@ export function checkMove(root: string, from: string, to: string): { fromAbs: st
 export function moveEntry(root: string, from: string, to: string): void {
     const { toAbs, fromAbs } = checkMove(root, from, to)
     mkdirSync(dirname(toAbs), { recursive: true })
-    renameWithRetrySync(fromAbs, toAbs)
+    renameEntry(fromAbs, toAbs)
+    // Ink that a file gone earlier left at the new name must not become this one's: where it cannot go to
+    // the trash, the move is put back.
+    try {
+        if (!statSync(toAbs).isDirectory()) trashOrphans(root, from, to)
+    } catch (e) {
+        renameWithRetrySync(toAbs, fromAbs)
+        throw e
+    }
     // Image-markup sidecars follow their file (and restores carry them back — see
     // carrySidecars). Co-located .draw sidecars inside a moved directory moved with it already.
     carrySidecars(root, from, to, statSync(toAbs).isDirectory())

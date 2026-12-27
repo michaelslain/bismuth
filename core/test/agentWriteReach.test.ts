@@ -4,7 +4,7 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { mkdirSync, realpathSync, renameSync, symlinkSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { toolWriteRefusal, writeReach, writeRefusal } from '../src/agentWriteReach'
+import { chatWriteReach, toolWriteRefusal, writeReach, writeRefusal } from '../src/agentWriteReach'
 import { makeVault } from './helpers'
 import { sweepTempDirs } from './tempDirs'
 
@@ -63,6 +63,25 @@ describe('writeRefusal', () => {
         symlinkSync(AWAY, join(v, '.daemon/memory'))
         for (const r of [reach, writeReach(v)]) expect(writeRefusal('.daemon/memory/a.md', v, r)).toContain('only in the vault')
     })
+})
+
+test("a chat's file tools reach what its shell may write, and the plans and notes Claude Code keeps", () => {
+    const repo = realpathSync(makeVault({ '.git/HEAD': 'x', 'v/a.md': 'x', 'v/.settings': 'x: 1\n' }))
+    const vault = join(repo, 'v')
+    const config = `${AWAY}/config`
+    const before = process.env.CLAUDE_CONFIG_DIR
+    process.env.CLAUDE_CONFIG_DIR = config
+    try {
+        const reach = chatWriteReach(vault)
+        const at = (path: string) => writeRefusal(path, vault, reach)
+        const project = (dir: string) => join(config, 'projects', dir.replace(/[^a-zA-Z0-9]/g, '-'))
+        for (const p of ['new.md', '.mods/a/mod.js', '.claude/agent-memory/a.md', join(config, 'plans/p.md'), join(project(vault), 'memory/a.md'), join(project(repo), 'memory/a.md')]) expect(at(p), p).toBeUndefined()
+        for (const p of ['.settings', '.daemon/processes/new.md', '.daemon/state/x', '.git/hooks/pre-commit', '.claude/settings.json', '.claude/settings.local.json', '.claude/hooks/a.sh', '.claude/skills/a/SKILL.md', '.mcp.json']) expect(at(p), p).toContain('cannot change its settings')
+        for (const p of [join(config, 'settings.json'), join(config, 'skills/a/SKILL.md'), join(project(vault), 'x.jsonl'), join(config, 'projects/other/memory/a.md'), '~/.zshrc']) expect(at(p), p).toContain('only in the vault')
+    } finally {
+        if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR
+        else process.env.CLAUDE_CONFIG_DIR = before
+    }
 })
 
 test('only the tools that write a file are held', () => {

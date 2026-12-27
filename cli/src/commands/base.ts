@@ -3,7 +3,7 @@
 // resolve a SourceSpec to a uniform Row[], or mutate a base's GFM table rows.
 // Mutating commands call core directly — the app's file watcher picks up the
 // writes live, no HTTP server required.
-import { rmSync } from 'node:fs'
+import { lstatSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CommandMap } from '../types'
 import {
@@ -565,13 +565,16 @@ export const commands: CommandMap = {
                                     throw e
                                 }
                             })
-                        else await writeNote(vault, to, outText)
+                        else {
+                            await writeNote(vault, to, outText)
+                            deleteEntry(vault, from)
+                        }
                     } catch (err) {
-                        // Leave no half-made target behind, so a rerun succeeds.
-                        rmSync(join(vault, to), { force: true })
+                        // Leave no half-made target behind, so a rerun succeeds. With the old file gone
+                        // from its place, the new one is the only copy there, and stays.
+                        if (lstatSync(join(vault, from), { throwIfNoEntry: false })) rmSync(join(vault, to), { force: true })
                         throw err
                     }
-                    if (!linked) deleteEntry(vault, from)
                 }
                 return `${dryRun ? 'would migrate' : 'migrated'} ${from} -> ${to} (${rows} rows${droppedNote})`
             }

@@ -14,7 +14,8 @@ A mechanism that should work because it resembles a verified one is listed as no
 | Claude Code sandbox options | Yes, as option shape | Unit tests |
 | OS read-deny (Seatbelt) against real reads | Yes, on macOS | Tests run real commands under a generated profile |
 | opencode, Codex, Goose, Gemini CLI, Cline and Hermes Agent in the chat | Yes, on macOS | The real CLIs run in the slow suites against a mock model |
-| Linux and Windows | No | Not exercised |
+| Linux | Only that a script cannot move a folder to read a hidden note, and that worktrees stay closed | The real `claude` in the slow suites, where `bwrap` and `socat` are installed |
+| Windows | No | Not exercised |
 
 ## How is a claim verified?
 
@@ -141,7 +142,9 @@ Claude Code is the only backend whose daemon enforcement is verified. Its chat e
 | A script cannot write, add to, move or delete the vault's `.git`, or write a run record | Yes, on macOS, against the real `claude` with the daemon's options | `daemon/test/claudeRules.test.ts` |
 | A daemon session's `Write` lands only in the vault, temp folders and `~/Downloads`, through a link too, and neither it nor a script changes `.settings` or `.daemon/processes` | Yes, on macOS, against the installed `claude` and the one the Agent SDK bundles | `daemon/test/agentLimits.test.ts` |
 | A git worktree shows no hidden note, one kept from an earlier session included, and a folder swapped for a link takes no write outside | Yes, on macOS, both versions | `daemon/test/agentLimits.test.ts` |
-| On Linux a script cannot rename `.daemon` to replace `.daemon/processes` | As option shape; the rename was refused with the same mounts made by hand, and not run through `claude` | `core/test/agentHiddenNotes.test.ts` |
+| A chat's `Write` lands only in the vault, temp folders, `~/Downloads` and Claude Code's own plans and notes, and not in `.settings` or `.daemon/processes`; in the mode that asks, it asks | As hook answers; run by hand on Linux through a chat session in bypass, accept edits, plan and asking mode, both versions | `core/test/chat.test.ts`, `core/test/agentWriteReach.test.ts`, `daemon/test/writeGuard.test.ts` |
+| On Linux a script cannot rename `.daemon`, or a folder that holds a hidden note, and read or replace what is in it | Yes, both versions; a folder with a pattern character in its name only with the installed one | `daemon/test/agentLimits.test.ts`, `core/test/agentHiddenNotes.test.ts` |
+| In a vault that is in a folder of worktrees, a hidden note in one beside it stays closed, one made while the session runs included; a workflow gets no worktree, and `git show` of the shared history shows none | Yes, on Linux, both versions | `daemon/test/agentLimits.test.ts` |
 | A folder with a pattern character in its name cannot be renamed to read a hidden note in it, and takes new notes | Yes, on macOS, both versions | `daemon/test/agentLimits.test.ts` |
 | A shell command starts in a vault with a hidden folder of hundreds of notes, a full trash and dozens of notes hidden one by one | Yes, on macOS, both versions | `daemon/test/agentLimits.test.ts` |
 | A file outside the vault that a hidden link leads to stays closed when a visible link leads there too, and so does one that arrives in an empty hidden folder | Yes, on macOS, both versions | `daemon/test/agentLimits.test.ts` |
@@ -200,7 +203,7 @@ They are slow suites, so the commit gate skips them and the pre-push gate runs t
 - A server on this Mac's own port 80 or 443, or elsewhere on the local network. Those ports are open to every host.
 - A real sign-in or token refresh inside the sandbox. The tests replace each agent's sign-in file the way a refresh does.
 - A note hidden while a turn is running, until that turn ends.
-- Linux and Windows. The wrapper is macOS-only, so the backends that need it are refused there.
+- Linux, beyond the rows above, and Windows. The wrapper is macOS-only, so the backends that need it are refused there.
 - A sandbox that cannot start. `failIfUnavailable: true` is unit-tested but not observed.
 - A model that asks to disable its sandbox (`dangerouslyDisableSandbox`).
 - The owner's own browser embeds of a hidden binary. `GET /asset` filters by channel, and native `<img>` elements send no token header; how the app handles that for its own embeds is not tested here.
