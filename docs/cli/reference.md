@@ -756,12 +756,15 @@ Reads and writes comments inside a note. A comment is plain text in the note: `%
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
 | `comment list` | `[<path>] [--json]` | Lists the comments of one note, or of every visible note that holds any. | no |
-| `comment add` | `<path> "<text>" [--on "<exact words>"] [--line <n>] [--as ai\|user]` | Adds a comment at the end of the note, at the end of line `n`, or attached to the first occurrence of the words. | no |
+| `comment add` | `<path> "<text>" [--on "<exact words>"] [--line <n>] [--job <name> [--about <n>]] [--as ai\|user]` | Adds a comment at the end of the note, at the end of line `n`, or attached to the first occurrence of the words. | no |
+| `comment seen` | `<path> --job <name>` | Prints `{path, lines}`: the lines the job's comments were about, settled ones included, that have not changed since. | no |
 | `comment reply` | `<path> <n> "<text>" [--as ai\|user]` | Appends a reply to comment `n`. | no |
 | `comment resolve` | `<path> <n>` | Removes comment `n` and its `==` marks, keeping the attached words. | no |
 
 `--as` defaults to `ai` when the CLI runs as an agent and to `user` otherwise.
-`--on` fails when the words do not occur outside code, math and existing comments.
+`--on` fails when the words do not occur outside code, math, link targets and existing comments, and prefers whole words to a part of a longer one.
+A cron that reads the same notes again passes `--job <name>`, and `comment seen` then lists the line; `--about <n>` lists another line, for a comment that cannot sit on the line it is about.
+Only fingerprints of the line and the path are kept, in `.daemon/commented-lines`.
 Adding a comment never starts an agent; an agent answers only when asked, through `comment reply`.
 `comment list` reads many notes, so for an agent it runs in the filtered tier and leaves out notes the agent may not read, and an explicit hidden path is refused.
 

@@ -49,10 +49,31 @@ bismuth daemon cron create --template weekly-review --vault ~/vault
 | `flashcards` | Every evening at 20:00 | Adds flashcards to notes tagged `flashcards` |
 | `exam-prep` | Every day at 16:00 | Writes a study plan when an exam is coming up |
 | `sort-notes` | Saturdays at 10:00 | Proposes folders for loose notes |
+| `grammar-check` | Every night at 22:00 | Comments on grammar mistakes in notes tagged `grammar-check` |
 | `pdf-summary` | When a PDF is added or changed | Writes a short summary of each new PDF |
 | `month-review` | The 1st at 18:00 | Sums up the month that just ended in one page |
 
 An added template is an ordinary cron file, `crons/<id>.md`: edit its schedule or prompt like any other. Adding one whose file or name exists is refused. What each run changed can be [read and put back](run-changes.md).
+
+### Mark a note for the grammar check
+
+The `grammar-check` template reads a note only when it has the tag `grammar-check`, in its `tags` property or as `#grammar-check` in the text:
+
+```markdown
+---
+tags: [grammar-check]
+---
+
+I have went to many workshops.
+```
+
+After the next run, clear mistakes have a [comment](../editor/comments.md) from the ai on the wrong words, with the correction in it, up to 20 in a note; the run after that goes on with the rest. The run never changes your words: fix the mistake yourself, or press `[x]` to settle the comment.
+
+- A mistake you settled is not raised again until you rewrite its line. Moving or renaming the note keeps this. Putting the run back counts as settling its comments.
+- A mistake in a heading, a task, a table or a flashcard is named in a comment on the nearest line of plain text, because a comment inside one of those becomes part of it. In a note tagged `flashcards` or `flashcards/<deck>`, every mistake is named that way.
+- A tag spelled any other way, such as `grammar`, is not read, and nothing says so.
+
+The [lines under misspelled words](../editor/spell-check.md) are a separate check that runs while you write.
 
 ## Cron keys
 

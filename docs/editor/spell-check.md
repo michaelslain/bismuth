@@ -8,7 +8,7 @@ A misspelled word has a wavy red line under it, in notes and in the other fields
 | `Add to dictionary` | Keeps the word as correct everywhere, in any case. |
 | `Ignore` | Takes the line off this one use of the word. |
 
-The check runs on your device, and the text is sent nowhere.
+The check runs on your device, and the text is sent nowhere. To have the ai proofread a whole note overnight, tag it for the [grammar check cron](../daemon/crons-and-processes.md#mark-a-note-for-the-grammar-check).
 
 ## Turn spell check on or off
 

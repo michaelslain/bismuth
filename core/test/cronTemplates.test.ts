@@ -24,11 +24,12 @@ const IDS = [
     'overdue-tasks',
     'link-notes',
     'sort-notes',
+    'grammar-check',
 ]
 
 const byId = (id: string): CronTemplate => CRON_TEMPLATES.find(t => t.id === id)!
 
-test('the eight templates come in order, with plain lowercase words', () => {
+test('the templates come in order, with plain lowercase words', () => {
     expect(CRON_TEMPLATES.map(t => t.id)).toEqual(IDS)
     for (const t of CRON_TEMPLATES) {
         expect(t.id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/)
@@ -82,6 +83,7 @@ const WHEN: Record<string, [string, string, string, string]> = {
     'sundays at 18:00': ['0', '18', '*', '0'],
     'weekdays at 17:00': ['0', '17', '*', '1-5'],
     'every night at 21:00': ['0', '21', '*', '*'],
+    'every night at 22:00': ['0', '22', '*', '*'],
     'every evening at 20:00': ['0', '20', '*', '*'],
     'every day at 16:00': ['0', '16', '*', '*'],
     'saturdays at 10:00': ['0', '10', '*', '6'],
@@ -119,6 +121,7 @@ test('the incremental templates are the ones that use the changed-notes list, an
         'flashcards',
         'link-notes',
         'sort-notes',
+        'grammar-check',
     ])
 })
 
@@ -161,8 +164,23 @@ test('the two incremental editors stop when their own edit is all that is new', 
         'A note whose ## related section already has 3 or more links gets nothing. Skip a note that already has a ## related section unless its other text clearly covers something new.',
     )
     expect(byId('flashcards').body).toContain(
-        'When the only thing new in the note since its last cards is a ## related section or the cards themselves, add nothing. Never bring a note above 30 cards.',
+        'When the only thing new in the note since its last cards is a ## related section, a comment (%%...%%) or the cards themselves, add nothing. Never bring a note above 30 cards.',
     )
+})
+
+test('the grammar check reads marked notes only, and points mistakes out without fixing them', () => {
+    const t = byId('grammar-check')
+    expect(t.does).toContain('tagged grammar-check')
+    expect(t.body).toContain('Look only at the notes listed above that carry the tag grammar-check')
+    expect(t.body).toContain("Never fix, reword or delete the user's text yourself.")
+    expect(t.body).not.toMatch(/page create|comment (reply|resolve) '/)
+    // a comment the person settled is not raised again, and nothing is committed to remember it
+    expect(t.body).toContain("bismuth comment seen '<path>' --job grammar-check")
+    expect(t.body).toContain('--as ai --job grammar-check')
+    expect(t.body).not.toMatch(/\bgit\b|checkpoint/)
+    expect(t.body).toContain('flashcards or flashcards/<deck>')
+    // the escaped apostrophe reaches the agent as the shell needs it
+    expect(t.body).toContain("inside them as '\\''.")
 })
 
 test('every body that files a page says to keep the shell from changing its text', () => {

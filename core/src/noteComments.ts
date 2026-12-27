@@ -261,7 +261,9 @@ export function addCommentChange(
     }
     let change: TextChange
     if (!ranged) {
-        const pad = md[from - 1] === '%' ? ' ' : ''
+        // a `%` before it would fuse with the opening %%, and `==` would make the person's own
+        // highlight this comment's anchor, whose marks go when the comment is resolved
+        const pad = md[from - 1] === '%' || md.slice(from - 2, from) === '==' ? ' ' : ''
         change = { from, to, insert: `${pad}%%${body}%%` }
     } else {
         const words = md.slice(from, to)
@@ -273,8 +275,15 @@ export function addCommentChange(
         }
         change = { from, to, insert: `==${words}==%%${body}%%` }
     }
-    if (parseComments(applyChange(md, change)).length !== existing.length + 1) {
-        fail('EINVAL', `a comment cannot be placed at ${from}-${to} (code, math or frontmatter)`)
+    // The one more comment has to be this one: a stray %% earlier in the note would pair with the
+    // opening mark, and resolving that comment would delete the text between them. An
+    // anchor has to read back whole, or its == marks would stay behind.
+    const after = parseComments(applyChange(md, change))
+    const end = change.from + change.insert.length
+    const added = after.find(c => c.to === end && c.body.to - c.body.from === body.length)
+    const kept = !ranged || added?.anchor?.text === md.slice(from, to)
+    if (!added || !kept || after.length !== existing.length + 1) {
+        fail('EINVAL', `a comment cannot be placed at ${from}-${to} (code, math, frontmatter or after a stray %%)`)
     }
     return change
 }

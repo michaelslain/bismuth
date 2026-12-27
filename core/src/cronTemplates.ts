@@ -136,7 +136,7 @@ Look only at the notes listed above that carry the tag flashcards (or flashcards
 For each tagged note:
 1. Read it, then run bismuth card note "<path>" to see the cards it already has.
 2. Find facts the note states plainly (definitions, dates, names, steps, formulas) that no card covers yet. Skip opinions, vague claims and anything you would have to guess.
-   When the only thing new in the note since its last cards is a ## related section or the cards themselves, add nothing. Never bring a note above 30 cards.
+   When the only thing new in the note since its last cards is a ## related section, a comment (%%...%%) or the cards themselves, add nothing. Never bring a note above 30 cards.
 3. Write at most 8 new cards, one line each, as question::answer. A pair that should be asked both ways is term:::meaning. A card is short, makes sense on its own, has one answer, and uses the note's own words and language. Never use bold, ==marks== or {{braces}} in a card; they turn it into a cloze card.
 4. Append the new cards at the end of the note, each after a blank line, so every card is its own block. Never put them between existing lines.
 5. When the note has nothing new to ask, add nothing.
@@ -318,6 +318,46 @@ The body is one line per note, at most 20: - [[note name]] // <note path> -> <fo
 
 Pass the text so the shell changes nothing in it: single quotes, or a quoted heredoc.
 Move nothing yourself. Only the approved action moves notes, and nothing else changes.
+`,
+    },
+    {
+        id: 'grammar-check',
+        name: 'grammar check',
+        when: 'every night at 22:00',
+        group: 'tidy up',
+        does: 'Leaves a comment on each grammar mistake in notes tagged grammar-check. Your words stay as they are.',
+        uses: [
+            'proofread an essay before you hand it in',
+            'catch typos in a post before it goes out',
+            'see what you get wrong in a new language',
+        ],
+        makesNote: false,
+        example: 'Three comments in *cover letter*.\n\n- *have went*: "have gone"\n- *their is*: "there is"\n- *I look forward to hear*: "to hearing"',
+        frontmatter: {
+            schedule: '0 22 * * *',
+            timeout: '1800',
+            catchup: 'true',
+            incremental: 'true',
+            tier: 'balanced',
+        },
+        body: `
+Check the grammar of the notes the user marked for it, and point out each mistake as a comment in the note. Never fix, reword or delete the user's text yourself. The comments are the only thing you write.
+
+{{changedSinceLastRun}}
+
+Look only at the notes listed above that carry the tag grammar-check, in their frontmatter tags or as #grammar-check in the text. A first-run line means every note with that tag: find them with bismuth search 'grammar-check' --word. A note that only mentions the words is not tagged. Skip every other note and any note that comes back denied.
+
+In every command below, put the path, the words and the comment in single quotes, and write an apostrophe inside them as '\\''.
+
+For each tagged note:
+1. Read it, then run bismuth comment list '<path>' to see the comments it has. A mistake one of them already names gets no second comment. Never reply to or resolve a comment.
+2. Run bismuth comment seen '<path>' --job grammar-check. It prints the numbers of the lines you commented on before that have not changed since. Leave those lines alone: a mistake on one of them has a comment already, or the user settled it.
+3. In the other lines, find clear mistakes in grammar, spelling and punctuation, by the rules of the language the note is written in. Leave style, tone, word choice, names, slang and shorthand alone, and either spelling of a word that has two. When you are not sure it is a mistake, leave it out. Skip frontmatter, code, math, links, tags, text quoted from someone else, and the comments themselves.
+4. Add one comment per mistake, from the top of the note down, at most 20 in one run; the next run goes on with the rest. Finish a line before you start another: bismuth comment add '<path>' '<the comment>' --on '<the exact words>' --line <the line number> --as ai --job grammar-check. The words are the few that are wrong, copied exactly, with no markdown marks in them, and with a neighbouring word when they occur twice on the line. The comment is one short line: grammar: "<the correction>", then the reason in a few words when it is not obvious.
+   Never put a comment inside a heading, a task, a table or a flashcard, because it would become part of it. For a mistake there, name the wrong words in the comment and add it to the nearest line of plain text, with --line <that line> --about <the line of the mistake> and without --on; the rest of the command is the same. In a note that also has the tag flashcards or flashcards/<deck>, do that for every mistake, because marked words there turn into a card, and use no line that already has ==marked words==. With no line of plain text in the note, or when a command refuses the comment, leave the mistake out.
+5. When the note has no clear mistake, add nothing.
+
+End with one line saying how many mistakes you pointed out in how many notes. When there were none, say so and leave every file as it is.
 `,
     },
 ]

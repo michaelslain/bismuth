@@ -16,6 +16,7 @@ import {
     BOOLEAN_FLAGS,
 } from '../args'
 import { readNote, writeNote, listMarkdown } from '../../../core/src/files'
+import { commentedLineEntry, commentedLines, rememberCommentedLine } from '../../../core/src/commentedLines'
 import { holdNote } from '../../../core/src/noteWriteLock'
 import { AppError, createError } from '../../../core/src/error'
 import { cliIsAgentHand } from '../../../core/src/visibilityCliGate'
@@ -40,9 +41,34 @@ const positionals = (args: string[]) =>
 
 type Range = { from: number; to: number }
 
-/** The first occurrence of `words` inside `within` that noteComments accepts as an anchor: the
- *  change must not throw and the result must parse with exactly one more comment whose anchor text
- *  is the words. Occurrences in code, math or an existing comment fail that test and are skipped. */
+/** Link targets: marks inside one break the link. The words of a markdown link are ordinary text. */
+function linkTargets(md: string): Range[] {
+    return [...md.matchAll(/\[\[[^\]\n]*\]\]|\]\([^)\n]*\)|https?:\/\/[^\s)]+/g)].map(m => ({
+        from: m.index,
+        to: m.index + m[0].length,
+    }))
+}
+
+/** A block id where it counts, at the end of a line: after a space, a link or an embed, or alone.
+ *  The `^2` of `(x+1)^2` is none. */
+const BLOCK_ID = /(?:^|(?<=\s|\]\]|\]\([^)\n]*\)))\^[A-Za-z0-9-]+[ \t\r]*$/
+
+/** Where the block id of the line holding `pos` starts, or Infinity when it has none. */
+function blockIdStart(md: string, pos: number): number {
+    const start = md.lastIndexOf('\n', pos - 1) + 1
+    const end = md.indexOf('\n', pos)
+    const id = BLOCK_ID.exec(md.slice(start, end === -1 ? md.length : end))
+    return id ? start + id.index : Infinity
+}
+
+/** Whether `at` starts or ends in the middle of a word. */
+function cutsWord(md: string, at: Range): boolean {
+    const joined = (i: number) => i > 0 && /[\p{L}\p{N}]{2}/u.test(md.slice(i - 1, i + 1))
+    return joined(at.from) || joined(at.to)
+}
+
+/** The first occurrence of `words` inside `within` that can be an anchor, one that is whole words
+ *  before one inside a longer word. */
 function findWords(
     md: string,
     words: string,
@@ -50,6 +76,24 @@ function findWords(
     text: string,
     author: CommentAuthor,
 ): { at: Range; change: TextChange } | null {
+    return (
+        findAnchor(md, words, within, text, author, true) ??
+        findAnchor(md, words, within, text, author, false)
+    )
+}
+
+/** The first occurrence noteComments accepts as an anchor: the change must not throw and the result
+ *  must parse with exactly one more comment whose anchor text is the words. Occurrences in code, math
+ *  or an existing comment fail that test and are skipped, and so is one inside a link's target. */
+function findAnchor(
+    md: string,
+    words: string,
+    within: Range,
+    text: string,
+    author: CommentAuthor,
+    wholeWords: boolean,
+): { at: Range; change: TextChange } | null {
+    const links = linkTargets(md)
     const before = parseComments(md).length
     for (
         let i = md.indexOf(words, within.from);
@@ -57,6 +101,10 @@ function findWords(
         i = md.indexOf(words, i + 1)
     ) {
         const at = { from: i, to: i + words.length }
+        if (wholeWords && cutsWord(md, at)) continue
+        if (at.to > blockIdStart(md, i)) continue
+        if (links.some(l => at.from < l.to && at.to > l.from && !(at.from <= l.from && at.to >= l.to)))
+            continue
         try {
             const change = addCommentChange(md, at, text, author)
             const after = parseComments(applyChange(md, change))
@@ -89,6 +137,18 @@ function lineRange(md: string, n: number): Range {
     if (to === -1) to = md.length
     if (to > from && md[to - 1] === '\r') to--
     return { from, to }
+}
+
+/** Where a comment goes at the end of the text `to` ends: before the two spaces of a line break, and
+ *  before a block id, which has to stay the last thing on its line. An id alone on its line names the
+ *  block above it, so the comment goes at the end of that one. */
+function endOfWords(md: string, to: number): number {
+    const start = md.lastIndexOf('\n', to - 1) + 1
+    const line = md.slice(start, to)
+    const words = line.replace(BLOCK_ID, '').trimEnd()
+    if (words) return start + words.length
+    const above = md.slice(0, start).trimEnd().length
+    return line.trim() && above ? endOfWords(md, above) : to
 }
 
 function authorFlag(args: string[]): CommentAuthor {
@@ -182,16 +242,29 @@ export const commands: CommandMap = {
             )
         },
     },
+    'comment seen': {
+        summary:
+            'Print the lines of a note a job has commented on before (`comment add --job`) and that have not changed since, settled comments included',
+        usage: '<path> --job <name>',
+        run: async args => {
+            const vault = requireVault(args)
+            const [path] = positionals(args)
+            const job = flag(args, 'job')
+            if (!path || !job) fail('usage: comment seen <path> --job <name>')
+            const lines = await commentedLines(vault, job, path, await readOne(vault, path))
+            out({ path, lines }, args)
+        },
+    },
     'comment add': {
         summary:
-            'Add a comment: at the end of the note, at the end of `--line <n>`, or attached to the first occurrence of `--on "<words>"`; `--as ai|user` (default ai for an agent, else user)',
-        usage: '<path> "<text>" [--on "<exact words>"] [--line <n>] [--as ai|user]',
+            'Add a comment: at the end of the note, at the end of `--line <n>`, or attached to the first occurrence of `--on "<words>"`; `--job <name>` remembers the line for `comment seen`, `--about <n>` another line than the one it sits on; `--as ai|user` (default ai for an agent, else user)',
+        usage: '<path> "<text>" [--on "<exact words>"] [--line <n>] [--job <name> [--about <n>]] [--as ai|user]',
         run: async args => {
             const vault = requireVault(args)
             const [path, text] = positionals(args)
             if (!path || text === undefined)
                 fail(
-                    'usage: comment add <path> "<text>" [--on "<exact words>"] [--line <n>] [--as ai|user]',
+                    'usage: comment add <path> "<text>" [--on "<exact words>"] [--line <n>] [--job <name> [--about <n>]] [--as ai|user]',
                 )
             const author = authorFlag(args)
             const n = await holdNote(vault, path, async () => {
@@ -202,6 +275,12 @@ export const commands: CommandMap = {
                     lineRaw === undefined
                         ? undefined
                         : parseN(lineRaw, 'comment add --line <n> (a positive integer)')
+                const job = flag(args, 'job')
+                const aboutRaw = flag(args, 'about')
+                const about =
+                    aboutRaw === undefined
+                        ? undefined
+                        : parseN(aboutRaw, 'comment add --about <n> (a positive integer)')
                 let at: Range
                 let change: TextChange
                 if (on !== undefined) {
@@ -223,11 +302,23 @@ export const commands: CommandMap = {
                         line === undefined
                             ? { from: 0, to: md.replace(/\s+$/, '').length }
                             : lineRange(md, line)
-                    const pos = end.to
+                    const pos = endOfWords(md, end.to)
                     at = { from: pos, to: pos }
                     change = addCommentChange(md, at, text, author)
                 }
+                // a block id straight after a link still needs something it can follow
+                if (blockIdStart(md, change.to) === change.to) change.insert += ' '
+                const seen =
+                    job === undefined
+                        ? undefined
+                        : commentedLineEntry(
+                              job,
+                              path,
+                              md,
+                              about ?? md.slice(0, change.from).split('\n').length,
+                          )
                 await writeNote(vault, path, applyChange(md, change))
+                if (seen) await rememberCommentedLine(vault, seen)
                 const n = parseComments(applyChange(md, change)).find(
                     c => c.from >= change.from && c.from < change.from + change.insert.length,
                 )?.n

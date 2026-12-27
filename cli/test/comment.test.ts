@@ -1,5 +1,5 @@
 import { describe, expect, test as bunTest } from 'bun:test'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { makeLeakVault, runCli, TOKENS, type RunOpts } from './visibilityLeak'
 
@@ -211,4 +211,115 @@ describe('visibility', () => {
             expect(TOKENS.secret).toBeTruthy()
         })
     }
+})
+
+describe('comment add leaves the rest of the note as it was', () => {
+    const add = async (md: string, args: string[]) => {
+        const { vault } = makeLeakVault()
+        writeFileSync(join(vault, 'n.md'), md)
+        const r = await runCli(['comment', 'add', 'n.md', 'c', ...args], OWNER)
+        expect(r.code).toBe(0)
+        return { vault, md: read(vault, 'n.md') }
+    }
+    test('a highlight of your own at the end of the line outlives the comment', async () => {
+        const { vault, md } = await add('ends with ==mine==\nnext\n', ['--line', '1'])
+        expect(md).toBe('ends with ==mine== %%c%%\nnext\n')
+        await runCli(['comment', 'resolve', 'n.md', '1'], OWNER)
+        expect(read(vault, 'n.md')).toBe('ends with ==mine==\nnext\n')
+    })
+    test('--on takes the whole word before a part of one, and still finds a part', async () => {
+        expect((await add('this essay is good\n', ['--on', 'is'])).md).toBe('this essay ==is==%%c%% good\n')
+        expect((await add('this essay\n', ['--on', 'is'])).md).toBe('th==is==%%c%% essay\n')
+    })
+    test('--on skips the target of a link', async () => {
+        const link = 'see [[their is]] and [a](their is), their is one\n'
+        expect((await add(link, ['--on', 'their is'])).md).toBe(
+            'see [[their is]] and [a](their is), ==their is==%%c%% one\n',
+        )
+        expect((await add('see [[a]]\n', ['--on', '[[a]]'])).md).toBe('see ==[[a]]==%%c%%\n')
+    })
+    test('a block id stays last on its line', async () => {
+        const { vault, md } = await add('the results. ^results\n', ['--line', '1'])
+        expect(md).toBe('the results.%%c%% ^results\n')
+        await runCli(['comment', 'resolve', 'n.md', '1'], OWNER)
+        expect(read(vault, 'n.md')).toBe('the results. ^results\n')
+        // straight after an embed, and alone under the block it names
+        expect((await add('![[a.png]]^fig\n', ['--line', '1'])).md).toBe('![[a.png]]%%c%% ^fig\n')
+        expect((await add('a quote\n\n^q\n', [])).md).toBe('a quote%%c%%\n\n^q\n')
+        expect((await add('- one\n- two ^b\n\n^list\n', [])).md).toBe('- one\n- two%%c%% ^b\n\n^list\n')
+        expect((await add('[[x]]^id\n', ['--on', '[[x]]'])).md).toBe('==[[x]]==%%c%% ^id\n')
+        expect((await add('[a](b.md)^id\n', [])).md).toBe('[a](b.md)%%c%% ^id\n')
+        // a power is no block id, so nothing is added that resolving would leave behind
+        expect((await add('y = (x+1)^2\n', [])).md).toBe('y = (x+1)^2%%c%%\n')
+        expect((await add('y = (x+1)^2\n', ['--on', '(x+1)'])).md).toBe('y = ==(x+1)==%%c%%^2\n')
+        expect((await add('grows as 2^10\n', ['--on', '2'])).md).toBe('grows as ==2==%%c%%^10\n')
+        expect((await add('intro ^plan\n\nthe plan\n', ['--on', 'plan'])).md).toBe('intro ^plan\n\nthe ==plan==%%c%%\n')
+    })
+    test('a hard line break keeps its two spaces', async () => {
+        const { vault, md } = await add('one  \ntwo\n', ['--line', '1'])
+        expect(md).toBe('one%%c%%  \ntwo\n')
+        await runCli(['comment', 'resolve', 'n.md', '1'], OWNER)
+        expect(read(vault, 'n.md')).toBe('one  \ntwo\n')
+    })
+    test('refused after a stray %%, which would take the text between them along', async () => {
+        const { vault } = makeLeakVault()
+        const md = 'sale: 50%% off\nan important line\nthe last\n'
+        writeFileSync(join(vault, 'n.md'), md)
+        for (const at of [[], ['--line', '3'], ['--on', 'last']])
+            expect((await runCli(['comment', 'add', 'n.md', 'c', ...at], OWNER)).code).toBe(1)
+        expect(read(vault, 'n.md')).toBe(md)
+    })
+})
+
+describe('comment seen', () => {
+    const JOB = ['--job', 'grammar']
+    const seen = async (path = 'n.md', job = 'grammar') =>
+        JSON.parse((await runCli(['comment', 'seen', path, '--job', job], OWNER)).stdout).lines
+    const add = (path: string, ...args: string[]) =>
+        runCli(['comment', 'add', path, 'x', '--as', 'ai', ...args], OWNER)
+    const vaultOf = (md: string) => {
+        const { vault } = makeLeakVault()
+        writeFileSync(join(vault, 'n.md'), md)
+        return vault
+    }
+    test('a settled comment still counts, a rewritten line does not, and a moved note keeps its lines', async () => {
+        const v = vaultOf('# they is\n\nI has it\n\nhe go home\n')
+        expect(await seen()).toEqual([])
+        await add('./n.md', '--on', 'has', ...JOB)
+        await add('n.md', '--line', '3', '--about', '1', ...JOB)
+        await add('n.md', '--on', 'go', ...JOB)
+        expect(await seen()).toEqual([1, 3, 5])
+        await runCli(['comment', 'resolve', 'n.md', '1'], OWNER)
+        expect(await seen()).toEqual([1, 3, 5])
+        // the same line in another note was not commented on; once the first note is gone, it moved
+        writeFileSync(join(v, 'other.md'), read(v, 'n.md').replace('home', 'home early'))
+        expect(await seen('other.md')).toEqual([])
+        rmSync(join(v, 'n.md'))
+        expect(await seen('other.md')).toEqual([1, 3])
+        // fingerprints only: the text could be of a note that is hidden later
+        expect(read(v, '.daemon/commented-lines')).toMatch(/^([0-9a-f]{16} [0-9a-f]{16}\n){3}$/)
+    })
+    test('only the comments of the job named count', async () => {
+        const v = vaultOf('I has it\n')
+        await add('n.md', '--line', '1')
+        expect(existsSync(join(v, '.daemon/commented-lines'))).toBe(false)
+        await add('n.md', '--on', 'has', ...JOB)
+        expect(await seen('n.md', 'facts')).toEqual([])
+        expect(await seen()).toEqual([1])
+    })
+    test('--about a line with no text writes nothing', async () => {
+        const v = vaultOf('I has it\n\nmore\n')
+        for (const n of ['2', '99']) {
+            const r = await add('n.md', '--line', '1', '--about', n, ...JOB)
+            expect(r.code).toBe(1)
+            expect(r.stderr).toContain(`no text on line ${n}`)
+        }
+        expect(read(v, 'n.md')).toBe('I has it\n\nmore\n')
+    })
+    test('refuses an agent a hidden note', async () => {
+        vaultWith()
+        const r = await runCli(['comment', 'seen', 'Private/locked.md', ...JOB], { channel: 'daemon' })
+        expect(r.code).not.toBe(0)
+        expect(r.stdout).not.toContain('lines')
+    })
 })

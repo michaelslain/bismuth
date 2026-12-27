@@ -37,7 +37,7 @@ With words selected, the comment attaches to them. With nothing selected, an inl
 
 An empty `comment` field opens beside the line. Type the text and press Enter. Nothing is written to the note until you do. `[x]` closes the field without writing, and so do Escape and a click away while the field is empty.
 
-If the spot cannot hold a comment, a toast says why and no field opens. The cases are code, math, frontmatter, a fence line, a selection that crosses a line break, a selection that contains `==` or `%%`, and a spot inside another comment.
+If the spot cannot hold a comment, a toast says why and no field opens. The cases are code, math, frontmatter, a fence line, a selection that crosses a line break, a selection that contains `==` or `%%` or ends in `=`, a spot inside another comment, and any spot after a stray `%%`, which would pair with the new comment's marks.
 
 `Add comment` appears in note editors only, not in config files such as `.settings`.
 
@@ -78,7 +78,7 @@ Comments in notes/a.md (reply: bismuth comment reply "notes/a.md" <n> "<text>"; 
 2. (line 2): check this number
 ```
 
-The AI replies, resolves or adds comments when you ask it to, through `bismuth comment`. Its entries appear in the thread marked with the daemon's crystal.
+The AI replies, resolves or adds comments when you ask it to, through `bismuth comment`. Its entries appear in the thread marked with the daemon's crystal. The [grammar check cron](../daemon/crons-and-processes.md#mark-a-note-for-the-grammar-check) leaves comments of its own in the notes you tag for it.
 
 What the context leaves out, without a warning:
 
@@ -129,6 +129,6 @@ A Markdown export writes the note source unchanged, so its comments stay in the 
 
 `app/src/editor/comments.ts` is the CodeMirror extension: a state field of the parsed comments, the `[n]` marker and accent-fill decorations, the click handlers, `addCommentCommand` and `addCommentInLastEditor`, and a layer that hands the threads their snapshot. Every write is one transaction with its own undo step. `CommentCard.tsx` is one thread (gutter, opening comment, tree of replies, reply field), `CommentWords.tsx` draws one entry's author mark and renders its text through `ui/NoteProse`, and the fields are `ui/MarkdownField` with `oneRow`. The thread's rows run on `--prose-row`, the note's own line, and its stylesheet takes back the note editor's scroller and content padding, which a CodeMirror theme otherwise passes to every editor nested inside it. `CommentMargin.tsx` places margin threads after the prose column and the narrow-pane popover, and `commentStack.ts` stacks overlapping threads and decides whether a pane is wide enough. The context-menu row is in `contextMenu.ts`; the `add-comment` id is in `KEYBINDING_CATALOG` (`core/src/keybindings.ts`) and `COMMAND_CATALOG` (`core/src/commands.ts`).
 
-`app/src/chat/chatSession.ts` reads the open note and the selection's note just before each send (`loadCommentSources`) and passes them to `buildEditorContextText` in `chatEditorContext.ts`, which drops hidden paths. `cli/src/commands/comment.ts` is the `bismuth comment` group; it checks each path against the visibility entries before it reads or writes. `app/src/bases/markdown.ts` calls `stripComments` in `renderMarkdown`, `renderNoteBody` and `renderInline`, which is why every rendered surface hides comments.
+`app/src/chat/chatSession.ts` reads the open note and the selection's note just before each send (`loadCommentSources`) and passes them to `buildEditorContextText` in `chatEditorContext.ts`, which drops hidden paths. `cli/src/commands/comment.ts` is the `bismuth comment` group; it checks each path against the visibility entries before it reads or writes. `core/src/commentedLines.ts` keeps which lines a repeating cron commented on (`comment add --job`, `comment seen`). `app/src/bases/markdown.ts` calls `stripComments` in `renderMarkdown`, `renderNoteBody` and `renderInline`, which is why every rendered surface hides comments.
 
-Source: `core/src/noteComments.ts`, `app/src/editor/comments.ts`, `app/src/editor/CommentCard.tsx`, `app/src/editor/CommentWords.tsx`, `app/src/editor/CommentMargin.tsx`, `app/src/editor/commentStack.ts`, `app/src/editor/contextMenu.ts`, `app/src/chat/chatEditorContext.ts`, `app/src/chat/chatSession.ts`, `cli/src/commands/comment.ts`, `app/src/bases/markdown.ts`, `core/src/keybindings.ts`, `core/src/commands.ts`
+Source: `core/src/noteComments.ts`, `core/src/commentedLines.ts`, `app/src/editor/comments.ts`, `app/src/editor/CommentCard.tsx`, `app/src/editor/CommentWords.tsx`, `app/src/editor/CommentMargin.tsx`, `app/src/editor/commentStack.ts`, `app/src/editor/contextMenu.ts`, `app/src/chat/chatEditorContext.ts`, `app/src/chat/chatSession.ts`, `cli/src/commands/comment.ts`, `app/src/bases/markdown.ts`, `core/src/keybindings.ts`, `core/src/commands.ts`

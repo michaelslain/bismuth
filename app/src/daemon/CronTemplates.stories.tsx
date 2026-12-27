@@ -93,3 +93,16 @@ export const DaemonOff: Story = {
         await expect(within(canvasElement).getByText(/the daemon is off/)).toBeInTheDocument()
     },
 }
+
+/** The grammar check: its page names the tag that marks a note, and adding it switches it on. */
+export const GrammarCheck: Story = {
+    render: fresh(),
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await userEvent.click(await canvas.findByRole('button', { name: 'grammar check' }))
+        await expect(canvas.getByText(/notes tagged grammar-check/)).toBeInTheDocument()
+        await userEvent.click(canvas.getByRole('button', { name: 'add' }))
+        await canvas.findByRole('button', { name: 'remove' })
+        await expect(await api.read('.daemon/crons/grammar-check.md')).toContain('enabled: true')
+    },
+}

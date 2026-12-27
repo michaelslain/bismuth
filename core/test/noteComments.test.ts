@@ -320,3 +320,17 @@ describe('review fixes', () => {
         expect(parseComments(out)[0].anchor?.text).toBe('big')
     })
 })
+
+describe('a comment that would not come back as itself is refused', () => {
+    test('after a stray %%, and on words that end in =', () => {
+        const stray = 'sale: 50%% off\nimportant\nlast\n'
+        expect(() => addCommentChange(stray, { from: 25, to: 25 }, 'c', 'ai')).toThrow('stray %%')
+        expect(() => addCommentChange('E = mc', { from: 0, to: 3 }, 'c', 'user')).toThrow('cannot be placed')
+    })
+    test('a highlight right before an inline comment is not its anchor', () => {
+        const md = 'my ==own=='
+        const next = applyChange(md, addCommentChange(md, { from: 10, to: 10 }, 'c', 'ai'))
+        expect(next).toBe('my ==own== %%[ai] c%%')
+        expect(applyChange(next, resolveChange(next, 1))).toBe(md)
+    })
+})

@@ -63,6 +63,7 @@ At start the daemon also deletes `<vault>/.daemon/codex/auth.json` from every re
 | `buttons/.triggers/<key>` | empty file | A pending "run this pressed button" request |
 | `locks/.<16 hex digits>.lock` | lock file | A note being read and written back right now, by any process (the app's server, a `bismuth` command, the daemon), named by a hash of the note's path. It is removed when the write lands; one left by a process that died is taken over after 10 seconds. See [storage](../overview/storage.md#what-happens-when-two-programs-write-one-note) |
 | `link-fixes.jsonl` | JSON lines | Suggested and refused fixes for broken and lonely notes, one line per problem. See [broken and lonely notes](../vault/broken-links.md) |
+| `commented-lines` | two fingerprints per line | Which note lines a cron commented on, so the [grammar check](crons-and-processes.md#mark-a-note-for-the-grammar-check) does not raise a settled mistake again. Deleting it makes settled mistakes return |
 | `memory/<name>.md`, `memory/<folder>/<name>.md` | markdown | The memory graph. See [memory](memory.md) |
 | `logs/activity-YYYY-MM-DD.jsonl` | JSON lines | The activity log, below |
 | `logs/runs/<id>.json` | JSON | The files one cron, page or button run changed. See [run changes](run-changes.md#how-it-works) |
