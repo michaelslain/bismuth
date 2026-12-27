@@ -1,7 +1,7 @@
 // cli/src/docFontCss.ts
 //
 // The headless twin of app/src/export/docFontCss.ts: the same document faces (the note prose
-// serif — Libron, IBM Plex Serif or Lora Variable — and mono Monaspace Xenon) inlined as base64, but through Bun's import-attribute asset
+// serif — Libron, IBM Plex Serif or Lora Variable — and the Monaspace monos) inlined as base64, but through Bun's import-attribute asset
 // embedding instead of Vite's `?inline`, because this module ships inside a `bun build --compile`
 // binary that runs on a machine with no `node_modules` anywhere near it.
 //
@@ -72,7 +72,24 @@ import loraLatinExtWghtItalic from '@fontsource-variable/lora/files/lora-latin-e
 import loraLatinWghtItalic from '@fontsource-variable/lora/files/lora-latin-wght-italic.woff2' with { type: 'file' }
 import monaspaceXenonLatin400Normal from '@fontsource/monaspace-xenon/files/monaspace-xenon-latin-400-normal.woff2' with { type: 'file' }
 import monaspaceXenonLatin400Italic from '@fontsource/monaspace-xenon/files/monaspace-xenon-latin-400-italic.woff2' with { type: 'file' }
+import monaspaceXenonLatin500Normal from '@fontsource/monaspace-xenon/files/monaspace-xenon-latin-500-normal.woff2' with { type: 'file' }
 import monaspaceXenonLatin700Normal from '@fontsource/monaspace-xenon/files/monaspace-xenon-latin-700-normal.woff2' with { type: 'file' }
+import monaspaceNeonLatin400Normal from '@fontsource/monaspace-neon/files/monaspace-neon-latin-400-normal.woff2' with { type: 'file' }
+import monaspaceNeonLatin400Italic from '@fontsource/monaspace-neon/files/monaspace-neon-latin-400-italic.woff2' with { type: 'file' }
+import monaspaceNeonLatin500Normal from '@fontsource/monaspace-neon/files/monaspace-neon-latin-500-normal.woff2' with { type: 'file' }
+import monaspaceNeonLatin700Normal from '@fontsource/monaspace-neon/files/monaspace-neon-latin-700-normal.woff2' with { type: 'file' }
+import monaspaceArgonLatin400Normal from '@fontsource/monaspace-argon/files/monaspace-argon-latin-400-normal.woff2' with { type: 'file' }
+import monaspaceArgonLatin400Italic from '@fontsource/monaspace-argon/files/monaspace-argon-latin-400-italic.woff2' with { type: 'file' }
+import monaspaceArgonLatin500Normal from '@fontsource/monaspace-argon/files/monaspace-argon-latin-500-normal.woff2' with { type: 'file' }
+import monaspaceArgonLatin700Normal from '@fontsource/monaspace-argon/files/monaspace-argon-latin-700-normal.woff2' with { type: 'file' }
+import monaspaceKryptonLatin400Normal from '@fontsource/monaspace-krypton/files/monaspace-krypton-latin-400-normal.woff2' with { type: 'file' }
+import monaspaceKryptonLatin400Italic from '@fontsource/monaspace-krypton/files/monaspace-krypton-latin-400-italic.woff2' with { type: 'file' }
+import monaspaceKryptonLatin500Normal from '@fontsource/monaspace-krypton/files/monaspace-krypton-latin-500-normal.woff2' with { type: 'file' }
+import monaspaceKryptonLatin700Normal from '@fontsource/monaspace-krypton/files/monaspace-krypton-latin-700-normal.woff2' with { type: 'file' }
+import monaspaceRadonLatin400Normal from '@fontsource/monaspace-radon/files/monaspace-radon-latin-400-normal.woff2' with { type: 'file' }
+import monaspaceRadonLatin400Italic from '@fontsource/monaspace-radon/files/monaspace-radon-latin-400-italic.woff2' with { type: 'file' }
+import monaspaceRadonLatin500Normal from '@fontsource/monaspace-radon/files/monaspace-radon-latin-500-normal.woff2' with { type: 'file' }
+import monaspaceRadonLatin700Normal from '@fontsource/monaspace-radon/files/monaspace-radon-latin-700-normal.woff2' with { type: 'file' }
 import { DOC_FACES, faceCss, facesFor } from '../../app/src/export/fontFaceCss'
 
 // The embedded file of each DOC_FACES `file`.
@@ -137,15 +154,32 @@ const PATHS: Record<string, string> = {
     'lora-latin-wght-italic': loraLatinWghtItalic,
     'monaspace-xenon-latin-400-normal': monaspaceXenonLatin400Normal,
     'monaspace-xenon-latin-400-italic': monaspaceXenonLatin400Italic,
+    'monaspace-xenon-latin-500-normal': monaspaceXenonLatin500Normal,
     'monaspace-xenon-latin-700-normal': monaspaceXenonLatin700Normal,
+    'monaspace-neon-latin-400-normal': monaspaceNeonLatin400Normal,
+    'monaspace-neon-latin-400-italic': monaspaceNeonLatin400Italic,
+    'monaspace-neon-latin-500-normal': monaspaceNeonLatin500Normal,
+    'monaspace-neon-latin-700-normal': monaspaceNeonLatin700Normal,
+    'monaspace-argon-latin-400-normal': monaspaceArgonLatin400Normal,
+    'monaspace-argon-latin-400-italic': monaspaceArgonLatin400Italic,
+    'monaspace-argon-latin-500-normal': monaspaceArgonLatin500Normal,
+    'monaspace-argon-latin-700-normal': monaspaceArgonLatin700Normal,
+    'monaspace-krypton-latin-400-normal': monaspaceKryptonLatin400Normal,
+    'monaspace-krypton-latin-400-italic': monaspaceKryptonLatin400Italic,
+    'monaspace-krypton-latin-500-normal': monaspaceKryptonLatin500Normal,
+    'monaspace-krypton-latin-700-normal': monaspaceKryptonLatin700Normal,
+    'monaspace-radon-latin-400-normal': monaspaceRadonLatin400Normal,
+    'monaspace-radon-latin-400-italic': monaspaceRadonLatin400Italic,
+    'monaspace-radon-latin-500-normal': monaspaceRadonLatin500Normal,
+    'monaspace-radon-latin-700-normal': monaspaceRadonLatin700Normal,
 }
 
 const cache = new Map<string, string>()
 
-/** The note faces as inlined `@font-face` rules: only the prose serif `proseStack` names, and only
+/** The note faces as inlined `@font-face` rules: only the families `fontStack` names (and the default mono), and only
  *  the scripts `html` holds (see facesFor). Cached per set of files. */
-export async function docFontInlineCss(proseStack: string, html: string): Promise<string> {
-    const wanted = facesFor(DOC_FACES, proseStack, html)
+export async function docFontInlineCss(fontStack: string, html: string): Promise<string> {
+    const wanted = facesFor(DOC_FACES, fontStack, html)
     const key = wanted.map(f => f.file).join()
     const hit = cache.get(key)
     if (hit !== undefined) return hit

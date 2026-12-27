@@ -6,7 +6,7 @@ import { unlink } from 'node:fs/promises'
 import { renderExport, renderPreview } from './exporters'
 import { defaultExportOptions } from './options'
 import { THEMES } from '../themes'
-import { DOC_FACES, faceCss, proseFacesFor } from './fontFaceCss'
+import { DOC_FACES, faceCss, facesNamed } from './fontFaceCss'
 import type { ExportDeps, ExportOptions } from './types'
 
 // The real Libron (400 normal) file bytes, off disk — via Bun's `with { type: 'file' }` import
@@ -674,8 +674,10 @@ describe('the embedded Libron face actually resolves (task 6)', () => {
         const r = await renderExport('a/note.md', 'html', deps({ docFontCss }))
         const html = enc.decode(r.bytes)
 
-        // The embedder is asked for the document's OWN prose stack, so it can ship that serif only.
-        expect(askedFor).toBe("'Libron', Georgia, serif")
+        // The embedder is asked for the document's OWN stacks, so it can ship those faces only.
+        expect(askedFor).toBe(
+            "'Libron', Georgia, serif, 'Monaspace Xenon', ui-monospace, monospace",
+        )
         // Acceptance: a real @font-face block for Libron carrying a data: URI, and the
         // prose stack naming it FIRST (a browser only ever reaches Georgia if this entry misses).
         expect(html).toContain("@font-face{font-family:'Libron'")
@@ -779,9 +781,9 @@ console.log(JSON.stringify({ beforeRegistering, georgiaWidth, libronWidth, regis
     }, 30_000)
 })
 
-describe('proseFacesFor embeds only the serif the prose stack names', () => {
+describe('facesNamed embeds only the families the stack names', () => {
     const families = (stack: string) => [
-        ...new Set(proseFacesFor(DOC_FACES, stack).map(f => f.family)),
+        ...new Set(facesNamed(DOC_FACES, stack).map(f => f.family)),
     ]
     test('the default Libron stack ships Libron + the mono, never Plex or Lora', () => {
         expect(families("'Libron', Georgia, serif")).toEqual([
@@ -809,7 +811,7 @@ describe('proseFacesFor embeds only the serif the prose stack names', () => {
     test('an all-mono prose stack ships no serif at all', () => {
         expect(
             families("'Monaspace Neon', ui-monospace, monospace"),
-        ).toEqual(['Monaspace Xenon'])
+        ).toEqual(['Monaspace Xenon', 'Monaspace Neon'])
     })
 })
 
@@ -869,6 +871,32 @@ describe('typed tables', () => {
             }
         })
     }
+
+    test('a visual calendar goes through the typer, and one it fails on keeps its empty mounts', async () => {
+        const base = (view: string) => async () => `---\ntype: base\nview: ${view}\n---\n`
+        const seen: string[] = []
+        const spy: ExportDeps['typeTables'] = async html => {
+            seen.push(html)
+            return { html: html.replace('exp-cal-title', 'exp-cal-title typed'), css: '.typed-probe{}' }
+        }
+        const opts = { ...defaultExportOptions(), mode: 'visual' as const }
+        const run = async (view: string, typer?: ExportDeps['typeTables']) =>
+            enc.decode((await renderExport('a/cal.md', 'html', deps({ read: base(view), typeTables: typer }), 'dark', opts)).bytes)
+        const out = await run('calendar', spy)
+        expect(seen).toHaveLength(1)
+        expect(out).toContain('exp-cal-title typed')
+        expect(out).toContain('.typed-probe{}')
+        expect(out).toContain('.exp-cal-cell')
+        await run('cards', spy)
+        expect(seen).toHaveLength(1)
+        const warn = console.warn
+        console.warn = () => {}
+        try {
+            expect(await run('calendar', () => Promise.reject(new Error('no')))).toContain('data-cell-edges="top left bottom" data-cell-heavy="bottom"></span>')
+        } finally {
+            console.warn = warn
+        }
+    })
 
     test('with no typer (the cli) a table keeps the bordered fallback', async () => {
         const r = await renderExport(

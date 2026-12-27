@@ -1,10 +1,10 @@
-// app/src/ui/table/exportTables.ts — the typed Bismuth table and the typed callout box in an
-// html/pdf/png export. An export is
+// app/src/ui/table/exportTables.ts — the typed Bismuth table, the typed callout box and a calendar's
+// typed grid in an html/pdf/png export. An export is
 // an HTML STRING wrapped into a standalone document (export/htmlTemplate.ts), which cannot reach the
 // app's stylesheets or its Solid roots, so:
-//   - typeExportTables types every table and callout in the body with the app's own typers
+//   - typeExportTables types every table, callout and calendar cell in the body with the app's own typers
 //     (typeTable.ts: the `+ - | =` grid of AsciiCellEdges, the cell rules, column alignment;
-//     typeCallouts.ts: the box) in a detached host,
+//     typeCallouts.ts: the box; typeCellEdges.ts: a cell's edges) in a detached host,
 //     serializes the result, and returns the CSS that paints it: the app's own `.bismuth-table` and
 //     AsciiCellEdges rules read back from the live stylesheets, plus the custom properties they use,
 //     resolved to literals. One thing differs from the app: the app paints a cell's glyphs as a
@@ -26,27 +26,31 @@ import {
 import { cssUrl } from './cssUrl'
 import { loadImage } from './loadImage'
 import { typeCallouts } from '../typeCallouts'
+import { CELL_EDGES_ATTR } from '../ascii/cellEdgesMount'
+import { typeCellEdges } from '../ascii/typeCellEdges'
 import { typeTable } from './typeTable'
 
-/** Type every table and callout in `html`; `ink`, when given, replaces the app's grid ink (a light
- *  "paper" export over a dark app). Returns `html` untouched, with no CSS, when it holds neither. */
+/** Type every table, callout and mounted cell edge in `html`; `ink`, when given, replaces the app's grid ink (a light
+ *  "paper" export over a dark app). Returns `html` untouched, with no CSS, when it holds none. */
 export async function typeExportTables(
     html: string,
     ink?: string,
 ): Promise<{ html: string; css: string }> {
-    if (typeof document === 'undefined' || !/<table[\s>]|class="callout /i.test(html))
+    if (typeof document === 'undefined' || !(/<table[\s>]|class="callout /i.test(html) || html.includes(CELL_EDGES_ATTR)))
         return { html, css: '' }
     await whenAsciiGlyphTilesInstalled()
     const host = document.createElement('div')
     host.innerHTML = html
     const typed = Array.from(host.querySelectorAll('table')).map(typeTable)
     const unbox = typeCallouts(host)
+    const unrule = typeCellEdges(host)
     const edges = host.querySelector('[data-edges]')
     const out = host.innerHTML
     const css =
         tableCss(edges?.classList[0]) + (await spriteCss(host, inkColor(ink)))
     typed.forEach(t => t.dispose())
     unbox()
+    unrule()
     return { html: out, css }
 }
 

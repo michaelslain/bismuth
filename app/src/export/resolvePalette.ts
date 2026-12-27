@@ -15,7 +15,7 @@ import { DEFAULT_PALETTE } from './exportTheme'
 import { normalizeCssColor } from './cssColor'
 import { PALETTE_TOKENS } from '../ui/palette'
 import { CALLOUT_TYPES, calloutInk } from '../editor/callout'
-import type { ExportTheme, ThemePalette, TypeScale, PaletteToken } from './types'
+import type { ChromeScale, ExportTheme, ThemePalette, TypeScale, PaletteToken } from './types'
 
 const TOKENS: PaletteToken[] = [...PALETTE_TOKENS]
 
@@ -119,6 +119,17 @@ export function readThemePalette(scheme: ExportTheme): ThemePalette {
             const v = parseFloat(getComputedStyle(probe).fontWeight)
             return v > 0 ? v : dflt
         }
+        // A bare ratio, so read it back against a known size — then put the probe's font size
+        // BACK, since later reads would otherwise inherit this one's 100px.
+        const ratio = (expr: string, dflt: number): number => {
+            const before = probe.style.fontSize
+            probe.style.fontSize = '100px'
+            probe.style.lineHeight = expr
+            const lh = parseFloat(getComputedStyle(probe).lineHeight)
+            probe.style.lineHeight = ''
+            probe.style.fontSize = before
+            return lh > 0 ? lh / 100 : dflt
+        }
         const dt = dp.type
         const type: TypeScale = {
             stepDisplayPx: px('var(--fs-display)', dt.stepDisplayPx),
@@ -127,17 +138,16 @@ export function readThemePalette(scheme: ExportTheme): ThemePalette {
             headingWeight: [1, 2, 3, 4, 5, 6].map((n, i) =>
                 weight(`var(--fw-h${n})`, dt.headingWeight[i]),
             ) as TypeScale['headingWeight'],
-            // A bare ratio, so read it back against a known size — then put the probe's font size
-            // BACK, since later reads would otherwise inherit this one's 100px.
-            lhTight: (() => {
-                const before = probe.style.fontSize
-                probe.style.fontSize = '100px'
-                probe.style.lineHeight = 'var(--lh-tight)'
-                const lh = parseFloat(getComputedStyle(probe).lineHeight)
-                probe.style.lineHeight = ''
-                probe.style.fontSize = before
-                return lh > 0 ? lh / 100 : dt.lhTight
-            })(),
+            lhTight: ratio('var(--lh-tight)', dt.lhTight),
+        }
+        const dc = dp.chrome
+        const chromeType: ChromeScale = {
+            uiPx: px('var(--fs-ui)', dc.uiPx),
+            microPx: px('var(--fs-micro)', dc.microPx),
+            nanoPx: px('var(--fs-nano)', dc.nanoPx),
+            uiProsePx: px('var(--fs-ui-prose)', dc.uiProsePx),
+            rowPx: px('var(--row-h)', dc.rowPx),
+            lhSnug: ratio('var(--lh-snug)', dc.lhSnug),
         }
         // Code size / prose size, read back against a known 100px through a real property for
         // the same reason the type steps are: a custom property reads back as its specified text.
@@ -170,6 +180,8 @@ export function readThemePalette(scheme: ExportTheme): ThemePalette {
                       head: fallback.head,
                   }
 
+        const onAccent = lit('var(--on-accent)', fallback.onAccent)
+
         probe.remove()
         return {
             scheme,
@@ -183,6 +195,8 @@ export function readThemePalette(scheme: ExportTheme): ThemePalette {
             proseLeading,
             codeScale,
             type,
+            onAccent,
+            chrome: chromeType,
         }
     } catch {
         return DEFAULT_PALETTE[scheme]

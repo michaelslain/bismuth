@@ -174,3 +174,33 @@ export function sanitizeDocColorsForRaster(
     }
     return rewrites
 }
+
+/** A colour's channels (0..255) and alpha: hex and rgb()/rgba() purely, anything else the browser
+ *  can paint through a canvas pixel. Null when neither reads it (a named colour headlessly). */
+function channels(color: string): [number, number, number, number] | null {
+    const v = color.trim()
+    const hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(v)?.[1]
+    if (hex) {
+        const full = hex.length < 6 ? hex.replace(/./g, '$&$&') : hex
+        const [r, g, b, a = 255] = full.match(/../g)!.map(h => parseInt(h, 16))
+        return [r!, g!, b!, a / 255]
+    }
+    const n = /^rgba?\(([^)]*)\)$/i.exec(v)?.[1]?.split(/[\s,/]+/).filter(Boolean)
+    if (n && (n.length === 3 || n.length === 4) && n.slice(0, 3).every(c => /^[\d.]+$/.test(c)))
+        return [Number(n[0]), Number(n[1]), Number(n[2]), alphaTo1(n[3])]
+    const painted = resolveViaCanvasPixel(v)
+    return painted && painted !== v ? channels(painted) : null
+}
+
+/** `share` (0..1) of `a` over `b`, as a literal: what `color-mix(in srgb, a share, b)` paints. Null
+ *  when either colour cannot be read. */
+export function mixColors(a: string, b: string, share: number): string | null {
+    const from = channels(a)
+    const to = channels(b)
+    if (!from || !to) return null
+    const alpha = from[3] * share + to[3] * (1 - share)
+    const [r, g, bl] = [0, 1, 2].map(i =>
+        alpha ? Math.round((from[i]! * from[3] * share + to[i]! * to[3] * (1 - share)) / alpha) : 0,
+    )
+    return alpha >= 1 ? `rgb(${r}, ${g}, ${bl})` : `rgba(${r}, ${g}, ${bl}, ${Math.round(alpha * 1e4) / 1e4})`
+}

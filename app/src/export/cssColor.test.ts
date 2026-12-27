@@ -1,6 +1,7 @@
 // app/src/export/cssColor.test.ts
 import { test, expect, describe } from 'bun:test'
 import {
+    mixColors,
     isRasterUnsafeColor,
     colorSrgbToRgb,
     normalizeCssColor,
@@ -178,5 +179,20 @@ describe('sanitizeDocColorsForRaster (injected normalizer; happy-dom document)',
             shadow: FIXTURE.safe,
         })
         expect(sanitizeDocColorsForRaster(doc, () => 'rgb(0, 0, 0)')).toBe(0)
+    })
+})
+
+describe('mixColors', () => {
+    test('mixes any two literal spellings', () => {
+        expect(mixColors('#ffffff', 'rgb(0, 0, 0)', 0.5)).toBe('rgb(128, 128, 128)')
+        expect(mixColors('#fff', '#000000', 0.14)).toBe('rgb(36, 36, 36)')
+        expect(mixColors('#ff0000', '#ff0000ff', 0.3)).toBe('rgb(255, 0, 0)')
+    })
+    test('weighs a see-through colour by its alpha, as color-mix does', () => {
+        expect(mixColors('rgb(200, 100, 0)', 'rgba(0, 0, 0, 0)', 0.5)).toBe('rgba(200, 100, 0, 0.5)')
+        expect(mixColors('rgba(255 255 255 / 50%)', 'rgb(0,0,0)', 0.5)).toBe('rgba(85, 85, 85, 0.75)')
+    })
+    test('is null for a colour it cannot read', () => {
+        expect(mixColors('var(--x)', '#000', 0.5)).toBeNull()
     })
 })

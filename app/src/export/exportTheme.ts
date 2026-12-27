@@ -13,9 +13,11 @@
 // headless export is deterministic and reproducible regardless of the vault's OWN
 // .settings theme (unlike the live in-app path, which mirrors whatever scope is active).
 import { escapeAttr } from '../htmlEscape'
-import type { ExportTheme, ThemePalette, PaletteToken, TypeScale } from './types'
+import type { ChromeScale, ExportTheme, ThemePalette, PaletteToken, TypeScale } from './types'
 import { CATEGORY_SWATCHES, THEMES, DEFAULT_THEME } from '../themes'
 import { semanticTokens } from '../../../core/src/theme/tokens'
+import { tokenDef } from '../../../core/src/theme/designTokens'
+import { linkedSize, rowPx, textScale } from '../../../core/src/theme/textSize'
 import {
     CALLOUT_HUE_SHARE,
     CALLOUT_TYPES,
@@ -72,6 +74,24 @@ const DEFAULT_TYPE_SCALE: TypeScale = {
     lhTight: 1.4,
 }
 
+/** The chrome sizes at `percent` (`appearance.textSize`), as settingsCssVars.ts projects them, for a
+ *  headless export; the app reads its live ones (resolvePalette.ts). */
+export function chromeScale(
+    percent = 100,
+    uiPx = linkedSize('uiFontSize', percent),
+    proseScale = PROSE_SCALE,
+): ChromeScale {
+    const scaled = (key: string) => Math.round(parseFloat(tokenDef(key)!.default) * textScale(percent) * 10) / 10
+    return {
+        uiPx,
+        microPx: scaled('fs-micro'),
+        nanoPx: scaled('fs-nano'),
+        uiProsePx: uiPx * proseScale * 1.06,
+        rowPx: rowPx(percent),
+        lhSnug: parseFloat(tokenDef('lh-snug')!.default),
+    }
+}
+
 /** `share` of hex `a` in hex `b`: what `color-mix(in srgb, a share, b)` resolves to. */
 function mixHex(a: string, b: string, share: number): string {
     const at = (hex: string, i: number) => parseInt(hex.slice(i, i + 2), 16)
@@ -124,6 +144,8 @@ function paletteFromScope(theme: ExportTheme): ThemePalette {
         proseLeading: DEFAULT_PROSE_LEADING,
         codeScale: CODE_SCALE,
         type: DEFAULT_TYPE_SCALE,
+        onAccent: t.onAccent ?? (t.isLight ? '#fff' : '#08101F'),
+        chrome: chromeScale(),
     }
 }
 

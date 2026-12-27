@@ -84,6 +84,20 @@ export interface ThemePalette {
     // exception and is read as literal text, because resolving an em against a probe resolves it
     // against the PROBE's font size, which is not the size it will render at.
     type: TypeScale
+    /** The ink on a solid accent fill (--on-accent): today's number in a calendar. */
+    onAccent: string
+    /** The app's chrome text sizes, which a calendar's export is set in. */
+    chrome: ChromeScale
+}
+
+/** The type of the app's own chrome, in px, as the app shows it now (`appearance.uiFontSize`, `textSize`). */
+export interface ChromeScale {
+    uiPx: number // --fs-ui
+    microPx: number // --fs-micro
+    nanoPx: number // --fs-nano
+    uiProsePx: number // --fs-ui-prose: a title in the prose face beside --fs-ui mono
+    rowPx: number // --row-h
+    lhSnug: number // --lh-snug
 }
 
 /** The app's note type scale: the fixed design STEPS plus how each level is treated.
@@ -222,14 +236,14 @@ export interface ExportDeps {
     // entry in the stack. Measured on a real export: prose painted at Georgia's width, not the
     // real prose face's width, while the maths rendered in a real embedded face because only
     // KaTeX was embedded. Optional so a caller that genuinely wants the viewer's own fonts can
-    // omit it. Takes the document's prose font stack, so only the serif it names is embedded,
+    // omit it. Takes the document's prose and mono font stacks, so only the faces they name are embedded,
     // and its body, so only the scripts it holds are.
-    docFontCss?: (proseStack: string, html: string) => Promise<string>
+    docFontCss?: (fontStack: string, html: string) => Promise<string>
     // Types a rendered note's markdown tables as the app's own table and its callouts as the app's
-    // typed box (ui/table/exportTables.ts): returns the body with every one typed, plus the CSS that
+    // typed box (ui/table/exportTables.ts), and a calendar's grid as its typed edges: returns the body with every one typed, plus the CSS that
     // paints the glyphs in a standalone document. Optional because it mounts the app's Solid
     // components, which need a DOM — a headless caller (the cli) omits it and keeps
-    // htmlTemplate.ts's bordered tables and dashed callouts.
+    // htmlTemplate.ts's bordered tables and dashed callouts, and a dashed calendar.
     typeTables?: (
         html: string,
         palette: ThemePalette,

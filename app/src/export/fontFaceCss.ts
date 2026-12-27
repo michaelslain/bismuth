@@ -38,10 +38,10 @@ const STYLES = ['normal', 'italic'] as const
 /** Which faces an exported note document CAN ship, mirroring the app's own declarations:
  *  global.css's vendored @font-face for Libron (the default appearance.proseFont, four static
  *  cuts: 400/700 × normal/italic), and index.tsx's @fontsource imports for the other two prose
- *  serifs and for the mono. IBM Plex Serif ships as static cuts, one file per weight × style ×
+ *  serifs and for the monos. IBM Plex Serif ships as static cuts, one file per weight × style ×
  *  script, matching the weights the app loads. Lora ships as VARIABLE files, one per style × script,
  *  each covering the whole 400-700 weight axis. Libron is one file for every script it has, and the
- *  mono has only a latin file. A document embeds the few it uses: see facesFor. */
+ *  monos have only a latin file each. A document embeds the few it uses: see facesFor. */
 export const DOC_FACES: Omit<DocFace, 'src'>[] = [
     { family: 'Libron', style: 'normal', weight: 400, file: 'Libron-Regular' },
     { family: 'Libron', style: 'italic', weight: 400, file: 'Libron-Italic' },
@@ -67,28 +67,36 @@ export const DOC_FACES: Omit<DocFace, 'src'>[] = [
             range: RANGES[script],
         })),
     ),
-    { family: 'Monaspace Xenon', style: 'normal', weight: 400, file: 'monaspace-xenon-latin-400-normal' },
-    { family: 'Monaspace Xenon', style: 'italic', weight: 400, file: 'monaspace-xenon-latin-400-italic' },
-    { family: 'Monaspace Xenon', style: 'normal', weight: 700, file: 'monaspace-xenon-latin-700-normal' },
+    ...['Xenon', 'Neon', 'Argon', 'Krypton', 'Radon'].flatMap(cut =>
+        (['400-normal', '400-italic', '500-normal', '700-normal'] as const).map(face => {
+            const [weight, style] = face.split('-') as [string, 'normal' | 'italic']
+            return {
+                family: `Monaspace ${cut}`,
+                style,
+                weight: Number(weight),
+                file: `monaspace-${cut.toLowerCase()}-latin-${face}`,
+            }
+        }),
+    ),
 ]
 
-/** The PROSE serif families DOC_FACES carries — the faces that are embedded only on demand. */
-const PROSE_FAMILIES = ['Libron', 'IBM Plex Serif', 'Lora Variable']
+/** The one family every document ships: the default mono, which a stylesheet may name. */
+const ALWAYS = 'Monaspace Xenon'
 
-/** The subset of `faces` a document whose prose is set in `proseStack` (a CSS font stack, as
- *  --prose-font / ThemePalette.proseFont carry it) needs: every non-prose face, plus a prose
- *  serif only when the stack names it. Shipping both serifs in every export would double the
+/** The subset of `faces` a document set in `fontStack` (its CSS font stacks, as
+ *  ThemePalette.proseFont and .monoFont carry them) needs: the default mono, plus every
+ *  family the stack names. Shipping each serif in every export would double the
  *  prose payload for a face the document never paints. Matched on the QUOTED family, the form
  *  FONT_STACKS writes, so 'Lora' cannot match 'Lora Variable' by prefix. */
-export function proseFacesFor<F extends { family: string }>(
+export function facesNamed<F extends { family: string }>(
     faces: F[],
-    proseStack: string,
+    fontStack: string,
 ): F[] {
     // A stack read back off the DOM may come quoted either way.
-    const stack = proseStack.replace(/"/g, "'")
+    const stack = fontStack.replace(/"/g, "'")
     return faces.filter(
         f =>
-            !PROSE_FAMILIES.includes(f.family) ||
+            f.family === ALWAYS ||
             stack.includes(`'${f.family}'`),
     )
 }
@@ -119,16 +127,16 @@ function covers(range: string, points: Set<number>): boolean {
     return false
 }
 
-/** The faces a document holding `html`, with its prose in `proseStack`, embeds: proseFacesFor, less
+/** The faces a document holding `html`, set in `fontStack`, embeds: facesNamed, less
  *  the files of scripts it has no letter of. The latin file always ships: it also draws what the
  *  stylesheet writes (list numbers, quote marks). A letter written by name could be in any file, so
  *  then every file ships. */
 export function facesFor<F extends { family: string; range?: string }>(
     faces: F[],
-    proseStack: string,
+    fontStack: string,
     html: string,
 ): F[] {
-    const family = proseFacesFor(faces, proseStack)
+    const family = facesNamed(faces, fontStack)
     if (namesOtherLetters(html)) return family
     const points = codePoints(html)
     return family.filter(

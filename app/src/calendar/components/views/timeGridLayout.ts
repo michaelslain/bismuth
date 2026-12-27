@@ -28,8 +28,8 @@ const ZERO_SPAN_MIN = 15
 
 export type MinuteSpan = { startMin: number; endMin: number }
 
-export function minutesToPx(min: number): number {
-    return (min / MINUTES_PER_DAY) * GRID_PX
+export function minutesToPx(min: number, gridPx = GRID_PX): number {
+    return (min / MINUTES_PER_DAY) * gridPx
 }
 
 /** A day's events in reading order: all-day first, then by start time. The sort is stable, so
@@ -77,9 +77,9 @@ export function yToMinutes(y: number, colHeight: number): number {
 /** The height of a block spanning `duration` minutes: true to its duration, except that a block
  *  shorter than `SHORT_MIN` grows to it — never past `room` minutes (the gap before whatever
  *  starts next) — so the title stays readable. */
-function blockHeight(duration: number, room = Infinity): number {
+function blockHeight(duration: number, room = Infinity, gridPx = GRID_PX): number {
     const visual = Math.max(duration, Math.min(SHORT_MIN, room))
-    return Math.max(minutesToPx(visual) - CHIP_TRIM_PX, MIN_HEIGHT_PX)
+    return Math.max(minutesToPx(visual, gridPx) - CHIP_TRIM_PX, MIN_HEIGHT_PX)
 }
 
 /**
@@ -140,8 +140,9 @@ export type DayLayoutItem = {
     short: boolean
 }
 
-/** Geometry + lane for every timed event of ONE day (pass `timedOn(...)`'s result). */
-export function layoutDay(dayEvents: CalendarEvent[]): DayLayoutItem[] {
+/** Geometry + lane for every timed event of ONE day (pass `timedOn(...)`'s result), on a grid
+ *  `gridPx` tall: the app's own, or an exported page's shorter one. */
+export function layoutDay(dayEvents: CalendarEvent[], gridPx = GRID_PX): DayLayoutItem[] {
     const spans = dayEvents.map(e => eventMinutes(e))
     const starts = spans.map(s => s.startMin)
     const nextStartAfter = (startMin: number): number =>
@@ -158,12 +159,12 @@ export function layoutDay(dayEvents: CalendarEvent[]): DayLayoutItem[] {
     )
     return dayEvents.map((event, i) => {
         const { startMin, endMin } = spans[i]
-        const top = minutesToPx(startMin)
+        const top = minutesToPx(startMin, gridPx)
         // The block's 30-min floor can reach past midnight (23:45 grows to 00:15); the grid ends
-        // at GRID_PX, so cut it there rather than spill over the closing rule.
+        // at gridPx, so cut it there rather than spill over the closing rule.
         const height = Math.min(
-            blockHeight(endMin - startMin, nextStartAfter(startMin) - startMin),
-            GRID_PX - top,
+            blockHeight(endMin - startMin, nextStartAfter(startMin) - startMin, gridPx),
+            gridPx - top,
         )
         const li = lanes.get(event.id)
         return {

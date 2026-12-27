@@ -1,7 +1,7 @@
 // app/src/export/docFontCss.ts
 //
 // The DOCUMENT faces — the note prose serif (Libron, IBM Plex Serif or Lora Variable, whichever the
-// document's prose stack names) and the mono face (Monaspace Xenon) — inlined
+// document's prose stack names) and the mono face (Monaspace Xenon, and the cut its mono stack names) — inlined
 // as base64 `data:` URIs for export, exactly as katexCss.ts already does for the maths glyphs.
 //
 // WHY THIS EXISTS. The export named these families in its font stacks but shipped neither file.
@@ -89,7 +89,24 @@ const FILES: Record<string, FontFile> = {
     'lora-latin-wght-italic': () => import('@fontsource-variable/lora/files/lora-latin-wght-italic.woff2?inline'),
     'monaspace-xenon-latin-400-normal': () => import('@fontsource/monaspace-xenon/files/monaspace-xenon-latin-400-normal.woff2?inline'),
     'monaspace-xenon-latin-400-italic': () => import('@fontsource/monaspace-xenon/files/monaspace-xenon-latin-400-italic.woff2?inline'),
+    'monaspace-xenon-latin-500-normal': () => import('@fontsource/monaspace-xenon/files/monaspace-xenon-latin-500-normal.woff2?inline'),
     'monaspace-xenon-latin-700-normal': () => import('@fontsource/monaspace-xenon/files/monaspace-xenon-latin-700-normal.woff2?inline'),
+    'monaspace-neon-latin-400-normal': () => import('@fontsource/monaspace-neon/files/monaspace-neon-latin-400-normal.woff2?inline'),
+    'monaspace-neon-latin-400-italic': () => import('@fontsource/monaspace-neon/files/monaspace-neon-latin-400-italic.woff2?inline'),
+    'monaspace-neon-latin-500-normal': () => import('@fontsource/monaspace-neon/files/monaspace-neon-latin-500-normal.woff2?inline'),
+    'monaspace-neon-latin-700-normal': () => import('@fontsource/monaspace-neon/files/monaspace-neon-latin-700-normal.woff2?inline'),
+    'monaspace-argon-latin-400-normal': () => import('@fontsource/monaspace-argon/files/monaspace-argon-latin-400-normal.woff2?inline'),
+    'monaspace-argon-latin-400-italic': () => import('@fontsource/monaspace-argon/files/monaspace-argon-latin-400-italic.woff2?inline'),
+    'monaspace-argon-latin-500-normal': () => import('@fontsource/monaspace-argon/files/monaspace-argon-latin-500-normal.woff2?inline'),
+    'monaspace-argon-latin-700-normal': () => import('@fontsource/monaspace-argon/files/monaspace-argon-latin-700-normal.woff2?inline'),
+    'monaspace-krypton-latin-400-normal': () => import('@fontsource/monaspace-krypton/files/monaspace-krypton-latin-400-normal.woff2?inline'),
+    'monaspace-krypton-latin-400-italic': () => import('@fontsource/monaspace-krypton/files/monaspace-krypton-latin-400-italic.woff2?inline'),
+    'monaspace-krypton-latin-500-normal': () => import('@fontsource/monaspace-krypton/files/monaspace-krypton-latin-500-normal.woff2?inline'),
+    'monaspace-krypton-latin-700-normal': () => import('@fontsource/monaspace-krypton/files/monaspace-krypton-latin-700-normal.woff2?inline'),
+    'monaspace-radon-latin-400-normal': () => import('@fontsource/monaspace-radon/files/monaspace-radon-latin-400-normal.woff2?inline'),
+    'monaspace-radon-latin-400-italic': () => import('@fontsource/monaspace-radon/files/monaspace-radon-latin-400-italic.woff2?inline'),
+    'monaspace-radon-latin-500-normal': () => import('@fontsource/monaspace-radon/files/monaspace-radon-latin-500-normal.woff2?inline'),
+    'monaspace-radon-latin-700-normal': () => import('@fontsource/monaspace-radon/files/monaspace-radon-latin-700-normal.woff2?inline'),
 }
 
 const cache = new Map<string, Promise<string>>()
@@ -97,11 +114,11 @@ const cache = new Map<string, Promise<string>>()
 /**
  * `@font-face` declarations for the note faces with every file inlined — safe in a standalone
  * export document with no font files alongside it, and readable by the headless Chrome the PDF
- * path rasterises in. `proseStack` is the document's prose font stack and `html` its body: only the
- * serif it names is embedded, and only the scripts it holds (facesFor). Cached per set of files.
+ * path rasterises in. `fontStack` is the document's prose and mono font stacks and `html` its body:
+ * only the families they name are embedded (and the default mono), and only the scripts it holds (facesFor). Cached per set of files.
  */
-export function docFontInlineCss(proseStack: string, html: string): Promise<string> {
-    const faces = facesFor(DOC_FACES, proseStack, html)
+export function docFontInlineCss(fontStack: string, html: string): Promise<string> {
+    const faces = facesFor(DOC_FACES, fontStack, html)
     const key = faces.map(f => f.file).join()
     let css = cache.get(key)
     if (!css) {

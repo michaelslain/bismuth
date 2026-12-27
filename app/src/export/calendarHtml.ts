@@ -1,27 +1,36 @@
 // app/src/export/calendarHtml.ts
-// Static, themeable HTML rendering of a calendar Bases view — the "visual" export of a
-// calendar base. Pure (no DOM, no Solid), so it runs in the same bun-compilable path as
-// the rest of the exporter. Mirrors the live calendar (MonthView grid + TimeGrid columns)
-// but as a flat HTML string that html2canvas/jsPDF can rasterize and a .html download can
-// open standalone.
+// Static HTML of a calendar base, the "visual" export of its view: the live calendar (month grid, or
+// day columns over hours) as a string html2canvas can rasterize and a saved .html opens standalone.
+// Pure (no DOM, no Solid). Its look is calendarCss.ts; every cell carries a mount the app types the
+// `+ - | =` grid into (ui/ascii/cellEdgesMount.ts).
 //
-// Row -> event mapping reuses calendarSerialize.rowToEvent (the exact mapping the live
-// calendar uses), and recurrence/date math reuses the headless core helpers, so an
-// exported calendar agrees with what's on screen. A tasks calendar draws no events: its rows
-// are placed by the live tasks register's own placeRows (late ones on today, cancelled ones
-// nowhere), as all-day chips with no hour grid under them.
+// Everything the two calendars must agree on is the live one's own code: rowToEvent maps a row,
+// recurrence and month cells come from the shared date helpers, layoutDay places a day's events, and
+// a tasks calendar's rows are placed by placeRows (late ones on today, cancelled ones nowhere) with
+// no hour grid under them.
 import { expandRecurrence, addDays } from '../../../core/src/bases/recurrence'
 import { todayISO } from '../../../core/src/dates'
 import {
     formatGutterHour,
+    formatTime,
     monthGrid as monthCells,
+    pad2,
     parseLocalDate,
+    rangeLabel,
     startOfWeek,
+    weekdayNames,
 } from '../calendar/dates'
 import { rowToEvent } from '../bases/calendarSerialize'
 import type { CalendarEvent } from '../calendar/types'
+import { categoryBands, categoryOverflow, eventCategoryNames, MAX_BANDS } from '../calendar/categoryColor'
+import { allDayOn, eventMinutes, layoutDay, MINUTES_PER_DAY, sortDayEvents, timedOn, type DayLayoutItem } from '../calendar/components/views/timeGridLayout'
+import type { AsciiEdge } from '../ui/ascii/AsciiCellEdges'
+import { cellEdgesHtml } from '../ui/ascii/cellEdgesMount'
 import { escapeAttr, escapeHtml } from '../htmlEscape'
-import { hexToRgba, resolveColor, tintStyle } from './exportTheme'
+import { resolveColor } from './exportTheme'
+import { CALLOUT_HUE_SHARE } from '../editor/callout'
+import { mixColors } from './cssColor'
+import { calendarCss, CHIP_FRAME_PX, hourPx, TIME_LINE } from './calendarCss'
 import type { ExportCategory } from './baseTable'
 import { parseTaskInline } from '../bases/taskInline'
 import { placeRows, type PlacedTask } from '../calendar/taskPlacement'
@@ -29,101 +38,134 @@ import { taskCategoryColors, taskCategoryName, taskCategoryNames } from '../cale
 import { viewMode, type BaseConfig, type Row, type ViewResult } from '../../../core/src/bases/types'
 import type { ExportOptions, ThemePalette, CalSpan } from './types'
 
-// An event carries a category NAME ("Work"); its color lives in the base's `categories`
-// frontmatter (Work -> "blue"). Resolve name -> stored color (a theme token or hex), which
-// tintStyle then turns into a concrete fill. Unknown/no category falls back to the accent.
-type ColorFor = (category: string | undefined) => string | undefined
-function colorResolver(categories: ExportCategory[]): ColorFor {
-    const byName = new Map(categories.map(c => [c.name, c.color]))
-    return category =>
-        category ? (byName.get(category) ?? undefined) : undefined
-}
-
-// Shared render context: the resolved live-theme palette, the 24h-time setting, and the
-// category color resolver.
 interface CalCtx {
     p: ThemePalette
     military: boolean
-    colorFor: ColorFor
+    /** The literal colours of an event's declared categories, in its own order. */
+    colorsOf: (e: CalendarEvent) => string[]
 }
 
-// ---- date helpers ----------------------------------------------------------------------
+// ---- events ----------------------------------------------------------------------------
 
-// Not the shared formatTime (calendar/dates.ts): this one appends an AM/PM suffix, shows the hour
-// unpadded in 24h mode, and tolerates a non-numeric or minute-less time; formatTime returns bare h:mm.
-function fmtTime(t: string, military: boolean): string {
-    const [h, m] = t.split(':').map(Number)
-    if (Number.isNaN(h)) return t
-    if (military) return `${h}:${String(m || 0).padStart(2, '0')}`
-    const h12 = h % 12 || 12
-    return `${h12}:${String(m || 0).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
-}
-const fmtHourLabel = formatGutterHour
-function minutesOf(t?: string): number | null {
-    if (!t) return null
-    const [h, m] = t.split(':').map(Number)
-    return Number.isNaN(h) ? null : h * 60 + (m || 0)
-}
-const WEEKDAYS_SUN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const WEEKDAYS_MON = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-const MONTHS = [
-    'January',
-    'February',
-    'March',
-    'April',
-    'May',
-    'June',
-    'July',
-    'August',
-    'September',
-    'October',
-    'November',
-    'December',
-]
-
-// ---- the renderer ----------------------------------------------------------------------
-
-interface Occurrence extends CalendarEvent {
-    date: string
+/** `h`, `h:m` or `hh:mm` (seconds dropped) as `hh:mm`; undefined for anything else, so an event with no
+ *  readable start is all-day. `24:00` is a time of day only as an end. */
+function clockTime(t: string | undefined, end = false): string | undefined {
+    const [, h, m = '0'] = /^\s*(\d{1,2})(?::(\d{1,2})(?::\d{1,2})?)?\s*$/.exec(t ?? '') ?? []
+    if (h === undefined || +m > 59) return undefined
+    return +h < 24 || (end && +h === 24 && +m === 0) ? `${pad2(+h)}:${pad2(+m)}` : undefined
 }
 
-/** Expand events to dated occurrences within [rangeStart, rangeEnd] (recurrence-aware). */
+/** Events as dated occurrences within [rangeStart, rangeEnd], recurrence expanded. */
 function occurrencesIn(
     events: CalendarEvent[],
     rangeStart: string,
     rangeEnd: string,
-): Occurrence[] {
-    const out: Occurrence[] = []
-    for (const e of events) {
-        if (e.recurrence) {
-            for (const d of expandRecurrence(
-                e.recurrence,
-                rangeStart,
-                rangeEnd,
-            ))
-                out.push({ ...e, date: d })
-        } else if (e.date && e.date >= rangeStart && e.date <= rangeEnd) {
-            out.push({ ...e, date: e.date })
-        }
-    }
-    return out
+): CalendarEvent[] {
+    return events.flatMap(e =>
+        e.recurrence
+            ? expandRecurrence(e.recurrence, rangeStart, rangeEnd).map(date => ({ ...e, date }))
+            : e.date >= rangeStart && e.date <= rangeEnd
+              ? [e]
+              : [],
+    )
 }
 
-/** Occurrences on a given day, all-day first, then timed by start minute. */
-function onDay(occ: Occurrence[], dateStr: string): Occurrence[] {
-    return occ
-        .filter(o => o.date === dateStr)
-        .sort(
-            (a, b) =>
-                (minutesOf(a.startTime) ?? -1) - (minutesOf(b.startTime) ?? -1),
+/** A category or link hue as letters. The live hues are made for the app's ground, so on light paper
+ *  they are darkened with the page's ink, as a callout's word is. */
+const textInk = (color: string, p: ThemePalette): string =>
+    p.scheme === 'light' ? (mixColors(color, p.fg, CALLOUT_HUE_SHARE) ?? color) : color
+
+/** An event's place in the hour grid: the block, and the part of it no later lane is laid over. */
+type Slot = DayLayoutItem & {
+    /** px from the block's top that its text may fill */
+    textHeight: number
+    /** percent of the block's width a lane beside its text covers */
+    coveredPct: number
+}
+
+const hhmm = (min: number): string => `${pad2(Math.floor(min / 60))}:${pad2(min % 60)}`
+
+/** One day's timed events in the hour grid, each at least a line of text tall. The live grid lets a
+ *  short event, or one with no end, run under the next; here the first ends where the next one starts,
+ *  and two that need the same line take lanes. */
+function dayLayout(timed: CalendarEvent[], p: ThemePalette): DayLayoutItem[] {
+    const hour = hourPx(p)
+    const lineMin = Math.ceil(((p.chrome.microPx * p.chrome.lhSnug + CHIP_FRAME_PX) / hour) * 60)
+    const spans = timed.map(eventMinutes)
+    const drawn = timed.map((e, i) => {
+        const { startMin, endMin } = spans[i]!
+        const next = Math.min(...spans.map(s => s.startMin).filter(s => s > startMin))
+        // the last minutes of a day hold no line: such an event is drawn a little early, inside the grid
+        const start = Math.min(startMin, MINUTES_PER_DAY - lineMin)
+        const end = Math.max(e.endTime ? endMin : Math.min(endMin, next), start + lineMin)
+        return { ...e, startTime: hhmm(start), endTime: hhmm(Math.min(end, MINUTES_PER_DAY)) }
+    })
+    return layoutDay(drawn, hour * 24).map((item, i) => ({ ...item, event: timed[i]! }))
+}
+
+/** The live grid lays a later lane over the one behind it, whose text a click then opens. A page has
+ *  no click: the text keeps above the first block laid over it, or beside it when that one starts
+ *  before a time and a title line fit. */
+function slotsOf(layout: DayLayoutItem[], p: ThemePalette): Slot[] {
+    const least = CHIP_FRAME_PX + p.chrome.microPx * TIME_LINE + p.chrome.uiProsePx * p.chrome.lhSnug
+    return layout.map(item => {
+        const over = layout.filter(
+            o => o.lane > item.lane && o.top < item.top + item.height && o.top + o.height > item.top,
         )
+        const beside = over.filter(o => o.top - item.top < least).map(o => o.lane)
+        const below = over.filter(o => o.top - item.top >= least).map(o => o.top - item.top)
+        const width = item.lanes - item.lane
+        return {
+            ...item,
+            textHeight: Math.min(item.height, ...below),
+            coveredPct: beside.length ? (100 * (item.lanes - Math.min(...beside))) / width : 0,
+        }
+    })
 }
 
-function chipHtml(o: Occurrence, ctx: CalCtx): string {
-    const time = o.startTime
-        ? `<span class="exp-cal-time">${escapeHtml(fmtTime(o.startTime, ctx.military))}</span> `
-        : ''
-    return `<div class="exp-cal-chip" style="${tintStyle(ctx.colorFor(o.category), ctx.p)}">${time}${escapeHtml(o.title || 'Untitled')}</div>`
+/** One event as the live EventChip draws it. `slot` is its place in the hour grid, which fixes the
+ *  height, so the title is clamped to the lines left beside the time and the location. */
+function chipHtml(e: CalendarEvent, ctx: CalCtx, slot?: Slot): string {
+    const { p, military } = ctx
+    const colors = ctx.colorsOf(e).map(escapeAttr)
+    const compact = !!slot?.compact
+    const time =
+        e.startTime && !slot?.short
+            ? `<span class="exp-cal-time"><span>${escapeHtml(formatTime(e.startTime, military))}</span>${
+                  e.endTime && !compact ? `<span>—${escapeHtml(formatTime(e.endTime, military))}</span>` : ''
+              }</span>`
+            : ''
+    const more = categoryOverflow(colors)
+    const dots =
+        colors.length > 1
+            ? `<span class="exp-cal-dots">${colors
+                  .slice(0, MAX_BANDS)
+                  .map(c => `<span class="exp-cal-dot" style="background:${c}"></span>`)
+                  .join('')}${more ? `<span>+${more}</span>` : ''}</span>`
+            : ''
+    let clamp = ''
+    let location = e.location && !compact ? `<div class="exp-cal-loc">${escapeHtml(e.location)}</div>` : ''
+    if (slot && !compact) {
+        const line = p.chrome.uiProsePx * p.chrome.lhSnug
+        const locLine = p.chrome.nanoPx * 1.3
+        const room = slot.textHeight - CHIP_FRAME_PX - (time ? p.chrome.microPx * TIME_LINE : 0)
+        if (room < line + locLine) location = ''
+        const lines = Math.max(1, Math.floor((room - (location ? locLine : 0)) / line))
+        clamp = ` style="-webkit-line-clamp:${lines}"`
+    }
+    const title = `<div class="exp-cal-chiptitle"${clamp}>${escapeHtml(e.title || 'Untitled')}</div>`
+    const inner = compact
+        ? time + title + dots
+        : `<div class="exp-cal-chiphead">${time || title}${dots}</div>${time ? title : ''}${location}`
+    const frame = colors.length > 1 ? categoryBands(colors, 90)! : (colors[0] ?? p.border)
+    const chipStyle = [
+        colors.length && `background:${mixColors(colors[0]!, p.bg, 0.14) ?? p.bg}`,
+        slot?.coveredPct && `padding-right:calc(${slot.coveredPct.toFixed(1)}% + 5px)`,
+    ].filter(Boolean)
+    return (
+        `<div class="exp-cal-frame${colors.length ? '' : ' exp-cal-ghost'}" style="background:${frame}">` +
+        `<div class="exp-cal-chip${compact ? ' compact' : ''}"${chipStyle.length ? ` style="${chipStyle.join(';')}"` : ''}>${inner}</div></div>`
+    )
 }
 
 // ---- tasks register ----------------------------------------------------------------------
@@ -137,20 +179,22 @@ function taskTextHtml(src: string): string {
         .map(seg => {
             if (seg.kind === 'bold') return `<b>${escapeHtml(seg.text)}</b>`
             if (seg.kind === 'italic') return `<i>${escapeHtml(seg.text)}</i>`
-            if (seg.kind === 'tag') return escapeHtml(`#${seg.name}`)
-            return escapeHtml(seg.kind === 'text' ? seg.text : seg.label)
+            if (seg.kind === 'text') return escapeHtml(seg.text)
+            return `<span class="exp-cal-link">${escapeHtml(seg.kind === 'tag' ? `#${seg.name}` : seg.label)}</span>`
         })
         .join('')
 }
 
-function taskChipHtml(t: PlacedTask, color: string | undefined): string {
+function taskChipHtml(t: PlacedTask, color: string | undefined, p: ThemePalette): string {
     const { note } = t.row
     const char = typeof note.statusChar === 'string' && note.statusChar ? note.statusChar : note.resolved ? 'x' : ' '
+    const hue = color ?? (/[xX/]/.test(char) ? p.accent : undefined)
+    const ink = hue && textInk(hue, p)
     const late = t.late > 0 ? ` <span class="exp-cal-late">${t.late}d late</span>` : ''
     return (
         `<div class="exp-cal-task${t.late > 0 ? ' late' : ''}">` +
-        `<span class="exp-cal-box"${color ? ` style="color:${escapeAttr(color)}"` : ''}>[${escapeHtml(char)}]</span>` +
-        `<span class="exp-cal-tasktext"><span${note.resolved ? ' class="exp-cal-done"' : ''}>${taskTextHtml(String(note.description ?? ''))}</span>${late}</span></div>`
+        `<span class="exp-cal-box"${ink ? ` style="color:${escapeAttr(ink)}"` : ''}>[${escapeHtml(char)}]</span>` +
+        `<span class="exp-cal-tasktext"><span${note.resolved ? ' class="exp-cal-done"' : ''}>${taskTextHtml(String(note.description ?? ''))}</span></span>${late}</div>`
     )
 }
 
@@ -169,156 +213,103 @@ function taskChips(
         const css = colors.get(taskCategoryName(t.row, field) ?? '')
         return css && resolveColor(/^var\(--([\w-]+)\)$/.exec(css)?.[1] ?? css, p)
     }
-    return date => (placed.get(date) ?? []).map(t => taskChipHtml(t, colorOf(t))).join('')
+    return date => (placed.get(date) ?? []).map(t => taskChipHtml(t, colorOf(t), p)).join('')
+}
+
+// ---- grids -----------------------------------------------------------------------------
+
+// Each boundary is typed by one cell, as in the live views: a cell types its top and left, the last
+// column its right, the last row its bottom, and a header's bottom is the heavy `=`.
+const edges = (...on: (AsciiEdge | false)[]): AsciiEdge[] => on.filter(e => e !== false)
+
+const headEdges = (last: boolean): string =>
+    cellEdgesHtml(edges('top', 'left', 'bottom', last && 'right'), true)
+
+/** A day of the month; today's in the accent disc. */
+const dayNumber = (date: Date, today: boolean): string =>
+    today ? `<span class="exp-cal-disc">${date.getDate()}</span>` : String(date.getDate())
+
+function monthGrid(dayChips: DayChips, anchor: Date, mondayFirst: boolean): string {
+    const cells = monthCells(anchor.getFullYear(), anchor.getMonth(), mondayFirst)
+    const today = todayISO()
+    const names = weekdayNames(mondayFirst)
+        .map((d, i) => `<div class="exp-cal-dayname">${escapeHtml(d)}${headEdges(i === 6)}</div>`)
+        .join('')
+    const days = cells
+        .map(({ date, inMonth }, i) => {
+            const iso = todayISO(date)
+            const isToday = iso === today
+            return (
+                `<div class="exp-cal-cell${inMonth || isToday ? '' : ' out'}">` +
+                `<div class="exp-cal-num">${dayNumber(date, isToday)}</div>` +
+                `<div class="exp-cal-cellevents">${dayChips(iso)}</div>` +
+                cellEdgesHtml(edges(i >= 7 && 'top', 'left', i % 7 === 6 && 'right', i >= cells.length - 7 && 'bottom')) +
+                `</div>`
+            )
+        })
+        .join('')
+    return `<div class="exp-cal-month"><div class="exp-cal-names">${names}</div><div class="exp-cal-grid">${days}</div></div>`
+}
+
+/** The day headers over the row of `above` cells (all-day events, or a tasks calendar's tasks). */
+function dayRows(above: DayChips, days: Date[], gutter: string): string {
+    const today = todayISO()
+    const isLast = (i: number) => i === days.length - 1
+    const heads = days.map((d, i) => {
+        const isToday = todayISO(d) === today
+        const weekday = escapeHtml(d.toLocaleString(undefined, { weekday: 'short' }))
+        return `<div class="exp-cal-colhead${isToday ? ' today' : ''}">${weekday} ${d.getMonth() + 1}/${dayNumber(d, isToday)}${headEdges(isLast(i))}</div>`
+    })
+    const cells = days.map(
+        (d, i) =>
+            `<div class="exp-cal-allday">${above(todayISO(d))}${cellEdgesHtml(edges('left', isLast(i) && 'right', 'bottom'))}</div>`,
+    )
+    return (
+        `<div class="exp-cal-row exp-cal-heads" style="--days:${heads.length}">${gutter}${heads.join('')}</div>` +
+        `<div class="exp-cal-row">${gutter}${cells.join('')}</div>`
+    )
 }
 
 /** The week, 3-day and day spans of a tasks calendar: one tall cell per day under its header. */
-function taskStrip(chips: DayChips, days: Date[]): string {
-    const todayStr = todayISO(new Date())
+const taskStrip = (chips: DayChips, days: Date[]): string =>
+    `<div class="exp-cal-time-grid exp-cal-taskstrip">${dayRows(chips, days, '')}</div>`
+
+const HOURS = Array.from({ length: 24 }, (_, h) => h)
+
+function slotHtml(item: Slot, ctx: CalCtx): string {
+    const { lane, lanes } = item
+    const at = (share: number) => `(100% - 8px) * ${share} / ${lanes}`
     return (
-        `<div class="exp-cal-title">${spanTitle(days)}</div>` +
-        `<div class="exp-cal-time-grid exp-cal-taskstrip" style="grid-template-columns: repeat(${days.length}, minmax(0, 1fr));">` +
-        `<div class="exp-cal-row heads">${days.map(d => dayHead(d, todayStr)).join('')}</div>` +
-        `<div class="exp-cal-row alldays">${days.map(d => `<div class="exp-cal-allday">${chips(todayISO(d))}</div>`).join('')}</div>` +
-        `</div>`
+        `<div class="exp-cal-block${lane ? ' stacked' : ''}" style="top:${item.top.toFixed(1)}px;height:${item.height.toFixed(1)}px;` +
+        `left:calc(4px + ${at(lane)});width:calc(${at(lanes - lane)});z-index:${lane + 1}">${chipHtml(item.event, ctx, item)}</div>`
     )
 }
 
-function monthGrid(
-    dayChips: DayChips,
-    anchor: Date,
-    mondayFirst: boolean,
-): string {
-    const y = anchor.getFullYear()
-    const m = anchor.getMonth()
-    const cells = monthCells(y, m, mondayFirst)
-    const todayStr = todayISO(new Date())
-
-    const names = (mondayFirst ? WEEKDAYS_MON : WEEKDAYS_SUN)
-        .map(d => `<div class="exp-cal-dayname">${d}</div>`)
-        .join('')
-
-    let cellsHtml = ''
-    for (const { date, inMonth } of cells) {
-        const dateStr = todayISO(date)
-        const isToday = dateStr === todayStr
-        cellsHtml +=
-            `<div class="exp-cal-cell${inMonth ? '' : ' out'}${isToday ? ' today' : ''}">` +
-            `<div class="exp-cal-num">${date.getDate()}</div>` +
-            `<div class="exp-cal-cellevents">${dayChips(dateStr)}</div></div>`
-    }
-    const title = `${MONTHS[m]} ${y}`
-    return (
-        `<div class="exp-cal-title">${title}</div>` +
-        `<div class="exp-cal-month">` +
-        `<div class="exp-cal-names">${names}</div>` +
-        `<div class="exp-cal-grid">${cellsHtml}</div></div>`
-    )
-}
-
-// Week / 3-day / day share a column-per-day time grid: a left hour gutter + one column per
-// day, all-day events in a band on top, timed events absolutely positioned. 1px-per-minute
-// would be huge; mirror the live grid's 50px/hour (1200px tall).
-const HOUR_PX = 44
-const GRID_PX = HOUR_PX * 24
-
-function timedBlocks(events: Occurrence[], ctx: CalCtx): string {
-    const timed = events.filter(e => minutesOf(e.startTime) !== null)
-    if (!timed.length) return ''
-    // Simple lane assignment so overlapping events don't stack on top of each other.
-    type Placed = { o: Occurrence; start: number; end: number; lane: number }
-    const placed: Placed[] = []
-    const laneEnds: number[] = []
-    for (const o of timed) {
-        const start = minutesOf(o.startTime)!
-        const end = Math.max(start + 30, minutesOf(o.endTime) ?? start + 60)
-        let lane = laneEnds.findIndex(e => e <= start)
-        if (lane === -1) {
-            lane = laneEnds.length
-            laneEnds.push(end)
-        } else {
-            laneEnds[lane] = end
-        }
-        placed.push({ o, start, end, lane })
-    }
-    const lanes = laneEnds.length || 1
-    return placed
-        .map(({ o, start, end, lane }) => {
-            const top = (start / 1440) * GRID_PX
-            const height = Math.max(20, ((end - start) / 1440) * GRID_PX)
-            const width = 100 / lanes
-            const left = lane * width
-            const title = escapeHtml(o.title || 'Untitled')
-            // Short blocks can't fit a stacked title + time line, so collapse to one line
-            // (start-time + title) rather than letting the time wrap + clip.
-            const inner =
-                height < 42
-                    ? `<div class="exp-cal-blockline"><span class="exp-cal-time">${escapeHtml(fmtTime(o.startTime!, ctx.military))}</span> ${title}</div>`
-                    : `<div class="exp-cal-blocktitle">${title}</div>` +
-                      `<div class="exp-cal-time">${escapeHtml(`${fmtTime(o.startTime!, ctx.military)}${o.endTime ? '–' + fmtTime(o.endTime, ctx.military) : ''}`)}</div>`
-            return `<div class="exp-cal-block" style="${tintStyle(ctx.colorFor(o.category), ctx.p)}top:${top.toFixed(1)}px;height:${height.toFixed(1)}px;left:${left}%;width:calc(${width}% - 3px);">${inner}</div>`
-        })
-        .join('')
-}
-
-/** A day's column header. */
-function dayHead(date: Date, todayStr: string): string {
-    const weekday = WEEKDAYS_SUN[date.getDay()]
-    return `<div class="exp-cal-colhead${todayISO(date) === todayStr ? ' today' : ''}"><span class="exp-cal-wd">${weekday}</span> <span class="exp-cal-dn">${date.getMonth() + 1}/${date.getDate()}</span></div>`
-}
-
-/** What a run of days is called above its grid. */
-function spanTitle(days: Date[]): string {
-    const first = days[0]
-    const last = days[days.length - 1]
-    return days.length === 1
-        ? `${WEEKDAYS_SUN[first.getDay()]}, ${MONTHS[first.getMonth()]} ${first.getDate()}, ${first.getFullYear()}`
-        : `${MONTHS[first.getMonth()]} ${first.getDate()} – ${MONTHS[last.getMonth()]} ${last.getDate()}, ${last.getFullYear()}`
-}
-
-function timeGrid(occ: Occurrence[], days: Date[], ctx: CalCtx): string {
-    const todayStr = todayISO(new Date())
-    const hours = Array.from(
-        { length: 24 },
-        (_, h) =>
-            `<div class="exp-cal-hour"><span class="exp-cal-hourlabel">${fmtHourLabel(h, ctx.military)}</span></div>`,
-    ).join('')
-
-    let anyAllDay = false
-    const cols = days.map(date => {
-        const dateStr = todayISO(date)
-        const dayEvents = onDay(occ, dateStr)
-        const allDay = dayEvents.filter(e => minutesOf(e.startTime) === null)
-        if (allDay.length) anyAllDay = true
-        const allDayHtml = allDay.map(o => chipHtml(o, ctx)).join('')
-        return {
-            head: dayHead(date, todayStr),
-            allDay: `<div class="exp-cal-allday">${allDayHtml}</div>`,
-            body: `<div class="exp-cal-colbody" style="height:${GRID_PX}px;">${timedBlocks(dayEvents, ctx)}</div>`,
-        }
+function timeGrid(occ: CalendarEvent[], days: Date[], ctx: CalCtx): string {
+    const today = todayISO()
+    const labels = HOURS.map(h => `<div class="exp-cal-hourlabel"><span>${formatGutterHour(h, ctx.military)}</span></div>`).join('')
+    const columns = days.map((d, i) => {
+        const iso = todayISO(d)
+        const last = i === days.length - 1
+        const hours = HOURS.map(
+            h => `<div class="exp-cal-hour">${cellEdgesHtml(edges(h > 0 && 'top', 'left', last && 'right', h === 23 && 'bottom'))}</div>`,
+        ).join('')
+        const slots = slotsOf(dayLayout(timedOn(occ, iso), ctx.p), ctx.p).map(item => slotHtml(item, ctx)).join('')
+        return `<div class="exp-cal-colbody${iso === today ? ' today' : ''}">${hours}${slots}</div>`
     })
-
-    const heads =
-        `<div class="exp-cal-gutterhead"></div>` +
-        cols.map(c => c.head).join('')
-    const alldays = anyAllDay
-        ? `<div class="exp-cal-gutterlabel">all-day</div>` +
-          cols.map(c => c.allDay).join('')
-        : ''
-    const bodies =
-        `<div class="exp-cal-gutter" style="height:${GRID_PX}px;">${hours}</div>` +
-        cols.map(c => c.body).join('')
-
-    const gridCols = `grid-template-columns: 56px repeat(${days.length}, minmax(0, 1fr));`
-
+    const allDay: DayChips = iso => allDayOn(occ, iso).map(e => chipHtml(e, ctx)).join('')
     return (
-        `<div class="exp-cal-title">${spanTitle(days)}</div>` +
-        `<div class="exp-cal-time-grid" style="${gridCols}">` +
-        `<div class="exp-cal-row heads">${heads}</div>` +
-        (alldays ? `<div class="exp-cal-row alldays">${alldays}</div>` : '') +
-        `<div class="exp-cal-row bodies">${bodies}</div>` +
-        `</div>`
+        `<div class="exp-cal-time-grid">${dayRows(allDay, days, '<div class="exp-cal-gutter"></div>')}` +
+        `<div class="exp-cal-row"><div class="exp-cal-gutter">${labels}</div>${columns.join('')}</div></div>`
     )
+}
+
+/** The days a span shows, first to last. A month's are its whole-week grid. */
+function spanDays(anchor: Date, span: CalSpan, mondayFirst: boolean): Date[] {
+    if (span === 'month')
+        return monthCells(anchor.getFullYear(), anchor.getMonth(), mondayFirst).map(c => c.date)
+    const start = span === 'week' ? startOfWeek(anchor, mondayFirst) : anchor
+    return Array.from({ length: span === 'week' ? 7 : span === '3day' ? 3 : 1 }, (_, i) => addDays(start, i))
 }
 
 /**
@@ -334,120 +325,36 @@ export function calendarHtml(
     categories: ExportCategory[] = [],
 ): { body: string; css: string } {
     const rows = vr.groups.flatMap(g => g.rows)
-    const tasks =
-        viewMode(vr.view) === 'tasks' ? taskChips(rows, vr.view, palette, categories) : undefined
-    const events = tasks ? [] : rows.map((r, i) => rowToEvent(r, i, vr.view))
-    const ctx: CalCtx = {
-        p: palette,
-        military: opts.militaryTime,
-        colorFor: colorResolver(categories),
-    }
     const anchor = opts.calStart ? parseLocalDate(opts.calStart) : new Date()
-    const span: CalSpan = opts.calSpan
-    const mondayFirst = opts.weekStartsOnMonday
-
-    let body: string
-    if (span === 'month') {
-        const y = anchor.getFullYear(),
-            m = anchor.getMonth()
-        const cells = monthCells(y, m, mondayFirst)
-        const rangeStart = todayISO(cells[0].date)
-        const rangeEnd = todayISO(cells[cells.length - 1].date)
-        const occ = occurrencesIn(events, rangeStart, rangeEnd)
-        const eventChips: DayChips = date =>
-            onDay(occ, date)
-                .map(o => chipHtml(o, ctx))
-                .join('')
-        body = monthGrid(tasks ?? eventChips, anchor, mondayFirst)
+    const { calSpan: span, weekStartsOnMonday: mondayFirst } = opts
+    const days = spanDays(anchor, span, mondayFirst)
+    let grid: string
+    if (viewMode(vr.view) === 'tasks') {
+        const chips = taskChips(rows, vr.view, palette, categories)
+        grid = span === 'month' ? monthGrid(chips, anchor, mondayFirst) : taskStrip(chips, days)
     } else {
-        let days: Date[]
-        if (span === 'week') {
-            const s = startOfWeek(anchor, mondayFirst)
-            days = Array.from({ length: 7 }, (_, i) => addDays(s, i))
-        } else if (span === '3day') {
-            days = [0, 1, 2].map(i => addDays(anchor, i))
-        } else {
-            days = [anchor]
+        const declared = new Map(categories.flatMap(c => (c.color ? [[c.name, c.color] as const] : [])))
+        const ctx: CalCtx = {
+            p: palette,
+            military: opts.militaryTime,
+            colorsOf: e =>
+                eventCategoryNames(e).flatMap(name =>
+                    declared.has(name) ? [resolveColor(declared.get(name), palette)] : [],
+                ),
         }
-        const rangeStart = todayISO(days[0])
-        const rangeEnd = todayISO(days[days.length - 1])
-        body = tasks
-            ? taskStrip(tasks, days)
-            : timeGrid(occurrencesIn(events, rangeStart, rangeEnd), days, ctx)
+        // a lane is looked up by id, so two rows that share one still get their own
+        const events = rows.map((r, i): CalendarEvent => {
+            const e = rowToEvent(r, i, vr.view)
+            return { ...e, id: String(i), startTime: clockTime(e.startTime), endTime: clockTime(e.endTime, true) }
+        })
+        const occ = occurrencesIn(events, todayISO(days[0]), todayISO(days[days.length - 1]))
+        const chips: DayChips = iso =>
+            sortDayEvents(occ.filter(e => e.date === iso)).map(e => chipHtml(e, ctx)).join('')
+        grid = span === 'month' ? monthGrid(chips, anchor, mondayFirst) : timeGrid(occ, days, ctx)
     }
-
+    const title = escapeHtml(rangeLabel(anchor, span, mondayFirst).long)
     return {
-        body: `<div class="exp-cal">${body}</div>`,
-        css: calendarCss(palette),
+        body: `<div class="exp-cal"><div class="exp-cal-title">${title}</div>${grid}</div>`,
+        css: calendarCss(palette, textInk(palette.accent, palette)),
     }
-}
-
-function calendarCss(t: ThemePalette): string {
-    const danger = t.callouts.danger ?? t.fg
-    return `
-  /* visual calendar export needs the full width, not the 760px prose column */
-  body { max-width: 1100px; }
-  .exp-cal { color: ${t.fg}; }
-  .exp-cal-title { font-size: 1.3rem; font-weight: 600; margin: 0 0 0.8rem; }
-  /* month — minmax(0,1fr) (not bare 1fr) so a long nowrap event chip can't force a
-     column wider than 1/7 and overflow/clip the grid; cells shrink + ellipsize instead. */
-  .exp-cal-names { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
-  .exp-cal-dayname { padding: 0.35rem 0.5rem; font-size: 0.72rem; color: ${t.muted}; border-bottom: 1px solid ${t.border}; min-width: 0; }
-  .exp-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
-  .exp-cal-cell { min-height: 92px; min-width: 0; overflow: hidden; border-right: 1px solid ${t.border};
-    border-bottom: 1px solid ${t.border}; padding: 3px 4px 5px; background: ${t.cell}; }
-  .exp-cal-cell:nth-child(7n+1) { border-left: 1px solid ${t.border}; }
-  .exp-cal-cell.out { background: ${t.bg}; }
-  .exp-cal-cell.out .exp-cal-num { color: ${t.muted}; opacity: 0.55; }
-  .exp-cal-num { font-size: 0.78rem; color: ${t.fg}; text-align: right; padding: 1px 3px; }
-  .exp-cal-cell.today .exp-cal-num { display: inline-block; float: right; background: ${t.accent}; color: #fff;
-    border-radius: 999px; min-width: 1.35em; text-align: center; }
-  .exp-cal-cellevents { display: flex; flex-direction: column; gap: 2px; clear: both; padding-top: 2px; }
-  .exp-cal-chip { font-size: 0.72rem; line-height: 1.25; padding: 1px 5px; border-radius: 3px;
-    color: ${t.fg}; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  /* a task, as the tasks register draws it: the box in its category's colour, a late one framed.
-     The text wraps, since a page has no hover to read the rest of a cut title with. */
-  .exp-cal-task { display: flex; gap: 0.35rem; font-family: ${t.monoFont}; font-size: 0.68rem; line-height: 1.35;
-    padding: 1px 4px; color: ${t.fg}; border: 1px solid transparent; break-inside: avoid; }
-  .exp-cal-task.late { border-color: ${danger}; background: ${hexToRgba(danger, 0.12) ?? 'transparent'}; }
-  .exp-cal-box { flex: none; white-space: pre; color: ${t.muted}; }
-  .exp-cal-tasktext { min-width: 0; overflow-wrap: break-word; }
-  .exp-cal-done { text-decoration: line-through; color: ${t.muted}; }
-  .exp-cal-late { color: ${danger}; white-space: nowrap; }
-  .exp-cal-taskstrip .exp-cal-allday { min-height: 320px; }
-  .exp-cal-taskstrip .exp-cal-row > :first-child { border-left: 0; }
-  .exp-cal-taskstrip .exp-cal-allday { border-bottom: 0; }
-  .exp-cal-time { color: ${t.muted}; font-variant-numeric: tabular-nums; }
-  /* week / 3day / day time grid */
-  .exp-cal-time-grid { display: grid; border: 1px solid ${t.border}; border-radius: 6px; overflow: hidden; }
-  .exp-cal-row { display: contents; }
-  .exp-cal-colhead { padding: 0.4rem 0.5rem; text-align: center; font-size: 0.8rem; background: ${t.head};
-    border-left: 1px solid ${t.border}; border-bottom: 1px solid ${t.border}; min-width: 0; overflow: hidden; }
-  .exp-cal-colbody, .exp-cal-allday { min-width: 0; }
-  .exp-cal-colhead.today { color: ${t.accent}; font-weight: 600; }
-  .exp-cal-colhead .exp-cal-wd { color: ${t.muted}; }
-  .exp-cal-gutterhead { background: ${t.head}; border-bottom: 1px solid ${t.border}; }
-  .exp-cal-gutterlabel, .exp-cal-allday { border-left: 1px solid ${t.border}; border-bottom: 1px solid ${t.border};
-    padding: 3px 4px; min-height: 20px; }
-  .exp-cal-gutterlabel { font-size: 0.66rem; color: ${t.muted}; text-align: right; padding-right: 6px; }
-  .exp-cal-allday { display: flex; flex-direction: column; gap: 2px; background: ${t.cell}; }
-  .exp-cal-gutter { position: relative; }
-  .exp-cal-hour { height: ${HOUR_PX}px; border-bottom: 1px solid ${t.border}; position: relative; }
-  .exp-cal-hourlabel { position: absolute; top: -0.55em; right: 6px; font-size: 0.66rem; color: ${t.muted};
-    background: ${t.bg}; padding: 0 2px; }
-  .exp-cal-colbody { position: relative; border-left: 1px solid ${t.border};
-    background-image: repeating-linear-gradient(${t.bg} 0, ${t.bg} ${HOUR_PX - 1}px, ${t.border} ${HOUR_PX - 1}px, ${t.border} ${HOUR_PX}px); }
-  .exp-cal-block { position: absolute; border-radius: 3px; padding: 1px 4px; overflow: hidden;
-    font-size: 0.7rem; line-height: 1.25; color: ${t.fg}; box-sizing: border-box; }
-  /* keep each line single-line + clipped so a long time label can't wrap and overflow a
-     short block (which overflow:hidden would then clip mid-line). */
-  .exp-cal-blocktitle, .exp-cal-blockline { font-weight: 500; white-space: nowrap;
-    text-overflow: ellipsis; overflow: hidden; }
-  .exp-cal-blockline { font-weight: 400; }
-  .exp-cal-blockline .exp-cal-time { font-weight: 600; }
-  /* the STACKED time is a direct child of the block (own line); the compact-line time is an
-     inline span inside .exp-cal-blockline and must stay inline — hence the child combinator. */
-  .exp-cal-block > .exp-cal-time { display: block; white-space: nowrap; overflow: hidden;
-    text-overflow: ellipsis; font-size: 0.64rem; }
-`
 }

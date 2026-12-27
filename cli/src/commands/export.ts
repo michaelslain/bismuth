@@ -30,6 +30,7 @@ import {
     DEFAULT_PALETTE,
     PROSE_SCALE,
     CODE_SCALE,
+    chromeScale,
 } from '../../../app/src/export/exportTheme'
 import { readSettings } from '../../../core/src/settings'
 import { followTextSize, rowPx, textSizeOf } from '../../../core/src/theme/textSize'
@@ -84,7 +85,8 @@ async function buildPaletteOverride(
     const proseScale = proseFont
         ? (PROSE_SCALES[proseFont] ?? DEFAULT_PROSE_SCALE)
         : PROSE_SCALE
-    const proseLeading = (rowPx(textSizeOf(data.appearance)) * lineHeight) / (editorFontSize * proseScale)
+    const percent = textSizeOf(data.appearance)
+    const proseLeading = (rowPx(percent) * lineHeight) / (editorFontSize * proseScale)
     // The vault's own FACES, resolved the same way settingsCssVars.ts resolves them for the app:
     // a name out of FONT_STACKS, or the raw string when the user named a face the map does not
     // carry. appearance.uiFont is the one mono face — both the chrome face a base/calendar
@@ -97,6 +99,7 @@ async function buildPaletteOverride(
     return {
         ...DEFAULT_PALETTE[theme],
         proseLeading,
+        chrome: chromeScale(percent, sizes.uiFontSize as number, proseScale),
         // the face's --code-scale times appearance.monoScale, as settingsCssVars.ts projects it;
         // CODE_SCALE (the default face's) when the vault leaves proseFont unset.
         codeScale:

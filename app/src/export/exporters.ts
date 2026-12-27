@@ -20,6 +20,7 @@ import { isBaseText } from '../../../core/src/bases/baseFile'
 import { stripFrontmatter } from '../bases/cardBodySplit'
 import { pageSections } from './pageBreaks'
 import { whenMathReady } from '../editor/katexLoader'
+import { CELL_EDGES_ATTR } from '../ui/ascii/cellEdgesMount'
 import { inkifyMarkdown } from './inkHtml'
 import { keepBlankLines } from './blankLines'
 import type {
@@ -70,7 +71,10 @@ async function bodyHtml(
     if (isBaseText(text)) {
         if (opts.mode === 'visual') {
             const v = await baseViewHtml(path, deps, opts, palette)
-            return { html: v.body, css: v.css, prose: false }
+            // a calendar's grid is typed like a note's tables; what else a view draws stays as it is
+            if (!v.body.includes(CELL_EDGES_ATTR)) return { html: v.body, css: v.css, prose: false }
+            const typed = await withTypedEdges(v.body, deps, palette)
+            return { html: typed.html, css: typed.css + v.css, prose: false }
         }
         return {
             html: tableToHtml(await baseToTable(path, deps)),
@@ -129,12 +133,20 @@ async function typedTables(
     deps: ExportDeps,
     palette: ThemePalette,
 ): Promise<{ html: string; css: string }> {
-    const html = await drawnDiagrams(rendered, deps, palette)
+    return withTypedEdges(await drawnDiagrams(rendered, deps, palette), deps, palette)
+}
+
+// The typing step alone, with its fallback: the body as it came.
+async function withTypedEdges(
+    html: string,
+    deps: ExportDeps,
+    palette: ThemePalette,
+): Promise<{ html: string; css: string }> {
     if (!deps.typeTables) return { html, css: '' }
     try {
         return await deps.typeTables(html, palette)
     } catch (err) {
-        console.warn('export: table typing failed, tables keep the bordered fallback', err)
+        console.warn('export: typing failed, tables and calendars keep the plain fallback', err)
         return { html, css: '' }
     }
 }
@@ -201,7 +213,7 @@ async function wrapBody(
     // Document faces first: they are unconditional (every note has prose), where the maths faces
     // ride on whether the note actually rendered any.
     const docFonts = deps.docFontCss
-        ? `<style>${await deps.docFontCss(palette.proseFont, body)}</style>`
+        ? `<style>${await deps.docFontCss(`${palette.proseFont}, ${palette.monoFont}`, body)}</style>`
         : ''
     const katex = body.includes('class="katex')
         ? `<style>${await deps.katexCss()}</style>`
