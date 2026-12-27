@@ -10,6 +10,7 @@
 // core/src/taskFields.ts — the same function the markdown path calls — because two
 // implementations of "every month" is precisely the drift this seam exists to remove.
 import { advanceDateByRecurrence } from '../../../core/src/taskFields'
+import { isResolvedStatus } from '../../../core/src/taskReorder'
 import type { TaskStatus } from '../../../core/src/tasks'
 import type { Row } from '../../../core/src/bases/types'
 
@@ -69,8 +70,8 @@ export function isProblemRow(row: Row): boolean {
 /** A stored task row's `note`. Every key is whatever the user wrote in the base file. */
 export type StoredTask = Record<string, unknown>
 
-/** A write's result: the row as it should now be stored, plus — when completing a recurring
- *  task — the next occurrence to APPEND as a new row. `next` is undefined when there is
+/** A write's result: the row as it should now be stored, plus — when completing or cancelling a
+ *  recurring task — the next occurrence to APPEND as a new row. `next` is undefined when there is
  *  nothing to spawn: no recurrence, an unrecognised rule, or no date to roll forward. */
 export interface StoredTaskWrite {
     note: StoredTask
@@ -114,11 +115,13 @@ export function storedNote(row: Row): StoredTask {
 }
 
 /** The next occurrence of a recurring stored task, or undefined when there is none to
- *  spawn. Mirrors `advanceRecurringBody`'s `advanced` flag: a recurring task with no date
+ *  spawn. A task that is already done or cancelled has none: whatever resolved it first wrote it.
+ *  Mirrors `advanceRecurringBody`'s `advanced` flag: a recurring task with no date
  *  to roll (or an unrecognised rule) yields nothing rather than a duplicate. */
 function nextOccurrence(note: StoredTask): StoredTask | undefined {
     const rule = note.recurrence
     if (typeof rule !== 'string' || !rule) return undefined
+    if (isResolvedStatus(note.status as TaskStatus)) return undefined
     const out: StoredTask = { ...note, status: 'todo' }
     // A spawned occurrence has not been completed or cancelled — it starts clean. (The
     // markdown path leaves a STALE hand-written done/cancelled marker on the spawned line,
@@ -152,11 +155,13 @@ function complete(
 }
 
 /** Mark a stored task not-done: clear the done date, because a task that says both "todo"
- *  and "done 2026-09-09" is the exact inconsistency `stripDone` exists to prevent. */
+ *  and "done 2026-09-09" is the exact inconsistency `stripDone` exists to prevent. Cancelling
+ *  also spawns the next occurrence, so one cancelled occurrence never ends the series. */
 function uncomplete(stored: StoredTask, status: TaskStatus): StoredTaskWrite {
     const out: StoredTask = { ...stored, status }
     delete out.done
-    return { note: out }
+    const next = status === 'cancelled' ? nextOccurrence(stored) : undefined
+    return next ? { note: out, next } : { note: out }
 }
 
 /**
@@ -178,7 +183,8 @@ export function toggleStoredTask(row: Row, today: string): StoredTaskWrite {
 /**
  * Set a stored task row to a SPECIFIC status — the row analogue of `setTaskLineStatus`,
  * and what the shared status menu writes. Target `done` stamps the done date and spawns a
- * recurring task's next occurrence; every other target clears the done date.
+ * recurring task's next occurrence; `cancelled` clears the done date and spawns it too; every
+ * other target clears the done date.
  *
  * `status` is a `TaskStatus` NAME, deliberately not a `string`. The shared status menu
  * (`app/src/taskStatusMenu.tsx`) hands back a BOX CHAR, and a char widened to `string`

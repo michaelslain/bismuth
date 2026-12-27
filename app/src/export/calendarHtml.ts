@@ -7,7 +7,9 @@
 //
 // Row -> event mapping reuses calendarSerialize.rowToEvent (the exact mapping the live
 // calendar uses), and recurrence/date math reuses the headless core helpers, so an
-// exported calendar agrees with what's on screen.
+// exported calendar agrees with what's on screen. A tasks calendar draws no events: its rows
+// are placed by the live tasks register's own placeRows (late ones on today, cancelled ones
+// nowhere), as all-day chips with no hour grid under them.
 import { expandRecurrence, addDays } from '../../../core/src/bases/recurrence'
 import { todayISO } from '../../../core/src/dates'
 import {
@@ -18,10 +20,13 @@ import {
 } from '../calendar/dates'
 import { rowToEvent } from '../bases/calendarSerialize'
 import type { CalendarEvent } from '../calendar/types'
-import { escapeHtml } from '../htmlEscape'
-import { tintStyle } from './exportTheme'
+import { escapeAttr, escapeHtml } from '../htmlEscape'
+import { hexToRgba, resolveColor, tintStyle } from './exportTheme'
 import type { ExportCategory } from './baseTable'
-import type { BaseConfig, ViewResult } from '../../../core/src/bases/types'
+import { parseTaskInline } from '../bases/taskInline'
+import { placeRows, type PlacedTask } from '../calendar/taskPlacement'
+import { taskCategoryColors, taskCategoryName, taskCategoryNames } from '../calendar/taskCategory'
+import { viewMode, type BaseConfig, type Row, type ViewResult } from '../../../core/src/bases/types'
 import type { ExportOptions, ThemePalette, CalSpan } from './types'
 
 // An event carries a category NAME ("Work"); its color lives in the base's `categories`
@@ -121,11 +126,68 @@ function chipHtml(o: Occurrence, ctx: CalCtx): string {
     return `<div class="exp-cal-chip" style="${tintStyle(ctx.colorFor(o.category), ctx.p)}">${time}${escapeHtml(o.title || 'Untitled')}</div>`
 }
 
+// ---- tasks register ----------------------------------------------------------------------
+
+/** One day's chips, given its ISO date. */
+type DayChips = (date: string) => string
+
+/** A task's description as the grid shows it: bold and italic drawn, links and tags by name. */
+function taskTextHtml(src: string): string {
+    return parseTaskInline(src)
+        .map(seg => {
+            if (seg.kind === 'bold') return `<b>${escapeHtml(seg.text)}</b>`
+            if (seg.kind === 'italic') return `<i>${escapeHtml(seg.text)}</i>`
+            if (seg.kind === 'tag') return escapeHtml(`#${seg.name}`)
+            return escapeHtml(seg.kind === 'text' ? seg.text : seg.label)
+        })
+        .join('')
+}
+
+function taskChipHtml(t: PlacedTask, color: string | undefined): string {
+    const { note } = t.row
+    const char = typeof note.statusChar === 'string' && note.statusChar ? note.statusChar : note.resolved ? 'x' : ' '
+    const late = t.late > 0 ? ` <span class="exp-cal-late">${t.late}d late</span>` : ''
+    return (
+        `<div class="exp-cal-task${t.late > 0 ? ' late' : ''}">` +
+        `<span class="exp-cal-box"${color ? ` style="color:${escapeAttr(color)}"` : ''}>[${escapeHtml(char)}]</span>` +
+        `<span class="exp-cal-tasktext"><span${note.resolved ? ' class="exp-cal-done"' : ''}>${taskTextHtml(String(note.description ?? ''))}</span>${late}</span></div>`
+    )
+}
+
+function taskChips(
+    rows: Row[],
+    view: ViewResult['view'],
+    p: ThemePalette,
+    categories: ExportCategory[],
+): DayChips {
+    const field = view.categoryField
+    const placed = placeRows(rows, todayISO(), view.dateField, undefined, field)
+    const declared = categories.flatMap(c => (c.color ? [{ name: c.name, color: c.color }] : []))
+    const colors = taskCategoryColors(taskCategoryNames(rows, field), declared)
+    // The export document has no theme variables: `var(--teal)` becomes the palette's own teal.
+    const colorOf = (t: PlacedTask) => {
+        const css = colors.get(taskCategoryName(t.row, field) ?? '')
+        return css && resolveColor(/^var\(--([\w-]+)\)$/.exec(css)?.[1] ?? css, p)
+    }
+    return date => (placed.get(date) ?? []).map(t => taskChipHtml(t, colorOf(t))).join('')
+}
+
+/** The week, 3-day and day spans of a tasks calendar: one tall cell per day under its header. */
+function taskStrip(chips: DayChips, days: Date[]): string {
+    const todayStr = todayISO(new Date())
+    return (
+        `<div class="exp-cal-title">${spanTitle(days)}</div>` +
+        `<div class="exp-cal-time-grid exp-cal-taskstrip" style="grid-template-columns: repeat(${days.length}, minmax(0, 1fr));">` +
+        `<div class="exp-cal-row heads">${days.map(d => dayHead(d, todayStr)).join('')}</div>` +
+        `<div class="exp-cal-row alldays">${days.map(d => `<div class="exp-cal-allday">${chips(todayISO(d))}</div>`).join('')}</div>` +
+        `</div>`
+    )
+}
+
 function monthGrid(
-    occ: Occurrence[],
+    dayChips: DayChips,
     anchor: Date,
     mondayFirst: boolean,
-    ctx: CalCtx,
 ): string {
     const y = anchor.getFullYear()
     const m = anchor.getMonth()
@@ -140,13 +202,10 @@ function monthGrid(
     for (const { date, inMonth } of cells) {
         const dateStr = todayISO(date)
         const isToday = dateStr === todayStr
-        const chips = onDay(occ, dateStr)
-            .map(o => chipHtml(o, ctx))
-            .join('')
         cellsHtml +=
             `<div class="exp-cal-cell${inMonth ? '' : ' out'}${isToday ? ' today' : ''}">` +
             `<div class="exp-cal-num">${date.getDate()}</div>` +
-            `<div class="exp-cal-cellevents">${chips}</div></div>`
+            `<div class="exp-cal-cellevents">${dayChips(dateStr)}</div></div>`
     }
     const title = `${MONTHS[m]} ${y}`
     return (
@@ -202,6 +261,21 @@ function timedBlocks(events: Occurrence[], ctx: CalCtx): string {
         .join('')
 }
 
+/** A day's column header. */
+function dayHead(date: Date, todayStr: string): string {
+    const weekday = WEEKDAYS_SUN[date.getDay()]
+    return `<div class="exp-cal-colhead${todayISO(date) === todayStr ? ' today' : ''}"><span class="exp-cal-wd">${weekday}</span> <span class="exp-cal-dn">${date.getMonth() + 1}/${date.getDate()}</span></div>`
+}
+
+/** What a run of days is called above its grid. */
+function spanTitle(days: Date[]): string {
+    const first = days[0]
+    const last = days[days.length - 1]
+    return days.length === 1
+        ? `${WEEKDAYS_SUN[first.getDay()]}, ${MONTHS[first.getMonth()]} ${first.getDate()}, ${first.getFullYear()}`
+        : `${MONTHS[first.getMonth()]} ${first.getDate()} – ${MONTHS[last.getMonth()]} ${last.getDate()}, ${last.getFullYear()}`
+}
+
 function timeGrid(occ: Occurrence[], days: Date[], ctx: CalCtx): string {
     const todayStr = todayISO(new Date())
     const hours = Array.from(
@@ -217,10 +291,8 @@ function timeGrid(occ: Occurrence[], days: Date[], ctx: CalCtx): string {
         const allDay = dayEvents.filter(e => minutesOf(e.startTime) === null)
         if (allDay.length) anyAllDay = true
         const allDayHtml = allDay.map(o => chipHtml(o, ctx)).join('')
-        const isToday = dateStr === todayStr
-        const weekday = WEEKDAYS_SUN[date.getDay()]
         return {
-            head: `<div class="exp-cal-colhead${isToday ? ' today' : ''}"><span class="exp-cal-wd">${weekday}</span> <span class="exp-cal-dn">${date.getMonth() + 1}/${date.getDate()}</span></div>`,
+            head: dayHead(date, todayStr),
             allDay: `<div class="exp-cal-allday">${allDayHtml}</div>`,
             body: `<div class="exp-cal-colbody" style="height:${GRID_PX}px;">${timedBlocks(dayEvents, ctx)}</div>`,
         }
@@ -238,13 +310,9 @@ function timeGrid(occ: Occurrence[], days: Date[], ctx: CalCtx): string {
         cols.map(c => c.body).join('')
 
     const gridCols = `grid-template-columns: 56px repeat(${days.length}, minmax(0, 1fr));`
-    const title =
-        days.length === 1
-            ? `${WEEKDAYS_SUN[days[0].getDay()]}, ${MONTHS[days[0].getMonth()]} ${days[0].getDate()}, ${days[0].getFullYear()}`
-            : `${MONTHS[days[0].getMonth()]} ${days[0].getDate()} – ${MONTHS[days[days.length - 1].getMonth()]} ${days[days.length - 1].getDate()}, ${days[days.length - 1].getFullYear()}`
 
     return (
-        `<div class="exp-cal-title">${title}</div>` +
+        `<div class="exp-cal-title">${spanTitle(days)}</div>` +
         `<div class="exp-cal-time-grid" style="${gridCols}">` +
         `<div class="exp-cal-row heads">${heads}</div>` +
         (alldays ? `<div class="exp-cal-row alldays">${alldays}</div>` : '') +
@@ -265,9 +333,10 @@ export function calendarHtml(
     palette: ThemePalette,
     categories: ExportCategory[] = [],
 ): { body: string; css: string } {
-    const events = vr.groups
-        .flatMap(g => g.rows)
-        .map((r, i) => rowToEvent(r, i, vr.view))
+    const rows = vr.groups.flatMap(g => g.rows)
+    const tasks =
+        viewMode(vr.view) === 'tasks' ? taskChips(rows, vr.view, palette, categories) : undefined
+    const events = tasks ? [] : rows.map((r, i) => rowToEvent(r, i, vr.view))
     const ctx: CalCtx = {
         p: palette,
         military: opts.militaryTime,
@@ -284,12 +353,12 @@ export function calendarHtml(
         const cells = monthCells(y, m, mondayFirst)
         const rangeStart = todayISO(cells[0].date)
         const rangeEnd = todayISO(cells[cells.length - 1].date)
-        body = monthGrid(
-            occurrencesIn(events, rangeStart, rangeEnd),
-            anchor,
-            mondayFirst,
-            ctx,
-        )
+        const occ = occurrencesIn(events, rangeStart, rangeEnd)
+        const eventChips: DayChips = date =>
+            onDay(occ, date)
+                .map(o => chipHtml(o, ctx))
+                .join('')
+        body = monthGrid(tasks ?? eventChips, anchor, mondayFirst)
     } else {
         let days: Date[]
         if (span === 'week') {
@@ -302,7 +371,9 @@ export function calendarHtml(
         }
         const rangeStart = todayISO(days[0])
         const rangeEnd = todayISO(days[days.length - 1])
-        body = timeGrid(occurrencesIn(events, rangeStart, rangeEnd), days, ctx)
+        body = tasks
+            ? taskStrip(tasks, days)
+            : timeGrid(occurrencesIn(events, rangeStart, rangeEnd), days, ctx)
     }
 
     return {
@@ -312,6 +383,7 @@ export function calendarHtml(
 }
 
 function calendarCss(t: ThemePalette): string {
+    const danger = t.callouts.danger ?? t.fg
     return `
   /* visual calendar export needs the full width, not the 760px prose column */
   body { max-width: 1100px; }
@@ -333,6 +405,18 @@ function calendarCss(t: ThemePalette): string {
   .exp-cal-cellevents { display: flex; flex-direction: column; gap: 2px; clear: both; padding-top: 2px; }
   .exp-cal-chip { font-size: 0.72rem; line-height: 1.25; padding: 1px 5px; border-radius: 3px;
     color: ${t.fg}; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  /* a task, as the tasks register draws it: the box in its category's colour, a late one framed.
+     The text wraps, since a page has no hover to read the rest of a cut title with. */
+  .exp-cal-task { display: flex; gap: 0.35rem; font-family: ${t.monoFont}; font-size: 0.68rem; line-height: 1.35;
+    padding: 1px 4px; color: ${t.fg}; border: 1px solid transparent; break-inside: avoid; }
+  .exp-cal-task.late { border-color: ${danger}; background: ${hexToRgba(danger, 0.12) ?? 'transparent'}; }
+  .exp-cal-box { flex: none; white-space: pre; color: ${t.muted}; }
+  .exp-cal-tasktext { min-width: 0; overflow-wrap: break-word; }
+  .exp-cal-done { text-decoration: line-through; color: ${t.muted}; }
+  .exp-cal-late { color: ${danger}; white-space: nowrap; }
+  .exp-cal-taskstrip .exp-cal-allday { min-height: 320px; }
+  .exp-cal-taskstrip .exp-cal-row > :first-child { border-left: 0; }
+  .exp-cal-taskstrip .exp-cal-allday { border-bottom: 0; }
   .exp-cal-time { color: ${t.muted}; font-variant-numeric: tabular-nums; }
   /* week / 3day / day time grid */
   .exp-cal-time-grid { display: grid; border: 1px solid ${t.border}; border-radius: 6px; overflow: hidden; }

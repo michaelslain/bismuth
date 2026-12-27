@@ -44,10 +44,12 @@ import { todayISO } from '../../../core/src/dates'
 import { appendTaskLine } from './taskCreate'
 import { writeLost } from '../writesUnderWay'
 import { createTaskWrites } from './baseTaskWrites'
+import { cancelTaskUndoable } from './taskCancel'
 import { runOps, writeConfig } from './baseSettingsIO'
 import type { WriteOp } from './baseSettingsPlan'
 import { openTaskStatusMenu } from '../taskStatusMenu'
 import { pushToast } from '../ui/toastStore'
+import { pushUndoToast } from '../undoToast'
 import {
     dayRow,
     planSetValue,
@@ -861,6 +863,11 @@ export function BaseView(props: {
             appendTaskLine,
             openStatusMenu: openTaskStatusMenu,
             toast: pushToast,
+            // A slice shows no cancelled task; every other layout here keeps its row in view.
+            get cancel() {
+                return isSlice() ? cancelTaskUndoable : undefined
+            },
+            undoToast: pushUndoToast,
             refetchAll,
             refetchRows,
             today: todayISO,

@@ -189,6 +189,17 @@ test('setting done stamps the date and spawns the next occurrence', () => {
     expect(next!.due).toBe('2026-10-12')
 })
 
+test('cancelling a recurring stored task spawns the next occurrence, once', () => {
+    const rent = { description: 'rent', due: '2026-09-12', recurrence: 'every month' }
+    const open = setStoredTaskStatus(row({ ...rent, status: 'in-progress' }), 'cancelled', '2026-09-09')
+    expect(open.note).toEqual({ ...rent, status: 'cancelled' })
+    expect(open.next).toEqual({ ...rent, status: 'todo', due: '2026-10-12' })
+    for (const status of ['done', 'cancelled']) {
+        expect(setStoredTaskStatus(row({ ...rent, status }), 'cancelled', '2026-09-09').next).toBeUndefined()
+        expect(setStoredTaskStatus(row({ ...rent, status }), 'done', '2026-09-09').next).toBeUndefined()
+    }
+})
+
 test('neither write mutates the row it was handed', () => {
     const note = { description: 'x', status: 'todo' }
     const r = row(note)

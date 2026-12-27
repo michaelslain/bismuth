@@ -8,7 +8,7 @@
 // DOM, matching taskWrite.ts's own discipline.
 import { api } from '../api'
 import type { Row } from '../../../core/src/bases/types'
-import { canWriteStoredRow, isProblemRow, storedNote } from './taskWrite'
+import { canWriteStoredRow, isProblemRow, storedNote, type StoredTask } from './taskWrite'
 
 export type TaskPriority = 'highest' | 'high' | 'medium' | 'low' | 'lowest'
 
@@ -55,6 +55,15 @@ export async function updateTask(
         return
     }
     if (!canWriteStoredRow(row)) throw new Error('task is not editable')
+    await api.rowUpdate(row.file.path, row.index!, patchedNote(row, patch, opts))
+}
+
+/** A stored row's note as it is stored, with `patch` applied. */
+export function patchedNote(
+    row: Row,
+    patch: TaskPatch,
+    opts?: { categoryField?: string },
+): StoredTask {
     const note = { ...storedNote(row) }
     if (patch.description !== undefined) note.description = patch.description
     if (patch.due !== undefined) {
@@ -74,7 +83,7 @@ export async function updateTask(
         if (patch.category === null) delete note[field]
         else note[field] = patch.category
     }
-    await api.rowUpdate(row.file.path, row.index!, note)
+    return note
 }
 
 /** Delete a task — a LINE removes its block via `POST /tasks/delete`; a STORED row deletes

@@ -2,14 +2,18 @@
 import { test, expect, describe } from 'bun:test'
 import { calendarHtml } from './calendarHtml'
 import { defaultExportOptions } from './options'
-import { paletteFor } from './exportTheme'
+import { paletteFor, tintStyle } from './exportTheme'
 import type {
     BaseConfig,
     Row,
     ViewConfig,
     ViewResult,
 } from '../../../core/src/bases/types'
-import type { ExportOptions } from './types'
+import type { ExportDeps, ExportOptions } from './types'
+import { baseViewHtml } from './baseView'
+import { extractTasks } from '../../../core/src/taskParse'
+import { taskToRow } from '../../../core/src/bases/taskRow'
+import { addDaysISO, todayISO } from '../../../core/src/dates'
 
 const cfg: BaseConfig = { view: { type: 'calendar' } }
 const DARK = paletteFor('dark')
@@ -227,4 +231,75 @@ describe('calendarHtml — output shape', () => {
         expect(body).not.toContain('Nonexistent;') // the name is never emitted as a CSS color
         expect(body).toContain('#93BDB0') // accent fallback (ink theme's accent)
     })
+})
+
+describe('calendarHtml — tasks calendar', () => {
+    const today = todayISO()
+    const text = [
+        `- [ ] ship **the** [[Release|release]] <b> [scheduled ${today}]`,
+        `- [x] call the bank [due ${today}]`,
+        `- [ ] renew passport [due ${addDaysISO(today, -4)}]`,
+        `- [-] sell the desk [due ${today}]`,
+        '- [ ] someday',
+    ].join('\n')
+    const rows = extractTasks(text, 'home.md').map(taskToRow)
+    const view = { mode: 'tasks' as const }
+    const count = (s: string, re: RegExp) => (s.match(re) ?? []).length
+    const spans = (['month', 'week', '3day', 'day'] as const).map(calSpan => opts({ calSpan, calStart: today }))
+
+    test('every span draws the placed tasks, late ones on today, and never a cancelled one', () => {
+        for (const o of spans) {
+            const { body } = calendarHtml(cfg, vr(rows, view), o, DARK)
+            expect(body).toContain('ship <b>the</b> release &lt;b&gt;')
+            expect(body).toMatch(/exp-cal-task late.*renew passport.*4d late/)
+            expect(body).toContain('<span class="exp-cal-done">call the bank</span>')
+            expect(count(body, /class="exp-cal-task[ "]/g)).toBe(3)
+            expect(body).not.toContain('sell the desk')
+            expect(body).not.toContain('Untitled')
+            expect(body).not.toContain('var(--')
+        }
+    })
+    test('the day columns have no hour grid under them', () => {
+        const { body } = calendarHtml(cfg, vr(rows, view), spans[1], DARK)
+        expect(count(body, /class="exp-cal-colhead/g)).toBe(7)
+        expect(body).not.toContain('exp-cal-hour')
+    })
+    test('a category colour never closes the attribute it is in', () => {
+        const color = '#123456" onmouseover="alert(1)'
+        const o = { ...view, dateField: 'due' }
+        const tasks = calendarHtml(cfg, vr(rows, o), spans[3], DARK, [{ name: 'home', color }])
+        expect(tasks.body).toContain('onmouseover=&quot;')
+        expect(tasks.body).not.toContain('onmouseover="')
+        expect(tintStyle(color, DARK)).not.toContain('"')
+    })
+    test('dateField pins the day, and a declared category colours the box', () => {
+        const { body } = calendarHtml(
+            cfg,
+            vr(rows, { ...view, dateField: 'due' }),
+            spans[3],
+            DARK,
+            [{ name: 'home', color: '#123456' }],
+        )
+        expect(body).toContain('call the bank')
+        expect(body).not.toContain('ship')
+        expect(body).toContain('color:#123456')
+    })
+    test('the old spelling of a tasks calendar draws its tasks too', () => {
+        const { body } = calendarHtml(cfg, vr(rows, { calendarContent: 'tasks' }), spans[3], DARK)
+        expect(count(body, /class="exp-cal-task[ "]/g)).toBe(3)
+    })
+})
+
+test('a tasks collection exports its stored rows with their status, filters included', async () => {
+    const today = todayISO()
+    const base = [
+        '{"type":"base","view":"calendar","mode":"tasks","filters":"!note.resolved"}',
+        `{"description":"open one","scheduled":"${today}"}`,
+        `{"description":"done one","status":"done","scheduled":"${today}"}`,
+    ].join('\n')
+    const deps = { read: async () => base, resolveRows: async () => [] } as unknown as ExportDeps
+    const { body } = await baseViewHtml('T.base.jsonl', deps, opts({ calSpan: 'day', calStart: today }), DARK)
+    expect(body).toContain('[ ]')
+    expect(body).toContain('open one')
+    expect(body).not.toContain('done one')
 })

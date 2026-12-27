@@ -12,7 +12,8 @@ import { fileBasename } from '../../../core/src/pathUtils'
 import { readBaseConfigRaw } from '../../../core/src/bases/baseFile'
 import { columnLabel } from '../bases/columnLabel'
 import type { ExportDeps } from './types'
-import type { Row, BaseConfig, ViewResult } from '../../../core/src/bases/types'
+import { normalizeStoredTaskRow } from '../../../core/src/bases/taskRow'
+import { viewMode, type Row, type BaseConfig, type ViewResult } from '../../../core/src/bases/types'
 
 // A calendar base maps event `category` NAMES to colors via its frontmatter
 // `categories: [{name, color}]` list (same as the live calendar). parseBaseFile drops
@@ -76,9 +77,12 @@ export async function baseToViewResult(
         spec.kind === 'base' && rows.length
             ? rows
             : await deps.resolveRows(spec)
+    // A stored task gets the fields a scanned one has (`resolved`, `placed`, …) before the filters
+    // read them, as BaseView does.
+    const tasks = viewMode(config.view) === 'tasks'
     return {
         config,
-        vr: runView(config, allRows),
+        vr: runView(config, tasks ? allRows.map(normalizeStoredTaskRow) : allRows),
         categories: categoriesOf(text),
     }
 }

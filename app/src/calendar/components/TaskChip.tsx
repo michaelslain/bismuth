@@ -9,9 +9,10 @@
 // that module for the key map. A reschedule or toggle rewrites the row, which re-renders this
 // chip as a NEW element (often in another cell), so `state.ts`'s `focusTaskKey`/`requestTaskFocus`
 // carry focus across that remount instead of it falling back to <body>. Only a reschedule scrolls
-// to the remounted chip; a toggle or status change keeps the view where it is.
+// to the remounted chip; a toggle or status change keeps the view where it is. A task cancelled from
+// the keyboard has no chip to come back to: the calendar names a neighbour in `nav.focusTask`.
 import type { Component } from 'solid-js'
-import { onMount, Show } from 'solid-js'
+import { createEffect, onMount, Show } from 'solid-js'
 import { Portal } from 'solid-js/web'
 import type { PlacedTask } from '../taskPlacement'
 import { isWritableTask, taskRowRef } from '../taskPlacement'
@@ -20,7 +21,7 @@ import { DragGhost } from '../../shell/DragGhost'
 import { openTaskStatusMenu } from '../../taskStatusMenu'
 import { taskKey } from '../taskChipKeys'
 import { chipKeyAction } from '../../ui/chipKeys'
-import { focusTaskKey, focusTaskScrolls, requestTaskFocus } from '../state'
+import { focusTaskKey, focusTaskScrolls, requestTaskFocus, useCalendarNav } from '../state'
 import Text from '../../ui/Text'
 import TaskCheck from '../../bases/TaskCheck'
 import type { TaskCheckStatus } from '../../bases/TaskCheck'
@@ -102,6 +103,14 @@ const TaskChip: Component<TaskChipProps> = props => {
         if (focusTaskKey.value !== key()) return
         if (focusWasLost()) root?.focus({ preventScroll: !focusTaskScrolls.value })
         focusTaskKey.value = null
+    })
+    const nav = useCalendarNav()
+    createEffect(() => {
+        if (nav.focusTask.value !== props.task.row) return
+        nav.focusTask.value = null
+        if (!focusWasLost()) return
+        root?.focus({ preventScroll: true })
+        root?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     })
     const label = () =>
         [

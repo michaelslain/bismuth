@@ -9,7 +9,9 @@ import { leadingWidth, removeTaskItem } from '../../../core/src/taskEdit'
 import { todayISO } from '../../../core/src/dates'
 import { restoreRowAt } from './restoreRow'
 import { isProblemRow, setStoredTaskStatus, storedNote } from './taskWrite'
+import { saveStoredTask, storedTarget } from './baseTaskWrites'
 import {
+    patchedNote,
     updateTask,
     deleteTask,
     moveTask,
@@ -64,17 +66,18 @@ export function initialTaskFields(
     }
 }
 
-/** Writes a stored row's status and returns the row later field patches must build on: the
- *  patch rebuilds the note from the row it is given, so it must see the new status. */
-async function writeStoredStatus(row: Row, statusChar: string): Promise<Row> {
-    const write = setStoredTaskStatus(
-        row,
-        statusFromChar(statusChar),
-        todayISO(),
-    )
-    await api.rowUpdate(row.file.path, row.index!, write.note)
-    if (write.next) await api.rowCreate(row.file.path, write.next)
-    return { ...row, note: write.note, derived: [] }
+/** Writes a stored row's changed fields and its new status as one write. The fields go in first, so
+ *  the next occurrence of a repeating task carries them too. */
+async function writeStoredStatus(
+    row: Row,
+    patch: TaskPatch,
+    statusChar: string,
+    opts: { categoryField: string },
+): Promise<void> {
+    const target = storedTarget(row)
+    if (!target) throw new Error('task is not editable')
+    const patched = { ...row, note: patchedNote(row, patch, opts), derived: [] }
+    await saveStoredTask(api, target, setStoredTaskStatus(patched, statusFromChar(statusChar), todayISO()))
 }
 
 /** A line task's move and status change. A status write reorders the note and may add a line, so
@@ -102,8 +105,8 @@ async function moveAndSetStatus(
     if (setStatus) await api.toggleTask(path, line, next.statusChar)
 }
 
-/** Write only what differs between `initial` and `next`. A stored row: status, then one field
- *  patch. A line task: the field patch, then the move, then the status. Rejects on a write
+/** Write only what differs between `initial` and `next`. A stored row: one write of the
+ *  whole row. A line task: the field patch, then the move, then the status. Rejects on a write
  *  failure; the caller toasts it. */
 export async function saveTaskEdit(
     row: Row,
@@ -112,10 +115,6 @@ export async function saveTaskEdit(
     opts: { categoryField: string },
 ): Promise<void> {
     if (isProblemRow(row)) throw new Error('task is not editable')
-    let target = row
-    if (!isLine(row) && next.statusChar !== initial.statusChar)
-        target = await writeStoredStatus(row, next.statusChar)
-
     const patch: TaskPatch = {}
     if (next.description !== initial.description)
         patch.description = next.description
@@ -124,8 +123,10 @@ export async function saveTaskEdit(
     if (next.priority !== initial.priority) patch.priority = next.priority
     if (!isLine(row) && next.category !== initial.category)
         patch.category = next.category || null
+    if (!isLine(row) && next.statusChar !== initial.statusChar)
+        return writeStoredStatus(row, patch, next.statusChar, opts)
     if (Object.keys(patch).length)
-        await updateTask(target, patch, { categoryField: opts.categoryField })
+        await updateTask(row, patch, { categoryField: opts.categoryField })
 
     if (isLine(row)) await moveAndSetStatus(row, initial, next)
 }

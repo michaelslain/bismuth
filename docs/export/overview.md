@@ -60,7 +60,7 @@ A sheet exports its first worksheet only, as a plain table of raw cell values. F
 
 The export page starts in `visual` for calendar, cards, kanban, list and bullets bases, and in `data` for the rest. Once you choose a content mode, opening another file resets it to that file's default.
 
-A calendar span of `month` shows the month containing the start day with leading and trailing days from adjacent months. `week` shows seven days from the start of the week, `3day` the start day and the two after it, and `day` just that day. Events come from the same mapping the live calendar uses, with recurrence expanded. In the app, `calendar.weekStartsOnMonday` and `calendar.militaryTime` apply; the command uses a Monday start and 12-hour times.
+A calendar span of `month` shows the month containing the start day with leading and trailing days from adjacent months. `week` shows seven days from the start of the week, `3day` the start day and the two after it, and `day` just that day. Events come from the same mapping the live calendar uses, with recurrence expanded. A [tasks calendar](../bases/views/calendar.md#tasks-register) draws its tasks on the days the app places them: an overdue task sits on today with how late it is, a cancelled one is left out, and `week`, `3day` and `day` give each day a column with no hours. In the app, `calendar.weekStartsOnMonday` and `calendar.militaryTime` apply; the command uses a Monday start and 12-hour times.
 
 ## Keep blank lines between paragraphs
 

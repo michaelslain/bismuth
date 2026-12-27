@@ -2,16 +2,24 @@
 // resolved rows placed on day buckets (`placeRows`), the per-cell composer, and the tasks
 // settings modal. No EventStore involved; a `result` fixture is all it needs. Writes go through
 // the fake transport, and play() reads them back.
-import { createSignal } from 'solid-js'
+import { createMemo, createSignal } from 'solid-js'
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, fireEvent, waitFor, within } from 'storybook/test'
 import TasksCalendar from './TasksCalendar'
 import CalendarFrame from '../calendar/components/CalendarFrame'
 import { currentView, currentDate } from '../calendar/state'
-import { api, setTransport } from '../api'
+import { setTransport } from '../api'
 import { fakeTransport } from '../ui/_fakeTransport'
 import { taskRow } from '../ui/_calendarAssertions'
+import { addDays } from '../calendar/dates'
 import { todayISO, addDaysISO } from '../../../core/src/dates'
+import { applyTaskToggle } from '../../../core/src/taskStatus'
+import { extractTasks } from '../../../core/src/taskParse'
+import { taskToRow } from '../../../core/src/bases/taskRow'
+import { runView } from '../../../core/src/bases/query'
+import { reconcileViewResult } from './reconcileRows'
+import { ToastHost } from '../ui/ToastHost'
+import { dismissToast, toasts } from '../ui/toastStore'
 import type { ViewConfig, ViewResult, BaseConfig, Row } from '../../../core/src/bases/types'
 
 const meta = {
@@ -155,38 +163,136 @@ export const DoneSinksAcrossSources: Story = {
     },
 }
 
-/** Cancelling a task from its chip's status menu takes it off the calendar in every grid, and
- *  reopening it in its note brings it back. The done task beside it stays, struck through. */
+const HOME = [
+    `- [ ] water the plants [every 3 days] [scheduled ${today}]`,
+    `- [ ] sell the old desk [scheduled ${today}]`,
+    `- [ ] book the band [due ${addDaysISO(today, -3)}]`,
+    `- [ ] order the cake [scheduled ${addDaysISO(today, 1)}]`,
+    `- [-] rent a tent [due ${addDaysISO(today, -3)}]`,
+    `- [x] call the bank [scheduled ${today}] [done ${today}]`,
+    '',
+].join('\n')
+
+/** A calendar over one real note: a tick, a cancel and an undo rewrite its text with the server's own
+ *  edit, and the rows are read back out of it. `home` is that text. */
+let home: () => string
+const NoteVault = (props: { view: 'day' | '3day' | 'week' | 'month' }) => {
+    for (const t of toasts()) dismissToast(t.id)
+    const [text, setText] = createSignal(HOME)
+    home = text
+    const fake = fakeTransport({})
+    setTransport({
+        ...fake,
+        getText: path => (path.includes('home.md') ? Promise.resolve(text()) : fake.getText(path)),
+        writeFileChecked: async (_path, contents, base) => {
+            if (text() !== base) return { conflict: true, current: text() }
+            setText(contents)
+            return { conflict: false }
+        },
+        post: (path, body) => {
+            if (path !== '/tasks/toggle') return fake.post(path, body)
+            const b = body as { line: number; status?: string }
+            setText(t => applyTaskToggle(t, b.line, b.status, today))
+            return Promise.resolve(new Response('ok'))
+        },
+    })
+    currentView.value = props.view
+    currentDate.value = new Date()
+    const result = createMemo<ViewResult | undefined>(prev =>
+        reconcileViewResult(prev, runView(CONFIG, extractTasks(text(), 'home.md').map(taskToRow))),
+    )
+    return (
+        <CalendarFrame>
+            <TasksCalendar result={result()} config={CONFIG} ownsRows={false} />
+            <ToastHost />
+        </CalendarFrame>
+    )
+}
+
+const cancelByMouse = async (box: HTMLElement) => {
+    fireEvent.contextMenu(box)
+    fireEvent.click(await within(document.body).findByText('cancelled'))
+}
+const cancelByKeyboard = async (chip: HTMLElement) => {
+    chip.focus()
+    fireEvent.keyDown(chip, { key: 'F10', shiftKey: true })
+    fireEvent.click(await within(document.body).findByText('cancelled'))
+}
+const undoLast = () => toasts().at(-1)!.action!.onClick()
+
+/** Cancelling a task from its chip's status menu takes it off the calendar in every grid, and a toast
+ *  offers the way back: undo gives the note its text again. The done task beside it stays. */
 export const CancelledLeavesEveryGrid: Story = {
-    render: () => (
-        <MultiSource
-            rows={[
-                fromNote('home', taskRow('water the plants', { line: 1, scheduled: today })),
-                fromNote('home', taskRow('call the bank', { line: 2, scheduled: today, resolved: true })),
-                fromNote('home', taskRow('sell the old desk', { line: 3, scheduled: today })),
-                fromNote('home', taskRow('book the band', { line: 4, due: addDaysISO(today, -3), resolved: true, statusChar: '-' })),
-            ]}
-        />
-    ),
+    render: () => <NoteVault view="day" />,
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
-        const page = within(document.body)
-        const box = () => c.getByRole('checkbox', { name: 'sell the old desk' })
         for (const view of ['day', '3day', 'week', 'month'] as const) {
             currentView.value = view
             await waitFor(() => expect(c.getByText('sell the old desk')).toBeInTheDocument())
-            expect(c.queryByText('book the band')).toBeNull()
-            fireEvent.contextMenu(box())
-            fireEvent.click(await page.findByText('cancelled'))
+            expect(c.queryByText('rent a tent')).toBeNull()
+            await cancelByMouse(c.getByRole('checkbox', { name: 'sell the old desk' }))
             await waitFor(() => expect(c.queryByText('sell the old desk')).toBeNull())
-            expect(c.getByText('water the plants')).toBeInTheDocument()
             expect(c.getByText('call the bank')).toBeInTheDocument()
-            await api.toggleTask('home.md', 3, ' ')
+            await waitFor(() => expect(toasts().at(-1)?.message).toBe('cancelled sell the old desk'))
+            undoLast()
+            await waitFor(() => expect(home()).toBe(HOME))
             await waitFor(() => expect(c.getByText('sell the old desk')).toBeInTheDocument())
         }
-        fireEvent.contextMenu(box())
-        fireEvent.click(await page.findByText('cancelled'))
+        await cancelByMouse(c.getByRole('checkbox', { name: 'sell the old desk' }))
         await waitFor(() => expect(c.queryByText('sell the old desk')).toBeNull())
+    },
+}
+
+/** Cancelling one day of a repeating task puts its next day on the calendar, and undo takes that
+ *  next one away again. */
+export const CancelledRepeatComesBack: Story = {
+    render: () => <NoteVault view="3day" />,
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        const next = `- [ ] water the plants [every 3 days] [scheduled ${addDaysISO(today, 3)}]`
+        currentDate.value = addDays(new Date(), 1)
+        await waitFor(() => expect(c.getByText('order the cake')).toBeInTheDocument())
+        expect(c.queryByText('water the plants')).toBeNull()
+        currentDate.value = new Date()
+        await cancelByMouse(await c.findByRole('checkbox', { name: 'water the plants' }))
+        await waitFor(() => expect(home()).toContain(next))
+        await waitFor(() => expect(c.queryByText('water the plants')).toBeNull())
+        currentDate.value = addDays(new Date(), 1)
+        await waitFor(() => expect(c.getByText('water the plants')).toBeInTheDocument())
+        await waitFor(() => expect(toasts().at(-1)?.message).toBe('cancelled water the plants'))
+        undoLast()
+        await waitFor(() => expect(home()).toBe(HOME))
+        await waitFor(() => expect(c.queryByText('water the plants')).toBeNull())
+        currentDate.value = new Date()
+        await cancelByMouse(await c.findByRole('checkbox', { name: 'water the plants' }))
+        currentDate.value = addDays(new Date(), 1)
+        await waitFor(() => expect(c.getByText('water the plants')).toBeInTheDocument())
+    },
+}
+
+/** Cancelled from the keyboard, a task hands the focus to the next one that day, then to the one
+ *  before it, then to the nearest day's, though each cancel moves the others up a line in the note. */
+export const CancelMovesFocusToNeighbour: Story = {
+    render: () => <NoteVault view="3day" />,
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        const chip = (name: RegExp) => c.getByRole('button', { name })
+        const focused = (name: RegExp) => waitFor(() => expect(chip(name)).toHaveFocus())
+        await waitFor(() => expect(chip(/^book the band/)).toBeInTheDocument())
+        await cancelByKeyboard(chip(/^book the band/))
+        await focused(/^water the plants/)
+        await cancelByKeyboard(chip(/^water the plants/))
+        await focused(/^sell the old desk/)
+        await cancelByKeyboard(chip(/^sell the old desk/))
+        await focused(/^call the bank/)
+        await cancelByKeyboard(chip(/^call the bank/))
+        await focused(/^order the cake/)
+        // Undo brings the task back and leaves the focus where it is.
+        await waitFor(() => expect(toasts().at(-1)?.message).toBe('cancelled call the bank'))
+        undoLast()
+        await waitFor(() => expect(chip(/^call the bank/)).toBeInTheDocument())
+        expect(chip(/^order the cake/)).toHaveFocus()
+        ;(document.activeElement as HTMLElement | null)?.blur()
     },
 }
 

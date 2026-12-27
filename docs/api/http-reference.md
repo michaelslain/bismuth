@@ -376,7 +376,7 @@ These routes act on the broken links and lonely notes of the [`links` source](..
 
 A task line outside the file is `400 line out of range`; a line that is not a checkbox task is `400 not a task line`.
 
-`status` in `/tasks/toggle` sets the checkbox character exactly; without it the route flips done and not done. A recurring task inserts its next occurrence above the completed line, and resolved tasks sink below open ones in their list. CRLF files keep CRLF.
+`status` in `/tasks/toggle` sets the checkbox character exactly; without it the route flips done and not done. An open recurring task that is completed or cancelled inserts its next occurrence above its line, and resolved tasks sink below open ones in their list. CRLF files keep CRLF.
 
 `patch` in `/tasks/update` is `{description?, due?, scheduled?, start?, priority?}`. A key set to `null` clears that field and an absent key is untouched. `priority` is `highest`, `high`, `medium`, `low` or `lowest`. Edited lines re-emit their fields in canonical order.
 

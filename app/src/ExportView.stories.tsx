@@ -25,6 +25,7 @@ import { setErrorSink } from './recordError'
 import type { AppErrorReport } from './errorReport'
 import { fakeTransport } from './ui/_fakeTransport'
 import { SAMPLE_ROWS } from './ui/_baseFixtures'
+import { addDaysISO, todayISO } from '../../core/src/dates'
 import { buildLetterPdf, inkedPct } from './ui/_pdfStoryFixtures'
 import type { ExportFormat, ExportTheme } from './export/types'
 import {
@@ -582,6 +583,39 @@ export const CalendarBase: Story = {
         expect(
             canvas.getByText(whole('writes october.html → Downloads')),
         ).toBeInTheDocument()
+    },
+}
+
+const TASKS_PATH = 'plans/bills.base.jsonl'
+const dayOff = (n: number) => addDaysISO(todayISO(), n)
+const TASKS_BODY = [
+    { type: 'base', view: 'calendar', mode: 'tasks', dateField: 'due' },
+    { description: 'pay **rent**', due: dayOff(0), status: 'todo' },
+    { description: 'call the bank', due: dayOff(0), status: 'done' },
+    { description: 'renew the passport', due: dayOff(-3), status: 'todo' },
+    { description: 'rent a tent', due: dayOff(1), status: 'cancelled' },
+    { description: 'order the cake', due: dayOff(1), status: 'todo' },
+].map(line => JSON.stringify(line)).join('\n')
+
+/** A tasks calendar in visual mode draws its tasks as the app's calendar does: a late one on today,
+ *  a done one struck, a cancelled one left out. */
+export const TasksCalendarBase: Story = {
+    render: () => {
+        fresh({ format: 'html' }, { path: TASKS_PATH, mode: 'visual', calStart: todayISO() })
+        setTransport(fakeTransport({ files: { [TASKS_PATH]: TASKS_BODY } }))
+        return (
+            <Pane>
+                <ExportView path={TASKS_PATH} htmlToPdf={twoPagePdf} />
+            </Pane>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const text = () => frameDoc(canvasElement)?.body?.textContent ?? ''
+        await waitFor(() => expect(text()).toContain('pay rent'))
+        expect(text()).toContain('renew the passport 3d late')
+        expect(text()).toContain('call the bank')
+        expect(text()).not.toContain('rent a tent')
+        expect(text()).not.toContain('Untitled')
     },
 }
 

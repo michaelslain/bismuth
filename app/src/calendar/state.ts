@@ -2,6 +2,7 @@ import { createContext, createSignal, useContext } from 'solid-js'
 import { CalendarEvent, Category, ViewType, CalendarSettings } from './types'
 import { settings as appSettings, setSettings } from '../settings'
 import { fitGrid, type ChipNeeds } from './gridFit'
+import type { Row } from '../../../core/src/bases/types'
 
 function createBox<T>(initial: T) {
     const [get, set] = createSignal<T>(initial)
@@ -53,6 +54,9 @@ export type CalendarNav = {
     /** The calendar just opened with `columnsWidth` px for its day columns, holding chips with
      *  these `needs` (events or tasks). */
     opened: (columnsWidth: number, needs: ChipNeeds) => void
+    /** The task whose chip takes the keyboard focus now, cleared by the chip that takes it. Set when
+     *  a cancelled task has left the grid and its neighbour's chip is already drawn. */
+    focusTask: { value: Row | null }
 }
 
 /** The grid `auto` shows before the calendar has measured its width. */
@@ -73,6 +77,7 @@ export function createCalendarNav(): CalendarNav {
         },
         date: createBox<Date>(new Date()),
         opened: (columnsWidth, needs) => setFitted(() => fitGrid(columnsWidth, needs)),
+        focusTask: createBox<Row | null>(null),
     }
 }
 
@@ -142,7 +147,7 @@ export const recurrenceAction = createBox<{
 
 // (removed) calendar settings now persist via the unified settings store.
 
-/** `path:line` of the task chip that should take focus when it next mounts. A keyboard reschedule or
+/** The `taskKey` of the task chip that should take focus when it next mounts. A keyboard reschedule or
  *  toggle rewrites the row, and the refetch renders the chip as a NEW element — often in another
  *  cell — so focus would otherwise fall back to <body>. Cleared by the chip that consumes it, or
  *  after 3s if no chip ever mounts (the write failed and nothing re-rendered). */
@@ -154,10 +159,13 @@ export const focusTaskKey = createBox<string | null>(null)
  *  the grid weeks up from where the person was working. */
 export const focusTaskScrolls = createBox(false)
 
+/** How long a write has to bring its chip back before the focus it asked for is dropped. */
+export const FOCUS_WAIT_MS = 3000
+
 export function requestTaskFocus(key: string, opts: { scroll?: boolean } = {}): void {
     focusTaskKey.value = key
     focusTaskScrolls.value = opts.scroll ?? false
     setTimeout(() => {
         if (focusTaskKey.value === key) focusTaskKey.value = null
-    }, 3000)
+    }, FOCUS_WAIT_MS)
 }

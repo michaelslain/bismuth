@@ -32,6 +32,10 @@ export type TaskWriteDeps = {
     api: {
         toggleTask: (path: string, line: number, char?: string) => Promise<unknown>
         rowUpdate: (path: string, index: number, note: Record<string, unknown>) => Promise<unknown>
+        rowUpdateMany: (
+            path: string,
+            updates: { index: number | null; note: Record<string, unknown> }[],
+        ) => Promise<unknown>
         rowCreate: (path: string, note: Record<string, unknown>) => Promise<unknown>
     }
     appendTaskLine: (file: string, text: string) => Promise<string>
@@ -40,6 +44,10 @@ export type TaskWriteDeps = {
     toast: (message: string) => void
     /** Says a refused write; `toast` when absent. */
     failureToast?: (message: string, err: unknown) => void
+    /** Cancels a task and resolves to its undo, for a view a cancelled task leaves. With it, `-`
+     *  from the status menu raises an undo toast; absent, a cancel is written like any status. */
+    cancel?: (row: Row) => Promise<() => Promise<void>>
+    undoToast?: (message: string, undo: () => Promise<void>) => void
     refetchAll: () => unknown
     refetchRows: () => unknown
     today: () => string
@@ -71,6 +79,17 @@ export function storedTarget(row: Row): { path: string; index: number } | null {
     return { path, index }
 }
 
+/** Rewrite a stored row and append the next occurrence it spawned, as one write. */
+export function saveStoredTask(
+    api: Pick<TaskWriteDeps['api'], 'rowUpdate' | 'rowUpdateMany'>,
+    { path, index }: { path: string; index: number },
+    { note, next }: StoredTaskWrite,
+): Promise<unknown> {
+    return next
+        ? api.rowUpdateMany(path, [{ index, note }, { index: null, note: next }])
+        : api.rowUpdate(path, index, note)
+}
+
 export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
     // A rejected write must be LEGIBLE: `httpTransport` throws on `!res.ok`, and an unhandled
     // rejection is a checkbox that flicks back with no explanation.
@@ -81,11 +100,10 @@ export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
     }
 
     // Rewrite the row, then APPEND a spawned recurrence if the write produced one (appended, not
-    // inserted: a base's rows carry their own sort, and `rowCreate` has no insert-at-index).
+    // inserted: a base's rows carry their own sort). Both in ONE write, so a repeating task is never
+    // left resolved with no next occurrence.
     const writeStored = (target: { path: string; index: number }, write: StoredTaskWrite) => {
-        void deps.api
-            .rowUpdate(target.path, target.index, write.note)
-            .then(() => (write.next ? deps.api.rowCreate(target.path, write.next) : undefined))
+        void saveStoredTask(deps.api, target, write)
             .catch(writeFailed('save the task'))
             .finally(() => void deps.refetchAll())
     }
@@ -112,11 +130,25 @@ export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
         toggleTask(row)
     }
 
+    const cancelTask = (row: Row, cancel: NonNullable<TaskWriteDeps['cancel']>) => {
+        const refetch = typeof row.note.line === 'number' ? deps.refetchRows : deps.refetchAll
+        void cancel(row)
+            .then(undo =>
+                deps.undoToast?.(`cancelled ${String(row.note.description || row.file.name)}`, () =>
+                    undo().finally(() => void refetch()),
+                ),
+            )
+            .catch(writeFailed('set the status'))
+            .finally(() => void refetch())
+    }
+
     // The menu hands back a BOX CHAR; `setStoredTaskStatus` takes a status NAME, bridged by
     // `statusFromChar` (core/src/taskReorder — core/src/tasks would drag `node:fs` into the WebView).
     const setTaskChar = (row: Row, char: string) => {
         if (isProblemRow(row)) return
         const line = row.note.line
+        if (char === '-' && deps.cancel && (typeof line === 'number' || storedTarget(row)))
+            return cancelTask(row, deps.cancel)
         if (typeof line === 'number') return writeLine(row.file.path, line, 'set the status', char)
         const target = storedTarget(row)
         if (!target) return

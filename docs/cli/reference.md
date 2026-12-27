@@ -864,7 +864,7 @@ Tasks-query text such as `not done` or `due before tomorrow`, with an optional `
 
 `task toggle` makes the same edit as [`POST /tasks/toggle`](../api/http-reference.md#tasks): resolved tasks sink below open ones within each run of task items.
 A resolved task can therefore move, not just change its checkbox.
-A recurring task inserts its next occurrence.
+An open recurring task that is completed, or cancelled with `--status -`, inserts its next occurrence.
 `--status` must be one printable character; control characters other than tab are rejected.
 A line number below 1 or past the end fails.
 `task toggle` takes a 1-based line, but the `line` field in `task list` output is 0-indexed, so add 1 when passing it on; the HTTP task routes take the 0-indexed value.

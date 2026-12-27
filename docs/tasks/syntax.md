@@ -143,6 +143,8 @@ Check the box in the editor, click a task row in a tasks view, or run `bismuth t
 |---|---|
 | Complete | box set to `x`, `[done <today>]` appended unless a done date is already present |
 | Complete a recurring task | the above, plus a fresh open copy inserted above with `due`, `scheduled` and `start` moved forward one period |
+| Cancel | box set to `-`, any done date removed |
+| Cancel a recurring task | the above, plus the same fresh open copy |
 | Reopen | box set to a space, any done date removed |
 | Pick a status from the right-click menu | box set to that character; a done date is added for `x` and removed for any other status |
 
@@ -153,7 +155,7 @@ Check the box in the editor, click a task row in a tasks view, or run `bismuth t
 
 The bullet is always rewritten to `-`, indentation and CRLF line endings are kept, and an `in-progress` or `cancelled` task counts as not done, so toggling it completes it.
 
-A recurring task spawns its next copy only when at least one of `due`, `scheduled` or `start` moves forward. A recurring task with no such date, or with an unrecognised rule, just completes. Completing this line on 2026-06-10:
+A recurring task spawns its next copy only when it goes from open to done or cancelled, and at least one of `due`, `scheduled` or `start` moves forward. Changing a done task to cancelled, or the reverse, spawns nothing. A recurring task with no such date, or with an unrecognised rule, just completes or cancels. Completing this line on 2026-06-10:
 
 ```markdown
 - [ ] submit report #work [highest] [every weekday] [due 2026-06-10] [scheduled 2026-06-08] [start 2026-06-05]
@@ -165,6 +167,10 @@ produces
 - [ ] submit report #work [highest] [every weekday] [due 2026-06-11] [scheduled 2026-06-09] [start 2026-06-08]
 - [x] submit report #work [highest] [every weekday] [due 2026-06-10] [scheduled 2026-06-08] [start 2026-06-05] [done 2026-06-10]
 ```
+
+### End a repeating task
+
+To stop a repeating task, delete its open line, or remove its `[every <rule>]` field and then complete or cancel it. Cancelling it with the field in place skips that one occurrence and writes the next.
 
 ### Rescheduling a date field
 
@@ -236,7 +242,8 @@ The task grammar is split across small pure modules that the backend, the editor
 | `core/src/taskParse.ts` | `TASK_LINE` (`/^(\s*)[-*+] \[(.)\] (.*)\r?$/`), `parseTaskLine`, `extractTasks` and the `Task` shape |
 | `core/src/taskFields.ts` | the bracket-field grammar (`FIELD_SCAN`, `parseFields`, `splitRecurrence`) and `advanceDateByRecurrence` |
 | `core/src/taskReorder.ts` | status mapping (`statusFromChar`, `statusToChar`), block detection (`collectBlock`) and `reorderTaskBlocks` |
-| `core/src/tasks.ts` | the write-backs (`toggleTaskLine`, `setTaskLineStatus`, `setTaskLineDate`, `archiveResolvedTasks`) and the vault scans |
+| `core/src/taskStatus.ts` | the status and date write-backs (`toggleTaskLine`, `setTaskLineStatus`, `setTaskLineDate`, `applyTaskToggle`) and the next occurrence of a recurring task |
+| `core/src/tasks.ts` | `archiveResolvedTasks` and the vault scans |
 | `core/src/taskEdit.ts`, `core/src/taskCreate.ts` | line edit, item removal, and appending a new task |
 | `app/src/editor/taskFold.ts` | the `N completed` fold |
 | `app/src/bases/taskWrite.ts` | the same toggle and rollover rules for a task stored as a base row |
@@ -255,7 +262,7 @@ The editor marks each recognised field as a chip over the literal bracket text, 
 
 `POST /tasks/toggle` runs `applyTaskToggle`: it toggles or sets the target line, then runs `reorderTaskBlocks` over the whole note. The in-process mobile backend and `bismuth task toggle` call the same `applyTaskToggle`. A task line also loses a hand-typed `✅ YYYY-MM-DD` done marker when it is reopened, and completing a line that already carries one does not add a second done date.
 
-The in-editor checkbox edits the box character directly in the buffer rather than calling the route, so `reorderAroundLine` in `taskFold.ts` repeats the sink for the block containing the edited line.
+The in-editor checkbox edits the box character directly in the buffer rather than calling the route, so it writes no next occurrence, and `reorderAroundLine` in `taskFold.ts` repeats the sink for the block containing the edited line.
 
 ### The Task shape
 
@@ -279,4 +286,4 @@ The in-editor checkbox edits the box character directly in the buffer rather tha
 
 `runTaskMigration` in `core/src/taskMigrateRun.ts` runs once after the vault opens in the desktop and dev app. It scans, takes a local git snapshot, then rewrites; if the snapshot fails, nothing is rewritten. The report is served at `GET /tasks/migration`. `BISMUTH_NO_TASK_MIGRATE=1` skips the pass. The conversion itself is `migrateContent` in `core/src/taskMigrate.ts`, the same function `bismuth task migrate` calls.
 
-Source: `core/src/taskParse.ts`, `core/src/taskFields.ts`, `core/src/taskReorder.ts`, `core/src/tasks.ts`, `core/src/taskEdit.ts`, `core/src/taskCreate.ts`, `core/src/taskMigrate.ts`, `core/src/taskMigrateRun.ts`, `core/src/bases/taskRow.ts`, `app/src/editor/taskFold.ts`, `app/src/editor/taskComplete.ts`, `app/src/bases/taskWrite.ts`, `cli/src/commands/task.ts`
+Source: `core/src/taskParse.ts`, `core/src/taskFields.ts`, `core/src/taskReorder.ts`, `core/src/taskStatus.ts`, `core/src/tasks.ts`, `core/src/taskEdit.ts`, `core/src/taskCreate.ts`, `core/src/taskMigrate.ts`, `core/src/taskMigrateRun.ts`, `core/src/bases/taskRow.ts`, `app/src/editor/taskFold.ts`, `app/src/editor/taskComplete.ts`, `app/src/bases/taskWrite.ts`, `cli/src/commands/task.ts`

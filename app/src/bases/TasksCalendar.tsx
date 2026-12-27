@@ -1,14 +1,24 @@
 import {
+    createEffect,
     createMemo,
     createSignal,
     createResource,
     Show,
     Switch,
     Match,
+    on,
     type Component,
 } from 'solid-js'
 import { EventStore, MemoryBackend } from '../calendar/EventStore'
-import { useCalendarNav, showCalendarSettings } from '../calendar/state'
+import {
+    useCalendarNav,
+    showCalendarSettings,
+    focusTaskKey,
+    FOCUS_WAIT_MS,
+} from '../calendar/state'
+import { shownRange } from '../calendar/refresh'
+import { focusAfterLeaving, leavingTask, type LeavingTask } from '../calendar/taskNeighbour'
+import { taskKey } from '../calendar/taskChipKeys'
 import { MonthView } from '../calendar/components/views/MonthView'
 import { WeekView } from '../calendar/components/views/WeekView'
 import { ThreeDayView } from '../calendar/components/views/ThreeDayView'
@@ -32,6 +42,7 @@ import { appendTaskLine } from './taskCreate'
 import { writeLost } from '../writesUnderWay'
 import { canWriteStoredRow, isProblemRow, storedNote } from './taskWrite'
 import { createTaskWrites } from './baseTaskWrites'
+import { cancelTaskUndoable } from './taskCancel'
 import { writeConfig } from './baseSettingsIO'
 import {
     composeColumns,
@@ -45,6 +56,7 @@ import {
 import { todayISO } from '../../../core/src/dates'
 import { api } from '../api'
 import { pushToast, pushFailureToast } from '../ui/toastStore'
+import { pushUndoToast } from '../undoToast'
 import type { ViewResult, BaseConfig, Row } from '../../../core/src/bases/types'
 import { openTaskEditor } from './openTaskEditor'
 import { openTaskStatusMenu } from '../taskStatusMenu'
@@ -293,6 +305,8 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
         openStatusMenu: openTaskStatusMenu,
         toast: pushToast,
         failureToast: pushFailureToast,
+        cancel: cancelTaskUndoable,
+        undoToast: pushUndoToast,
         refetchAll: () => props.onChange?.(),
         refetchRows: () => props.onChange?.(),
         today: todayISO,
@@ -302,6 +316,30 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
         ownsRows: () => props.ownsRows,
         rowCount: () => rows().length,
     })
+
+    // A task cancelled from the keyboard leaves the grid with the focus on it, so its neighbour takes
+    // the focus once the rows without it are drawn. The chip asked for the focus back under its own
+    // key (`requestTaskFocus`); that request is dropped, since after the write the key may name
+    // whichever task moved up into the line. A cancel by mouse asked for nothing and moves nothing.
+    let leaving: LeavingTask | undefined
+    const setTaskStatus = (row: Row, char: string) => {
+        if (char === '-' && focusTaskKey.value === taskKey(row)) {
+            focusTaskKey.value = null
+            const task = (leaving = leavingTask(placed(), shownRange(nav), row))
+            setTimeout(() => {
+                if (leaving === task) leaving = undefined
+            }, FOCUS_WAIT_MS)
+        }
+        writes.setTaskChar(row, char)
+    }
+    createEffect(
+        on(placed, now => {
+            const next = leaving && focusAfterLeaving(now, shownRange(nav), leaving)
+            if (next === undefined) return
+            leaving = undefined
+            nav.focusTask.value = next
+        }, { defer: true }),
+    )
 
     // Clicking the chip body opens the shared task editor (edit/delete/move/priority/dates,
     // plus an "open note" button of its own) instead of jumping straight to the source note —
@@ -361,7 +399,7 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
         },
         onToggleTask: writes.toggleTask,
         onOpenTask: openTaskRow,
-        onSetTaskStatus: writes.setTaskChar,
+        onSetTaskStatus: setTaskStatus,
         onRescheduleTask: rescheduleTaskRow,
         compose,
         colorFor,

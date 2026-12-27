@@ -668,6 +668,28 @@ test('setTaskLineStatus completing a recurring bracket task rolls its dates forw
     )
 })
 
+test('setTaskLineStatus cancelling a recurring task writes its next occurrence above it', () => {
+    expect(
+        setTaskLineStatus('  - [/] water plants [every week] [due 2026-09-01]\r', '-', '2026-09-08'),
+    ).toBe(
+        '  - [ ] water plants [every week] [due 2026-09-08]\r\n' +
+            '  - [-] water plants [every week] [due 2026-09-01]\r',
+    )
+})
+
+test('cancelling a recurring task with no date to move, or an unknown rule, writes no copy', () => {
+    for (const body of ['floss [every day]', 'floss [due 2026-09-01] [every blue moon]'])
+        expect(setTaskLineStatus(`- [ ] ${body}`, '-', '2026-09-08')).toBe(`- [-] ${body}`)
+})
+
+test('a recurring task already done or cancelled writes no second next occurrence', () => {
+    const body = 'rent [due 2026-09-01] [every month]'
+    expect(setTaskLineStatus(`- [x] ${body} [done 2026-09-02]`, '-', '2026-09-08')).toBe(`- [-] ${body}`)
+    expect(setTaskLineStatus(`- [-] ${body}`, '-', '2026-09-08')).toBe(`- [-] ${body}`)
+    expect(setTaskLineStatus(`- [-] ${body}`, 'x', '2026-09-08')).toBe(`- [x] ${body} [done 2026-09-08]`)
+    expect(toggleTaskLine(`- [-] ${body}`, '2026-09-08')).toBe(`- [x] ${body} [done 2026-09-08]`)
+})
+
 import { setTaskLineDate } from '../src/tasks'
 
 // --- setTaskLineDate: rewriting the field that PLACED a task (calendar drag-to-reschedule) ---

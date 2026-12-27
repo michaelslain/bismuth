@@ -148,8 +148,25 @@ describe('saveTaskEdit', () => {
                 categoryField: 'category',
             },
         )
-        expect(posts.map(p => p.path)).toEqual(['/row/update', '/row/update'])
-        expect(posts[1].body.index).toBeNull()
+        expect(posts.map(p => p.path)).toEqual(['/rows/update'])
+        expect(posts[0].body.updates.map((u: any) => u.index)).toEqual([rec.index, null])
+    })
+    test('a repeating stored row renamed, moved and cancelled in one save hands all of it to the next', async () => {
+        const rec = {
+            ...storedRow,
+            note: { ...storedRow.note, recurrence: 'every week', due: '2026-10-01' },
+        } as unknown as Row
+        const f = initialTaskFields(rec, 'category')
+        await saveTaskEdit(
+            rec,
+            f,
+            { ...f, statusChar: '-', description: 'swim', due: '2026-10-03' },
+            { categoryField: 'category' },
+        )
+        const [done, next] = posts[0].body.updates.map((u: any) => u.note)
+        expect(posts.length).toBe(1)
+        expect([done.description, done.status, done.due]).toEqual(['swim', 'cancelled', '2026-10-03'])
+        expect([next.description, next.status, next.due]).toEqual(['swim', 'todo', '2026-10-10'])
     })
 })
 

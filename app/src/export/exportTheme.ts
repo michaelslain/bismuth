@@ -12,6 +12,7 @@
 // scope) — the SAME dark/light → ink/paper mapping core/src/drawing/theme.ts uses, so a
 // headless export is deterministic and reproducible regardless of the vault's OWN
 // .settings theme (unlike the live in-app path, which mirrors whatever scope is active).
+import { escapeAttr } from '../htmlEscape'
 import type { ExportTheme, ThemePalette, PaletteToken, TypeScale } from './types'
 import { CATEGORY_SWATCHES, THEMES, DEFAULT_THEME } from '../themes'
 import { semanticTokens } from '../../../core/src/theme/tokens'
@@ -167,7 +168,7 @@ export function groupColorHex(key: string, p: ThemePalette): string {
     return tok ? p.tokens[tok] : p.accent
 }
 
-function hexToRgba(hex: string, alpha: number): string | null {
+export function hexToRgba(hex: string, alpha: number): string | null {
     const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
     if (!m) return null
     const n = parseInt(m[1], 16)
@@ -180,7 +181,7 @@ export function tintStyle(
     p: ThemePalette,
     alpha?: number,
 ): string {
-    const c = resolveColor(color, p)
+    const c = escapeAttr(resolveColor(color, p))
     const a = alpha ?? (p.scheme === 'dark' ? 0.3 : 0.16)
     const bg = hexToRgba(c, a) ?? 'transparent'
     return `border-left:3px solid ${c};background:${bg};`
