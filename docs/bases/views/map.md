@@ -1,6 +1,6 @@
 # The map layout
 
-The map layout plots a base's rows as pins on a world map, using each row's latitude and longitude. The map is drawn offline from built-in vector outlines, with no tile server or network access; for the other layouts, start at [Bases overview](../overview.md).
+The map layout plots a base's rows as pins on a world map, using each row's latitude and longitude. The map is drawn offline from coastlines built into the app, with no tile server or network access; for the other layouts, start at [Bases overview](../overview.md).
 
 ```yaml
 ---
@@ -72,7 +72,7 @@ The framing runs again when `center` or `zoom` changes, and once when the first 
 | **Reset view** | Back to latitude 20, longitude 0 at `graph.mapDefaultZoom` |
 | **Fit to pins** | Re-run the opening framing on the current pins |
 
-Zoom stays between 1 and 18. A scale bar in the bottom left shows a round distance for the current zoom and latitude.
+Zoom stays between 1 and 18. The map draws coasts and the larger lakes, with no borders, roads or place names. The coastlines hold detail to about zoom 10, where a city's own coast is recognisable; closer in, the same outline only gets bigger. A scale bar in the bottom left shows a round distance for the current zoom and latitude.
 
 ## Place, move and remove pins
 
@@ -109,10 +109,12 @@ The map cannot write coordinates in these cases, and hides or disables the contr
 
 ## How it works
 
-`MapView` reads `lat`, `lng`, `zoom` and `center` off the `ViewConfig` that `parse.ts`'s `normalizeView` builds (`zoom` must be a YAML number and `center` an object of two numbers, or they are dropped). The map is an SVG basemap (`MapBasemap`) of hard-coded landmass rings and a graticule, with pins (`MapPin`) and controls (`MapControls`) laid over it.
+`MapView` reads `lat`, `lng`, `zoom` and `center` off the `ViewConfig` that `parse.ts`'s `normalizeView` builds (`zoom` must be a YAML number and `center` an object of two numbers, or they are dropped). The map is an SVG basemap (`MapBasemap`) of land, lakes and a graticule, with pins (`MapPin`) and controls (`MapControls`) laid over it.
+
+The outlines are Natural Earth's 1:10m land and lakes, simplified and packed into two committed files under `app/src/assets/map/` by `bun run map:land` (in `app/`, running `app/scripts/build-map-land.ts`): `land-coarse.json` for zoom 5 and below, `land-fine.json` for every deeper zoom. `mapLandStore.ts` loads each file the first time a map needs it, so the graticule shows on open sea for a moment, and the coarse outlines stand in until the fine ones arrive. `mapLand.ts` unpacks the files, cuts each outline at the view's edge and thins it to what the screen can show, which keeps the path small at every zoom. The data's origin is in [Third-party notices](../../overview/third-party-notices.md#natural-earth).
 
 The projection and placement maths are pure functions in `mapCoords.ts`: `project`/`unproject` (Web Mercator), `toNum`, `isPlaceable`, `fitView`, `zoomAround`, `screenToLatLng` (which clamps and rounds with `round6`), `shouldReframe` and `scaleBarFor`. `writableFieldKey` decides whether a coordinate can be written.
 
 A note row's coordinates are written with `POST /set-properties` (`api.setProperties`, both keys in one request) and cleared with two `POST /delete-property` calls. A row stored in a base file's body is written by index with `api.rowUpdate`, the branch chosen by `canWriteStoredRow`. New rows go through `createRow` in `AddRowAction.tsx`. Colours come from the `--map-sea`, `--map-land` and `--map-coast` tokens; `ui.mapMinHeight` feeds `--map-min-height`.
 
-Source: `app/src/bases/MapView.tsx`, `app/src/bases/mapCoords.ts`, `app/src/bases/MapBasemap.tsx`, `app/src/bases/MapControls.tsx`, `app/src/bases/MapPin.tsx`, `app/src/bases/AddRowAction.tsx`, `core/src/bases/parse.ts`, `core/src/schema/settingsSchema.ts`
+Source: `app/src/bases/MapView.tsx`, `app/src/bases/mapCoords.ts`, `app/src/bases/MapBasemap.tsx`, `app/src/bases/mapLand.ts`, `app/src/bases/mapLandStore.ts`, `app/scripts/build-map-land.ts`, `app/src/bases/MapControls.tsx`, `app/src/bases/MapPin.tsx`, `app/src/bases/AddRowAction.tsx`, `core/src/bases/parse.ts`, `core/src/schema/settingsSchema.ts`

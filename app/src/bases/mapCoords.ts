@@ -219,23 +219,6 @@ export function scaleBarFor(
     }
 }
 
-/** Polygon rings ([lng, lat] vertices) as screen-space SVG path strings. */
-export function landPathsFor(
-    rings: [number, number][][],
-    size: Size,
-    centerWorld: XY,
-    zoom: number,
-): string[] {
-    return rings.map(ring => {
-        let d = ''
-        for (let i = 0; i < ring.length; i++) {
-            const s = geoToScreen(ring[i][1], ring[i][0], size, centerWorld, zoom)
-            d += `${i === 0 ? 'M' : 'L'}${s.x.toFixed(1)} ${s.y.toFixed(1)} `
-        }
-        return d + 'Z'
-    })
-}
-
 export type GraticuleLine = {
     x1: number
     y1: number
@@ -325,112 +308,6 @@ export function siblingFolder(
                 : ''
     return undefined
 }
-
-// ── Basemap data ────────────────────────────────────────────────────────────────────────
-// Coarse continent outlines ([lng, lat]) — drawn in the same world-pixel space as the markers so they pan/zoom together.
-export const LANDMASSES: [number, number][][] = [
-    // North America
-    [
-        [-168, 65],
-        [-140, 70],
-        [-95, 72],
-        [-60, 60],
-        [-55, 47],
-        [-70, 42],
-        [-81, 25],
-        [-97, 18],
-        [-105, 23],
-        [-117, 32],
-        [-125, 40],
-        [-130, 55],
-        [-150, 60],
-        [-168, 65],
-    ],
-    // South America
-    [
-        [-80, 9],
-        [-60, 11],
-        [-50, 0],
-        [-35, -8],
-        [-40, -22],
-        [-58, -34],
-        [-70, -52],
-        [-75, -45],
-        [-72, -30],
-        [-81, -15],
-        [-80, -5],
-        [-80, 9],
-    ],
-    // Africa
-    [
-        [-17, 21],
-        [0, 35],
-        [11, 37],
-        [32, 31],
-        [43, 12],
-        [51, 12],
-        [40, -5],
-        [40, -18],
-        [33, -28],
-        [20, -35],
-        [16, -28],
-        [9, -2],
-        [-8, 5],
-        [-17, 12],
-        [-17, 21],
-    ],
-    // Europe
-    [
-        [-10, 36],
-        [-9, 44],
-        [-2, 49],
-        [2, 51],
-        [8, 54],
-        [12, 56],
-        [22, 60],
-        [30, 62],
-        [40, 55],
-        [30, 45],
-        [20, 40],
-        [12, 38],
-        [-10, 36],
-    ],
-    // Asia
-    [
-        [30, 62],
-        [55, 70],
-        [90, 73],
-        [140, 72],
-        [160, 68],
-        [180, 65],
-        [170, 55],
-        [140, 52],
-        [135, 40],
-        [122, 30],
-        [108, 18],
-        [97, 9],
-        [80, 8],
-        [72, 20],
-        [60, 25],
-        [48, 30],
-        [40, 40],
-        [42, 50],
-        [35, 58],
-        [30, 62],
-    ],
-    // Australia
-    [
-        [114, -22],
-        [130, -12],
-        [142, -11],
-        [153, -25],
-        [150, -38],
-        [137, -36],
-        [128, -32],
-        [115, -34],
-        [114, -22],
-    ],
-]
 
 // Coarse graticule spacing in degrees.
 const GRAT_LNG = 30

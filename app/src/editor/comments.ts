@@ -392,6 +392,9 @@ function layerPlugin(mount: MountCommentLayer) {
             unwatch: () => void
             listeners = new Set<(s: CommentLayerSnapshot) => void>()
             snapshot: CommentLayerSnapshot
+            gone = false
+            /** The text moved while the caret was hidden, so it is drawn where the text was. */
+            caretStale = false
             constructor(readonly view: EditorView) {
                 this.snapshot = {
                     comments: shownComments(view.state),
@@ -497,6 +500,8 @@ function layerPlugin(mount: MountCommentLayer) {
                     u.startState.field(uiField) !== u.state.field(uiField)
                 )
                     this.measure()
+                if (this.caretStale && u.focusChanged && u.view.hasFocus)
+                    queueMicrotask(() => this.textMoved())
             }
             measure() {
                 this.view.requestMeasure({
@@ -505,11 +510,30 @@ function layerPlugin(mount: MountCommentLayer) {
                     write: snap => {
                         // Reserve the margin strip so the prose column centres beside it.
                         const pad = snap.wide ? `${MARGIN_RESERVE}px` : ''
-                        if (this.view.scrollDOM.style.paddingRight !== pad)
+                        if (this.view.scrollDOM.style.paddingRight !== pad) {
                             this.view.scrollDOM.style.paddingRight = pad
+                            // Not inside a measure cycle, where CodeMirror refuses a dispatch.
+                            queueMicrotask(() => this.textMoved())
+                        }
                         this.snapshot = snap
                         for (const fn of this.listeners) fn(snap)
                     },
+                })
+            }
+            /** The text column moved sideways at an unchanged width, which CodeMirror does not count as
+             *  a layout change: its selection and caret layers would stay where the text was. Setting
+             *  the same selection again makes them measure, and the cards follow the column. */
+            textMoved() {
+                const { view } = this
+                if (this.gone) return
+                this.measure()
+                // A caret nobody sees waits for focus: setting it could open the block it sits in. An
+                // input method holds the text it is composing, and its next edit measures anyway.
+                this.caretStale = view.state.selection.main.empty && !view.hasFocus
+                if (this.caretStale || view.composing) return
+                view.dispatch({
+                    selection: view.state.selection,
+                    annotations: Transaction.addToHistory.of(false),
                 })
             }
             read(view: EditorView): CommentLayerSnapshot {
@@ -579,6 +603,7 @@ function layerPlugin(mount: MountCommentLayer) {
                 }
             }
             destroy() {
+                this.gone = true
                 this.view.scrollDOM.style.paddingRight = ''
                 this.unwatch()
                 this.dispose()

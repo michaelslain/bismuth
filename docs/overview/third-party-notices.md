@@ -1,11 +1,12 @@
 # Third-party notices
 
-Bismuth bundles two assets that carry their own attribution requirements: the Libron font and the Phosphor icon set. Ordinary open-source dependencies stay under their package licenses and are not listed here.
+Bismuth bundles assets made by others: a font, an icon set and the map's coastlines. Ordinary open-source dependencies stay under their package licenses and are not listed here.
 
 | Asset | Used for | License |
 |---|---|---|
 | [Libron](#libron) | the default note prose face | SIL Open Font License 1.1 |
 | [Phosphor Icons](#phosphor-icons) | every interface icon | MIT |
+| [Natural Earth](#natural-earth) | the map layout's coasts and lakes | public domain |
 
 ## Libron
 
@@ -32,8 +33,17 @@ Bismuth's interface icons (`<Icon>`, `app/src/icons/`) are drawn from Phosphor R
 
 The manifest's own `source` and `counts` fields record the package version and breakdown at generation time.
 
+## Natural Earth
+
+The coasts and lakes a [map base](../bases/views/map.md) draws are made with Natural Earth.
+
+- **Source**: <https://github.com/nvkelso/natural-earth-vector>, release `v5.1.2`, the 1:10m land and lakes
+- **License**: public domain. Natural Earth asks for no permission and no credit.
+
+**Changes made.** `bun run map:land` (in `app/`, running `app/scripts/build-map-land.ts`) simplifies the outlines, leaves out the smaller lakes and packs the rest into `app/src/assets/map/land-coarse.json` and `app/src/assets/map/land-fine.json`.
+
 ## Nerd Fonts license text
 
 `app/src/assets/fonts/LICENSE-nerd-fonts.txt` keeps the MIT license text of the Nerd Fonts project (<https://github.com/ryanoasis/nerd-fonts>, © 2014 Ryan L McIntyre) as an attribution record. No Nerd Fonts file is bundled.
 
-Source: `app/src/assets/fonts/`, `app/src/icons/`, `app/src/assets/icons/`, `app/scripts/build-icon-svgs.ts`, `app/src/global.css`
+Source: `app/src/assets/fonts/`, `app/src/icons/`, `app/src/assets/icons/`, `app/src/assets/map/`, `app/scripts/build-icon-svgs.ts`, `app/scripts/build-map-land.ts`, `app/src/global.css`

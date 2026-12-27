@@ -125,13 +125,11 @@ import {
     isPlaceable,
     fitView,
     scaleBarFor,
-    landPathsFor,
     graticuleFor,
     zoomAround,
     withCoords,
     withoutCoords,
     siblingFolder,
-    LANDMASSES,
 } from './mapCoords'
 
 const SZ = { w: 800, h: 600 }
@@ -190,14 +188,8 @@ test('scaleBarFor rounds to 1/2/5 x 10^n and labels km or m', () => {
     expect(scaleBarFor(18, 0).label).toMatch(/ m$/)
 })
 
-test('landPathsFor emits one closed path per ring; graticuleFor flags equator + meridian bold', () => {
+test('graticuleFor flags the equator and the prime meridian bold', () => {
     const cw = project(20, 0, 2)
-    const paths = landPathsFor(LANDMASSES, SZ, cw, 2)
-    expect(paths.length).toBe(LANDMASSES.length)
-    for (const p of paths) {
-        expect(p.startsWith('M')).toBe(true)
-        expect(p.endsWith('Z')).toBe(true)
-    }
     const lines = graticuleFor(SZ, cw, 2)
     expect(lines.filter(l => l.bold).length).toBe(2)
 })

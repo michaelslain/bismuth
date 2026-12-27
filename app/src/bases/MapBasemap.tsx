@@ -1,11 +1,7 @@
-import { For, createMemo, type Component } from 'solid-js'
-import {
-    LANDMASSES,
-    graticuleFor,
-    landPathsFor,
-    type Size,
-    type XY,
-} from './mapCoords'
+import { For, createEffect, createMemo, type Component } from 'solid-js'
+import { graticuleFor, type Size, type XY } from './mapCoords'
+import { landPath, type Land } from './mapLand'
+import { landAt, loadLand } from './mapLandStore'
 import styles from './MapBasemap.module.css'
 
 export type MapBasemapProps = {
@@ -17,13 +13,14 @@ export type MapBasemapProps = {
     class?: string
 }
 
-/** The offline vector basemap: sea, a coarse graticule and six continent outlines, drawn in
- *  screen space from the same projection the pins use so both pan and zoom together. Owns no
- *  state and takes no input — it is a picture of (size, centre, zoom). */
+/** The offline vector basemap: sea, a coarse graticule, the world's coasts and its larger lakes,
+ *  drawn in screen space from the same projection the pins use so both pan and zoom together. It
+ *  takes no input: it is a picture of (size, centre, zoom), on open sea until the coasts load. */
 const MapBasemap: Component<MapBasemapProps> = props => {
-    const landPaths = createMemo(() =>
-        landPathsFor(LANDMASSES, props.size, props.centerWorld, props.zoom),
-    )
+    createEffect(() => loadLand(props.zoom))
+    const land = createMemo(() => landAt(props.zoom))
+    const outline = (kind: keyof Land) =>
+        landPath(land()?.[kind] ?? [], props.size, props.centerWorld, props.zoom)
     const graticule = createMemo(() =>
         graticuleFor(props.size, props.centerWorld, props.zoom),
     )
@@ -53,11 +50,8 @@ const MapBasemap: Component<MapBasemapProps> = props => {
                     )}
                 </For>
             </g>
-            <g>
-                <For each={landPaths()}>
-                    {d => <path class={styles.mapLand} d={d} />}
-                </For>
-            </g>
+            <path class={styles.mapLand} data-map-land d={outline('land')} />
+            <path class={styles.mapLake} d={outline('lakes')} />
         </svg>
     )
 }

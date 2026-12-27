@@ -9,6 +9,7 @@ import { EditorView } from '@codemirror/view'
 import { createSignal } from 'solid-js'
 import { Editor } from '../Editor'
 import { api, setTransport } from '../api'
+import { addCommentCommand } from './comments'
 import { fakeTransport } from '../ui/_fakeTransport'
 import CodeBlock from '../ui/CodeBlock'
 import Label from '../ui/Label'
@@ -37,9 +38,10 @@ const TEXT = [
     '',
 ].join('\n')
 
-function CommentsStory(p: { width: string }) {
-    setTransport(fakeTransport({ files: { [PATH]: TEXT } }))
-    const [raw, setRaw] = createSignal(TEXT)
+function CommentsStory(p: { width: string; text?: string }) {
+    const text = p.text ?? TEXT
+    setTransport(fakeTransport({ files: { [PATH]: text } }))
+    const [raw, setRaw] = createSignal(text)
     // A pane of 972px or more (the prose column, its left padding and the margin strip) shows
     // threads in the margin; a narrower one opens them as popovers. The wide story fills the
     // canvas, so it never clips: on a narrower canvas it shows the popover, as the app would.
@@ -48,7 +50,7 @@ function CommentsStory(p: { width: string }) {
             <div style={{ width: p.width, height: '520px' }}>
                 <Editor
                     path={PATH}
-                    initialText={TEXT}
+                    initialText={text}
                     onSaved={() => void api.read(PATH).then(setRaw)}
                     noteNames={() => []}
                     memoryNames={() => []}
@@ -126,5 +128,66 @@ export const Narrow: Story = {
         await waitFor(() =>
             expect(pop.getByText(/yes, by the 2019 argument/)).toBeTruthy(),
         )
+    },
+}
+
+const PLAIN = [
+    'We prove the main theorem in two steps, and the second one rests on the first.',
+    '',
+    'The order of the lemmas matters for the induction.',
+    '',
+].join('\n')
+
+/** A note with no comments, its first one being written: the text moves left to make room for the
+ *  card, and the highlight stays on the selected words. */
+export const FirstComment: Story = {
+    render: () => <CommentsStory width="100%" text={PLAIN} />,
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelector('.cm-content')).not.toBeNull())
+        const view = editorView(canvasElement)
+        const from = PLAIN.indexOf('order of the lemmas')
+        const to = from + 'order of the lemmas'.length
+        // The highlight is drawn over the words as set in the note's own face.
+        await document.fonts.ready
+        const highlight = () => canvasElement.querySelector('.cm-selectionBackground')?.getBoundingClientRect()
+        const offset = () => {
+            const box = highlight()
+            return box ? Math.abs(box.left - view.coordsAtPos(from, 1)!.left) : Infinity
+        }
+        view.focus()
+        view.dispatch({ selection: { anchor: from, head: to } })
+        await waitFor(() => expect(offset()).toBeLessThan(1))
+        const before = view.coordsAtPos(from, 1)!.left
+        addCommentCommand(view)
+        await waitFor(() => expect(canvasElement.querySelector('[data-comment-slot="new"]')).not.toBeNull())
+        await waitFor(() => expect(view.coordsAtPos(from, 1)!.left).toBeLessThan(before - 50))
+        await waitFor(() => expect(offset()).toBeLessThan(1))
+        // The highlight still ends where the words do.
+        expect(Math.abs(highlight()!.right - view.coordsAtPos(to, -1)!.right)).toBeLessThan(1)
+    },
+}
+
+/** A first comment started at the caret and cancelled: the text moves back, and the caret is with it
+ *  once the note has focus again. */
+export const FirstCommentCancelled: Story = {
+    render: () => <CommentsStory width="100%" text={PLAIN} />,
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelector('.cm-content')).not.toBeNull())
+        const view = editorView(canvasElement)
+        const at = PLAIN.indexOf('The order')
+        const offset = () => {
+            const caret = canvasElement.querySelector('.cm-cursor-primary')!.getBoundingClientRect()
+            return Math.abs(caret.left - view.coordsAtPos(at, 1)!.left)
+        }
+        view.focus()
+        view.dispatch({ selection: { anchor: at } })
+        const start = view.coordsAtPos(at, 1)!.left
+        addCommentCommand(view)
+        await waitFor(() => expect(view.coordsAtPos(at, 1)!.left).toBeLessThan(start - 50))
+        await waitFor(() => expect(view.hasFocus).toBe(false))
+        await userEvent.keyboard('{Escape}')
+        await waitFor(() => expect(view.coordsAtPos(at, 1)!.left).toBe(start))
+        view.focus()
+        await waitFor(() => expect(offset()).toBeLessThan(2))
     },
 }

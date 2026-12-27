@@ -174,9 +174,9 @@ const CommentCard: Component<CommentCardProps> = props => {
             }}
         >
             <Text as="span" size="ui" tone={open() ? 'accent' : 'faint'} class={styles.gutter}>
-                <Show when={open() && !props.popover}>
-                    {'- - - '}
-                </Show>
+                {/* A new comment's `>` is the leader's next mark, one column gap on, so the leader
+                    brings no space of its own and the four marks stay evenly spaced. */}
+                <Show when={open() && !props.popover}>{props.isNew ? '- - -' : '- - - '}</Show>
                 <Show when={props.n != null && !props.isNew}>[{props.n}]</Show>
             </Text>
             <div class={styles.head}>

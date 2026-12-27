@@ -47,15 +47,17 @@ export function pressEl(el: Element, jitter = 0): Element {
     return pressAt(el.ownerDocument, r.left + r.width / 2, r.top + r.height / 2, jitter)
 }
 
-/** The map's current framing, read from what it paints: the first landmass path's geometry
- *  moves with BOTH centre and zoom, and the scale label changes with zoom. Equal framings
- *  before/after a step mean that step did not re-frame the map. */
+/** The map's current framing, read from what it paints: the graticule's first line moves with BOTH
+ *  centre and zoom, and the scale label changes with zoom. (The coasts load late and are cut at the
+ *  view's edge, so they say less.) Equal framings before/after a step mean that step did not
+ *  re-frame the map. */
 export function framing(mapEl: HTMLElement): string {
-    const d = mapEl.querySelector('svg path')?.getAttribute('d') ?? ''
+    const line = mapEl.querySelector('svg line')
+    const at = ['x1', 'y1', 'x2', 'y2'].map(k => line?.getAttribute(k)).join(' ')
     const scale = [...mapEl.querySelectorAll('span')].find(s =>
         /^\d+(\.\d+)? (k?m)$/.test(s.textContent ?? ''),
     )?.textContent
-    return `${scale} | ${d.slice(0, 48)}`
+    return `${scale} | ${at}`
 }
 
 /** The map element itself (the pannable surface), inside a `mapWrap` container. */

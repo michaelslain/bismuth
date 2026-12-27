@@ -76,6 +76,24 @@ export const Default: Story = {
     },
 }
 
+/** One located row: the map opens on it at zoom 10, close enough to show the city's own coast. */
+export const OnePin: Story = {
+    render: () => {
+        const view = { type: 'map' as const }
+        return (
+            <div style={{ height: '480px' }}>
+                <MapView
+                    result={sampleViewResult(
+                        [placeRow('Istanbul', { lat: 41.0082, lng: 28.9784 })],
+                        { view },
+                    )}
+                    config={sampleBaseConfig({ view })}
+                />
+            </div>
+        )
+    },
+}
+
 /** Custom `lat`/`lng` field names + a fixed `center`/`zoom` — bypasses auto-fit entirely
  *  (per map.md, both must be present together) to open pre-centered on one city. */
 export const CustomFieldsFixedFraming: Story = {
