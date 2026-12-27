@@ -1,16 +1,19 @@
 import { Show, type Component } from 'solid-js'
+import { Icon } from '../icons/Icon'
 import StatusDot from '../ui/StatusDot'
 import Text from '../ui/Text'
 import styles from './WaitingCount.module.css'
 
 export type WaitingCountProps = {
     count: number
-    /** Named before the number ("inbox: 3"); left out beside an icon that already says it. */
-    label?: string
+    /** The icon that says what is counted. Left out beside a button that already shows it. */
+    icon?: string
+    /** The dot's colour while the count is above zero. Default `--gold`, a waiting inbox page's own. */
+    color?: string
 }
 
-/** How many inbox pages wait, drawn one way wherever the app says so: a gold dot, the colour of a
- *  waiting page's own row, then the number. At zero the dot goes and the text is muted. */
+/** A small count, drawn one way wherever the app shows one: a dot in the colour of the thing
+ *  counted, its icon, then the number. At zero the dot goes and the rest is muted. */
 const WaitingCount: Component<WaitingCountProps> = props => (
     <Text
         as="span"
@@ -20,10 +23,10 @@ const WaitingCount: Component<WaitingCountProps> = props => (
         class={styles.count}
     >
         <Show when={props.count > 0}>
-            <StatusDot size="xs" color="var(--gold)" />
+            <StatusDot size="xs" color={props.color ?? 'var(--gold)'} />
         </Show>
+        <Show when={props.icon}>{icon => <Icon value={icon()} />}</Show>
         <Text as="span" inherit class={styles.words}>
-            {props.label ? `${props.label}: ` : ''}
             {props.count}
         </Text>
     </Text>

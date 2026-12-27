@@ -50,6 +50,7 @@
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, within } from 'storybook/test'
 import { StatusBar } from './StatusBar'
+import type { RunningJob } from '../running/runningWork'
 
 const noop = () => {}
 
@@ -197,11 +198,11 @@ export const LongPath: Story = {
  *  duplicated elsewhere on screen (the focused pane's header names the same file; for a sentinel
  *  pane the vault half is duplicated by the vault tree). What goes SECOND is the blinking `_`
  *  caret, which is pure decoration. Every VALUE survives intact: `daemon: idle` and the gold dot
- *  with its full `inbox: 3`.
+ *  with its full count.
  *
  *  So storyAudit's `clip-x` on this story is EXPECTED, and reviewing it means checking what got
  *  clipped, not that anything did. The regression to watch for is the clip reaching a value —
- *  `inbox: 3` rendering as `inbox: (` reads as a different number rather than as missing data,
+ *  `128` rendering as `12` reads as a different number rather than as missing data,
  *  which is the one failure here that is worse than showing nothing. `zero-size` on the location
  *  is likewise the intended outcome, not a defect; see StatusBar.module.css for why no floor. */
 export const NarrowBar: Story = {
@@ -276,6 +277,17 @@ export const NoDaemonBuiltin: Story = {
             ]}
         />
     ),
+}
+
+const RUNNING: RunningJob[] = [
+    { id: 'merge:thesis.pdf', kind: 'merge', name: 'thesis.pdf', open: 'thesis.pdf', share: 0.37 },
+    { id: 'transcribe:lecture 4.pdf', kind: 'transcribe', name: 'lecture 4.pdf', open: 'lecture 4.pdf', share: 0.33 },
+    { id: 'chat:::chat:1', kind: 'chat', name: 'garden plan', open: '::chat:1' },
+]
+
+/** Work under way beside a waiting inbox: the same mark twice, told apart by its icon and its dot. */
+export const Running: Story = {
+    render: () => <StatusBar {...base} daemon="working" inboxCount={2} running={RUNNING} />,
 }
 
 /** Dictation is on: the path gives way, and the level sits before the daemon's readouts. */

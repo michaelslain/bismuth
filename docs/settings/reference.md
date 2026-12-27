@@ -737,7 +737,7 @@ tabBar:
 
 ## `statusBar`
 
-The bottom status bar, in order. Each item is a built-in readout, a `{token}` template, a query count or a shell command. With no `statusBar` key the bar shows `location`, `connection`, `inbox` and `daemon`. [Status bar and home page](status-bar.md) lists every item field and token.
+The bottom status bar, in order. Each item is a built-in readout, a `{token}` template, a query count or a shell command. With no `statusBar` key the bar shows `location`, `connection`, `running`, `inbox` and `daemon`. [Status bar and home page](status-bar.md) lists every item field and token.
 
 ---
 

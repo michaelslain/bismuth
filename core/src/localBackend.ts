@@ -509,6 +509,9 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
             }
             case 'GET /transcribe/job':
                 return null
+            // nothing here outlives its request, so nothing is ever running
+            case 'GET /transcribe/jobs':
+                return []
             case 'POST /transcribe/job': {
                 // An epub's text is read from its chapters in one pass: nothing to wait on, so the job
                 // answers already done.

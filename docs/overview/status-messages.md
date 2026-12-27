@@ -127,12 +127,28 @@ The status bar renders the `statusBar:` list in `.settings`. With no `statusBar:
 |---|---|
 | a path | The focused file's full absolute path. A graph, terminal, chat or daemon pane, or no focus, shows `<vault path> // <label>` instead. Hover for the full text; click to copy it. |
 | `connection lost — polling` | Appears only while the live connection is down. |
-| `inbox: <n>` | Daemon inbox pages awaiting review; present at zero while the daemon is on, with a gold dot when something waits. Click it to open the inbox. Hidden when the daemon is off. |
+| a spinner icon and a count | Work going on in the background, with a green dot while there is any and a muted `0` when there is none. Click it for [the list](#what-is-running). |
+| an inbox icon and a count | Daemon inbox pages awaiting review; present at zero while the daemon is on, with a gold dot when something waits. Click it to open the inbox. Hidden when the daemon is off. |
 | `daemon: off`, `daemon: not running`, `daemon: idle` or `daemon: working` | The daemon's state: turned off in `.settings`, enabled but the service is not up, idle, or running a cron or an inbox page. |
 
 A `statusBar:` list can also hold templated text, query counts and `run:` shell segments. A `run:` command a vault asks for does not execute until you approve it on this machine: until then the bar shows the truncated command as an `[ allow ]` prompt, and clicking it opens the trust dialog. See [status bar and home page](../settings/status-bar.md).
 
+## What is running
+
+The spinner icon in the status bar counts the work that goes on in the background, on every page. Click it for the list, and click a row to open the thing the work belongs to. A row leaves the list when its work ends.
+
+| Row | Runs while |
+|---|---|
+| `chat working // <chat>` | A chat is writing its reply. |
+| `transcribing <file>` | An image or PDF is being read into its note, started from any window of this vault. It shows its share of the pages. `bismuth transcribe` runs in its own terminal and is not listed. |
+| `merging <pdf>` | The pages of a PDF are compared with a newer copy. The `algorithm` method shows how far it is. See [merge a newer version](../vault/pdf-merge.md#merge-from-the-page-sorter). |
+| `saving <file>` | A save of a note, a base, a drawing or a PDF has taken longer than a second. |
+
+Chats, merges and saves are those of this window.
+
 ## How it works
+
+`runningWork` in `app/src/running/runningWork.ts` makes the list from four sources: the busy chats, the jobs `GET /transcribe/jobs` lists, the merge comparisons under way, and the saves older than `SLOW_SAVE_MS`. `app/src/app/useRunningWork.ts` gathers them and `app/src/shell/RunningIndicator.tsx` draws them.
 
 The window is a frontend talking over HTTP on your own machine to a local backend, the `core` server; nothing leaves the machine. The window holds one Server-Sent Events stream open to `/events`, and the backend pushes a frame down it when a file changes. The window refetches only what the frame marks stale.
 
@@ -140,4 +156,4 @@ Two mechanisms keep a quiet vault's stream alive. The backend writes a `: keepal
 
 Toasts come from `pushToast`; a failure toast comes from `pushFailureToast`, which also records the failure through `recordError.ts`; the error toast is pushed by `errorReport.ts`, installed in `index.tsx`, which also posts the error to `POST /app-errors` (`core/src/appErrors.ts`); the connection toast is pushed by `serverVersion.ts` and the label rendered by the status bar. Each folder you open gets its own backend process on its own port (`POST /open-folder`), and its window is pinned to that backend with `?api=<url>`, so two open folders share no caches, watchers or tabs.
 
-Source: `app/src/errorReport.ts`, `app/src/recordError.ts`, `app/src/ui/toastStore.ts`, `app/src/index.tsx`, `core/src/appErrors.ts`, `app/src/serverVersion.ts`, `app/src/App.tsx`, `app/src/doctorToast.ts`, `app/src/UpdateBanner.tsx`, `app/src/updateFailure.ts`, `app/src/updateRun.ts`, `app/src/shell/StatusBar.tsx`, `app/src/shell/InboxIndicator.tsx`, `app/src/ExportView.tsx`, `app/src/Editor.tsx`, `app/src/ui/ToastHost.tsx`, `core/src/server.ts`, `core/src/openFolder.ts`, `core/src/statusBarItems.ts`
+Source: `app/src/errorReport.ts`, `app/src/recordError.ts`, `app/src/ui/toastStore.ts`, `app/src/index.tsx`, `core/src/appErrors.ts`, `app/src/serverVersion.ts`, `app/src/App.tsx`, `app/src/doctorToast.ts`, `app/src/UpdateBanner.tsx`, `app/src/updateFailure.ts`, `app/src/updateRun.ts`, `app/src/shell/StatusBar.tsx`, `app/src/shell/InboxIndicator.tsx`, `app/src/shell/RunningIndicator.tsx`, `app/src/app/useRunningWork.ts`, `app/src/running/runningWork.ts`, `app/src/running/savesUnderWay.ts`, `app/src/running/transcriptionsUnderWay.ts`, `app/src/ExportView.tsx`, `app/src/Editor.tsx`, `app/src/ui/ToastHost.tsx`, `core/src/server.ts`, `core/src/openFolder.ts`, `core/src/statusBarItems.ts`

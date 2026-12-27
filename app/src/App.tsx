@@ -176,6 +176,8 @@ import {
 import { isExportable } from './export/formats'
 import { createBootGate } from './bootGate'
 import { fileIsGone, homeContent, homeSetting, retargetSeed } from './homePage'
+import { moveMergeMatches } from './running/mergeMatches'
+import { useRunningWork } from './app/useRunningWork'
 import { createStatusBarFeed } from './shell/statusBarFeed'
 import { dictationLine, dictationPhase } from './voice/dictation'
 import { handleDictationKey } from './voice/dictationKeys'
@@ -2626,13 +2628,27 @@ export default function App() {
                 pushFailureToast(`Could not save the new tab page: ${(e as Error).message}`, e),
             )
         }
-        setTabs(ts => ts.map(t => ({ ...t, root: remapTree(t.root, from, to) })))
+        // together, or a merge whose pdf is in a background tab reads in between as one of a closed pdf
+        batch(() => {
+            moveMergeMatches(path => remapContent(path, from, to))
+            setTabs(ts => ts.map(t => ({ ...t, root: remapTree(t.root, from, to) })))
+        })
     }
 
     const statusFeed = createStatusBarFeed({
         fetch: () => api.statusBar(),
         version: serverVersion,
         config: () => JSON.stringify(settings.statusBar),
+    })
+
+    const running = useRunningWork({
+        openContents,
+        changed: serverVersion,
+        chat: id => {
+            // the feedback interview shows on its own page, never as a chat tab
+            const content = id === feedbackInterviewChatId() ? FEEDBACK_TAB : CHAT_PREFIX + id
+            return { content, name: tabNameForContent(content) ?? contentLabel(content) }
+        },
     })
 
     useBootSplash(bootGate, refreshGraph)
@@ -3862,6 +3878,8 @@ export default function App() {
                     onOpenInbox={openInbox}
                     segments={statusFeed.segments()}
                     dictation={dictationLine(settings.keybindings['ui-dismiss'] || 'Escape')}
+                    running={running()}
+                    onOpenRunning={job => openFile(job.open)}
                     onRunCommand={id => void commands().get(id)?.action()}
                     onTrust={command => {
                         setPendingTrust(command)

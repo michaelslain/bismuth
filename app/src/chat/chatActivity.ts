@@ -20,6 +20,9 @@ export function anyChatBusy(): boolean {
     return false
 }
 
+/** The chats streaming a response, by id. Reactive. */
+export const busyChatIds = (): string[] => [...busyChats.map()].filter(([, busy]) => busy).map(([id]) => id)
+
 /** Whether a chat currently has a non-empty draft. Reactive; false when unknown. */
 export function chatComposing(chatId: string): boolean {
     return composingChats.get(chatId) ?? false

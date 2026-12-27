@@ -7,20 +7,21 @@ describe('normalizeStatusBar', () => {
             expect(normalizeStatusBar(raw).map(i => i.builtin)).toEqual([
                 'location',
                 'connection',
+                'running',
                 'inbox',
                 'daemon',
             ])
         }
     })
-    test('default list: aligns left,left,right,right and ids s0..s3', () => {
+    test('default list: left items then right ones, ids s0..s4', () => {
         const items = normalizeStatusBar(DEFAULT_STATUS_BAR)
-        expect(items.map(i => i.align)).toEqual(['left', 'left', 'right', 'right'])
-        expect(items.map(i => i.id)).toEqual(['s0', 's1', 's2', 's3'])
+        expect(items.map(i => i.align)).toEqual(['left', 'left', 'right', 'right', 'right'])
+        expect(items.map(i => i.id)).toEqual(['s0', 's1', 's2', 's3', 's4'])
         expect(items.every(i => i.every === 60)).toBe(true)
     })
     test('invalid items are dropped but ids keep raw positions', () => {
         const items = normalizeStatusBar([{}, { builtin: 'nope' }, { text: 'hi' }, 'str'])
-        expect(items.map(i => i.id)).toEqual(['s2'])
+        expect(items.map(i => i.id)).toEqual(['s2', 'running'])
     })
     test('every clamps to >= 5', () => {
         expect(normalizeStatusBar([{ text: 'a', every: 1 }])[0].every).toBe(5)
@@ -44,5 +45,19 @@ describe('normalizeStatusBar', () => {
     test('run is trimmed (YAML block scalars end in a newline)', () => {
         const [r] = normalizeStatusBar([{ run: 'echo hi\n' }])
         expect(r.run).toBe('echo hi')
+    })
+    test('a list that never names running shows it before the inbox', () => {
+        const names = (raw: unknown) => normalizeStatusBar(raw).map(i => i.builtin ?? i.text)
+        expect(names([{ builtin: 'location' }, { text: 'hi' }, { builtin: 'inbox' }, { builtin: 'daemon' }])).toEqual(['location', 'hi', 'running', 'inbox', 'daemon'])
+        expect(names([{ builtin: 'location' }, { text: 'hi' }])).toEqual(['location', 'hi', 'running'])
+        // an inbox moved to the left end does not pull it along
+        expect(names([{ builtin: 'inbox', align: 'left' }, { text: 'hi' }])).toEqual(['inbox', 'hi', 'running'])
+    })
+    test('running keeps the place it is given, and show: false leaves it, or any item, out', () => {
+        const names = (raw: unknown) => normalizeStatusBar(raw).map(i => i.builtin ?? i.text)
+        expect(names([{ builtin: 'running' }, { text: 'hi' }])).toEqual(['running', 'hi'])
+        expect(names([{ builtin: 'running', show: false }, { text: 'hi' }])).toEqual(['hi'])
+        expect(names([{ builtin: 'running' }, { text: 'hi', show: false }])).toEqual(['running'])
+        expect(normalizeStatusBar([])).toEqual([])
     })
 })

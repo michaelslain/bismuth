@@ -217,6 +217,14 @@ export function transcribeJobState(file: string): TranscribeJobState | null {
     return job ? snapshot(job) : null
 }
 
+/** Every job running or waiting its turn, in start order. */
+export function runningTranscribeJobs(): TranscribeJobState[] {
+    return [...jobs.values()]
+        .filter(j => j.state.state === 'running')
+        .sort((a, b) => a.state.startedAt - b.state.startedAt)
+        .map(snapshot)
+}
+
 /** Stop the file's job: state `cancelled` now, the engine stopped behind it. Finished pages keep their text. */
 export function cancelTranscribeJob(file: string): TranscribeJobState | null {
     const job = jobs.get(file)

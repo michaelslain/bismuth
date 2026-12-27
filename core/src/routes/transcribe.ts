@@ -19,6 +19,7 @@ import { markerStatus, startMarkerSetup } from '../markerSetup'
 import {
     cancelTranscribeJob,
     decideTranscribeMath,
+    runningTranscribeJobs,
     startTranscribeJob,
     transcribeJobState,
 } from '../transcribeJob'
@@ -32,6 +33,11 @@ import { endMergeRun, mergeRunProgress, startMergeRun, stopMergeRun } from '../p
 async function visible(ctx: RouteContext, req: Request, file: string): Promise<boolean> {
     return !(await ctx.hiddenNow(req, [file, companionPathFor(file)]))
 }
+
+/** `visible`, for the job of a file: moved or deleted while its job runs, nothing on the disk says any more
+ *  whether it was hidden, so the job is the app's alone. */
+const jobVisible = async (ctx: RouteContext, req: Request, file: string): Promise<boolean> =>
+    (await visible(ctx, req, file)) && !(transcribeJobState(file) && (await ctx.hiddenNow(req, file, true)))
 
 // Reading a transcript is a plain read: the companion holds it.
 export default function transcribeRoutes(ctx: RouteContext): Record<string, Handler> {
@@ -60,8 +66,15 @@ export default function transcribeRoutes(ctx: RouteContext): Record<string, Hand
         'GET /transcribe/job': async (req, url) => {
             const file = requireQueryParam(url, 'file')
             checkPageFile(file)
-            if (!(await visible(ctx, req, file))) return error('forbidden', 403)
+            if (!(await jobVisible(ctx, req, file))) return error('forbidden', 403)
             return ok(transcribeJobState(file))
+        },
+        // Every transcription job running now, whichever window started it, for the app's list of what is
+        // running.
+        'GET /transcribe/jobs': async req => {
+            const jobs = runningTranscribeJobs()
+            const seen = await Promise.all(jobs.map(j => jobVisible(ctx, req, j.file)))
+            return ok(jobs.filter((_, i) => seen[i]))
         },
         // Line boxes are recognised on demand and stored nowhere, so this POST is a read.
         'POST /transcript/lines': async req => {
@@ -147,7 +160,7 @@ export function transcribeMutatingRoutes(ctx: RouteContext): Record<string, Hand
             const body = (await req.json()) as TranscribeJobRequest
             try {
                 checkPageFile(body.file)
-                if (!(await visible(ctx, req, body.file))) return error('forbidden', 403)
+                if (!(await jobVisible(ctx, req, body.file))) return error('forbidden', 403)
                 if ((await ctx.writeRefusedFor(req))(companionPathFor(body.file))) return error('forbidden', 403)
                 const asUser = ctx.requestChannel(req) === 'owner'
                 return ok(startTranscribeJob(ctx.cfg.vault, body, { asUser }))
@@ -161,7 +174,7 @@ export function transcribeMutatingRoutes(ctx: RouteContext): Record<string, Hand
                 const body = (await req.json()) as { file: string }
                 try {
                     checkPageFile(body.file)
-                    if (!(await visible(ctx, req, body.file))) return error('forbidden', 403)
+                    if (!(await jobVisible(ctx, req, body.file))) return error('forbidden', 403)
                     const job = cancelTranscribeJob(body.file)
                     return job ? ok(job) : error('no transcription job for this file', 404)
                 } catch (e) {
@@ -176,7 +189,7 @@ export function transcribeMutatingRoutes(ctx: RouteContext): Record<string, Hand
                 const body = (await req.json()) as { file: string; choice: 'careful' | 'fast' | 'ai' }
                 try {
                     checkPageFile(body.file)
-                    if (!(await visible(ctx, req, body.file))) return error('forbidden', 403)
+                    if (!(await jobVisible(ctx, req, body.file))) return error('forbidden', 403)
                     const job = decideTranscribeMath(body.file, body.choice)
                     return job ? ok(job) : error('no transcription job for this file', 404)
                 } catch (e) {

@@ -113,6 +113,7 @@ export const ICON_MAP: Record<string, PhosphorEntry> = {
     List: { kind: 'slug', slug: 'list' },
     ListChecks: { kind: 'slug', slug: 'list-checks' },
     ListOrdered: { kind: 'slug', slug: 'list-numbers' },
+    Loader: { kind: 'slug', slug: 'spinner' },
     Lock: { kind: 'slug', slug: 'lock' },
     Map: { kind: 'slug', slug: 'map-trifold' },
     Megaphone: { kind: 'slug', slug: 'megaphone' },

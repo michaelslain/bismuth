@@ -9,6 +9,8 @@ statusBar:
   - builtin: connection
   - text: '{notes} notes // {tasks.open} open'
     align: right
+  - builtin: running
+    align: right
   - builtin: inbox
     align: right
   - builtin: daemon
@@ -25,12 +27,14 @@ To act on a request like "show how many files are in the vault":
 
 ## Change the bar
 
-`statusBar:` is an ordered list. Writing the key replaces the whole list, so include every built-in you want to keep. With no `statusBar:` key the bar is:
+`statusBar:` is an ordered list. Writing the key replaces the whole list, so include every built-in you want to keep. `running` is the exception: a list that does not name it still shows it, before the inbox or the daemon, whichever comes first at the right end. To hide it, add `{builtin: running, show: false}`. An empty list leaves the bar empty. With no `statusBar:` key the bar is:
 
 ```yaml
 statusBar:
   - builtin: location
   - builtin: connection
+  - builtin: running
+    align: right
   - builtin: inbox
     align: right
   - builtin: daemon
@@ -40,7 +44,7 @@ statusBar:
 Left items render left to right from the left edge, right items from the right edge, each group in list order. To add a file count between inbox and daemon from the shell:
 
 ```bash
-bismuth settings set statusBar '[{"builtin":"location"},{"builtin":"connection"},{"builtin":"inbox","align":"right"},{"text":"files: {files}","align":"right"},{"builtin":"daemon","align":"right"}]' --vault <vault>
+bismuth settings set statusBar '[{"builtin":"location"},{"builtin":"connection"},{"builtin":"running","align":"right"},{"builtin":"inbox","align":"right"},{"text":"files: {files}","align":"right"},{"builtin":"daemon","align":"right"}]' --vault <vault>
 ```
 
 To restore the default, delete the `statusBar:` key. A value that is not a list also gives the default. The layout key `layout.statusBar: false` hides the whole bar; see [shell layout](layout.md).
@@ -52,7 +56,7 @@ An item with none of them, or with an unknown `builtin`, is dropped silently and
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `builtin` | `location`, `connection`, `inbox`, `daemon` | | A built-in readout. |
+| `builtin` | `location`, `connection`, `running`, `inbox`, `daemon` | | A built-in readout. |
 | `text` | string | | Text with `{tokens}` (below). Alone, it is a template over vault statistics. |
 | `query` | `{source, ref?, where?}` | | Count rows from the vault; the number is `{count}`. With no `text`, the bare number shows. |
 | `run` | string | | A shell command; its first output line is `{output}`. Needs your approval. |
@@ -62,6 +66,7 @@ An item with none of them, or with an unknown `builtin`, is dropped silently and
 | `command` | command id | | Command to run when the segment is clicked. `bismuth app commands` lists ids. |
 | `tooltip` | string | | Hover text. |
 | `icon` | icon name or emoji | | Shown before the text. |
+| `show` | boolean | `true` | `false` leaves the item out of the bar and keeps it in the list. |
 
 The built-ins:
 
@@ -69,7 +74,8 @@ The built-ins:
 |---|---|
 | `location` | Path of the focused file. |
 | `connection` | A notice, only while the backend is disconnected. |
-| `inbox` | Pending daemon pages. |
+| `running` | How much work goes on in the background, as a green dot, an icon and a count. Click it for the list; see [what is running](../overview/status-messages.md#what-is-running). |
+| `inbox` | Pending daemon pages, as a gold dot, an icon and a count. |
 | `daemon` | Daemon state. |
 
 `query.source` is `notes`, `files`, `tasks` or `base`; `files` counts every file the sidebar lists, so `where: file.ext == "pdf"` counts the PDFs. `query.ref` is a base written as `"[[Name]]"`. With `source: base` it counts what that base shows, after its filters. With `notes`, `files` or `tasks` it scopes to the notes the base draws from, before its filters.
@@ -217,7 +223,7 @@ To clear the key, set `homePage` to `""`.
 
 ## How it works
 
-`core/src/statusBarItems.ts` is the item model: the builtin, tone and query-source lists, the default bar, and `normalizeStatusBar`, which drops invalid items, clamps `every` to at least 5, and defaults `align`. The schema imports these lists, so the enums cannot drift.
+`core/src/statusBarItems.ts` is the item model: the builtin, tone and query-source lists, the default bar, and `normalizeStatusBar`, which drops invalid items, clamps `every` to at least 5, defaults `align`, leaves out items with `show: false`, and puts `running` into a list that does not name it. The schema imports these lists, so the enums cannot drift.
 
 `core/src/statusBarEval.ts` evaluates items into segments, concurrently and in list order. It never throws; a per-item failure becomes the segment's `error`. File counts and task statistics are computed only when a template references them, and at most once per evaluation.
 

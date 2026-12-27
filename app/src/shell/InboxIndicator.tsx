@@ -19,7 +19,8 @@ import styles from './InboxIndicator.module.css'
 // weight) and the alert state lights up: a --gold dot plus the count promoted to --fg. Same shape
 // either way, so nothing in the bar reflows as pages arrive and settle.
 //
-// The dot and the number are `WaitingCount`, the same mark the toolbar's inbox button carries.
+// The dot, the icon and the number are `WaitingCount`: the same mark the toolbar's inbox button carries,
+// and the same one the running work beside it does, in another colour. The words are its hover name.
 //
 // VISIBILITY IS THE CALLER'S CALL: StatusBar renders this only while the daemon is on, since the
 // whole inbox surface is gated behind `settings.daemon.enabled` (see CLAUDE.md, "Daemon
@@ -43,8 +44,8 @@ import styles from './InboxIndicator.module.css'
 // localsConvention, which app/vite.config.ts does not set.
 export function InboxIndicator(props: { count: number; onOpen: () => void }) {
     const pending = () => props.count > 0
-    // Spelled out for the accessible name because "inbox: 3" read aloud is a label and a number
-    // with no relationship stated. The pressed outcome is named too — this is the only affordance
+    // Spelled out for the accessible name because an icon and a number read aloud say
+    // nothing of what waits. The pressed outcome is named too — this is the only affordance
     // in the bar whose click does something other than copy text.
     const label = () =>
         pending()
@@ -57,7 +58,7 @@ export function InboxIndicator(props: { count: number; onOpen: () => void }) {
             title={label()}
             onClick={props.onOpen}
         >
-            <WaitingCount count={props.count} label="inbox" />
+            <WaitingCount icon="Inbox" count={props.count} />
         </PlainButton>
     )
 }

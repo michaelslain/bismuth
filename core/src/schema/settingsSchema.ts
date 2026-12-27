@@ -1095,7 +1095,7 @@ export const SETTINGS_SCHEMA: Schema = {
                 fields: {
                     builtin: {
                         type: enumType([...STATUS_BUILTINS]),
-                        doc: 'A built-in readout: location (focused file path), connection (shown only while disconnected), inbox, daemon. Use ONE of builtin:, text:, query:, run:.',
+                        doc: 'A built-in readout: location (focused file path), connection (shown only while disconnected), running (what the app is doing in the background), inbox, daemon. Use ONE of builtin:, text:, query:, run:.',
                     },
                     text: {
                         type: 'string',
@@ -1145,6 +1145,10 @@ export const SETTINGS_SCHEMA: Schema = {
                             allowPrefixes: ['daily-note:', 'mod:'],
                         },
                         doc: 'A command to run when the segment is clicked.',
+                    },
+                    show: {
+                        type: 'boolean',
+                        doc: 'false leaves the item out of the bar (default true). The running readout shows unless an item turns it off this way.',
                     },
                     tooltip: { type: 'string', doc: 'Hover text.' },
                     icon: {

@@ -2,7 +2,7 @@
 // settings schema imports these constants and the app bundles the schema, so nothing here may
 // import Bun or node modules.
 
-export const STATUS_BUILTINS = ['location', 'connection', 'inbox', 'daemon'] as const
+export const STATUS_BUILTINS = ['location', 'connection', 'running', 'inbox', 'daemon'] as const
 export type StatusBuiltin = (typeof STATUS_BUILTINS)[number]
 
 export const STATUS_TONES = [
@@ -43,10 +43,11 @@ export type StatusBarItem = {
     icon?: string
 }
 
-/** The schema default — reproduces the bar as it was before it became configurable. */
+/** The schema default: the bar a vault with no `statusBar:` shows. */
 export const DEFAULT_STATUS_BAR: Array<Record<string, unknown>> = [
     { builtin: 'location' },
     { builtin: 'connection' },
+    { builtin: 'running', align: 'right' },
     { builtin: 'inbox', align: 'right' },
     { builtin: 'daemon', align: 'right' },
 ]
@@ -102,14 +103,25 @@ function normalizeItem(raw: unknown, index: number): StatusBarItem | undefined {
     return item
 }
 
-/** Non-array/undefined -> normalize(DEFAULT_STATUS_BAR). Items with none of builtin/text/query/run,
+/** A list that never names `running` shows it anyway, before the inbox and daemon readouts: a bar somebody
+ *  arranged before the app had it would otherwise hide what the app is doing. `{builtin: running, show:
+ *  false}` names it and leaves it out. A list with nothing in it stays an empty bar. */
+function withRunning(items: StatusBarItem[], list: unknown[]): StatusBarItem[] {
+    const named = list.some(r => !!r && typeof r === 'object' && (r as Record<string, unknown>).builtin === 'running')
+    if (named || items.length === 0) return items
+    const running: StatusBarItem = { id: 'running', builtin: 'running', every: 60, align: 'right' }
+    const at = items.findIndex(i => i.align === 'right' && (i.builtin === 'inbox' || i.builtin === 'daemon'))
+    return at < 0 ? [...items, running] : [...items.slice(0, at), running, ...items.slice(at)]
+}
+
+/** Non-array/undefined -> normalize(DEFAULT_STATUS_BAR). An item with `show: false` is left out. Items with none of builtin/text/query/run,
  *  or an unknown builtin, are dropped (ids still count raw positions). Unknown tone/align -> omitted/default. */
 export function normalizeStatusBar(raw: unknown): StatusBarItem[] {
     const list = Array.isArray(raw) ? raw : DEFAULT_STATUS_BAR
     const out: StatusBarItem[] = []
     list.forEach((r, i) => {
         const item = normalizeItem(r, i)
-        if (item) out.push(item)
+        if (item && (r as Record<string, unknown>).show !== false) out.push(item)
     })
-    return out
+    return withRunning(out, list)
 }

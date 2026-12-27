@@ -126,6 +126,8 @@ export const ownerToken = (): string | undefined =>
     )
 
 import { trackWrite } from './writesUnderWay'
+import { noteSave } from './running/savesUnderWay'
+import { transcriptionStarted } from './running/transcriptionsUnderWay'
 import { keepOrigin } from './fileOrigin'
 import { buildAssetUrl } from './preview/assetUrl'
 import { signUrl } from './signedUrl'
@@ -525,7 +527,7 @@ const getJson = <T>(path: string) => transport.getJson<T>(path)
 const getText = (path: string) => transport.getText(path)
 const post = (path: string, body: unknown) => trackWrite(transport.post(path, body))
 const put = (path: string, body: unknown) => trackWrite(transport.put(path, body))
-const writeChecked = (...a: Parameters<Transport['writeFileChecked']>) => trackWrite(transport.writeFileChecked(...a))
+const writeChecked = (...a: Parameters<Transport['writeFileChecked']>) => noteSave(a[0], trackWrite(transport.writeFileChecked(...a)))
 /** Run a read or a save of `path`, after any move that is still bringing it there. */
 const onceMoved = <T>(path: string, run: () => Promise<T>): Promise<T> => {
     const over = moveOver(path)
@@ -683,7 +685,7 @@ export const api = {
     /** Held by a move, it lands where the file is when the move is over, back at the old path when it failed.
      *  `mark`: when the file had `path`, for a writer that has held it since (moveTrail.ts `holdFile`). */
     write: (path: string, contents: string, mark = moveMark()) =>
-        whereItIs(path, mark, at => put('/file', { path: at, contents }).then(() => {})),
+        whereItIs(path, mark, at => noteSave(at, put('/file', { path: at, contents })).then(() => {})),
     // Optimistic-concurrency write (#46): only writes if the file still holds `baseText`; a
     // mismatch resolves a conflict instead of throwing, so the note editor's autosave can merge the
     // two edits (see app/src/editor/saveReconcile.ts) rather than silently overwrite a concurrent
@@ -762,18 +764,18 @@ export const api = {
         return p
     },
     rowCreate: (file: string, note: Record<string, unknown>) =>
-        post('/row/update', { file, index: null, note }),
+        noteSave(file, post('/row/update', { file, index: null, note })),
     rowUpdate: (file: string, index: number, note: Record<string, unknown>) =>
-        post('/row/update', { file, index, note }),
+        noteSave(file, post('/row/update', { file, index, note })),
     rowUpdateMany: (
         file: string,
         updates: Array<{
             index: number | null
             note: Record<string, unknown>
         }>,
-    ) => post('/rows/update', { file, updates }),
+    ) => noteSave(file, post('/rows/update', { file, updates })),
     rowDelete: (file: string, index: number) =>
-        post('/row/delete', { file, index }),
+        noteSave(file, post('/row/delete', { file, index })),
     /** Broken and lonely notes: apply a row's fix to its note. `undo` puts the text back. */
     linkAccept: (id: string, path: string, fix: LinkFix) =>
         postJson<{ undo: LinkUndo }>('/links/accept', { id, path, fix }),
@@ -788,7 +790,7 @@ export const api = {
     /** The vault's first `links` base, made at the vault root when there is none. */
     linksBase: () => postJson<{ path: string; created: boolean }>('/links/base', {}),
     rowReorder: (file: string, from: number, to: number) =>
-        post('/row/reorder', { file, from, to }),
+        noteSave(file, post('/row/reorder', { file, from, to })),
     /** Transcribe an image or PDF (all its pages, or `pages`) into its companion note. */
     transcribe: (body: {
         file: string
@@ -849,23 +851,32 @@ export const api = {
         trackWrite(postJson<{ ok: true }>('/transcript/page', { file, page, text, arranged })),
     /** Start (or join) a background transcription of one file; answers the job's state at once. */
     startTranscribeJob: (req: TranscribeJobRequest) =>
-        postJson<TranscribeJobState>('/transcribe/job', req),
+        postJson<TranscribeJobState>('/transcribe/job', req).then(job => {
+            transcriptionStarted()
+            return job
+        }),
     /** The file's current or last transcription job; null when none ran this server run. */
     transcribeJob: (file: string) =>
         getJson<TranscribeJobState | null>(`/transcribe/job?file=${encodeURIComponent(file)}`),
+    /** Every transcription job running now, whichever window started it. */
+    transcribeJobs: () => getJson<TranscribeJobState[]>('/transcribe/jobs'),
     /** Stop the file's running transcription; pages already done keep their text. */
     cancelTranscribeJob: (file: string) =>
         postJson<TranscribeJobState>('/transcribe/job/cancel', { file }),
     /** Answer the running job's math question: re-read math pages properly, or keep the fast text. */
     decideTranscribeMath: (file: string, choice: 'careful' | 'fast' | 'ai') =>
-        postJson<TranscribeJobState>('/transcribe/job/math', { file, choice }),
+        postJson<TranscribeJobState>('/transcribe/job/math', { file, choice }).then(job => {
+            // a job that was done runs again
+            transcriptionStarted()
+            return job
+        }),
     /** How many pages the pdf on disk has and their fingerprint (`of`), which `pdfPages` takes as `expect`. */
     pdfPageInfo: (file: string) => getJson<{ pages: number; of: string }>(`/pdf/pages?path=${encodeURIComponent(file)}`),
     /** Rewrite a pdf's pages to exactly `order`; ink, highlights and transcript follow their page.
      *  With `expect`, a pdf that has other pages by then is refused and nothing is written. Answers the pages as `pdfPageInfo`
      *  would after it. */
     pdfPages: (file: string, order: PageSource[], withPdf?: WithPdf, expect?: string) =>
-        postJson<{ pages: number; of?: string }>('/pdf/pages', { file, order, ...(withPdf ? { with: withPdf } : {}), ...(expect ? { expect } : {}) }),
+        noteSave(file, postJson<{ pages: number; of?: string }>('/pdf/pages', { file, order, ...(withPdf ? { with: withPdf } : {}), ...(expect ? { expect } : {}) })),
     /** Which pages a newer version of the pdf keeps, updates and adds; writes nothing. With `id`, the
      *  plan's progress is read and the plan stopped by that id while it runs. With `method`, that
      *  one matches the pages; the plan says which one did. */
@@ -1028,12 +1039,15 @@ export const api = {
     /** With `pages` (the pdf's `pdfPageInfo().of` as the edits were drawn on it), a pdf whose pages changed
      *  since is refused with `PDF_CHANGED` and nothing is written. */
     editPdfHighlights: (path: string, edits: PdfHighlightEdits, arranged: string | null, pages?: string) =>
-        postJson<{ ok: true; rewrote?: boolean }>('/pdf/highlights', {
+        noteSave(
             path,
-            edits,
-            arranged,
-            ...(pages ? { pages } : {}),
-        }),
+            postJson<{ ok: true; rewrote?: boolean }>('/pdf/highlights', {
+                path,
+                edits,
+                arranged,
+                ...(pages ? { pages } : {}),
+            }),
+        ),
     // The PDF's highlights as the server's light reader sees them; no pdf.js text extraction.
     pdfHighlights: (path: string) =>
         getJson<PdfHighlightRead>(

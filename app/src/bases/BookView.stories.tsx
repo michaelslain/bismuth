@@ -20,6 +20,7 @@ import { pagesFingerprint } from '../../../core/src/pdfFingerprint'
 import pdfFixtureUrl from '../../../core/test/drawing/fixtures/pdfkit-highlights.pdf?url'
 import type { Row, ViewConfig } from '../../../core/src/bases/types'
 import BookView from './BookView'
+import { endClosedMerges, endMergeMatch, mergeMatch, mergesUnderWay } from '../running/mergeMatches'
 import { start as startServerVersion } from '../serverVersion'
 import type { TranscriptionController } from './transcription'
 import { fakeTranscribe, type FakeOptions, type FakeTranscription } from './_transcriptionFake'
@@ -1945,8 +1946,8 @@ let matchPolls = 0
 let matchPages = 0
 /** A save is refused as the server refuses a pdf whose pages changed after the match. */
 let refuseSave = false
-/** Takes the merge view out of the page, as closing its tab does. */
-let unmountMerge: () => void = () => {}
+/** Takes the merge view out of the page and puts it back, as another page coming to the front does. */
+let showMerge: (on: boolean) => void = () => {}
 /** The plan of `method` for a PDF of `matchPages` pages and a newer one of two more: both update the last page;
  *  the algorithm adds the two newer pages, the ai only the first of them. */
 const planFor = (method: MergeMethod): MergePlan => {
@@ -1991,6 +1992,7 @@ function installMatchFakes(method: MergeMethod) {
         return { pages: order.length }
     }
     return () => {
+        endMergeMatch(mergeMatch(PDF_PATH)?.id ?? '')
         restore()
         setSettings('pdfMerge', 'method', method0)
         api.pdfPages = original.pages
@@ -2002,7 +2004,7 @@ function installMatchFakes(method: MergeMethod) {
 const renderMerge = () => {
     const [slots, setSlots] = createSignal<ViewBarSlots | undefined>()
     const [open, setOpen] = createSignal(true)
-    unmountMerge = () => setOpen(false)
+    showMerge = setOpen
     return (
         <>
             <div style={{ width: '1100px', height: '720px', display: 'flex', 'flex-direction': 'column' }}>
@@ -2188,8 +2190,8 @@ export const PdfMergeDiskChanged: Story = {
     },
 }
 
-/** The tab closing during an ai match stops it on the server, and the answer that arrives late changes
- *  nothing. */
+/** The tab closing during an ai match (App ends the matches of pdfs that are no longer open) stops it on
+ *  the server, and the answer that arrives late changes nothing. */
 export const PdfMergeUnmountWhileMatching: Story = {
     name: 'PDF merge closed while matching',
     beforeEach: () => installMatchFakes('ai'),
@@ -2199,8 +2201,11 @@ export const PdfMergeUnmountWhileMatching: Story = {
         await openAndPick(canvasElement)
         await waitFor(() => expect(matchCalls.length).toBe(1), { timeout: 8000 })
         await waitFor(() => expect(c.getByRole('status')).toBeTruthy())
-        unmountMerge()
+        showMerge(false)
         await waitFor(() => expect(canvasElement.querySelector('[data-book-page-editor]')).toBeNull())
+        // out of sight it runs on; only the closed tab stops it
+        await expect(matchStops).toEqual([])
+        endClosedMerges(() => false)
         await expect(matchStops).toEqual([matchCalls[0]!.id!])
         const toastsBefore = toasts().length
         answerMatch(0, 'ai')
@@ -2208,6 +2213,253 @@ export const PdfMergeUnmountWhileMatching: Story = {
         await new Promise(r => setTimeout(r, 0))
         await expect(canvasElement.querySelector('[data-book-page-editor]')).toBeNull()
         await expect(toasts().length).toBe(toastsBefore)
+    },
+}
+
+/** Another page comes to the front while the pages are compared: the match runs on, listed as under way, and
+ *  coming back opens the sorter on it. Finished out of sight, it is laid out on the way back, twice over. */
+export const PdfMergeLeftAndBack: Story = {
+    name: 'PDF merge left and come back to',
+    beforeEach: () => installMatchFakes('algorithm'),
+    render: renderMerge,
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        const sorter = () => canvasElement.querySelector('[data-book-page-editor]')
+        await openAndPick(canvasElement)
+        await waitFor(() => expect(matchCalls.length).toBe(1), { timeout: 8000 })
+        showMerge(false)
+        await waitFor(() => expect(sorter()).toBeNull())
+        await expect(mergesUnderWay().map(m => m.file)).toEqual([PDF_PATH])
+        showMerge(true)
+        await waitFor(() => expect(c.getByText(/^comparing pages with lecture v2\.pdf/)).toBeTruthy(), { timeout: 8000 })
+        showMerge(false)
+        await waitFor(() => expect(sorter()).toBeNull())
+        // the pages on disk are the ones the plan matched
+        const info = api.pdfPageInfo
+        api.pdfPageInfo = async () => ({ pages: matchPages, of: PLAN_OF })
+        try {
+            answerMatch(0, 'algorithm')
+            await waitFor(() => expect(mergesUnderWay()).toEqual([]))
+            for (let i = 0; i < 2; i++) {
+                showMerge(true)
+                await waitFor(() => expect(c.getByText(summaryOf('algorithm'))).toBeTruthy(), { timeout: 8000 })
+                await expect(tileCount(canvasElement)).toBe(matchPages + 2)
+                if (i === 0) {
+                    showMerge(false)
+                    await waitFor(() => expect(sorter()).toBeNull())
+                }
+            }
+            await expect(matchCalls.length).toBe(1)
+            await expect(matchStops).toEqual([])
+            // cancelled, it is over: the sorter does not come back by itself
+            await userEvent.click(c.getByRole('button', { name: 'cancel' }))
+            await expect(mergeMatch(PDF_PATH)).toBeUndefined()
+        } finally {
+            api.pdfPageInfo = info
+        }
+    },
+}
+
+/** The pdf changed on disk after the match ended out of sight: the plan is of pages that are gone, so the
+ *  same file is matched again on the way back. */
+export const PdfMergeStaleOnReturn: Story = {
+    name: 'PDF merge matched again after a change',
+    beforeEach: () => installMatchFakes('algorithm'),
+    render: renderMerge,
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        await openAndPick(canvasElement)
+        await waitFor(() => expect(matchCalls.length).toBe(1), { timeout: 8000 })
+        showMerge(false)
+        answerMatch(0, 'algorithm')
+        await waitFor(() => expect(mergesUnderWay()).toEqual([]))
+        await new Promise(r => setTimeout(r, 5))
+        const info = api.pdfPageInfo
+        api.pdfPageInfo = async () => ({ pages: matchPages, of: 'changed-since' })
+        try {
+            showMerge(true)
+            await waitFor(() => expect(matchCalls.length).toBe(2), { timeout: 8000 })
+            await expect(matchCalls[1]!.withName).toBe('lecture v2.pdf')
+            answerMatch(1, 'algorithm')
+            await waitFor(() => expect(c.getByText(summaryOf('algorithm'))).toBeTruthy(), { timeout: 8000 })
+        } finally {
+            api.pdfPageInfo = info
+        }
+    },
+}
+
+/** The merge laid out after `openAndPick`, with the pages on disk answered as `pagesNow()` says. */
+const layOutMerge = async (root: HTMLElement) => {
+    await openAndPick(root)
+    await waitFor(() => expect(matchCalls.length).toBe(1), { timeout: 8000 })
+    answerMatch(0, 'algorithm')
+    await waitFor(() => expect(within(root).getByText(summaryOf('algorithm'))).toBeTruthy(), { timeout: 8000 })
+}
+let diskPages: () => Promise<{ pages: number; of: string }> = async () => ({ pages: matchPages, of: PLAN_OF })
+const mergeOnDisk = () => {
+    const restore = installMatchFakes('algorithm')
+    const info = api.pdfPageInfo
+    diskPages = async () => ({ pages: matchPages, of: PLAN_OF })
+    api.pdfPageInfo = () => diskPages()
+    return () => {
+        api.pdfPageInfo = info
+        restore()
+    }
+}
+const sorterOf = (root: HTMLElement) => root.querySelector('[data-book-page-editor]')
+
+/** A page added and a page removed after the merge was laid out are still so on the way back, and `save`
+ *  writes them. */
+export const PdfMergeEditsKept: Story = {
+    name: 'PDF merge edits kept while away',
+    beforeEach: mergeOnDisk,
+    render: renderMerge,
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        await layOutMerge(canvasElement)
+        await userEvent.click(c.getByRole('button', { name: '+ blank page' }))
+        await expect(tileCount(canvasElement)).toBe(matchPages + 3)
+        showMerge(false)
+        await waitFor(() => expect(sorterOf(canvasElement)).toBeNull())
+        showMerge(true)
+        await waitFor(() => expect(tileCount(canvasElement)).toBe(matchPages + 3), { timeout: 8000 })
+        await userEvent.click(c.getByRole('button', { name: 'save' }))
+        await waitFor(() => expect(mergeCalls.length).toBe(1))
+        await expect(mergeCalls[0]!.order.length).toBe(matchPages + 3)
+        await expect(mergeCalls[0]!.order).toContainEqual({ blank: true })
+        await waitFor(() => expect(sorterOf(canvasElement)).toBeNull())
+        await expect(mergeMatch(PDF_PATH)).toBeUndefined()
+    },
+}
+
+/** The pages cannot be read on the way back: the merge is kept, and opening the sorter again has it. */
+export const PdfMergeKeptOnReadError: Story = {
+    name: 'PDF merge kept when a read fails',
+    beforeEach: mergeOnDisk,
+    render: renderMerge,
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        await layOutMerge(canvasElement)
+        showMerge(false)
+        await waitFor(() => expect(sorterOf(canvasElement)).toBeNull())
+        const failures = () => toasts().filter(t => t.message.includes('half written')).length
+        const readable = diskPages
+        diskPages = async () => {
+            throw new Error('half written')
+        }
+        showMerge(true)
+        await waitFor(() => expect(failures()).toBe(1), { timeout: 8000 })
+        await waitFor(() => expect(sorterOf(canvasElement)).toBeNull())
+        // it does not open and fail over and over
+        await new Promise(r => setTimeout(r, 300))
+        await expect(sorterOf(canvasElement)).toBeNull()
+        await expect(failures()).toBe(1)
+        await expect(matchStops).toEqual([])
+        diskPages = readable
+        await openSorter(canvasElement)
+        await waitFor(() => expect(c.getByText(summaryOf('algorithm'))).toBeTruthy(), { timeout: 8000 })
+        await expect(matchCalls.length).toBe(1)
+    },
+}
+
+/** Left while the merge is saved: it does not come back as unsaved, and a save that fails gives it back. */
+export const PdfMergeLeftWhileSaving: Story = {
+    name: 'PDF merge left while saving',
+    beforeEach: mergeOnDisk,
+    render: renderMerge,
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        await layOutMerge(canvasElement)
+        const saves: PromiseWithResolvers<{ pages: number }>[] = []
+        api.pdfPages = async () => {
+            saves.push(Promise.withResolvers())
+            return saves.at(-1)!.promise
+        }
+        const saveAndLeave = async (n: number) => {
+            await userEvent.click(c.getByRole('button', { name: 'save' }))
+            await waitFor(() => expect(saves.length).toBe(n))
+            showMerge(false)
+            await waitFor(() => expect(sorterOf(canvasElement)).toBeNull())
+            showMerge(true)
+            await waitFor(() => expect(readout(canvasElement)).toMatch(/^p\. 1/), { timeout: 8000 })
+            await new Promise(r => setTimeout(r, 200))
+            await expect(sorterOf(canvasElement)).toBeNull()
+        }
+        await saveAndLeave(1)
+        saves[0]!.reject(new Error('disk full'))
+        await waitFor(() => expect(c.getByText(summaryOf('algorithm'))).toBeTruthy(), { timeout: 8000 })
+        await saveAndLeave(2)
+        diskPages = async () => ({ pages: matchPages + 2, of: 'merged' })
+        saves[1]!.resolve({ pages: matchPages + 2 })
+        await waitFor(() => expect(mergeMatch(PDF_PATH)).toBeUndefined())
+        await new Promise(r => setTimeout(r, 200))
+        await expect(sorterOf(canvasElement)).toBeNull()
+        await expect(matchCalls.length).toBe(1)
+    },
+}
+
+/** The pdf changed while its pages were compared, and the reader came back before that ended: the plan is of
+ *  the pages before the change, so they are matched again, once. */
+export const PdfMergeChangedWhileMatching: Story = {
+    name: 'PDF merge matched again after a change meanwhile',
+    beforeEach: mergeOnDisk,
+    render: renderMerge,
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        await openAndPick(canvasElement)
+        await waitFor(() => expect(matchCalls.length).toBe(1), { timeout: 8000 })
+        showMerge(false)
+        await waitFor(() => expect(sorterOf(canvasElement)).toBeNull())
+        await new Promise(r => setTimeout(r, 5))
+        diskPages = async () => ({ pages: matchPages, of: 'changed-meanwhile' })
+        showMerge(true)
+        await waitFor(() => expect(c.getByText(/^comparing pages with lecture v2\.pdf/)).toBeTruthy(), { timeout: 8000 })
+        await waitFor(() => expect(c.getByRole('button', { name: 'cancel' })).toBeTruthy())
+        await new Promise(r => setTimeout(r, 100))
+        answerMatch(0, 'algorithm')
+        await waitFor(() => expect(matchCalls.length).toBe(2), { timeout: 8000 })
+        answerMatch(1, 'algorithm')
+        await waitFor(() => expect(c.getByText(summaryOf('algorithm'))).toBeTruthy(), { timeout: 8000 })
+        await expect(matchCalls.length).toBe(2)
+    },
+}
+
+/** Two panes on one pdf: the merge is one pane's, the other cannot start its own, and takes it over when
+ *  the first pane closes. */
+let closeFirst: () => void = () => {}
+export const PdfMergeTwoPanes: Story = {
+    name: 'PDF merge with two panes on the pdf',
+    beforeEach: mergeOnDisk,
+    render: () => {
+        const [first, setFirst] = createSignal(true)
+        closeFirst = () => setFirst(false)
+        return (
+            <>
+                <Show when={first()}>
+                    <div data-testid="pane-a">{renderMerge()}</div>
+                </Show>
+                <div data-testid="pane-b">{renderMerge()}</div>
+            </>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        const a = c.getByTestId('pane-a')
+        const b = c.getByTestId('pane-b')
+        await layOutMerge(a)
+        await expect(sorterOf(b)).toBeNull()
+        await openAndPick(b)
+        await waitFor(() => expect(toasts().some(t => t.message.startsWith('another pane is merging'))).toBe(true))
+        await expect(matchCalls.length).toBe(1)
+        await expect(within(a).getByText(summaryOf('algorithm'))).toBeTruthy()
+        // b's own sorter goes without touching a's merge
+        await userEvent.click(within(b).getByRole('button', { name: 'cancel' }))
+        await expect(sorterOf(b)).toBeNull()
+        await expect(mergeMatch(PDF_PATH)?.held).toBe(true)
+        closeFirst()
+        await waitFor(() => expect(within(b).getByText(summaryOf('algorithm'))).toBeTruthy(), { timeout: 8000 })
+        await expect(tileCount(b)).toBe(matchPages + 2)
+        await expect(matchCalls.length).toBe(1)
     },
 }
 

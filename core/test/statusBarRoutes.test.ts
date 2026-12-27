@@ -52,12 +52,12 @@ test('GET /status-bar without the owner token is 403', async () => {
     })
 })
 
-test('owner with no statusBar gets the four builtin segments', async () => {
+test('owner with no statusBar gets the five builtin segments', async () => {
     await withServer({ 'a.md': '# a\n' }, async base => {
         const res = await getBar(base)
         expect(res.status).toBe(200)
         const { segments } = (await res.json()) as { segments: Array<{ builtin?: string }> }
-        expect(segments.map(s => s.builtin)).toEqual(['location', 'connection', 'inbox', 'daemon'])
+        expect(segments.map(s => s.builtin)).toEqual(['location', 'connection', 'running', 'inbox', 'daemon'])
     })
 })
 

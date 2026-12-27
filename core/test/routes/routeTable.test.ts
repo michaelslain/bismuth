@@ -52,6 +52,7 @@ const EXPECTED = [
     'GET /terminal/info',
     'GET /themes',
     'GET /transcribe/job',
+    'GET /transcribe/jobs',
     'GET /transcribe/setup',
     'GET /transcript',
     'GET /tree',

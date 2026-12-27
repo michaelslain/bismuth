@@ -60,7 +60,8 @@ import { addBookmark, removeBookmark, renameBookmark } from '../../../core/src/d
 import type { PageText, TranscribeEngine, TranscriptEngine } from '../../../core/src/transcript'
 import { looksLikeMath } from '../../../core/src/mathDetect'
 import { createFaceLoader, decodeEpubEntry, defaultFaceDeps, faceDeps, forgetPdf, holdPdfBytes, releasePdfBytes, type Face, type RegionRequest } from './bookFaces'
-import { aiReadout, compareEtaMs, compareReadout, type CompareProgress, type CompareSample } from './mergeProgress'
+import { aiReadout, compareEtaMs, compareReadout } from './mergeProgress'
+import { endMergeMatch, holdMergeMatch, mergeMatchById, releaseMergeMatch, savingMergeMatch, startMergeMatch, waitingMerge, type MergeMatch, type MergeOutcome } from '../running/mergeMatches'
 import { mergeSummary, stagedOfPlan } from './mergeLayout'
 import { asMergeMethod, type MergeMethod } from '../../../core/src/pdfMergePlan'
 import { darkenCanvas } from './darkCanvas'
@@ -186,10 +187,6 @@ const whenIdle = (fn: () => void) => {
 }
 
 const PAD = 32
-/** How often the page sorter asks how far a merge's comparison is. */
-const COMPARE_POLL_MS = 250
-/** How often the ai's seconds count is redrawn. */
-const AI_CLOCK_MS = 250
 const NO_PAGE_PICTURES = 'an epub has no page pictures'
 /** Turns that may wait behind the one running; presses past it are dropped. */
 const MAX_WAITING = 4
@@ -207,6 +204,11 @@ const asLayer = (f: Faces): SpreadFaces => ({
 
 const missingName = (f: Face | undefined): string | undefined =>
     f?.kind === 'missing' ? f.name : undefined
+
+// Counted over every reader, not one: a merge left in one is picked up by the next with its tiles' keys,
+// and two readers can hold the bytes of two picked files of one name.
+let stagedSeq = 0
+let mergeSeq = 0
 
 /** An open book: two pages meeting at a spine (one page when the pane is narrow), turned by
  *  dragging a page toward the spine, clicking its outer third, or the page-turn keys. The bar
@@ -1675,7 +1677,6 @@ const BookView: Component<BookViewProps> = props => {
      *  the memo can only run once that signal exists. */
     const zPage = createMemo(() => ({ w: fit().pageSize.w * pageZoom(), h: fit().pageSize.h * pageZoom() }))
     const [savingPages, setSavingPages] = createSignal(false)
-    let stagedSeq = 0
     const pdfFile = () => (props.files?.length === 1 && kindOf(props.files[0]) === 'pdf' ? props.files[0] : undefined)
     const canEditPages = () => !!pdfFile() || (!props.files && !!props.basePath && props.ownsRows)
     const thumbs = createFaceLoader(faceDeps(200, 260), 400)
@@ -1684,10 +1685,15 @@ const BookView: Component<BookViewProps> = props => {
         setStaged(pagesInOrder(pdfFile() ? leaves().length : refs().length))
         setStagedDirty(false)
         void readOpenPages()
+        // a match of this pdf that no view shows is this sorter's. Taken once the pages are being read: laid
+        // out sooner, it would be replaced by the pages read
+        const waiting = untrack(() => (holds() ? undefined : waitingMerge(pdfFile())))
+        if (waiting && holdMergeMatch(waiting.id)) setHolds(waiting.id)
     }
     // the fingerprint of the pdf's pages the sorter's tiles stand for: a save sends it, so a pdf whose
     // pages changed on disk since is refused instead of losing the ones that arrived
     let pagesOf: string | undefined
+    let pagesReadAt = 0
     // the sorter is held while its pages are read, so every edit is made on the pages on disk
     const [readingPages, setReadingPages] = createSignal(false)
     let readSeq = 0
@@ -1709,11 +1715,15 @@ const BookView: Component<BookViewProps> = props => {
             const now = await api.pdfPageInfo(file)
             if (seq !== readSeq) return
             pagesOf = now.of
+            pagesReadAt = Date.now()
             readAgainUnless(file, now.of)
             if (staged()?.length !== now.pages) setStaged(pagesInOrder(now.pages))
         } catch (e) {
             if (seq !== readSeq) return
-            closePageEditor()
+            // a merge is kept for the next time the sorter opens, and does not open it by itself again
+            passedOver = untrack(holds)
+            leaveMatch()
+            leavePageEditor()
             pushFailureToast(`couldn't read the pages: ${(e as Error).message}`, e)
         } finally {
             if (seq === readSeq) setReadingPages(false)
@@ -1733,39 +1743,52 @@ const BookView: Component<BookViewProps> = props => {
     const [methodPick, setMethodPick] = createSignal<MergeMethod | undefined>()
     const mergeMethod = (): MergeMethod => (props.mergeMethod ? props.mergeMethod() : (methodPick() ?? asMergeMethod(settings.pdfMerge.method)))
     const chooseMergeMethod = (m: MergeMethod) => (props.onMergeMethod ? props.onMergeMethod(m) : setMethodPick(m))
-    let mergeSeq = 0
-    // the pdf being compared with this one while its plan is worked out, and how far that is: the
-    // server draws every page of both, which takes a few seconds a dozen pages
-    const [comparing, setComparing] = createSignal<{ name: string; id: string; method: MergeMethod } | null>(null)
-    const [compared, setCompared] = createSignal<CompareProgress | undefined>()
-    // how long the ai has been matching: neither how far it is nor the time left is known
-    const [aiElapsed, setAiElapsed] = createSignal(0)
-    let compareFirst: CompareSample | undefined
-    // stops the running match's timer (its poll, or the ai's clock)
-    let stopTimer: (() => void) | undefined
-    /** Stop the comparison running now, if any: its plan is dropped when it comes back. */
-    const stopComparing = () => {
-        const c = comparing()
-        if (!c) return
-        setComparing(null)
-        stopTimer?.()
-        void api.pdfMergeStop(c.id).catch(() => {})
+    // the id of the match of this pdf with a newer one, when this view holds it: it outlives the view
+    // (running/mergeMatches.ts), so leaving the page and coming back finds it where it was
+    const [holds, setHolds] = createSignal<string | undefined>()
+    const match = createMemo(() => mergeMatchById(holds()))
+    const comparing = () => {
+        const m = match()
+        return m && !m.outcome ? m : undefined
     }
+    /** Forget the match, and stop it on the server when it still compares. */
+    const dropMatch = () => {
+        const id = untrack(holds)
+        if (id) endMergeMatch(id)
+        setHolds(undefined)
+    }
+    /** Let go of the match, which runs on, with a merge laid out kept as it stands. */
+    const leaveMatch = () =>
+        untrack(() => {
+            const id = holds()
+            const now = staged()
+            if (id) releaseMergeMatch(id, merging() && now ? { staged: now, before: beforeMerge } : undefined)
+            setHolds(undefined)
+            laidOut = undefined
+        })
     const endMerge = () => {
         const m = merging()
         if (m) releasePdfBytes(m.key)
         setMerging(null)
     }
     const closePageEditor = () => {
-        stopComparing()
+        dropMatch()
+        leavePageEditor()
+    }
+    /** The sorter goes, and its match stays. */
+    const leavePageEditor = () => {
         readSeq++
         setReadingPages(false)
         dropUndos()
         endMerge()
         setStaged(null)
     }
-    // the tab closing or the view moving to another file ends a match still running
-    onCleanup(closePageEditor)
+    // another page came to the front: App ends the match when the pdf's tab closes for good
+    onCleanup(() => {
+        // one being saved is ended by that save, or waits again when it fails
+        leaveMatch()
+        leavePageEditor()
+    })
     const stage = (next: Staged[]) => {
         setStaged(next)
         setStagedDirty(true)
@@ -1835,11 +1858,8 @@ const BookView: Component<BookViewProps> = props => {
     let beforeMerge: Staged[] = []
     const mergeNote = createMemo(() => {
         const c = comparing()
-        if (c?.method === 'ai') return aiReadout(c.name, aiElapsed())
-        if (c) {
-            const p = compared()
-            return compareReadout(c.name, p, p && compareEtaMs(compareFirst, Date.now(), p))
-        }
+        if (c?.method === 'ai') return aiReadout(c.source.name, c.elapsedMs)
+        if (c) return compareReadout(c.source.name, c.progress, c.progress && compareEtaMs(c.first, Date.now(), c.progress))
         const m = merging()
         return m ? mergeSummary(m.name, !!m.matched, staged() ?? []) : undefined
     })
@@ -1849,107 +1869,93 @@ const BookView: Component<BookViewProps> = props => {
         const file = pdfFile()
         if (file) notePages(file)
     })
-    type Matched = { plan: Awaited<ReturnType<typeof api.pdfMergePlan>>; data: string } | { error: Error } | undefined
-    /** Ask the server to match the pages of `name` with the open PDF by `method`, while the head says
-     *  how it goes. Undefined when it was stopped meanwhile: a late answer is dropped. */
-    const runMatch = async (name: string, getData: () => Promise<string>, method: MergeMethod): Promise<Matched> => {
+    /** Match the pages of `f` with the open PDF by `method`, while the head says how it goes. */
+    const mergeIn = (f: File, method?: MergeMethod) => {
         const file = pdfFile()
-        if (!file) return undefined
-        const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
-        setComparing({ name, id, method })
-        setCompared(undefined)
-        setAiElapsed(0)
-        compareFirst = undefined
-        const stillComparing = () => comparing()?.id === id
-        const started = Date.now()
-        const timer = setInterval(
-            () => {
-                if (method === 'ai') return setAiElapsed(Date.now() - started)
-                void api.pdfMergeProgress(id).then(
-                    p => {
-                        if (!stillComparing()) return
-                        if (p.total > 0 && !compareFirst) compareFirst = { at: Date.now(), done: p.done }
-                        setCompared(p)
-                    },
-                    // a missed poll is caught up by the next one
-                    () => {},
-                )
-            },
-            method === 'ai' ? AI_CLOCK_MS : COMPARE_POLL_MS,
-        )
-        stopTimer = () => clearInterval(timer)
-        try {
-            const data = await getData()
-            // stopped while the file was read: the stop is sent, so no plan is asked for
-            if (!stillComparing()) return undefined
-            const plan = await api.pdfMergePlan(file, { data, name }, { id, method })
-            // stopped while it ran: the sorter has closed, or another match owns it
-            if (!stillComparing()) return undefined
-            // the plan is of the pdf on disk now, and the grid still draws what was read when the sorter
-            // opened: read it again unless the pages are those of the last plan. Almost every tile of a merge
-            // is a page of the newer pdf, so redrawing the few old ones costs little; a pdf reordered at
-            // the same length must not show the old pictures.
-            readAgainUnless(file, plan.of)
-            return { plan, data }
-        } catch (e) {
-            return stillComparing() ? { error: e as Error } : undefined
-        } finally {
-            clearInterval(timer)
-            if (stillComparing()) setComparing(null)
-        }
+        // `closed`: a file dialog can answer after the reader went, and nothing would let go of that match
+        if (closed || !file || savingPages() || comparing() || readingPages()) return
+        if (!/\.pdf$/i.test(f.name)) return void pushToast('only a pdf can be merged in')
+        if (waitingMerge(file)) return void pushToast('this pdf has a merge open already; press cancel to go to it')
+        const id = startMergeMatch(file, f, method ?? mergeMethod(), api, base64Of)
+        if (!id) return void pushToast('another pane is merging into this pdf, or a merge of it is being saved')
+        setHolds(id)
     }
-    /** Plan the merge of `f` into the open PDF and lay the result out in the sorter, unsaved. */
-    const mergeIn = async (f: File, method?: MergeMethod) => {
-        if (!pdfFile() || savingPages() || comparing() || readingPages()) return
-        if (!/\.pdf$/i.test(f.name)) return pushToast('only a pdf can be merged in')
-        const use: MergeMethod = method ?? mergeMethod()
-        let bytes = new Uint8Array()
-        const r = await runMatch(
-            f.name,
-            async () => {
-                bytes = new Uint8Array(await f.arrayBuffer())
-                return base64Of(f)
-            },
-            use,
-        )
-        if (!r) return
-        if ('error' in r) {
+    /** What the match found, laid out in the sorter, unsaved; or why it failed. */
+    const layOut = (file: string, { source, method, startedAt, draft }: MergeMatch, outcome: MergeOutcome) => {
+        if (!outcome.ok) {
+            dropMatch()
             // the ai could not match: the algorithm can, on the same picked file
             // the ai's failure stays until dismissed or the sorter closes, for someone who looked away
-            const id = pushFailureToast(r.error.message, r.error, {
-                ...(use === 'ai' ? { ttl: 0 } : {}),
+            const id = pushFailureToast(outcome.error.message, outcome.error, {
+                ...(method === 'ai' ? { ttl: 0 } : {}),
                 action:
-                    use === 'ai'
+                    method === 'ai'
                         ? {
                               label: 'use the algorithm',
                               onClick: () => {
                                   if (!staged() || merging()) return
                                   // matching again would replace pages changed by hand since
                                   if (stagedDirty()) return void pushToast('save or cancel these changes first')
-                                  void mergeIn(f, 'algorithm')
+                                  mergeIn(source, 'algorithm')
                               },
                           }
                         : undefined,
             })
-            if (use === 'ai') undoToasts.push(id)
+            if (method === 'ai') undoToasts.push(id)
             return
         }
+        const { plan, bytes, data } = outcome
+        // the pages were read after the match began and are not the ones it matched: the pdf changed while
+        // nobody looked, so the plan is of pages that are gone
+        if (pagesReadAt > startedAt && pagesOf !== plan.of) {
+            if (draft) pushToast(`${basename(file)} changed since its pages were laid out, so they are matched again`)
+            return mergeAgain(source, method)
+        }
+        // the plan is of the pdf on disk now, and the grid still draws what was read when the sorter
+        // opened: read it again unless the pages are those of the last plan. Almost every tile of a merge
+        // is a page of the newer pdf, so redrawing the few old ones costs little; a pdf reordered at
+        // the same length must not show the old pictures.
+        readAgainUnless(file, plan.of)
         // the sorter was untouched when the merge started (the button is off while dirty, and the editor is
         // held while matching), so it was every page of the pdf the plan names, which may have changed on disk
-        beforeMerge = plainPages(r.plan)
+        beforeMerge = draft?.before ?? plainPages(plan)
         endMerge()
-        const key = `::merge/${++mergeSeq}/${f.name}`
+        const key = `::merge/${++mergeSeq}/${source.name}`
         holdPdfBytes(key, bytes)
-        setMerging({ key, name: f.name, data: r.data, matched: r.plan.kept + r.plan.updated })
-        pagesOf = r.plan.of
-        stage(stagedOfPlan(r.plan.steps))
+        setMerging({ key, name: source.name, data, matched: plan.kept + plan.updated })
+        pagesOf = plan.of
+        // come back to, it is as it was left
+        stage(draft?.staged ?? stagedOfPlan(plan.steps))
     }
+    const mergeAgain = (source: File, method: MergeMethod) => {
+        dropMatch()
+        mergeIn(source, method)
+    }
+    // laid out once the sorter is open and its pages are read; a match laid out stays until the merge is
+    // saved, undone or cancelled, so looking at another page does not lose it
+    let laidOut: string | undefined
+    createEffect(() => {
+        const file = pdfFile()
+        const m = match()
+        if (!file || !m?.outcome || m.file !== file || laidOut === m.id || !staged() || readingPages()) return
+        laidOut = m.id
+        const outcome = m.outcome
+        untrack(() => layOut(file, m, outcome))
+    })
+    // this pdf has a match that no view shows, from another visit or a pane that closed: the sorter opens on it
+    let passedOver: string | undefined
+    createEffect(() => {
+        const m = waitingMerge(pdfFile())
+        if (!m || m.id === passedOver || !counted() || staged()) return
+        untrack(openPageEditor)
+    })
     const undoMerge = () => {
         // their undo no longer applies to the pages put back
         dropUndos()
         setStaged(beforeMerge)
         setStagedDirty(false)
         endMerge()
+        dropMatch()
         // the pdf may have changed while the merge was laid out
         void readOpenPages()
     }
@@ -2227,6 +2233,9 @@ const BookView: Component<BookViewProps> = props => {
         const list = staged()
         if (!list || savingPages() || readingPages()) return
         setSavingPages(true)
+        // this view may be gone when the answer comes, and another one hold a newer match
+        const matchId = holds()
+        if (matchId) savingMergeMatch(matchId, true)
         try {
             const file = pdfFile()
             if (file) {
@@ -2257,9 +2266,11 @@ const BookView: Component<BookViewProps> = props => {
                 await saveRows(list)
                 props.onChange()
             }
+            if (matchId) endMergeMatch(matchId)
             setLeaf(0)
             closePageEditor()
         } catch (e) {
+            if (matchId) savingMergeMatch(matchId, false)
             pushFailureToast(`couldn't save the pages: ${(e as Error).message}`, e)
             await afterFailedSave()
         } finally {
@@ -2678,7 +2689,7 @@ const BookView: Component<BookViewProps> = props => {
                             canBlank={!!pdfFile()}
                             canMerge={!!pdfFile()}
                             note={mergeNote()}
-                            onMerge={f => void mergeIn(f)}
+                            onMerge={f => mergeIn(f)}
                             onUndoMerge={merging() ? undoMerge : undefined}
                             dirty={stagedDirty()}
                             busy={savingPages()}

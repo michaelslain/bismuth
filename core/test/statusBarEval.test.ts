@@ -148,7 +148,7 @@ describe('evaluateStatusBar', () => {
         gates[1]()
         gates[0]()
         const out = await p
-        expect(out.map(s => s.text)).toEqual(['first', 'second'])
+        expect(out.filter(s => !s.builtin).map(s => s.text)).toEqual(['first', 'second'])
     })
     test('a query over a links base, filtered on the reason, uses the deny list it is given', async () => {
         const dir = tempDir('sblinks-')

@@ -1,7 +1,7 @@
 // core/test/transcribeJobRoutes.test.ts — the four /transcribe/job routes against a real server,
 // and the in-process (iPad) backend's answers. Engines are faked.
 import { afterEach, expect, test } from 'bun:test'
-import { copyFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PDFDocument } from 'pdf-lib'
 import { createServer } from '../src/server'
@@ -115,9 +115,63 @@ test('a hidden file is forbidden to a restricted caller on all four job routes a
     })
 })
 
-test('the in-process backend answers the posts 503 and the get null', async () => {
+test('the jobs list holds what runs now, and leaves a hidden file out for a restricted caller', async () => {
+    let release = () => {}
+    const held = new Promise<void>(r => (release = r))
+    setTranscribeEngines({
+        onDevice: async (_a, _k, p) => {
+            await held
+            return [{ page: p![0], text: 'x', confidence: 0.9 }]
+        },
+    })
+    await withServer({ 'p.pdf.md': '---\nvisibility: hidden\n---\n' }, async (api, vault) => {
+        copyFileSync(join(vault, 'p.pdf'), join(vault, 'q.pdf'))
+        const files = async (restricted?: boolean) =>
+            ((await (await api.get('/transcribe/jobs', restricted)).json()) as { file: string }[]).map(j => j.file)
+        expect(await files()).toEqual([])
+        await api.post('/transcribe/job', { file: 'p.pdf', engine: 'on-device' })
+        await api.post('/transcribe/job', { file: 'q.pdf', engine: 'on-device' })
+        expect((await files()).sort()).toEqual(['p.pdf', 'q.pdf'])
+        expect(await files(true)).toEqual(['q.pdf'])
+        release()
+        await transcribeJobSettled('p.pdf')
+        await transcribeJobSettled('q.pdf')
+        expect(await files()).toEqual([])
+    })
+})
+
+test('a hidden file moved away while its job runs shows its job to the app alone', async () => {
+    let release = () => {}
+    const gate = new Promise<void>(r => (release = r))
+    const begun = Promise.withResolvers<void>()
+    setTranscribeEngines({
+        onDevice: async (_a, _k, p) => {
+            begun.resolve()
+            await gate
+            return [{ page: p![0], text: 'x', confidence: 0.9 }]
+        },
+    })
+    await withServer({ 'p.pdf.md': '---\nvisibility: hidden\n---\n' }, async (api, vault) => {
+        await api.post('/transcribe/job', { file: 'p.pdf', engine: 'on-device' })
+        await begun.promise
+        renameSync(join(vault, 'p.pdf'), join(vault, 'moved.pdf'))
+        renameSync(join(vault, 'p.pdf.md'), join(vault, 'moved.pdf.md'))
+        // the agent asks for the first time now, so no list of its own still names the old path
+        expect(await (await api.get('/transcribe/jobs', true)).json()).toEqual([])
+        expect((await api.get('/transcribe/job?file=p.pdf', true)).status).toBe(403)
+        expect((await api.post('/transcribe/job', { file: 'p.pdf' }, true)).status).toBe(403)
+        expect((await api.post('/transcribe/job/math', { file: 'p.pdf', choice: 'fast' }, true)).status).toBe(403)
+        expect((await api.post('/transcribe/job/cancel', { file: 'p.pdf' }, true)).status).toBe(403)
+        expect((await (await api.get('/transcribe/job?file=p.pdf')).json()).state).toBe('running')
+        release()
+        await transcribeJobSettled('p.pdf')
+    })
+})
+
+test('the in-process backend answers the posts 503, the get null and an empty list', async () => {
     const be = createLocalBackend({ vault: makeVault({}) } as Parameters<typeof createLocalBackend>[0])
     expect(await be.dispatch('GET', '/transcribe/job?file=p.pdf', undefined)).toBeNull()
+    expect(await be.dispatch('GET', '/transcribe/jobs', undefined)).toEqual([])
     for (const path of ['/transcribe/job', '/transcribe/job/cancel', '/transcribe/job/math'])
         await expect(be.dispatch('POST', path, { file: 'p.pdf' })).rejects.toMatchObject({
             code: 'VISION_UNAVAILABLE',

@@ -3715,6 +3715,10 @@
         "builtin": "connection"
       },
       {
+        "builtin": "running",
+        "align": "right"
+      },
+      {
         "builtin": "inbox",
         "align": "right"
       },

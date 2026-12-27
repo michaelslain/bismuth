@@ -7,6 +7,8 @@ import PlainButton from '../ui/PlainButton'
 import Text from '../ui/Text'
 import Caret from '../ui/Caret'
 import { InboxIndicator } from './InboxIndicator'
+import RunningIndicator from './RunningIndicator'
+import type { RunningJob } from '../running/runningWork'
 import DictationReadout, { type DictationReadoutProps } from './DictationReadout'
 import StatusSegment from './StatusSegment'
 import type { DaemonState } from '../daemon/daemonState'
@@ -17,7 +19,7 @@ import styles from './StatusBar.module.css'
 // (issue #10 — the focused file's full absolute path, or `vaultPath // label` for a sentinel
 // pane), connection health (serverVersion's ConnectionState), and right-aligned daemon + inbox
 // indicators, closed by a blinking `_` caret. It renders an ordered segment list (`segments`, from
-// `GET /status-bar`) whose builtins are today's four readouts; it owns no signal and never fetches; `onCopyLocation` is the
+// `GET /status-bar`) whose builtins are the readouts below; it owns no signal and never fetches; `onCopyLocation` is the
 // click-to-copy callback that stays in App.tsx because it pushes toasts, which a presentational
 // component must not do, and `onOpenInbox` for the same reason (it opens a tab).
 //
@@ -56,7 +58,7 @@ const DAEMON_TEXT: Record<DaemonState, string> = {
 }
 
 // Today's layout as data, derived from core's defaults so the two never drift. Ids are core's
-// (s0..s3); rendering is keyed by position (<Index>), so a refetch that returns the same layout
+// (s0, s1, …); rendering is keyed by position (<Index>), so a refetch that returns the same layout
 // patches text in place instead of remounting.
 const DEFAULT_SEGMENTS: StatusSegmentData[] = normalizeStatusBar(undefined).map(i => ({
     id: i.id,
@@ -76,9 +78,12 @@ export function StatusBar(props: {
     onCopyLocation: () => void
     onOpenInbox: () => void
     /** Ordered segments from GET /status-bar. Undefined = today's default layout
-     *  (location, connection | inbox, daemon) — every existing story passes nothing and must not
-     *  change. */
+     *  (location, connection | running, inbox, daemon). */
     segments?: StatusSegmentData[]
+    /** What the app is doing in the background now. Unset: nothing. */
+    running?: readonly RunningJob[]
+    /** A row of the running list was picked: open what that work belongs to. */
+    onOpenRunning?: (job: RunningJob) => void
     /** Set while dictation is on: its level and the key that stops it. */
     dictation?: DictationReadoutProps
     onRunCommand?: (commandId: string) => void
@@ -128,6 +133,7 @@ export function StatusBar(props: {
         </Show>
         </>
     )
+    const running = () => <RunningIndicator jobs={props.running ?? []} onOpen={job => props.onOpenRunning?.(job)} />
     const inbox = () => (
         <>
         {/* INBOX SITS BEFORE THE DAEMON, so the daemon status can be the last thing on the
@@ -198,6 +204,7 @@ export function StatusBar(props: {
         <Switch>
             <Match when={segment().builtin === 'location'}>{location()}</Match>
             <Match when={segment().builtin === 'connection'}>{connection()}</Match>
+            <Match when={segment().builtin === 'running'}>{running()}</Match>
             <Match when={segment().builtin === 'inbox'}>{inbox()}</Match>
             <Match when={segment().builtin === 'daemon'}>{daemon()}</Match>
             <Match when={!segment().builtin}>

@@ -17,18 +17,18 @@ test('every canonical name is covered exactly once — mapped XOR declared missi
     expect({ uncovered, both }).toEqual({ uncovered: [], both: [] })
 })
 
-test('ICON_MAP has no stray entries beyond the canonical 148', () => {
+test('ICON_MAP has no stray entries beyond the canonical 149', () => {
     const names = new Set(ICON_NAMES)
     const stray = Object.keys(ICON_MAP).filter(n => !names.has(n))
     expect(stray).toEqual([])
 })
 
-test('counts: 146 slug entries, 2 custom, 0 known-missing', () => {
+test('counts: 147 slug entries, 2 custom, 0 known-missing', () => {
     const entries = Object.values(ICON_MAP)
-    expect(entries.filter(e => e.kind === 'slug').length).toBe(146)
+    expect(entries.filter(e => e.kind === 'slug').length).toBe(147)
     expect(entries.filter(e => e.kind === 'custom').length).toBe(2)
     expect(KNOWN_MISSING.length).toBe(0)
-    // 146 + 2 + 0 === 148, the whole canonical set, asserted directly rather than trusting addition.
+    // 147 + 2 + 0 === 149, the whole canonical set, asserted directly rather than trusting addition.
     expect(entries.length + KNOWN_MISSING.length).toBe(ICON_NAMES.length)
 })
 
