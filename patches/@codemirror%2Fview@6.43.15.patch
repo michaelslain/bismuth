@@ -1,0 +1,118 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index a75cdaf6caef51a98adee80a57536a9ca12a1e85..f37a1cce5d0fe7d9902b85c661f621717ec41c88 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -3094,6 +3094,15 @@ class DocView {
+             hasSelection(dom, this.view.observer.selectionRange) && !(activeElt && dom.contains(activeElt));
+         if (!(focused || fromPointer || selectionNotFocus))
+             return;
++        // A selection the browser drew inside a widget of a read-only editor
++        // (words in a table of a chat message) is not this editor's: an update,
++        // such as more text arriving, leaves it as it is
++        if (selectionNotFocus && !fromPointer) {
++            let anchorNode = this.view.observer.selectionRange.anchorNode;
++            let context = anchorNode && this.tile.nearest(anchorNode);
++            if (context && context.isWidget() && context.widget.ignoreEvent(new Event("selectionchange")))
++                return;
++        }
+         let force = this.forceSelection;
+         this.forceSelection = false;
+         let main = this.view.state.selection.main, anchor, head;
+@@ -3930,7 +3939,7 @@ class InlineCoordsScan {
+     scan(positions, getRects, recursed = false) {
+         let lo = 0, hi = positions.length - 1, seen = new Set();
+         let bidi = this.bidiIn(positions[0], positions[hi]);
+-        let above, below;
++        let above, below, skipped = false;
+         let closestI = -1, closestDx = 1e9, closestRect;
+         // Because, when the content is bidirectional, a regular binary
+         // search is hard to perform (the content order does not
+@@ -3966,6 +3975,12 @@ class InlineCoordsScan {
+                     // Ignore empty rectangles when there are other rectangles
+                     if (rect.width == 0 && rects.length > 1)
+                         continue;
++                    // Text hidden with font-size 0 has a sizeless rectangle on the
++                    // baseline, which says nothing about where the line is
++                    if (rect.width == 0 && rect.height == 0 && !this.allSizeless) {
++                        skipped = true;
++                        continue;
++                    }
+                     if (rect.bottom < this.y) {
+                         if (!above || above.bottom < rect.bottom)
+                             above = rect;
+@@ -3997,8 +4012,15 @@ class InlineCoordsScan {
+         // If no element with y overlap is found, find the nearest element
+         // on the y axis, move this.y into it, and retry the scan.
+         if (!closestRect) {
+-            if (!below && !above)
++            if (!below && !above) {
++                // Nothing but hidden text here (an empty quote row): its own
++                // rectangles are all there is to go by
++                if (skipped) {
++                    this.allSizeless = true;
++                    return this.scan(positions, getRects, recursed);
++                }
+                 return { i: 0, after: false };
++            }
+             let side = above && (!below || (this.y - above.bottom < below.top - this.y)) ? above : below;
+             this.y = (side.top + side.bottom) / 2;
+             return this.scan(positions, getRects, true);
+diff --git a/dist/index.js b/dist/index.js
+index bda68ef32c8741c3c3f85bcf877953496ccf6e20..bcbaee44c947429739a1de1f4ed14d0e2cb82803 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -3090,6 +3090,15 @@ class DocView {
+             hasSelection(dom, this.view.observer.selectionRange) && !(activeElt && dom.contains(activeElt));
+         if (!(focused || fromPointer || selectionNotFocus))
+             return;
++        // A selection the browser drew inside a widget of a read-only editor
++        // (words in a table of a chat message) is not this editor's: an update,
++        // such as more text arriving, leaves it as it is
++        if (selectionNotFocus && !fromPointer) {
++            let anchorNode = this.view.observer.selectionRange.anchorNode;
++            let context = anchorNode && this.tile.nearest(anchorNode);
++            if (context && context.isWidget() && context.widget.ignoreEvent(new Event("selectionchange")))
++                return;
++        }
+         let force = this.forceSelection;
+         this.forceSelection = false;
+         let main = this.view.state.selection.main, anchor, head;
+@@ -3926,7 +3935,7 @@ class InlineCoordsScan {
+     scan(positions, getRects, recursed = false) {
+         let lo = 0, hi = positions.length - 1, seen = new Set();
+         let bidi = this.bidiIn(positions[0], positions[hi]);
+-        let above, below;
++        let above, below, skipped = false;
+         let closestI = -1, closestDx = 1e9, closestRect;
+         // Because, when the content is bidirectional, a regular binary
+         // search is hard to perform (the content order does not
+@@ -3962,6 +3971,12 @@ class InlineCoordsScan {
+                     // Ignore empty rectangles when there are other rectangles
+                     if (rect.width == 0 && rects.length > 1)
+                         continue;
++                    // Text hidden with font-size 0 has a sizeless rectangle on the
++                    // baseline, which says nothing about where the line is
++                    if (rect.width == 0 && rect.height == 0 && !this.allSizeless) {
++                        skipped = true;
++                        continue;
++                    }
+                     if (rect.bottom < this.y) {
+                         if (!above || above.bottom < rect.bottom)
+                             above = rect;
+@@ -3993,8 +4008,15 @@ class InlineCoordsScan {
+         // If no element with y overlap is found, find the nearest element
+         // on the y axis, move this.y into it, and retry the scan.
+         if (!closestRect) {
+-            if (!below && !above)
++            if (!below && !above) {
++                // Nothing but hidden text here (an empty quote row): its own
++                // rectangles are all there is to go by
++                if (skipped) {
++                    this.allSizeless = true;
++                    return this.scan(positions, getRects, recursed);
++                }
+                 return { i: 0, after: false };
++            }
+             let side = above && (!below || (this.y - above.bottom < below.top - this.y)) ? above : below;
+             this.y = (side.top + side.bottom) / 2;
+             return this.scan(positions, getRects, true);

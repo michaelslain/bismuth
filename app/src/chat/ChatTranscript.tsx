@@ -481,6 +481,7 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
                     ref={list!}
                     data-chat-list
                     onScroll={onListScroll}
+                    onMouseDown={() => setSelReply(null) /* it would sit over the next selection */}
                     onMouseUp={onListMouseUp}
                 >
                     <Show when={props.items.length === 0 && empty()}>

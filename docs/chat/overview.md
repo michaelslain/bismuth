@@ -223,7 +223,7 @@ The claim to tighten is [[Proposal#L12]]; the evidence sits in [[Proposal#L3-L8]
 
 ## How do I edit a table in a message?
 
-A table you type or paste in the message box renders as the same editable grid a note shows: click a cell to edit it, and the change lands in the message text that Enter sends. A table in a reply stays read-only.
+A table you type or paste in the message box renders as the same editable grid a note shows: click a cell to edit it, and the change lands in the message text that Enter sends. A table in a reply is read-only: drag over its words to select them, click a link in it to open it, and drag a column's `|` or press `∞` to change its width.
 
 ## What goes wrong?
 

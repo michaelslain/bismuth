@@ -16,10 +16,12 @@ import {
     StateEffect,
     Facet,
     Annotation,
+    type Extension,
 } from '@codemirror/state'
 import { TASK_LINE } from '../bases/taskLine'
 import { findBareUrls } from './urls'
 import { openExternalUrl } from '../appWindow'
+import { openOnRelease } from './linkPress'
 import { openNote } from '../ui/openNote'
 
 // A disk-pulled reload is annotated so the autosave listener skips it — otherwise reloading an
@@ -306,35 +308,32 @@ export function cardDoneFold(path: string) {
     ]
 }
 
-// Click a wikilink / markdown-link / bare URL inside the card editor → navigate, matching the
-// note editor. Returns false for any other click so livePreview can place the cursor / toggle a
-// task. Mirrors Editor.tsx's mousedown link handling (filename-based wikilink open).
-export function navigateOnLinkClick(e: MouseEvent, view: EditorView): boolean {
-    if (e.button !== 0) return false
+// What a click on a wikilink / markdown link / bare URL inside the card editor opens, matching the
+// note editor, or null for any other click, so livePreview can place the cursor / toggle a task.
+function cardLinkUnder(e: MouseEvent, view: EditorView): (() => void) | null {
     const pos = view.posAtCoords({ x: e.clientX, y: e.clientY }, false)
-    if (pos == null) return false
+    if (pos == null) return null
     const line = view.state.doc.lineAt(pos)
     // `(?<!!)` skips embeds (`![[...]]`) — those are media, not links.
     for (const m of line.text.matchAll(/(?<!!)\[\[([^\]]+?)\]\]/g)) {
         const s = line.from + (m.index ?? 0)
         if (pos >= s && pos <= s + m[0].length) {
             const { target } = splitWikilinkInner(m[1])
-            openNote(target.endsWith('.md') ? target : `${target}.md`)
-            return true
+            return () =>
+                openNote(target.endsWith('.md') ? target : `${target}.md`)
         }
     }
     for (const m of line.text.matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)) {
         const s = line.from + (m.index ?? 0)
-        if (pos >= s && pos <= s + m[0].length) {
-            void openExternalUrl(m[2])
-            return true
-        }
+        if (pos >= s && pos <= s + m[0].length)
+            return () => void openExternalUrl(m[2])
     }
     for (const { start, end, url } of findBareUrls(line.text)) {
-        if (pos >= line.from + start && pos <= line.from + end) {
-            void openExternalUrl(url)
-            return true
-        }
+        if (pos >= line.from + start && pos <= line.from + end)
+            return () => void openExternalUrl(url)
     }
-    return false
+    return null
 }
+
+/** Clicking a link in a card opens it, like in the note editor. */
+export const cardLinkClicks: Extension = openOnRelease(cardLinkUnder)

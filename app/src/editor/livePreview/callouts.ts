@@ -1,4 +1,5 @@
 // app/src/editor/livePreview/callouts.ts
+import { selectFromLinks } from '../selectFromLinks'
 import {
     Decoration,
     type DecorationSet,
@@ -172,6 +173,7 @@ class CalloutWidget extends WidgetType {
         wrap.innerHTML = sanitizeHtml(
             renderCalloutHtml(this.header, bodyHtml, titleHtml),
         )
+        selectFromLinks(wrap)
         ;(wrap as CalloutWrap)._unbox = typeCallouts(wrap)
         ;(wrap as CalloutWrap)._untype = typeCalloutTables(wrap)
         ;(wrap as CalloutWrap)._undraw = drawDiagrams(wrap)

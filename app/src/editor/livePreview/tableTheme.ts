@@ -122,6 +122,9 @@ export const tableTheme: ThemeSpec = {
         cursor: 'col-resize',
         'pointer-events': 'auto',
     },
+    // A read-only table's text is there to select, so the strip stays inside the cell padding and
+    // never covers a cell's first letter.
+    '.cm-table-readonly .cm-col-resize': { width: '9px' },
     // The grip is a FULL-HEIGHT, 1px accent line sitting exactly on the column's `|`, shown only
     // while the pointer is on its hit strip or dragging it. At rest, and on plain table hover, it
     // is transparent: the typed `|` already marks every boundary, and a grip there too drew each

@@ -21,7 +21,7 @@
 // releases the session before restoring the real WebSocket: a leaked global would corrupt every
 // story loaded afterwards in the same Storybook session.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { expect, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, waitFor, within } from 'storybook/test'
 import { onCleanup } from 'solid-js'
 import { ChatView } from './ChatView'
 import {
@@ -738,6 +738,116 @@ export const TableMessage: Story = {
         expectProseFace(cell)
         const callout = canvasElement.querySelector('.callout')
         await expect(callout).not.toBeNull()
+    },
+}
+
+const LINKED_REPLY = [
+    'Start with [the NOAA tides tutorial](https://oceanservice.noaa.gov/education/tutorial_tides/), then read [how the Moon pulls the sea](https://en.wikipedia.org/wiki/Tide) for the maths behind it.',
+    '',
+    '[Tide tables](https://tidesandcurrents.noaa.gov/) list the next high and low water at a harbour, and the raw numbers are at https://tidesandcurrents.noaa.gov/stations.html if you want to plot them.',
+    '',
+    '- **Spring tides** come at new and full moon, as [this page](https://en.wikipedia.org/wiki/Spring_tide) shows.',
+    '- **Neap tides** come a week later and are smaller.',
+    '',
+    '| place | range | source |',
+    '| --- | --- | --- |',
+    '| Bay of Fundy | 16 metres | [Bay of Fundy](https://en.wikipedia.org/wiki/Bay_of_Fundy) |',
+    '| Mediterranean | under half a metre | [Mediterranean Sea](https://en.wikipedia.org/wiki/Mediterranean_Sea) |',
+    '',
+    'Say if you want this for one harbour.',
+].join('\n')
+
+/** A reply full of web links: drag from, to or across one to select its text, click one to open it.
+ *  A drag that starts on a link selects its text and opens nothing. */
+export const LinkedReply: Story = {
+    render: () => (
+        <div style={{ height: STORY_H, width: '100%' }}>
+            <FakeSocketChat
+                chatId="story-chat-links"
+                frames={[
+                    ...SESSION_OPEN,
+                    {
+                        type: 'user-message',
+                        text: 'What should I read about how tides work?',
+                    },
+                    { type: 'assistant-text', text: LINKED_REPLY },
+                    {
+                        type: 'result',
+                        isError: false,
+                        numTurns: 1,
+                        costUsd: 0.0012,
+                    },
+                    { type: 'done' },
+                ]}
+            />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        const link = await waitFor(() => {
+            const el = [
+                ...canvasElement.querySelectorAll<HTMLElement>(
+                    '[data-chat-bubble] .cm-link',
+                ),
+            ].find(l => l.textContent === 'how the Moon pulls the sea')
+            if (!el) throw new Error('links not rendered yet')
+            return el
+        })
+        const opened: string[] = []
+        const realOpen = window.open
+        window.open = url => {
+            opened.push(String(url))
+            return null
+        }
+        try {
+            const r = link.getBoundingClientRect()
+            const at = (x: number, buttons = 1) => ({
+                clientX: x,
+                clientY: r.top + r.height / 2,
+                button: 0,
+                buttons,
+                detail: 1,
+            })
+            // Drag from inside the link past its end: text is selected and nothing opens.
+            await fireEvent.mouseDown(link, at(r.left + 2))
+            await fireEvent.mouseMove(link, at(r.right + 40))
+            await fireEvent.mouseUp(link, at(r.right + 40, 0))
+            await fireEvent.click(link, at(r.right + 40, 0))
+            await expect(window.getSelection()?.toString()).toContain(
+                'how the Moon pulls the sea',
+            )
+            await expect(opened).toEqual([])
+            // A press alone opens nothing either; the release does.
+            await fireEvent.mouseDown(link, at(r.left + 20))
+            await expect(opened).toEqual([])
+            await fireEvent.mouseUp(link, at(r.left + 20, 0))
+            await fireEvent.click(link, at(r.left + 20, 0))
+            await expect(opened).toEqual(['https://en.wikipedia.org/wiki/Tide'])
+            // A list line hides its `**` and link markup; a double click still finds its own word.
+            const item = [
+                ...canvasElement.querySelectorAll<HTMLElement>('.cm-li'),
+            ].find(l => l.textContent?.includes('Neap tides'))!
+            const words = [...item.childNodes].find(n =>
+                n.textContent?.includes('come a week'),
+            )!
+            const range = document.createRange()
+            const start = words.textContent!.indexOf('smaller')
+            range.setStart(words, start)
+            range.setEnd(words, start + 7)
+            const w = range.getBoundingClientRect()
+            const onWord = {
+                clientX: w.left + w.width / 2,
+                clientY: w.top + 3,
+                button: 0,
+                buttons: 1,
+                detail: 2,
+            }
+            await fireEvent.mouseDown(item, onWord)
+            await fireEvent.mouseUp(item, { ...onWord, buttons: 0 })
+            await expect(window.getSelection()?.toString()).toBe('smaller')
+            window.getSelection()?.removeAllRanges()
+        } finally {
+            window.open = realOpen
+        }
     },
 }
 

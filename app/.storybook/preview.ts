@@ -109,7 +109,11 @@ const disposeTooltipHost = render(() => createComponent(TooltipHost, {}), toolti
 // The app glides every mouse-wheel notch through one window listener (index.tsx); every story
 // gets the same, so a scrolling surface feels here as it does in the app.
 import { installSmoothWheel } from '../src/smoothScroll'
+import { installExternalLinkGuard } from '../src/externalLinks'
+import { openExternalUrl } from '../src/appWindow'
 const uninstallSmoothWheel = installSmoothWheel()
+// As app/src/index.tsx does: a web link opens a new tab instead of replacing the story.
+installExternalLinkGuard(url => void openExternalUrl(url))
 
 // Vite keeps ONE dispose callback per module (a second call replaces the first), so every
 // cleanup of this file goes in this one.

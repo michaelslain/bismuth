@@ -47,6 +47,7 @@ import {
     TABLE_FIND_MATCH_CLASS,
     TABLE_FIND_ACTIVE_CLASS,
 } from './tableWidget'
+import { readOnlyCell } from './tableWidget/readOnlyCell'
 import { activeTableField } from './tableState'
 import { findExtension } from './findPanel'
 import { history, undo, redo } from '@codemirror/commands'
@@ -1640,4 +1641,53 @@ describe('widths across a column drag', () => {
             localStorage.setItem(storeKey, '{}')
         })
     }
+})
+
+describe('a table in a read-only view', () => {
+    const DOC = '| a | b |\n| - | - |\n| one | see [[Target]] |'
+    const press = (el: Element, type: string, x: number, init: MouseEventInit = {}) =>
+        el.dispatchEvent(
+            new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, detail: 1, ...init }),
+        )
+
+    test('it has no control that edits it, and a press edits no cell', () => {
+        const view = mount(DOC, [EditorState.readOnly.of(true)])
+        expect(view.dom.querySelector('.cm-table-add-col, .cm-table-add-row')).toBeNull()
+        expect(view.dom.querySelector('.cm-col-drag, .cm-row-drag')).toBeNull()
+        const cell = view.dom.querySelectorAll('[data-cell]')[2]
+        press(cell, 'mousedown', 0)
+        expect(view.dom.querySelector('[data-editing="1"]')).toBeNull()
+        // The host's own menu (reply, copy) opens instead of the table's.
+        let menus = 0
+        const onMenu = () => menus++
+        window.addEventListener('bismuth-context-menu', onMenu)
+        expect(press(cell, 'contextmenu', 0)).toBe(true)
+        window.removeEventListener('bismuth-context-menu', onMenu)
+        expect(menus).toBe(0)
+        view.destroy()
+    })
+
+    test('an editable one keeps them', () => {
+        const view = mount(DOC)
+        expect(view.dom.querySelector('.cm-table-add-col')).not.toBeNull()
+        expect(view.dom.querySelector('.cm-col-drag')).not.toBeNull()
+        view.destroy()
+    })
+
+    test('a wikilink opens on a click, and a drag from it opens nothing', () => {
+        const cell = document.createElement('td')
+        cell.innerHTML = '<a class="bismuth-wikilink" data-href="Target.md">Target</a>'
+        document.body.appendChild(cell)
+        const opened: string[] = []
+        readOnlyCell(cell, t => opened.push(t))
+        const a = cell.querySelector('a')!
+        press(a, 'mousedown', 10)
+        expect(opened).toEqual([])
+        press(a, 'click', 11)
+        expect(opened).toEqual(['Target'])
+        press(a, 'mousedown', 10)
+        press(a, 'click', 40)
+        expect(opened).toEqual(['Target'])
+        cell.remove()
+    })
 })

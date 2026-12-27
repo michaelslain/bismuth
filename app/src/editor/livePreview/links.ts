@@ -14,7 +14,7 @@ import { MD_LINK_RE, MEMORY_REF_LINE_RE, WIKILINK_RE } from './patterns'
 const link = Decoration.mark({ class: 'cm-link' })
 const wikilink = Decoration.mark({ class: 'cm-wikilink' })
 // `~slug` memory references — the 3rd-brain twin of `.cm-wikilink`. Carries BOTH classes so the
-// Editor.tsx mousedown navigation gate (`.cm-link, .cm-wikilink`) opens it with no extra branch.
+// link clicks of `linkClicks.ts` (`.cm-link, .cm-wikilink`) open it with no extra branch.
 const memoryRef = Decoration.mark({ class: 'cm-wikilink cm-memory-ref' })
 
 /** The `:12` / `:12–18` after a wikilink's name when it carries a line anchor (lineAnchor.ts). It

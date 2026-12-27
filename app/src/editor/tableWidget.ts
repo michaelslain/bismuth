@@ -90,6 +90,7 @@ import {
 import { isGalleryOpen } from '../ui/gallery/galleryState'
 import { openNote, revealFolder } from '../ui/openNote'
 import { isExternalHref } from '../externalLinks'
+import { chipTarget, readOnlyCell } from './tableWidget/readOnlyCell'
 import { emojiQuickAction, type QuickActionSpec } from './emojiQuickAction'
 import { blockHeightKey, estimateBlockHeight } from './blockHeights'
 // The nested in-cell CodeMirror editor (#15/#49) is imported DYNAMICALLY (see loadCellEditor below):
@@ -1146,6 +1147,12 @@ export class TableWidget extends WidgetType {
         let infinity = visual?.infinity ?? false
         let merges = normalizeMergeRegions(visual?.merges ?? [], rowCount, cols)
         root.classList.add('cm-table-compact')
+        // A table in a read-only view (a chat message) is text to read: it takes no `+` bars and no
+        // reorder grips, which would edit it. The grips also toggle classes as the pointer crosses a
+        // column or row, and any DOM change inside the view during a drag makes CodeMirror collapse
+        // the selection the browser is drawing.
+        const readOnly = view.state.readOnly
+        root.classList.toggle('cm-table-readonly', readOnly)
         root.classList.toggle('cm-table-infinity', infinity)
 
         // A grid of the cell elements (by [r][c]) so merge application, drag-reorder, and selection can
@@ -1203,6 +1210,12 @@ export class TableWidget extends WidgetType {
                     if (isGalleryOpen() || inMathBox(e)) return
                     leaveEdit(cell)
                 })
+                if (readOnly) {
+                    readOnlyCell(cell, raw => openCellWikilink(view, raw))
+                    cellEls[r][c] = cell
+                    tr.appendChild(cell)
+                    continue
+                }
                 cell.addEventListener('mousedown', e => {
                     const me = e as MouseEvent
                     // Right-click (#43): show ONLY the context menu, never a NEW selection. `preventDefault`
@@ -1267,12 +1280,7 @@ export class TableWidget extends WidgetType {
                         if (link && cell.contains(link)) {
                             e.preventDefault()
                             e.stopPropagation()
-                            // data-href carries `Target.md` (reader anchor); strip the extension so
-                            // openCellWikilink's resolve + `.md` append treats both shapes identically.
-                            const raw =
-                                link.dataset.wikilink ??
-                                (link.dataset.href ?? '').replace(/\.md$/, '')
-                            openCellWikilink(view, raw)
+                            openCellWikilink(view, chipTarget(link))
                             return
                         }
                         // A web link (`[text](url)`, a bare URL, `<url>`) is left to its own click,
@@ -1412,27 +1420,29 @@ export class TableWidget extends WidgetType {
             // the in-progress `:query` still in the cell, rebuild the widget, and destroy the very
             // EditorView the gallery's deferred insert targets. Defer the commit until the gallery closes
             // and the insert has landed; the next real blur commits normally (#49).
-            if (isGalleryOpen() || inMathBox(e)) return
+            if (readOnly || isGalleryOpen() || inMathBox(e)) return
             this.commit(view, root)
         })
 
         // Add-row / add-column `+` bars along the bottom and right edges (Notion-style),
         // shown on hover. `fit-content` on the wrap keeps them flush against the table.
-        root.appendChild(
-            edgeBar('cm-table-add-col', 'Add column', () => {
-                // Focus the header of the new (right-most) column so the user can name it immediately.
-                pendingCellFocus = { r: 0, c: this.cells[0]?.length ?? 0 }
-                this.commit(view, root, g =>
-                    insertColumn(g, g.cells[0]?.length ?? 0),
-                )
-            }),
-        )
-        root.appendChild(
-            edgeBar('cm-table-add-row', 'Add row', () => {
-                pendingCellFocus = { r: this.cells.length, c: 0 }
-                this.commit(view, root, g => insertRow(g, g.cells.length))
-            }),
-        )
+        if (!readOnly) {
+            root.appendChild(
+                edgeBar('cm-table-add-col', 'Add column', () => {
+                    // Focus the header of the new (right-most) column so the user can name it immediately.
+                    pendingCellFocus = { r: 0, c: this.cells[0]?.length ?? 0 }
+                    this.commit(view, root, g =>
+                        insertColumn(g, g.cells[0]?.length ?? 0),
+                    )
+                }),
+            )
+            root.appendChild(
+                edgeBar('cm-table-add-row', 'Add row', () => {
+                    pendingCellFocus = { r: this.cells.length, c: 0 }
+                    this.commit(view, root, g => insertRow(g, g.cells.length))
+                }),
+            )
+        }
 
         // Drop an image/media FILE onto a cell → embed it INTO that cell (#30). A rendered table is an
         // atomic block widget whose contenteditable cells reroute the browser's native file drop before
@@ -1561,6 +1571,8 @@ export class TableWidget extends WidgetType {
         // Right-click a cell → a table-specific menu (insert/delete row & column, merge/unmerge, edit
         // source), dispatched to App's shared <ContextMenu> via the `bismuth-context-menu` event.
         table.addEventListener('contextmenu', e => {
+            // A read-only table has nothing to edit: its host's own menu opens instead.
+            if (readOnly) return
             const td = (e.target as HTMLElement).closest(
                 '[data-cell]',
             ) as CellHost | null
@@ -1663,24 +1675,26 @@ export class TableWidget extends WidgetType {
                 }
             },
         })
-        buildReorderGrips(
-            overlay,
-            cols,
-            rowCount,
-            startReorder,
-            colGrips,
-            rowGrips,
-        )
+        if (!readOnly) {
+            buildReorderGrips(
+                overlay,
+                cols,
+                rowCount,
+                startReorder,
+                colGrips,
+                rowGrips,
+            )
 
-        // Grip reveal (#69): `refreshGrips` is forward-declared above so selection repaints can reach it.
-        refreshGrips = installGripReveal({
-            root,
-            colGrips,
-            rowGrips,
-            colBoundaries,
-            rowBoundaries,
-            selectionRect: selection.rect,
-        })
+            // Grip reveal (#69): `refreshGrips` is forward-declared above so selection repaints can reach it.
+            refreshGrips = installGripReveal({
+                root,
+                colGrips,
+                rowGrips,
+                colBoundaries,
+                rowBoundaries,
+                selectionRect: selection.rect,
+            })
+        }
 
         // Column resize handles; the drag controller lives in tableWidget/resize.ts.
         resize.buildHandles()

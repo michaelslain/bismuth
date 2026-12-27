@@ -39,7 +39,7 @@ import {
     cardTheme,
     ExternalReload,
     hideNonTaskLines,
-    navigateOnLinkClick,
+    cardLinkClicks,
     tasksChecklistTheme,
 } from '../editor/cardEditorExtensions'
 import { Loading } from '../ui/EmptyState'
@@ -201,10 +201,7 @@ export function CardEditor(props: {
                     autosave,
                     // Click a link/wikilink → navigate (like the note editor); other clicks fall through so
                     // livePreview places the cursor or toggles a task.
-                    EditorView.domEventHandlers({
-                        mousedown: (e, v) =>
-                            navigateOnLinkClick(e as MouseEvent, v),
-                    }),
+                    cardLinkClicks,
                 ],
             }),
         })

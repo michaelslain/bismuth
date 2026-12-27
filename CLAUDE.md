@@ -202,6 +202,9 @@ They override framework habits, and most violations compile, render and pass tes
 - **pdfjs-dist is patched** (`patches/pdfjs-dist@6.1.200.patch`, edits the unminified workers the app and
   core load): an upgrade redoes the patch with `bun patch`, or inline content streams draw blank again
   (`core/test/drawing/pdfDirectContents.test.ts`).
+- **`@codemirror/view` is patched** (`patches/@codemirror%2Fview@6.43.15.patch`): text hidden with font-size 0
+  would mislead its lookup of the character under the pointer, and an update would drop a selection made inside a
+  read-only widget. An upgrade redoes both (`app/src/editor/codemirrorPatch.test.ts`, story `LinkedReply`).
 - **A binary's tags live in its companion note `<file>.<ext>.md`**, created on first edit.
 - **The daemon session's MCP wiring is explicit** (`buildQueryOptions()`, `settingSources: []`);
   `inheritUserMcp` adds user scope only, because the session's cwd is the vault. `chat.ts` differs

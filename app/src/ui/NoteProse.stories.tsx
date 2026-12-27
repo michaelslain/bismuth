@@ -238,7 +238,10 @@ export const Columns: Story = {
         window.addEventListener('bismuth-open', open)
         try {
             const box = link.getBoundingClientRect()
-            fireEvent.mouseDown(link, { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 })
+            const at = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2, detail: 1 }
+            fireEvent.mouseDown(link, at)
+            fireEvent.mouseUp(link, at)
+            fireEvent.click(link, at)
             await expect(opened).toEqual(['Bread.md'])
         } finally {
             window.removeEventListener('bismuth-open', open)
