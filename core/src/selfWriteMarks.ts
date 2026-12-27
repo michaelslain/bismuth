@@ -22,6 +22,10 @@
 // So once the write resolves, the path's on-disk stamp (mtime + size) is recorded, and any echo that
 // finds the file still at that stamp is ours, however many arrive; an echo that finds it changed is
 // someone else's, and ends suppression for that path.
+//
+// A report can also arrive from inside the write with the file still as it was at mark(): on macOS a save
+// clones the note into its temp file (atomicWrite.ts), and FSEvents reports the clone's source. Such a
+// report says nothing about what the write leaves behind, so it is swallowed and not recorded.
 
 export interface SelfWriteMarksOptions {
     now: () => number
@@ -53,7 +57,10 @@ type Mark = {
     expiresAt: number
     /** The write has resolved and `stamp` is what it left on disk. */
     resolved: boolean
-    /** Stamp at the last echo swallowed (in flight) or at rearm (resolved); undefined = no echo yet. */
+    /** Stamp at mark(), before the write touched the file. */
+    before: string | null
+    /** Stamp at the last echo swallowed (in flight) or at rearm (resolved); undefined = no echo of
+     *  a changed file yet. */
     stamp?: string | null
 }
 
@@ -74,6 +81,7 @@ export function createSelfWriteMarks(
                 marks.set(p, {
                     expiresAt: now + opts.debounceMs(),
                     resolved: false,
+                    before: opts.stampOf(p),
                 })
         },
         rearm(paths) {
@@ -106,8 +114,9 @@ export function createSelfWriteMarks(
             }
             const stamp = opts.stampOf(path)
             if (!m.resolved) {
-                // Still being written: every echo is ours, and the latest stamp is what rearm checks.
-                m.stamp = stamp
+                // Still being written: every echo is ours, and the latest stamp of a changed file is
+                // what rearm checks.
+                if (stamp !== m.before) m.stamp = stamp
                 return true
             }
             if (stamp === m.stamp) return true

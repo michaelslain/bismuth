@@ -61,6 +61,33 @@ test('echoes that arrive while the write is still in flight are swallowed too', 
     expect(marks.consume('a.md')).toBe(true) // a late echo, file still as the write left it
 })
 
+// On macOS a save clones the note into its temp file, and FSEvents reports the note itself for that:
+// a report from inside the write, with the file still as it was before it.
+test('a report of the file as it was before the write does not end suppression', () => {
+    const { env, write, marks } = setup()
+    write('a.md') // the note as it stands
+    marks.mark(['a.md'])
+    expect(marks.consume('a.md')).toBe(true) // the clone's report, before the replacement
+    write('a.md')
+    marks.rearm(['a.md'])
+    env.t = 50
+    expect(marks.consume('a.md')).toBe(true) // the save's own echo
+    write('a.md') // someone else
+    expect(marks.consume('a.md')).toBe(false)
+})
+
+test('an external edit reported before the write replaces it is not taken for ours', () => {
+    const { env, write, marks } = setup()
+    write('a.md')
+    marks.mark(['a.md'])
+    write('a.md') // someone else, between the mark and our write
+    expect(marks.consume('a.md')).toBe(true)
+    write('a.md') // our write
+    marks.rearm(['a.md'])
+    env.t = 50
+    expect(marks.consume('a.md')).toBe(false)
+})
+
 test('an external edit after our write is reported, and ends suppression', () => {
     const { env, write, marks } = setup()
     marks.mark(['a.md'])
