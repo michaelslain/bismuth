@@ -137,7 +137,7 @@ The tags are `urgent` and `work`, and the description is still `email boss #work
 
 ## How do I complete, reopen or change a task?
 
-Check the box in the editor, click a task row in a tasks view, or run `bismuth task toggle <file> <line>`.
+Check the box in the editor, click a task row in a tasks view, drag its card to another status column on a [board of tasks](../bases/views/kanban.md#show-a-board-as-tasks), or run `bismuth task toggle <file> <line>`.
 
 | Action | What the line becomes |
 |---|---|
@@ -153,7 +153,9 @@ Check the box in the editor, click a task row in a tasks view, or run `bismuth t
 - [x] buy milk [done 2026-05-27]     becomes   - [ ] buy milk
 ```
 
-The bullet is always rewritten to `-`, indentation and CRLF line endings are kept, and an `in-progress` or `cancelled` task counts as not done, so toggling it completes it.
+The box in the note editor writes a recurring task's fresh copy too, and one undo takes the whole edit back. It leaves `[done <date>]` alone: it neither adds one nor removes one, and the bullet stays as typed.
+
+Everywhere else the bullet is always rewritten to `-`, indentation and CRLF line endings are kept, and an `in-progress` or `cancelled` task counts as not done, so toggling it completes it.
 
 A recurring task spawns its next copy only when it goes from open to done or cancelled, and at least one of `due`, `scheduled` or `start` moves forward. Changing a done task to cancelled, or the reverse, spawns nothing. A recurring task with no such date, or with an unrecognised rule, just completes or cancels. Completing this line on 2026-06-10:
 
@@ -242,9 +244,10 @@ The task grammar is split across small pure modules that the backend, the editor
 | `core/src/taskParse.ts` | `TASK_LINE` (`/^(\s*)[-*+] \[(.)\] (.*)\r?$/`), `parseTaskLine`, `extractTasks` and the `Task` shape |
 | `core/src/taskFields.ts` | the bracket-field grammar (`FIELD_SCAN`, `parseFields`, `splitRecurrence`) and `advanceDateByRecurrence` |
 | `core/src/taskReorder.ts` | status mapping (`statusFromChar`, `statusToChar`), block detection (`collectBlock`) and `reorderTaskBlocks` |
-| `core/src/taskStatus.ts` | the status and date write-backs (`toggleTaskLine`, `setTaskLineStatus`, `setTaskLineDate`, `applyTaskToggle`) and the next occurrence of a recurring task |
+| `core/src/taskStatus.ts` | the status and date write-backs (`toggleTaskLine`, `setTaskLineStatus`, `setTaskLineDate`, `applyTaskToggle`) and the next occurrence of a recurring task (`nextOccurrenceLine`) |
 | `core/src/tasks.ts` | `archiveResolvedTasks` and the vault scans |
 | `core/src/taskEdit.ts`, `core/src/taskCreate.ts` | line edit, item removal, and appending a new task |
+| `app/src/editor/taskBox.ts` | what the box in the note editor writes |
 | `app/src/editor/taskFold.ts` | the `N completed` fold |
 | `app/src/bases/taskWrite.ts` | the same toggle and rollover rules for a task stored as a base row |
 
@@ -262,7 +265,7 @@ The editor marks each recognised field as a chip over the literal bracket text, 
 
 `POST /tasks/toggle` runs `applyTaskToggle`: it toggles or sets the target line, then runs `reorderTaskBlocks` over the whole note. The in-process mobile backend and `bismuth task toggle` call the same `applyTaskToggle`. A task line also loses a hand-typed `✅ YYYY-MM-DD` done marker when it is reopened, and completing a line that already carries one does not add a second done date.
 
-The in-editor checkbox edits the box character directly in the buffer rather than calling the route, so it writes no next occurrence, and `reorderAroundLine` in `taskFold.ts` repeats the sink for the block containing the edited line.
+The in-editor checkbox edits the buffer rather than calling the route. `setTaskBox` in `taskBox.ts` builds one transaction: the box character, the next occurrence from `nextOccurrenceLine`, and the sink from `reorderAroundLine` in `taskFold.ts` for the block containing the edited line. A page that is only read (an inbox message, a chat reply) ignores a click on its boxes.
 
 ### The Task shape
 

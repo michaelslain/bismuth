@@ -75,6 +75,7 @@ function harness(groups: ResultGroup[]) {
         config: () => config,
         result: () => result,
         ownsRows: () => false,
+        tasks: () => false,
         editable: () => true,
         sortedRows: g => g.rows,
         onChange: () => {},

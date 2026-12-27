@@ -23,7 +23,7 @@ export type ViewRendererProps = {
     ownsRows: boolean
     /** The combined refetch — fires for writes that land on the base file AND on other notes,
      *  and the callback does not say which. */
-    onChange: () => void
+    onChange: () => void | Promise<void>
     onToggle: (row: Row, e: Event) => void
     onSetStatus: (row: Row, e: MouseEvent) => void
     onOpen?: (path: string) => void

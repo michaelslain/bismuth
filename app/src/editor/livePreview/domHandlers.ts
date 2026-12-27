@@ -1,6 +1,7 @@
 // app/src/editor/livePreview/domHandlers.ts
 import { EditorView } from '@codemirror/view'
-import { reorderAroundLine } from '../taskFold'
+import { takesEdits } from '../columnHost'
+import { repeatsAt, setTaskBox, taskBoxAt } from '../taskBox'
 import { openTaskStatusMenu } from '../../taskStatusMenu'
 import { findCodeBlock, setActiveCodeEffect } from './codeBlocks'
 
@@ -43,61 +44,47 @@ export const liveDomHandlers = EditorView.domEventHandlers({
                 return true
             }
         }
-        const box = target.closest('.cm-task-checkbox')
-        if (!box) return false
+        const mark = target.closest('.cm-task-checkbox')
+        // A page that is only read (an inbox message, a chat reply) keeps its boxes as written.
+        if (!mark || !takesEdits(view.state)) return false
         e.preventDefault() // keep cursor put so the line stays in preview mode
         // posAtDOM returns the replace-widget's anchor (markerStart), which is enough to identify the line.
-        const pos = view.posAtDOM(box as HTMLElement)
-        const line = view.state.doc.lineAt(pos)
-        const m = line.text.match(/^(\s*[-*+]\s+\[)([ xX/\\-])(\])/)
-        if (!m) return false
-        const innerPos = line.from + m[1].length
+        const pos = view.posAtDOM(mark as HTMLElement)
+        const box = taskBoxAt(view.state, pos)
+        if (!box) return false
+        // The first click of a double click put the next occurrence under the pointer: the second
+        // must not complete that one too.
+        if ((e as MouseEvent).detail > 1 && repeatsAt(view.state, pos)) return true
         // Clicking only toggles done ⇄ not-done. In-progress ([/]) and cancelled ([-])
         // are set via the right-click status menu (contextmenu handler below).
-        const next = m[2] === 'x' || m[2] === 'X' ? ' ' : 'x'
-        view.dispatch({
-            changes: { from: innerPos, to: innerPos + 1, insert: next },
-        })
-        // Newly-completed tasks sink to the bottom of their list (mirrors the server's
-        // /tasks/toggle reorder, which the in-editor checkbox bypasses).
-        const reorder = reorderAroundLine(
-            view.state,
-            view.state.doc.lineAt(innerPos).number,
-        )
-        if (reorder) view.dispatch(reorder)
+        const next = box.char === 'x' || box.char === 'X' ? ' ' : 'x'
+        const spec = setTaskBox(view.state, pos, next)
+        if (spec) view.dispatch(spec)
         return true
     },
     // Right-click a checkbox → status menu (To do / In progress / Done / Cancelled, current
-    // omitted). Edits the box char in-buffer (the editor persists it), so it round-trips every
+    // omitted). Edits the box in-buffer (the editor persists it), so it round-trips every
     // status — unlike the click toggle, which only flips done ⇄ todo.
     contextmenu: (e, view) => {
         const target = e.target as HTMLElement
-        const box = target.closest('.cm-task-checkbox')
-        if (!box) return false // not a checkbox — let the normal (pane) context menu handle it
-        const pos = view.posAtDOM(box as HTMLElement)
-        const line = view.state.doc.lineAt(pos)
-        const m = line.text.match(/^(\s*[-*+]\s+\[)([ xX/\\-])(\])/)
-        if (!m) return false
-        const innerPos = line.from + m[1].length
+        const mark = target.closest('.cm-task-checkbox')
+        if (!mark || !takesEdits(view.state)) return false // not a checkbox to change — let the normal (pane) context menu handle it
+        const pos = view.posAtDOM(mark as HTMLElement)
+        const box = taskBoxAt(view.state, pos)
+        if (!box) return false
+        const words = view.state.doc.lineAt(pos).text
         e.preventDefault()
         e.stopPropagation() // don't also open the pane's context menu
         openTaskStatusMenu(
             (e as MouseEvent).clientX,
             (e as MouseEvent).clientY,
-            m[2],
+            box.char,
             char => {
-                view.dispatch({
-                    changes: {
-                        from: innerPos,
-                        to: innerPos + 1,
-                        insert: char,
-                    },
-                })
-                const reorder = reorderAroundLine(
-                    view.state,
-                    view.state.doc.lineAt(innerPos).number,
-                )
-                if (reorder) view.dispatch(reorder)
+                // The note may have changed under the open menu: write only on the task it opened for.
+                const now = mark.isConnected ? view.posAtDOM(mark as HTMLElement) : pos
+                if (now > view.state.doc.length || view.state.doc.lineAt(now).text !== words) return
+                const spec = setTaskBox(view.state, now, char)
+                if (spec) view.dispatch(spec)
             },
         )
         return true

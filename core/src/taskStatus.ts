@@ -77,32 +77,28 @@ function withDone(body: string, today: string): string {
         : `${body.trimEnd()} ${formatDateField('done', today)}`
 }
 
-// Shared by toggleTaskLine and setTaskLineStatus when a line becomes done or cancelled: re-parse
-// the bare (CR-stripped) line, and if it carries a recurrence with at least one date that actually
-// advances, prepend a fresh not-done copy above the already-built `resolved` line — otherwise just
-// return `resolved` (with its CR reattached). A line that is ALREADY done or cancelled spawns
-// nothing: whatever resolved it first wrote the next occurrence, and a second copy would double it.
-// `body` is the line's pre-CR body text (not yet done-stamped) that the fresh copy's dates are
-// advanced from.
-function spawnNextOccurrence(
-    bare: string,
-    indent: string,
-    body: string,
-    cr: string,
-    resolved: string,
-): string {
-    const task = parseTaskLine(bare, '', 0)
-    if (task?.recurrence && !isResolvedStatus(task.status)) {
-        const { body: nextBody, advanced } = advanceRecurringBody(
-            stripDone(body),
-            task.recurrence,
-        )
-        if (advanced) {
-            const nextOccurrence = `${indent}- [ ] ${nextBody}`
-            return `${nextOccurrence}${cr}\n${resolved}${cr}`
-        }
-    }
-    return `${resolved}${cr}`
+/**
+ * The open copy of a repeating task that takes over when `line` is resolved: same text, `due`,
+ * `scheduled` and `start` moved forward one period, any done date dropped. Null when there is none
+ * to write: not a task, no recurrence, no date that moves, or a line ALREADY done or cancelled
+ * (whatever resolved it first wrote the next occurrence, and a second copy would double it).
+ * The bullet is normalized to `-`; the copy carries no line ending.
+ */
+export function nextOccurrenceLine(line: string): string | null {
+    const bare = line.endsWith('\r') ? line.slice(0, -1) : line
+    const m = TASK_LINE.exec(bare)
+    const task = m && parseTaskLine(bare, '', 0)
+    if (!m || !task?.recurrence || isResolvedStatus(task.status)) return null
+    const { body, advanced } = advanceRecurringBody(stripDone(m[3]), task.recurrence)
+    return advanced ? `${m[1]}- [ ] ${body}` : null
+}
+
+// Shared by toggleTaskLine and setTaskLineStatus when a line becomes done or cancelled: the
+// already-built `resolved` line with its CR reattached, under the next occurrence when `bare` (the
+// CR-stripped line as it was) has one.
+function spawnNextOccurrence(bare: string, cr: string, resolved: string): string {
+    const next = nextOccurrenceLine(bare)
+    return next === null ? `${resolved}${cr}` : `${next}${cr}\n${resolved}${cr}`
 }
 
 /**
@@ -131,7 +127,7 @@ export function toggleTaskLine(line: string, today: string): string {
     // Recurring task: spawn the next occurrence above the completed line. Each emitted
     // line keeps the original's trailing CR so CRLF files stay consistent. Skip when the
     // rule is unrecognized or there's no date to advance (nothing meaningful to roll).
-    return spawnNextOccurrence(bare, indent, body, cr, completed)
+    return spawnNextOccurrence(bare, cr, completed)
 }
 
 /**
@@ -203,12 +199,12 @@ export function setTaskLineStatus(
     if (!isDone) {
         const line = `${indent}- [${status}] ${stripDone(body)}`
         return statusFromChar(status) === 'cancelled'
-            ? spawnNextOccurrence(bare, indent, body, cr, line)
+            ? spawnNextOccurrence(bare, cr, line)
             : `${line}${cr}`
     }
     const completed = `${indent}- [${status}] ${withDone(body, today)}`
 
-    return spawnNextOccurrence(bare, indent, body, cr, completed)
+    return spawnNextOccurrence(bare, cr, completed)
 }
 
 /**

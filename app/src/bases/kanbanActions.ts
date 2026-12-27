@@ -26,12 +26,20 @@ import { pushToast, pushFailureToast } from '../ui/toastStore'
 import { pushUndoToast } from '../undoToast'
 import { baseNameOf } from '../../../core/src/bases/baseFile'
 import { joinPath, parentOf } from '../fileTreeOps'
+import { todayISO } from '../../../core/src/dates'
+import { statusFromChar, statusToChar } from '../../../core/src/taskReorder'
+import type { TaskStatus } from '../../../core/src/tasks'
 import { rowId } from './rowIdentity'
+import { setNoteTaskStatus } from './taskCancel'
 import {
     canWriteStoredRow,
+    isNoteTask,
     isProblemRow,
     isStoredPlaceholder,
+    setStoredTaskStatus,
     storedNote,
+    type StoredTask,
+    type StoredTaskWrite,
 } from './taskWrite'
 import { writableKey } from './kanbanMeta'
 import { bareKey } from './columnKinds'
@@ -68,7 +76,11 @@ export const ORDER_KEY = 'order'
 // backend write + refetch land. Keyed by rowId (see rowIdentity.ts).
 /** `keyOnly`: clear once the card reaches `key`, whatever its stored order (a column rename
  *  moves cards without writing an order, so an order match would never come). */
-export type PendingMove = { key: string; order: number; keyOnly?: boolean }
+export type PendingMove = {
+    key: string
+    order: number
+    keyOnly?: boolean
+}
 
 /** A just-created card shown at once in its column before the write's refetch brings the real
  *  row. `stored` is set only for an own-rows add (see KanbanView's resolve effect). */
@@ -87,8 +99,10 @@ export type KanbanActionsDeps = {
     config: Accessor<BaseConfig>
     result: Accessor<ViewResult>
     ownsRows: Accessor<boolean>
-    /** Refetch the board. */
-    onChange: () => void
+    /** `mode: tasks`: every row is a task, so a status written here follows the task rules. */
+    tasks: Accessor<boolean>
+    /** Refetch the board; a promise settles once the new rows are on screen. */
+    onChange: () => void | Promise<void>
     groupBy: Accessor<ViewResult['view']['groupBy']>
     groupColors: Accessor<Record<string, string>>
     titleCol: Accessor<string>
@@ -130,6 +144,19 @@ export function deleteSnapshot(row: Row): string | undefined {
     return canWriteStoredRow(row) ? JSON.stringify(storedNote(row)) : undefined
 }
 
+/** A stored task card as it is saved once it sits in status column `to`: the task list's own status
+ *  write, done date included. `from` is the column it came from, which is its true status: the row
+ *  may be older than a drop made a moment ago. */
+function storedTaskMove(row: Row, from: string, to: string): StoredTaskWrite {
+    const current: Row = {
+        ...row,
+        note: { ...row.note, status: from },
+        derived: row.derived?.filter(k => k !== 'status'),
+    }
+    // A column key IS a status name (never a box char); a name of the user's own is kept as it is.
+    return setStoredTaskStatus(current, to as TaskStatus, todayISO())
+}
+
 export function createKanbanActions(deps: KanbanActionsDeps) {
     const o = deps.overlay
     // Paths minted this session, so two quick adds don't collide before a refetch lands.
@@ -148,6 +175,38 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
         prevOrder: string[] | null,
     ): void {
         o.setPendingColOrder(cur => (cur === keys ? prevOrder : cur))
+    }
+
+    /** Drop a task that lives in a note's checkbox line. The line holds its status and nothing else a
+     *  board writes: it has no manual order, and every other write would land in the frontmatter of
+     *  the note around it. */
+    async function dropNoteTask(
+        row: Row,
+        statusKey: string | null,
+        targetKey: string,
+        insertAt: number,
+    ): Promise<void> {
+        const char = statusToChar(targetKey)
+        if (statusKey !== 'status' || statusFromChar(char) !== targetKey) {
+            pushToast("move unavailable // a note's task moves only between its statuses")
+            return
+        }
+        // Between its new neighbours, which sort by their whole-number positions.
+        const written: Record<string, PendingMove> = {
+            [rowId(row)]: { key: targetKey, order: insertAt - 0.5 },
+        }
+        deps.drag().snapshotRects()
+        o.setPending(prev => ({ ...prev, ...written }))
+        requestAnimationFrame(deps.drag().playFlip)
+        try {
+            await setNoteTaskStatus(row, char)
+        } catch (e) {
+            pushFailureToast(`Move card failed: ${(e as Error).message}`, e)
+        }
+        // The write moves lines, so once the new rows show, this card's id (its line) may name another
+        // task: the move ends with the refetch, never by waiting for the id to match.
+        await deps.onChange()
+        o.setPending(prev => rollbackPending(prev, written))
     }
 
     // Commit a card drop (called by the drag engine on pointerup, with the drag state it read).
@@ -175,6 +234,10 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
         if (isStoredPlaceholder(dragged)) return
         // A problem row's file is a real note: a drop would write `order` and the group key onto it.
         if (isProblemRow(dragged)) return
+        if (isNoteTask(dragged)) {
+            if (from !== targetKey) await dropNoteTask(dragged, statusKey, targetKey, insertAt)
+            return
+        }
 
         // Target column's new integer ordering — explicit orders for every card keep the sort stable
         // (a fractional-only scheme drifts). Applied OPTIMISTICALLY (see the clear-effect above).
@@ -212,7 +275,11 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
                 // would either 400 or, worse, collide with whatever real index the add eventually
                 // resolves to. Their order stays whatever the `pending` overlay says until their
                 // own add lands; only rows the server already knows about get written.
-                const items = newList
+                const taskStatus = deps.tasks() && statusKey === 'status'
+                // A repeating task's next occurrence, appended in the same write as the drop that
+                // resolved it, so the series is never left with no open task.
+                const spawned: StoredTask[] = []
+                const items: { path: string; index: number | null; note: StoredTask }[] = newList
                     .filter(r => !isStoredPlaceholder(r))
                     .map((r, k) => {
                         // Every card written here belongs to the target column, so each gets its
@@ -222,19 +289,23 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
                         const moved =
                             statusKey !== null &&
                             ((r === dragged && from !== targetKey) ||
-                                String(stored[statusKey] ?? '') !== targetKey)
+                                String(r.note[statusKey] ?? '') !== targetKey)
+                        let note: StoredTask = stored
+                        if (moved && taskStatus) {
+                            const was = r === dragged ? (from ?? '') : String(r.note.status ?? '')
+                            const write = storedTaskMove(r, was, targetKey)
+                            note = write.note
+                            // Only the dragged card's: the drop that moved a sibling here wrote its own.
+                            if (r === dragged && write.next) spawned.push(write.next)
+                        } else if (moved && statusKey !== null)
+                            note = { ...stored, [statusKey]: targetKey }
                         return {
                             path: r.file.path,
                             index: r.index!,
-                            note: {
-                                ...stored,
-                                ...(moved && statusKey !== null
-                                    ? { [statusKey]: targetKey }
-                                    : {}),
-                                [ORDER_KEY]: k,
-                            },
+                            note: { ...note, [ORDER_KEY]: k },
                         }
                     })
+                for (const note of spawned) items.push({ path: dragged.file.path, index: null, note })
                 for (const [path, group] of groupUpdatesByPath(items))
                     await api.rowUpdateMany(
                         path,
@@ -256,7 +327,7 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
             for (let k = 0; k < newList.length; k++) {
                 const row = newList[k]
                 if (rowId(row) === id) continue
-                if (isProblemRow(row)) continue
+                if (isProblemRow(row) || isNoteTask(row)) continue
                 if ((row.note as Record<string, unknown>)[ORDER_KEY] !== k)
                     writes.push({ path: row.file.path, key: ORDER_KEY, value: k })
             }
@@ -499,6 +570,10 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
             .rows.filter(r => !isStoredPlaceholder(r))
         // Moving a problem row's card would write its group key onto the real note.
         if (movedRows.some(isProblemRow)) return
+        if (movedRows.some(isNoteTask)) {
+            pushToast('rename unavailable // these tasks keep their status in their notes')
+            return
+        }
 
         // Optimistic, like reorderColumns/addColumn: the renamed column shows instantly, the old
         // key is hidden (deps.columnKeys() would otherwise re-append it while the server still reports
@@ -619,6 +694,10 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
             .rows.filter(r => !isStoredPlaceholder(r))
         // Clearing a problem row's group key would write onto the real note.
         if (cardRows.some(isProblemRow)) return
+        if (cardRows.some(isNoteTask)) {
+            pushToast('delete unavailable // these tasks keep their status in their notes')
+            return
+        }
         let statusKey: string | null = null
         if (cardRows.length > 0) {
             const gb = deps.groupBy()

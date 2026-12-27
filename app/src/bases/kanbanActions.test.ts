@@ -8,6 +8,10 @@ import type {
     ViewResult,
 } from '../../../core/src/bases/types'
 import { placeholderFile } from '../../../core/src/bases/types'
+import { normalizeStoredTaskRow, taskToRow } from '../../../core/src/bases/taskRow'
+import { extractTasks } from '../../../core/src/taskParse'
+import { todayISO } from '../../../core/src/dates'
+import { rowId } from './rowIdentity'
 import { apiBase, httpTransport, setTransport, type Transport } from '../api'
 import { toasts } from '../ui/toastStore'
 import {
@@ -79,6 +83,8 @@ function harness(
         sortedRows?: (g: ResultGroup) => Row[]
         draft?: string
         ownsRows?: boolean
+        tasks?: boolean
+        onChange?: () => Promise<void>
         titleCol?: string
     } = {},
 ) {
@@ -101,9 +107,13 @@ function harness(
         config: () => config,
         result: () => result,
         ownsRows: () => over.ownsRows ?? false,
+        tasks: () => over.tasks ?? false,
         editable: () => true,
         sortedRows: over.sortedRows ?? (g => g.rows),
-        onChange: () => void changed++,
+        onChange: () => {
+            changed++
+            return over.onChange?.()
+        },
         groupBy: () => result.view.groupBy,
         groupColors: () => over.groupColors ?? {},
         titleCol: () => over.titleCol ?? 'file.name',
@@ -464,4 +474,178 @@ test('a failed new note card is removed and toasts', async () => {
     await h.actions.addCard('Todo')
     expect(h.pendingAdds()).toEqual([])
     expect(toasts()[before]!.message).toContain('Add card failed')
+})
+
+// ── Dropping a task on a status column ─────────────────────────────────────────────────────────
+const storedTask = (index: number, note: Record<string, unknown>): Row =>
+    normalizeStoredTaskRow({ file: placeholderFile('b', 'b.md'), note, formula: {}, index })
+const rent = (over: Record<string, unknown> = {}) =>
+    storedTask(0, { description: 'rent', status: 'todo', due: '2026-09-12', recurrence: 'every month', ...over })
+type Updates = { file: string; updates: { index: number | null; note: Record<string, unknown> }[] }
+
+/** Drop `row` from column `from` onto `targetKey`, beside `others`; the writes it made. */
+async function dropTask(row: Row, from: string, targetKey: string, others: Row[] = [], tasks = true) {
+    const calls: Call[] = []
+    install(calls)
+    const h = harness({
+        groups: [{ key: from, rows: [row] }, { key: targetKey, rows: others }],
+        ownsRows: true,
+        tasks,
+    })
+    await h.actions.dropCard({ id: rowId(row), insertAt: 0, targetKey, from })
+    return { calls, h, updates: (calls[0]?.body as Updates | undefined)?.updates ?? [] }
+}
+
+test('a repeating task dropped on done or cancelled writes its next occurrence in the same write', async () => {
+    const done = await dropTask(rent({ order: 4 }), 'todo', 'done')
+    expect(done.calls.map(c => c.path)).toEqual(['/rows/update'])
+    expect(done.updates).toEqual([
+        {
+            index: 0,
+            note: {
+                description: 'rent',
+                status: 'done',
+                due: '2026-09-12',
+                recurrence: 'every month',
+                done: todayISO(),
+                order: 0,
+            },
+        },
+        {
+            index: null,
+            note: { description: 'rent', status: 'todo', due: '2026-10-12', recurrence: 'every month', order: 4 },
+        },
+    ])
+    const cancelled = await dropTask(rent(), 'todo', 'cancelled')
+    expect(cancelled.updates.map(u => [u.index, u.note.status, u.note.due, u.note.done])).toEqual([
+        [0, 'cancelled', '2026-09-12', undefined],
+        [null, 'todo', '2026-10-12', undefined],
+    ])
+})
+
+test('a drop that resolves nothing new writes no next occurrence', async () => {
+    const status = async (row: Row, from: string, to: string) =>
+        (await dropTask(row, from, to)).updates.map(u => [u.index, u.note.status, u.note.done])
+    // Already resolved: whatever resolved it wrote the next one.
+    expect(await status(rent({ status: 'done', done: '2026-09-01' }), 'done', 'cancelled')).toEqual([
+        [0, 'cancelled', undefined],
+    ])
+    // Dropped again before the refetch: the row still says todo, the column it came from does not.
+    expect(await status(rent(), 'done', 'cancelled')).toEqual([[0, 'cancelled', undefined]])
+    expect(await status(rent(), 'todo', 'in-progress')).toEqual([[0, 'in-progress', undefined]])
+    expect(await status(rent({ status: 'done', done: '2026-09-01' }), 'done', 'todo')).toEqual([
+        [0, 'todo', undefined],
+    ])
+    expect(await status(rent({ recurrence: undefined }), 'todo', 'done')).toEqual([[0, 'done', todayISO()]])
+    // A column of the person's own is written by its name.
+    expect(await status(rent(), 'todo', 'waiting')).toEqual([[0, 'waiting', undefined]])
+})
+
+test('a card moved a moment ago keeps its status and spawns nothing on the next drop', async () => {
+    const stale = storedTask(1, { description: 'gym', status: 'todo', due: '2026-09-12', recurrence: 'every week' })
+    const { updates } = await dropTask(rent(), 'todo', 'done', [stale])
+    expect(updates.map(u => [u.index, u.note.description, u.note.status])).toEqual([
+        [0, 'rent', 'done'],
+        [1, 'gym', 'done'],
+        [null, 'rent', 'todo'],
+    ])
+})
+
+test('a board that is not tasks writes the column value alone', async () => {
+    const { updates } = await dropTask(rent(), 'todo', 'done', [], false)
+    expect(updates).toHaveLength(1)
+    expect(updates[0]!.note).not.toHaveProperty('done')
+})
+
+/** The task at `line` of `text` as a board row. */
+const taskIn = (text: string, line: number): Row =>
+    taskToRow(extractTasks(text, 'home.md').find(t => t.line === line)!)
+const HOME = '---\nstatus: mine\n---\n- [ ] milk\n- [ ] rent [due 2026-09-12] [every month]\n- [ ] gym\n'
+const noteTask = taskIn(HOME, 4)
+
+/** One note on disk, written only by a write that names the text it replaces. */
+function installNote(text: string, refuse = false) {
+    const disk = { text }
+    const nope = () => Promise.reject(new Error('unexpected write'))
+    setTransport({
+        post: nope,
+        put: nope,
+        postJson: nope,
+        getText: async () => disk.text,
+        writeFileChecked: async (_p: string, contents: string, base: string) => {
+            if (refuse) throw new Error('boom')
+            if (base !== disk.text) return { conflict: true, current: disk.text }
+            disk.text = contents
+            return { conflict: false }
+        },
+    } as unknown as Transport)
+    return disk
+}
+const noteBoard = (rows: Row[], onChange?: () => Promise<void>) =>
+    harness({ groups: [{ key: 'todo', rows }, { key: 'done', rows: [] }], tasks: true, onChange })
+
+test("a note's task dropped on a status column is written on its line, never in the note's properties", async () => {
+    const disk = installNote(HOME)
+    let shown: PendingMove[] = []
+    const h = noteBoard([noteTask], async () => {
+        await Promise.resolve()
+        shown = Object.values(h.pending())
+    })
+    await h.actions.dropCard({ id: rowId(noteTask), insertAt: 0, targetKey: 'cancelled', from: 'todo' })
+    expect(disk.text).toBe(
+        '---\nstatus: mine\n---\n- [ ] milk\n- [ ] rent [due 2026-10-12] [every month]\n- [ ] gym\n- [-] rent [due 2026-09-12] [every month]\n',
+    )
+    // The card stays where it was dropped until the refetch is over, and not a moment longer.
+    expect(shown).toEqual([{ key: 'cancelled', order: -0.5 }])
+    expect(h.pending()).toEqual({})
+})
+
+test("drops made from rows older than the note never touch another task", async () => {
+    const disk = installNote(HOME)
+    const milk = taskIn(HOME, 3)
+    const h = noteBoard([milk, noteTask])
+    await h.actions.dropCard({ id: rowId(milk), insertAt: 0, targetKey: 'done', from: 'todo' })
+    await h.actions.dropCard({ id: rowId(noteTask), insertAt: 0, targetKey: 'done', from: 'todo' })
+    const today = todayISO()
+    const after = disk.text.split('\n').slice(3, 7)
+    expect(after).toContain('- [ ] gym')
+    expect(after).toContain('- [ ] rent [due 2026-10-12] [every month]')
+    expect(after.filter(l => l.startsWith('- [x]')).sort()).toEqual([
+        `- [x] milk [done ${today}]`,
+        `- [x] rent [due 2026-09-12] [every month] [done ${today}]`,
+    ])
+    // The same card again: its line reads differently now, so nothing is written.
+    const before = disk.text
+    const n = toasts().length
+    await h.actions.dropCard({ id: rowId(noteTask), insertAt: 0, targetKey: 'cancelled', from: 'done' })
+    expect(disk.text).toBe(before)
+    expect(toasts()[n]!.message).toContain('changed since')
+})
+
+test("a note's task writes nothing where its line has no place for the column", async () => {
+    expect((await dropTask(noteTask, 'todo', 'todo')).calls).toEqual([])
+    for (const to of ['waiting', 'other', '']) {
+        const before = toasts().length
+        expect((await dropTask(noteTask, 'todo', to)).calls).toEqual([])
+        expect(toasts()[before]!.message).toContain('move unavailable')
+    }
+})
+
+test("a failed drop of a note's task rolls back and toasts", async () => {
+    installNote(HOME, true)
+    const h = noteBoard([noteTask])
+    const before = toasts().length
+    await h.actions.dropCard({ id: rowId(noteTask), insertAt: 0, targetKey: 'done', from: 'todo' })
+    expect(h.pending()).toEqual({})
+    expect(toasts()[before]!.message).toContain('Move card failed')
+})
+
+test("renaming or deleting a column of notes' tasks writes nothing", async () => {
+    const calls: Call[] = []
+    install(calls)
+    const h = harness({ groups: [{ key: 'todo', rows: [noteTask] }, { key: 'done', rows: [] }] })
+    await h.actions.renameColumn('todo', 'open')
+    await h.actions.deleteColumn('todo')
+    expect(calls).toEqual([])
+    expect(h.colOrder()).toBeNull()
 })

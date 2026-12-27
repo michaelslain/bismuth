@@ -84,7 +84,7 @@ export function KanbanView(props: {
     result: ViewResult
     config: BaseConfig
     basePath?: string
-    onChange: () => void
+    onChange: () => void | Promise<void>
     // See ListView for why the mode and the write seam arrive as props. In tasks mode a
     // card's FACE is a <TaskRow> instead of <KanbanCard>'s title + meta chips; everything
     // around it — the columns, the drag, the composer — is unchanged.
@@ -413,6 +413,7 @@ export function KanbanView(props: {
         config: () => props.config,
         result: () => props.result,
         ownsRows: () => !!props.ownsRows,
+        tasks: isTasks,
         onChange: () => props.onChange(),
         groupBy,
         groupColors,

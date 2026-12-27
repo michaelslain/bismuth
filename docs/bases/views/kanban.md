@@ -166,8 +166,9 @@ groupBy:
 ```
 
 - A task card has no checkbox and no card modal. Its pencil button opens the task editor (description, status, priority, dates, the note or category, and delete).
-- With `groupBy: status`, as above, dragging a card to another column also changes its status. Both edits write to the task's source line or stored row.
-- Columns, dragging, colours and the composers work as on any board. **Add a card** adds a note or a stored row, as on a normal board, not a task line inside a note.
+- With `groupBy: status`, as above, dragging a card to another column changes the task's status as the task list does: `done` adds the done date, any other status removes it, and a repeating task dropped on `done` or `cancelled` gets [its next occurrence](../../tasks/syntax.md#how-do-i-complete-reopen-or-change-a-task) in `todo`.
+- A task that lives in a note is written on its own line, and its card moves only between `todo`, `in-progress`, `done` and `cancelled`. It has no hand-made order, a drop on any other column or grouping is refused with a toast, and so is renaming or deleting a column that holds such tasks.
+- For tasks stored in the base, columns and dragging work as on any board. Colours and the composers do on both. **Add a card** adds a note or a stored row, as on a normal board, not a task line inside a note.
 - The mode is a declaration. A `source: tasks` board without `mode: tasks` keeps ordinary note cards.
 
 ## Order of cards inside a column

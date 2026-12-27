@@ -15,7 +15,7 @@ import { todayISO } from '../../../core/src/dates'
 import { fileBasename } from '../../../core/src/pathUtils'
 import { collectBlock, isResolvedStatus, taskBlockOrder } from '../../../core/src/taskReorder'
 import { leadingWidth } from '../../../core/src/taskEdit'
-import { setTaskLineStatus } from '../../../core/src/taskStatus'
+import { applyTaskToggle, setTaskLineStatus } from '../../../core/src/taskStatus'
 import { matchLines } from './lineMatch'
 import { isProblemRow, setStoredTaskStatus, storedNote, type StoredTask } from './taskWrite'
 
@@ -82,16 +82,31 @@ const taskAt = (lines: string[], line: number, fences = readFences(lines)) =>
 /** A cancel in a note also moves the lines of its lists: `moved` is where each line of `before` went. */
 export type CancelledLine = Cancelled & { moved: number[] }
 
-/** `text` with the task at `line` cancelled. When the line does not read `raw` any more, the task is
- *  the one line that does. Pure. */
+/** Where the task a row says is at `line` stands in `lines`. When that line does not read `raw` any
+ *  more, the task is the one line that does; none or several is a refusal. */
+function lineOf(lines: string[], line: number, raw: string | undefined): number {
+    if (raw === undefined || lines[line] === raw) return line
+    const places = ownLines(lines).flatMap((l, i) => (l === raw ? [i] : []))
+    if (places.length !== 1) throw new Error(CHANGED)
+    return places[0]
+}
+
+/** What the task's line read when `row` was made, without its line ending. */
+const rawOf = (row: Row) => (typeof row.note.raw === 'string' ? row.note.raw.replace(/\r$/, '') : undefined)
+
+/** Put the box of a task that lives in a note to `char`, as `POST /tasks/toggle` does, but only on the
+ *  task `row` shows: the note may have moved its lines since the row was read. */
+export async function setNoteTaskStatus(row: Row, char: string): Promise<void> {
+    const today = todayISO()
+    await rewrite(row.file.path, text => ({
+        after: applyTaskToggle(text, lineOf(splitLines(text), row.note.line as number, rawOf(row)), char, today),
+    }))
+}
+
+/** `text` with the task at `line` cancelled, found as `lineOf` finds it. Pure. */
 export function cancelTaskLine(text: string, line: number, raw: string | undefined, today: string): CancelledLine {
     const lines = splitLines(text)
-    let at = line
-    if (raw !== undefined && lines[line] !== raw) {
-        const places = ownLines(lines).flatMap((l, i) => (l === raw ? [i] : []))
-        if (places.length !== 1) throw new Error(CHANGED)
-        at = places[0]
-    }
+    const at = lineOf(lines, line, raw)
     const written = splitLines(setTaskLineStatus(lines[at] ?? '', CANCELLED, today))
     lines.splice(at, 1, ...written)
     // The same sink `applyTaskToggle` does, kept as an order so both lines can be found after it.
@@ -250,8 +265,7 @@ export async function cancelTaskUndoable(row: Row): Promise<() => Promise<void>>
     const today = todayISO()
     const line = row.note.line
     if (typeof line === 'number') {
-        const raw = typeof row.note.raw === 'string' ? row.note.raw.replace(/\r$/, '') : undefined
-        const done = await rewrite(path, text => cancelTaskLine(text, line, raw, today))
+        const done = await rewrite(path, text => cancelTaskLine(text, line, rawOf(row), today))
         return () => rewrite(path, disk => ({ after: uncancelTaskLine(disk, done) })).then(() => {})
     }
     const was = storedNote(row)

@@ -67,6 +67,20 @@ export function isProblemRow(row: Row): boolean {
     return row.linkFix !== undefined
 }
 
+/**
+ * Is this row a task scanned out of a note's checkbox line? Its `file` is the NOTE the line sits in,
+ * so a property write keyed off `row.file.path` lands in that note's frontmatter and never reaches
+ * the task. `raw` is asked as well as `line`, because an ordinary note can have a property of its
+ * own called `line`.
+ */
+export function isNoteTask(row: Row): boolean {
+    return (
+        typeof row.note.line === 'number' &&
+        typeof row.note.raw === 'string' &&
+        !Number.isInteger(row.index)
+    )
+}
+
 /** A stored task row's `note`. Every key is whatever the user wrote in the base file. */
 export type StoredTask = Record<string, unknown>
 
