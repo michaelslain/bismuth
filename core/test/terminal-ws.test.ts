@@ -1,7 +1,14 @@
 import { test, expect } from 'bun:test'
+import { chmodSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { createServer } from '../src/server'
-import { makeSampleVault } from './helpers'
-import { listSessionIds } from '../src/terminal'
+import { makeSampleVault, tempDir } from './helpers'
+import {
+    claimPooledSession,
+    killSession,
+    listSessionIds,
+    sessionCount,
+} from '../src/terminal'
 import { shouldRunSlowTests } from './slowGate'
 import { ownerFetch, ownerSocketUrl } from './support/ownerFetch'
 
@@ -284,10 +291,34 @@ t(
     8000,
 )
 
+// A stand-in for the person's shell that runs nothing: it numbers each line typed into it and prints it
+// back. A real shell would start the real provider, whatever PATH the test sets, since a login shell
+// builds its own from the person's profile.
+function lineShell(): string {
+    const path = join(tempDir('line-shell-'), 'sh')
+    writeFileSync(
+        path,
+        '#!/bin/sh\nn=0\nwhile IFS= read -r line; do n=$((n+1)); printf "%s[%s]\\n" "$n" "$line"; done\n',
+    )
+    chmodSync(path, 0o755)
+    return path
+}
+
+// Replace every pre-warmed shell with one of the current $SHELL. The pool outlives a server, so it can
+// hold a real shell from an earlier test. Each claim takes the oldest and adds a new one.
+function rewarmPool(): void {
+    for (let n = sessionCount() - listSessionIds().length; n > 0; n--) {
+        const old = claimPooledSession({ cols: 80, rows: 24 })
+        if (old) killSession(old.id)
+    }
+}
+
 t(
     'start=<provider> types it into a new shell once, and never into one reattached to',
     async () => {
         const { vault, memory } = await makeSampleVault()
+        const realShell = process.env.SHELL
+        process.env.SHELL = lineShell()
         const server = createServer({ vault, memory, port: 0 })
         const url = `ws://localhost:${server.port}/terminal?cols=80&rows=24&termId=start-test`
         const connect = async (extra: string) => {
@@ -300,18 +331,24 @@ t(
             return ws
         }
         try {
+            rewarmPool()
             const ws = await connect('&start=goose')
-            await collect(ws, s => s.includes('goose'))
-            await new Promise(r => setTimeout(r, 300))
+            await collect(ws, s => s.includes('1[goose]'))
+            const closed = new Promise(r => (ws.onclose = r))
             ws.close(4000) // a dropped connection, not a closed tab
-            await new Promise(r => setTimeout(r, 100))
+            await closed
             const again = await connect('&start=hermes')
-            sendStdin(again, 'echo still-$((40+2))\n')
-            const got = await collect(again, s => s.includes('still-42'))
+            sendStdin(again, 'still here\n')
+            const got = await collect(again, s => s.includes('[still here]'))
+            // the same shell's second line: goose came once, hermes never
+            expect(got).toContain('2[still here]')
             expect(got).not.toContain('hermes')
             again.close(1000)
         } finally {
             server.stop(true)
+            if (realShell === undefined) delete process.env.SHELL
+            else process.env.SHELL = realShell
+            rewarmPool()
         }
     },
     15000,

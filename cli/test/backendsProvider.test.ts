@@ -1,14 +1,31 @@
 import { expect } from 'bun:test'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { tempDir } from '../../core/test/tempDirs'
 import { spawnCli, test } from './cliHarness'
 
-const dir = mkdtempSync(join(tmpdir(), 'cli-provider-'))
+const dir = tempDir('cli-provider-')
 const file = join(dir, 'config/config.yaml')
 mkdirSync(join(dir, 'config'))
 writeFileSync(file, 'GOOSE_MODEL: a\n')
-const env = { ...process.env, GOOSE_PATH_ROOT: dir, BISMUTH_AGENT_CHANNEL: '', BISMUTH_MCP_CHANNEL: '' }
+// a goose whose `update` rewrites the version it answers with; first on PATH for every test here, and no
+// app to reach, so a command that should have been refused still runs nothing real
+const bin = join(dir, 'bin')
+mkdirSync(bin)
+writeFileSync(join(bin, 'version'), '1.0.0')
+writeFileSync(
+    join(bin, 'goose'),
+    `#!/bin/sh\nif [ "$1" = update ]; then printf 9999.0.0 > '${bin}/version'; else cat '${bin}/version'; fi\n`,
+)
+chmodSync(join(bin, 'goose'), 0o755)
+const env = {
+    ...process.env,
+    PATH: `${bin}:${process.env.PATH}`,
+    GOOSE_PATH_ROOT: dir,
+    BISMUTH_API: 'http://127.0.0.1:9',
+    BISMUTH_AGENT_CHANNEL: '',
+    BISMUTH_MCP_CHANNEL: '',
+}
 
 test('config prints the file, its path, and saves it', async () => {
     expect((await spawnCli(['backends', 'config', 'goose'], env)).out).toBe('GOOSE_MODEL: a\n')
@@ -24,16 +41,7 @@ test('an unknown provider names the ones there are', async () => {
 })
 
 test('an update runs its own updater and reports the change', async () => {
-    const bin = join(dir, 'bin')
-    mkdirSync(bin)
-    // a goose whose `update` rewrites the version it answers with
-    writeFileSync(join(bin, 'version'), '1.0.0')
-    writeFileSync(
-        join(bin, 'goose'),
-        `#!/bin/sh\nif [ "$1" = update ]; then printf 9999.0.0 > '${bin}/version'; else cat '${bin}/version'; fi\n`,
-    )
-    chmodSync(join(bin, 'goose'), 0o755)
-    const r = await spawnCli(['backends', 'update', 'goose'], { ...env, PATH: `${bin}:${process.env.PATH}` })
+    const r = await spawnCli(['backends', 'update', 'goose'], env)
     expect(r.out).toContain('goose 1.0.0 -> 9999.0.0')
 })
 
