@@ -6,10 +6,11 @@ import {
     readFileSync,
     copyFileSync,
     readdirSync,
+    readlinkSync,
     statSync,
     utimesSync,
 } from 'node:fs'
-import { basename, join, dirname, resolve } from 'node:path'
+import { basename, isAbsolute, join, dirname, parse, resolve } from 'node:path'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { realpathSync } from 'node:fs'
@@ -176,7 +177,20 @@ async function assertTargets(dir: string): Promise<void> {
 /** The work tree git resolves `dir` to, or null when it cannot. */
 async function workTreeOf(dir: string): Promise<string | null> {
     const r = await runGit(dir, ['rev-parse', '--show-toplevel'], gitEnv())
-    return r.code === 0 ? r.out.trim() : null
+    return r.code === 0 ? line(r.out) : null
+}
+
+/** The one line git printed, whole: a path can hold a line break of its own. */
+const line = (out: string) => out.replace(/\r?\n$/, '')
+
+/** The git dir of `dir` and the one its refs and objects are in, as git names them, or null when there is
+ *  no repo git can use, or no git. One call each: a path that holds a line break would read as two. */
+function gitDirsOf(dir: string): { gitDir: string; commonDir: string } | null {
+    if (!Bun.which('git', { PATH: process.env.PATH ?? '' })) return null
+    const ask = (what: string) => line(askGit(dir, 'rev-parse', what).stdout.toString())
+    const gitDir = ask('--git-dir')
+    const commonDir = gitDir && ask('--git-common-dir')
+    return commonDir ? { gitDir: resolve(dir, gitDir), commonDir: resolve(dir, commonDir) } : null
 }
 
 function sameFolder(a: string, b: string): boolean {
@@ -213,35 +227,143 @@ async function memoryOutsideVault(dir: string): Promise<string | null> {
     const own = join(memory, '.git')
     if (!lstatSync(own, { throwIfNoEntry: false })) return null
     if (!existsSync(own)) return own // a link to nothing: git init would make a repo at its far end
-    const dirs = await runGit(memory, ['rev-parse', '--git-dir', '--git-common-dir'], gitEnv())
-    const [gitDir, commonDir] = dirs.out.split('\n')
-    if (!gitDir || !commonDir) return null // no repo git can use: the call this is for says so
     try {
-        const at = realpathSync.native(resolve(memory, gitDir))
-        if (!isUnderPath(at, vault)) return (await servesFolder(at, memory)) ? null : at
+        const dirs = gitDirsOf(memory)
+        if (!dirs) return null // no repo git can use: the call this is for says so
+        const at = realpathSync.native(dirs.gitDir)
+        if (!isUnderPath(at, vault)) return servesFolder(at, memory) ? null : at
         // refs and objects sit here, which a `commondir` file can put elsewhere
-        const common = realpathSync.native(resolve(memory, commonDir))
+        const common = realpathSync.native(dirs.commonDir)
         return isUnderPath(common, vault) ? null : common
     } catch {
         return own
     }
 }
 
-/** Whether the git dir `gitDir` itself names `folder` as its work tree, as that of a submodule or of a
- *  `git worktree` does. A repo that `folder/.git` merely points at does not. */
-async function servesFolder(gitDir: string, folder: string): Promise<boolean> {
-    const same = (named: string, path: string) => {
-        try {
-            return samePathText(realpathSync.native(resolve(gitDir, named)), realpathSync.native(path))
-        } catch {
-            return false
+/** The folder the git dir `gitDir`, which `folder/.git` leads to, itself names as its work tree, as that of
+ *  a submodule or of a `git worktree` does. Null when it names none. */
+function namedWorkTree(gitDir: string, folder: string): { path: string; worktree: boolean } | null {
+    const link = join(gitDir, 'gitdir') // means something only in a worktree, which has a `commondir` too
+    // by folder: `folder/.git` can be a link to the `.git` file of the worktree it names
+    if (existsSync(link) && existsSync(join(gitDir, 'commondir')))
+        return { path: dirname(resolve(gitDir, line(readFileSync(link, 'utf8')))), worktree: true }
+    // asked of the repo and not of its `config` alone: sparse checkouts move it to `config.worktree`
+    const named = line(askGit(folder, 'config', '--get', 'core.worktree').stdout.toString())
+    return named === '' ? null : { path: resolve(gitDir, named), worktree: false }
+}
+
+/** Whether `gitDir` names `folder` as its work tree. A repo that `folder/.git` merely points at does not. */
+function servesFolder(gitDir: string, folder: string): boolean {
+    const named = namedWorkTree(gitDir, folder)
+    return named !== null && sameFolder(named.path, folder)
+}
+
+/** Follows `target` from the real folder `from` one name at a time, as the file system does: `..` goes up
+ *  from where a link leads. Where it ends, and every `.git` it goes through, by the folder each is in. */
+function follow(from: string, target: string): { end: string; gits: string[] } {
+    const names = (path: string) => path.split(process.platform === 'win32' ? /[\\/]/ : '/')
+    const gits: string[] = []
+    let at = from
+    let links = 0
+    const left: string[] = []
+    const enter = (path: string) => {
+        const root = isAbsolute(path) ? parse(path).root : ''
+        if (root) at = root
+        left.unshift(...names(path.slice(root.length)))
+    }
+    enter(target)
+    while (left.length > 0) {
+        const name = left.shift()!
+        if (name === '' || name === '.') continue
+        if (name === '..') {
+            at = dirname(at)
+            continue
+        }
+        const path = join(at, name)
+        if (name === '.git') gits.push(path)
+        if (!lstatSync(path).isSymbolicLink()) at = path
+        else if (++links > 40) throw new Error(`too many links at ${path}`)
+        else enter(readlinkSync(path))
+    }
+    return { end: at, gits }
+}
+
+/** Every `.git` that the one of `dir` is, or leads through, on the way to its git dir. The `.git` of
+ *  another project can be a link that leads on, too. */
+function gitsOnTheWay(dir: string): string[] {
+    const from = realpathSync.native(dir)
+    const { end, gits } = follow(from, '.git')
+    if (lstatSync(end).isFile()) {
+        // git reads the path in the file from the folder it found `.git` in, also when that is a link
+        const to = /^gitdir: ([^]*?)[\r\n]*$/.exec(readFileSync(end, 'utf8'))?.[1]
+        if (to) {
+            const next = follow(from, to)
+            // the file itself can be the `.git` of a project, which leads to the same place
+            const files = gits.filter(git => sameFolder(git, end))
+            return [...files, ...next.gits.filter(git => isUnderPath(next.end, realpathSync.native(git)))]
         }
     }
-    const link = join(gitDir, 'gitdir')
-    if (existsSync(link)) return same(readFileSync(link, 'utf8').trim(), join(folder, '.git'))
-    const args = ['config', '--file', join(gitDir, 'config'), '--get', 'core.worktree']
-    const named = (await runGit(folder, args, gitEnv())).out.trim()
-    return named !== '' && same(named, folder)
+    // one that the path only goes past, as in `.git/../store`, is not where it leads
+    return gits.filter(git => isUnderPath(end, realpathSync.native(git)))
+}
+
+/** What the system leaves in a folder nobody put anything in. */
+const DROPPINGS = ['.DS_Store', 'Thumbs.db', 'desktop.ini']
+
+/**
+ * The other folder whose repo the `.git` of `dir`, a link or a file, leads to: the checkout of the
+ * worktree it names, or the folder around that `.git`. Null when the repo is there for `dir`: it names
+ * `dir` itself, or it is kept in a place of its own with no files beside it. A git dir that says nothing
+ * of a folder and lies in none is taken to be for `dir`: nothing in it tells.
+ */
+function otherOwner(dir: string): { folder: string; worktree: boolean } | null {
+    const own = join(dir, '.git')
+    const kind = lstatSync(own, { throwIfNoEntry: false })
+    if (!kind || kind.isDirectory() || !existsSync(own)) return null
+    const dirs = gitDirsOf(dir)
+    if (!dirs) return null // no repo git can use: the call this is for says so
+    const at = realpathSync.native(dirs.gitDir)
+    const named = namedWorkTree(at, dir)
+    if (named) {
+        if (sameFolder(named.path, dir)) return null
+        if (!named.worktree) return existsSync(named.path) ? { folder: named.path, worktree: false } : null
+        // The folder it names may be gone, or a repo of its own by now: then this one was moved.
+        const there = line(askGit(named.path, 'rev-parse', '--absolute-git-dir').stdout.toString())
+        const theirs = there === '' ? existsSync(join(named.path, '.git')) : sameFolder(there, at)
+        return theirs ? { folder: named.path, worktree: true } : null
+    }
+    // the git dir of a submodule is deeper in the `.git` of the repo around it
+    for (const start of [...gitsOnTheWay(dir), realpathSync.native(dirs.commonDir)])
+        for (let up = start; dirname(up) !== up; up = dirname(up)) {
+            if (basename(up) !== '.git') continue
+            const folder = dirname(up)
+            if (sameFolder(folder, dir)) break
+            if (readdirSync(folder).some(name => name !== '.git' && !DROPPINGS.includes(name)))
+                return { folder, worktree: false }
+        }
+    return null
+}
+
+/** A path in a message. The folder's maker chose it, so it cannot end the quotes or steer a terminal. */
+const shown = (path: string) => `"${path.replace(/[\x00-\x1f\x7f-\x9f"]/g, '?')}"`
+
+/** {@link otherOwner} in words with what to do about it, or null. `unsure` when it could not be found out. */
+function inOtherRepo(dir: string): { why: string; advice: string; unsure?: true } | null {
+    const own = shown(join(resolve(dir), '.git'))
+    try {
+        const owner = otherOwner(dir)
+        if (!owner) return null
+        return {
+            why: `${own} leads to the git repository of another folder, ${shown(owner.folder)}`,
+            advice:
+                `To give this folder snapshots of its own, delete ${own}, which only points there. If that repository ` +
+                'is for this folder alone, run this in the folder instead: ' +
+                (owner.worktree ? 'git worktree repair .' : 'git config core.worktree "$PWD"'),
+        }
+    } catch (e) {
+        const why = `whose git repository ${own} leads to cannot be found out (${(e as Error).message.replace(/[\x00-\x1f\x7f-\x9f]/g, '?')})`
+        return { why, advice: '', unsure: true }
+    }
 }
 
 /** The repo whose history a memory folder at `dir` belongs in, when it leads to a folder of notes in the
@@ -291,37 +413,38 @@ export function memoryLeftOut(dir: string): string | null {
 
 /** What in the `.git` of `dir` would make git write outside the repo, or null: a link where git writes
  *  its logs, objects, refs or index, or a `commondir` file in a `.git` folder of its own. A `.git`
- *  that is a link or a file, and so leads to a repo elsewhere as a whole, is the person's setup. */
+ *  that is a link or a file, and so leads to a repo elsewhere as a whole, is {@link otherOwner}'s to judge. */
 async function gitDirLeaves(dir: string): Promise<string | null> {
     const own = join(dir, '.git')
     if (!lstatSync(own, { throwIfNoEntry: false })) return null
-    if (!existsSync(own)) return `${own} leads to nothing` // git init would make a repo at its far end
-    const [gitDir, commonDir] = (
-        await runGit(dir, ['rev-parse', '--git-dir', '--git-common-dir'], gitEnv())
-    ).out.split('\n')
-    if (!gitDir || !commonDir) return null // no repo git can use: the call this is for says so
+    if (!existsSync(own)) return `${shown(own)} leads to nothing` // git init would make a repo at its far end
     try {
-        const at = realpathSync.native(resolve(dir, gitDir))
-        const common = realpathSync.native(resolve(dir, commonDir))
+        const dirs = gitDirsOf(dir)
+        if (!dirs) return null // no repo git can use: the call this is for says so
+        const at = realpathSync.native(dirs.gitDir)
+        const common = realpathSync.native(dirs.commonDir)
         const ownFolder = isUnderPath(at, realpathSync.native(dir))
-        if (ownFolder && !isUnderPath(common, at)) return `${join(own, 'commondir')} leads to ${common}`
+        // git keeps a worktree in the repo it is of. One anywhere else is made up: that repo knows nothing of it.
+        const madeUp = !sameFolder(at, common) && !sameFolder(dirname(at), join(common, 'worktrees'))
+        if (madeUp || (ownFolder && !isUnderPath(common, at)))
+            return `${shown(join(ownFolder ? own : at, 'commondir'))} leads to ${shown(common)}`
         const leak = gitDirLeak(at, common)
-        return leak && `${leak.link} leads to ${leak.to}`
+        return leak && `${shown(leak.link)} leads to ${shown(leak.to)}`
     } catch (e) {
-        return `${own} cannot be read (${(e as Error).message})`
+        return `${shown(own)} cannot be read (${(e as Error).message.replace(/[\x00-\x1f\x7f-\x9f]/g, '?')})`
     }
 }
 
 /** Why a snapshot of `dir` would read or write outside it, or null when it stays inside: its git
- *  folder leads elsewhere, its `core.worktree` names another folder, or it is a memory folder outside
+ *  folder leads elsewhere or is another folder's, its `core.worktree` names another folder, or it is a memory folder outside
  *  the vault. */
 export async function snapshotsLeaveFolder(dir: string): Promise<string | null> {
     const memory = await memoryOutsideVault(dir)
-    if (memory !== null) return `${resolve(dir)} leads to ${memory}`
-    const leaves = await gitDirLeaves(dir)
+    if (memory !== null) return `${shown(resolve(dir))} leads to ${shown(memory)}`
+    const leaves = inOtherRepo(dir)?.why ?? (await gitDirLeaves(dir))
     if (leaves !== null || !existsSync(join(dir, '.git'))) return leaves
     const top = await workTreeOf(dir)
-    return top === null || sameFolder(top, dir) ? null : `its git settings name ${top} as its folder`
+    return top === null || sameFolder(top, dir) ? null : `its git settings name ${shown(top)} as its folder`
 }
 
 async function assertStaysInside(dir: string): Promise<void> {
@@ -329,7 +452,7 @@ async function assertStaysInside(dir: string): Promise<void> {
     if (outside !== null)
         throw createError(
             'BACKUP_OUTSIDE_VAULT',
-            `no snapshots of the memory folder: ${resolve(dir)} leads to ${outside}, outside the vault`,
+            `no snapshots of the memory folder: ${resolve(dir)} leads to ${shown(outside)}, outside the vault`,
         )
     const holder = memoryHolder(dir)
     const leftOut = holder === null ? null : memoryLeftOut(dir)
@@ -344,6 +467,14 @@ async function assertStaysInside(dir: string): Promise<void> {
                             'A rule for the folder itself, like `brain/`, gives its notes a history of their own'
                           : '')
                     : `belongs to the repo ${holder}: only what you commit there is kept`),
+        )
+    const other = inOtherRepo(dir)
+    if (other?.unsure) throw createError('BACKUP_TARGET_UNRESOLVED', `no snapshots of ${resolve(dir)}: ${other.why}`)
+    if (other)
+        throw createError(
+            'BACKUP_WRONG_REPO',
+            `no snapshots of ${resolve(dir)}, as they would be commits in a repository that is not its own: ` +
+                `${other.why}. ${other.advice}`,
         )
     const leaves = await gitDirLeaves(dir)
     if (leaves !== null)
@@ -417,13 +548,16 @@ function excludePathOf(dir: string): string {
     return join(dir, '.git', 'info', 'exclude')
 }
 
-/** Whether `.git/info/exclude` is, or would be made, outside the `.git` it is in. */
+/** Whether `.git/info/exclude` is, or would be made, outside the `.git` it is in, or is another folder's. */
 function excludeLeaves(dir: string): boolean {
     try {
         const path = excludePathOf(dir)
         // realpath throws on a link to nothing, where the file would be made
         const at = lstatSync(path, { throwIfNoEntry: false }) ? realpathSync.native(path) : realpathLoose(dirname(path))
-        return !isUnderPath(at, realpathLoose(join(dir, '.git')))
+        if (!isUnderPath(at, realpathLoose(join(dir, '.git')))) return true
+        // whose repo a link leads to is unknown when git cannot say
+        const elsewhere = !lstatSync(join(dir, '.git')).isDirectory()
+        return elsewhere && (gitDirsOf(dir) === null || otherOwner(dir) !== null)
     } catch {
         return true
     }

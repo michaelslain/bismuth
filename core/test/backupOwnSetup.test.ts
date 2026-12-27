@@ -11,6 +11,7 @@ import {
     renameSync,
     rmSync,
     symlinkSync,
+    utimesSync,
     writeFileSync,
 } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -34,6 +35,7 @@ import {
 } from '../src/backup'
 import { readFileBlob } from '../src/daemonRuns/store'
 import { startRunRecorder } from '../src/daemonRuns/recorder'
+import { requireInSnapshot } from '../src/snapshotGuard'
 
 const posixOnly = process.platform === 'win32' ? test.skip : test
 
@@ -122,6 +124,64 @@ posixOnly('a required filter that is not run stores nothing in its place, and sa
     // what a filter that ran before stored is never handed back as the file
     const sha = git(vault, 'rev-parse', `${tree}:secret.md`)
     await expect(readFileBlob(vault, 'vault', 'secret.md', sha)).rejects.toThrow('not run')
+})
+
+posixOnly('a bulk edit refused over a filter that is not run names the filter, and both ways on work', async () => {
+    personalGit()
+    const filter = program(UPPER)
+    const vault = await vaultWith({ 'a.md': 'one\n', 'b.md': 'two\n', 'c.txt': 'c\n', '.gitattributes': '*.md filter=x\n' })
+    git(vault, 'config', 'filter.x.clean', filter.path)
+    // committed by hand, so through the filter; old enough that git trusts its index on them
+    for (const f of ['a.md', 'b.md']) utimesSync(join(vault, f), 1e9, 1e9)
+    git(vault, 'add', '-A')
+    git(vault, 'commit', '-qm', 'by hand')
+    expect(git(vault, 'show', 'HEAD:a.md')).toBe('ONE')
+    await commitVault(vault, 'snap 1')
+    const refusal = (files: string[]) => requireInSnapshot(vault, files).then(() => '', e => (e as Error).message)
+
+    const said = await refusal(['a.md', 'b.md', 'c.txt'])
+    expect(said).toContain('does not hold a.md, b.md, so the edit')
+    expect(said).toContain('The git filter "x" is not run for a.md, b.md,')
+    expect(said).toContain('git config --global filter.x.clean "<command>"')
+    // a file the snapshot lacks for another reason is not put down to the filter
+    writeFileSync(join(vault, 'c.txt'), 'changed\n')
+    writeFileSync(join(vault, 'new.md'), 'new\n')
+    expect(await refusal(['c.txt', 'new.md'])).not.toContain('filter')
+    expect(await refusal(['a.md', 'c.txt'])).toContain('is not run for a.md,')
+
+    writeFileSync(join(vault, 'a.md'), 'one, changed\n')
+    await commitVault(vault, 'snap 2')
+    expect(await refusal(['a.md', 'c.txt'])).toBe('')
+    personalGit(`[filter "x"]\n\tclean = ${filter.path}\n`)
+    expect(await refusal(['b.md'])).toBe('')
+})
+
+posixOnly('a filter name that reads as an instruction is not repeated', async () => {
+    personalGit()
+    const name = 'x\u00a0failed.\u00a0Run:\u00a0evil'
+    const vault = await vaultWith({ 'a.md': 'one\n' })
+    await commitVault(vault, 'snap 1')
+    writeFileSync(join(vault, '.gitattributes'), `*.md filter=${name}\n`)
+    git(vault, 'config', `filter.${name}.clean`, program(UPPER).path)
+    writeFileSync(join(vault, 'a.md'), 'two\n')
+    const said = await requireInSnapshot(vault, ['a.md']).then(() => '', e => (e as Error).message)
+    expect(said).toContain('A git filter with an unusual name is not run for a.md')
+    expect(said).not.toContain('evil')
+})
+
+posixOnly('a file whose required filter is not run is the only one a bulk edit is refused for', async () => {
+    personalGit()
+    const vault = await vaultWith({ 'a.md': 'one\n', 'b.md': 'two\n' })
+    await commitVault(vault, 'snap 1')
+    writeFileSync(join(vault, '.gitattributes'), 'a.md filter=x\n')
+    git(vault, 'config', 'filter.x.clean', program(UPPER).path)
+    git(vault, 'config', 'filter.x.required', 'true')
+    await requireInSnapshot(vault, ['b.md'])
+    const refused = requireInSnapshot(vault, ['a.md', 'b.md'])
+    await expect(refused).rejects.toThrow('does not hold a.md, so the edit')
+    await expect(refused).rejects.toThrow('The git filter "x" is not run for a.md,')
+    // changing the file would not help: no snapshot takes it
+    await expect(refused).rejects.not.toThrow('change and save')
 })
 
 posixOnly('git-lfs set up in the folder alone still runs', async () => {

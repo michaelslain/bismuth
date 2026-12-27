@@ -85,6 +85,7 @@ When a program only the folder names is not run, the error log (`bismuth errors`
 - a file with that filter is stored as it is on disk
 - a filter marked `required` makes the snapshot fail, so a file meant to be encrypted is never stored plain
 - a commit that program would sign is made unsigned; if you sign all your commits, your own signing program is used, and the commit is unsigned only when that fails
+- a bulk replace or a task archive is refused for a file committed through that filter earlier, and the message names the filter: name the program yourself, or change and save the file so it is stored as it is
 - a daemon run's change to a file with that filter cannot be put back, also for the time before you name the program yourself
 
 To have the program run, name it in your own configuration:
@@ -98,12 +99,13 @@ git config --global filter.myfilter.clean "my-filter --clean"
 A vault or memory folder gets no snapshots, and the error log says why, when its git folder would make git write or read somewhere else:
 
 - a link inside `.git` leads out of it, such as `logs/HEAD`, `info/exclude`, `objects`, `refs`, `worktrees` or `lfs` (linked `hooks`, `info/attributes` and git-annex objects are fine)
-- `.git/commondir` names another repository
+- a `commondir` file names another repository, and the folder is not a worktree that repository made
 - `core.worktree` names another folder
 - its index names a file outside the folder
+- `.git` as a whole, a link or a `.git` file, leads to the repository of another folder, where the snapshots would be commits in that project
 - its git settings hold a name that is not readable text, a value with another setting after a line break, or an `extensions.refStorage` that names a place
 
-A vault whose `.git` as a whole is elsewhere, through a link or a `.git` file, is snapshotted.
+A vault whose repository is kept elsewhere for it alone is snapshotted: a `git worktree`, a submodule, or a git folder in a place of its own, such as `git init --separate-git-dir` makes. A repository counts as another folder's when it is the `.git` of a folder that holds other files, or a worktree checked out somewhere else. Deleting the vault's `.git` link or file gives the vault a new repository of its own, with an empty history. When the repository is the vault's after all, run `git config core.worktree "$PWD"` in the vault, or `git worktree repair .` for a worktree; in another project's repository either one breaks the project's own checkout. A git folder kept elsewhere that names no folder is taken to be the vault's, and so is a worktree whose checkout does not exist, since a moved vault looks the same.
 
 ### Which files does a snapshot leave out?
 
@@ -184,7 +186,7 @@ A save of your own file goes through `replaceFileAtomic` (`core/src/atomicWrite.
 
 ### Snapshots
 
-`core/src/backup.ts` runs every git call with the repo-location variables (`GIT_DIR`, `GIT_WORK_TREE` and similar) removed, with hooks, `core.fsmonitor` and downloads of missing objects switched off (`gitEnv`). A call that writes, or reads a file through its filters, passes its folder: `onlyOwnPrograms` (`core/src/gitPrograms.ts`) then reads which settings only that folder's config makes, replaces each program they name, for the repositories nested in it too, and checks that git took the replacement. A new git setting that names a program needs a rule there. `assertTargets` refuses to commit when git resolves the vault to a different work tree, and `snapshotsLeaveFolder` keeps daemon checkpoints and the run recorder out of a folder whose snapshots would leave it, with `gitDirLeak` (`core/src/gitDirReach.ts`) finding the links. `ensureExclude` rewrites `.git/info/exclude` from `EXCLUDE_LINES`, an allow-list for `.daemon`, because a deny-list fails open when the daemon starts writing a new runtime file. The order of those lines is load-bearing: git cannot re-include a file whose parent directory is excluded. `commitVault` runs one commit at a time per vault within a process, and `core/src/staleGitLock.ts` decides when a lock is left over. A bulk edit whose only undo is the snapshot checks through `core/src/snapshotGuard.ts` that the commit holds each file it is about to change. `scheduleBackup` debounces per repository; its timing can be overridden with `BISMUTH_BACKUP_DEBOUNCE_MS` and `BISMUTH_BACKUP_MAX_WAIT_MS`.
+`core/src/backup.ts` runs every git call with the repo-location variables (`GIT_DIR`, `GIT_WORK_TREE` and similar) removed, with hooks, `core.fsmonitor` and downloads of missing objects switched off (`gitEnv`). A call that writes, or reads a file through its filters, passes its folder: `onlyOwnPrograms` (`core/src/gitPrograms.ts`) then reads which settings only that folder's config makes, replaces each program they name, for the repositories nested in it too, and checks that git took the replacement. A new git setting that names a program needs a rule there. `assertTargets` refuses to commit when git resolves the vault to a different work tree, and `snapshotsLeaveFolder` keeps daemon checkpoints and the run recorder out of a folder whose snapshots would leave it, with `gitDirLeak` (`core/src/gitDirReach.ts`) finding the links and `otherOwner` a repository that is another folder's. `ensureExclude` rewrites `.git/info/exclude` from `EXCLUDE_LINES`, an allow-list for `.daemon`, because a deny-list fails open when the daemon starts writing a new runtime file. The order of those lines is load-bearing: git cannot re-include a file whose parent directory is excluded. `commitVault` runs one commit at a time per vault within a process, and `core/src/staleGitLock.ts` decides when a lock is left over. A bulk edit whose only undo is the snapshot checks through `core/src/snapshotGuard.ts` that the commit holds each file it is about to change. `scheduleBackup` debounces per repository; its timing can be overridden with `BISMUTH_BACKUP_DEBOUNCE_MS` and `BISMUTH_BACKUP_MAX_WAIT_MS`.
 
 ### Machine directory
 

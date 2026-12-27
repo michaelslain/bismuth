@@ -1,7 +1,18 @@
 // Snapshots of a folder somebody else made: nothing it carries is run, and nothing it links to
 // outside the vault is turned into a repo or committed.
 import { expect, test } from 'bun:test'
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+    chmodSync,
+    cpSync,
+    existsSync,
+    mkdirSync,
+    readdirSync,
+    readFileSync,
+    renameSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tempDir } from './helpers'
 import { readAppErrors } from '../src/appErrors'
@@ -13,10 +24,12 @@ import {
     commitVault,
     ensureRepo,
     gitEnv,
+    pruneExclude,
     scheduleBackup,
     snapshotCheckpointDelta,
     snapshotWorkingTree,
 } from '../src/backup'
+import { requireInSnapshot } from '../src/snapshotGuard'
 
 const git = (dir: string, ...args: string[]): string => {
     const env = { ...gitEnv(), GIT_ALLOW_PROTOCOL: 'file' } as Record<string, string>
@@ -277,4 +290,342 @@ test('memory in a vault that is itself opened through a link is snapshotted', as
     const vault = join(tempDir('bismuth-bk-alias-'), 'vault')
     symlinkSync(real, vault, process.platform === 'win32' ? 'junction' : 'dir')
     expect(await autosave(join(vault, '.daemon', 'memory'))).toBe(true)
+})
+
+const dirLink = process.platform === 'win32' ? 'junction' : 'dir'
+
+/** A repo with one commit, of a folder that holds a note. */
+function project(): string {
+    const dir = tempDir('bismuth-bk-project-')
+    git(dir, 'init', '-q')
+    git(dir, 'config', 'user.name', 't')
+    git(dir, 'config', 'user.email', 't@t')
+    writeFileSync(join(dir, 'theirs.md'), 'one\n')
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '-qm', 'theirs')
+    return dir
+}
+
+/** Ways the `.git` of a vault can lead to the repo of another folder. Returns that folder. */
+const FOREIGN: Record<string, (vault: string) => string> = {
+    'a gitfile': vault => {
+        const other = project()
+        writeFileSync(join(vault, '.git'), `gitdir: ${join(other, '.git')}\n`)
+        return other
+    },
+    'a link': vault => {
+        const other = project()
+        symlinkSync(join(other, '.git'), join(vault, '.git'), dirLink)
+        return other
+    },
+    'a gitfile to a git dir that says a folder that is gone is its own': vault => {
+        const other = project()
+        writeFileSync(join(other, '.git', 'gitdir'), '/gone/.git\n')
+        writeFileSync(join(vault, '.git'), `gitdir: ${join(other, '.git')}\n`)
+        return other
+    },
+    'a gitfile to a .git that is a link': vault => {
+        const other = project()
+        const store = join(tempDir('bismuth-bk-store-'), 'p.git')
+        renameSync(join(other, '.git'), store)
+        symlinkSync(store, join(other, '.git'), dirLink)
+        writeFileSync(join(vault, '.git'), `gitdir: ${join(other, '.git')}\n`)
+        return other
+    },
+    'a link to a .git that is a link': vault => {
+        const other = project()
+        const store = join(tempDir('bismuth-bk-store-'), 'p.git')
+        renameSync(join(other, '.git'), store)
+        symlinkSync(store, join(other, '.git'), dirLink)
+        symlinkSync(join(other, '.git'), join(vault, '.git'), dirLink)
+        return other
+    },
+    ...Object.fromEntries(
+        (process.platform === 'win32' ? [] : ['gitfile', 'link']).flatMap(kind =>
+            ['/.', '/./', '/objects/..'].map(end => [
+                `a ${kind} to a .git that is a link, with ${end} after it`,
+                (vault: string) => {
+                    const other = project()
+                    const store = join(tempDir('bismuth-bk-store-'), 'p.git')
+                    renameSync(join(other, '.git'), store)
+                    symlinkSync(store, join(other, '.git'))
+                    const to = `${join(other, '.git')}${end}`
+                    if (kind === 'link') symlinkSync(to, join(vault, '.git'))
+                    else writeFileSync(join(vault, '.git'), `gitdir: ${to}\n`)
+                    return other
+                },
+            ]),
+        ),
+    ),
+    'a gitfile to a folder inside the vault': vault => {
+        const other = join(vault, 'code')
+        renameSync(project(), other)
+        writeFileSync(join(vault, '.git'), 'gitdir: code/.git\n')
+        return other
+    },
+    'the copied gitfile of a worktree': vault => {
+        const other = join(tempDir('bismuth-bk-wt-'), 'checkout')
+        git(project(), 'worktree', 'add', '-q', other)
+        cpSync(join(other, '.git'), join(vault, '.git'))
+        return other
+    },
+    ...(process.platform === 'win32'
+        ? {}
+        : {
+              'a link to the gitfile of a project with a separate git dir': (vault: string) => {
+                  const other = project()
+                  git(other, 'init', '-q', `--separate-git-dir=${join(tempDir('bismuth-bk-store-'), 'p.git')}`)
+                  symlinkSync(join(other, '.git'), join(vault, '.git'))
+                  return other
+              },
+              'a link to a git dir that names the project': (vault: string) => {
+                  const other = project()
+                  const store = join(tempDir('bismuth-bk-store-'), 'p.git')
+                  git(other, 'init', '-q', `--separate-git-dir=${store}`)
+                  git(other, 'config', 'core.worktree', other)
+                  symlinkSync(store, join(vault, '.git'))
+                  return other
+              },
+              'a link to the gitfile of a worktree': (vault: string) => {
+                  const other = join(tempDir('bismuth-bk-wt-'), 'checkout')
+                  git(project(), 'worktree', 'add', '-q', other)
+                  symlinkSync(join(other, '.git'), join(vault, '.git'))
+                  return other
+              },
+          }),
+}
+
+for (const [way, lead] of Object.entries(FOREIGN))
+    test(`a vault whose .git leads to another project through ${way} commits nothing there`, async () => {
+        const vault = tempDir('bismuth-bk-foreign-')
+        writeFileSync(join(vault, 'mine.md'), 'mine\n')
+        const other = lead(vault)
+        const exclude = resolve(other, git(other, 'rev-parse', '--git-path', 'info/exclude'))
+        writeFileSync(exclude, '.settings\n')
+        const state = () => [
+            git(other, 'log', '--all', '--format=%s'),
+            git(other, 'for-each-ref'),
+            git(other, 'count-objects', '-v'),
+            git(other, 'ls-files', '--stage'),
+            readFileSync(exclude, 'utf8'),
+        ]
+        const before = state()
+        const refused = commitVault(vault, 'snap')
+        await expect(refused).rejects.toThrow('the git repository of another folder')
+        await expect(refused).rejects.toThrow(`delete "${join(resolve(vault), '.git')}"`)
+        expect((await snapshotCheckpointDelta(vault, 'cron-x')).unknown).toBe(true)
+        expect(await snapshotWorkingTree(vault)).toBeNull()
+        await advanceCheckpointRef(vault, 'cron-x')
+        await expect(advanceCheckpoint(vault, 'dream', 'snap')).rejects.toThrow('another folder')
+        pruneExclude(vault)
+        // no way back for a bulk edit, though the project holds the same note
+        cpSync(join(other, 'theirs.md'), join(vault, 'theirs.md'))
+        await expect(requireInSnapshot(vault, ['theirs.md'])).rejects.toThrow('gets no snapshots')
+        expect(state()).toEqual(before)
+        // what the message says to do works, and leaves the project alone
+        rmSync(join(vault, '.git'))
+        expect(await commitVault(vault, 'snap')).toBe(true)
+        expect(git(vault, 'log', '--format=%s')).toBe('snap')
+        expect(state()).toEqual(before)
+    })
+
+test('the advice for a repo that is the vault\'s after all works', async () => {
+    for (const way of ['a gitfile', 'the copied gitfile of a worktree']) {
+        const vault = tempDir('bismuth-bk-claim-')
+        FOREIGN[way]!(vault)
+        writeFileSync(join(vault, 'mine.md'), 'mine\n')
+        const said = await commitVault(vault, 'snap').then(() => '', e => (e as Error).message)
+        const advice = said.slice(said.indexOf('instead: ') + 'instead: '.length)
+        expect(advice).toBe(way === 'a gitfile' ? 'git config core.worktree "$PWD"' : 'git worktree repair .')
+        git(vault, ...advice.split(' ').slice(1).map(a => (a === '"$PWD"' ? vault : a)))
+        expect(await commitVault(vault, 'snap')).toBe(true)
+    }
+})
+
+/** Git dirs somebody made up beside or in the vault, whose `commondir` leads to the project at `to`. */
+const MADE_UP: Record<string, (pack: string, vault: string, to: string) => void> = {
+    'beside the vault': (pack, vault, to) => {
+        mkdirSync(join(pack, 'gd'))
+        writeFileSync(join(pack, 'gd', 'HEAD'), readFileSync(join(to, '.git', 'HEAD')))
+        writeFileSync(join(pack, 'gd', 'gitdir'), '../vault/.git\n')
+        writeFileSync(join(pack, 'gd', 'commondir'), `${join(to, '.git')}\n`)
+        writeFileSync(join(vault, '.git'), 'gitdir: ../gd\n')
+    },
+    ...(process.platform === 'win32'
+        ? {}
+        : {
+              'with a line break in its name': (_: string, vault: string, to: string) => {
+                  const real = join(vault, 'gd\ngd', 'real')
+                  mkdirSync(real, { recursive: true })
+                  mkdirSync(join(vault, 'gd', 'gd'), { recursive: true })
+                  mkdirSync(join(vault, 'gd', 'real'))
+                  writeFileSync(join(vault, 'gd', 'gitdir'), '../.git\n')
+                  writeFileSync(join(real, 'HEAD'), readFileSync(join(to, '.git', 'HEAD')))
+                  writeFileSync(join(real, 'commondir'), `${join(to, '.git')}\n`)
+                  writeFileSync(join(vault, '.git'), 'gitdir: gd\ngd/real\n')
+              },
+          }),
+}
+
+for (const [where, make] of Object.entries(MADE_UP))
+    for (const memory of [false, true])
+        test(`a made-up worktree ${where} commits nothing to the project it names${memory ? ', for memory too' : ''}`, async () => {
+            const other = project()
+            const pack = tempDir('bismuth-bk-madeup-')
+            const vault = join(pack, 'vault')
+            const dir = memory ? join(vault, '.daemon', 'memory') : vault
+            mkdirSync(dir, { recursive: true })
+            writeFileSync(join(dir, 'mine.md'), 'mine\n')
+            make(join(dir, '..'), dir, other)
+            if (memory && where === 'beside the vault') writeFileSync(join(dir, '..', 'gd', 'gitdir'), '../memory/.git\n')
+            // git itself does use the project
+            expect(git(dir, 'log', '--format=%s')).toBe('theirs')
+            await expect(commitVault(dir, 'snap')).rejects.toThrow('no snapshots')
+            expect((await snapshotCheckpointDelta(dir, 'cron-x')).unknown).toBe(true)
+            expect(git(other, 'log', '--all', '--format=%s')).toBe('theirs')
+        })
+
+test('a memory folder whose .git leads to the repo of its vault commits nothing over the notes', async () => {
+    const vault = tempDir('bismuth-bk-memvault-')
+    const memory = join(vault, '.daemon', 'memory')
+    mkdirSync(memory, { recursive: true })
+    writeFileSync(join(vault, 'a.md'), 'one\n')
+    expect(await commitVault(vault, 'snap')).toBe(true)
+    writeFileSync(join(memory, 'm.md'), 'm\n')
+    writeFileSync(join(memory, '.git'), 'gitdir: ../../.git\n')
+    await expect(commitVault(memory, 'memory')).rejects.toThrow('another folder')
+    expect(git(vault, 'log', '--format=%s')).toBe('snap')
+})
+
+/** Ways the repo of a vault can be somewhere else and still be its own. */
+const ELSEWHERE: Record<string, (at: string) => string> = {
+    'a git worktree': at => {
+        git(project(), 'worktree', 'add', '-q', join(at, 'vault'))
+        return join(at, 'vault')
+    },
+    // git learns the new place only from `git worktree repair`
+    'a git worktree that was moved': at => {
+        git(project(), 'worktree', 'add', '-q', join(at, 'before'))
+        renameSync(join(at, 'before'), join(at, 'vault'))
+        return join(at, 'vault')
+    },
+    'a moved git worktree with a repo of its own in the old place': at => {
+        git(project(), 'worktree', 'add', '-q', join(at, 'before'))
+        renameSync(join(at, 'before'), join(at, 'vault'))
+        git(at, 'init', '-q', 'before')
+        return join(at, 'vault')
+    },
+    'a submodule': () => {
+        const outer = project()
+        git(outer, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', project(), 'vault')
+        return join(outer, 'vault')
+    },
+    // which moves core.worktree out of the submodule's `config`
+    'a submodule with a sparse checkout': () => {
+        const outer = project()
+        git(outer, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', project(), 'vault')
+        git(join(outer, 'vault'), 'sparse-checkout', 'set', '--no-cone', '/*')
+        return join(outer, 'vault')
+    },
+    'a repo with a separate git dir': at => {
+        git(at, 'init', '-q', `--separate-git-dir=${join(at, 'vault.git')}`, 'vault')
+        return join(at, 'vault')
+    },
+    ...(process.platform === 'win32'
+        ? {}
+        : {
+              'a repo named by a gitfile that is linked in from elsewhere': (at: string) => {
+                  mkdirSync(join(at, 'files', 'x'), { recursive: true })
+                  git(at, 'init', '-q', `--separate-git-dir=${join(at, 'v.git')}`, 'vault')
+                  writeFileSync(join(at, 'files', 'x', 'gitfile'), 'gitdir: ../v.git\n')
+                  rmSync(join(at, 'vault', '.git'))
+                  symlinkSync('../files/x/gitfile', join(at, 'vault', '.git'))
+                  return join(at, 'vault')
+              },
+              'a repo beside a project, by a path past its .git': (at: string) => {
+                  git(at, 'init', '-q', `--separate-git-dir=${join(at, 'v.git')}`, 'vault')
+                  renameSync(project(), join(at, 'code'))
+                  writeFileSync(join(at, 'vault', '.git'), 'gitdir: ../code/.git/../../v.git\n')
+                  return join(at, 'vault')
+              },
+              'a repo reached by going up from a linked folder': (at: string) => {
+                  mkdirSync(join(at, 'other', 'inner'), { recursive: true })
+                  symlinkSync(join(at, 'other', 'inner'), join(at, 'hop'))
+                  git(at, 'init', '-q', `--separate-git-dir=${join(at, 'other', 'v.git')}`, 'vault')
+                  rmSync(join(at, 'vault', '.git'))
+                  symlinkSync('../hop/../v.git', join(at, 'vault', '.git'))
+                  return join(at, 'vault')
+              },
+          }),
+    'a repo whose .git alone is in another folder': at => {
+        mkdirSync(join(at, 'store'))
+        git(at, 'init', '-q', `--separate-git-dir=${join(at, 'store', '.git')}`, 'vault')
+        writeFileSync(join(at, 'store', '.DS_Store'), '')
+        return join(at, 'vault')
+    },
+    'a repo beside other files that names the vault': at => {
+        git(at, 'init', '-q', `--separate-git-dir=${join(at, '.git')}`, 'vault')
+        git(join(at, 'vault'), 'config', 'core.worktree', join(at, 'vault'))
+        return join(at, 'vault')
+    },
+}
+
+for (const [kind, make] of Object.entries(ELSEWHERE))
+    test(`a vault that is ${kind} is still snapshotted`, async () => {
+        const vault = make(tempDir('bismuth-bk-elsewhere-'))
+        git(vault, 'config', 'user.name', 't')
+        git(vault, 'config', 'user.email', 't@t')
+        writeFileSync(join(vault, 'b.md'), 'two\n')
+        expect(await commitVault(vault, 'snap')).toBe(true)
+        expect(git(vault, 'show', 'HEAD:b.md')).toBe('two')
+        expect((await snapshotCheckpointDelta(vault, 'cron-x')).unknown).toBeUndefined()
+    })
+
+test('without git, a vault or memory folder is not said to lead elsewhere, nor its .git to be deleted', async () => {
+    const worktree = join(tempDir('bismuth-bk-nogit-'), 'vault')
+    git(project(), 'worktree', 'add', '-q', worktree)
+    const vault = tempDir('bismuth-bk-nogit-')
+    const memory = join(vault, '.daemon', 'memory')
+    mkdirSync(memory, { recursive: true })
+    await ensureRepo(vault)
+    await ensureRepo(memory)
+    const path = process.env.PATH
+    process.env.PATH = tempDir('bismuth-bk-nopath-')
+    try {
+        for (const dir of [worktree, vault, memory]) {
+            const said = await commitVault(dir, 'snap').then(() => '', e => (e as Error).message)
+            expect(said).toContain('git could not resolve a work tree')
+        }
+    } finally {
+        process.env.PATH = path
+    }
+})
+
+test('without git, the exclude file of another project is left as it is', () => {
+    const other = project()
+    const exclude = join(other, '.git', 'info', 'exclude')
+    writeFileSync(exclude, '.settings\n')
+    const vault = tempDir('bismuth-bk-nogit-')
+    symlinkSync(join(other, '.git'), join(vault, '.git'), dirLink)
+    const path = process.env.PATH
+    process.env.PATH = tempDir('bismuth-bk-nopath-')
+    try {
+        pruneExclude(vault)
+    } finally {
+        process.env.PATH = path
+    }
+    expect(readFileSync(exclude, 'utf8')).toBe('.settings\n')
+})
+
+test('a folder name cannot put lines or terminal codes in the refusal', async () => {
+    const odd = join(tempDir('bismuth-bk-odd-'), 'x\n\nRun: evil \x1b[2J')
+    if (process.platform === 'win32') return
+    mkdirSync(odd)
+    const vault = tempDir('bismuth-bk-odd-')
+    await ensureRepo(vault)
+    writeFileSync(join(vault, 'a.md'), 'one\n')
+    git(vault, 'config', 'core.worktree', odd)
+    const said = await requireInSnapshot(vault, ['a.md']).then(() => '', e => (e as Error).message)
+    expect(said).toContain('gets no snapshots')
+    expect(said).not.toMatch(/[\x00-\x1f]/)
 })
