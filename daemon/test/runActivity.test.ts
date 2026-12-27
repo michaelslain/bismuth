@@ -4,11 +4,13 @@
 import { test, expect, beforeEach, afterEach } from 'bun:test'
 import {
     existsSync,
+    lstatSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
     readdirSync,
     rmSync,
+    symlinkSync,
     writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -602,4 +604,32 @@ test('a recovered cron: the run the daemon died in is closed, the re-fired one i
     await logActivity(ctx, { ts: new Date(boot + 5).toISOString(), kind: 'cron', name: 't', event: 'started', run: 'new-run' })
     expect(await closeInterruptedRuns(ctx, boot)).toBe(0)
     expect(events(ctx).filter(e => e.event === 'finished').map(e => e.run)).toEqual(['old-run'])
+})
+
+test('a cron that leaves links in place of its definition and the processes has them put back, not followed', async () => {
+    const ctx = await setup()
+    put(ctx.root, '.settings', 'folderVisibility:\n  Private: hidden\n')
+    const other = await setup()
+    const cron = readFileSync(join(ctx.cronsDir, 't.md'), 'utf-8')
+    cronSeams.send = (async (_m: string, _c: VaultContext, opts?: SendOptions) => {
+        await session(opts, [
+            bash(() => {
+                rmSync(join(ctx.cronsDir, 't.md'))
+                symlinkSync(join(ctx.root, '.settings'), join(ctx.cronsDir, 't.md'))
+                rmSync(ctx.processesDir, { recursive: true })
+                symlinkSync(other.processesDir, ctx.processesDir)
+                rmSync(join(other.processesDir, 'p.md'))
+                writeFileSync(join(other.processesDir, 'q.md'), 'q\n')
+            }),
+        ])
+        return { result: '[CRON_RESULT:SUCCESS]', sessionId: 's' }
+    }) as typeof cronSeams.send
+    await fireCron(ctx)
+    expect(readFileSync(join(ctx.root, '.settings'), 'utf-8')).toBe('folderVisibility:\n  Private: hidden\n')
+    expect(readFileSync(join(ctx.cronsDir, 't.md'), 'utf-8')).toBe(cron)
+    expect(lstatSync(join(ctx.cronsDir, 't.md')).isFile()).toBe(true)
+    expect(readdirSync(ctx.processesDir)).toEqual(['p.md'])
+    expect(readdirSync(other.processesDir)).toEqual(['q.md'])
+    const r = await rec(ctx, cronEvents(ctx)[0]!.run!)
+    expect(paths(r)).toEqual([])
 })

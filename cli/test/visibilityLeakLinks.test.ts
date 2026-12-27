@@ -7,6 +7,9 @@ import { deleteEntry, moveEntry } from '../../core/src/files'
 import { migrateDreamSwitch, setPendingEnabled } from '../../core/src/seededCronSwitch'
 import { closedByLink } from '../../core/src/visibilityCliGate'
 import { buildDenyPaths } from '../../core/src/visibility'
+import { acceptLinkFix } from '../../core/src/linkFix/service'
+import { linkProblemId } from '../../core/src/linkFix/problems'
+import type { LinkFix } from '../../core/src/linkFix/types'
 import { writeTrigger } from '../../core/src/writeTrigger'
 import { runCli } from './visibilityLeak'
 
@@ -56,6 +59,28 @@ describe('the inbox of a vault with a link in it', () => {
         expect(r.code, r.stderr).toBe(0)
         expect(JSON.parse(r.stdout).map((p: { slug: string }) => p.slug)).toEqual(['real'])
         expect(r.stdout).not.toContain(SECRET)
+    })
+
+    test('page list leaves out a page that is hidden, by its own visibility or its folder rule, and the others answer as if it were gone', async () => {
+        const pages = {
+            '.daemon/pages/h.md': `---\nvisibility: hidden\nactions:\n  - id: go\n    label: Go\n---\n${SECRET}\n`,
+            '.daemon/pages/c.md': '---\nvisibility: chat-only\n---\nchatty\n',
+            '.daemon/pages/o.md': page('open'),
+        }
+        const vault = vaultWith('', pages)
+        const list = async (v: string, opts: Parameters<typeof runCli>[1]) =>
+            JSON.parse((await runCli(['page', 'list', '--vault', v], opts)).stdout).map((p: { slug: string }) => p.slug).sort()
+        expect(await list(vault, { channel: 'chat' })).toEqual(['c', 'o'])
+        expect(await list(vault, { channel: 'daemon', via: 'mcp' })).toEqual(['o'])
+        expect(await list(vault, { channel: 'owner' })).toEqual(['c', 'h', 'o'])
+        expect(await list(vaultWith('  .daemon/pages: hidden\n', pages), { channel: 'chat' })).toEqual(['c'])
+        for (const args of [['resolve', '.daemon/pages/h.md', 'go'], ['reply', '.daemon/pages/h.md', 'yes'], ['mark-failed', '.daemon/pages/h.md']]) {
+            const r = await runCli(['page', ...args, '--vault', vault], { channel: 'chat' })
+            expect(r.code).not.toBe(0)
+            expect(r.stderr).toContain('page not found: .daemon/pages/h.md')
+        }
+        expect(existsSync(join(vault, '.daemon/pages/.state'))).toBe(false)
+        expect((await runCli(['page', 'resolve', '.daemon/pages/h.md', 'go', '--vault', vault], { channel: 'owner' })).code).toBe(0)
     })
 
     test('page create writes nothing through a link to the process definitions', async () => {
@@ -170,6 +195,28 @@ describe('the inbox of a vault with a link in it', () => {
             return buildDenyPaths(vault, 'chat')
         })
         expect(await swapped).toBe('.daemon/pages/.state/real.json')
+    })
+})
+
+describe('a dangling link where links makes a file', () => {
+    test('links base makes the base under the next name, for an agent and the owner', async () => {
+        for (const channel of ['chat', 'owner'] as const) {
+            const vault = vaultWith()
+            link(vault, 'broken and lonely notes.base.jsonl', 'Private/planted.base.jsonl')
+            const r = await runCli(['links', 'base', '--json', '--vault', vault], { channel })
+            expect(JSON.parse(r.stdout)).toEqual({ path: 'broken and lonely notes 2.base.jsonl', created: true })
+            expect(readdirSync(join(vault, 'Private'))).toEqual(['secret.md'])
+        }
+    })
+
+    test('links accept makes no note through it', async () => {
+        const vault = vaultWith('', { 'Open/a.md': '[[Gone]]\n' })
+        link(vault, 'Gone.md', 'Private/made.md')
+        const id = linkProblemId('Open/a.md', 'Gone')
+        const accept = acceptLinkFix(vault, { id, path: 'Open/a.md', fix: { kind: 'create', path: 'Gone.md' } as LinkFix })
+        expect(accept).rejects.toThrow('that note already exists')
+        await accept.catch(() => {})
+        expect(readdirSync(join(vault, 'Private'))).toEqual(['secret.md'])
     })
 })
 

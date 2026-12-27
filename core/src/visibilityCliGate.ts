@@ -202,7 +202,8 @@ export function cliGateChannel(
  * `page` is here deliberately: daemon inbox pages (core/src/daemonPages.ts, `<vault>/.daemon/pages`)
  * are the daemon/MCP's OWN authored notifications, not vault note content — `page list`'s body/title
  * fields are whatever the daemon wrote when it created the page, never a vault note pulled in by
- * reference. Where a link leads that folder to vault notes, the command is refused ({@link OWN_PLACES}).
+ * reference. A page hidden from the caller is left out by the command itself, and where a link leads that
+ * folder to vault notes, the command is refused ({@link OWN_PLACES}).
  *
  * `folder-visibility` is deliberately NOT here either (it was): it rewrites the very rules this gate
  * enforces, so an agent could `folder-visibility "Vault Hidden" --clear` and read the folder next
@@ -878,24 +879,24 @@ async function shutBy(entries: DenyEntry[], vault: string, channel: VisibilityCh
 /** The place a path leads to, in the form paths are compared in. */
 const place = (p: string): string => normalizeForCompare(leadsTo(resolve(p)))
 
-/** The first of `rels`, paths in the vault, that a link leads to a place closed to `channel`: a hidden note, a new
+/** Those of `rels`, paths in the vault, that a link leads to a place closed to `channel`: a hidden note, a new
  *  note in a hidden folder, or `.daemon/processes` and the other {@link AGENT_PROTECTED_PATHS}. In a vault that hides
  *  something, so are the other files the app or the daemon goes by. A script the agent runs can leave such a link
  *  where a command writes or reads by itself, so no argument names it. The vault is read, by `list`, only when one of
  *  them goes through a link. */
-export async function closedByLink(
+export async function closedLinks(
     vault: string,
     rels: string[] | (() => string[]),
     channel: VisibilityChannel,
     list: () => Promise<DenyEntry[]> = () => buildDenyPaths(vault, channel),
-): Promise<string | undefined> {
+): Promise<string[]> {
     const root = resolve(vault)
     const realRoot = realOrResolved(vault)
     const realOf = (rel: string) => leadsTo(resolve(root, rel))
     const look = () => (typeof rels === 'function' ? rels() : rels).map(rel => ({ rel, real: realOf(rel) }))
     const isAstray = ({ rel, real }: { rel: string; real: string }) => normalizeForCompare(real) !== normalizeForCompare(resolve(realRoot, relative(root, resolve(root, rel))))
     const linked = look().filter(isAstray)
-    if (linked.length === 0) return undefined
+    if (linked.length === 0) return []
     const entries = await list()
     const isShut = await shutBy(entries, vault, channel)
     const hides = hidesAnything(entries) || (await rulesHideAFolder(vault, channel))
@@ -905,7 +906,13 @@ export async function closedByLink(
         return kept.some(k => at === k || at.startsWith(`${k}/`)) || findDeniedEntry(entries, real) !== undefined || isShut(real)
     }
     // the walk of a large vault takes long enough for a script to lead a link elsewhere, or to make one
-    return [...linked, ...look().filter(isAstray)].find(({ rel, real }) => isClosed(real) || leadsToProtected(resolve(root, rel)))?.rel
+    const closed = [...linked, ...look().filter(isAstray)].filter(({ rel, real }) => isClosed(real) || leadsToProtected(resolve(root, rel)))
+    return [...new Set(closed.map(c => c.rel))]
+}
+
+/** The first of {@link closedLinks}. */
+export async function closedByLink(...args: Parameters<typeof closedLinks>): Promise<string | undefined> {
+    return (await closedLinks(...args))[0]
 }
 
 /** Where the commands that take no path from the vault read and write by themselves, by command. `.daemon/processes`

@@ -142,6 +142,15 @@ async function write(fa: FileAccess, root: string, path: string, text: string): 
     await fa.writeBinary(root, path, encode(text))
 }
 
+/** Make `path`, unless something is there. A link that leads to nothing counts as there, since a write would go
+ *  through it. */
+async function create(fa: FileAccess, root: string, path: string, text: string): Promise<boolean> {
+    if ((await fa.statNote(root, path)) !== null) return false
+    if (fa.createBinary) return fa.createBinary(root, path, encode(text))
+    await write(fa, root, path, text)
+    return true
+}
+
 /** Apply `fix` to problem `id` on the note `path`, as the note stands now. Returns what undoing it needs.
  *  `hidden` is what the caller may not see: the answer is the one a vault without those notes gives. */
 export function acceptLinkFix(
@@ -165,8 +174,7 @@ export function acceptLinkFix(
             if (after.some(p => p.id === id)) throw conflict('making that note would not fix the link')
             // Looked at and made under the note's hold, so a note a jot just made is not overwritten.
             await holdNote(root, want, async () => {
-                if ((await fa.statNote(root, want)) !== null) throw conflict('that note already exists')
-                await write(fa, root, want, '')
+                if (!(await create(fa, root, want, ''))) throw conflict('that note already exists')
             })
             return { undo: { path: want, before: null, after: '' } }
         }
@@ -257,8 +265,8 @@ export async function linksBase(root: string): Promise<{ path: string; created: 
             // an unreadable base is not a links base
         }
     }
+    const text = serializeBaseJsonl(LINKS_BASE_CONFIG, [])
     let path = `${LINKS_BASE_NAME}${BASE_EXT}`
-    for (let n = 2; (await fa.statNote(root, path)) !== null; n++) path = `${LINKS_BASE_NAME} ${n}${BASE_EXT}`
-    await write(fa, root, path, serializeBaseJsonl(LINKS_BASE_CONFIG, []))
+    for (let n = 2; !(await create(fa, root, path, text)); n++) path = `${LINKS_BASE_NAME} ${n}${BASE_EXT}`
     return { path, created: true }
 }

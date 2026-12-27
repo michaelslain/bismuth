@@ -14,6 +14,7 @@ import {
     remember,
     recall,
     forget,
+    notesShownTo,
     MEMORY_UNAVAILABLE,
     REMEMBER_MODES,
 } from './memory'
@@ -203,8 +204,10 @@ const memoryHandlers: Record<
             dir,
             { channel: mcpChannel() },
         ),
-    recall: (args, dir) =>
-        recall(args as { query: string; folder?: string }, dir),
+    recall: async (args, dir) => {
+        const query = args as { query: string; folder?: string }
+        return recall(query, dir, await notesShownTo(mcpChannel(), dir, query.folder))
+    },
     forget: (args, dir) =>
         forget(args as { name: string }, dir, { channel: mcpChannel() }),
 }

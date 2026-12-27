@@ -93,3 +93,17 @@ describe('loadAllNotesCached', () => {
         expect(calls).toBe(1)
     })
 })
+
+test('a note that is left out is not held, so another file of its name, size and time does not bring it back', async () => {
+    const dir = tempDir('note-cache-')
+    await writeNote('a', fm, 'aaaa', dir)
+    const t = new Date(1_700_000_000_000)
+    utimesSync(join(dir, 'a.md'), t, t)
+    expect(await loadAllNotesCached(dir, () => false)).toEqual([])
+    await writeNote('a', fm, 'bbbb', dir)
+    utimesSync(join(dir, 'a.md'), t, t)
+    expect((await loadAllNotesCached(dir))[0]!.content).toBe('bbbb')
+    await writeNote('a', fm, 'cccc', dir)
+    utimesSync(join(dir, 'a.md'), t, t)
+    expect((await loadAllNotesCached(dir))[0]!.content).toBe('cccc')
+})

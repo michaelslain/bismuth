@@ -5,6 +5,7 @@
 // written HERE, deterministically, once the session settles — the LLM's own output is never
 // trusted as a status signal (core writes "working" before triggering; this module writes
 // "done"/"failed" after, never anything else).
+import { lstatSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { sendMessage, composeBackendRefusalNote } from './session'
@@ -20,8 +21,11 @@ import {
 import { parseFrontmatter } from '../lib/frontmatter'
 import { isOwner } from '../lib/owner'
 import type { VaultContext } from '../lib/config.ts'
+import { isStrayLink } from '../../../core/src/strayLink.ts'
 import { writeTrigger } from '../../../core/src/writeTrigger.ts'
 import {
+    dropStrayPageState,
+    isPageStateAstray,
     listDaemonPages,
     resolvePage,
     type ThreadEntry,
@@ -52,11 +56,14 @@ export interface PageState {
 
 const runningPages = new Set<string>()
 
-const readPageState = (ctx: VaultContext, slug: string) =>
-    readSidecar<PageState>(ctx.pageStateDir, slug)
+const readPageState = async (ctx: VaultContext, slug: string) =>
+    isPageStateAstray(ctx.root) ? null : readSidecar<PageState>(ctx.pageStateDir, slug)
 
-const writePageState = (ctx: VaultContext, slug: string, state: PageState) =>
-    writeSidecar(ctx.pageStateDir, slug, state)
+const writePageState = async (ctx: VaultContext, slug: string, state: PageState) => {
+    // a link that a run left there would have the outcome written over the file it leads to
+    dropStrayPageState(ctx.root)
+    await writeSidecar(ctx.pageStateDir, slug, state)
+}
 
 /** Trim a session's result down to a short sidecar note — the inbox UI shows this at a glance,
  *  not the full transcript. */
@@ -85,12 +92,22 @@ export async function processPageTriggers(
     )
 }
 
+/** Whether the page is a link, or its folder one to another place of the vault: the text there is no page's, and may
+ *  be a hidden note's. */
+const isLinkedPage = (ctx: VaultContext, slug: string) =>
+    lstatSync(join(ctx.pagesDir, `${slug}.md`), { throwIfNoEntry: false })?.isSymbolicLink() === true ||
+    isStrayLink(ctx.root, `.daemon/pages/${slug}.md`)
+
 /** The run one page's trigger asks for, or undefined when there is nothing to run. */
 async function preparePage(
     ctx: VaultContext,
     slug: string,
     deps: PageRuntimeDeps,
 ): Promise<(() => Promise<void>) | undefined> {
+    if (isLinkedPage(ctx, slug)) {
+        console.warn(`[pages] "${slug}" is a link to another file and is not run (${ctx.name})`)
+        return
+    }
     const state = await readPageState(ctx, slug)
     // A plain-language reply (core's replyToPage): read it, then press or ask back.
     if (state?.status === 'working' && state.reply && !state.prompt)
@@ -165,6 +182,7 @@ export async function recoverInterruptedPages(
     owner: () => Promise<boolean> = isOwner,
     before?: number,
 ): Promise<void> {
+    if (isPageStateAstray(ctx.root)) return
     await recoverStranded<PageState>(
         ctx,
         { state: ctx.pageStateDir, triggers: ctx.pageTriggerDir },

@@ -1,6 +1,6 @@
 import { test, expect, afterEach, afterAll } from 'bun:test'
 import { tempDir, sweepTempDirs } from './tempDirs'
-import { writeFileSync, chmodSync, realpathSync } from 'node:fs'
+import { writeFileSync, chmodSync, mkdirSync, realpathSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js'
 import { handleCallTool, server, ALL_TOOL_NAMES } from '../src/server'
@@ -125,4 +125,59 @@ test('the spawned CLI always sees a BISMUTH_MCP_CHANNEL, so doctor treats MCP ca
     expect((chat.content[0] as { text: string }).text.trim()).toBe('channel=chat')
     if (saved === undefined) delete process.env.BISMUTH_MCP_CHANNEL
     else process.env.BISMUTH_MCP_CHANNEL = saved
+})
+
+/** What the `recall` tool answers in `vault`, by note name. */
+async function recalled(vault: string, channel: string | undefined, args: Record<string, unknown>): Promise<string[]> {
+    const keys = ['BISMUTH_MEMORY_DIR', 'BISMUTH_VAULT', 'BISMUTH_MCP_CHANNEL'] as const
+    const saved = keys.map(k => [k, process.env[k]] as const)
+    for (const k of keys) delete process.env[k]
+    process.env.BISMUTH_VAULT = vault
+    if (channel) process.env.BISMUTH_MCP_CHANNEL = channel
+    try {
+        const r = await callTool('recall', args)
+        const text = (r.content[0] as { text: string }).text
+        expect(r.isError, text).not.toBe(true)
+        const { notes, more, count } = JSON.parse(text) as { count: number; notes: { name: string }[]; more: { name: string }[] }
+        expect(count).toBe(notes.length + more.length)
+        return [...notes, ...more].map(n => n.name).sort()
+    } finally {
+        for (const [k, v] of saved) if (v === undefined) delete process.env[k]
+            else process.env[k] = v
+    }
+}
+
+test('recall shows no note of a hidden folder that the memory folder, or a folder in it, is a link to', async () => {
+    const vaultOf = (memory: (vault: string) => void) => {
+        const vault = realpathSync(tempDir('mcp-recall-'))
+        writeFileSync(join(vault, '.settings'), 'folderVisibility:\n  Private: hidden\n  Chat: chat-only\ndaemon:\n  enabled: true\n')
+        for (const d of ['Private', 'Chat', 'Open', '.daemon']) {
+            mkdirSync(join(vault, d))
+            writeFileSync(join(vault, d, `${d}.md`), 'zebra\n')
+        }
+        memory(vault)
+        return vault
+    }
+    const at = (vault: string) => join(vault, '.daemon', 'memory')
+    const query = { query: 'zebra' }
+
+    for (const channel of ['chat', 'daemon', undefined])
+        expect(await recalled(vaultOf(v => symlinkSync(join(v, 'Private'), at(v))), channel, query)).toEqual([])
+    const chat = vaultOf(v => symlinkSync(join(v, 'Chat'), at(v)))
+    expect(await recalled(chat, 'chat', query)).toEqual(['Chat'])
+    expect(await recalled(chat, 'daemon', query)).toEqual([])
+    expect(await recalled(vaultOf(v => symlinkSync(join(v, 'Open'), at(v))), 'daemon', query)).toEqual(['Open'])
+
+    const inside = vaultOf(v => {
+        mkdirSync(at(v))
+        writeFileSync(join(at(v), 'own.md'), 'zebra\n')
+        symlinkSync(join(v, 'Private'), join(at(v), 'linked'))
+    })
+    expect(await recalled(inside, 'chat', { ...query, folder: 'linked' })).toEqual([])
+    expect(await recalled(inside, 'chat', query)).toEqual(['own'])
+
+    // a graph the person keeps outside the vault is all theirs
+    const mine = realpathSync(tempDir('mcp-recall-mine-'))
+    writeFileSync(join(mine, 'kept.md'), 'zebra\n')
+    expect(await recalled(vaultOf(v => symlinkSync(mine, at(v))), 'daemon', query)).toEqual(['kept'])
 })

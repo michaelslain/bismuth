@@ -21,12 +21,14 @@ import {
     unlinkSync,
     readdirSync,
     existsSync,
+    lstatSync,
 } from 'node:fs'
 import { stringify as yamlStringify } from 'yaml'
 import { writeFileAtomicSync } from './atomicWrite'
 import { parseFrontmatter } from './frontmatter'
 import { beginUserWrite } from './daemonRuns/userWrites'
 import { writeTrigger } from './writeTrigger'
+import { isStrayLink } from './strayLink'
 import { AppError } from './error'
 
 /** One action button on a page — parsed straight from its frontmatter `actions[]`. Presence of
@@ -135,8 +137,23 @@ function stateFile(vault: string, slug: string): string {
     return join(pageStateDir(vault), `${slug}.json`)
 }
 
+/** Whether the sidecar dir is a link to another place of the vault, which an agent's script can leave: the
+ *  files there are no page's state, whatever they are called. */
+export function isPageStateAstray(vault: string): boolean {
+    const isLink = lstatSync(pageStateDir(vault), { throwIfNoEntry: false })?.isSymbolicLink() === true
+    return isLink && isStrayLink(vault, '.daemon/pages/.state')
+}
+
+/** Take such a link away, so that the next write makes a folder in its place. */
+export function dropStrayPageState(vault: string): void {
+    if (!isPageStateAstray(vault)) return
+    console.warn(`[pages] ${pageStateDir(vault)} was a link to another place of the vault; a folder takes its place`)
+    unlinkSync(pageStateDir(vault))
+}
+
 /** Read a page's sidecar; null when absent/malformed (never throws — a fresh page has none yet). */
 export function readPageState(vault: string, slug: string): PageState | null {
+    if (isPageStateAstray(vault)) return null
     try {
         return JSON.parse(
             readFileSync(stateFile(vault, slug), 'utf8'),
@@ -150,16 +167,18 @@ export function readPageState(vault: string, slug: string): PageState | null {
  *  file (its `processPageTriggers` polls status) concurrently, so a partial write must never be
  *  observable. Mirrors `registerVaultRoot`'s vaults.json swap in ./daemon.ts. */
 function writePageState(vault: string, slug: string, state: PageState): void {
+    dropStrayPageState(vault)
     const file = stateFile(vault, slug)
     mkdirSync(dirname(file), { recursive: true })
     writeFileAtomicSync(file, JSON.stringify(state, null, 2))
 }
 
 function deletePageState(vault: string, slug: string): void {
+    if (isPageStateAstray(vault)) return
     try {
         unlinkSync(stateFile(vault, slug))
     } catch {
-        /* already gone */
+        /* none yet, or already gone */
     }
 }
 
@@ -193,7 +212,8 @@ function parseActions(raw: unknown): PageAction[] {
  * whose completion/press time is older than `retentionDays` is deleted (page + sidecar) rather
  * than returned — no cron, no ticker; the frontend's own poll of this endpoint is what makes GC
  * run regularly (see plan §7). Never throws: a missing/unreadable pages dir just means no pages
- * yet (a vault whose daemon has never authored one).
+ * yet (a vault whose daemon has never authored one). Nothing is deleted while the pages dir is a link to
+ * another place of the vault, whose files are the person's notes.
  */
 export function listDaemonPages(
     vault: string,
@@ -212,6 +232,7 @@ export function listDaemonPages(
     const retentionMs = Math.max(1, retentionDays) * 24 * 60 * 60 * 1000
     const now = Date.now()
     const pages: DaemonPage[] = []
+    const collects = !isStrayLink(vault, '.daemon/pages')
 
     for (const file of files) {
         const slug = file.slice(0, -3)
@@ -226,9 +247,10 @@ export function listDaemonPages(
         const status: PageStatus = state?.status ?? 'pending'
 
         if (
-            status === 'done' ||
-            status === 'failed' ||
-            status === 'dismissed'
+            collects &&
+            (status === 'done' ||
+                status === 'failed' ||
+                status === 'dismissed')
         ) {
             const anchor = state?.completedAt ?? state?.pressedAt
             const anchorMs = anchor ? Date.parse(anchor) : NaN
@@ -478,9 +500,12 @@ export function createDaemonPage(
  * never answered; the daemon simply stops seeing it. Refused while the daemon is mid-run on it
  * (`working` → 409 EBUSY), since its trigger is in flight and it will write the outcome back.
  * Recoverable: `.daemon/pages/` is on the vault backup allow-list (core/src/backup.ts).
+ * Refused while the pages dir is a link to another place of the vault: the file there is a note.
  */
 export function archivePage(vault: string, path: string): void {
     assertPagePath(path)
+    if (isStrayLink(vault, '.daemon/pages'))
+        throw new AppError('EINVAL', '.daemon/pages is a link to another folder; remove the link first', 409)
     const slug = slugOf(path)
     if (readPageState(vault, slug)?.status === 'working')
         throw new AppError('EBUSY', `page is being worked on: ${path}`, 409)
@@ -493,11 +518,7 @@ export function archivePage(vault: string, path: string): void {
     } finally {
         endWrite?.()
     }
-    try {
-        unlinkSync(stateFile(vault, slug))
-    } catch {
-        /* a fresh page has no sidecar yet */
-    }
+    deletePageState(vault, slug)
 }
 
 export function markPageFailed(vault: string, path: string): void {

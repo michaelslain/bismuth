@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -7,6 +7,7 @@ import {
     listDaemonPages,
     readPageState,
     replyToPage,
+    resolvePage,
 } from '../../core/src/daemonPages.ts'
 import { vaultPaths, type VaultContext } from '../src/lib/config'
 import {
@@ -15,7 +16,7 @@ import {
     parseDecision,
     replaceBody,
 } from '../src/daemon/pageReply'
-import { readReply, type PageState } from '../src/daemon/pages'
+import { processPageTriggers, readReply, recoverInterruptedPages, type PageState } from '../src/daemon/pages'
 
 const actions = [
     { id: 'send', label: 'Send replies', prompt: 'Send each reply.' },
@@ -117,6 +118,55 @@ describe('a reply through core, read by the daemon', () => {
     const noModel = async () => {
         throw new Error('the model must not be called')
     }
+
+    test('the outcome of a run that left a link at .state is not written through it', async () => {
+        resolvePage(root, path, 'send')
+        const theirs = join(root, 'Private', 'reply-drafts.json')
+        mkdirSync(join(root, 'Private'))
+        writeFileSync(theirs, 'mine')
+        await processPageTriggers(ctx, {
+            owner: async () => true,
+            send: (async () => {
+                rmSync(ctx.pageStateDir, { recursive: true })
+                symlinkSync(join(root, 'Private'), ctx.pageStateDir)
+                return { result: 'sent', sessionId: 's' }
+            }) as never,
+        })
+        for (let i = 0; i < 200 && state()?.status !== 'done'; i++) await new Promise(r => setTimeout(r, 10))
+        expect(state()).toMatchObject({ status: 'done', daemonNote: 'sent' })
+        expect(readFileSync(theirs, 'utf8')).toBe('mine')
+    })
+
+    test('a page that is a link, or behind a linked pages folder, is not run', async () => {
+        const sent: string[] = []
+        const drain = () => processPageTriggers(ctx, { owner: async () => true, send: (async (p: string) => (sent.push(p), { result: '', sessionId: 's' })) as never })
+        const queue = (dir: string) => {
+            for (const d of ['.state', '.triggers']) mkdirSync(join(dir, d), { recursive: true })
+            writeFileSync(join(dir, '.state/x.json'), JSON.stringify({ status: 'working', prompt: 'copy this' }))
+            writeFileSync(join(dir, '.triggers/x'), '')
+        }
+        mkdirSync(join(root, 'Private'))
+        writeFileSync(join(root, 'Private/x.md'), 'secret')
+        queue(ctx.pagesDir)
+        symlinkSync(join(root, 'Private/x.md'), join(ctx.pagesDir, 'x.md'))
+        await drain()
+        rmSync(ctx.pagesDir, { recursive: true })
+        queue(join(root, 'Private'))
+        symlinkSync(join(root, 'Private'), ctx.pagesDir)
+        await drain()
+        await new Promise(r => setTimeout(r, 20))
+        expect(sent).toEqual([])
+    })
+
+    test('the boot pass recovers nothing through a linked .state', async () => {
+        const theirs = join(root, 'Private', 'x.json')
+        mkdirSync(join(root, 'Private'))
+        writeFileSync(theirs, JSON.stringify({ status: 'working', prompt: 'x' }))
+        symlinkSync(join(root, 'Private'), ctx.pageStateDir)
+        await recoverInterruptedPages(ctx, async () => true)
+        expect(JSON.parse(readFileSync(theirs, 'utf8')).status).toBe('working')
+        expect(lstatSync(ctx.pageStateDir).isSymbolicLink()).toBe(true)
+    })
 
     test('replyToPage marks the page as reading and drops a trigger', () => {
         expect(replyToPage(root, path, '  yes  ')).toEqual({ status: 'working', alreadyResolved: false })

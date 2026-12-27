@@ -14,6 +14,21 @@ import {
     createDaemonPage,
     type PageAction,
 } from '../../../core/src/daemonPages'
+import { fileRestrictedNow } from '../../../core/src/visibility'
+import { agentChannel } from '../../../core/src/visibilityFilter'
+
+/** Whether an agent that runs this may not see the page at `path`; never for the person's own hand. */
+async function isHiddenPage(vault: string, path: string): Promise<boolean> {
+    const channel = agentChannel()
+    return channel !== null && fileRestrictedNow(vault, path, channel)
+}
+
+/** The vault of a command on one page. A page hidden from the caller reads as one that is not there. */
+async function vaultOfPage(args: string[], path: string): Promise<string> {
+    const vault = requireVault(args)
+    if (await isHiddenPage(vault, path)) fail(`page not found: ${path}`)
+    return vault
+}
 
 export const commands: CommandMap = {
     'page list': {
@@ -21,9 +36,12 @@ export const commands: CommandMap = {
             'List daemon inbox pages (each merged with its dynamic .state sidecar)',
         usage: '[--vault <dir>] [--retention-days <n>] [--pretty]',
         args: { flags: { 'retention-days': 'value', vault: 'value', pretty: 'bool' } },
-        run: args => {
+        run: async args => {
             const retention = Number(flag(args, 'retention-days') ?? 7) || 7
-            out(listDaemonPages(requireVault(args), retention), args)
+            const vault = requireVault(args)
+            const pages = listDaemonPages(vault, retention)
+            const hidden = await Promise.all(pages.map(p => isHiddenPage(vault, p.path)))
+            out(pages.filter((_, i) => !hidden[i]), args)
         },
     },
     'page create': {
@@ -75,32 +93,32 @@ export const commands: CommandMap = {
             'Press a page action (approve → daemon runs its prompt; dismiss → resolved here, no daemon)',
         usage: '<page-path> <actionId> [--vault <dir>] [--pretty]',
         args: { positionals: ['path', 'action'], flags: { vault: 'value', pretty: 'bool' } },
-        run: args => {
+        run: async args => {
             const [path, actionId] = positionals(args)
             if (!path || !actionId)
                 fail('usage: bismuth page resolve <page-path> <actionId>')
-            out(resolvePage(requireVault(args), path, actionId), args)
+            out(resolvePage(await vaultOfPage(args, path), path, actionId), args)
         },
     },
     'page reply': {
         summary:
             'Answer a page in plain words; the daemon presses the button the reply means, or asks a question back',
         usage: '<page-path> <text...> [--vault <dir>] [--pretty]',
-        run: args => {
+        run: async args => {
             const [path, ...words] = positionals(args)
             if (!path || !words.length)
                 fail('usage: bismuth page reply <page-path> <text...>')
-            out(replyToPage(requireVault(args), path, words.join(' ')), args)
+            out(replyToPage(await vaultOfPage(args, path), path, words.join(' ')), args)
         },
     },
     'page mark-failed': {
         summary:
             "Force a stuck 'working' page to 'failed' (the client escape hatch)",
         usage: '<page-path> [--vault <dir>]',
-        run: args => {
+        run: async args => {
             const [path] = positionals(args)
             if (!path) fail('usage: bismuth page mark-failed <page-path>')
-            markPageFailed(requireVault(args), path)
+            markPageFailed(await vaultOfPage(args, path), path)
             out({ ok: true }, args)
         },
     },

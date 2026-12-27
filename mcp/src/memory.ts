@@ -7,7 +7,9 @@ import { join, relative, resolve } from 'node:path'
 import { findVaultRoot } from '../../core/src/findVaultRoot'
 import { readDaemonEnabledSync } from '../../core/src/settings'
 import { holdNote } from '../../core/src/noteWriteLock'
+import { closedLinks } from '../../core/src/visibilityCliGate'
 import {
+    listNotes,
     writeNote,
     deleteNote,
     readNote,
@@ -185,6 +187,26 @@ async function save(
     return { ok: true, name }
 }
 
+/**
+ * Which notes of the graph at `dir` an agent of `channel` may be shown, by folder-prefixed name. A memory note is
+ * hidden by its own `visibility`, which the search itself goes by; this adds the notes that a link in place of the
+ * graph, or of the `folder` asked for, leads to in a hidden folder of the vault. A note that was not there when this
+ * looked is left out. Throws when what is hidden cannot be told.
+ */
+export async function notesShownTo(
+    channel: 'chat' | 'daemon',
+    dir: string,
+    folder?: string,
+): Promise<(name: string) => boolean> {
+    const vault = vaultOf(resolve(dir))
+    if (!vault) return () => true
+    const names = await listNotes(dir, folder || undefined)
+    const relOf = (name: string) => `.daemon/memory/${name}.md`
+    const closed = new Set(await closedLinks(vault, names.map(relOf), channel))
+    const shown = new Set(names.filter(name => !closed.has(relOf(name))))
+    return name => shown.has(name)
+}
+
 /** What a recall says when matches were left out of both the whole notes and the pointers. */
 const RECALL_NARROW_HINT =
     'more notes matched than fit one result; narrow the query: fewer words, a `tag:` or `type:` filter, or the note\'s exact name; to go through every note, list the folder the `path`s are in'
@@ -196,7 +218,7 @@ const RECALL_EMPTY_HINT =
 export async function recall(
     args: { query: string; folder?: string },
     dir: string,
-    /** Drops notes the caller may not see (by folder-prefixed name) before anything is counted. */
+    /** Drops notes the caller may not see (by folder-prefixed name) before they are read. */
     visible: (name: string) => boolean = () => true,
 ): Promise<{
     ok: true
@@ -211,7 +233,7 @@ export async function recall(
     notes: MemoryNote[]
     more: { name: string; type: string; description: string; path: string }[]
 }> {
-    const { notes: results, anyWord } = await queryAnyWordFallback(args.query, dir, args.folder || undefined, n => visible(n.name))
+    const { notes: results, anyWord } = await queryAnyWordFallback(args.query, dir, args.folder || undefined, visible)
     // Best matches whole, the rest as pointers, so a broad query fits one tool result.
     const ordered = orderMatches(results, parseQuery(args.query).keywords)
     const pathOf = (name: string) => {

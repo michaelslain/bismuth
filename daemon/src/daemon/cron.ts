@@ -1,9 +1,10 @@
 import { join } from 'node:path'
-import { readdir, readFile, writeFile, unlink } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { sendMessage, composeBackendRefusalNote } from './session'
 import { beginRun, runFields } from './runHooks'
+import { guardDefinitions } from './definitionGuard'
 import { startRunRecorder } from '../../../core/src/daemonRuns/recorder.ts'
 import {
     BRAIN_REPORT_PLACEHOLDER,
@@ -1062,73 +1063,6 @@ function parseNotifyMessage(output: string): string | null {
     return matches[matches.length - 1]?.[1]?.trim() || null
 }
 
-// ── Protected directory guard ─────────────────────────────────────────────────
-// Snapshot .md files in crons/ and processes/ before a cron session runs,
-// then restore any that were modified or deleted by the session.
-
-async function snapshotDir(dir: string): Promise<Map<string, string>> {
-    const snap = new Map<string, string>()
-    try {
-        const files = await readdir(dir)
-        for (const f of files) {
-            if (!f.endsWith('.md')) continue
-            try {
-                snap.set(f, await readFile(join(dir, f), 'utf-8'))
-            } catch {
-                /* skip unreadable */
-            }
-        }
-    } catch {
-        /* dir doesn't exist yet */
-    }
-    return snap
-}
-
-async function restoreDir(
-    dir: string,
-    snapshot: Map<string, string>,
-    jobName: string,
-    /** Awaited before the first change this makes: the run recorder's before-snapshot. */
-    beforeChange: () => Promise<void> = async () => {},
-): Promise<void> {
-    // Restore modified or deleted files
-    for (const [file, content] of snapshot) {
-        try {
-            const current = await readFile(join(dir, file), 'utf-8')
-            if (current !== content) {
-                console.warn(
-                    `[cron] Guard: "${jobName}" modified ${dir}/${file} — reverting`,
-                )
-                await beforeChange()
-                await writeFile(join(dir, file), content, 'utf-8')
-            }
-        } catch {
-            // File was deleted — restore it
-            console.warn(
-                `[cron] Guard: "${jobName}" deleted ${dir}/${file} — restoring`,
-            )
-            await beforeChange()
-            await writeFile(join(dir, file), content, 'utf-8')
-        }
-    }
-    // Delete files that were created by the session (not in snapshot)
-    try {
-        const currentFiles = await readdir(dir)
-        for (const f of currentFiles) {
-            if (!f.endsWith('.md')) continue
-            if (!snapshot.has(f)) {
-                console.warn(
-                    `[cron] Guard: "${jobName}" created ${dir}/${f} — removing`,
-                )
-                await beforeChange()
-                await unlink(join(dir, f))
-            }
-        }
-    } catch {
-        /* dir doesn't exist */
-    }
-}
-
 // ── Process pattern monitoring ─────────────────────────────────────────────
 // After a cron session ends, if `waitFor` is set, poll for matching processes
 // via pgrep -f. This catches orphaned processes that get reparented to PID 1.
@@ -1357,20 +1291,21 @@ async function startJob(
     })
     console.log(`${tag} started (${startDetail})`)
 
-    // Guard only the running cron's OWN definition file, not the entire
-    // crons directory. The old approach (snapshotDir of all .md) reverted
-    // legitimate external edits to sibling crons that happened while this
-    // job was running. Self-modification is the real threat.
+    // Seeded before the run, so a page the run files is new to the announcer however it got there.
+    await seedPageNotices(ctx)
+
+    // Only the running cron's own definition is held, not its siblings, which the person may edit
+    // while this one runs. Process definitions are rarely edited, so all of them are.
     const ownCronFile = join(ctx.cronsDir, `${job.file}.md`)
-    let ownCronContent: string | null = null
-    try {
-        ownCronContent = await readFile(ownCronFile, 'utf-8')
-    } catch {}
-    const procSnap = await snapshotDir(ctx.processesDir)
-    // Puts back what the session did to its own definition and to the processes folder.
-    // The recorder sees these reverts as a tool call of the run's own, so they cancel the edits
-    // they undo and the files they restored are not listed. Opened lazily: a run that touched
-    // neither pays for no snapshot.
+    const guard = await guardDefinitions({
+        vault: ctx.root,
+        cronFile: ownCronFile,
+        processesDir: ctx.processesDir,
+        tag,
+    })
+    // The recorder sees what the guard puts back as a tool call of the run's own, so it cancels the
+    // edits it undoes and the files it restored are not listed. Opened lazily: a run that touched
+    // no definition pays for no snapshot.
     let guardOpen = false
     const beforeGuardChange = async () => {
         if (guardOpen) return
@@ -1380,38 +1315,7 @@ async function startJob(
         })
     }
     const restoreGuards = async () => {
-        try {
-            // Restore the running cron's own definition if it self-modified.
-            // Other crons + external edits are NOT reverted (previous bug).
-            if (ownCronContent !== null) {
-                try {
-                    const current = await readFile(ownCronFile, 'utf-8')
-                    if (current !== ownCronContent) {
-                        console.warn(
-                            `${tag} modified its own definition — reverting`,
-                        )
-                        await beforeGuardChange()
-                        await writeFile(ownCronFile, ownCronContent, 'utf-8')
-                    }
-                } catch {
-                    // File deleted by session — restore it
-                    console.warn(
-                        `${tag} deleted its own definition — restoring`,
-                    )
-                    await beforeGuardChange()
-                    await writeFile(ownCronFile, ownCronContent, 'utf-8')
-                }
-            }
-            // Process definitions are still broadly guarded (rarely edited externally)
-            await restoreDir(
-                ctx.processesDir,
-                procSnap,
-                job.name,
-                beforeGuardChange,
-            )
-        } catch (err) {
-            console.error(`${tag} guard restore failed:`, err)
-        }
+        await guard.restore(beforeGuardChange)
         if (guardOpen) await run.recorder?.toolFinished('guard')
     }
     // The end of the run, once, on every path: the guards put things back first, then the record is
@@ -1423,9 +1327,6 @@ async function startJob(
             await restoreGuards()
             return run.finish()
         })())
-    // Seeded before the run, so a page the run files is new to the announcer however it got there.
-    await seedPageNotices(ctx)
-
     // Run the actual session in the background (not awaited by caller)
     const sessionPromise = (async () => {
         // The cron's `timeout` as the wait for its launched process spends it: from here, through the

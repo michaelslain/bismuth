@@ -99,7 +99,15 @@ The editor checks a cron file's frontmatter against these keys, and so does `bis
 
 The body of the file is the prompt. The daemon appends to it: the memory directory and a rule to write memory only through `remember`, an instruction to end with `[CRON_RESULT:SUCCESS]`, or with `[CRON_RESULT:FAILURE]` followed on the same line by one sentence saying what failed, and, with `notify: true`, an instruction to print one `[NOTIFY: …]` line. A session that prints neither marker records the result `unknown`.
 
-A cron session cannot rewrite its own file or the process definitions. When the session ends, the daemon reverts a changed cron file, restores a deleted one, and removes any process file the session added.
+### What a cron session cannot change
+
+A cron session cannot rewrite its own file or the process definitions. When the session ends, the daemon reverts a changed cron or process file, restores a deleted one, and removes any process file the session added.
+
+A link that the session left in place of a cron file, a process file or `.daemon/processes` is replaced by what was there, and the place it leads to is not written. When `.daemon/crons` or `.daemon` itself leads to another place at the end, nothing is put back there and the daemon's service log says so. A definition that you keep outside the vault behind a link of your own is put back at its place outside, and stays a link. When the link leads to another file or folder of the vault, the link is put back and the text there is not. A file or folder that stands where a link or `.daemon/processes` was is kept beside it as `<name>.replaced-<time>`.
+
+Nothing is put back or removed in a processes folder that could not be read when the run began, such as one on a drive that was not mounted, or that was a link to an empty folder.
+
+An edit you make to a process file while a cron runs is undone when that cron ends. When several crons run at once, a file that changed before one of them began may be your edit: that cron leaves it alone, and one that puts the older text back keeps the changed one beside it as `<name>.replaced-<time>`.
 
 ## Schedule syntax
 
@@ -271,4 +279,4 @@ Each vault has one recursive `fs.watch` (`daemon/src/daemon/fileWatch.ts`), neve
 
 The upgrade rule depends on `PRIOR_SEED_HASHES` in `daemon/src/daemon/seeds.ts`, an append-only list of the SHA-256 of every earlier stock body of each default cron. A hash missing from the list does not raise an error: the daemon treats that stock file as customized and never upgrades it. To change `dream`, append the SHA-256 of the outgoing body to `PRIOR_SEED_HASHES.dream`, then edit `defaultCrons.ts`. Never list the current body. The hash is taken without the frontmatter `enabled:` line (`stripEnabled` in `core/src/seededCronSwitch.ts`), so a cron switched on or off still matches its stock version, and core edits that line as text (`withEnabled`) rather than through a YAML round-trip. `bun test daemon` walks the git history of `defaultCrons.ts` and fails, naming the hash to add, if any shipped body is neither current nor listed.
 
-Source: `daemon/src/daemon/{cron,cronPrompt,triggers,awakeTimeout,fileWatch,incrementalCron,brainReport,nowFacts,process,defaultCrons,seeds,pages}.ts`, `daemon/src/lib/{frontmatter,config,drainTriggers,activityLog}.ts`, `core/src/backup.ts`, `core/src/daemon.ts` (`createCronFromTemplate`), `core/src/cronTemplates.ts`, `app/src/daemon/CronTemplates.tsx`, `app/src/templates/`, `core/src/seededCronSwitch.ts`, `core/src/schema/cronSchema.ts`
+Source: `daemon/src/daemon/{cron,definitionGuard,cronPrompt,triggers,awakeTimeout,fileWatch,incrementalCron,brainReport,nowFacts,process,defaultCrons,seeds,pages}.ts`, `daemon/src/lib/{frontmatter,config,drainTriggers,activityLog}.ts`, `core/src/backup.ts`, `core/src/daemon.ts` (`createCronFromTemplate`), `core/src/cronTemplates.ts`, `app/src/daemon/CronTemplates.tsx`, `app/src/templates/`, `core/src/seededCronSwitch.ts`, `core/src/schema/cronSchema.ts`

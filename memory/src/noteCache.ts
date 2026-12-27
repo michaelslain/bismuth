@@ -2,18 +2,24 @@ import { stat } from 'node:fs/promises'
 import { listNotes, memoryNotePath, parseNoteRef, readNote } from './graph'
 import type { MemoryNote } from './graph'
 
-type Entry = { mtimeMs: number; size: number; note: MemoryNote }
+/** Which file, in which state: size and `mtimeMs` alone are easily given to another file. */
+type Version = { dev: number; ino: number; ctimeMs: number; mtimeMs: number; size: number }
+type Entry = Version & { note: MemoryNote }
+
+const isSameVersion = (a: Version, b: Version) =>
+    a.dev === b.dev && a.ino === b.ino && a.ctimeMs === b.ctimeMs && a.mtimeMs === b.mtimeMs && a.size === b.size
 
 const caches = new Map<string, Map<string, Entry>>()
 
 /**
- * `loadAllNotes(dir)` with a per-file cache keyed on (mtimeMs, size). Only new or changed files are
+ * `loadAllNotes(dir)` with a per-file cache keyed on the file and its times and size. Only new or changed files are
  * re-read; entries whose file is gone are dropped. A note's `backlinks` are the `[[links]]` found in
  * ITS OWN content (see `parseNoteFile`), so they are derived from the file the entry caches — a
  * re-read of a changed file recomputes them, and no other note's backlinks depend on it.
+ * A note whose name `keep` refuses is neither read nor held.
  */
-export async function loadAllNotesCached(dir: string): Promise<MemoryNote[]> {
-    const refs = await listNotes(dir)
+export async function loadAllNotesCached(dir: string, keep: (name: string) => boolean = () => true): Promise<MemoryNote[]> {
+    const refs = (await listNotes(dir)).filter(keep)
     let cache = caches.get(dir)
     if (!cache) {
         cache = new Map()
@@ -31,14 +37,15 @@ export async function loadAllNotesCached(dir: string): Promise<MemoryNote[]> {
                 return null
             }
             const hit = live.get(ref)
-            if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size)
+            if (hit && isSameVersion(hit, st))
                 return hit.note
             const note = await readNote(parsed.name, dir, parsed.folder)
             if (!note) {
                 live.delete(ref)
                 return null
             }
-            live.set(ref, { mtimeMs: st.mtimeMs, size: st.size, note })
+            const { dev, ino, ctimeMs, mtimeMs, size } = st
+            live.set(ref, { dev, ino, ctimeMs, mtimeMs, size, note })
             return note
         }),
     )

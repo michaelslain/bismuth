@@ -69,7 +69,7 @@ In a vault whose daemon is on, the server lists `remember`, `recall` and `forget
 | `recall` | Runs a query such as `type:person tag:climbing` or `after:2026-04-01 auth`; returns the best matches whole and the rest as pointers with a `path` |
 | `forget` | Deletes a note; the name may be `folder/name` |
 
-`remember` and `forget` refuse a note whose frontmatter restricts it, with `refused: that memory note is not visible to this agent`. The MCP server counts as an agent channel, so it applies the strict `daemon` rules: both `hidden` and `chat-only` notes are refused. A spawner that sets `BISMUTH_MCP_CHANNEL=chat` refuses only `hidden` notes. `recall` never returns a restricted note.
+`remember` and `forget` refuse a note whose frontmatter restricts it, with `refused: that memory note is not visible to this agent`. The MCP server counts as an agent channel, so it applies the strict `daemon` rules: both `hidden` and `chat-only` notes are refused. A spawner that sets `BISMUTH_MCP_CHANNEL=chat` refuses only `hidden` notes. `recall` never returns a restricted note, or one of a hidden folder that `.daemon/memory` or the `folder` asked for is a link to.
 
 ### When the memory tools appear
 

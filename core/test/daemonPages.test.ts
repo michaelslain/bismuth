@@ -10,6 +10,9 @@ import {
     readFileSync,
     rmSync,
     existsSync,
+    lstatSync,
+    readdirSync,
+    symlinkSync,
 } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -22,6 +25,7 @@ import {
     markPageFailed,
     archivePage,
     createDaemonPage,
+    replyToPage,
 } from '../src/daemonPages'
 
 const created: string[] = []
@@ -425,4 +429,65 @@ test('archivePage rejects a path outside .daemon/pages and 404s an unknown page'
     const vault = makeVault()
     expect(() => archivePage(vault, '.settings')).toThrow(/not a daemon page/)
     expect(() => archivePage(vault, '.daemon/pages/nope.md')).toThrow(/page not found/)
+})
+
+// A script an agent runs can leave a link where the sidecars are. The files it leads to are the person's.
+const OLD = JSON.stringify({ status: 'done', completedAt: '2020-01-01T00:00:00.000Z' })
+function vaultWithLinkedState(): { vault: string; theirs: string } {
+    const vault = makeVault()
+    const actions = 'actions:\n  - id: no\n    label: No\n  - id: go\n    label: Go\n    prompt: x'
+    writePage(vault, 'a', `type: daemon-page\ntitle: A\n${actions}`)
+    mkdirSync(join(vault, 'Private'))
+    writeFileSync(join(vault, 'Private/a.json'), OLD)
+    symlinkSync(join(vault, 'Private'), pageStateDir(vault))
+    return { vault, theirs: join(vault, 'Private/a.json') }
+}
+
+test('the cleanup and archiving delete no file through a linked .state', () => {
+    const { vault, theirs } = vaultWithLinkedState()
+    expect(listDaemonPages(vault, 1).map(p => [p.slug, p.status])).toEqual([['a', 'pending']])
+    archivePage(vault, '.daemon/pages/a.md')
+    expect(existsSync(join(vaultPagesDir(vault), 'a.md'))).toBe(false)
+    expect(readFileSync(theirs, 'utf8')).toBe(OLD)
+})
+
+test('a press, a reply and mark-failed put a folder in place of a linked .state', () => {
+    const answers: [string, (vault: string) => unknown][] = [
+        ['dismissed', v => resolvePage(v, '.daemon/pages/a.md', 'no')],
+        ['working', v => resolvePage(v, '.daemon/pages/a.md', 'go')],
+        ['working', v => replyToPage(v, '.daemon/pages/a.md', 'yes')],
+        ['failed', v => markPageFailed(v, '.daemon/pages/a.md')],
+    ]
+    for (const [status, answer] of answers) {
+        const { vault, theirs } = vaultWithLinkedState()
+        answer(vault)
+        expect(lstatSync(pageStateDir(vault)).isDirectory()).toBe(true)
+        expect(readPageState(vault, 'a')?.status).toBe(status as 'working')
+        expect(readFileSync(theirs, 'utf8')).toBe(OLD)
+        expect(readdirSync(join(vault, 'Private'))).toEqual(['a.json'])
+    }
+})
+
+test('a .state kept outside the vault is still read, written and cleaned up', () => {
+    const vault = makeVault()
+    const mine = makeVault()
+    writePage(vault, 'a', 'type: daemon-page\ntitle: A')
+    symlinkSync(mine, pageStateDir(vault))
+    markPageFailed(vault, '.daemon/pages/a.md')
+    expect(readdirSync(mine)).toEqual(['a.json'])
+    writeFileSync(join(mine, 'a.json'), OLD)
+    expect(listDaemonPages(vault, 1)).toEqual([])
+    expect(readdirSync(mine)).toEqual([])
+})
+
+test('no note is deleted where .daemon/pages is a link to a folder of the vault', () => {
+    const vault = makeVault()
+    mkdirSync(join(vault, 'Notes/.state'), { recursive: true })
+    writeFileSync(join(vault, 'Notes/a.md'), 'mine')
+    writeFileSync(join(vault, 'Notes/.state/a.json'), OLD)
+    mkdirSync(join(vault, '.daemon'))
+    symlinkSync(join(vault, 'Notes'), vaultPagesDir(vault))
+    listDaemonPages(vault, 1)
+    expect(() => archivePage(vault, '.daemon/pages/a.md')).toThrow('is a link to another folder')
+    expect(readFileSync(join(vault, 'Notes/a.md'), 'utf8')).toBe('mine')
 })

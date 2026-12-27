@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test'
-import { mkdtemp, writeFile, readdir, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile, readdir, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { listTriggers, consumeTrigger } from '../src/lib/drainTriggers'
@@ -49,5 +49,18 @@ test('consumeTrigger unlinks one trigger and tolerates a missing one', async () 
         await consumeTrigger(dir, 'a')
         await consumeTrigger(dir, 'nope')
         expect(await readdir(dir)).toEqual(['b'])
+    })
+})
+
+test('a link in place of the folder is taken away, and the files it leads to stay', async () => {
+    await withDir(async dir => {
+        await mkdir(join(dir, 'Notes'))
+        await writeFile(join(dir, 'Notes', 'a.md'), 'a')
+        for (const isOwner of [true, false]) {
+            await symlink(join(dir, 'Notes'), join(dir, '.triggers'))
+            expect(await listTriggers(join(dir, '.triggers'), async () => isOwner)).toEqual([])
+            expect(await readdir(dir)).toEqual(['Notes'])
+            expect(await readdir(join(dir, 'Notes'))).toEqual(['a.md'])
+        }
     })
 })
