@@ -8,6 +8,7 @@ import {
     readFileSync,
     renameSync,
     rmSync,
+    symlinkSync,
     writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
@@ -339,6 +340,28 @@ test('no repo, or a repo with no commit: unrecorded no-repo, and nothing throws'
         expect(r.endedAt).toBeDefined()
         expect(existsSync(join(vault, '.daemon', 'state', 'recording'))).toBe(false)
     }
+})
+
+test('memory that leads outside the vault: nothing is written there and the run says some is unrecorded', async () => {
+    const vault = await vaultWith({ 'a.md': 'a0' })
+    const outside = tempDir('bismuth-recorder-outside-')
+    put(outside, 'm.md', 'm0')
+    await commitVault(outside, 'theirs')
+    mkdirSync(join(vault, '.daemon'), { recursive: true })
+    symlinkSync(outside, join(vault, '.daemon', 'memory'), process.platform === 'win32' ? 'junction' : 'dir')
+    const objects = async () => dec.decode((await gitRaw(outside, ['count-objects', '-v'])).out)
+    const before = await objects()
+    const run = await startRunRecorder(vault, { kind: 'cron', name: 'x' })
+    await run.toolStarted('t', {})
+    put(vault, 'a.md', 'a1')
+    put(outside, 'm.md', 'm1')
+    await run.toolFinished('t')
+    await run.finish()
+    const r = await runOf(vault, run.id)
+    expect(paths(r.files)).toEqual(['vault:a.md'])
+    expect(r.unrecorded).toBe('failed')
+    expect(await objects()).toBe(before)
+    expect(dec.decode((await gitRaw(outside, ['for-each-ref', 'refs/bismuth'])).out)).toBe('')
 })
 
 test('only the memory repo missing is not an error', async () => {

@@ -566,7 +566,7 @@ test('a vault-wide replace leaves a git snapshot to undo from', async () => {
 })
 
 test('a snapshot failure warns on stderr but the replace still proceeds', async () => {
-    const { mkdirSync, writeFileSync, chmodSync } = await import('node:fs')
+    const { writeFileSync } = await import('node:fs')
     const { readNote } = await import('../../core/src/files')
     const vault = makeVault({ 'A.md': 'target here\n' })
 
@@ -580,12 +580,9 @@ test('a snapshot failure warns on stderr but the replace still proceeds', async 
         expect(await Bun.spawn(['git', '-C', vault, ...args], { stdout: 'ignore' }).exited).toBe(0)
     writeFileSync(join(vault, 'B.md'), 'uncommitted\n')
 
-    // Install a pre-commit hook that always fails, the way the reviewer reproduced the silent bug.
-    const hookDir = join(vault, '.git', 'hooks')
-    mkdirSync(hookDir, { recursive: true })
-    const hookPath = join(hookDir, 'pre-commit')
-    writeFileSync(hookPath, '#!/bin/sh\nexit 1\n')
-    chmodSync(hookPath, 0o755)
+    // Another git holds the branch: staging works and the commit fails.
+    const head = Bun.spawnSync(['git', '-C', vault, 'symbolic-ref', 'HEAD']).stdout.toString().trim()
+    writeFileSync(join(vault, '.git', `${head}.lock`), '')
 
     const before = await Bun.spawn(['git', '-C', vault, 'log', '--oneline'], {
         stdout: 'pipe',

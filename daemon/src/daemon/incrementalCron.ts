@@ -150,7 +150,7 @@ export interface IncrementalArea {
     /** Commit whose tree is the working tree this area's delta was computed against. */
     snapshot: string | null
     files: ChangedFile[]
-    /** No checkpoint (own or inherited) existed — the whole area counts as new. */
+    /** No checkpoint (own or inherited) exists — the whole area counts as new. */
     firstRun: boolean
 }
 
@@ -223,7 +223,8 @@ export async function resolveIncrementalRun(
             ref,
             snapshot: delta.snapshot,
             files: filterCronPaths(delta.files),
-            firstRun: delta.base === null && delta.snapshot !== null,
+            // memory outside the vault has no history to diff, so every run is a full pass of it
+            firstRun: (delta.base === null && delta.snapshot !== null) || delta.outsideVault === true,
         })
     }
 

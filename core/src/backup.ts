@@ -1,5 +1,6 @@
 import {
     existsSync,
+    lstatSync,
     writeFileSync,
     mkdirSync,
     readFileSync,
@@ -7,13 +8,13 @@ import {
     statSync,
     utimesSync,
 } from 'node:fs'
-import { join, dirname, resolve } from 'node:path'
+import { basename, join, dirname, resolve } from 'node:path'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { realpathSync } from 'node:fs'
 import { $ } from 'bun'
 import { createError } from './error'
-import { samePathText } from './posixPath'
+import { isUnderPath, samePathText } from './posixPath'
 import { recordServerError } from './appErrors'
 import { removeStaleLock } from './staleGitLock'
 
@@ -43,10 +44,52 @@ export const GIT_LOCATION_VARS = [
     'GIT_ALTERNATE_OBJECT_DIRECTORIES',
 ] as const
 
-/** The environment every git call in this module runs under: the caller's, minus the vars above. */
-export function gitEnv(): Record<string, string | undefined> {
+// Settings that win over a repo's own config. A folder someone else made can carry hooks, or name a
+// program as its file system monitor, and git would run them on every automatic snapshot. No hook is
+// ever found under /dev/null, on Windows either. GIT_CONFIG_PARAMETERS is what `git -c` itself sets, so
+// every git version reads it, it beats the config files, and it reaches the git that git starts inside
+// a nested repo.
+const NO_FOREIGN_PROGRAMS = "'core.hooksPath=/dev/null' 'core.fsmonitor=false'"
+
+/** What switches off the hooks the config `dir` resolves to names itself: `hook.<name>` (git 2.54 and
+ *  later, untouched by core.hooksPath), and the one git's cleanup asks which objects to keep. */
+function configHooksOff(dir: string, env: Record<string, string | undefined>): [string, string][] {
+    let listed = ''
+    try {
+        const args = ['config', '--name-only', '-z', '--get-regexp', '^(hook\\..*|gc\\.recentobjectshook)$']
+        const r = Bun.spawnSync(['git', '-C', dir, ...args], { env: env as Record<string, string>, stderr: 'ignore' })
+        listed = r.stdout.toString()
+    } catch {
+        // no git to run: the call this is for says so
+    }
+    const off = new Map<string, string>()
+    for (const key of listed.split('\0').filter(Boolean)) {
+        if (key === 'gc.recentobjectshook') off.set('gc.auto', '0').set('maintenance.auto', 'false')
+        else if (key.indexOf('.') !== key.lastIndexOf('.'))
+            off.set(`${key.slice(0, key.lastIndexOf('.'))}.enabled`, 'false')
+    }
+    return [...off]
+}
+
+/** The environment every git call in this module runs under: the caller's, minus the vars above, with
+ *  the hooks and file system monitor of the repo it works in switched off. A call that writes to a
+ *  repo (its index, a commit, a ref) names it as `dir`, for the hooks its config names. */
+export function gitEnv(dir?: string): Record<string, string | undefined> {
     const out: Record<string, string | undefined> = { ...process.env }
     for (const k of GIT_LOCATION_VARS) delete out[k]
+    // after the caller's own, as the last one wins
+    out.GIT_CONFIG_PARAMETERS = [out.GIT_CONFIG_PARAMETERS, NO_FOREIGN_PROGRAMS].filter(Boolean).join(' ')
+    // The status git asks of a nested repo then leaves its index alone, and so starts none of the hooks
+    // that repo's own config names.
+    out.GIT_OPTIONAL_LOCKS = '0'
+    if (dir === undefined) return out
+    let n = Number(out.GIT_CONFIG_COUNT) || 0
+    for (const [key, value] of configHooksOff(dir, out)) {
+        out[`GIT_CONFIG_KEY_${n}`] = key
+        out[`GIT_CONFIG_VALUE_${n}`] = value
+        n++
+        out.GIT_CONFIG_COUNT = String(n)
+    }
     return out
 }
 
@@ -94,6 +137,67 @@ async function assertTargets(dir: string): Promise<void> {
                 `git somewhere else, and continuing would commit this vault into that repository.`,
         )
     }
+}
+
+/**
+ * Where a vault's memory folder (`<vault>/.daemon/memory`) leads when that is outside the vault: the
+ * folder itself through a link, or the repo its `.git` names. Null for one inside, and for any other
+ * folder. Snapshots there would turn a folder that is not part of the vault into a repo, or commit to
+ * a repo that is not Bismuth's.
+ */
+export async function memoryOutsideVault(dir: string): Promise<string | null> {
+    const memory = resolve(dir)
+    const daemon = dirname(memory)
+    if (basename(memory) !== 'memory' || basename(daemon) !== '.daemon') return null
+    let vault: string
+    try {
+        vault = realpathSync.native(dirname(daemon))
+        const real = realpathSync.native(memory)
+        if (!isUnderPath(real, vault)) return real
+    } catch {
+        return null // not there: git says so itself
+    }
+    const own = join(memory, '.git')
+    if (!lstatSync(own, { throwIfNoEntry: false })) return null
+    if (!existsSync(own)) return own // a link to nothing: git init would make a repo at its far end
+    const dirs = await runGit(memory, ['rev-parse', '--git-dir', '--git-common-dir'], gitEnv())
+    const [gitDir, commonDir] = dirs.out.split('\n')
+    if (!gitDir || !commonDir) return null // no repo git can use: the call this is for says so
+    try {
+        const at = realpathSync.native(resolve(memory, gitDir))
+        if (!isUnderPath(at, vault)) return (await servesFolder(at, memory)) ? null : at
+        // refs and objects sit here, which a `commondir` file can put elsewhere
+        const common = realpathSync.native(resolve(memory, commonDir))
+        return isUnderPath(common, vault) ? null : common
+    } catch {
+        return own
+    }
+}
+
+/** Whether the git dir `gitDir` itself names `folder` as its work tree, as that of a submodule or of a
+ *  `git worktree` does. A repo that `folder/.git` merely points at does not. */
+async function servesFolder(gitDir: string, folder: string): Promise<boolean> {
+    const same = (named: string, path: string) => {
+        try {
+            return samePathText(realpathSync.native(resolve(gitDir, named)), realpathSync.native(path))
+        } catch {
+            return false
+        }
+    }
+    const link = join(gitDir, 'gitdir')
+    if (existsSync(link)) return same(readFileSync(link, 'utf8').trim(), join(folder, '.git'))
+    const args = ['config', '--file', join(gitDir, 'config'), '--get', 'core.worktree']
+    const named = (await runGit(folder, args, gitEnv())).out.trim()
+    return named !== '' && same(named, folder)
+}
+
+async function assertMemoryInVault(dir: string): Promise<void> {
+    const outside = await memoryOutsideVault(dir)
+    if (outside === null) return
+    throw createError(
+        'BACKUP_OUTSIDE_VAULT',
+        `no snapshots of the memory folder: ${resolve(dir)} leads to ${outside}, outside the vault`,
+    )
 }
 
 /** Human-readable snapshot label, e.g. "vault snapshot 2026-05-27 14:30". `kind` lets the
@@ -220,10 +324,11 @@ function ensureExclude(dir: string): void {
 
 /** git init if needed + set a local identity so commits never block. Never adds a remote. */
 export async function ensureRepo(dir: string): Promise<void> {
+    await assertMemoryInVault(dir)
     // Whether WE created this repo. The identity below is only for repos Bismuth made, so a user's
     // own git repo used as a vault keeps their name on its commits.
     const created = !existsSync(join(dir, '.git'))
-    if (created) await $`git -C ${dir} init -q`.env(gitEnv()).quiet()
+    if (created) await $`git -C ${dir} init -q`.env(gitEnv(dir)).quiet()
 
     // Prove git agrees this directory is its own work tree BEFORE writing anything into it. The
     // `config` pair below is exactly what stamped this repository, which is why the check sits
@@ -283,7 +388,8 @@ export function commitVault(dir: string, message: string): Promise<boolean> {
 /** {@link commitVault} without the turn. The sha of the commit it made, or null for none. */
 async function commitNow(dir: string, message: string): Promise<string | null> {
     await ensureRepo(dir)
-    const git = (...args: string[]) => runGit(dir, args, gitEnv())
+    const env = gitEnv(dir)
+    const git = (...args: string[]) => runGit(dir, args, env)
     const failed = (what: string, r: GitRun) =>
         createError(
             'BACKUP_FAILED',
@@ -565,7 +671,7 @@ export async function advanceCheckpoint(
     return inTurn(dir, async () => {
         const made = commitMessage === undefined ? null : await commitNow(dir, commitMessage)
         const sha = made ?? (await headSha(dir))
-        if (sha) await $`git -C ${dir} update-ref ${full} ${sha}`.env(gitEnv()).quiet()
+        if (sha) await $`git -C ${dir} update-ref ${full} ${sha}`.env(gitEnv(dir)).quiet()
         return sha
     })
 }
@@ -580,6 +686,8 @@ export async function advanceCheckpoint(
 export interface SnapshotDelta extends CheckpointDelta {
     /** Commit whose tree is the working tree as seen by this delta (advance the ref to it). */
     snapshot: string | null
+    /** A memory folder that leads outside the vault: nothing is snapshotted, so what changed is unknown. */
+    outsideVault?: true
 }
 
 async function isGitRepo(dir: string): Promise<boolean> {
@@ -686,17 +794,16 @@ export function openTreeSnapshots(
     dir: string,
     opts: { timeoutMs?: number; verbatim?: boolean } = {},
 ): TreeSnapshots {
-    // safecrlf would refuse a file outright, and a file system monitor is one more thing to wait for
-    const config = opts.verbatim
-        ? ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', '-c', 'core.fsmonitor=false']
-        : []
+    // safecrlf would refuse a file outright
+    const config = opts.verbatim ? ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false'] : []
     /** Set once a required filter failed: its files are stored as they are on disk. */
     let optionalFilters: string[] = []
     let tmp: string | null = null
     let timedOut = false
 
     const git = async (args: string[], index?: string): Promise<GitRun> => {
-        const env = index === undefined ? gitEnv() : { ...gitEnv(), GIT_INDEX_FILE: index }
+        const writes = ['add', 'read-tree', 'write-tree'].includes(args[0]!)
+        const env = { ...gitEnv(writes ? dir : undefined), ...(index === undefined ? {} : { GIT_INDEX_FILE: index }) }
         const r = await runGit(dir, [...config, ...optionalFilters, ...args], env, opts.timeoutMs)
         timedOut ||= r.timedOut
         return r
@@ -809,9 +916,11 @@ export async function snapshotTree(dir: string): Promise<string | null> {
 
 /**
  * A commit whose tree is the current working tree (see {@link snapshotTree}); the commit is an
- * unreferenced object whose parent is HEAD. Null when `dir` is not a repo or has no HEAD.
+ * unreferenced object whose parent is HEAD. Null when `dir` is not a repo, has no HEAD, or is a memory
+ * folder that leads outside the vault.
  */
 export async function snapshotWorkingTree(dir: string): Promise<string | null> {
+    if ((await memoryOutsideVault(dir)) !== null) return null
     const tree = await snapshotTree(dir)
     if (!tree) return null
     const head = await headSha(dir)
@@ -843,6 +952,7 @@ export async function snapshotCheckpointDelta(
     opts: { fallbackRefs?: string[] } = {},
 ): Promise<SnapshotDelta> {
     const empty = { base: null, head: null, snapshot: null, files: [] }
+    if ((await memoryOutsideVault(dir)) !== null) return { ...empty, outsideVault: true }
     if (!(await isGitRepo(dir))) return empty
     const head = await headSha(dir)
     if (!head) return empty
@@ -877,7 +987,7 @@ export async function snapshotCheckpointDelta(
 /**
  * Move the checkpoint ref to `to` (a snapshot sha from snapshotCheckpointDelta /
  * snapshotWorkingTree), or to a fresh snapshot of the working tree when omitted. Never commits to
- * a branch. No-op when `dir` isn't a repo yet or has no commits.
+ * a branch. No-op when `dir` isn't a repo yet, has no commits, or is memory outside the vault.
  */
 export async function advanceCheckpointRef(
     dir: string,
@@ -885,8 +995,8 @@ export async function advanceCheckpointRef(
     to?: string,
 ): Promise<void> {
     const path = refPath(ref)
-    if (!(await isGitRepo(dir))) return
+    if ((await memoryOutsideVault(dir)) !== null || !(await isGitRepo(dir))) return
     const target = to ?? (await snapshotWorkingTree(dir))
     if (!target) return
-    await $`git -C ${dir} update-ref ${path} ${target}`.env(gitEnv()).nothrow().quiet()
+    await $`git -C ${dir} update-ref ${path} ${target}`.env(gitEnv(dir)).nothrow().quiet()
 }

@@ -1,6 +1,6 @@
 // core/src/server/watchers.ts
 
-import { existsSync } from 'node:fs'
+import { statSync } from 'node:fs'
 import { watchLive, type LiveWatcher } from '../liveWatch'
 import { isThemePath } from '../theme/customTheme'
 import {
@@ -28,23 +28,37 @@ export function startWatchers(
     // made it. `bun test core` builds hundreds of servers in one process, and every leaked recursive
     // watch slows the FSEvents stream setup of every later one.
     const watchers: LiveWatcher[] = []
-    let memoryWatched = !cfg.memory
-    /** Watches the memory folder once it exists; true when this call started the watch. */
-    const startMemoryWatch = (): boolean => {
-        if (memoryWatched || !cfg.memory || !existsSync(cfg.memory)) return false
+    let memory: { id: string; watch: LiveWatcher } | null = null
+    /** Which folder is at the memory path now, apart from its name; null for none. */
+    const memoryId = (): string | null => {
+        if (!cfg.memory) return null
         try {
-            watchers.push(
-                watchLive(
-                    cfg.memory,
-                    filename => {
-                        // Ignore .git churn from our own memory autosave commits (mirrors the vault watch).
-                        if (filename && isHidden(filename)) return
-                        scheduleMemory()
-                    },
-                    { skipDir: isHidden },
-                ),
+            const st = statSync(cfg.memory)
+            // a new folder often gets the inode of the one just deleted, so its creation date counts too
+            return st.isDirectory() ? `${st.dev}-${st.ino}-${st.birthtimeMs}` : null
+        } catch {
+            return null
+        }
+    }
+    /** Keeps the memory watch on the folder that is there now: a watch dies with its folder, and one
+     *  deleted and made again is another folder. True when this call started a watch. */
+    const followMemory = (): boolean => {
+        const id = memoryId()
+        if (id === (memory?.id ?? null)) return false
+        memory?.watch.close()
+        memory = null
+        if (!cfg.memory || id === null) return false
+        try {
+            const watch = watchLive(
+                cfg.memory,
+                filename => {
+                    // Ignore .git churn from our own memory autosave commits (mirrors the vault watch).
+                    if (filename && isHidden(filename)) return
+                    scheduleMemory()
+                },
+                { skipDir: isHidden },
             )
-            memoryWatched = true
+            memory = { id, watch }
             return true
         } catch {
             return false // removed again before the watch opened; the next event retries
@@ -57,9 +71,11 @@ export function startWatchers(
             watchLive(
                 cfg.vault,
                 filename => {
-                    // A vault gets its memory folder with its first memory, often long after launch. The
-                    // notes written with the folder came before its watch, so they are scheduled here.
-                    if ((!filename || isSystemFolderPath(`${filename}/`)) && startMemoryWatch()) scheduleMemory()
+                    // A vault gets its memory folder with its first memory, often long after launch, and
+                    // can lose it and get another. The notes written with the folder came before its
+                    // watch, so they are scheduled here. Asked on every event, as a linked folder's
+                    // events carry the name it has elsewhere in the vault.
+                    if (followMemory()) scheduleMemory()
                     // Ignore churn in .git (backup commits), .trash, and the daemon's DAEMON.md status
                     // heartbeat — none feed the graph or tree. A null filename means "something changed,
                     // extent unknown". System folders (.settings/.daemon) are dot-hidden but meaningful,
@@ -88,6 +104,8 @@ export function startWatchers(
     } catch {
         // vault dir may not exist in test / CI environments
     }
-    startMemoryWatch()
+    followMemory()
+    // last, so no vault event opens a memory watch after this one closed
+    watchers.push({ close: () => memory?.watch.close() })
     return watchers
 }

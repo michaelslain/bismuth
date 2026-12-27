@@ -18,7 +18,7 @@
 import { isAbsolute, join } from 'node:path'
 import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { openTreeSnapshots, type TreeSnapshots } from '../backup'
+import { memoryOutsideVault, openTreeSnapshots, type TreeSnapshots } from '../backup'
 import { isProbe } from '../liveWatch'
 import { areaRoot, gitRaw, newRunId, pinRun, writeRun } from './store'
 import {
@@ -116,13 +116,14 @@ function addEdit(list: RunFile[], area: RunArea, path: string, e: FileEdit): voi
 }
 
 /** Whether the area has a repo to snapshot: none (or none with a commit), one that works, or one
- *  git cannot read. */
+ *  git cannot read. Memory that leads outside the vault is as good as one it cannot read. */
 async function repoState(
     vault: string,
     area: RunArea,
     timeoutMs: number,
 ): Promise<'none' | 'ready' | 'broken'> {
     const root = areaRoot(vault, area)
+    if ((await memoryOutsideVault(root)) !== null) return 'broken'
     if (!existsSync(join(root, '.git'))) return 'none'
     try {
         const r = await gitRaw(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], {

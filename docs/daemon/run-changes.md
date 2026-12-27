@@ -78,7 +78,7 @@ A change between two trees is the run's only when a tool call was open, that cal
 
 Core and the daemon are two processes, so the app's writes travel through files: while a marker exists in `.daemon/state/recording/`, core notes each write and its time range in `.daemon/state/user-writes.jsonl` (`beginUserWrite` in `userWrites.ts`). A route that writes vault files for the person goes through `mutatingHandler` or `ownerWrite` (`core/src/routes/ownerWrite.ts`), which take that note.
 
-Recording never fails a run. Each git call of a snapshot has a time limit, and after two failed snapshots in a row the area is dropped for that run and the record says `unrecorded: "failed"`. A daemon killed in the middle of a run leaves a usable record, because it is rewritten after every change; the next boot adds the run's closing line to the log (`closeInterruptedRuns`).
+Recording never fails a run. Each git call of a snapshot has a time limit, and after two failed snapshots in a row the area is dropped for that run and the record says `unrecorded: "failed"`. A memory folder that leads outside the vault is not recorded, and a run in that vault says the same. A daemon killed in the middle of a run leaves a usable record, because it is rewritten after every change; the next boot adds the run's closing line to the log (`closeInterruptedRuns`).
 
 ### Records
 

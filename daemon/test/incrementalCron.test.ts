@@ -10,6 +10,7 @@ import {
     writeFileSync,
     mkdirSync,
     chmodSync,
+    symlinkSync,
 } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -330,6 +331,25 @@ async function twoRepos(): Promise<void> {
     writeFileSync(join(dir, '.gitignore'), '.daemon\n')
     await initRepo(ctx.memoryDir)
 }
+
+test('memory linked to outside the vault is a full pass every run, never "nothing changed"', async () => {
+    await initRepo(dir)
+    const outside = mkdtempSync(join(tmpdir(), 'bismuth-cron-outside-'))
+    try {
+        writeFileSync(join(outside, 'm.md'), 'one')
+        rmSync(ctx.memoryDir, { recursive: true, force: true })
+        mkdirSync(join(ctx.memoryDir, '..'), { recursive: true })
+        symlinkSync(outside, ctx.memoryDir, process.platform === 'win32' ? 'junction' : 'dir')
+        for (let i = 0; i < 2; i++) {
+            const plan = await resolveIncrementalRun(ctx, dreamJob)
+            expect(plan.skip).toBe(false)
+            expect(plan.prompt).toContain('Memory notes: this is the first incremental run')
+            await advanceIncrementalCheckpoints(ctx, plan)
+        }
+    } finally {
+        rmSync(outside, { recursive: true, force: true })
+    }
+})
 
 test('two areas, both unchanged after advancing -> skip, no session', async () => {
     await twoRepos()

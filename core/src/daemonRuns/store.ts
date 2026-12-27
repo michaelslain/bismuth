@@ -113,7 +113,7 @@ export async function gitRaw(
     } = {},
 ): Promise<GitResult> {
     const proc = Bun.spawn(['git', '-C', root, ...args], {
-        env: { ...gitEnv(), ...opts.env } as Record<string, string>,
+        env: { ...gitEnv(args[0] === 'update-ref' ? root : undefined), ...opts.env } as Record<string, string>,
         stdin: opts.stdin === undefined ? 'ignore' : Buffer.from(opts.stdin),
         stdout: 'pipe',
         stderr: 'pipe',

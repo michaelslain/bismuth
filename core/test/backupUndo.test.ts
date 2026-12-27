@@ -81,14 +81,30 @@ test('advanceCheckpoint marks the commit it made, not one that lands after it', 
     writeFileSync(join(vault, 'a.md'), 'one\n')
     await commitVault(vault, 'first')
     writeFileSync(join(vault, 'b.md'), 'two\n')
-    // another committer, between our commit and the move of the ref
-    const hook = join(vault, '.git', 'hooks', 'post-commit')
+    // another committer, between our commit and the move of the ref: a git that commits once more
+    // right after the snapshot's own commit
+    const bin = tempDir('bismuth-bk-bin-')
+    const real = Bun.which('git')!
     writeFileSync(
-        hook,
-        '#!/bin/sh\n[ -e .git/once ] && exit 0\ntouch .git/once\necho x > late.md\ngit add late.md\ngit commit -qm late\n',
+        join(bin, 'git'),
+        `#!/bin/sh
+'${real}' "$@"
+code=$?
+case " $* " in *' commit '*)
+    cd '${vault}' && echo x > late.md && '${real}' add late.md && '${real}' commit -qm late ;;
+esac
+exit $code
+`,
     )
-    chmodSync(hook, 0o755)
-    const sha = await advanceCheckpoint(vault, 'seen', 'mine')
+    chmodSync(join(bin, 'git'), 0o755)
+    const path = process.env.PATH
+    process.env.PATH = `${bin}:${path}`
+    let sha: string | null
+    try {
+        sha = await advanceCheckpoint(vault, 'seen', 'mine')
+    } finally {
+        process.env.PATH = path
+    }
     const subject = async (rev: string) =>
         (await $`git -C ${vault} log -1 --format=%s ${rev}`.env(gitEnv()).text()).trim()
     expect(await subject('HEAD')).toBe('late')
