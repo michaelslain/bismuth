@@ -140,7 +140,7 @@ The spinner icon in the status bar counts the work that goes on in the backgroun
 | Row | Runs while |
 |---|---|
 | `chat working // <chat>` | A chat is writing its reply. |
-| `transcribing <file>` | An image or PDF is being read into its note, started from any window of this vault. It shows its share of the pages. `bismuth transcribe` runs in its own terminal and is not listed. |
+| `transcribing <file>` | An image or PDF is being read into its note, started from any window of this vault or by `bismuth transcribe` in a terminal. It shows its share of the pages. One from a terminal is stopped in that terminal. |
 | `merging <pdf>` | The pages of a PDF are compared with a newer copy. The `algorithm` method shows how far it is. See [merge a newer version](../vault/pdf-merge.md#merge-from-the-page-sorter). |
 | `saving <file>` | A save of a note, a base, a drawing or a PDF has taken longer than a second. |
 
@@ -148,7 +148,7 @@ Chats, merges and saves are those of this window.
 
 ## How it works
 
-`runningWork` in `app/src/running/runningWork.ts` makes the list from four sources: the busy chats, the jobs `GET /transcribe/jobs` lists, the merge comparisons under way, and the saves older than `SLOW_SAVE_MS`. `app/src/app/useRunningWork.ts` gathers them and `app/src/shell/RunningIndicator.tsx` draws them.
+`runningWork` in `app/src/running/runningWork.ts` makes the list from four sources: the busy chats, the transcriptions `GET /transcribe/jobs` lists (the app's own jobs, and the terminal ones that [report to the server](../vault/transcription.md#how-it-works)), the merge comparisons under way, and the saves older than `SLOW_SAVE_MS`. `app/src/app/useRunningWork.ts` gathers them and `app/src/shell/RunningIndicator.tsx` draws them.
 
 The window is a frontend talking over HTTP on your own machine to a local backend, the `core` server; nothing leaves the machine. The window holds one Server-Sent Events stream open to `/events`, and the backend pushes a frame down it when a file changes. The window refetches only what the frame marks stale.
 

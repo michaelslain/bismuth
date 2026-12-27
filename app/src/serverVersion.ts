@@ -1,5 +1,6 @@
 import { createSignal, type Accessor } from 'solid-js'
 import { api, eventsUrl } from './api'
+import { transcriptionStarted } from './running/transcriptionsUnderWay'
 import { recordSseError, recordPollCatchup } from './telemetry'
 // Pulls from toastStore (not ./Toast) deliberately: ./Toast also exports the real JSX ToastHost
 // component, and a static import of anything from it forces Bun to transpile that JSX — which
@@ -299,13 +300,17 @@ function createEventSource(): void {
             }
             const wasNotConnected = connectionState() !== 'connected'
             applyConnectionDecision('sse-open')
+            // one begun while the stream was down was never heard of
+            transcriptionStarted()
             if (wasNotConnected) console.log('[sse] connection restored')
         }
 
         es.onmessage = e => {
             everConnected = true
             try {
-                const raw = JSON.parse(e.data) as Partial<ServerChange>
+                const raw = JSON.parse(e.data) as Partial<ServerChange> & { running?: boolean }
+                // a terminal began a transcription: the list of what is running moved, the vault did not
+                if (raw.running) return transcriptionStarted()
                 if (typeof raw.version !== 'number') return
                 lastSseVersion = raw.version
                 fireChange({

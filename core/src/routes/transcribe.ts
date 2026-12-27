@@ -19,11 +19,13 @@ import { markerStatus, startMarkerSetup } from '../markerSetup'
 import {
     cancelTranscribeJob,
     decideTranscribeMath,
+    isOfFileNow,
     runningTranscribeJobs,
     startTranscribeJob,
     transcribeJobState,
 } from '../transcribeJob'
-import type { TranscribeJobRequest } from '../transcribeJobTypes'
+import type { TerminalTranscriptionReport, TranscribeJobRequest } from '../transcribeJobTypes'
+import { reportTerminalTranscription, terminalTranscriptions } from '../terminalTranscriptions'
 import { error, ok, requireQueryParam, type Handler, type RouteContext } from './context'
 import { ownerOnly } from './ownerOnly'
 import { MERGE_METHODS, type MergeMethod } from '../pdfMergePlan'
@@ -38,6 +40,9 @@ async function visible(ctx: RouteContext, req: Request, file: string): Promise<b
  *  whether it was hidden, so the job is the app's alone. */
 const jobVisible = async (ctx: RouteContext, req: Request, file: string): Promise<boolean> =>
     (await visible(ctx, req, file)) && !(transcribeJobState(file) && (await ctx.hiddenNow(req, file, true)))
+
+/** Whether the person asks, not an agent: an agent's answer is only ever about the file at the path now. */
+const asUser = (ctx: RouteContext, req: Request): boolean => ctx.requestChannel(req) === 'owner'
 
 // Reading a transcript is a plain read: the companion holds it.
 export default function transcribeRoutes(ctx: RouteContext): Record<string, Handler> {
@@ -67,15 +72,31 @@ export default function transcribeRoutes(ctx: RouteContext): Record<string, Hand
             const file = requireQueryParam(url, 'file')
             checkPageFile(file)
             if (!(await jobVisible(ctx, req, file))) return error('forbidden', 403)
-            return ok(transcribeJobState(file))
+            return ok(transcribeJobState(file, asUser(ctx, req)))
         },
-        // Every transcription job running now, whichever window started it, for the app's list of what is
-        // running.
+        // Every transcription running now, whichever window or terminal started it, for the app's list of
+        // what is running.
         'GET /transcribe/jobs': async req => {
-            const jobs = runningTranscribeJobs()
-            const seen = await Promise.all(jobs.map(j => jobVisible(ctx, req, j.file)))
-            return ok(jobs.filter((_, i) => seen[i]))
+            const all = [...runningTranscribeJobs(), ...terminalTranscriptions()].sort((a, b) => a.state.startedAt - b.state.startedAt)
+            if (asUser(ctx, req)) return ok(all.map(t => t.state))
+            const seen = await Promise.all(
+                all.map(async t => (await visible(ctx, req, t.state.file)) && !(await ctx.hiddenNow(req, t.state.file, true))),
+            )
+            // asked last: a file put at a hidden one's path meanwhile is visible, and is not the one being read
+            return ok(all.filter((t, i) => seen[i] && isOfFileNow(t)).map(t => t.state))
         },
+        // A `bismuth transcribe` in a terminal says how far it is. Owner only: it is what the app shows the
+        // person as running. A new one tells every window to look at the list; the vault has not changed.
+        'POST /transcribe/running': ownerOnly(ctx, async req => {
+            try {
+                if (reportTerminalTranscription(ctx.cfg.vault, (await req.json()) as TerminalTranscriptionReport))
+                    ctx.sse.publish({ version: ctx.version, running: true })
+                return ok({ ok: true })
+            } catch (e) {
+                if (e instanceof AppError) return error(e.message, e.statusCode)
+                throw e
+            }
+        }),
         // Line boxes are recognised on demand and stored nowhere, so this POST is a read.
         'POST /transcript/lines': async req => {
             const body = (await req.json()) as { file: string; pages?: number[] }
@@ -162,8 +183,7 @@ export function transcribeMutatingRoutes(ctx: RouteContext): Record<string, Hand
                 checkPageFile(body.file)
                 if (!(await jobVisible(ctx, req, body.file))) return error('forbidden', 403)
                 if ((await ctx.writeRefusedFor(req))(companionPathFor(body.file))) return error('forbidden', 403)
-                const asUser = ctx.requestChannel(req) === 'owner'
-                return ok(startTranscribeJob(ctx.cfg.vault, body, { asUser }))
+                return ok(startTranscribeJob(ctx.cfg.vault, body, { asUser: asUser(ctx, req) }))
             } catch (e) {
                 if (e instanceof AppError) return error(e.message, e.statusCode)
                 throw e
@@ -175,7 +195,7 @@ export function transcribeMutatingRoutes(ctx: RouteContext): Record<string, Hand
                 try {
                     checkPageFile(body.file)
                     if (!(await jobVisible(ctx, req, body.file))) return error('forbidden', 403)
-                    const job = cancelTranscribeJob(body.file)
+                    const job = cancelTranscribeJob(body.file, asUser(ctx, req))
                     return job ? ok(job) : error('no transcription job for this file', 404)
                 } catch (e) {
                     if (e instanceof AppError) return error(e.message, e.statusCode)
@@ -190,7 +210,7 @@ export function transcribeMutatingRoutes(ctx: RouteContext): Record<string, Hand
                 try {
                     checkPageFile(body.file)
                     if (!(await jobVisible(ctx, req, body.file))) return error('forbidden', 403)
-                    const job = decideTranscribeMath(body.file, body.choice)
+                    const job = decideTranscribeMath(body.file, body.choice, asUser(ctx, req))
                     return job ? ok(job) : error('no transcription job for this file', 404)
                 } catch (e) {
                     if (e instanceof AppError) return error(e.message, e.statusCode)

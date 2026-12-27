@@ -1,4 +1,5 @@
 import { join, dirname, basename, resolve, sep } from 'node:path'
+import { keepingFileId } from './fileId'
 import {
     mkdirSync,
     existsSync,
@@ -466,7 +467,7 @@ export async function writeBinaryAtomic(
     const full = resolveInVault(root, rel)
     mkdirSync(dirname(full), { recursive: true })
     const before = fileKey(full)
-    await replaceFileAtomic(full, bytes)
+    await keepingFileId(root, rel, () => replaceFileAtomic(full, bytes))
     noteWritten(full, before)
 }
 

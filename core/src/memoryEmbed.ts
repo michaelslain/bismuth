@@ -18,7 +18,7 @@ import type { MemoryNote } from '@bismuth/memory'
 import { bismuthHome } from './bismuthHome'
 import { withDeadline } from './deadline'
 import { EMBED_MODEL, EMBED_SPEC } from './embedModel'
-import { DEFAULT_IDLE_MS, insideCompiledBinary, lazyWorker, recallIdleMs, workerCommandFor } from './lazyWorker'
+import { DEFAULT_IDLE_MS, insideCompiledBinary, lazyWorker, recallIdleMs, whenEnded, workerCommandFor } from './lazyWorker'
 import { WORKER_ARG } from './embedWorker'
 import type { Embedder, RecallDeps } from './memoryRecall'
 
@@ -140,8 +140,6 @@ export async function loadWorkerExtractor(
         ;(hard as { unref?: () => void }).unref?.()
         void child.exited.then(() => clearTimeout(hard))
     }
-    void child.exited.then(code => die(`embedding process exited (${code})`))
-
     const onLine = (line: string) => {
         let m: { ready?: boolean; error?: string; id?: number; dims?: number[]; data?: string }
         try {
@@ -161,7 +159,7 @@ export async function loadWorkerExtractor(
             dims: m.dims!,
         })
     }
-    void (async () => {
+    const allRead = (async () => {
         let buf = ''
         const dec = new TextDecoder()
         try {
@@ -177,8 +175,10 @@ export async function loadWorkerExtractor(
                 }
             }
         } catch {}
-        die('embedding process closed its output')
     })()
+    void whenEnded(child.exited, allRead).then(code =>
+        die(code === null ? 'embedding process closed its output' : `embedding process exited (${code})`),
+    )
 
     const readyTimer = setTimeout(() => {
         die('embedding model did not become ready in time')

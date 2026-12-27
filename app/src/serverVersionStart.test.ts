@@ -101,6 +101,22 @@ describe('serverVersion start()', () => {
         off()
     })
 
+    it('a transcription begun in a terminal is not a change of the vault', async () => {
+        const mod = await import('./serverVersion')
+        dispose = mod.start({
+            eventSourceFactory: url =>
+                new FakeEventSource(url) as unknown as EventSource,
+            fetchVersion: async () => ({ version: 0 }),
+            setIntervalFn: () => 0 as unknown as ReturnType<typeof setInterval>,
+            clearIntervalFn: () => {},
+        })
+        const seen: unknown[] = []
+        const off = mod.onServerChange(c => seen.push(c))
+        FakeEventSource.instances[0]!.emit({ version: 9, running: true })
+        expect(seen).toEqual([])
+        off()
+    })
+
     it('a malformed frame is ignored rather than crashing the stream', async () => {
         const mod = await import('./serverVersion')
         dispose = mod.start({

@@ -49,11 +49,18 @@ const file = (kind: RunningKind, path: string, share?: number): RunningJob => ({
 
 /** Everything running: the work that says how far it is first, then chats, then saves, which are gone soonest. */
 export function runningWork(s: RunningSources): RunningJob[] {
+    const listed = new Set<string>()
     return [
         ...s.merges.map(m => file('merge', m.file, shareOf(m.done, m.total))),
         ...s.transcriptions
             .filter(j => j.state === 'running')
-            .map(j => file('transcribe', j.file, shareOf(j.pages.filter(p => p.status === 'done' || p.status === 'failed').length, j.pages.length))),
+            .map(j => {
+                const row = file('transcribe', j.file, shareOf(j.pages.filter(p => p.status === 'done' || p.status === 'failed').length, j.pages.length))
+                // the app and a terminal can read one file at once: two rows, told apart by when they began
+                if (listed.has(row.id)) row.id += `:${j.startedAt}`
+                listed.add(row.id)
+                return row
+            }),
         ...s.chats.map(c => ({ id: `chat:${c.content}`, kind: 'chat' as const, name: c.name, open: c.content })),
         // two saves of one file are one row
         ...[...new Set(s.saves.map(savedThing))].map(p => file('save', p)),

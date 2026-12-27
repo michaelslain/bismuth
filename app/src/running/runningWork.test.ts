@@ -41,3 +41,9 @@ test('a save of the ink on a pdf is the pdf, one row with a save of the pdf itse
     const rows = runningWork({ chats: [], transcriptions: [], merges: [], saves: ['a/thesis.pdf.draw', 'a/thesis.pdf', 'sketch.draw'] })
     expect(rows.map(r => r.open)).toEqual(['a/thesis.pdf', 'sketch.draw'])
 })
+
+test('one file read by the app and in a terminal at once is two rows, each its own', () => {
+    const rows = runningWork({ ...none, transcriptions: [job('a.pdf', 'running', 'done'), { ...job('a.pdf', 'running', 'queued'), startedAt: 7 }] })
+    expect(rows.map(r => [r.open, r.share])).toEqual([['a.pdf', 1], ['a.pdf', 0]])
+    expect(new Set(rows.map(r => r.id)).size).toBe(2)
+})

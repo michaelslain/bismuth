@@ -907,7 +907,7 @@ Built-in names cannot be created over.
 
 ## transcribe
 
-Reads an image, a handwritten scan, a PDF or an epub into its companion note, with math as LaTeX. An epub is read straight from its chapters, one `### Page N` section per chapter, with `transcribed: epub`; `--engine` and `--math` are ignored and `--pages` selects chapters. Headless; `transcribe` runs the same code as `POST /transcribe` in the calling process. Engines, math routing, output and failure modes are in [Transcribe pages and handwritten scans](../vault/transcription.md).
+Reads an image, a handwritten scan, a PDF or an epub into its companion note, with math as LaTeX. An epub is read straight from its chapters, one `### Page N` section per chapter, with `transcribed: epub`; `--engine` and `--math` are ignored and `--pages` selects chapters. Headless; `transcribe` runs the same code as `POST /transcribe` in the calling process, and an app open on the vault lists it among what is running. Engines, math routing, output and failure modes are in [Transcribe pages and handwritten scans](../vault/transcription.md).
 
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|

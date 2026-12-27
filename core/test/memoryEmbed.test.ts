@@ -1,4 +1,4 @@
-import { test, expect, afterAll, spyOn } from 'bun:test'
+import { test, expect, afterAll, afterEach, spyOn } from 'bun:test'
 import * as memory from '@bismuth/memory'
 import {
     appendFileSync,
@@ -461,6 +461,8 @@ const withMode = (mode: string) => {
     process.env.FAKE_MODE = mode
     return () => delete process.env.FAKE_MODE
 }
+// a test that failed before its own reset would hand its mode to every worker after it
+afterEach(() => void delete process.env.FAKE_MODE)
 const waitFor = async (f: () => boolean, ms = 3000) => {
     for (const t = Date.now(); !f() && Date.now() - t < ms; ) await sleep(20)
     return f()
@@ -546,10 +548,22 @@ test('worker child: a model that cannot load rejects the load with its error', a
     reset()
 })
 
+test.skipIf(process.platform === 'win32')('worker child: an exit seen before its last line is read still rejects with that line', async () => {
+    // the shell exits at once and its background half writes the line after, so the exit always comes first
+    const command = ['sh', '-c', `(sleep 0.2; echo '{"ready":false,"error":"no model here"}') & exit 1`]
+    await expect(loadWorkerExtractor('/unused', { command })).rejects.toThrow('no model here')
+})
+
+test('worker child: one that dies without a word is named by its exit code', async () => {
+    const command = [process.execPath, '-e', 'process.exit(7)']
+    await expect(loadWorkerExtractor('/unused', { command })).rejects.toThrow('exited (7)')
+})
+
 test('worker child: exits when its stdin closes (parent gone)', async () => {
     const child = Bun.spawn(fakeCmd, { stdin: 'pipe', stdout: 'pipe', stderr: 'ignore' })
     const pid = child.pid
-    await sleep(500) // loaded and waiting
+    const { value } = await child.stdout.getReader().read()
+    expect(new TextDecoder().decode(value)).toContain('"ready":true') // loaded and waiting
     expect(pidAlive(pid)).toBe(true)
     child.stdin.end()
     const code = await Promise.race([child.exited, sleep(5000).then(() => 'hung')])
@@ -564,21 +578,17 @@ test('worker child: a parent that is killed outright leaves no orphan', async ()
         `import { loadWorkerExtractor } from ${JSON.stringify(join(SRC, 'memoryEmbed'))}
 const x = await loadWorkerExtractor('/unused', { command: ${JSON.stringify(fakeCmd)} })
 await x.run(['alpha'])
+console.log(x.pid)
 await new Promise(() => {})`,
     )
     const parent = Bun.spawn([process.execPath, 'run', script], { stdout: 'pipe', stderr: 'ignore' })
-    // Find the worker by its command line: it is the only process running the fixture.
-    let pids: number[] = []
-    for (let i = 0; i < 50 && !pids.length; i++) {
-        await sleep(100)
-        const ps = Bun.spawnSync(['pgrep', '-f', FAKE]).stdout.toString()
-        pids = ps.split('\n').filter(Boolean).map(Number).filter(p => p !== process.pid)
-    }
-    expect(pids.length).toBeGreaterThan(0)
+    // the parent says which worker is its own, once that worker has answered
+    const { value } = await parent.stdout.getReader().read()
+    const pid = Number(new TextDecoder().decode(value))
+    expect(pidAlive(pid)).toBe(true)
     parent.kill(9)
     await parent.exited
-    for (let i = 0; i < 50 && pids.some(pidAlive); i++) await sleep(100)
-    expect(pids.some(pidAlive)).toBe(false)
+    expect(await waitFor(() => !pidAlive(pid), 10_000)).toBe(true)
 })
 
 // --- the real model (opt-in: downloads ~35MB on first run) ------------------------------------

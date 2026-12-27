@@ -174,6 +174,7 @@ const EXPECTED = [
     'POST /transcribe/job',
     'POST /transcribe/job/cancel',
     'POST /transcribe/job/math',
+    'POST /transcribe/running',
     'POST /transcribe/setup',
     'POST /transcript/check',
     'POST /transcript/lines',

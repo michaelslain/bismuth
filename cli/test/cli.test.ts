@@ -308,7 +308,8 @@ test('`bismuth app pin <tabId>` dispatches pin-tab with pinned:true; `--off` sen
             ],
             { stdout: 'pipe', stderr: 'pipe' },
         )
-        expect(await on.exited).toBe(0)
+        // the CLI's own words with the code: a red run says why
+        expect({ code: await on.exited, err: await new Response(on.stderr).text() }).toEqual({ code: 0, err: '' })
         const off = Bun.spawn(
             [
                 'bun',
@@ -323,7 +324,7 @@ test('`bismuth app pin <tabId>` dispatches pin-tab with pinned:true; `--off` sen
             ],
             { stdout: 'pipe', stderr: 'pipe' },
         )
-        expect(await off.exited).toBe(0)
+        expect({ code: await off.exited, err: await new Response(off.stderr).text() }).toEqual({ code: 0, err: '' })
         expect(mock.calls).toHaveLength(2)
         expect(mock.calls[0]).toMatchObject({
             action: 'pin-tab',

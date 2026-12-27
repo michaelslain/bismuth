@@ -25,6 +25,18 @@ export type TranscribeJobRequest = {
     math?: 'ask' | 'careful' | 'fast' | 'ai'
 }
 
+/** What a `bismuth transcribe` in a terminal tells the app about itself, whole each time. `run` names it
+ *  among others, `fileId` is the file it started on (fileId.ts), `ended` takes it off the list. */
+export type TerminalTranscriptionReport = {
+    run: string
+    pid: number
+    file: string
+    fileId: string | null
+    pages: TranscribePageState[]
+    startedAt: number
+    ended?: boolean
+}
+
 export type TranscribeJobState = {
     file: string
     state: 'running' | 'done' | 'failed' | 'cancelled'

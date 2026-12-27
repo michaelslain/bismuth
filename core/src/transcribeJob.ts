@@ -6,6 +6,7 @@
 // are machine-heavy, and a start after a cancel waits for the stopped engine to settle.
 import { beginUserWrite, watchUserWrite } from './daemonRuns/userWrites'
 import { AppError } from './error'
+import { fileIdOf, onFileReplaced } from './fileId'
 import { companionPathFor } from './fileKinds'
 import {
     checkPageFile,
@@ -19,8 +20,13 @@ import {
 } from './transcribe'
 import type { TranscribeJobRequest, TranscribeJobState, TranscribePageState } from './transcribeJobTypes'
 
+/** A transcription as the list of running ones holds it: what to show, and which file it is of. */
+export type RunningTranscription = { root: string; fileId: string | null; state: TranscribeJobState }
+
 type Job = {
     root: string
+    /** the file the job started on: another may stand at its path before the job ends */
+    fileId: string | null
     req: TranscribeJobRequest
     opts: { mark?: (paths: string[]) => void; settings?: TranscriptionSettings }
     /** the person asked for it, or joined it: what it writes is then their own write */
@@ -39,7 +45,28 @@ type Job = {
 }
 
 const jobs = new Map<string, Job>()
+/** Jobs still running whose path another file's job has taken in `jobs`. */
+const displaced = new Set<Job>()
+
+onFileReplaced((from, to) => {
+    for (const j of [...jobs.values(), ...displaced]) if (j.fileId === from) j.fileId = to
+})
 let queue: Promise<void> = Promise.resolve()
+
+/** Whether the file at the path now is the one the transcription started on. */
+export const isOfFileNow = (t: Pick<RunningTranscription, 'root' | 'fileId' | 'state'>): boolean =>
+    t.fileId !== null && fileIdOf(t.root, t.state.file) === t.fileId
+
+/** The path's job as the caller may know it. The app's is the one that
+ *  runs, else the path's latest, whatever stands there now. An
+ *  agent's is the job of the file there now: the job of a hidden file since moved away is never its to see. */
+function jobAt(file: string, asUser: boolean): Job | undefined {
+    const latest = jobs.get(file)
+    if (!latest) return undefined
+    const all = [latest, ...[...displaced].filter(j => j.state.file === file)]
+    if (asUser) return all.find(j => j.state.state === 'running') ?? latest
+    return all.find(isOfFileNow)
+}
 
 /** The job as the routes answer it: a copy, with the estimate worked out. */
 function snapshot(job: Job): TranscribeJobState {
@@ -148,6 +175,7 @@ function enqueue(job: Job, work: () => Promise<void>): void {
             await work()
         } finally {
             endWrite()
+            displaced.delete(job)
         }
     })
     queue = job.settled.catch(() => {})
@@ -182,7 +210,8 @@ export function startTranscribeJob(
     const kind = checkPageFile(req.file)
     if (req.math !== undefined && !['ask', 'careful', 'fast', 'ai'].includes(req.math))
         throw new AppError('EINVAL', 'math must be ask, careful, fast or ai', 400)
-    const live = jobs.get(req.file)
+    // an earlier file's job still running at the path is not one to join
+    const live = asUser ? jobs.get(req.file) : jobAt(req.file, false)
     if (live && live.state.state === 'running') {
         if (asUser) live.asUser = true
         return snapshot(live)
@@ -191,6 +220,7 @@ export function startTranscribeJob(
     const seeded = kind === 'image' ? [1] : req.onlyMissing ? [] : explicit
     const job: Job = {
         root,
+        fileId: fileIdOf(root, req.file),
         req,
         opts,
         asUser,
@@ -205,30 +235,39 @@ export function startTranscribeJob(
         ctrl: new AbortController(),
         settled: Promise.resolve(),
     }
+    const before = jobs.get(req.file)
+    if (before?.state.state === 'running') displaced.add(before)
     jobs.set(req.file, job)
     if (kind === 'pdf' && seeded.length === 0) void seedPages(job, explicit)
     enqueue(job, () => run(job))
     return snapshot(job)
 }
 
-/** The file's current or last job, null when this server run has none. */
-export function transcribeJobState(file: string): TranscribeJobState | null {
-    const job = jobs.get(file)
+/** The file's current or last job, null when this server run has none. `asUser` false: an agent asks, and
+ *  gets the job of the file at the path now or null. */
+export function transcribeJobState(file: string, asUser = true): TranscribeJobState | null {
+    const job = jobAt(file, asUser)
     return job ? snapshot(job) : null
 }
 
 /** Every job running or waiting its turn, in start order. */
-export function runningTranscribeJobs(): TranscribeJobState[] {
-    return [...jobs.values()]
+export function runningTranscribeJobs(): RunningTranscription[] {
+    return [...jobs.values(), ...displaced]
         .filter(j => j.state.state === 'running')
         .sort((a, b) => a.state.startedAt - b.state.startedAt)
-        .map(snapshot)
+        .map(j => ({ root: j.root, fileId: j.fileId, state: snapshot(j) }))
 }
 
 /** Stop the file's job: state `cancelled` now, the engine stopped behind it. Finished pages keep their text. */
-export function cancelTranscribeJob(file: string): TranscribeJobState | null {
-    const job = jobs.get(file)
+export function cancelTranscribeJob(file: string, asUser = true): TranscribeJobState | null {
+    const job = jobAt(file, asUser)
     if (!job) return null
+    // the person stops everything that runs at the path, an earlier file's job included
+    for (const j of asUser ? [job, ...displaced].filter(x => x.state.file === file) : [job]) stop(j)
+    return snapshot(job)
+}
+
+function stop(job: Job): void {
     if (job.state.state === 'running') {
         job.state.state = 'cancelled'
         job.state.mathPending = []
@@ -236,15 +275,14 @@ export function cancelTranscribeJob(file: string): TranscribeJobState | null {
         job.state.pages = job.state.pages.map(p => (p.status === 'reading' ? { ...p, status: 'queued' } : p))
         job.ctrl.abort()
     }
-    return snapshot(job)
 }
 
 /** The answer to the math question. `careful` re-reads every pending page and every later math page
  *  with the math reader, `ai` re-reads them with ai; `fast` keeps the fast reads. After the run it starts the re-read itself. */
-export function decideTranscribeMath(file: string, choice: MathChoice): TranscribeJobState | null {
+export function decideTranscribeMath(file: string, choice: MathChoice, asUser = true): TranscribeJobState | null {
     if (choice !== 'careful' && choice !== 'fast' && choice !== 'ai')
         throw new AppError('EINVAL', 'choice must be careful, fast or ai', 400)
-    const job = jobs.get(file)
+    const job = jobAt(file, asUser)
     if (!job) return null
     job.choice = choice
     if (choice === 'fast') job.state.mathPending = []
@@ -269,7 +307,8 @@ export function transcribeJobSettled(file: string): Promise<void> {
 
 /** Forget every job (tests). */
 export function resetTranscribeJobs(): void {
-    for (const j of jobs.values()) j.ctrl.abort()
+    for (const j of [...jobs.values(), ...displaced]) j.ctrl.abort()
     jobs.clear()
+    displaced.clear()
     queue = Promise.resolve()
 }

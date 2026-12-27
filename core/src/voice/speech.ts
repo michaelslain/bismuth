@@ -2,7 +2,7 @@ import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { bismuthHome } from '../bismuthHome'
 import { createError } from '../error'
-import { workerCommandFor } from '../lazyWorker'
+import { whenEnded, workerCommandFor } from '../lazyWorker'
 import { workerAvailable } from '../memoryEmbed'
 import { SPEECH_MODEL, SPEECH_WORKER_ARG, type SpeechReply } from './speechWorker'
 import { VOICE_SAMPLE_RATE, type SpeechState } from './voiceTypes'
@@ -70,7 +70,7 @@ type Child = {
     wasCached: boolean
     shown: number
     onReady: { resolve(): void; reject(e: Error): void } | null
-    exited: Promise<unknown>
+    exited: Promise<number>
 }
 
 const live = new Set<Child>()
@@ -139,11 +139,6 @@ export function createSpeechEngine(o: SpeechEngineOptions = {}): SpeechEngine {
         }
         const ready = new Promise<void>((resolve, reject) => (c.onReady = { resolve, reject }))
         ready.catch(() => {})
-        void c.exited.then(code => {
-            c.dead = true
-            stop(c, `the speech process exited (${code})`)
-        })
-
         const onLine = (line: string) => {
             let m: { ready?: boolean; error?: string; progress?: number; id?: number } & Partial<SpeechReply>
             try {
@@ -164,7 +159,7 @@ export function createSpeechEngine(o: SpeechEngineOptions = {}): SpeechEngine {
             if (m.error !== undefined) return p.reject(new Error(m.error))
             p.resolve({ text: m.text ?? '', language: m.language, noSpeech: !!m.noSpeech })
         }
-        void (async () => {
+        const allRead = (async () => {
             let buf = ''
             const dec = new TextDecoder()
             try {
@@ -180,8 +175,10 @@ export function createSpeechEngine(o: SpeechEngineOptions = {}): SpeechEngine {
                     }
                 }
             } catch {}
-            stop(c, 'the speech process closed its output')
         })()
+        void whenEnded(c.exited, allRead).then(code =>
+            stop(c, code === null ? 'the speech process closed its output' : `the speech process exited (${code})`),
+        )
 
         arm()
         try {

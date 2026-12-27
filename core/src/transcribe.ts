@@ -22,7 +22,7 @@ import {
     type TranscriptEngine,
     withCompanion,
 } from './transcript'
-import { pagesFingerprint } from './pdfFingerprint'
+import { pagesFingerprint, sha } from './pdfFingerprint'
 import { readOrNull, settlePagesFor } from './pdfPagesSave'
 import { DEFAULTS } from './schema/settingsSchema'
 import { addMarks, marksOnPage, removeMarks } from './bookMarks'
@@ -53,6 +53,11 @@ export type TranscribeOpts = {
     signal?: AbortSignal
     /** Present: the run goes page by page and reports every page state change (queued, reading, done, failed). */
     onPage?: (p: TranscribePageState) => void
+    /** The same reports from a run that still reads as a whole and stores its text once, at the end. */
+    onRead?: (p: TranscribePageState) => void
+    /** With `onRead`: hand the on-device and ai engines a page at a time, so the reports move page by page.
+     *  It costs the engine a start for every page. */
+    eachPage?: boolean
     /** auto with `math` at `ask`: the math pages read fast and still waiting for a choice, whenever the list changes. */
     onMath?: (pages: number[]) => void
     /** auto with `math` at `ask`: the choice made so far, consulted after every page. */
@@ -328,24 +333,25 @@ export async function transcribe(
                 return { ok: true, companion, engine: requested === 'auto' ? 'on-device' : requested, skipped: true, pages: [] }
         }
     }
+    const read = await reader(kind, opts, async () => (wanted?.length ? wanted : kind === 'pdf' ? pdfPageNumbers(root, req.file) : [1]))
+    const ai = (only?: number[]) => readWithAi(root, req.file, abs, kind, only, target)
     let pages: PageText[]
     let engine: TranscriptEngine
     let auto: AutoRun | undefined
     if (requested === 'ai') {
         engine = 'ai'
-        pages = await readWithAi(root, req.file, abs, kind, wanted, target)
+        pages = await read('ai', wanted, ai)
     } else if (requested === 'marker') {
         engine = 'marker'
-        pages = await engineFor('marker')(abs, kind, wanted, opts.signal)
+        pages = await read('marker', wanted, only => engineFor('marker')(abs, kind, only, opts.signal))
         throwIfCancelled(opts.signal)
     } else if (requested === 'on-device') {
         engine = 'on-device'
-        pages = (await engineFor('onDevice')(abs, kind, wanted)).map(onDevicePage)
+        pages = (await read('on-device', wanted, only => engineFor('onDevice')(abs, kind, only))).map(onDevicePage)
     } else {
         const chosen = req.math ?? settings.math
         const math: MathChoice = chosen === 'fast' || chosen === 'ai' ? chosen : 'careful'
-        const ai = (only?: number[]) => readWithAi(root, req.file, abs, kind, only, target)
-        auto = await transcribeAuto(abs, kind, wanted, ai, math, opts.signal)
+        auto = await transcribeAuto(abs, kind, wanted, ai, math, read, opts.signal)
         pages = auto.pages
         engine = auto.engine
     }
@@ -409,6 +415,46 @@ async function transcribeEpub(
     })
 }
 
+/** Runs one engine over `only` (all pages when undefined) and says how far it is. */
+type Reader = <T extends PageText>(
+    engine: TranscriptEngine,
+    only: number[] | undefined,
+    run: (only?: number[]) => Promise<T[]>,
+    /** whether another engine reads the page again, so it does not count as done yet */
+    again?: (page: T) => boolean,
+) => Promise<T[]>
+
+/** The engines of a run that stores its text once, reporting to `opts.onRead` when it is given. Marker always
+ *  takes its pages in one go: loading its models is most of its time. */
+async function reader(kind: 'image' | 'pdf', opts: TranscribeOpts, listPages: () => Promise<number[]>): Promise<Reader> {
+    const { onRead, eachPage, signal } = opts
+    // a PDF whose pages cannot be counted is read all the same, and its engine says what is wrong
+    const all = onRead && (await listPages().catch(() => undefined))
+    if (!onRead || !all) return (_engine, only, run) => run(only)
+    const say = (pages: number[], status: TranscribePageState['status'], engine?: TranscriptEngine) =>
+        pages.forEach(page => onRead({ page, status, ...(engine ? { engine } : {}) }))
+    say(all, 'queued')
+    return async (engine, only, run, again) => {
+        const list = only ?? all
+        const go = async (pages: number[], ask: number[] | undefined) => {
+            say(pages, 'reading', engine)
+            const got = await run(ask)
+            const more = new Set(again ? got.filter(again).map(p => p.page) : [])
+            say(pages.filter(n => more.has(n)), 'queued')
+            say(pages.filter(n => !more.has(n)), 'done', engine)
+            return got
+        }
+        if (!eachPage || engine === 'marker' || kind === 'image') return go(list, only)
+        const out: Awaited<ReturnType<typeof go>> = []
+        // a page named twice is read once, as an engine given the whole list does
+        for (const n of [...new Set(list)].sort((a, b) => a - b)) {
+            throwIfCancelled(signal)
+            out.push(...(await go([n], [n])))
+        }
+        return out
+    }
+}
+
 type AutoRun = {
     pages: PageText[]
     engine: TranscriptEngine
@@ -434,26 +480,34 @@ async function transcribeAuto(
     wanted: number[] | undefined,
     ai: (pages?: number[]) => Promise<PageText[]>,
     math: MathChoice,
+    readBy: Reader,
     signal?: AbortSignal,
 ): Promise<AutoRun> {
+    const marker = (only?: number[]) => engineFor('marker')(abs, kind, only, signal)
+    const isHard = (p: RecognizedText) => p.text.trim() === '' || (p.confidence !== undefined && p.confidence < AUTO_AI_BELOW)
     let read: RecognizedText[]
     try {
-        read = await engineFor('onDevice')(abs, kind, wanted)
+        read = await readBy(
+            'on-device',
+            wanted,
+            only => engineFor('onDevice')(abs, kind, only),
+            p => (looksLikeMath(p.text) ? math !== 'fast' : isHard(p)),
+        )
     } catch (e) {
         if (!(e instanceof AppError) || e.code !== 'VISION_UNAVAILABLE') throw e
         try {
-            const pages = await engineFor('marker')(abs, kind, wanted, signal)
+            const pages = await readBy('marker', wanted, marker)
             return { pages, engine: 'marker', escalated: pages.map(p => p.page), math: [] }
         } catch (m) {
             if (!(m instanceof AppError) || m.code !== 'MARKER_UNAVAILABLE') throw m
-            const pages = await ai(wanted)
+            const pages = await readBy('ai', wanted, ai)
             return { pages, engine: 'ai', escalated: pages.map(p => p.page), math: [] }
         }
     }
     const mathPages = read.filter(p => looksLikeMath(p.text)).map(p => p.page)
     const hard = read
         .filter(p => !mathPages.includes(p.page))
-        .filter(p => p.text.trim() === '' || (p.confidence !== undefined && p.confidence < AUTO_AI_BELOW))
+        .filter(isHard)
         .map(p => p.page)
     const redone = new Map<number, { page: PageText; by: 'marker' | 'ai' }>()
     const linesOn = (n: number) => read.find(p => p.page === n)?.lines?.length ?? 0
@@ -461,7 +515,7 @@ async function transcribeAuto(
     let aiSkipped: string | undefined
     if (math === 'careful' && mathPages.length) {
         try {
-            for (const p of await engineFor('marker')(abs, kind, mathPages, signal))
+            for (const p of await readBy('marker', mathPages, marker))
                 if (mathPages.includes(p.page)) redone.set(p.page, { page: markerPage(p.page, p.text, linesOn(p.page)), by: 'marker' })
         } catch (e) {
             throwIfCancelled(signal)
@@ -471,7 +525,7 @@ async function transcribeAuto(
     } else if (math === 'ai') hard.push(...mathPages)
     if (hard.length) {
         try {
-            for (const p of await ai(hard))
+            for (const p of await readBy('ai', hard, ai))
                 if (hard.includes(p.page)) redone.set(p.page, { page: p, by: 'ai' })
         } catch (e) {
             aiSkipped = why(e)
@@ -592,16 +646,18 @@ export async function transcriptLines(
     return { pages: await engineFor('lines')(abs, req.pages) }
 }
 
-/** Asks whether a PDF still has the pages it had when this was made: text read from them is stored by page
- *  number, and would land on another page. Reads the PDF again only once the file changed. */
+/** Asks whether a PDF still has the pages it had when this was made, or an image is still the same picture:
+ *  text read from them is stored by path and page number, and would land on another page, or in the note of
+ *  another file put at the path since. Reads the file again only once it changed. */
 function samePages(root: string, file: string): () => Promise<void> {
     const read = async () => {
         const files = await getFileAccess()
-        const stat = isPdfPath(file) ? await files.statNote(root, file) : null
+        const stat = await files.statNote(root, file)
         const key = stat && `${stat.mtimeMs} ${stat.size}`
         const pages = async () => {
             const bytes = stat && (await files.readBinary(root, file).catch(() => null))
-            return bytes && pagesFingerprint(bytes, file).catch(() => null)
+            if (!bytes) return null
+            return isPdfPath(file) ? pagesFingerprint(bytes, file).catch(() => null) : sha(bytes)
         }
         return { key, pages }
     }
@@ -615,7 +671,13 @@ function samePages(root: string, file: string): () => Promise<void> {
         const now = await read()
         if (now.key === seen) return
         if ((await now.pages()) !== was)
-            throw new AppError('PDF_CHANGED', `the pages of ${file} changed while they were being read; transcribe it again`, 409)
+            throw new AppError(
+                'PDF_CHANGED',
+                isPdfPath(file)
+                    ? `the pages of ${file} changed while they were being read; transcribe it again`
+                    : `${file} changed while it was being read; transcribe it again`,
+                409,
+            )
         seen = now.key
     }
 }

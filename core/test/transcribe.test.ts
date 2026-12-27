@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { writeFileSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import {
@@ -262,4 +262,78 @@ test('the ai engine never gets a page of a file hidden from ai; the on-device te
         setTranscribeEngines(null)
         registerAiTranscriber(undefined)
     }
+})
+
+test('an image replaced while it is read keeps the new one\'s note free of the old one\'s text', async () => {
+    for (const hooks of [{}, { onPage: () => {} }]) {
+        const vault = tempDir('transcribe-replaced-')
+        writeFileSync(join(vault, 'a.png'), 'the hidden scan')
+        setTranscribeEngines({
+            onDevice: async () => {
+                await Bun.sleep(30) // the run has looked at the file it began with
+                writeFileSync(join(vault, 'a.png'), 'another picture')
+                return [{ page: 1, text: 'secret', confidence: 0.9 }]
+            },
+        })
+        try {
+            await expect(transcribe(vault, { file: 'a.png', engine: 'on-device' }, hooks)).rejects.toThrow('a.png changed while it was being read')
+            expect(existsSync(join(vault, 'a.png.md'))).toBe(false)
+        } finally {
+            setTranscribeEngines(null)
+        }
+    }
+})
+
+async function watched(eachPage: boolean, pages?: number[]) {
+    const vault = tempDir('transcribe-watched-')
+    const doc = await PDFDocument.create()
+    for (let i = 0; i < 3; i++) doc.addPage([100, 100])
+    writeFileSync(join(vault, 'a.pdf'), await doc.save())
+    const asked: unknown[] = []
+    const said: string[] = []
+    const text = ['plain words on a page', 'x = 1\ny = 2\nz > 3', '']
+    setTranscribeEngines({
+        onDevice: async (_a, _k, pages) => {
+            asked.push(['on-device', pages])
+            return (pages ?? [1, 2, 3]).map(page => ({ page, text: text[page - 1], confidence: 0.9 }))
+        },
+        marker: async (_a, _k, pages) => {
+            asked.push(['marker', pages])
+            return pages!.map(page => ({ page, text: '$x$' }))
+        },
+        ai: async (_a, _k, pages) => {
+            asked.push(['ai', pages])
+            return pages!.map(page => ({ page, text: 'inked' }))
+        },
+    })
+    try {
+        const r = await transcribe(vault, { file: 'a.pdf', engine: 'auto', math: 'careful', pages }, {
+            onRead: p => said.push(`${p.page} ${p.status}`),
+            eachPage,
+        })
+        return { asked, said, chars: r.pages.map(p => p.chars), engine: r.engine }
+    } finally {
+        setTranscribeEngines(null)
+    }
+}
+
+test('a run that stores once reports each page as it is read, a page read again only once that is done', async () => {
+    const { asked, said, chars, engine } = await watched(true)
+    expect(asked).toEqual([['on-device', [1]], ['on-device', [2]], ['on-device', [3]], ['marker', [2]], ['ai', [3]]])
+    expect(said).toEqual([
+        '1 queued', '2 queued', '3 queued',
+        '1 reading', '1 done', '2 reading', '2 queued', '3 reading', '3 queued',
+        '2 reading', '2 done', '3 reading', '3 done',
+    ])
+    expect(await watched(false).then(w => [w.chars, w.engine])).toEqual([chars, engine])
+})
+
+test('with nobody watching page by page, the on-device engine reads the whole file in one go', async () => {
+    expect((await watched(false)).asked[0]).toEqual(['on-device', undefined])
+})
+
+test('a page named twice is read and stored once', async () => {
+    const { asked, chars } = await watched(true, [3, 1, 3])
+    expect(asked).toEqual([['on-device', [1]], ['on-device', [3]], ['ai', [3]]])
+    expect(chars).toHaveLength(2)
 })

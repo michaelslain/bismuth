@@ -23,6 +23,26 @@ export function recallIdleMs(): number {
     return Number.isFinite(env) && env > 0 ? env : DEFAULT_IDLE_MS
 }
 
+/** How long one of a child's two ends (its exit, the end of its output) waits for the other. They come
+ *  together unless something else still holds the pipe, or the child closed its output and runs on. */
+const OTHER_END_MS = 1000
+
+/** Resolves once a worker child is over and everything it wrote has been read: its exit code, or null
+ *  when it closed its output and did not exit. The exit can be seen before the last lines are read, and
+ *  those lines hold why it ended (`{ready:false, error}`), so nobody may call it dead on the exit alone. */
+export async function whenEnded(exited: Promise<number>, allRead: Promise<void>, waitMs = OTHER_END_MS): Promise<number | null> {
+    await Promise.race([exited, allRead])
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const waited = new Promise<void>(resolve => {
+        timer = setTimeout(resolve, waitMs)
+        // a child's end never keeps core alive
+        ;(timer as { unref?: () => void }).unref?.()
+    })
+    await Promise.race([Promise.all([exited, allRead]), waited])
+    clearTimeout(timer)
+    return Promise.race([exited, Promise.resolve(null)])
+}
+
 type Loaded = {
     dispose(): Promise<void> | void
     /** False once the backing process died: it is then dropped and respawned. */

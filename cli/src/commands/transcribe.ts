@@ -18,6 +18,7 @@ import type { TranscribeEngine } from '../../../core/src/transcript'
 import { agentDenyEntries } from '../../../core/src/visibilityFilter'
 import { requireVisibleFile } from '../requireVisibleFile'
 import { parsePages } from '../ocr'
+import { tellAppTranscribing } from '../tellAppTranscribing'
 import { markerStatus, startMarkerSetup, toolsDir } from '../../../core/src/markerSetup'
 
 registerAiTranscriber(() => import('../../../core/src/aiTranscribe'))
@@ -95,6 +96,7 @@ export const commands: CommandMap = {
             const ctrl = new AbortController()
             const stop = () => ctrl.abort()
             if (progress) process.once('SIGINT', stop)
+            const app = tellAppTranscribing(vault, file)
             out(
                 await transcribe(vault, {
                     file,
@@ -104,8 +106,17 @@ export const commands: CommandMap = {
                     onlyMissing: bool(args, 'missing'),
                     ...(math ? { math: math as MathChoice } : {}),
                 }, progress
-                    ? { signal: ctrl.signal, onPage: p => console.error(JSON.stringify(p)) }
-                    : {}).finally(() => process.off('SIGINT', stop)),
+                    ? {
+                          signal: ctrl.signal,
+                          onPage: p => {
+                              console.error(JSON.stringify(p))
+                              app.page(p)
+                          },
+                      }
+                    : { onRead: app.page, eachPage: app.appOpen }).finally(async () => {
+                    process.off('SIGINT', stop)
+                    await app.end()
+                }),
                 args,
             )
         },
