@@ -73,6 +73,20 @@ test('a FINISHED past task stays on its own day', () => {
     expect(placed.get('2026-09-08')).toBeUndefined()
 })
 
+test('a cancelled task is on no day, whether past, today or ahead, and is back once reopened', () => {
+    const today = '2026-09-08'
+    const days = ['2026-09-06', today, '2026-09-10']
+    const as = (status: string, resolved: boolean) => days.map(due => row({ due, status, resolved }))
+    expect(placeRows(as('cancelled', true), today).size).toBe(0)
+    expect(placeRows(as('cancelled', true), today, 'due').size).toBe(0)
+    expect([...placeRows(as('done', true), today).keys()]).toEqual(days)
+
+    const prev = placeRows(as('cancelled', true), today)
+    const reopened = placeRows(as('todo', false), today, undefined, prev)
+    expect(reopened.get(today)!.map(t => t.late)).toEqual([2, 0])
+    expect(reopened.get('2026-09-10')).toHaveLength(1)
+})
+
 test('a task placed exactly on today is not late', () => {
     const placed = placeRows([row({ due: '2026-09-08', resolved: false })], '2026-09-08')
     expect(placed.get('2026-09-08')![0].late).toBe(0)

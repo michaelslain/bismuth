@@ -115,13 +115,13 @@ A stored row needs `description` and a `scheduled` or `due` date under those exa
 
 ### Where a task sits on the grid
 
-A task sits on its `scheduled` date, or on its `due` date when it has no `scheduled` date. A task with neither does not appear. Setting `dateField` pins placement to that one field with no fallback.
+A task sits on its `scheduled` date, or on its `due` date when it has no `scheduled` date. A task with neither does not appear, and neither does a cancelled task, whatever its dates. Cancelling a repeating task writes no next occurrence, so the whole series leaves the calendar. Setting `dateField` pins placement to that one field with no fallback.
 
 ### Overdue tasks roll onto today
 
-An unfinished task placed before today draws in today's cell, with a red-washed box and an `Nd late` label. The file keeps the original date: only the drawing moves. Dragging the chip to another day is the one gesture that rewrites the date. A done or cancelled task stays on its own day.
+An unfinished task placed before today draws in today's cell, with a red-washed box and an `Nd late` label. The file keeps the original date: only the drawing moves. Dragging the chip to another day is the one gesture that rewrites the date. A done task stays on its own day.
 
-Within a day, open tasks come first and done or cancelled tasks after them. Inside each of those two parts the most overdue task leads, then the tasks group by source (the same source that sets a chip's colour) in name order, then by note and by line within each note, so adding a task never reorders the day's other chips.
+Within a day, open tasks come first and done tasks after them. Inside each of those two parts the most overdue task leads, then the tasks group by source (the same source that sets a chip's colour) in name order, then by note and by line within each note, so adding a task never reorders the day's other chips.
 
 ### Category colours
 
@@ -138,7 +138,7 @@ A name declared in `categories` uses its declared colour. Every other name gets 
 | Gesture | Result |
 |---|---|
 | Click the checkbox | Toggles done |
-| Right-click the checkbox | Opens the status menu |
+| Right-click the checkbox | Opens the status menu; `cancelled` takes the task off the calendar until it is reopened in its note or, in a collection, in the base file |
 | Click the chip | Opens the task editor (description, priority, dates, category, destination, delete, open note) |
 | Drag the chip to another day | Reschedules the task; the day under the cursor is outlined, and `Esc` cancels |
 | Press `Enter` on a focused chip | Opens the task editor |
@@ -147,7 +147,7 @@ A name declared in `categories` uses its declared colour. Every other name gets 
 | Press `Alt+←` or `Alt+→` | Reschedules by one day |
 | Press `Alt+↑` or `Alt+↓` | Reschedules by one week |
 
-A drag or an `Alt` shortcut rewrites the field that placed the task (`scheduled` or `due`, or `dateField`). For a checkbox line it always writes bracket form; see [task syntax](../../tasks/syntax.md#rescheduling-a-date-field). Keyboard focus follows the task to its new cell after a write. A reschedule scrolls the grid to the task's new cell; marking a task done or setting its status keeps the grid where it is, even when the task moves, such as an overdue task going back from today to its own day.
+A drag or an `Alt` shortcut rewrites the field that placed the task (`scheduled` or `due`, or `dateField`). For a checkbox line it always writes bracket form; see [task syntax](../../tasks/syntax.md#rescheduling-a-date-field). Keyboard focus follows the task to its new cell after a write. A reschedule scrolls the grid to the task's new cell; marking a task done or setting its status keeps the grid where it is, even when the task moves, such as an overdue task going back from today to its own day. A cancelled task has no cell, so focus does not follow it.
 
 Only a task with a place to write is editable from the grid: a checkbox line in a note, or a row stored in a collection. Any other chip draws a dimmed checkbox and ignores toggling, dragging and the shortcuts, though `Enter` still opens it.
 

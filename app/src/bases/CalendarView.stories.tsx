@@ -233,7 +233,8 @@ const TASKS_BASE_CONFIG: BaseConfig = {
  *  by `placeRows`, late 1 through 23 days so the pile is deep enough to prove ordering and
  *  `renew passport` alone reaches the DenseNarrow stories' max), 3 placed on today itself
  *  (never carried), and 7 spread over the next 16 days (5 open, 1 done, 1 cancelled — none of
- *  which carry, since `placeRows` only rolls forward an UNRESOLVED row whose day has passed).
+ *  which carry, since `placeRows` only rolls forward an UNRESOLVED row whose day has passed;
+ *  the cancelled one is never drawn).
  *  `renew passport`/`pay rent`/`email ana`/`draft the roadmap` keep their original names so
  *  `MonthWithTasks`/`WeekWithTasks` below can still find them by exact title text. Dates are
  *  relative to the real `todayISO()` (not a fixed calendar date) so the carry is real

@@ -1,11 +1,12 @@
 // Pure: which day a task row sits on, and how late it is. No framework imports, so the
 // chip component stays presentational and this stays unit-testable headlessly.
 //
-// The two behavioural rules of the tasks calendar live HERE and ONLY here:
+// The behavioural rules of the tasks calendar live HERE and ONLY here:
 //   1. Placement: `scheduled`, falling back to `due` when there is no scheduled date.
 //      An explicit `dateField` pins the view to one field and turns the fallback off.
 //   2. Overdue: an unfinished task whose placed day is before today renders on TODAY,
-//      carrying how many days late it is. A resolved task always stays on its own day.
+//      carrying how many days late it is. A done task always stays on its own day.
+//   3. Cancelled: a cancelled task is not on the calendar at all.
 import type { Row } from '../../../core/src/bases/types'
 import { canWriteStoredRow, isProblemRow } from '../bases/taskWrite'
 import type { TaskRowRef } from './taskDrag'
@@ -151,9 +152,9 @@ function compareInDay(a: PlacedTask, b: PlacedTask, categoryField?: string): num
 
 /** Buckets rows by the day they render on. An unresolved row whose placed day is
  *  strictly before `today` is re-keyed onto `today` carrying its `late` count; a
- *  resolved row, or one placed on or after today, stays on its own `placed` day with
- *  `late: 0`. A row with no placed date (per `placedDate`) is dropped entirely.
- *  Each bucket lists open tasks before resolved (done or cancelled) ones; within each, the
+ *  done row, or one placed on or after today, stays on its own `placed` day with
+ *  `late: 0`. A row with no placed date (per `placedDate`) and a cancelled one are dropped
+ *  entirely. Each bucket lists open tasks before done ones; within each, the
  *  most-late first, then grouped by source (`taskCategoryName` with `categoryField`, groups in
  *  name order), then by note path and line, whatever order the feed lists the rows in.
  *
@@ -178,6 +179,7 @@ export function placeRows(
 
     const buckets = new Map<string, PlacedTask[]>()
     for (const row of rows) {
+        if (row.note.status === 'cancelled') continue
         const placed = placedDate(row, dateField)
         if (placed === undefined) continue
         const overdue = !row.note.resolved && placed < today

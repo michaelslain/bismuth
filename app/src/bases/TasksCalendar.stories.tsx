@@ -8,7 +8,7 @@ import { expect, fireEvent, waitFor, within } from 'storybook/test'
 import TasksCalendar from './TasksCalendar'
 import CalendarFrame from '../calendar/components/CalendarFrame'
 import { currentView, currentDate } from '../calendar/state'
-import { setTransport } from '../api'
+import { api, setTransport } from '../api'
 import { fakeTransport } from '../ui/_fakeTransport'
 import { taskRow } from '../ui/_calendarAssertions'
 import { todayISO, addDaysISO } from '../../../core/src/dates'
@@ -96,8 +96,8 @@ const toggleRow = (row: Row, status?: string): Row => {
     }
 }
 
-const MultiSource = () => {
-    const [rows, setRows] = createSignal(multiSourceRows())
+const MultiSource = (props: { rows?: Row[] }) => {
+    const [rows, setRows] = createSignal(props.rows ?? multiSourceRows())
     const fake = fakeTransport({ files: { 'work.md': '', 'home.md': '' } })
     setTransport({
         ...fake,
@@ -152,6 +152,41 @@ export const DoneSinksAcrossSources: Story = {
         fireEvent.click(box('ship the release'))
         await waitFor(() => expect(dayOrder(canvasElement, ALL)).toEqual(ALL))
         ;(document.activeElement as HTMLElement | null)?.blur()
+    },
+}
+
+/** Cancelling a task from its chip's status menu takes it off the calendar in every grid, and
+ *  reopening it in its note brings it back. The done task beside it stays, struck through. */
+export const CancelledLeavesEveryGrid: Story = {
+    render: () => (
+        <MultiSource
+            rows={[
+                fromNote('home', taskRow('water the plants', { line: 1, scheduled: today })),
+                fromNote('home', taskRow('call the bank', { line: 2, scheduled: today, resolved: true })),
+                fromNote('home', taskRow('sell the old desk', { line: 3, scheduled: today })),
+                fromNote('home', taskRow('book the band', { line: 4, due: addDaysISO(today, -3), resolved: true, statusChar: '-' })),
+            ]}
+        />
+    ),
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        const page = within(document.body)
+        const box = () => c.getByRole('checkbox', { name: 'sell the old desk' })
+        for (const view of ['day', '3day', 'week', 'month'] as const) {
+            currentView.value = view
+            await waitFor(() => expect(c.getByText('sell the old desk')).toBeInTheDocument())
+            expect(c.queryByText('book the band')).toBeNull()
+            fireEvent.contextMenu(box())
+            fireEvent.click(await page.findByText('cancelled'))
+            await waitFor(() => expect(c.queryByText('sell the old desk')).toBeNull())
+            expect(c.getByText('water the plants')).toBeInTheDocument()
+            expect(c.getByText('call the bank')).toBeInTheDocument()
+            await api.toggleTask('home.md', 3, ' ')
+            await waitFor(() => expect(c.getByText('sell the old desk')).toBeInTheDocument())
+        }
+        fireEvent.contextMenu(box())
+        fireEvent.click(await page.findByText('cancelled'))
+        await waitFor(() => expect(c.queryByText('sell the old desk')).toBeNull())
     },
 }
 

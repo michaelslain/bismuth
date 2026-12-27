@@ -71,6 +71,10 @@ describe('tasks', () => {
             ['2027-01-01'],
         ])
     })
+    test('a cancelled one is left out and a done one stays', () => {
+        const today = tasksIn('t/a.md', '- [-] dropped [due 2026-12-30]\n- [x] finished [due 2026-12-30]\n- [-] dropped late [due 2026-12-20]')
+        expect(told(taskDays(today, {}, DAYS))[0]).toEqual(['2026-12-30', 'finished'])
+    })
     test('narrowed by folder or by note', () => {
         expect(told(taskDays(rows, {}, DAYS, ['School']))[0]).toEqual(['2026-12-30', 'late one'])
         expect(told(taskDays(rows, {}, DAYS, ['site']))[0]).toEqual(['2026-12-30', 'prices'])
