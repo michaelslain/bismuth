@@ -43,7 +43,8 @@ const DAEMON_BACKEND_IDS = BACKEND_LIST.filter(b => b.capabilities.daemon).map(
 // (core/src/theme/tokens.ts) — no hand-maintained copy to drift from THEMES.
 const THEME_NAMES = [...THEME_NAME_TUPLE]
 const ICON_NAMES = [
-    'hopper-crystal',
+    'crystal-lit',
+    'crystal',
     'node-b',
     'square-funnel',
     'nested-diamonds',
@@ -113,11 +114,12 @@ export const SETTINGS_SCHEMA: Schema = {
             default: 'ink',
             doc: 'Bismuth color theme: ink (default) // paper // cathode // riso, or the name of a custom theme in .themes/<name>.yaml.',
         },
-        // Per-vault app logo mark (favicon + sidebar logo). One of the 14 Bismuth marks.
+        // Per-vault app logo mark: the favicon and the macOS dock icon. Every mark is drawn by
+        // app/scripts/logoMarks.ts.
         icon: {
             type: enumType(ICON_NAMES),
-            default: 'hopper-crystal',
-            doc: 'App logo mark: hopper-crystal // node-b // square-funnel // nested-diamonds // pinwheel // node-crystal // lattice // diamond-bloom // node-diamond // octagon-bloom // spin-cross // tri-bloom // radial-graph // node-rings.',
+            default: 'crystal-lit',
+            doc: 'App logo mark: crystal-lit // crystal // node-b // square-funnel // nested-diamonds // pinwheel // node-crystal // lattice // diamond-bloom // node-diamond // octagon-bloom // spin-cross // tri-bloom // radial-graph // node-rings.',
         },
         uiFont: {
             type: enumType([...MONO_FONTS]),

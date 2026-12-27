@@ -14,7 +14,7 @@ import {
 import { introThemeVars } from './introTheme'
 import { DEFAULT_PRIVACY, applyLevel, privacyWrites } from './introPrivacy'
 
-const choice = { theme: 'paper' as const, icon: 'hopper-crystal', powerups: ['cli', 'daemon', 'x'], agent: 'free-agent' }
+const choice = { theme: 'paper' as const, powerups: ['cli', 'daemon', 'x'], agent: 'free-agent' }
 
 function rig(over: Partial<EnterVaultDeps> & { ok?: boolean } = {}) {
     const calls = {
@@ -78,7 +78,8 @@ describe('enterVault', () => {
         }
         const args = argsOf(calls)
         expect(args.theme).toBe('paper')
-        expect(args.icon).toBe('hopper-crystal')
+        // the icon follows the app's default, so a vault never pins the one of the day it was made
+        expect(args).not.toHaveProperty('icon')
         expect(args.convertFrom).toBeUndefined()
         expect(handoffOf(args)).toEqual(expected)
         expect(Object.fromEntries(calls.set)).toEqual(expected)
@@ -140,7 +141,7 @@ describe('enterVault', () => {
         const { calls, deps } = rig({ dev: true })
         await enterVault({ ...choice, obsidianSource: '/v/Notes' }, deps)
         expect(calls.invoke).toEqual([
-            ['choose_first_vault', { theme: 'paper', icon: 'hopper-crystal' }],
+            ['choose_first_vault', { theme: 'paper' }],
         ])
     })
 

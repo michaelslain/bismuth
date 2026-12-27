@@ -39,7 +39,7 @@ Theme, logo mark, fonts, sizes and the text cursor. The theme is the single sour
 | Key | Type | Default | Bounds / values | Effect |
 |---|---|---|---|---|
 | `theme` | enum | `ink` | `ink`, `paper`, `cathode`, `riso`, or a custom theme name | Colour theme for the whole app and the graph. |
-| `icon` | enum | `hopper-crystal` | `hopper-crystal`, `node-b`, `square-funnel`, `nested-diamonds`, `pinwheel`, `node-crystal`, `lattice`, `diamond-bloom`, `node-diamond`, `octagon-bloom`, `spin-cross`, `tri-bloom`, `radial-graph`, `node-rings` | App logo mark in the favicon and the sidebar. |
+| `icon` | enum | `crystal-lit` | `crystal-lit`, `crystal`, `node-b`, `square-funnel`, `nested-diamonds`, `pinwheel`, `node-crystal`, `lattice`, `diamond-bloom`, `node-diamond`, `octagon-bloom`, `spin-cross`, `tri-bloom`, `radial-graph`, `node-rings` | App logo mark: the browser tab's icon and the macOS dock icon ([Themes](themes.md#pick-the-logo-mark)). |
 | `uiFont` | enum | `Monaspace Xenon` | `Monaspace Xenon`, `Monaspace Neon`, `Monaspace Argon`, `Monaspace Krypton`, `Monaspace Radon` | Monospace face for all chrome, code, frontmatter, math, in-note tags and config buffers. |
 | `proseFont` | enum | `Libron` | `Libron`, `IBM Plex Serif`, `Lora`, or any `uiFont` value | Face for note body text, headings, tables, chat messages and the chat composer. A Monaspace value gives an all-mono editor. |
 | `textSize` | number | `100` | 70 to 200 | Every text size together, in percent, and the row height with it. Interface text stops growing at 16 px while note text goes on. |

@@ -726,6 +726,33 @@ describe('settings an older version wrote in part', () => {
         expect((await feedOf('appearance:\n  theme: dark\n')).feed.appearance.theme).toBe('ink')
     })
 
+    test('the retired default logo mark gives way to the default, and nothing beside it moves', async () => {
+        const text = '# top\nappearance:\n  theme: riso # my look\n  # the logo\n  icon: hopper-crystal # mine\n  editorFontSize: 19\neditor:\n  autoSaveDelay: 1500\nunknown: keep\n'
+        const { feed, file } = await feedOf(text)
+        expect(feed.appearance.icon).toBe('crystal-lit')
+        expect(file).toBe('# top\nappearance:\n  theme: riso # my look\n  # the logo\n  # mine\n  editorFontSize: 19\neditor:\n  autoSaveDelay: 1500\nunknown: keep\n')
+    })
+
+    test('a comment between the logo key and its value is kept', async () => {
+        const { feed, file } = await feedOf('appearance:\n  icon: # chosen by me\n    hopper-crystal\n  theme: ink\n')
+        expect(feed.appearance.icon).toBe('crystal-lit')
+        expect(file).toContain('# chosen by me')
+        expect(file).toContain('theme: ink')
+    })
+
+    test('a file whose only setting is the retired logo mark opens on the defaults', async () => {
+        const { feed, file } = await feedOf('appearance:\n  icon: hopper-crystal\n')
+        expect(feed.appearance.icon).toBe('crystal-lit')
+        expect(file).not.toContain('icon')
+    })
+
+    test('a logo mark someone picked is kept, and its file is not rewritten', async () => {
+        const text = 'appearance:\n  icon:   pinwheel\n'
+        const { feed, file } = await feedOf(text)
+        expect(feed.appearance.icon).toBe('pinwheel')
+        expect(file).toBe(text)
+    })
+
     test('a name that may be a custom theme half typed is left alone', async () => {
         const vault = emptyVault()
         mkdirSync(join(vault, '.themes'))

@@ -478,6 +478,19 @@ function migrateFirstThemes(vault: string, doc: Document): boolean {
     return true
 }
 
+// Logo marks that left the `appearance.icon` enum. The first-run intro wrote `hopper-crystal`, then the
+// default, into every vault it made, so the saved value is not a choice: the key goes, and the vault
+// follows the default.
+const RETIRED_ICONS: readonly string[] = ['hopper-crystal']
+
+function dropRetiredIcon(doc: Document): boolean {
+    const path = ['appearance', 'icon']
+    if (!RETIRED_ICONS.includes(doc.getIn(path) as string)) return false
+    if (!deleteKey(doc, path, true)) return false
+    dropEmptiedSections(doc, ['appearance'])
+    return true
+}
+
 // Schema keys removed from SETTINGS_SCHEMA that a persisted `.settings` may still carry from an
 // older Bismuth. Each entry is a full path (section, ..., leaf key); pruneRetiredKeys below deletes
 // whichever of these are still present on reconcile, so a retired key doesn't linger forever once
@@ -681,7 +694,7 @@ const MOVED_KEYS: readonly { from: readonly string[]; to: readonly string[] }[] 
 
 /**
  * Take the key at `path` out. The comment above it is carried on (see carryComment), and with `inline`
- * so is the one beside its value. Returns whether the key was there.
+ * so are the ones on its value. Returns whether the key was there.
  */
 function deleteKey(doc: Document, path: readonly string[], inline = false): boolean {
     const sectionPath = path.slice(0, -1)
@@ -692,6 +705,7 @@ function deleteKey(doc: Document, path: readonly string[], inline = false): bool
     if (!pair) return false
     const comment = joinComments(
         isScalar(pair.key) ? pair.key.commentBefore : undefined,
+        inline && isScalar(pair.value) ? pair.value.commentBefore : undefined,
         inline && isScalar(pair.value) ? pair.value.comment : undefined,
     )
     const index = map.items.indexOf(pair)
@@ -936,7 +950,7 @@ async function reconcilePass(vault: string, write: boolean): Promise<boolean> {
     const migratedAppearance = migrateLegacyAppearance(doc) || migrateFirstThemes(vault, doc)
     // Before the prune drops daemon.dream: its value moves into the dream cron's own switch.
     migrateDreamSwitch(join(vault, '.daemon'), doc.getIn(['daemon', 'dream']) === true)
-    const pruned = pruneRetiredKeys(doc)
+    const pruned = [dropRetiredIcon(doc), pruneRetiredKeys(doc)].some(Boolean)
     const stripped = stripMaterializedDefaults(doc) // last: counts the migrated values as they now are
     if (
         renamed ||

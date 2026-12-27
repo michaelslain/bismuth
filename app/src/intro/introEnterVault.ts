@@ -19,7 +19,6 @@ import { DEFAULT_PRIVACY, privacyWrites, type PrivacyValues } from './introPriva
 
 export type EnterVaultChoice = {
     theme: ThemeName
-    icon: string
     powerups: string[]
     /** 'free-agent' or an installed backend id. */
     agent: string
@@ -56,7 +55,6 @@ export type EnterVaultDeps = {
         cmd: 'choose_first_vault',
         args: {
             theme: ThemeName
-            icon: string
             /** The hand-off below as a JSON object, written to disk by Rust before the relaunch. */
             handoff?: string
             /** The Obsidian vault to convert; Rust resolves it and opens `<source>-bismuth`. */
@@ -78,7 +76,7 @@ export async function enterVault(
     choice: EnterVaultChoice,
     deps: EnterVaultDeps,
 ): Promise<EnterVaultResult> {
-    const { theme, icon, powerups, agent } = choice
+    const { theme, powerups, agent } = choice
     const { dev, tauri, invoke, storage, navigate, log } = deps
     const job = convertJob(choice)
     if (!tauri) {
@@ -94,7 +92,7 @@ export async function enterVault(
     // so a conversion target would never be the vault that opens.
     if (dev) {
         if (job) log.info('[intro] dev build: the Obsidian conversion runs in release only.')
-        return choose(invoke, { theme, icon }, deps, navigate)
+        return choose(invoke, { theme }, deps, navigate)
     }
     // The first launch after the relaunch reads these (firstRunHandoff.ts): the chosen agent and
     // power-ups (command-palette ids) and the theme vars for its first paint. The conversion job is
@@ -129,7 +127,6 @@ export async function enterVault(
         invoke,
         {
             theme,
-            icon,
             handoff: JSON.stringify(handoff),
             ...(job ? { convertFrom: job.source } : {}),
         },

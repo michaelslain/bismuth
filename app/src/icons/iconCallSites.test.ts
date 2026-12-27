@@ -53,8 +53,8 @@ const NOT_ICONS = new Set([
 ])
 
 /** Components whose `icon` prop is a LOGO-MARK basename (resolved to `/logos/<icon>.svg`), not a
- *  name in the icon registry. These are the 14 Bismuth marks enumerated in
- *  core/src/schema/settingsSchema.ts, a completely separate asset set — `hopper-crystal` is a
+ *  name in the icon registry. These are the Bismuth marks enumerated in
+ *  core/src/schema/settingsSchema.ts, a completely separate asset set — `crystal-lit` is a
  *  correct value there and would be a miss here. Matching by component name rather than by the
  *  value keeps a genuinely mistyped registry name from hiding behind a permissive value list. */
 const LOGO_MARK_COMPONENTS = /<(?:WordmarkHero)[^>]*$/

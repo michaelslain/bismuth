@@ -166,8 +166,8 @@ fn read_valid_config(app: &tauri::AppHandle) -> Option<(String, String)> {
     Some((cfg.vault, memory))
 }
 
-// True if a token is safe to drop into our scoped YAML seed unquoted (theme/icon are
-// enum values from the frontend; this is just defense-in-depth against odd input).
+// True if a token is safe to drop into our scoped YAML seed unquoted (the theme is
+// an enum value from the frontend; this is just defense-in-depth against odd input).
 fn safe_token(s: &str) -> bool {
     !s.is_empty() && s.len() < 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
@@ -176,19 +176,19 @@ fn safe_token(s: &str) -> bool {
 // (core/src/settings.ts SETTINGS_FILE, LEGACY_SETTINGS_FILE).
 const SETTINGS_PATHS: [&str; 2] = [".settings", "settings.yaml"];
 
-// Seed a brand-new vault's `.settings` with the theme/icon picked in the intro, so the app
-// paints in that theme immediately. We write only the two keys — `.settings` is sparse, so
-// every other key reads as its default. No-op if the vault already has a settings file under
-// either name (an existing vault keeps its own), or if either token looks unexpected.
-fn seed_vault_settings(vault: &str, theme: &str, icon: &str) {
-    if !safe_token(theme) || !safe_token(icon) {
+// Seed a brand-new vault's `.settings` with the theme picked in the intro, so the app
+// paints in that theme immediately. We write only that key: `.settings` is sparse, so
+// every other key, the icon included, follows its default. No-op if the vault already has a settings file under
+// either name (an existing vault keeps its own), or if the token looks unexpected.
+fn seed_vault_settings(vault: &str, theme: &str) {
+    if !safe_token(theme) {
         return;
     }
     let vault = std::path::Path::new(vault);
     if SETTINGS_PATHS.iter().any(|name| vault.join(name).exists()) {
         return;
     }
-    let body = format!("appearance:\n  theme: {theme}\n  icon: {icon}\n");
+    let body = format!("appearance:\n  theme: {theme}\n");
     let _ = std::fs::write(vault.join(SETTINGS_PATHS[0]), body);
 }
 
@@ -206,9 +206,9 @@ mod settings_tests {
     #[test]
     fn seeds_dot_settings_in_a_new_vault() {
         let v = temp_vault("new");
-        seed_vault_settings(v.to_str().unwrap(), "ink", "hopper-crystal");
+        seed_vault_settings(v.to_str().unwrap(), "ink");
         let text = std::fs::read_to_string(v.join(".settings")).unwrap();
-        assert_eq!(text, "appearance:\n  theme: ink\n  icon: hopper-crystal\n");
+        assert_eq!(text, "appearance:\n  theme: ink\n");
         assert!(!v.join("settings.yaml").exists());
         assert!(!v.join("settings.md").exists());
     }
@@ -217,7 +217,7 @@ mod settings_tests {
     fn leaves_an_existing_dot_settings_vault_alone() {
         let v = temp_vault("existing");
         std::fs::write(v.join(".settings"), "appearance:\n  theme: oxide\n").unwrap();
-        seed_vault_settings(v.to_str().unwrap(), "ink", "hopper-crystal");
+        seed_vault_settings(v.to_str().unwrap(), "ink");
         assert_eq!(std::fs::read_to_string(v.join(".settings")).unwrap(), "appearance:\n  theme: oxide\n");
         let names: Vec<_> = std::fs::read_dir(&v).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(names, vec![std::ffi::OsString::from(".settings")]);
@@ -227,7 +227,7 @@ mod settings_tests {
     fn leaves_a_legacy_settings_yaml_vault_alone() {
         let v = temp_vault("legacy");
         std::fs::write(v.join("settings.yaml"), "appearance:\n  icon: node-rings\n").unwrap();
-        seed_vault_settings(v.to_str().unwrap(), "ink", "hopper-crystal");
+        seed_vault_settings(v.to_str().unwrap(), "ink");
         assert!(!v.join(".settings").exists());
     }
 
@@ -358,7 +358,6 @@ fn home_dir() -> Option<std::path::PathBuf> {
 async fn choose_first_vault(
     app: tauri::AppHandle,
     theme: String,
-    icon: String,
     handoff: Option<String>,
     convert_from: Option<String>,
 ) -> Result<bool, String> {
@@ -381,7 +380,7 @@ async fn choose_first_vault(
         let job = serde_json::json!({ "source": source, "target": target }).to_string();
         entries.insert(FIRST_RUN_CONVERT_KEY.to_string(), serde_json::Value::String(job));
         write_first_run(&app, &entries);
-        return Ok(open_first_vault(&app, target, &theme, &icon));
+        return Ok(open_first_vault(&app, target, &theme));
     }
     // Use a channel so we can await the async pick_folder callback without blocking the main thread
     // (blocking_pick_folder can be suppressed on macOS when called from a non-main thread).
@@ -397,7 +396,7 @@ async fn choose_first_vault(
         return Ok(false);
     };
     write_first_run(&app, &entries);
-    Ok(open_first_vault(&app, path.to_string_lossy().to_string(), &theme, &icon))
+    Ok(open_first_vault(&app, path.to_string_lossy().to_string(), &theme))
 }
 
 /// The localStorage key the app reads an Obsidian conversion from (app/src/storageKeys.ts
@@ -463,11 +462,11 @@ fn expand_home(path: &str) -> String {
 
 /// Create (if needed) and seed `vault`, save it as the vault to open, mark the intro seen and
 /// relaunch into it. Shared by the picker and the given-path forms of `choose_first_vault`.
-fn open_first_vault(app: &tauri::AppHandle, vault: String, theme: &str, icon: &str) -> bool {
+fn open_first_vault(app: &tauri::AppHandle, vault: String, theme: &str) -> bool {
     let _ = std::fs::create_dir_all(&vault);
     let memory = vault_memory_dir(&vault);
     let _ = std::fs::create_dir_all(&memory);
-    seed_vault_settings(&vault, theme, icon);
+    seed_vault_settings(&vault, theme);
     write_config(app, &AppConfig { vault, memory });
     mark_intro_seen(app); // global flag: don't replay the intro on future launches
     // In dev (tauri dev), app.restart() tears down the beforeDevCommand backend → white screen,
@@ -722,12 +721,13 @@ fn open_app_window(app: tauri::AppHandle, label: String, url: String, api: Strin
 }
 
 // Pre-rendered dock-icon PNGs, one per Bismuth mark (generated by
-// app/scripts/gen-dock-icons.ts from app/public/logos/*.svg). Embedded so they're
+// app/scripts/gen-dock-icons.ts). Embedded so they're
 // available in both dev and bundled builds without any filesystem lookup.
 #[cfg(target_os = "macos")]
 fn mark_png(name: &str) -> Option<&'static [u8]> {
     Some(match name {
-        "hopper-crystal" => include_bytes!("../icons/marks/hopper-crystal.png"),
+        "crystal-lit" => include_bytes!("../icons/marks/crystal-lit.png"),
+        "crystal" => include_bytes!("../icons/marks/crystal.png"),
         "node-b" => include_bytes!("../icons/marks/node-b.png"),
         "square-funnel" => include_bytes!("../icons/marks/square-funnel.png"),
         "nested-diamonds" => include_bytes!("../icons/marks/nested-diamonds.png"),

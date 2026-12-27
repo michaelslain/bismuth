@@ -37,7 +37,6 @@ import {
     onMount,
     type Component,
 } from 'solid-js'
-import { DEFAULTS } from '../settings'
 import { DEFAULT_THEME, type ThemeName } from '../themes'
 import { isTauri } from '../platform'
 import { pickFolder } from '../appWindow'
@@ -261,7 +260,6 @@ const VaultIntro: Component<VaultIntroProps> = props => {
             result = await (props.onEnter ?? enterWithRealDeps)(
                 {
                     theme: theme(),
-                    icon: DEFAULTS.appearance.icon,
                     powerups: powerups(),
                     agent: agent(),
                     obsidianSource: convertSource(),

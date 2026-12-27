@@ -58,7 +58,9 @@ Code inside prose is sized at a fixed ratio of the prose text, so it sits at the
 
 ## Pick the logo mark
 
-`appearance.icon` chooses the logo in the favicon and the sidebar, independently of the theme: `hopper-crystal` (default), `node-b`, `square-funnel`, `nested-diamonds`, `pinwheel`, `node-crystal`, `lattice`, `diamond-bloom`, `node-diamond`, `octagon-bloom`, `spin-cross`, `tri-bloom`, `radial-graph` or `node-rings`.
+`appearance.icon` chooses the app's logo mark, independently of the theme. It shows as the browser tab's icon at once, and as the macOS dock icon from the next time the app opens. The installed app's own icon, which Finder and Windows show, is always `crystal-lit`.
+
+The marks are `crystal-lit` (default, the crystal with violet outside and gold in the middle), `crystal` (the same crystal with gold outside), `node-b`, `square-funnel`, `nested-diamonds`, `pinwheel`, `node-crystal`, `lattice`, `diamond-bloom`, `node-diamond`, `octagon-bloom`, `spin-cross`, `tri-bloom`, `radial-graph` or `node-rings`.
 
 ## Custom themes
 

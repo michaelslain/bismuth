@@ -63,8 +63,9 @@
     "type": {
       "kind": "enum",
       "values": [
+        "crystal",
+        "crystal-lit",
         "diamond-bloom",
-        "hopper-crystal",
         "lattice",
         "nested-diamonds",
         "node-b",
@@ -79,7 +80,7 @@
         "tri-bloom"
       ]
     },
-    "default": "hopper-crystal",
+    "default": "crystal-lit",
     "min": null,
     "max": null,
     "required": false

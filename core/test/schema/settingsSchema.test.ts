@@ -90,12 +90,13 @@ test('appearance.theme is the Bismuth theme enum defaulting to ink', () => {
     expect(appearance.theme.doc).toBeTruthy()
 })
 
-test('appearance.icon is the 14-mark enum defaulting to hopper-crystal', () => {
+test('appearance.icon is the mark enum defaulting to crystal-lit', () => {
     const appearance = objectFields(SETTINGS_SCHEMA.appearance)
     expect(appearance.icon.type).toEqual({
         kind: 'enum',
         values: [
-            'hopper-crystal',
+            'crystal-lit',
+            'crystal',
             'node-b',
             'square-funnel',
             'nested-diamonds',
@@ -111,7 +112,7 @@ test('appearance.icon is the 14-mark enum defaulting to hopper-crystal', () => {
             'node-rings',
         ],
     })
-    expect(appearance.icon.default).toBe('hopper-crystal')
+    expect(appearance.icon.default).toBe('crystal-lit')
     expect(appearance.icon.doc).toBeTruthy()
 })
 
@@ -496,7 +497,7 @@ test('DEFAULTS is the plain nested object derived from the schema', () => {
     )
     const d = DEFAULTS as Record<string, Record<string, unknown>>
     expect(d.appearance.theme).toBe('ink')
-    expect(d.appearance.icon).toBe('hopper-crystal')
+    expect(d.appearance.icon).toBe('crystal-lit')
     expect(d.appearance.accent).toBeUndefined() // flat color keys removed; theme owns color
     expect(d.graph.graphLabelHubCount).toBe(10)
     expect(d.graph.viewMode).toBeUndefined() // 2D/3D is transient UI state, not a setting
