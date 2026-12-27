@@ -8,11 +8,16 @@ import type { Stage } from './stage'
 type Set = { hand: Hand; ui: Stage['ui'] }
 type Window = { width: number; height: number; scale: number; theme?: string; settings?: string }
 export type Picture = Window & { name: string; scene: (s: Set) => Promise<void> }
-export type Clip = Window & { name: string; setup: (s: Set) => Promise<void>; scene: (s: Set) => Promise<void> }
+/** `size` is the finished clip in pixels. */
+export type Clip = Window & { name: string; size: [number, number]; setup: (s: Set) => Promise<void>; scene: (s: Set) => Promise<void> }
 
 const PICTURE = { width: 1280, height: 800, scale: 2 }
 /** Small enough that the words in it are readable at the width a README is shown. */
-const CLIP = { width: 1000, height: 625, scale: 1.5 }
+const CLIP = { width: 1000, height: 625, scale: 1.5, size: [1500, 938] as [number, number] }
+/** The whole window, for what plays out across it. */
+const WHOLE = { width: 1280, height: 800, scale: 1.5, size: [1600, 1000] as [number, number] }
+/** A close-up, shown two to a row. */
+const CLOSE = { width: 1000, height: 625, scale: 2, size: [960, 720] as [number, number] }
 const NARROW_COLUMNS = 'ui:\n  kanbanColumnMinWidth: 200\n  kanbanColumnMaxWidth: 220\n'
 const NO_GRAPH = 'layout:\n  statusBar: false\n  sidebar: [toolbar, files]\n'
 
@@ -90,11 +95,20 @@ export const PICTURES: Picture[] = [
 
 const beside = (p: Point, dx: number, dy = 0): Point => ({ x: p.x + dx, y: p.y + dy })
 
+/** Points along a curve, close enough together to draw it in one stroke. */
+const curve = (at: (t: number) => [number, number], steps = 16): Point[] =>
+    Array.from({ length: steps + 1 }, (_, i) => at(i / steps)).map(([x, y]) => ({ x, y }))
+const line = (a: Point, b: Point) => curve(t => [a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t], 8)
+/** A loop around a point, drawn a little past where it began, as a hand does. */
+const loop = (c: Point, rx: number, ry: number) =>
+    curve(t => [c.x + rx * (1 + 0.05 * t) * Math.cos(6.7 * t - 2.4), c.y + ry * (1 + 0.05 * t) * Math.sin(6.7 * t - 2.4)], 28)
+
 export const CLIPS: Clip[] = [
     {
-        name: 'write', ...CLIP, settings: NO_GRAPH,
+        name: 'write', ...CLIP, scale: 2, settings: NO_GRAPH,
         setup: async s => {
             await openFile(s, 'optics/Resolving power.md', 1500)
+            await s.hand.look(640, { x: 612, y: 400 })
         },
         scene: async ({ hand }) => {
             await hand.wait(300)
@@ -106,66 +120,182 @@ export const CLIPS: Clip[] = [
             await hand.key('Enter')
             await hand.wait(400)
             await hand.type(', so\n\n$$\\theta = \\frac{138}{200} = 0.69$$\n\n')
-            await hand.wait(1200)
+            await hand.wait(900)
+            await hand.look(1000)
             await hand.click('text=200 mm mirror')
             await hand.wait(1500)
         },
     },
     {
-        name: 'explore', ...CLIP, settings: NO_GRAPH,
+        name: 'search', ...WHOLE,
         setup: async ({ hand }) => {
             await hand.wait(2000)
             await hand.click('text=clusters')
             await hand.wait(2500)
         },
-        scene: async ({ hand }) => {
-            await hand.moveTo({ x: 537, y: 508 })
-            await hand.wait(900)
-            await hand.wheel(-120, 3, 400)
-            await hand.wait(700)
-            await hand.click('has=find')
-            await hand.type('Orion', 100)
-            await hand.wait(600)
+        scene: async ({ hand, ui }) => {
+            await hand.wait(300)
+            await ui('run-command', { id: 'search' })
+            await hand.wait(500)
+            await hand.type('nebula')
+            await hand.wait(1100)
+            for (let i = 0; i < 3; i++) {
+                await hand.key('ArrowDown')
+                await hand.wait(300)
+            }
             await hand.key('Enter')
-            await hand.wait(1000)
-            await hand.click('text=M42')
-            await hand.wait(1300)
+            await hand.wait(1400)
         },
     },
     {
-        name: 'layout', ...CLIP, settings: NO_GRAPH,
+        name: 'layout', ...WHOLE,
         setup: s => openFile(s, 'optics/Parabolic mirror.md', 1500),
         scene: async ({ hand }) => {
             await hand.wait(300)
-            await hand.drag('text=Mirror build', { x: 700, y: 400 }, { x: 935, y: 330 })
+            await hand.drag('text=Mirror build', { x: 900, y: 500 }, { x: 1200, y: 420 })
             await hand.wait(500)
-            await hand.drag('text=Nights', { x: 700, y: 400 }, { x: 780, y: 600 })
+            await hand.drag('text=Nights', { x: 900, y: 500 }, { x: 1000, y: 770 })
             await hand.wait(1200)
         },
     },
     {
-        name: 'plan', ...CLIP, settings: NO_GRAPH + NARROW_COLUMNS,
+        name: 'themes', ...WHOLE,
         setup: async s => {
-            await openFile(s, 'Mirror build.base.jsonl', 1000)
-            await s.ui('run-command', { id: 'toggle-sidebar' })
+            await openFile(s, 'Home.md', 2500)
+            await split(s, '.settings', 'right', 0.3)
             await s.hand.wait(1000)
         },
         scene: async ({ hand }) => {
             await hand.wait(300)
-            const doing = await hand.locate('text=doing')
+            for (const name of ['paper', 'cathode', 'riso']) {
+                await hand.click('has=theme:', { dx: 30 })
+                await hand.key('End')
+                await hand.key('Alt+Shift+ArrowLeft')
+                await hand.type(name, 70)
+                await hand.wait(1300)
+            }
+        },
+    },
+    {
+        name: 'explore', ...CLOSE, size: [800, 600], theme: 'cathode', settings: NO_GRAPH + 'graph:\n  spin: false\n',
+        setup: async ({ hand }) => {
+            await hand.wait(2000)
+            await hand.click('text=3d')
+            await hand.click('text=clusters')
+            await hand.wait(3000)
+            await hand.look(620, { x: 612, y: 340 })
+        },
+        scene: async ({ hand }) => {
+            await hand.drag({ x: 780, y: 300 }, { x: 470, y: 340 })
+            await hand.drag({ x: 480, y: 420 }, { x: 760, y: 300 })
+            await hand.wait(400)
+            await hand.wheel(-120, 2, 300)
+            await hand.wait(900)
+        },
+    },
+    {
+        name: 'ink', ...CLOSE, settings: NO_GRAPH,
+        setup: async s => {
+            await openFile(s, 'optics/Parabolic mirror.md', 1500)
+            await s.hand.click('text=Parabolic mirror')
+            await s.hand.key('Meta+Shift+I')
+            await s.hand.wait(800)
+            await s.hand.click('[aria-label="Size 2"]')
+            await s.hand.look(620, { x: 608, y: 400 })
+        },
+        scene: async ({ hand }) => {
+            const f = await hand.locate('.katex-display')
+            await hand.stroke(loop(f, 62, 34))
+            await hand.stroke(line({ x: f.x + 68, y: f.y - 6 }, { x: f.x + 112, y: f.y - 6 }))
+            // a small dish, the light coming in and the point it meets in
+            const o = { x: f.x + 215, y: f.y - 6 }
+            await hand.stroke(curve(t => [o.x + 40 - 40 * (2 * t - 1) ** 2, o.y - 56 + 112 * t]))
+            await hand.click('[aria-label="gold"]')
+            for (const dy of [-34, 34]) {
+                await hand.stroke(line({ x: o.x - 85, y: o.y + dy }, { x: o.x + 24, y: o.y + dy }))
+                await hand.stroke(line({ x: o.x + 24, y: o.y + dy }, { x: o.x - 40, y: o.y }))
+            }
+            await hand.moveTo({ x: o.x - 60, y: o.y + 120 })
+            await hand.wait(900)
+        },
+    },
+    {
+        name: 'comment', ...CLOSE, width: 1400, height: 750, theme: 'paper', settings: NO_GRAPH,
+        setup: async s => {
+            await openFile(s, 'optics/Seeing.md', 1500)
+            await s.hand.look(640, { x: 665, y: 200 })
+        },
+        scene: async ({ hand }) => {
+            await hand.wait(200)
+            const p = await hand.edge('has=How steady the air is', 'left')
+            const y = p.y - 8
+            await hand.drag({ x: p.x + 2, y }, { x: p.x + 152, y })
+            await hand.rightClick({ x: p.x + 90, y })
+            await hand.click('text=Add comment')
+            await hand.look(960, { x: 821, y: 200 })
+            await hand.wait(300)
+            await hand.type('Write down the wind as well', 60)
+            await hand.wait(300)
+            await hand.key('Enter')
+            // away from the words, so they read as prose again
+            await hand.click({ x: p.x + 200, y: p.y + 130 })
+            await hand.wait(1300)
+        },
+    },
+    {
+        name: 'schedule', ...CLOSE, width: 1100, height: 700, settings: NO_GRAPH,
+        setup: async s => {
+            await openFile(s, 'Calendar.base.jsonl', 2000)
+            await s.hand.look(790, { x: 660, y: 330 })
+        },
+        scene: async ({ hand }) => {
+            await hand.wait(300)
+            const e = await hand.locate('text=Knife-edge test')
+            await hand.drag(e, { x: e.x - 200, y: e.y - 60 })
+            await hand.wait(1300)
+        },
+    },
+    {
+        name: 'plan', ...CLOSE, settings: NO_GRAPH + NARROW_COLUMNS,
+        setup: async s => {
+            await openFile(s, 'Mirror build.base.jsonl', 1000)
+            await s.ui('run-command', { id: 'toggle-sidebar' })
+            await s.hand.wait(1000)
+            await s.hand.look(660, { x: 560, y: 300 })
+        },
+        scene: async ({ hand }) => {
+            await hand.wait(300)
             const done = await hand.locate('text=done')
             await hand.drag('text=Fine grind with 500 grit', beside(done, 40, 60))
             await hand.wait(300)
-            await hand.drag('text=Pour the pitch lap', beside(doing, 50, 60))
+            await hand.drag('text=Make a knife-edge tester', beside(done, 40, 60))
             await hand.wait(1000)
         },
     },
     {
-        name: 'read', ...CLIP, theme: 'paper', settings: NO_GRAPH,
+        name: 'tasks', ...CLOSE, width: 800, height: 600, settings: NO_GRAPH,
+        setup: async s => {
+            await openFile(s, 'To do.base.jsonl', 1500)
+            await split(s, 'mirror/200 mm mirror.md', 'right', 0.52)
+            await s.ui('run-command', { id: 'toggle-sidebar' })
+            await s.hand.wait(1500)
+            await s.hand.look(800)
+        },
+        scene: async ({ hand }) => {
+            await hand.wait(300)
+            await hand.click('has=Pour the pitch lap')
+            await hand.key('End')
+            await hand.type('\nBook the coating slot [due 2027-01-09]')
+            await hand.wait(1600)
+        },
+    },
+    {
+        name: 'read', ...CLOSE, theme: 'paper', settings: NO_GRAPH,
         setup: async s => {
             await openFile(s, 'library/Grinding a Mirror.pdf', 4000)
             await scroll(s, 215)
             await s.hand.wait(500)
+            await s.hand.look(640, { x: 612, y: 276 })
         },
         scene: async ({ hand }) => {
             await hand.wait(300)
@@ -178,8 +308,11 @@ export const CLIPS: Clip[] = [
         },
     },
     {
-        name: 'review', ...CLIP, settings: NO_GRAPH,
-        setup: s => openFile(s, 'Star cards.md', 1500),
+        name: 'review', ...CLOSE, settings: NO_GRAPH,
+        setup: async s => {
+            await openFile(s, 'Star cards.md', 1500)
+            await s.hand.look(640, { x: 612, y: 390 })
+        },
         scene: async ({ hand }) => {
             await hand.wait(700)
             await hand.click('has=Which constellation holds')
@@ -190,6 +323,24 @@ export const CLIPS: Clip[] = [
             await hand.wait(1100)
             await hand.key('3')
             await hand.wait(900)
+        },
+    },
+    {
+        name: 'sheet', ...CLOSE, settings: NO_GRAPH,
+        setup: async s => {
+            await openFile(s, 'Zones.sheet', 5000)
+            await s.hand.look(560, { x: 520, y: 250 })
+        },
+        scene: async ({ hand }) => {
+            await hand.wait(200)
+            await hand.click({ x: 708, y: 198 })
+            await hand.type('=C2-D2', 90)
+            await hand.wait(300)
+            await hand.key('Enter')
+            await hand.wait(300)
+            await hand.click({ x: 708, y: 198 })
+            await hand.drag({ x: 751, y: 210 }, { x: 745, y: 300 })
+            await hand.wait(1200)
         },
     },
 ]

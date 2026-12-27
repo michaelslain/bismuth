@@ -65,6 +65,8 @@ export const pageScript = (day: string) => `(() => {
 })()`
 
 export type Point = { x: number; y: number }
+/** What the camera shows of the window, in page pixels. */
+type View = Point & { w: number }
 export type Frame = { jpeg: Buffer; ms: number }
 
 const ease = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2)
@@ -72,7 +74,11 @@ const ease = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2)
 export type Hand = ReturnType<typeof createHand>
 
 /** `rolling` false drives the app at full speed and keeps no frame: how a scene is set up. */
-export function createHand(page: Cdp, start: Point) {
+export function createHand(page: Cdp, start: Point, screen: { width: number; height: number }) {
+    /** The clip's own size in pixels. */
+    let size = { w: screen.width, h: screen.height }
+    let view: View = { x: 0, y: 0, w: screen.width }
+    let pan: { from: View; to: View; frame: number; frames: number } | undefined
     let at = { ...start }
     let down = false
     let rolling = false
@@ -85,6 +91,7 @@ export function createHand(page: Cdp, start: Point) {
         if (r.exceptionDetails) throw new Error((r.exceptionDetails.exception?.description ?? r.exceptionDetails.text).slice(0, 400))
         return r.result.value
     }
+    const dpr = ev<number>('devicePixelRatio')
     const mouse = (type: string, extra: object = {}) =>
         page('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, ...(down ? { button: 'left', buttons: 1 } : {}), ...extra })
 
@@ -93,7 +100,15 @@ export function createHand(page: Cdp, start: Point) {
         const early = due - performance.now()
         if (early > 0) await Bun.sleep(early)
         await ev(`__film.cursor(${at.x},${at.y},${down})`)
-        const { data } = await page('Page.captureScreenshot', { format: 'jpeg', quality: 95 })
+        if (pan) {
+            const { from, to } = pan
+            const t = ease(++pan.frame / pan.frames)
+            view = { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t, w: from.w + (to.w - from.w) * t }
+            if (pan.frame === pan.frames) pan = undefined
+        }
+        // the browser draws the clip at its scale, so a close-up is as sharp as the whole window
+        const clip = { x: view.x, y: view.y, width: view.w, height: (view.w * size.h) / size.w, scale: size.w / view.w / (await dpr) }
+        const { data } = await page('Page.captureScreenshot', { format: 'jpeg', quality: 95, clip })
         frames.push({ jpeg: Buffer.from(data, 'base64'), ms: FRAME_MS })
         taken++
     }
@@ -141,6 +156,17 @@ export function createHand(page: Cdp, start: Point) {
         }
     }
     const goTo = async (to: string | Point, where?: { dx?: number; dy?: number }) => moveTo(typeof to === 'string' ? await locate(to, where) : to)
+    /** Show `width` page pixels of the window around a place, kept inside the window. While filming, the
+     *  camera gets there over `ms` of the frames that follow, so the pointer can move with it. */
+    const look = async (width: number, to: string | Point = { x: 0, y: 0 }, ms = 700) => {
+        const mid = typeof to === 'string' ? await locate(to) : to
+        const h = (width * size.h) / size.w
+        // whole pixels: between them, the browser redraws every letter a little differently each frame
+        const inside = (v: number, max: number) => Math.floor(Math.min(Math.max(0, v), Math.max(0, max)))
+        const next = { x: inside(mid.x - width / 2, screen.width - width), y: inside(mid.y - h / 2, screen.height - h), w: width }
+        if (rolling) pan = { from: view, to: next, frame: 0, frames: Math.max(1, Math.round(ms / FRAME_MS)) }
+        else view = next
+    }
     const press = async () => {
         await mouse('mousePressed', { button: 'left', clickCount: 1 })
         down = true
@@ -157,7 +183,11 @@ export function createHand(page: Cdp, start: Point) {
     }
 
     return {
-        ev, wait, locate, edge, key,
+        ev, wait, locate, edge, key, look,
+        /** The size of the finished clip. */
+        frameSize: (w: number, h: number) => {
+            size = { w, h }
+        },
         moveTo: goTo,
         click: async (to?: string | Point, where?: { dx?: number; dy?: number }) => {
             if (to) await goTo(to, where)
@@ -166,6 +196,25 @@ export function createHand(page: Cdp, start: Point) {
             await wait(rolling ? 100 : 20)
             await release()
             await wait(rolling ? 150 : 120)
+        },
+        /** Open the menu of what is there. */
+        rightClick: async (to: string | Point) => {
+            await goTo(to)
+            await mouse('mousePressed', { button: 'right', clickCount: 1 })
+            await mouse('mouseReleased', { button: 'right', clickCount: 1 })
+            await wait(300)
+        },
+        /** One pen stroke through these places. */
+        stroke: async (points: Point[]) => {
+            await goTo(points[0]!)
+            await press()
+            for (const [i, p] of points.entries()) {
+                at = { ...p }
+                await mouse('mouseMoved')
+                if (rolling && i % 2 === 0) await frame()
+            }
+            await release()
+            await wait(150)
         },
         /** Press at one place, carry to the next ones, let go at the last. */
         drag: async (from: string | Point, ...stops: (string | Point)[]) => {

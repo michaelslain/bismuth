@@ -48,16 +48,14 @@ const save = (name: string, data: Uint8Array, note: string) => {
 }
 
 /** The filmed frames as an animated WebP; a frame that changes nothing only lengthens the one before. */
-async function encode(frames: Frame[]): Promise<{ data: Uint8Array; ms: number }> {
-    const first = await loadImage(frames[0]!.jpeg)
-    const { width, height } = first
+async function encode(frames: Frame[], [width, height]: [number, number]): Promise<{ data: Uint8Array; ms: number }> {
     const canvas = createCanvas(width, height)
     const ctx = canvas.getContext('2d')
     const out: AnimFrame[] = []
     /** What the clip shows so far. A change too small to draw stays out of it, so a slow fade adds up and is drawn. */
     let shown: Uint8ClampedArray | undefined
     for (const f of frames) {
-        ctx.drawImage(await loadImage(f.jpeg), 0, 0)
+        ctx.drawImage(await loadImage(f.jpeg), 0, 0, width, height)
         const now = ctx.getImageData(0, 0, width, height).data
         const changed = shown && changedRect(shown, now, width, height)
         const r = shown ? changed && grow(changed, 16, width, height) : { x: 0, y: 0, w: width, h: height }
@@ -86,8 +84,9 @@ async function shoot(stage: Stage, s: Picture | Clip) {
     const { page, hand } = await stage.open({ ...s, settings: settingsOf(s) })
     const set = { hand, ui: stage.ui }
     if ('setup' in s) {
+        hand.frameSize(...s.size)
         await s.setup(set)
-        const { data, ms } = await encode(await hand.roll(() => s.scene(set)))
+        const { data, ms } = await encode(await hand.roll(() => s.scene(set)), s.size)
         return save(s.name, data, `${(ms / 1000).toFixed(1)} s`)
     }
     await s.scene(set)

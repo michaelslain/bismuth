@@ -93,7 +93,7 @@ export async function setStage(today: string) {
         await page('Storage.clearDataForOrigin', { origin: app, storageTypes: 'all' })
         await page('Emulation.setDeviceMetricsOverride', { width: o.width, height: o.height, deviceScaleFactor: o.scale, mobile: false })
         await page('Page.navigate', { url: app })
-        const hand = createHand(page, { x: o.width / 2, y: o.height - 40 })
+        const hand = createHand(page, { x: o.width / 2, y: o.height - 40 }, o)
         const up = await waitFor(async () => (await fetch(`${core}/ui/windows`, { headers }).then(r => r.json()) as unknown[]).length === 1 && (await hand.ev<number>('document.querySelectorAll("canvas").length')) > 0, 120_000)
         if (!up) throw new Error('the app window did not come up')
         await Bun.sleep(1500)

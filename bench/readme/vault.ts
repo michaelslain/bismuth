@@ -115,6 +115,8 @@ $$\\theta = 1.22\\,\\frac{\\lambda}{D}$$
 For a 200 mm mirror in green light that is about 0.7 arcseconds. On most nights [[Seeing]] sets the limit first.
 `,
     'Seeing': `How steady the air is, from 1 (boiling) to 5 (still). It is the one number worth writing down every night, because it explains the rest. Compare [[Resolving power]].
+
+Low in the sky it is always worse, so ==wait for things to climb==%%an hour makes the difference in summer%%.
 `,
     'Collimation': `Lining up the two mirrors so the light comes down the middle of the eyepiece. Check it on a star every night out. A fast [[Focal ratio]] forgives less.
 `,
@@ -275,6 +277,15 @@ ${[
         type: 'base', source: 'notes where file.hasTag("book")', view: 'cards', cardContent: 'properties',
         order: ['file.name', 'author', 'status', 'rating'], groupBy: { property: 'status' }, columns: ['reading', 'to read', 'finished'],
     })
+
+    files['To do.base.jsonl'] = jsonl({ type: 'base', source: 'tasks', view: 'list', filters: '!note.resolved', sort: [{ property: 'note.due', direction: 'ASC' }] })
+
+    // the five zones of the knife-edge test, with the last column left to fill in
+    const zones = [['zone', 'radius', 'reading', 'ideal', 'error'], ...[[32, 0], [55, 0.48], [71, 1.05], [84, 1.57], [95, 2.1]].map(([r, b], i) => [i + 1, r!, b!, Math.round((r! ** 2 - 1024) / 40) / 100])]
+    files['Zones.sheet'] = JSON.stringify({
+        id: 'zones', name: 'Zones', sheetOrder: ['s1'],
+        sheets: { s1: { id: 's1', name: 'Zones', cellData: Object.fromEntries(zones.map((row, r) => [r, Object.fromEntries(row.map((v, c) => [c, { v }]))])) } },
+    }, null, 2)
 
     files['Home.md'] = `---
 page-width: full

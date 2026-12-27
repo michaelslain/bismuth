@@ -46,25 +46,27 @@ Every picture and clip here is the app itself, open on a made-up vault about the
 
 ![Typing a sentence with a link to another note and a formula, then opening the linked note](../.github/images/write.webp)
 
-**Follow the links.** The graph draws every note. Point at one to see what it touches, zoom in, or find it by name.
+**Find anything.** Search reads every note, and the graph lights up what it finds.
 
-![Zooming into the graph, finding Orion by name and opening its note](../.github/images/explore.webp)
+![Searching for nebula, with the results in a list and marked on the graph, then opening one](../.github/images/search.webp)
 
 **Put things side by side.** Drag any file to the edge of a pane to split it.
 
 ![Dragging a board beside a note, then a chart under the board](../.github/images/layout.webp)
 
-**Move work along.** Drag a card and the change is saved in a file you own.
+**Make it look like yours.** Settings are a file, and the app follows as you type.
 
-![Dragging cards between the columns of a board](../.github/images/plan.webp)
+![Typing three theme names into the settings file, with the whole window changing colour each time](../.github/images/themes.webp)
 
-**Read and mark up.** Highlights are saved in the PDF itself, so other PDF readers show them too.
+### Up close
 
-![Highlighting two passages in a PDF](../.github/images/read.webp)
-
-**Remember it.** Cards come back when you are about to forget them.
-
-![Turning over and grading two flashcards](../.github/images/review.webp)
+| | |
+|---|---|
+| **Follow the links.** The graph draws every note. Point at one to see what it touches, zoom in, or find it by name.<br><br>![Turning the graph around in 3D and zooming in](../.github/images/explore.webp) | **Draw on a note.** The ink is saved in the note, next to the words it marks.<br><br>![Circling a formula in a note and sketching a mirror beside it](../.github/images/ink.webp) |
+| **Move work along.** Drag a card and the change is saved in a file you own.<br><br>![Dragging two cards to the last column of a board](../.github/images/plan.webp) | **Move a day around.** Drag an event to another day or hour.<br><br>![Dragging a calendar event to the day before](../.github/images/schedule.webp) |
+| **Read and mark up.** Highlights are saved in the PDF itself, so other PDF readers show them too.<br><br>![Highlighting two passages in a PDF](../.github/images/read.webp) | **Leave yourself a comment.** It sits in the margin, beside the words it is about.<br><br>![Selecting a few words in a note and adding a comment to them](../.github/images/comment.webp) |
+| **Write a task anywhere.** It turns up in your list.<br><br>![Typing a task into a note while the to-do list beside it picks it up](../.github/images/tasks.webp) | **Do the sums.** Spreadsheets live in the vault too.<br><br>![Typing a formula into a spreadsheet and dragging it down the column](../.github/images/sheet.webp) |
+| **Remember it.** Cards come back when you are about to forget them.<br><br>![Turning over and grading two flashcards](../.github/images/review.webp) |  |
 
 ### More ways it can look
 
