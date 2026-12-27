@@ -21,8 +21,10 @@ import {
     realpathSync,
     statSync,
 } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { SearchTexts } from '../../chat/searchTexts'
 import {
     matchChatSession,
     stripEditorContext,
@@ -162,22 +164,6 @@ function threadNames(root: string): Map<string, string> {
     return names
 }
 
-const parsed = new Map<string, { mtime: number; rollout: CodexRollout | null }>()
-
-/** A rollout file parsed, cached until its mtime changes. */
-function readRollout(path: string, mtime: number): CodexRollout | null {
-    const hit = parsed.get(path)
-    if (hit && hit.mtime === mtime) return hit.rollout
-    let rollout: CodexRollout | null = null
-    try {
-        rollout = parseCodexRollout(readFileSync(path, 'utf8'))
-    } catch {
-        rollout = null
-    }
-    parsed.set(path, { mtime, rollout })
-    return rollout
-}
-
 const real = (p: string) => {
     try {
         return realpathSync(p)
@@ -260,10 +246,10 @@ function readHead(
     return head
 }
 
-type Thread = { row: CodexChatRow; path: string; mtime: number }
+type Thread = { row: CodexChatRow; path: string; mtime: number; size: number }
 
 /** The user's own Codex threads started in `cwd`, newest first, minus those in the trash. */
-function threads(cwd: string, env = process.env): Thread[] {
+function threads(cwd: string, env: Record<string, string | undefined> = process.env): Thread[] {
     const root = codexHome(env)
     if (!existsSync(join(root, 'sessions'))) return []
     const want = real(cwd)
@@ -272,8 +258,9 @@ function threads(cwd: string, env = process.env): Thread[] {
     const out: Thread[] = []
     for (const path of rolloutFiles(root)) {
         let mtime = 0
+        let size = 0
         try {
-            mtime = statSync(path).mtimeMs
+            ;({ mtimeMs: mtime, size } = statSync(path))
         } catch {
             continue
         }
@@ -290,6 +277,7 @@ function threads(cwd: string, env = process.env): Thread[] {
             },
             path,
             mtime,
+            size,
         })
     }
     return out.sort((a, b) => b.row.lastModified - a.row.lastModified)
@@ -310,6 +298,39 @@ export async function listCodexChats(
     }
 }
 
+const searchTexts = new SearchTexts()
+
+const readTexts = async (path: string): Promise<string[]> =>
+    (parseCodexRollout(await readFile(path, 'utf8'))?.frames ?? []).map(f =>
+        f.type === 'user-message' || f.type === 'assistant-text' ? f.text : '',
+    )
+
+/** Visit every Codex thread of `cwd` with its text, newest first. */
+const eachSearchDoc = (
+    cwd: string,
+    env: Record<string, string | undefined>,
+    visit?: (row: CodexChatRow, texts: string[]) => void,
+): Promise<void> =>
+    searchTexts.each(
+        `${codexHome(env)}\n${cwd}`,
+        threads(cwd, env).map(t => ({
+            id: t.path,
+            stamp: `${t.mtime}:${t.size}`,
+            read: () => readTexts(t.path),
+            row: t.row,
+        })),
+        (t, texts) => visit?.(t.row, texts),
+    )
+
+/** Read the text a search will need, so the first search finds it ready. Never rejects. */
+export async function warmCodexSearch(cwd: string, env = process.env): Promise<void> {
+    try {
+        await eachSearchDoc(cwd, env)
+    } catch {
+        // The search itself lists nothing then.
+    }
+}
+
 /** Codex chats in `cwd` whose title or text matches `query` (matchChatSession's rule), newest
  *  first, each tagged with its provider. */
 export async function searchCodexChats(
@@ -320,14 +341,10 @@ export async function searchCodexChats(
     if (!query.trim()) return []
     const hits: (ChatSearchHit & { provider: 'codex' })[] = []
     try {
-        for (const t of threads(cwd, env)) {
-            const frames = readRollout(t.path, t.mtime)?.frames ?? []
-            const texts = frames.map(f =>
-                f.type === 'user-message' || f.type === 'assistant-text' ? f.text : '',
-            )
-            const hit = matchChatSession({ ...t.row, texts }, query)
+        await eachSearchDoc(cwd, env, (row, texts) => {
+            const hit = matchChatSession({ ...row, texts }, query)
             if (hit) hits.push({ ...hit, provider: 'codex' })
-        }
+        })
     } catch {
         return []
     }

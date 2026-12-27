@@ -14,6 +14,7 @@ import {
     restoreChats,
     setChatVisibility,
 } from '../src/chatLogs'
+import { CHAT_HISTORY_SOURCES } from '../src/chatProviders/chatHistorySources'
 import { stopAllOpencodeServers } from '../src/chatProviders/opencode/opencodeServer'
 import { makeVault, tempDir } from './helpers'
 import { useTempHome } from './support/tempHome'
@@ -187,6 +188,26 @@ test('the chat visibility and delete routes are owner-only and validate their bo
         expect(await (await post('/chat/restore', { sessionIds: [a] })).json()).toEqual({ restored: 1 })
         expect(existsSync(join(sessions, `${a}.jsonl`))).toBe(true)
     } finally {
+        server.stop(true)
+    }
+})
+
+test('listing the chats reads them ahead of a search', async () => {
+    const claude = CHAT_HISTORY_SOURCES.claude!
+    const { warmSearch } = claude
+    const asked: string[] = []
+    claude.warmSearch = async (_, scope) => void asked.push(scope)
+    const server = createServer({ vault, port: 0 })
+    const list = (query: string) =>
+        ownerFetch(`http://localhost:${server.port}/chat/sessions?${query}`, {
+            headers: { 'X-Bismuth-Token': readRunRecords().find(r => r.vault === vault)!.token! },
+        })
+    try {
+        expect((await list('scope=all')).status).toBe(200)
+        expect((await list('quick=1')).status).toBe(200)
+        expect(asked).toEqual(['all', 'user'])
+    } finally {
+        claude.warmSearch = warmSearch
         server.stop(true)
     }
 })

@@ -11,6 +11,7 @@ import {
 import { readDaemonSessionIds } from '../daemon'
 import { backfillLegacyDaemonSessions } from '../chatDaemonLegacy'
 import type { ChatFrame } from './frames'
+import { SearchTexts } from './searchTexts'
 import { translateSdkMessage } from './translate'
 
 // --- Session history (the resume picker) ----------------------------------------------------
@@ -240,9 +241,10 @@ export async function sessionHistoryFrames(
 // --- Session content search (the history picker's search box) -------------------------------
 //
 // The Agent SDK exposes NO native session search (only listSessions + getSessionMessages), so this
-// FILTERS the SDK's OWN session data rather than maintaining a parallel index: for each past
-// session we read its transcript, project it to searchable text (title + each human-readable
-// message), and match the query against that. On-demand, driven by the picker's search box.
+// FILTERS the SDK's OWN session data rather than maintaining an index on disk: each past session's
+// transcript is read, projected to searchable text (title + each human-readable message) and matched
+// against the query. The text is held in memory between searches (searchTexts.ts), and listing the
+// chats starts reading it (warmChatSearch).
 
 /** A short excerpt from `text` centered on the first case-insensitive occurrence of `query`, with
  *  `…` markers where it's clipped and whitespace collapsed to a single line for display. Returns
@@ -327,23 +329,13 @@ export function matchChatSession(
     }
 }
 
-/** Build a session's searchable doc from its SDK transcript: the title plus each user/assistant
- *  message's plain text (tool payloads dropped by extractText; machine-injected preambles stripped
- *  by stripInjectedBlocks, so search matches what the human actually wrote/read). Tolerant — an
- *  unreadable session yields an empty text list (title-only search still works). */
-export async function buildSearchDoc(
-    session: Pick<
-        ScopedSession,
-        'sessionId' | 'summary' | 'lastModified' | 'origin'
-    >,
-    cwd: string,
-): Promise<ChatSearchDoc> {
-    let messages: SessionMessage[] = []
-    try {
-        messages = await getSessionMessages(session.sessionId, { dir: cwd })
-    } catch {
-        messages = []
-    }
+/** A session's searchable text from its SDK transcript: each user/assistant message's plain text
+ *  (tool payloads dropped by extractText; machine-injected preambles stripped by stripInjectedBlocks,
+ *  so search matches what the human actually wrote/read). Throws when there is nothing to read: the
+ *  SDK answers a failed read with no messages, and that must not be held as the chat's text. */
+async function readSearchTexts(sessionId: string, cwd: string): Promise<string[]> {
+    const messages = await getSessionMessages(sessionId, { dir: cwd })
+    if (!messages.length) throw new Error(`no messages read for ${sessionId}`)
     const texts: string[] = []
     for (const msg of messages) {
         if (!msg || (msg.type !== 'user' && msg.type !== 'assistant')) continue
@@ -354,22 +346,66 @@ export async function buildSearchDoc(
         )
         if (text) texts.push(text)
     }
-    return {
-        sessionId: session.sessionId,
-        summary: session.summary,
-        lastModified: session.lastModified,
-        texts,
-        origin: session.origin,
-    }
+    return texts
+}
+
+const searchTexts = new SearchTexts()
+
+/** Visit the newest `limit` sessions of `scope` with their text, newest first. */
+async function eachSearchDoc(
+    cwd: string,
+    limit: number,
+    scope: ChatScope,
+    visit?: (doc: ChatSearchDoc) => void,
+): Promise<void> {
+    const sessions = await listScopedSessions(cwd, limit, scope)
+    await searchTexts.each(
+        `${cwd}\n${scope}`,
+        sessions.map(session => ({
+            id: `${cwd}\n${session.sessionId}`,
+            stamp: `${session.lastModified}:${session.fileSize}`,
+            read: () => readSearchTexts(session.sessionId, cwd),
+            session,
+        })),
+        ({ session }, texts) =>
+            visit?.({
+                sessionId: session.sessionId,
+                summary: session.summary,
+                lastModified: session.lastModified,
+                texts,
+                origin: session.origin,
+            }),
+    )
+}
+
+/** How many of the newest sessions one search reads, so a huge history can't make it unbounded. */
+const SEARCH_LIMIT = 100
+
+const warming = new Map<string, Promise<void>>()
+
+/** Read the text a search in `scope` will need, so the first search finds it ready. Callers that ask
+ *  while it runs share the run. Never rejects. */
+export function warmChatSearch(
+    cwd: string,
+    scope: ChatScope = DEFAULT_CHAT_SCOPE,
+): Promise<void> {
+    const key = `${cwd}\n${scope}`
+    const running = warming.get(key)
+    if (running) return running
+    const run = eachSearchDoc(cwd, SEARCH_LIMIT, scope)
+        .catch(() => {})
+        .finally(() => warming.delete(key))
+    warming.set(key, run)
+    return run
 }
 
 /**
  * Search past Claude Code sessions (terminal + in-app, one unified store) for `cwd` by CONTENT. The
  * SDK has no native session search, so this filters the SDK's OWN session data (listSessions +
- * getSessionMessages) — never a parallel index. Each session's title + message text is matched (see
- * matchChatSession); hits come back newest-first with a snippet of where they matched. Tolerant:
- * returns [] if the store can't be read. `limit` caps how many (newest) sessions are scanned so a
- * huge history can't make one search read unbounded transcripts.
+ * getSessionMessages), keeping each session's text in memory until its file changes. Each session's
+ * title + message text is matched (see matchChatSession); hits come back newest-first with a snippet
+ * of where they matched. Tolerant: returns [] if the store can't be read. `limit` caps how many
+ * (newest) sessions are scanned.
  *
  * Scoped exactly like listChatSessions and by the SAME picker control, so search always searches the
  * list you're looking at: the default `user` scans the user's own sessions only (a daemon cron chat
@@ -380,27 +416,19 @@ export async function buildSearchDoc(
 export async function searchChatSessions(
     cwd: string,
     query: string,
-    limit = 100,
+    limit = SEARCH_LIMIT,
     scope: ChatScope = DEFAULT_CHAT_SCOPE,
 ): Promise<ChatSearchHit[]> {
     const q = query.trim()
     if (!q) return []
-    let sessionList: ScopedSession[]
+    const hits: ChatSearchHit[] = []
     try {
-        sessionList = await listScopedSessions(cwd, limit, scope)
+        await eachSearchDoc(cwd, limit, scope, doc => {
+            const hit = matchChatSession(doc, q)
+            if (hit) hits.push(hit)
+        })
     } catch {
         return []
     }
-    const hits: ChatSearchHit[] = []
-    // Read each session's transcript on demand and filter — the SDK's own data, no index.
-    await Promise.all(
-        sessionList.map(async s => {
-            const doc = await buildSearchDoc(s, cwd)
-            const hit = matchChatSession(doc, q)
-            if (hit) hits.push(hit)
-        }),
-    )
-    // listSessions is newest-first but Promise.all resolves out of order — restore newest-first.
-    hits.sort((a, b) => b.lastModified - a.lastModified)
     return hits
 }

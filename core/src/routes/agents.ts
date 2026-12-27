@@ -35,6 +35,7 @@ import {
     removeChatsInScope,
     restoreAllChats,
     searchAllChats,
+    warmAllChatSearch,
 } from '../chatProviders/chatHistorySources'
 import { setChatVisibility } from '../chatLogs'
 import {
@@ -164,15 +165,14 @@ export default function agentsRoutes(
         'GET /chat/sessions': ownerOnly(ctx, async (_, url) => {
             // Every backend's chats (chatHistorySources.ts), each row naming the backend that
             // resumes it.
+            const scope = parseChatScope(url.searchParams.get('scope'))
+            const quick = url.searchParams.get('quick') === '1'
             const [sessions, rules] = await Promise.all([
-                listAllChats(
-                    cfg.vault,
-                    parseChatScope(url.searchParams.get('scope')),
-                    undefined,
-                    url.searchParams.get('quick') === '1',
-                ),
+                listAllChats(cfg.vault, scope, undefined, quick),
                 chatRules(),
             ])
+            // A search of these chats usually comes next. After the list, so reading never delays it.
+            void warmAllChatSearch(cfg.vault, scope)
             return ok({
                 sessions: sessions.map(s => ({
                     ...s,

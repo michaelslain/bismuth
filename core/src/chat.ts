@@ -114,6 +114,7 @@ export {
     chatSnippet,
     matchChatSession,
     searchChatSessions,
+    warmChatSearch,
 } from './chat/history'
 export type {
     ChatOrigin,

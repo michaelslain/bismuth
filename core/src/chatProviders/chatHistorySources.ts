@@ -7,6 +7,7 @@
 import {
     listChatSessions,
     searchChatSessions,
+    warmChatSearch,
     type ChatOrigin,
     type ChatScope,
     type ChatSearchHit,
@@ -26,6 +27,7 @@ import {
     restoreCodexChats,
     searchCodexChats,
     trashCodexChats,
+    warmCodexSearch,
 } from './codex/codexHistory'
 
 export type ChatHistoryRow = {
@@ -48,6 +50,8 @@ export type ChatHistorySource = {
         query: string,
         scope: ChatScope,
     ): Promise<(ChatSearchHit & { provider: BackendId })[]>
+    /** Read ahead the text `search` matches, for a source that holds it between searches. */
+    warmSearch?(vault: string, scope: ChatScope): Promise<void>
     /** Delete chats, undoable by `restore` for the trash window; returns the ids taken. */
     remove(vault: string, ids: string[]): Promise<string[]>
     /** Delete every chat in `scope`; returns the ids. */
@@ -72,6 +76,7 @@ export const CHAT_HISTORY_SOURCES: Partial<Record<BackendId, ChatHistorySource>>
                 ...h,
                 provider: 'claude' as const,
             })),
+        warmSearch: warmChatSearch,
         remove: (vault, ids) => deleteChats(vault, ids),
         removeScope: (vault, scope) => deleteChatsInScope(vault, scope),
         restore: (vault, ids) => restoreChats(vault, ids),
@@ -104,6 +109,8 @@ export const CHAT_HISTORY_SOURCES: Partial<Record<BackendId, ChatHistorySource>>
             scope === 'daemon' ? Promise.resolve([]) : listCodexChats(vault),
         search: (vault, query, scope) =>
             scope === 'daemon' ? Promise.resolve([]) : searchCodexChats(vault, query),
+        warmSearch: (vault, scope) =>
+            scope === 'daemon' ? Promise.resolve() : warmCodexSearch(vault),
         remove: async (vault, ids) => trashCodexChats(ids, vault),
         removeScope: async (vault, scope) =>
             scope === 'daemon'
@@ -147,6 +154,11 @@ export async function searchAllChats(
         sources().map(s => s.search(vault, query, scope).catch(() => [])),
     )
     return lists.flat().sort((a, b) => b.lastModified - a.lastModified)
+}
+
+/** Start reading the text a search of `scope` will match, one source after another. */
+export async function warmAllChatSearch(vault: string, scope: ChatScope): Promise<void> {
+    for (const s of sources()) await s.warmSearch?.(vault, scope).catch(() => {})
 }
 
 /** The backend whose source owns `sessionId`, or null. */

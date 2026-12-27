@@ -2,7 +2,7 @@
 // (session_meta first, then event_msg item_completed UserMessage / AgentMessage) and the older
 // user_message / agent_message shape.
 import { describe, expect, test } from 'bun:test'
-import { mkdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
     codexHistoryFrames,
@@ -12,6 +12,7 @@ import {
     restoreCodexChats,
     searchCodexChats,
     trashCodexChats,
+    warmCodexSearch,
 } from '../../src/chatProviders/codex/codexHistory'
 import { codexSeededPrompt } from '../../src/chatProviders/codex/codexBudget'
 import { tempDir } from '../tempDirs'
@@ -22,6 +23,7 @@ const vault = tempDir('codex-vault-')
 
 const A = '01a1dc64-89e7-7f30-b617-6462d33e0464'
 const B = '01a1dc65-0000-7000-8000-000000000001'
+const C = '01a1dc65-0000-7000-8000-000000000004'
 const SUB = '01a1dc66-0000-7000-8000-000000000002'
 const ELSEWHERE = '01a1dc67-0000-7000-8000-000000000003'
 
@@ -150,6 +152,18 @@ describe('codex history', () => {
         expect(hits.map(h => h.sessionId)).toEqual([A])
         expect(hits[0]!.provider).toBe('codex')
         expect((await searchCodexChats(vault, 'old shape', env)).map(h => h.sessionId)).toEqual([B])
+    })
+
+    test('search finds what a chat gained since the last search', async () => {
+        await warmCodexSearch(vault, env)
+        expect(await searchCodexChats(vault, 'kumquat', env)).toEqual([])
+        const path = join(home, 'sessions', '2026', '11', '09', `rollout-2026-11-09T10-00-00-${C}.jsonl`)
+        rollout(C, [meta(C, vault), item('UserMessage', 'a fruit')], '09', 50)
+        expect((await searchCodexChats(vault, 'fruit', env)).map(h => h.sessionId)).toEqual([C])
+        appendFileSync(path, item('AgentMessage', 'a kumquat') + '\n')
+        expect((await searchCodexChats(vault, 'kumquat', env)).map(h => h.sessionId)).toEqual([C])
+        rmSync(path)
+        expect(await searchCodexChats(vault, 'kumquat', env)).toEqual([])
     })
 
     test('a deleted chat hides until restored', async () => {

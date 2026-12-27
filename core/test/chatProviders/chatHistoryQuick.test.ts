@@ -4,13 +4,18 @@ import { afterEach, expect, test } from 'bun:test'
 import {
     CHAT_HISTORY_SOURCES,
     listAllChats,
+    warmAllChatSearch,
     type ChatHistoryRow,
 } from '../../src/chatProviders/chatHistorySources'
 
 const { claude, opencode, codex } = CHAT_HISTORY_SOURCES
-const real = [claude, opencode, codex].map(s => ({ s: s!, list: s!.list }))
+const real = [claude, opencode, codex].map(s => ({
+    s: s!,
+    list: s!.list,
+    warmSearch: s!.warmSearch,
+}))
 afterEach(() => {
-    for (const { s, list } of real) s.list = list
+    for (const { s, list, warmSearch } of real) Object.assign(s, { list, warmSearch })
 })
 
 const row = (sessionId: string, lastModified: number, provider: ChatHistoryRow['provider']) =>
@@ -30,4 +35,15 @@ test('quick leaves out the backend that lists through its server', async () => {
     const all = await listAllChats('/v', 'user')
     expect(all.map(r => r.sessionId)).toEqual(['c', 'o', 'a'])
     expect(asked).toBe(1)
+})
+
+test('reading ahead for a search goes on past a source that fails', async () => {
+    const asked: string[] = []
+    claude!.warmSearch = async (_, scope) => {
+        asked.push(`claude ${scope}`)
+        throw new Error('no store')
+    }
+    codex!.warmSearch = async (_, scope) => void asked.push(`codex ${scope}`)
+    await warmAllChatSearch('/v', 'user')
+    expect(asked).toEqual(['claude user', 'codex user'])
 })
