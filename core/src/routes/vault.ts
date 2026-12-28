@@ -20,6 +20,8 @@ import { ownerOnly } from './ownerOnly'
 import { toPosix } from '../posixPath'
 import { readDeniedIn } from '../readDenied'
 import { deleteEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
+import { moveWithLinks, type MoveLinksOpts } from '../linkFix/moveLinks'
+import type { MovedLinks } from '../linkFollow'
 import { SyncLocked } from '../gcal/lock'
 import { fetchRemoteAsset, extForContentType } from '../assetFetch'
 import { deleteProperty, propertyFileOf, setProperties, setProperty, type PropertyWrite } from '../noteEdits'
@@ -896,6 +898,22 @@ export function vaultMutatingRoutes(
         invalidateChatVisibility()
         ctx.appConfig = rules(ctx.appConfig as unknown as Record<string, unknown>) as unknown as typeof ctx.appConfig
     }
+    /** How a move writes the links that follow it: as this route's own writes, and the person's at the app.
+     *  A note the caller may not change keeps its links, and the answer does not name it. */
+    const linkWrites = async (req: Request): Promise<MoveLinksOpts> => ({
+        skip: await writeRefusedFor(req, ctx.denyEntriesAfterRead),
+        around: async (paths, write) => {
+            const end = requestChannel(req) === 'owner' ? beginLongUserWrite(cfg.vault, paths) : undefined
+            ctx.markSelfWritten(paths)
+            try {
+                return await write()
+            } finally {
+                ctx.rearmSelfWritten(paths)
+                end?.()
+                await ctx.invalidate(...paths)
+            }
+        },
+    })
     return {
         // Vault-wide find-and-replace. Takes a git snapshot FIRST (the undo path),
         // then rewrites matched files. pathOf returns the scope path for a single-file
@@ -942,13 +960,23 @@ export function vaultMutatingRoutes(
                 }
                 // Google sync state is keyed by base path: moveEntrySynced re-keys it with the
                 // move under one sync lock. The bare legacy key is claimed only by the installed app.
+                let links: MovedLinks
                 try {
                     await refuseRuledFolder(req, from, to)
-                    followRules(
-                        await moveEntrySynced(cfg.vault, from, to, {
-                            claimLegacy: !!process.env.BISMUTH_APP_PATH,
-                        }),
+                    const { links: followed } = await moveWithLinks(
+                        cfg.vault,
+                        from,
+                        to,
+                        // the rules go along at once: a chat must not start on the old ones while links are written
+                        async () =>
+                            followRules(
+                                await moveEntrySynced(cfg.vault, from, to, {
+                                    claimLegacy: !!process.env.BISMUTH_APP_PATH,
+                                }),
+                            ),
+                        await linkWrites(req),
                     )
+                    links = followed
                 } catch (e) {
                     if (e instanceof SyncLocked)
                         throw new AppError('EBUSY', e.message, 409)
@@ -968,7 +996,7 @@ export function vaultMutatingRoutes(
                 // a full settle is guarded by the epoch graphCache captured before its walk. The later
                 // invalidate in applyDirty stays — it is what publishes the change.
                 graphCache.invalidate()
-                return ok()
+                return ok({ links })
             },
             b => movedPaths(b.from, b.to),
             paths => paths.slice(0, 2),

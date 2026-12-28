@@ -80,11 +80,11 @@ Right-clicking a tab that shows a file opens the same menu as that file's sideba
 
 | Action | How |
 |---|---|
-| Rename | Right-click, **Rename**. The hidden extension is added back for you. A name that is taken is refused with a message |
+| Rename | Right-click, **Rename**. The hidden extension is added back for you. A name that is taken is refused with a message. The undo key in the tree takes a rename back |
 | Delete | Right-click, **Delete**, or select rows and press Delete or Backspace. The entry moves to `.trash/<timestamp>-<name>` inside the vault |
 | Undo a delete | Press `Mod+Z` when no text field has focus, or click **Undo** in the toast |
 | Select several | `Mod`-click toggles a row, Shift-click extends a range |
-| Move | Drag a row onto a folder, or onto the tree's empty space for the vault root. See [Draggables](../overview/draggables.md) for dropping a row onto a pane or a tab |
+| Move | Right-click, **Move to…**, and pick a folder; or drag a row onto a folder, or onto the tree's empty space for the vault root. [Links to it follow](wikilinks-tags.md#what-happens-to-links-when-a-note-moves-or-is-renamed). See [Draggables](../overview/draggables.md) for dropping a row onto a pane or a tab |
 | Add files from outside | Drop files from Finder or a browser onto a folder row. Unsupported file types are skipped, and one toast names them |
 | Set an icon | Right-click, **Set Icon…**. A folder's icon is stored in `.settings` under `folderIcons`; a note's icon is its `icon` frontmatter key |
 | Hide from AI | Right-click, **Visibility**. See [Visibility](visibility.md) |

@@ -18,7 +18,7 @@ const WIKILINK_REGEX = /(?<!!)\[\[([^\]]+?)\]\]/g
  */
 /** Same length as `s`, newlines kept, every other char a space. Walks newlines with
  *  indexOf and repeats spaces per line instead of a per-character regex callback. */
-function blankKeepingNewlines(s: string): string {
+export function blankKeepingNewlines(s: string): string {
     if (s.indexOf('\n') === -1) return ' '.repeat(s.length)
     const parts: string[] = []
     let from = 0
@@ -53,10 +53,13 @@ export function stripCode(md: string): string {
         /(^|\n)([ \t]*)(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n[ \t]*\3[^\n]*(?=\n|$)|$)/g,
         m => blank(m),
     )
-    // Inline code spans: one or more backticks, then the shortest run up to a matching
-    // backtick run on the same line.
-    out = out.replace(/(`+)(?:(?!\1)[^\n])*?\1/g, m => blank(m))
-    return out
+    return blankInlineCode(out)
+}
+
+/** Inline code spans blanked: one or more backticks, then the shortest run up to a matching
+ *  backtick run on the same line. */
+export function blankInlineCode(md: string): string {
+    return md.replace(/(`+)(?:(?!\1)[^\n])*?\1/g, m => blankKeepingNewlines(m))
 }
 
 export function extractWikilinks(md: string): string[] {

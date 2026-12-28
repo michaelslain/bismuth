@@ -623,14 +623,79 @@ for (const lasts of [true, false]) describe.skipIf(isWindows)(`a folder swapped 
         expect(readlinkSync(join(vault, '.daemon/processes/mail.md'))).toBe('../../Else/real.md')
     })
 
-    test('says where another file is that it cannot put back', () => {
+    test('puts another file that it cannot put back in the trash, which hides it when it was hidden, and says so', () => {
         const vault = swappable()
         writeFileSync(join(vault, 'Open/n.md'), 'other')
-        const run = () => moveEntry(vault, 'Open/n.md', 'Notes/m.md', swapAt(vault, 'Open', 'Else'))
-        expect(run).toThrow(lasts ? 'nothing was moved' : 'another file of that name is now Notes/m.md')
+        let message = ''
+        try {
+            moveEntry(vault, 'Open/n.md', 'Notes/m.md', swapAt(vault, 'Open', 'Else'))
+        } catch (e) {
+            message = (e as Error).message
+        }
         back(vault, 'Open')
         expect(readFileSync(join(vault, 'Open/n.md'), 'utf8')).toBe('other')
-        expect(readFileSync(join(vault, lasts ? 'Else/n.md' : 'Notes/m.md'), 'utf8')).toBe('n')
+        expect(existsSync(join(vault, 'Notes/m.md'))).toBe(false)
+        if (lasts) expect(message).toContain('nothing was moved')
+        const at = lasts ? 'Else/n.md' : message.match(/another file of that name is now (\.trash\/\d+-m\.md)$/)?.[1]
+        expect(readFileSync(join(vault, at ?? 'not said'), 'utf8')).toBe('n')
+    })
+
+    test('brings back a note that was led to another ordinary folder', () => {
+        for (const name of ['mail.md', 'processes']) {
+            const vault = swappable()
+            const ino = statSync(join(vault, 'Open', name)).ino
+            mkdirSync(join(vault, 'To'))
+            expect(() => moveEntry(vault, `Open/${name}`, `To/${name}`, swapAt(vault, 'To', 'Else'))).toThrow(
+                'To was replaced while Open/' + name + ' was on its way there; nothing was moved, so try again',
+            )
+            back(vault, 'To')
+            expect(statSync(join(vault, 'Open', name)).ino).toBe(ino)
+            expect([readdirSync(join(vault, 'To')), readdirSync(join(vault, 'Else'))]).toEqual([[], ['n.md']])
+            moveEntry(vault, `Open/${name}`, `To/${name}`)
+            expect(statSync(join(vault, 'To', name)).ino).toBe(ino)
+        }
+    })
+
+    test('brings back a link itself, not what it leads to', () => {
+        const vault = swappable()
+        mkdirSync(join(vault, 'To'))
+        writeFileSync(join(vault, '.settings'), 'kept: 1\n')
+        symlinkSync(join(vault, '.settings'), join(vault, 'Open/alias.md'))
+        expect(() => moveEntry(vault, 'Open/alias.md', 'To/alias.md', swapAt(vault, 'To', 'Else'))).toThrow()
+        back(vault, 'To')
+        expect(readFileSync(join(vault, '.settings'), 'utf8')).toBe('kept: 1\n')
+        expect(readlinkSync(join(vault, lasts ? 'Open' : 'Else', 'alias.md'))).toBe(join(vault, '.settings'))
+    })
+
+    test('takes no other name of a note for the one that was led out of the vault', () => {
+        const vault = swappable()
+        const outside = realpathSync(tempDir('outside-'))
+        mkdirSync(join(vault, 'To'))
+        mkdirSync(join(vault, 'Private'))
+        linkSync(join(vault, 'Open/mail.md'), join(vault, 'Private/mail.md'))
+        const swap: BeforeRename = () => {
+            if (lstatSync(join(vault, 'To')).isSymbolicLink()) return
+            renameSync(join(vault, 'To'), join(vault, 'To-aside'))
+            symlinkSync(outside, join(vault, 'To'))
+            return () => back(vault, 'To')
+        }
+        expect(() => moveEntry(vault, 'Open/mail.md', 'To/mail.md', swap)).toThrow('is in the folder that To led to')
+        expect(readFileSync(join(vault, 'Private/mail.md'), 'utf8')).toBe('a note')
+    })
+
+    test('says where a note is that was led out of the vault', () => {
+        const vault = swappable()
+        const outside = realpathSync(tempDir('outside-'))
+        mkdirSync(join(vault, 'To'))
+        const swap: BeforeRename = () => {
+            if (lstatSync(join(vault, 'To')).isSymbolicLink()) return
+            renameSync(join(vault, 'To'), join(vault, 'To-aside'))
+            symlinkSync(outside, join(vault, 'To'))
+            return lasts ? undefined : () => back(vault, 'To')
+        }
+        const run = () => moveEntry(vault, 'Open/mail.md', 'To/mail.md', swap)
+        expect(run).toThrow(lasts ? 'nothing was moved, so try again' : 'Open/mail.md is in the folder that To led to')
+        expect(readFileSync(join(lasts ? join(vault, 'Open') : outside, 'mail.md'), 'utf8')).toBe('a note')
     })
 
     test('the person’s own definitions leave under their own names', () => {

@@ -1,10 +1,11 @@
-import { createResource, Show, Switch, Match } from 'solid-js'
+import { createEffect, createResource, createRoot, Show, Switch, Match } from 'solid-js'
 import { readNoteCached, peekNoteCache } from './noteCache'
 import { parseFrontmatter } from '../../core/src/frontmatter'
 import { isBasePath, isBaseText } from '../../core/src/bases/baseFile'
 import { Editor } from './Editor'
 import { vaultTree } from './treeStore'
-import { registerBasePaths, registerFolderPaths } from './editor/wikilink'
+import { registerBasePaths, registerFolderPaths, registerTreeFile } from './editor/wikilink'
+import { linkTreeChanged, registerTreeEntries, treeFile } from './editor/missingLink'
 import { BaseView } from './bases/BaseView'
 import { InboxPageView } from './InboxPageView'
 import { Loading } from './ui/EmptyState'
@@ -28,6 +29,15 @@ registerFolderPaths(() =>
     vaultTree()
         .filter(e => e.kind === 'dir')
         .map(e => e.path),
+)
+// A link to nothing looks it, and follows the tree as notes are made, moved and deleted.
+registerTreeEntries(vaultTree)
+registerTreeFile(treeFile)
+createRoot(() =>
+    createEffect(() => {
+        vaultTree()
+        linkTreeChanged()
+    }),
 )
 
 /**

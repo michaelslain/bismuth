@@ -7,6 +7,7 @@ import {
     specForMarkdownImage,
     specForWikiEmbed,
 } from './embedSpec'
+import { missingLinkAttrs } from './missingLink'
 
 /** An embed in a cell. `wiki` = `![[target]]` (target is the inner text, e.g. "cat.png" or
  *  "doc.pdf#page=2"); non-wiki = a markdown `![alt](url)` image (target is the url). */
@@ -27,6 +28,14 @@ function escapeAttr(s: string): string {
     return escapeHtml(s).replace(/"/g, '&quot;')
 }
 
+/** A clickable chip standing for a target that is not shown as media. */
+function chipHtml(target: string, label: string): string {
+    const missing = Object.entries(missingLinkAttrs(target) ?? {})
+        .map(([name, value]) => ` ${name}="${escapeAttr(value)}"`)
+        .join('')
+    return `<span class="cm-wikilink" data-wikilink="${escapeAttr(target)}"${missing}>${escapeHtml(label)}</span>`
+}
+
 /** Build display HTML for a cell embed segment. Images/PDFs/audio/video render as real media
  *  pulled from GET /asset (via the injected `assetUrl`, exactly like embedBlock.ts); a note
  *  transclusion — or a target we can't classify as media — falls back to a clickable wikilink
@@ -42,7 +51,7 @@ export function renderEmbedHtml(
     // Unclassifiable (e.g. `.draw`) or a plain note embed → a clickable chip, not a broken box.
     if (!spec || spec.kind === 'note') {
         const target = spec?.target ?? seg.target
-        return `<span class="cm-wikilink" data-wikilink="${escapeAttr(target)}">${escapeHtml(seg.alt ?? target)}</span>`
+        return chipHtml(target, seg.alt ?? target)
     }
     if (spec.kind === 'image' && spec.src) {
         const size = spec.width ? `width:${spec.width}px;` : ''
@@ -73,5 +82,5 @@ export function renderEmbedHtml(
         )
     }
     // Media kind but no resolved src → a chip fallback.
-    return `<span class="cm-wikilink" data-wikilink="${escapeAttr(seg.target)}">${escapeHtml(seg.alt ?? seg.target)}</span>`
+    return chipHtml(seg.target, seg.alt ?? seg.target)
 }

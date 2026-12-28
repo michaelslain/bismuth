@@ -3,7 +3,7 @@
 // `.daemon/processes`, and it can put a link in place of a folder between the checks of a move and the rename, which
 // then takes a protected file away, or puts the entry in place of one. No system call that Bun has holds a folder
 // still, so this looks at both ends once the rename is done, and puts back what should not have moved.
-import { linkSync, lstatSync, statSync, symlinkSync, unlinkSync } from 'node:fs'
+import { linkSync, lstatSync, mkdirSync, readdirSync, statSync, symlinkSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { renameWithRetrySync } from './atomicWrite'
 import { AppError, createError } from './error'
@@ -104,6 +104,8 @@ export type BeforeRename = (to: string) => void | (() => void)
 export type GuardedRename = {
     /** A free name for an entry that comes back while another has taken its own. Vault-relative, as `rel` is. */
     freeName: (rel: string) => string
+    /** A free name in the trash for an entry called `name`. Vault-relative. */
+    trashName: (name: string) => string
     /** Says that the trash led to protected files; `moved` says where the entry is when it is not where it was. */
     trashRefusal: (moved?: string) => string
     beforeRename?: BeforeRename
@@ -112,7 +114,7 @@ export type GuardedRename = {
 /** Renames `from` to `to`, both plain vault-relative names that the caller has checked. Throws with everything where it
  *  was when a script led either folder elsewhere meanwhile: no protected file, nor another file than the one that was at
  *  `from`, is taken away, and none is replaced. */
-export function renameGuarded(root: string, from: string, to: string, { freeName, trashRefusal, beforeRename }: GuardedRename): void {
+export function renameGuarded(root: string, from: string, to: string, { freeName, trashName, trashRefusal, beforeRename }: GuardedRename): void {
     const fromAbs = join(root, from)
     const toAbs = join(root, to)
     const name = basename(to)
@@ -227,6 +229,7 @@ export function renameGuarded(root: string, from: string, to: string, { freeName
         // a folder that holds a second name of the file: again the rename did nothing
         if (!isThere && isAt(fromAbs))
             throw new RefusedMove(`${dirname(to)} was replaced while ${from} was on its way there; nothing was moved, so try again`, from)
+        if (!landed && !isThere) bringBackAstray()
     } catch (error) {
         failure = { error }
     }
@@ -285,8 +288,53 @@ export function renameGuarded(root: string, from: string, to: string, { freeName
         if (isThere || !there || spots.some(isAt)) return
         const home = leadsTo(dirname(fromAbs))
         if (!isFolder(home, source) && !isProtected(join(home, basename(from)))) back(toAbs, join(home, basename(from)))
-        if (!isFolder(home, source) || isAt(fromAbs)) throw swapped(`another file of that name is now ${to}`)
+        // where it came from is not known, so neither is whether it was hidden there: the trash hides it if so
+        if (!isFolder(home, source) || isAt(fromAbs)) throw swapped(`another file of that name is now ${isToTrash ? to : (toTrash(toAbs, name) ?? to)}`)
         // the folder is the one it was, and a save gave the file a new entry in the last moment
+    }
+
+    /** Moves what is at `at` to the trash and gives its name there; undefined when it cannot, or when the trash is a link. */
+    function toTrash(at: string, name: string): string | undefined {
+        const trash = join(top, '.trash')
+        const was = entryAt(at)
+        try {
+            mkdirSync(trash, { recursive: true })
+            if (leadsTo(trash) !== trash) return undefined
+            const rel = trashName(name)
+            putBack(at, join(top, rel))
+            return isSame(entryAt(join(top, rel)), was) && leadsTo(trash) === trash ? rel : undefined
+        } catch {
+            return undefined
+        }
+    }
+
+    /** Puts the entry back when it is not in the folder that was checked: a script led that one to another folder for
+     *  the rename, where the entry may be seen by whom it is hidden from, or hidden from whom it is not. */
+    function bringBackAstray(): void {
+        const isInPlace = isFolder(dirname(toAbs), target)
+        // in its place, or a save gave it a new entry in the last moment
+        if (isInPlace && entryAt(toAbs)) return
+        // one that has a second name, or is a link, cannot be told from another in the vault
+        const isOne = entry.isDirectory() || (entry.isFile() && entry.nlink === 1n)
+        const at = isAt(toAbs) ? toAbs : isOne ? findIn(top, name, isAt) : undefined
+        const swapped = (moved: string) => `${dirname(to)} was replaced while ${from} was on its way there; ${moved}`
+        if (at === undefined) throw new RefusedMove(swapped(`${from} is in the folder that ${dirname(to)} led to`), from)
+        // the folder's real place, and the entry in it: what a link leads to is not what moved
+        const now = join(leadsTo(dirname(at)), basename(at))
+        try {
+            if (!isFolder(dirname(fromAbs), source)) throw undefined
+            const back = entryAt(fromAbs) ? freeName(from) : from
+            const backAbs = join(root, back)
+            putBack(now, backAbs)
+            if (isAt(backAbs)) throw new RefusedMove(swapped(back === from ? 'nothing was moved, so try again' : `it is now ${back}`), from, back === from ? undefined : back)
+            // a script led that folder elsewhere too, and this is another file, which may have been hidden there
+            if (entryAt(backAbs)) toTrash(backAbs, basename(back))
+        } catch (e) {
+            if (e instanceof RefusedMove) throw e
+        }
+        const rel = relative(top, now)
+        const isInside = rel !== '..' && !rel.startsWith(`..${sep}`)
+        throw new RefusedMove(swapped(`it is now ${isInside ? toPosix(rel) : now}`), from, isInside ? toPosix(rel) : now)
     }
 
     /** Takes the entry out of `landed`, where it would be a protected file, and throws. */
@@ -331,4 +379,18 @@ function protectedPlace(root: string, folder: string): string[] {
     } catch {
         return []
     }
+}
+
+/** The entry called `name` under `folder` that `isIt` knows, through no link. */
+function findIn(folder: string, name: string, isIt: (at: string) => boolean): string | undefined {
+    const folders = [folder]
+    for (let at = folders.pop(); at !== undefined; at = folders.pop()) {
+        if (isIt(join(at, name))) return join(at, name)
+        try {
+            for (const entry of readdirSync(at, { withFileTypes: true })) if (entry.isDirectory()) folders.push(join(at, entry.name))
+        } catch {
+            // gone, or closed to this process
+        }
+    }
+    return undefined
 }

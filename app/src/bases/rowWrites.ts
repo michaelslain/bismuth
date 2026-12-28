@@ -25,7 +25,12 @@ import { canWriteStoredRow, isProblemRow, storedNote } from './taskWrite'
 import { restoreRowAt } from './restoreRow'
 import { storedTitleColumn, writableKey } from './kanbanMeta'
 import { parentOf, joinPath } from '../fileTreeOps'
-import { flushEditorsAtOrUnder, flushSidecarsAtOrUnder } from '../editorRegistry'
+import { flushBeforeMove, flushEditorsAtOrUnder, flushSidecarsAtOrUnder } from '../editorRegistry'
+import { moveOpen } from '../pendingMoves'
+import { isTaken } from '../treeStore'
+import { announceRename } from '../renameUndo'
+import { moveUndo, newUndoId } from '../treeUndo'
+import type { MovedLinks } from '../../../core/src/linkFollow'
 import { api } from '../api'
 import { pushFailureToast } from '../ui/toastStore'
 import { pushUndoToast } from '../undoToast'
@@ -95,7 +100,14 @@ export async function commitRename(
     const desired = `${dir ? dir + '/' : ''}${safeFilename(stripExt(t, row.file.path))}${extOf(row.file.path)}`
     if (desired === row.file.path) return row.file.path
     try {
-        await api.move(row.file.path, desired)
+        // refused before the tabs are told: one open on the note that has the name stays on it
+        if (await isTaken(desired)) throw new Error(`${desired} already exists`)
+        await flushBeforeMove(row.file.path)
+        // made before the move is asked for, which it then follows like any other
+        const undo = moveUndo(newUndoId(), row.file.path, true)
+        let links: MovedLinks = { notes: [], left: [] }
+        await moveOpen(row.file.path, desired, async () => (links = await api.move(row.file.path, desired)))
+        announceRename(undo, links)
         onChanged?.()
         return desired
     } catch (e) {

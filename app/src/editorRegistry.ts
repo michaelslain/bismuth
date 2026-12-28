@@ -130,6 +130,23 @@ export async function flushSidecarsAtOrUnder(path: string): Promise<void> {
     await settled(pending)
 }
 
+/** Before a move or a rename of `path`: every open editor and sidecar writer saves, not only those of what
+ *  moves, since the move rewrites links in other notes that may hold unsaved words. A save of what moves
+ *  that fails is thrown, which refuses the move. Another note's is not: its save merges later. */
+export async function flushBeforeMove(path: string): Promise<void> {
+    const moving: Promise<void>[] = []
+    const others: Promise<void>[] = []
+    for (const [view, fn] of flushers) {
+        const p = view.state.facet(notePathFacet)
+        ;(p !== null && isUnder(p, path) ? moving : others).push(fn())
+    }
+    for (const [binaryPath, set] of sidecarFlushers) {
+        for (const fn of set) (isUnder(binaryPath, path) ? moving : others).push(fn())
+    }
+    await Promise.allSettled([...moving, ...others])
+    await Promise.all(moving)
+}
+
 /** What a flush throws for the files it could not save, when they are not the one it is registered under. */
 export class NotSaved extends Error {
     constructor(readonly paths: string[]) {

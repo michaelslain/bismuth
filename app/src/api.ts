@@ -186,6 +186,7 @@ import type { SyncResult } from '../../core/src/gcal/sync'
 import type { PdfHighlightEdits } from '../../core/src/pdfHighlightStore'
 import type { PdfHighlightRead } from '../../core/src/drawing/pdfHighlights'
 import { moveMark, settledPath, type MoveMark } from './editor/moveTrail'
+import type { MovedLinks } from '../../core/src/linkFollow'
 import { moveOver } from './pendingMoves'
 import { plural } from './plural'
 import { sleep } from './debounce'
@@ -906,7 +907,12 @@ export const api = {
             { file, pages },
         ),
 
-    move: (from: string, to: string) => post('/move', { from, to }),
+    /** Answers the other notes whose links the server rewrote to follow, and those it could not. */
+    move: async (from: string, to: string): Promise<MovedLinks> => {
+        const res = await post('/move', { from, to })
+        const body = (await res?.json?.().catch(() => null)) as { links?: Partial<MovedLinks> } | null
+        return { notes: body?.links?.notes ?? [], left: body?.links?.left ?? [] }
+    },
     del: (path: string) => postJson<{ trashPath: string }>('/delete', { path }),
     restore: (trashPath: string, to: string) =>
         post('/restore', { trashPath, to }),

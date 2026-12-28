@@ -252,7 +252,23 @@ function pairEnd(map: YAMLMap, i: number): number | null {
     return isNode(node) && node.range ? node.range[1] : null
 }
 
-/** The edit that takes `path`'s line out, and its section's header when nothing is left to say under it.
+/** The line after the last one of the list or section written under the key on `line`. Blank lines and
+ *  comments after it belong to what follows. */
+function blockEnd(lines: string[], inside: boolean[], line: number): number {
+    const indent = indentOf(lines[line]!)
+    let end = line + 1
+    for (let i = line + 1; i < lines.length; i++) {
+        const l = lines[i]!
+        if (!inside[i]) {
+            if (!isText(l)) continue
+            if (indentOf(l) < indent || (indentOf(l) === indent && !/^ *-( |$)/.test(l))) break
+        }
+        end = i + 1
+    }
+    return end
+}
+
+/** The edit that takes `path`'s line out (every line of its value), and its section's header when nothing is left to say under it.
  *  Null when the file does not hold it, or no edit takes out this one setting alone. */
 export function removeSettingEdit(text: string, path: readonly string[]): TextEdit | null {
     const { doc, lines, inside } = read(text)
@@ -264,6 +280,8 @@ export function removeSettingEdit(text: string, path: readonly string[]): TextEd
         let from = spot.line
         let to = Math.max(spot.line, lineAt(starts, spot.valueTo - 1)) + 1
         while (to < lines.length && inside[to]) to++
+        const value = doc.getIn([...path], true)
+        if (isCollection(value) && !value.flow) to = blockEnd(lines, inside, spot.line)
         // up through the headers: each goes when all it had was what is going
         for (let d = path.length - 1; d > 0; d--) {
             const head = locateSetting(text, path.slice(0, d))
@@ -275,7 +293,7 @@ export function removeSettingEdit(text: string, path: readonly string[]): TextEd
             const commentBelow = /^\s*#/.test(lines[end] ?? '') && indentOf(lines[end]!) > indent
             const own = lines[head.line]!.slice(keyOf(lines[head.line]!)![0].length).trim()
             const commentAbove = head.line > 0 && /^\s*#/.test(lines[head.line - 1]!)
-            if (from !== head.line + 1 || commentBelow || own || commentAbove) break
+            if (lines.slice(head.line + 1, from).some(l => l.trim()) || commentBelow || own || commentAbove) break
             from = head.line
         }
         edit = { from: starts[from]!, to: to < lines.length ? starts[to]! : text.length, insert: '' }

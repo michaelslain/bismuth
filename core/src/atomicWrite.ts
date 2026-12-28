@@ -2,7 +2,7 @@
 // The ONE temp-then-rename write. A reader (the daemon, the CLI, a second core) racing the writer
 // sees either the old file or the new one, never a torn half. The caller owns `mkdir` of the parent
 // dir and any try/catch — this throws on failure, after removing its tmp file.
-import { constants, existsSync, realpathSync, writeFileSync, renameSync, unlinkSync } from 'node:fs'
+import { constants, existsSync, lstatSync, realpathSync, writeFileSync, renameSync, unlinkSync, type BigIntStats } from 'node:fs'
 import { chmod, copyFile, link, lstat, open, rename as fsRename, stat, unlink } from 'node:fs/promises'
 import { createError } from './error'
 import { basename, dirname, join } from 'node:path'
@@ -123,15 +123,22 @@ async function chmodTmp(tmp: string, mode: number): Promise<void> {
 }
 
 /** `again`: the tmp file is there already, and gets this mode once it is written. */
-async function writeTmp(tmp: string, data: string | Uint8Array, opts: AtomicWriteOptions, again?: { mode: number }): Promise<void> {
+async function writeTmp(tmp: string, data: string | Uint8Array, opts: AtomicWriteOptions, again?: { mode: number }): Promise<BigIntStats> {
     const fh = await open(tmp, again ? TMP_AGAIN : 'wx', opts.mode)
     try {
         await fh.writeFile(data)
         if (again) await (process.platform === 'win32' ? chmod(tmp, again.mode) : fh.chmod(again.mode))
         if (opts.sync) await fh.sync()
+        return await fh.stat({ bigint: true })
     } finally {
         await fh.close()
     }
+}
+
+/** Whether the entry at `path`, no link followed, is the file `was`. */
+function isFile(path: string, was: BigIntStats): boolean {
+    const now = lstatSync(path, { bigint: true, throwIfNoEntry: false })
+    return !!now && now.dev === was.dev && now.ino === was.ino
 }
 
 /** Put the entries of `file`'s folder on the disk. Best effort: some file systems cannot sync a folder. */
@@ -194,10 +201,12 @@ async function writeInPlace(
     file: string,
     data: string | Uint8Array,
     flag: 'w' | 'r+',
-    mode?: number,
+    { mode, isStill }: { mode?: number; isStill?: () => boolean } = {},
 ): Promise<void> {
     const fh = await open(file, flag, mode)
     try {
+        // what was opened is the file that was asked about, whatever a script leads its folder to
+        if (isStill && !(isFile(file, await fh.stat({ bigint: true })) && isStill())) throw changed()
         await fh.truncate()
         await fh.writeFile(data)
         await fh.sync()
@@ -207,6 +216,7 @@ async function writeInPlace(
 }
 
 const gone = () => createError('ENOENT', 'moved or deleted while it was being saved')
+const changed = () => createError('ESTALE', 'changed or replaced while it was being saved', 409)
 
 /** Give a person's file new contents, the old ones whole until the new ones are: a full disk, a crash or a
  *  power cut in the middle leaves the old file. The file keeps its name as the disk spells it, its mode and, on
@@ -217,11 +227,14 @@ const gone = () => createError('ENOENT', 'moved or deleted while it was being sa
  *  and a Mac disk that cannot clone (the tags would be lost at every save).
  *
  *  Fails with ENOENT, and writes nothing, when the file loses its name while the new contents are written, or
- *  with `mustExist` has none to start with. `mode` is for a file this makes; one that is there keeps its own. */
+ *  with `mustExist` has none to start with. `mode` is for a file this makes; one that is there keeps its own.
+ *
+ *  `isStill` is asked in the last moment whether `file` is the one the contents are for; it must be a real path. On
+ *  false, or when a script has led its folder elsewhere since, this fails with ESTALE and writes nothing. */
 export async function replaceFileAtomic(
     file: string,
     data: string | Uint8Array,
-    opts: { mustExist?: boolean; mode?: number } = {},
+    opts: { mustExist?: boolean; mode?: number; isStill?: () => boolean } = {},
 ): Promise<void> {
     checkOutsideWrite(file, { own: true })
     const old = await stat(file).catch(e => {
@@ -231,11 +244,13 @@ export async function replaceFileAtomic(
     if (!old) {
         if (opts.mustExist) throw gone()
         // a symlink to nothing is written through, which makes the file it names
-        if (await lstat(file).catch(() => null)) return writeInPlace(file, data, 'w', opts.mode)
+        if (await lstat(file).catch(() => null)) return writeInPlace(file, data, 'w', { mode: opts.mode })
         return writeFileAtomic(file, data, { sync: true, mode: opts.mode })
     }
+    const { isStill } = opts
     const real = realpathSync.native(file)
-    if (old.nlink > 1) return writeInPlace(real, data, 'r+')
+    if (isStill && real !== file) throw changed()
+    if (old.nlink > 1) return writeInPlace(real, data, 'r+', { isStill })
     const tmp = tmpPath(real)
     const mode = old.mode & 0o7777
     try {
@@ -246,12 +261,14 @@ export async function replaceFileAtomic(
             await chmodTmp(tmp, mode | 0o200)
         } catch (e) {
             if ((e as NodeJS.ErrnoException).code === 'ENOSPC') throw e
-            return await writeInPlace(real, data, 'r+')
+            return await writeInPlace(real, data, 'r+', { isStill })
         }
-        await writeTmp(tmp, data, { sync: true }, { mode })
+        const written = await writeTmp(tmp, data, { sync: true }, { mode })
         // Renamed or deleted since: taking its name now would leave two notes, each with half of the work.
         // Both sync: a hop to another thread between them is long enough for a rename to land there.
         if (!existsSync(real)) throw gone()
+        // The new contents lie beside the file they are for, so a folder swapped after this has none to rename.
+        if (isStill && !(isStill() && isFile(tmp, written))) throw changed()
         renameWithRetrySync(tmp, real)
         await syncDir(real)
     } finally {

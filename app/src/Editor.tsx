@@ -82,6 +82,8 @@ import {
     markupFor,
 } from './editor/embedSpec'
 import { createFileGone } from './editor/fileGone'
+import { absentNoteLine } from './editor/absentNote'
+import { isMissingLink } from './editor/missingLink'
 import { partGone, sectionAt, shownPart, showPart, showPartInColumn } from './editor/showPart'
 import { openNote } from './ui/openNote'
 import NoteEmbed from './editor/NoteEmbed'
@@ -2344,14 +2346,15 @@ export function Editor(props: {
                           render(() => <CommentMargin {...{ controller }} />, host),
                   }),
                   ...noteBlocks(),
+                  // A note that is not on disk says so in its empty body.
+                  ...(props.readOnly || props.fitContent || props.draft ? [] : [absentNoteLine(path)]),
                   pageWidth(),
                   yamlSchema({
                       getSchema: noteSchema,
                       mode: 'frontmatter',
-                      // Filename-based link resolution: a [[Target]] resolves when some note
-                      // candidate's label matches (wikilink semantics — name, not path).
+                      // A [[Target]] resolves when a note has that name, or when a click on it opens something.
                       resolveLink: target =>
-                          props.noteNames().some(n => n.label === target),
+                          props.noteNames().some(n => n.label === target) || !isMissingLink(target),
                   }),
                   // Calendar popover for `date`/`datetime` frontmatter properties (registered in
                   // this note's schema): native date/time inputs + relative-date quick options.
@@ -2707,6 +2710,8 @@ export function Editor(props: {
             })
         else if (!shown && !queryScrollPinActive)
             view.scrollDOM.scrollTop = scrollTop
+        // The text saved here before is one of the past now: read again, it is a change taken back, not our echo.
+        lastSavedText = onDisk
         lastIgnoredVersion = change.version
     })
 

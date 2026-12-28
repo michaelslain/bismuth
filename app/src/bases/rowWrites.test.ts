@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test'
 import type { Row } from '../../../core/src/bases/types'
 import { placeholderFile } from '../../../core/src/bases/types'
 import { apiBase, httpTransport, setTransport, type Transport } from '../api'
@@ -21,6 +21,11 @@ type Call = { verb: string; path: string; body: unknown }
 let baseText = ''
 /** What `api.read` answers; null = the file is missing (read rejects), undefined = baseText. */
 let readText: string | null | undefined
+
+// a rename tells the open tabs and the tree
+const realWindow = globalThis.window
+beforeAll(() => void (globalThis.window = new EventTarget() as unknown as Window & typeof globalThis))
+afterAll(() => void (globalThis.window = realWindow))
 
 function install(calls: Call[]): void {
     const ok = () => Promise.resolve(new Response('{}'))

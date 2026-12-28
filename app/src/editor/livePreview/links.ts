@@ -2,7 +2,8 @@
 import { Decoration, WidgetType } from '@codemirror/view'
 import type { Range } from '@codemirror/state'
 import { hide, syntaxMark } from '../inlineEmphasis'
-import { wikilinkVisibleRange } from '../wikilink'
+import { parseWikilink, wikilinkVisibleRange } from '../wikilink'
+import { missingLinkAttrs } from '../missingLink'
 import { findBareUrls } from '../urls'
 import {
     lineAnchorLabel,
@@ -20,17 +21,21 @@ const memoryRef = Decoration.mark({ class: 'cm-wikilink cm-memory-ref' })
 /** The `:12` / `:12–18` after a wikilink's name when it carries a line anchor (lineAnchor.ts). It
  *  carries `cm-wikilink` so a click on it opens the link like the name does (linkClicks.ts). */
 class LineAnchorWidget extends WidgetType {
-    constructor(readonly label: string) {
+    constructor(
+        readonly label: string,
+        readonly missing: Record<string, string> | null,
+    ) {
         super()
     }
     eq(other: LineAnchorWidget): boolean {
-        return other.label === this.label
+        return other.label === this.label && !other.missing === !this.missing
     }
     toDOM(): HTMLElement {
         const span = document.createElement('span')
         span.className = 'cm-wikilink'
         span.setAttribute('data-line-anchor', '')
         span.textContent = this.label
+        for (const [name, value] of Object.entries(this.missing ?? {})) span.setAttribute(name, value)
         return span
     }
     ignoreEvent(): boolean {
@@ -62,12 +67,14 @@ export function pushWikilinks(
         // Per-token reveal: only the wikilink the caret touches shows its brackets/path.
         const onCursor = reveals(s, end)
         const { from: visFrom, to: visTo } = wikilinkVisibleRange(m[1], s)
+        const missing = missingLinkAttrs(parseWikilink(m[1]).target)
+        const mark = missing ? Decoration.mark({ class: 'cm-wikilink', attributes: missing }) : wikilink
         if (visTo <= visFrom) {
             // Degenerate token (e.g. empty basename like "[[#heading]]"): underline the whole thing.
-            deco.push(wikilink.range(s, end))
+            deco.push(mark.range(s, end))
             continue
         }
-        deco.push(wikilink.range(visFrom, visTo))
+        deco.push(mark.range(visFrom, visTo))
         if (!onCursor) {
             if (visFrom > s) deco.push(hide.range(s, visFrom))
             // A line anchor (`#L12`, lineAnchor.ts) reads as `:12` after the name instead of hiding.
@@ -76,7 +83,7 @@ export function pushWikilinks(
                 const anchorEnd = end - 2 // before the closing `]]`
                 deco.push(
                     Decoration.replace({
-                        widget: new LineAnchorWidget(lineAnchorLabel(lines)),
+                        widget: new LineAnchorWidget(lineAnchorLabel(lines), missing),
                     }).range(visTo, anchorEnd),
                 )
                 deco.push(hide.range(anchorEnd, end))

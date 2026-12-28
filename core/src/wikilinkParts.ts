@@ -24,3 +24,13 @@ export function splitWikilinkInner(inner: string): {
         ...(alias ? { alias } : {}),
     }
 }
+
+/** Where a link's target text ends inside its inner text, where the left part (target and heading)
+ *  ends, and where its alias bar is (-1 when none). A bar written `\|` belongs to neither side. */
+export function innerParts(inner: string): { targetEnd: number; leftEnd: number; pipe: number } {
+    const pipe = inner.indexOf('|')
+    let leftEnd = pipe === -1 ? inner.length : pipe
+    if (pipe !== -1 && inner[pipe - 1] === '\\') leftEnd--
+    const hash = inner.slice(0, leftEnd).indexOf('#')
+    return { targetEnd: hash === -1 ? leftEnd : hash, leftEnd, pipe }
+}

@@ -1,4 +1,5 @@
 import { splitWikilinkInner } from '../../../core/src/wikilinkParts'
+import { missingLinkAttrs } from '../editor/missingLink'
 import { marked, type Token, type TokenizerAndRendererExtension } from 'marked'
 import { sanitizeHtml } from '../sanitizeHtml'
 import { MEMORY_REF_RE, memoryRefPath } from '../../../core/src/memoryRef'
@@ -382,7 +383,10 @@ function wikilinksToAnchors(src: string): string {
         const name = folder ? `${target.slice(0, -1).split('/').pop()}/` : target.split('/').pop()
         const label = (alias ?? name ?? target).trim()
         const path = folder || target.endsWith('.md') ? target : `${target}.md`
-        return `<a class="bismuth-wikilink" data-href="${escapeAttr(path)}">${escapeHtml(label)}</a>`
+        const missing = Object.entries(missingLinkAttrs(target) ?? {})
+            .map(([name, value]) => ` ${name}="${escapeAttr(value)}"`)
+            .join('')
+        return `<a class="bismuth-wikilink" data-href="${escapeAttr(path)}"${missing}>${escapeHtml(label)}</a>`
     })
 }
 

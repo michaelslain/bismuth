@@ -19,7 +19,7 @@ import {
     constants,
 } from 'node:fs'
 import { access, open, readdir, rm, stat } from 'node:fs/promises'
-import type { Dirent } from 'node:fs'
+import type { BigIntStats, Dirent } from 'node:fs'
 import { parseFrontmatter } from './frontmatter'
 import { createError } from './error'
 import type { TreeEntry } from './graph'
@@ -502,6 +502,34 @@ export async function writeBinaryAtomic(
     noteWritten(full, before)
 }
 
+/** Has `change` make the new bytes of a file out of its old ones, and writes them; null writes nothing. Only for a
+ *  file in the vault itself: fails when `rel` goes through a link, also one that a script puts there meanwhile, and when
+ *  someone else writes the file in between. Nothing is written then. */
+export async function changeBinary(root: string, rel: string, change: (bytes: Uint8Array) => Uint8Array | null): Promise<void> {
+    const full = join(realpathSync.native(root), relative(resolve(root), resolveInVault(root, rel)))
+    await access(full, constants.W_OK) // a read-only file stays so, as in writeNote
+    const fh = await open(full, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+    let bytes: Uint8Array
+    let was: BigIntStats
+    try {
+        was = await fh.stat({ bigint: true })
+        bytes = new Uint8Array(await fh.readFile())
+    } finally {
+        await fh.close()
+    }
+    const isStill = () => {
+        const now = lstatSync(full, { bigint: true, throwIfNoEntry: false })
+        return !!now && now.ino === was.ino && now.dev === was.dev && now.mtimeNs === was.mtimeNs && now.size === was.size && realpathSync.native(full) === full
+    }
+    if (!isStill()) throw createError('ESTALE', `${rel} was replaced while it was read`, 409)
+    const next = change(bytes)
+    if (next === null) return
+    checkOutsideWrite(full)
+    const before = fileKey(full)
+    await keepingFileId(root, rel, () => replaceFileAtomic(full, next, { mustExist: true, isStill }))
+    noteWritten(full, before)
+}
+
 const LOCK_STALE_MS = 10_000
 /** How long one that wants a lock waits for it. */
 export const LOCK_WAIT_MS = 15_000
@@ -963,7 +991,7 @@ function carrySidecars(
 /** Every rename of an entry of the vault, by plain names that the caller has checked: {@link renameGuarded}. */
 export function renameInVault(root: string, from: string, to: string, beforeRename?: BeforeRename): void {
     try {
-        renameGuarded(root, from, to, { freeName: rel => uniqueAssetPath(root, rel), trashRefusal: trashIsLink, beforeRename })
+        renameGuarded(root, from, to, { freeName: rel => uniqueAssetPath(root, rel), trashName: stampedTrashPath, trashRefusal: trashIsLink, beforeRename })
     } catch (e) {
         if (e instanceof RefusedMove && e.nowAt !== undefined) noteMoved(resolve(root, from), resolve(root, e.nowAt))
         throw e

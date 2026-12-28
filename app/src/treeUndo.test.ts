@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import type { TreeEntry } from '../../core/src/graph'
 import { beginMove, recordMove, resetMoveTrail } from './editor/moveTrail'
-import { deleteUndo, isFolder, moveMessage, moveUndo, undoTarget } from './treeUndo'
+import { deleteUndo, isFolder, linksSaid, moveMessage, moveUndo, renameMessage, undoTarget } from './treeUndo'
 
 afterEach(resetMoveTrail)
 
@@ -85,4 +85,29 @@ test('a refused move of the folder an undo goes back to is forgotten too', () =>
     outer.fail()
     inner.fail()
     expect(undoTarget(move)).toBe('x/a.md')
+})
+
+test('a message says how many notes had links followed, and names those left', () => {
+    expect(moveMessage(TREE, 'selfie.md', 'tasks', { notes: ['a.md'], left: [] })).toBe(
+        'Moved selfie.md into tasks, and links in 1 note followed',
+    )
+    expect(renameMessage('x/Alpha.md', 'x/Beta.md', { notes: ['a.md', 'b.md', 'c.md'], left: [] })).toBe(
+        'Renamed Alpha.md to Beta.md, and links in 3 notes followed',
+    )
+    expect(linksSaid({ notes: [], left: ['x/Gamma.md'] })).toBe('; the links in Gamma.md could not be changed')
+    expect(linksSaid({ notes: ['a.md'], left: ['Gamma.md', 'd.md', 'e.md'] })).toBe(
+        ', and links in 1 note followed; the links in Gamma.md and 2 more could not be changed',
+    )
+    expect(linksSaid({ notes: [], left: [] })).toBe('')
+})
+
+test('undoing a rename goes back to the old path, name and folder, through later moves', () => {
+    const rename = moveUndo(1, 'life/Alpha.md', true)
+    beginMove('life/Alpha.md', 'life/Beta.md').land()
+    expect(undoTarget(rename)).toBe('life/Alpha.md')
+    recordMove('life/Beta.md', 'tasks/Beta.md')
+    expect(rename.to).toBe('tasks/Beta.md')
+    expect(undoTarget(rename)).toBe('life/Alpha.md')
+    recordMove('life', 'x/life')
+    expect(undoTarget(rename)).toBe('x/life/Alpha.md')
 })

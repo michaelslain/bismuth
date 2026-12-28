@@ -31,7 +31,7 @@ A suggestion is one of these fixes, shown in the `fix` column with its `reason` 
 | `relate to <note>` | Adds `<note>` to the lonely note's `related` property. |
 | `leave as it is` | Nothing to accept. `ignore` takes the row off the list. |
 
-A broken link whose note only moved to another folder gets its fix at once, with no ai. Every other fix comes from the ai set by `chat.provider`: press `suggest fixes` in the base's toolbar, or let the [daemon](../daemon/crons-and-processes.md#skip-runs-when-nothing-changed) ask while the vault has a `links` base. The button shows only when an ai agent is installed and a listed problem has no fix.
+A move or rename in the app or with `bismuth move` [takes the links along](./wikilinks-tags.md#what-happens-to-links-when-a-note-moves-or-is-renamed), so a link breaks when a note moves some other way, such as in Finder. A broken link whose note only moved to another folder gets its fix at once, with no ai. Every other fix comes from the ai set by `chat.provider`: press `suggest fixes` in the base's toolbar, or let the [daemon](../daemon/crons-and-processes.md#skip-runs-when-nothing-changed) ask while the vault has a `links` base. The button shows only when an ai agent is installed and a listed problem has no fix.
 
 ## Accept, refuse or undo a fix
 

@@ -465,7 +465,7 @@ Creates, reads, moves and trashes vault entries. All need a vault.
 |---|---|---|---|
 | `read` | `<path>` | Prints a note's raw contents. | no |
 | `write` | `<path> [--content <text>]` | Writes a note from `--content`, or from stdin when omitted. Prints `{"ok":true}`. | no |
-| `move` | `<from> <to>` | Moves or renames an entry. Carries the Google sync state of every synced calendar under it, and a folder's `folderVisibility`, `folderIcons` and `folderSchemas` entries. When the app is open on the vault, its tabs on the entry save and follow it, as after a rename in the app; a window that does not confirm its save prints a warning. | no |
+| `move` | `<from> <to>` | Moves or renames an entry. Carries the Google sync state of every synced calendar under it, and a folder's `folderVisibility`, `folderIcons` and `folderSchemas` entries. When the app is open on the vault, its tabs on the entry save and follow it, as after a rename in the app; a window that does not confirm its save prints a warning. [Links to it follow](../vault/wikilinks-tags.md#what-happens-to-links-when-a-note-moves-or-is-renamed). Prints `{"ok":true,"links":{"notes":[…],"left":[…]}}`: the files whose links changed, and those with a link that could not. | no |
 | `delete` | `<path>` | Moves an entry to the trash and prints `{trashPath}`. | no |
 | `restore` | `<trashPath> <to>` | Moves a trashed entry to a destination. | no |
 | `mkdir` | `<path>` | Creates a directory. | no |

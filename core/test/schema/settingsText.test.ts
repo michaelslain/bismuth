@@ -210,3 +210,14 @@ describe('hand-written files', () => {
         expect(refused.map(([name]) => name)).toEqual(['a word for a section', 'an anchor', 'does not parse', 'a section twice'])
     })
 })
+
+describe('removeSettingEdit on a value of several lines', () => {
+    it('takes a list written under its key, and leaves what follows', () => {
+        expect(drop('a:\n  - x\n  - y: 1\n    z: 2\nb: 1\n', 'a')).toBe('b: 1\n')
+        expect(drop('a:\n- x\n# about b\nb: 1\n', 'a')).toBe('# about b\nb: 1\n')
+        expect(drop('s:\n  a:\n    - |\n      t\n\n      # u\n  b: 1\n', 's.a')).toBe('s:\n  b: 1\n')
+    })
+    it('takes the header over blank lines', () => {
+        expect(drop('s:\n\n  a: 1\nb: 1\n', 's.a')).toBe('b: 1\n')
+    })
+})

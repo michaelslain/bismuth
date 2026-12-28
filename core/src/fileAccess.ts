@@ -36,6 +36,10 @@ export interface FileAccess {
     /** Write raw bytes to a vault-relative path, creating parent dirs. Atomic where the platform
      *  allows: a reader never sees a half-written file. */
     writeBinary(root: string, rel: string, bytes: Uint8Array): Promise<void>
+    /** Has `change` make a file's new bytes out of its old ones, null for no change; fails, and writes nothing, when
+     *  the path goes through a link or the file is written or replaced meanwhile. Optional: a platform where
+     *  nobody else writes the vault reads and writes. */
+    changeBinary?(root: string, rel: string, change: (bytes: Uint8Array) => Uint8Array | null): Promise<void>
     /** Create a file, whole or not at all; false when there is one already. Optional: without it only one
      *  process writes the vault, so looking first is enough. */
     createBinary?(root: string, rel: string, bytes: Uint8Array): Promise<boolean>
@@ -84,6 +88,7 @@ export async function getFileAccess(): Promise<FileAccess> {
         writeNote: files.writeNote,
         readBinary: files.readBinary,
         writeBinary: files.writeBinaryAtomic,
+        changeBinary: files.changeBinary,
         createBinary: files.createBinary,
         removeFile: files.removeFile,
         appendBinary: files.appendBinary,
