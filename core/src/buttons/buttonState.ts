@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join, relative, resolve, isAbsolute } from 'node:path'
 import { checkOutsideWrite } from '../outsideWrite'
 import { readDaemonEnabledSync } from '../settings'
-import { checkTrigger, writeTrigger } from '../writeTrigger'
+import { checkTrigger, writeKeptTrigger } from '../writeTrigger'
 import { readButtonState, readButtonStates as readStates, writeButtonState } from './buttonSidecar'
 import {
     buttonKey,
@@ -19,10 +19,11 @@ import type { ButtonState, PressRequest, PressResult } from './buttonTypes'
 
 const KEY_RE = /^[0-9a-f]{16}$/
 const STALE_GRACE_SECS = 60
+const BUTTONS = '.daemon/buttons'
 
 /** `<vault>/.daemon/buttons` — the daemon's buttons dir. */
 function buttonsDir(vault: string): string {
-    return join(vault, '.daemon', 'buttons')
+    return join(vault, BUTTONS)
 }
 
 /** Dot-prefixed sidecar dir, hidden from the sidebar and the watcher's graph paths like pages'. */
@@ -30,7 +31,7 @@ export function buttonStateDir(vault: string): string {
     return join(buttonsDir(vault), '.state')
 }
 
-/** Trigger dir the daemon polls (`writeTrigger` drops into `<buttonsDir>/.triggers`). */
+/** Trigger dir the daemon polls (`writeKeptTrigger` drops into `<buttonsDir>/.triggers`). */
 export function buttonTriggerDir(vault: string): string {
     return join(buttonsDir(vault), '.triggers')
 }
@@ -113,6 +114,6 @@ export function pressButton(vault: string, req: PressRequest): PressResult {
     checkOutsideWrite(file, { replaces: true, ahead: true })
     checkTrigger(buttonsDir(vault), key)
     writeButtonState(vault, key, state)
-    writeTrigger(buttonsDir(vault), key)
+    writeKeptTrigger(vault, BUTTONS, key)
     return { ok: true, key, state }
 }

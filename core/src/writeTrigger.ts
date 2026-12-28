@@ -1,12 +1,84 @@
 import { join } from 'node:path'
-import { lstatSync, mkdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { AppError } from './error'
+import { inKeptFolder, makeKeptFolder, TRIES } from './keptFolder'
 import { checkOutsideWrite } from './outsideWrite'
+import { standIn } from './standIn'
+
+const TRIGGERS = '.triggers'
+
+const isLink = (path: string) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true
 
 /** Throws where {@link writeTrigger} would, before a caller writes what the trigger is for. */
-export function checkTrigger(dir: string, base: string): void {
-    const triggerDir = join(dir, '.triggers')
-    const isLink = lstatSync(triggerDir, { throwIfNoEntry: false })?.isSymbolicLink()
-    checkOutsideWrite(isLink ? triggerDir : join(triggerDir, base), { replaces: true, ahead: true })
+export function checkTrigger(dir: string, base: string, vault?: string): void {
+    const triggerDir = join(dir, TRIGGERS)
+    checkOutsideWrite(isLink(triggerDir) ? triggerDir : join(triggerDir, base), { replaces: true, ahead: true, vault })
+}
+
+const codeOf = (e: unknown) => (e as NodeJS.ErrnoException).code
+
+/** Takes a link away, also when another process does so, or puts something else there, meanwhile. */
+function dropLink(path: string): void {
+    try {
+        if (isLink(path)) unlinkSync(path)
+    } catch (e) {
+        if (!['ENOENT', 'EISDIR', 'EPERM'].includes(codeOf(e) ?? '')) throw e
+    }
+}
+
+/** The folder for triggers in the folder this process stands in, as the system knows it. A link there, which an agent's
+ *  script can leave, is taken away: the date would be written over the file it leads to. Undefined when a script put
+ *  something else there meanwhile. */
+function triggersHere() {
+    dropLink(TRIGGERS)
+    try {
+        mkdirSync(TRIGGERS)
+    } catch (e) {
+        if (!['EEXIST', 'ENOENT'].includes(codeOf(e) ?? '')) throw e
+    }
+    const made = lstatSync(TRIGGERS, { throwIfNoEntry: false, bigint: true })
+    return made?.isDirectory() ? made : undefined
+}
+
+/** Puts the trigger `base` into `.triggers` of the folder this process stands in; false when a script swapped that for
+ *  another folder meanwhile. `check` is given the real place it is about to write in. */
+function dropHere(base: string, check: (real: string) => void): boolean {
+    const folder = triggersHere()
+    if (!folder) return false
+    const isDropped = standIn(TRIGGERS, real => {
+        const here = statSync('.', { bigint: true })
+        if (here.ino !== folder.ino || here.dev !== folder.dev) return false
+        check(real)
+        rmSync(base, { force: true })
+        try {
+            writeFileSync(base, new Date().toISOString(), { flag: 'wx' })
+        } catch (e) {
+            // another process asked for the same thing meanwhile
+            if (codeOf(e) !== 'EEXIST') throw e
+        }
+        return true
+    })
+    return isDropped === true
+}
+
+const INVALID_TRIES = 4 * TRIES
+
+/** Tries `attempt` until it dropped the trigger. A folder that is taken away while this process stands in it takes no new
+ *  file: Linux says so with ENOENT, macOS with EINVAL. An EINVAL at every try is another fault, and is thrown, after more
+ *  tries than a script in a loop can spoil in a row. */
+function untilDropped(dir: string, attempt: () => boolean | undefined): void {
+    let invalid = 0
+    for (let i = 0; i < (invalid === i ? INVALID_TRIES : TRIES); i++) {
+        try {
+            if (attempt()) return
+        } catch (e) {
+            const code = codeOf(e)
+            if (code === 'EINVAL' && !(e instanceof AppError)) invalid++
+            else if (code !== 'ENOENT') throw e
+            if (invalid === INVALID_TRIES) throw e
+        }
+    }
+    throw new AppError('ECHANGED', `${dir} is a link to another folder, or was replaced meanwhile; try again`, 409)
 }
 
 /** Drop a trigger file the daemon polls (`<dir>/.triggers/<base>`). This is the daemon's
@@ -16,17 +88,23 @@ export function checkTrigger(dir: string, base: string): void {
  *  which the daemon binary imports for the email bridge — stays free of daemon.ts's settings chain. */
 export function writeTrigger(dir: string, base: string): void {
     checkTrigger(dir, base)
-    const triggerDir = join(dir, '.triggers')
-    // a link here, which an agent's script can leave, would have the date written over the file it leads to
-    if (lstatSync(triggerDir, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(triggerDir)
-    const file = join(triggerDir, base)
-    checkOutsideWrite(file, { replaces: true })
-    mkdirSync(triggerDir, { recursive: true })
-    rmSync(file, { force: true })
-    try {
-        writeFileSync(file, new Date().toISOString(), { flag: 'wx' })
-    } catch (e) {
-        // another process asked for the same thing meanwhile
-        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
-    }
+    // before the check: the trigger does not go where the link leads
+    dropLink(join(dir, TRIGGERS))
+    checkOutsideWrite(join(dir, TRIGGERS, base), { replaces: true })
+    mkdirSync(dir, { recursive: true })
+    untilDropped(dir, () => standIn(dir, () => dropHere(base, () => {})))
+}
+
+/** {@link writeTrigger} for a press: `rel` is the folder of the vault that the app keeps pages or buttons in, and
+ *  nothing is made where a link has it lead to notes of the person's. */
+export function writeKeptTrigger(vault: string, rel: string, base: string): void {
+    checkTrigger(join(vault, rel), base)
+    const check = (real: string) => checkOutsideWrite(join(real, base), { replaces: true, vault })
+    untilDropped(rel, () => {
+        makeKeptFolder(vault, rel, join(TRIGGERS, base))
+        return inKeptFolder(vault, rel, real => {
+            checkTrigger(real, base, vault)
+            return dropHere(base, check)
+        })?.done
+    })
 }

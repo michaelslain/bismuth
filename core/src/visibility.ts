@@ -34,6 +34,7 @@ import { isBasePath } from './bases/basePath'
 import { outsideWritesFile } from './outsideWriteStore'
 import { bismuthHome } from './bismuthHome'
 import { readFolderVisibilityResult } from './folderVisibility'
+import { otherVaultsCheck } from './strayLink'
 import { ownerTokenDenyPaths } from './ownerToken'
 import { mapWithConcurrency } from './concurrency'
 import { foldCase, nameFoldFor, type NameFold } from './diskNames'
@@ -674,6 +675,21 @@ function applyLinkTargets(files: ResolvedFile[]): void {
     }
 }
 
+/** Hides what `.daemon/pages` shows of a folder that a rule of another vault hides, or may hide: no inbox page is there
+ *  (strayLink.ts), and the link would give an agent the notes. `dirs` are the folders of the vault and where they really
+ *  are. A note shown by its own `visibility` stays shown. */
+function hidePagesElsewhere(files: ResolvedFile[], dirs: Map<string, string>, root: string, channel: VisibilityChannel, fold: NameFold): void {
+    // in the vault, or in a `.daemon` kept elsewhere, it is the app's own or goes by the rules of this vault
+    const own = [leadsTo(root), leadsTo(join(root, '.daemon'))]
+    const elsewhere = Array.from(dirs).filter(
+        ([rel, real]) => `${fold(rel)}/`.startsWith(fold('.daemon/pages/')) && !own.some(o => isWithin(real, o)),
+    )
+    if (elsewhere.length === 0) return
+    const isHidden = otherVaultsCheck(root, level => !isVisibleToChannel(level, channel))
+    const shut = new Set(elsewhere.filter(([, real]) => isHidden(real) !== false).map(([rel]) => rel))
+    if (shut.size > 0) for (const f of files) if (!f.explicit && shut.has(f.dir)) f.visibility = 'hidden'
+}
+
 const COMPANION = /\.(md|draw)$/i
 
 /** The note and the drawing beside a picture, PDF or epub (`x.png.md`, `x.png.draw`) hold its text and marks, so
@@ -1228,6 +1244,7 @@ async function walkDenyEntries(
         },
     )
 
+    hidePagesElsewhere(resolved, dirs, root, channel, fold)
     applyStemInheritance(resolved, fold)
     const byRule = new Set(resolved.filter(f => !f.explicit && !isVisibleToChannel(f.visibility, channel)))
 

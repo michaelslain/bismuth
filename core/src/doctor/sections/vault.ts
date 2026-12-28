@@ -12,12 +12,12 @@ import {
     writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
-import { deadSettingsLink } from '@bismuth/memory'
+import { lostSettingsLink } from '@bismuth/memory'
 import { baseFormatOf, readBaseConfigRaw } from '../../bases/baseFile'
 import { checkOutsideWrite, mayWriteAt } from '../../outsideWrite'
 import { flattenBaseViews } from '../../bases/flattenViews'
 import { listBases, listMarkdown } from '../../files'
-import { readPageFiles } from '../../daemonPages'
+import { readPageFiles, unjudgedPages } from '../../daemonPages'
 import { isKeptUnknown } from '../../keptFolder'
 import { isStrayLink } from '../../strayLink'
 import { holdNote } from '../../noteWriteLock'
@@ -57,14 +57,14 @@ async function guarded(body: () => Promise<string[]> | string[]): Promise<string
 /** Mirrors migrateSettingsLocation's own gate: nothing is pending once a `.settings` FILE exists. */
 function checkSettingsLocation(vault: string): Finding[] {
     const next = join(vault, SETTINGS_FILE)
-    const dead = deadSettingsLink(vault)
-    if (dead !== undefined)
+    const lost = lostSettingsLink(vault)
+    if (lost)
         return [
             {
                 id: 'vault.settings-link',
                 severity: 'error',
-                title: 'The settings are a link that leads to nothing',
-                detail: `${toPosix(dead)} names a file that is not there, so the app runs on defaults and agents are refused: what the vault hides cannot be told. Put the file back, or remove the link to start with empty settings`,
+                title: `The settings are a link that ${lost.problem}`,
+                detail: `${toPosix(lost.rel)} ${lost.problem}, so the app runs on defaults and agents are refused: what the vault hides cannot be told. Put the settings back where it leads, or remove the link to start with empty settings`,
             },
         ]
     try {
@@ -97,14 +97,25 @@ function checkSettingsLocation(vault: string): Finding[] {
 }
 
 function checkPagesFolder(vault: string): Finding[] {
-    if (readPageFiles(vault) !== null) return []
+    if (readPageFiles(vault) !== null) {
+        const unjudged = unjudgedPages(vault)
+        if (unjudged.length === 0) return []
+        return [
+            {
+                id: 'vault.pages-second-name',
+                severity: 'warn',
+                title: 'The inbox leaves out pages with a second name on the disk',
+                detail: `${unjudged.join(', ')}: Bismuth cannot tell whether this is a hidden note, because ${SETTINGS_FILE} or a hidden folder, of this vault or of another on this computer, cannot be read. The files are kept; repair what cannot be read to have them back`,
+            },
+        ]
+    }
     if (isKeptUnknown(vault, '.daemon/pages'))
         return [
             {
                 id: 'vault.pages-link',
                 severity: 'warn',
                 title: 'The inbox stays empty until the hidden folders can be told',
-                detail: `.daemon/pages is a link, and Bismuth cannot tell whether it leads to a hidden folder: ${SETTINGS_FILE} cannot be read, or the hidden folders hold too many files to look through. Keep the link; repair ${SETTINGS_FILE}, or keep the inbox in the vault`,
+                detail: `.daemon/pages is a link, and Bismuth cannot tell whether it leads to a hidden folder: ${SETTINGS_FILE} or a hidden folder, of this vault or of another on this computer, cannot be read, or the hidden folders hold too many files to look through. Keep the link; repair what cannot be read, or keep the inbox in the vault`,
             },
         ]
     if (!isStrayLink(vault, '.daemon/pages')) return []
