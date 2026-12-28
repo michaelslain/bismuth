@@ -1,4 +1,4 @@
-import { test, expect, beforeEach } from 'bun:test'
+import { test, expect, beforeEach, afterEach } from 'bun:test'
 import {
     registerSession,
     endSession,
@@ -12,6 +12,8 @@ import {
 } from '../src/relay'
 
 beforeEach(() => resetRelay())
+// A session left registered reads as a busy agent to every later file in the same process (updateBusy.ts).
+afterEach(() => resetRelay())
 
 test('register then snapshot returns the session', () => {
     registerSession(

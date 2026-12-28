@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { relaunchNotice } from '../src/updateNotice'
+import { instantWait } from './support/instantWait'
 
 test('the countdown waits while work is busy and starts over once it is done', async () => {
     const busyFor = [false, true, true, false, false, false]
@@ -32,6 +33,6 @@ test('a cancel while waiting for busy work stops the countdown', async () => {
 
 test('the default busy check reads idle with nothing running', async () => {
     const ticks: number[] = []
-    expect(await relaunchNotice(2, undefined, l => ticks.push(l), async () => {})).toBe(true)
+    expect(await relaunchNotice(2, undefined, l => ticks.push(l), instantWait())).toBe(true)
     expect(ticks).toEqual([2, 1])
 })
