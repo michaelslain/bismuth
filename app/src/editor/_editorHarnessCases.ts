@@ -205,6 +205,21 @@ describe('settings rebuild', () => {
             })
         }
     }
+
+    test('a setting changed in `.settings` leaves its editor as it is, with the way back to its default on the line', async () => {
+        const text = 'editor:\n  lineHeight: 1.4'
+        h = await mountEditor({ path: '.settings', files: { '.settings': text }, initialText: text })
+        const before = h.view()
+        before.dispatch({ selection: { anchor: text.length } })
+        const button = () => before.dom.querySelector('[aria-label^="back to the default"]')
+        expect(button()).not.toBeNull()
+        h.setEditorSetting('lineHeight', 1.6)
+        const { setCustomThemesFeed } = await import('../customThemes')
+        setCustomThemesFeed({ themes: [], invalid: [] }) // read again at every save of the settings
+        await h.settle()
+        expect(h.view() === before).toBe(true)
+        expect(button()).not.toBeNull()
+    })
 })
 
 describe('a write in flight', () => {

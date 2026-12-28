@@ -1,14 +1,16 @@
 // core/src/guardedRename.ts
 // The rename of an entry of the vault. A script an agent runs may write in the vault but not in `.settings` or
 // `.daemon/processes`, and it can put a link in place of a folder between the checks of a move and the rename, which
-// then takes a protected file away, or puts the entry in place of one. No system call that Bun has holds a folder
-// still, so this looks at both ends once the rename is done, and puts back what should not have moved.
+// then takes a protected file away, or puts the entry in place of one. No system call that Bun has holds both folders
+// still, so this looks at both ends once the rename is done, and puts back what should not have moved: for that it
+// stands in the folder that gets it.
 import { linkSync, lstatSync, mkdirSync, readdirSync, statSync, symlinkSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { renameWithRetrySync } from './atomicWrite'
 import { AppError, createError } from './error'
 import { toPosix } from './posixPath'
 import { copyInside, copyOf, entryAt, freshName, isSame, linkText, setAsideIf, type Entry, type ProtectedCopy } from './protectedCopy'
+import { standIn } from './standIn'
 import { allProtectedPlaces, isProtectedPath, keptFolders, landsOnProtected, leadsToProtected, protectedFiles } from './strayLink'
 import { leadsTo, normalizeForCompare } from './visibility'
 
@@ -94,6 +96,115 @@ function putBack(from: string, to: string): void {
     renameWithRetrySync(from, to)
 }
 
+const isPlace = (real: string, place: string): boolean => normalizeForCompare(real) === normalizeForCompare(place)
+
+type IntoFolder = {
+    /** Tells the folder that is meant, by its real place. This process stands in it. */
+    isRight: (real: string) => boolean
+    /** Tells the entry that is meant. */
+    isIt: (at: string) => boolean
+    root: string
+}
+
+/** Puts the entry at `from`, an absolute path, into the folder `dir` by the `name` that is free there. The folder is held
+ *  still, and an entry that is not the one, or that is a protected one at its place, stays where it is. Only a folder,
+ *  or a file on a disk without hard links, is moved before it is looked at: `other` when a script had put another there,
+ *  which is in `dir` now. `twice` when the entry is in `dir`, and a script has its old name out of reach. `lost` says
+ *  what could not be written again of a protected entry that was taken in its place. */
+function putInto(from: string, dir: string, name: string, { isRight, isIt, root }: IntoFolder): 'done' | 'twice' | { other: Entry | undefined } | { lost: string[] } {
+    const source = folderAt(dirname(from))
+    let old: Entry | undefined
+    const done = standIn(dir, (real): 'done' | 'linked' | { other: Entry | undefined } | { lost: string[] } => {
+        if (!isRight(real)) throw createError('ESTALE', `${dir} was replaced`, 409)
+        const protectedOnes = protectedCalled(root, basename(from))
+        const entry = lstatSync(from, { bigint: true })
+        if (protectedOnes.some(p => isSame(p.was, entry))) throw createError('ESTALE', `${from} was replaced`, 409)
+        if (entry.isFile() || entry.isSymbolicLink()) {
+            let isLinked = false
+            try {
+                if (entry.isSymbolicLink()) symlinkSync(linkText(from), name)
+                else linkSync(from, name)
+                isLinked = true
+            } catch (e) {
+                if (!NO_SECOND_NAME.has((e as NodeJS.ErrnoException).code ?? '')) throw e
+            }
+            if (isLinked) {
+                // a new link is an entry of its own, and any other is the one that was linked
+                old = entry.isSymbolicLink() ? entry : entryAt(name)
+                if (isIt(name)) return 'linked'
+                unlinkSync(name)
+                // it may have been a protected one, which a script could give a further name while it had this one
+                const missing = protectedOnes.flatMap(p => p.heal())
+                if (missing.length > 0) return { lost: missing }
+                throw createError('ESTALE', `${from} was replaced`, 409)
+            }
+        }
+        if (entryAt(name)) throw createError('EEXIST', `already exists: ${name}`, 409)
+        renameWithRetrySync(from, name)
+        if (isIt(name)) return 'done'
+        const taken = protectedOnes.find(p => isSame(p.was, entryAt(name)))
+        if (!taken) return { other: entryAt(name) }
+        // a folder comes back with all it holds. A script may have written in it here, and may have the file by another
+        // name, so what decides something is made anew
+        const comeBack = () => {
+            try {
+                if (!entryAt(taken.at) && isSame(entryAt(name), taken.was)) renameWithRetrySync(name, taken.at)
+            } catch {
+                // then it is written again
+            }
+        }
+        if (taken.isFolder) comeBack()
+        const missing = taken.heal()
+        if (missing.length > 0) comeBack()
+        else if (!taken.isFolder && isSame(entryAt(name), taken.was)) unlinkSync(name)
+        if (missing.length > 0) return { lost: missing }
+        throw createError('ESTALE', `${from} was replaced`, 409)
+    })
+    if (done === undefined) throw createError('ENOENT', `${dir} is gone`, 404)
+    if (done !== 'linked') return done
+    return dropName(from, old, source, root) ? 'done' : 'twice'
+}
+
+/** The protected entries by the name `base`, and how to make each anew. */
+function protectedCalled(root: string, base: string): { at: string; was: Entry; isFolder: boolean; heal: () => string[] }[] {
+    const places = allProtectedPlaces(root)
+    return keptFolders(root).flatMap(folder => {
+        const at = join(folder, base)
+        const was = entryAt(at)
+        if (!was || !landsOnProtected(root, at, () => places)) return []
+        if (lstatSync(at, { throwIfNoEntry: false })?.isDirectory()) return { at, was, isFolder: true, heal: copyInside(at, protectedFiles(root)) }
+        const copy = copyOf(at)
+        return { at, was, isFolder: false, heal: () => ((copy ? copy.heal(true) : entryAt(at)) ? [] : [`${at} could not be written again`]) }
+    })
+}
+
+/** Removes the name at `path` of the entry `was`, which has a new one, from the very folder `folder`, also when a script
+ *  has moved that folder to another place of the vault. */
+function dropName(path: string, was: Entry | undefined, folder: Entry | undefined, root: string): boolean {
+    const base = basename(path)
+    const isOld = (at: string) => {
+        const now = entryAt(at)
+        if (!isSame(now, was) || !isSame(folderAt(dirname(at)), folder)) return false
+        // the last name of a file is not removed
+        return now!.nlink > 1n || !!lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink()
+    }
+    for (let i = 0; i < PUT_BACK_TRIES; i++) {
+        const at = i % 2 === 0 ? path : findIn(leadsTo(resolve(root)), base, isOld)
+        if (at === undefined) continue
+        const isGone = standIn(dirname(at), () => {
+            if (!isOld(base)) return false
+            try {
+                unlinkSync(base)
+                return true
+            } catch {
+                return false
+            }
+        })
+        if (isGone) return true
+    }
+    return false
+}
+
 /** How often an entry is put back before it is left aside: each time a script has to swap its folder in the same instant. */
 const PUT_BACK_TRIES = 5
 
@@ -115,6 +226,8 @@ export type GuardedRename = {
  *  was when a script led either folder elsewhere meanwhile: no protected file, nor another file than the one that was at
  *  `from`, is taken away, and none is replaced. */
 export function renameGuarded(root: string, from: string, to: string, { freeName, trashName, trashRefusal, beforeRename }: GuardedRename): void {
+    // the way back stands in other folders
+    root = resolve(root)
     const fromAbs = join(root, from)
     const toAbs = join(root, to)
     const name = basename(to)
@@ -132,6 +245,12 @@ export function renameGuarded(root: string, from: string, to: string, { freeName
         }
     }
     const isAt = testFor(fromAbs, entry)
+    /** {@link testFor} for the entry `was`, which must be the one at `path`. */
+    const testOf = (path: string, was: Entry) => {
+        const now = lstatSync(path, { bigint: true })
+        if (!isSame(now, was)) throw createError('ESTALE', `${path} was replaced`, 409)
+        return testFor(path, now)
+    }
     const top = leadsTo(resolve(root))
     const kept = keptFolders(root)
     const places = allProtectedPlaces(root)
@@ -246,13 +365,19 @@ export function renameGuarded(root: string, from: string, to: string, { freeName
     function putStolenBack(landed: string | undefined): void {
         const spots = [toAbs, ...closed.map(at => join(at, name))]
         const swapped = (moved = 'nothing was moved') => new RefusedMove(`${dirname(from)} was replaced while ${from} was moved; ${moved}`, from)
-        const back = (at: string, home: string): never => {
+        const back = (at: string, home: string, was: Entry): never => {
+            const folder = dirname(home)
+            const own = folderAt(folder)
             try {
-                putBack(at, home)
-            } catch {
-                throw swapped(`${home} is now ${at}`)
+                const isRight = (real: string) => isPlace(real, folder) && isSame(folderAt('.'), own)
+                const done = putInto(at, folder, basename(home), { root, isRight, isIt: testOf(at, was) })
+                if (typeof done === 'object' && 'lost' in done) throw swapped(done.lost.join(' and '))
+                if (done === 'done') throw swapped()
+                if (done === 'twice') throw swapped(`${home} is at its place, and still has a second name in the folder that ${dirname(at)} led to`)
+            } catch (e) {
+                if (e instanceof RefusedMove) throw e
             }
-            throw swapped()
+            throw swapped(`${home} is now ${at}`)
         }
         for (const { at, was, copy, heal } of others) {
             const now = entryAt(at)
@@ -262,10 +387,7 @@ export function renameGuarded(root: string, from: string, to: string, { freeName
                 if (now) continue
                 let isBack = false
                 try {
-                    if (spot) {
-                        putBack(spot, at)
-                        isBack = true
-                    }
+                    if (spot) isBack = putInto(spot, dirname(at), basename(at), { root, isRight: real => isPlace(real, dirname(at)), isIt: p => isSame(entryAt(p), was) }) === 'done'
                 } catch {
                     // what decides something is written again below
                 }
@@ -276,33 +398,33 @@ export function renameGuarded(root: string, from: string, to: string, { freeName
                 // a script may have given the file a second name while it was away, so it is made anew
                 if (copy.heal()) {
                     if (spot) discard(spot, was)
-                } else if (spot && entryAt(spot)?.nlink === 1n) back(spot, at)
+                } else if (spot && entryAt(spot)?.nlink === 1n) back(spot, at, was)
                 else if (spot) throw swapped(`${at} is now ${setAsideIf(spot)}, and could not be written again`)
                 else throw swapped(`${at} is gone, and could not be written again`)
                 throw swapped()
-            } else if (spot) back(spot, at)
+            } else if (spot) back(spot, at, was)
         }
         // whatever is in a protected place now comes out of it below, also when a script swapped the file
         if (landed) return
         const there = entryAt(toAbs)
         if (isThere || !there || spots.some(isAt)) return
         const home = leadsTo(dirname(fromAbs))
-        if (!isFolder(home, source) && !isProtected(join(home, basename(from)))) back(toAbs, join(home, basename(from)))
+        if (!isFolder(home, source) && !isProtected(join(home, basename(from)))) back(toAbs, join(home, basename(from)), there)
         // where it came from is not known, so neither is whether it was hidden there: the trash hides it if so
-        if (!isFolder(home, source) || isAt(fromAbs)) throw swapped(`another file of that name is now ${isToTrash ? to : (toTrash(toAbs, name) ?? to)}`)
+        if (!isFolder(home, source) || isAt(fromAbs)) throw swapped(`another file of that name is now ${isToTrash ? to : (toTrash(toAbs, name, there) ?? to)}`)
         // the folder is the one it was, and a save gave the file a new entry in the last moment
     }
 
-    /** Moves what is at `at` to the trash and gives its name there; undefined when it cannot, or when the trash is a link. */
-    function toTrash(at: string, name: string): string | undefined {
+    /** Moves the entry `was`, which is at `at`, to the trash and gives its name there; undefined when it cannot, or when
+     *  the trash is a link. */
+    function toTrash(at: string, name: string, was: Entry): string | undefined {
         const trash = join(top, '.trash')
-        const was = entryAt(at)
         try {
+            const isIt = testOf(at, was)
             mkdirSync(trash, { recursive: true })
             if (leadsTo(trash) !== trash) return undefined
             const rel = trashName(name)
-            putBack(at, join(top, rel))
-            return isSame(entryAt(join(top, rel)), was) && leadsTo(trash) === trash ? rel : undefined
+            return putInto(at, trash, basename(rel), { root, isRight: real => isPlace(real, trash), isIt }) === 'done' ? rel : undefined
         } catch {
             return undefined
         }
@@ -322,19 +444,22 @@ export function renameGuarded(root: string, from: string, to: string, { freeName
         // the folder's real place, and the entry in it: what a link leads to is not what moved
         const now = join(leadsTo(dirname(at)), basename(at))
         try {
-            if (!isFolder(dirname(fromAbs), source)) throw undefined
             const back = entryAt(fromAbs) ? freeName(from) : from
-            const backAbs = join(root, back)
-            putBack(now, backAbs)
-            if (isAt(backAbs)) throw new RefusedMove(swapped(back === from ? 'nothing was moved, so try again' : `it is now ${back}`), from, back === from ? undefined : back)
-            // a script led that folder elsewhere too, and this is another file, which may have been hidden there
-            if (entryAt(backAbs)) toTrash(backAbs, basename(back))
+            const done = putInto(now, dirname(fromAbs), basename(back), { root, isRight: () => isSame(folderAt('.'), source), isIt: isAt })
+            if (typeof done === 'object' && 'lost' in done) throw new RefusedMove(swapped(done.lost.join(' and ')), from)
+            const nowAt = back === from ? undefined : back
+            if (done === 'twice') throw new RefusedMove(swapped(`${from} is ${back === from ? 'at its place' : `now ${back}`}, and still has a second name in the folder that ${dirname(to)} led to`), from, nowAt)
+            if (done === 'done') throw new RefusedMove(swapped(back === from ? 'nothing was moved, so try again' : `it is now ${back}`), from, nowAt)
+            // a script led that folder elsewhere too, and this is another entry, which may have been hidden there
+            if (done.other) toTrash(join(root, back), basename(back), done.other)
         } catch (e) {
             if (e instanceof RefusedMove) throw e
         }
-        const rel = relative(top, now)
+        const last = isAt(now) ? now : isOne ? findIn(top, name, isAt) : undefined
+        if (last === undefined) throw new RefusedMove(swapped(`where ${from} is now cannot be told`), from)
+        const rel = relative(top, last)
         const isInside = rel !== '..' && !rel.startsWith(`..${sep}`)
-        throw new RefusedMove(swapped(`it is now ${isInside ? toPosix(rel) : now}`), from, isInside ? toPosix(rel) : now)
+        throw new RefusedMove(swapped(`it is now ${isInside ? toPosix(rel) : last}`), from, isInside ? toPosix(rel) : last)
     }
 
     /** Takes the entry out of `landed`, where it would be a protected file, and throws. */

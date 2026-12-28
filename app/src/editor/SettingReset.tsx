@@ -29,8 +29,12 @@ const SettingReset: Component<SettingResetProps> = props => {
         const watch = new ResizeObserver(fit)
         watch.observe(box)
         box.addEventListener('scroll', fit, { passive: true })
+        // words typed before it move it
+        const typed = new MutationObserver(fit)
+        typed.observe(box, { subtree: true, childList: true, characterData: true })
         onCleanup(() => {
             watch.disconnect()
+            typed.disconnect()
             box.removeEventListener('scroll', fit)
         })
     })

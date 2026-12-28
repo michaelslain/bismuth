@@ -1,4 +1,4 @@
-import { createEffect, createResource, createRoot, Show, Switch, Match } from 'solid-js'
+import { createEffect, createResource, createRoot, Show, Switch, Match, untrack } from 'solid-js'
 import { readNoteCached, peekNoteCache } from './noteCache'
 import { parseFrontmatter } from '../../core/src/frontmatter'
 import { isBasePath, isBaseText } from '../../core/src/bases/baseFile'
@@ -31,7 +31,8 @@ registerFolderPaths(() =>
         .map(e => e.path),
 )
 // A link to nothing looks it, and follows the tree as notes are made, moved and deleted.
-registerTreeEntries(vaultTree)
+// Untracked: an editor asks while it is built, and would be built again at every change of the tree.
+registerTreeEntries(() => untrack(vaultTree))
 registerTreeFile(treeFile)
 createRoot(() =>
     createEffect(() => {

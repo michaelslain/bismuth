@@ -3,7 +3,7 @@
 // it finds shows in the file where it belongs, with arrows or a dropdown that change it, and the rest fades.
 // A query no setting answers falls through to the bar's plain text search.
 // Outside a search, the line under the caret or the pointer that sets a setting offers its default.
-import { createSignal } from 'solid-js'
+import { createSignal, untrack } from 'solid-js'
 import { isolateHistory } from '@codemirror/commands'
 import { closeSearchPanel, searchPanelOpen } from '@codemirror/search'
 import { EditorState, StateEffect, StateField, type Extension, type Range } from '@codemirror/state'
@@ -378,7 +378,8 @@ export function settingsFind(getSchema: () => Schema): {
             for (const f of state.field(field).plan.found) lines.delete(f.line + 1)
             const marks: Range<Decoration>[] = []
             for (const n of lines) {
-                const reset = lineReset(doc.toString(), n - 1, byId(), themeTokenValue)
+                // untracked: this is read while the editor is built, which would be built again at every changed setting
+                const reset = untrack(() => lineReset(doc.toString(), n - 1, byId(), themeTokenValue))
                 if (!reset) continue
                 const { setting, label } = reset
                 const widget = new SettingWidget(`reset:${setting.id}:${label}`, false, view => (
