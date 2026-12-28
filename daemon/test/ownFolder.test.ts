@@ -89,6 +89,80 @@ test('a cron starts nothing while its folder leads out of the vault, the person 
     expect(JSON.parse(readFileSync(join(out, '.last-fired.json'), 'utf8'))).toHaveProperty('triage')
 })
 
+test('a cron starts nothing from a .daemon that leads to the hidden one of another vault', async () => {
+    const other = join(top, 'other')
+    mkdirSync(join(other, '.daemon/crons'), { recursive: true })
+    writeFileSync(join(other, '.settings'), 'folderVisibility:\n  .daemon: hidden\n')
+    writeFileSync(join(other, '.daemon/crons/triage.md'), '---\nname: triage\non: file-change\nwatch: inbox.md\n---\n\nmine\n')
+    const prior = process.env.BISMUTH_DAEMON_DIR
+    process.env.BISMUTH_DAEMON_DIR = top
+    try {
+        lead(ctx.daemonDir, join(other, '.daemon'))
+        // no list of vaults yet, so nothing hides it
+        expect(isOwnFolder(ctx, ctx.cronsDir)).toBe(true)
+        writeFileSync(join(top, 'vaults.json'), JSON.stringify([ctx.root, other]))
+        expect(isOwnFolder(ctx, ctx.cronsDir)).toBe(false)
+        const [job] = await loadCronJobs(ctx)
+        if (job?.on !== 'file-change') throw new Error('expected a file-change job')
+        let sent = 0
+        cronSeams.send = (async () => {
+            sent++
+            return { result: 'done\nCRON_RESULT: success' }
+        }) as never
+        await fireFileChangeCron(ctx, job, ['a.md'])
+        expect(sent).toBe(0)
+        expect(readdirSync(join(other, '.daemon'))).toEqual(['crons'])
+        expect(readdirSync(join(other, '.daemon/crons'))).toEqual(['triage.md'])
+        // while the rules cannot be read, such as in half a save, the last answer holds
+        const rules = (text: string) => writeFileSync(join(other, '.settings'), text)
+        rules('folderVisibility: [')
+        expect(isOwnFolder(ctx, ctx.cronsDir)).toBe(false)
+        rules('')
+        expect(isOwnFolder(ctx, ctx.cronsDir)).toBe(true)
+        rules('folderVisibility: [')
+        expect(isOwnFolder(ctx, ctx.cronsDir)).toBe(true)
+        // and without one, nothing is written
+        lead(ctx.daemonDir, out)
+        expect(isOwnFolder(ctx, ctx.cronsDir)).toBe(false)
+    } finally {
+        if (prior === undefined) delete process.env.BISMUTH_DAEMON_DIR
+        else process.env.BISMUTH_DAEMON_DIR = prior
+    }
+})
+
+test('nothing is saved in a hidden folder of the vault itself that a link leads to, one put there meanwhile included', async () => {
+    writeFileSync(join(ctx.root, '.settings'), 'folderVisibility:\n  Private: hidden\n')
+    const own = join(ctx.root, 'Private')
+    for (const [at, to] of [[ctx.cronsDir, join(own, 'crons')], [ctx.daemonDir, own]] as const) {
+        mkdirSync(join(own, 'crons'), { recursive: true })
+        rmSync(ctx.daemonDir, { recursive: true, force: true })
+        lead(at, to)
+        expect(() => writeOwn(ctx, ctx.cronsDir, join(ctx.cronsDir, '.last-fired.json'), '{}')).toThrow('leads out')
+        expect(readdirSync(join(own, 'crons'))).toEqual([])
+        // no yes covers a folder of the vault, so none is asked for
+        if (at === ctx.cronsDir) expect(pagesOf(ctx)).toEqual([expect.stringContaining('Delete the link, or repair what cannot be read')])
+    }
+    rmSync(ctx.daemonDir)
+    mkdirSync(ctx.daemonDir)
+    const child = Bun.spawn([process.execPath, join(import.meta.dir, '../../core/test/support/linkSwapper.ts'), ctx.daemonDir, own], { stdout: 'pipe' })
+    try {
+        await child.stdout.getReader().read()
+        let saved = 0
+        for (const end = Date.now() + 1500; Date.now() < end; )
+            try {
+                writeOwn(ctx, ctx.cronsDir, join(ctx.cronsDir, '.last-fired.json'), '{}')
+                saved++
+            } catch {
+                // refused while the link was there
+            }
+        expect(saved).toBeGreaterThan(0)
+        expect(readdirSync(join(own, 'crons'))).toEqual([])
+    } finally {
+        child.kill('SIGKILL')
+        await child.exited
+    }
+}, 15_000)
+
 test('a cron cut off by a restart stays marked while its folder leads out, and nothing is fired again', async () => {
     await fileCron()
     const running = JSON.stringify({ triage: { startedAt: '2026-10-20T00:00:00.000Z' } })

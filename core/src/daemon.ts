@@ -37,7 +37,7 @@ import { isTempPath } from './tempPath'
 import { daemonMachineDir, normalizeVaultEntry, type VaultRegistryEntry } from './vaultRegistry'
 import { isDevVaultRoot } from './devVaultRoot'
 import { writeFileAtomicSync } from './atomicWrite'
-import { isStrayLink } from './strayLink'
+import { assertOwnCrons, inOwnCrons, makeInOwnCrons, type CronFolder } from './ownCrons'
 import { CRON_TEMPLATES, cronFileText } from './cronTemplates'
 import { writeTrigger } from './writeTrigger'
 import { SETTINGS_FILE } from './settings'
@@ -818,27 +818,25 @@ function setEnabled(
     enabled: boolean,
     home: string,
 ): string {
-    const dir = join(home, subdir)
-    const base = resolveDaemonFile(dir, name)
-    if (!base) {
-        const what = subdir === 'crons' ? 'Cron' : 'Process'
-        throw new AppError('ENOENT', `${what} "${name}" not found`, 404)
+    let base: string | null | undefined
+    if (subdir === 'crons')
+        base = inOwnCrons(home, crons => {
+            const found = resolveDaemonFile(crons.dir, name)
+            // A cron's line is edited textually so a seeded cron (dream) still hashes as stock afterwards.
+            if (found) crons.rewrite(`${found}.md`, md => withEnabled(md, enabled))
+            return found
+        })?.done
+    else {
+        base = resolveDaemonFile(join(home, subdir), name)
+        const file = join(home, subdir, `${base}.md`)
+        if (base) {
+            checkOutsideWrite(file, KEEPS)
+            writeChecked(file, setFrontmatterKey(readPlainSync(file), 'enabled', enabled), KEEPS)
+        }
     }
-    const file = join(dir, `${base}.md`)
-    // an agent can leave a link among the crons, not among the processes
-    if (subdir === 'crons' && isStrayLink(dirname(home), `.daemon/crons/${base}.md`))
-        throw new AppError('EINVAL', `the file of cron "${name}" is a link to another file in the vault`, 409)
-    checkOutsideWrite(file, KEEPS)
-    const md = readPlainSync(file)
-    // A cron's line is edited textually so a seeded cron (dream) still hashes as stock afterwards.
-    writeChecked(
-        file,
-        subdir === 'crons'
-            ? withEnabled(md, enabled)
-            : setFrontmatterKey(md, 'enabled', enabled),
-        KEEPS,
-    )
-    return base
+    if (base) return base
+    const what = subdir === 'crons' ? 'Cron' : 'Process'
+    throw new AppError('ENOENT', `${what} "${name}" not found`, 404)
 }
 
 /** Enable/disable a cron by editing its `enabled` frontmatter. The daemon re-reads
@@ -849,6 +847,7 @@ export function setCronEnabled(
     enabled: boolean,
     home: string,
 ): void {
+    assertOwnCrons(home)
     if (
         SEEDED_CRONS.includes(name) &&
         !resolveDaemonFile(join(home, 'crons'), name)
@@ -885,6 +884,7 @@ export function setProcessEnabled(
  * if no cron matches `name`.
  */
 export function runCron(name: string, home: string): void {
+    assertOwnCrons(home)
     const dir = join(home, 'crons')
     const base = resolveDaemonFile(dir, name)
     if (!base) throw new AppError('ENOENT', `Cron "${name}" not found`, 404)
@@ -947,17 +947,16 @@ function createDaemonFile(
             400,
         )
     }
-    const dir = join(home, subdir)
-    const file = join(dir, `${slug}.md`)
-    checkOutsideWrite(file, { ...KEEPS, replaces: true })
-    mkdirSync(dir, { recursive: true })
     const body = placeholderBody(subdir === 'crons' ? 'cron' : 'process', name)
+    const text = `---\n${buildFrontmatterLines().join('\n')}\n---\n\n${body}`
+    const file = join(home, subdir, `${slug}.md`)
     try {
-        writeChecked(
-            file,
-            `---\n${buildFrontmatterLines().join('\n')}\n---\n\n${body}`,
-            { ...KEEPS, replaces: true, flag: 'wx' },
-        )
+        if (subdir === 'crons') makeInOwnCrons(home, `${slug}.md`, crons => crons.create(`${slug}.md`, text))
+        else {
+            checkOutsideWrite(file, { ...KEEPS, replaces: true })
+            mkdirSync(dirname(file), { recursive: true })
+            writeChecked(file, text, { ...KEEPS, replaces: true, flag: 'wx' })
+        }
     } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
             const what = subdir === 'crons' ? 'Cron' : 'Process'
@@ -997,13 +996,13 @@ export function createCronFromTemplate(
 ): { file: string; name: string } {
     const t = CRON_TEMPLATES.find(c => c.id === id)
     if (!t) throw new AppError('ENOENT', `No cron template "${id}"`, 404)
-    const dir = join(home, 'crons')
-    checkOutsideWrite(join(dir, `${t.id}.md`), { replaces: true })
-    mkdirSync(dir, { recursive: true })
-    if (resolveDaemonFile(dir, t.name) || resolveDaemonFile(dir, t.id))
-        throw new AppError('EEXIST', `Cron "${t.name}" already exists`, 409)
+    const write = (crons: CronFolder) => {
+        if (resolveDaemonFile(crons.dir, t.name) || resolveDaemonFile(crons.dir, t.id))
+            throw new AppError('EEXIST', `Cron "${t.name}" already exists`, 409)
+        crons.create(`${t.id}.md`, cronFileText(t, new Date()))
+    }
     try {
-        writeChecked(join(dir, `${t.id}.md`), cronFileText(t, new Date()), { replaces: true, flag: 'wx' })
+        makeInOwnCrons(home, `${t.id}.md`, write)
     } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'EEXIST')
             throw new AppError('EEXIST', `Cron "${t.name}" already exists`, 409)
@@ -1032,15 +1031,18 @@ export function createProcess(name: string, home: string): { file: string } {
  * backup (`.daemon/crons` is on the backup allow-list).
  */
 export function deleteCron(name: string, home: string): void {
-    const dir = join(home, 'crons')
-    const base = resolveDaemonFile(dir, name)
-    if (!base) throw new AppError('ENOENT', `Cron "${name}" not found`, 404)
-    const data = readFrontmatter(join(dir, `${base}.md`))
-    const fm = (typeof data.name === 'string' && data.name) || base
-    const runningMap = readJsonObj(join(dir, '.running.json'))
-    if (runningMap[fm])
-        throw new AppError('EBUSY', `Cron "${name}" is running`, 409)
-    atChecked(join(dir, `${base}.md`), { ...KEEPS, replaces: true }, at => unlinkSync(at))
+    const isDeleted = inOwnCrons(home, ({ dir, remove }) => {
+        const base = resolveDaemonFile(dir, name)
+        if (!base) return false
+        const data = readFrontmatter(join(dir, `${base}.md`))
+        const fm = (typeof data.name === 'string' && data.name) || base
+        const runningMap = readJsonObj(join(dir, '.running.json'))
+        if (runningMap[fm])
+            throw new AppError('EBUSY', `Cron "${name}" is running`, 409)
+        remove(`${base}.md`)
+        return true
+    })
+    if (!isDeleted?.done) throw new AppError('ENOENT', `Cron "${name}" not found`, 404)
 }
 
 /**

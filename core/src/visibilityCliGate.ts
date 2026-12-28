@@ -109,7 +109,7 @@ import {
     type DenyEntry,
     type VisibilityChannel,
 } from './visibility'
-import { followed, leadsToProtected } from './strayLink'
+import { followed, hiddenOutsideCheck, leadsToProtected } from './strayLink'
 import { LEGACY_SETTINGS_FILE, SETTINGS_FILE } from './settings'
 import { readFolderVisibilityResult } from './folderVisibility'
 import { nameFoldFor } from './diskNames'
@@ -927,10 +927,12 @@ async function shutBy(entries: DenyEntry[], vault: string, channel: VisibilityCh
     if (!rules.ok) throw new Error(rules.reason)
     const root = realOrResolved(vault)
     const visible = channel === 'chat' ? isVisibleToChat : isVisibleToDaemon
+    const isOutsideHidden = hiddenOutsideCheck(vault, channel)
     return real => {
         if (isIn(normalizeForCompare(real))) return true
         const rel = relative(root, real)
-        if (!rel || climbsOut(rel) || isAbsolute(rel) || existsSync(real)) return false
+        if (!rel || existsSync(real)) return false
+        if (climbsOut(rel) || isAbsolute(rel)) return isOutsideHidden(dirname(real))
         const folder = dirname(rel).split(sep).join('/')
         // the memory notes go by their own `visibility` alone
         if (`${folder}/`.startsWith('.daemon/memory/')) return false

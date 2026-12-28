@@ -26,7 +26,7 @@ import { allowAlways, allowOnce, canAllowAlways, asksByPage, commandPrint, pageP
 import { assertKeptKnown, changeInKept, checkKeptFile, deleteKept, inKeptFolder, makeKeptFolder, readAllKept, readKept, writeKept } from './keptFolder'
 import { openHere, readHere, SETTLED_MS, type OpenedHere } from './standIn'
 import { hiddenNameCheck, isOwnPlace, isStrayLink } from './strayLink'
-import { frontmatterVisibility } from './visibility'
+import { frontmatterVisibility, leadsTo, normalizeForCompare } from './visibility'
 import { AppError } from './error'
 
 /** One action button on a page — parsed straight from its frontmatter `actions[]`. Presence of
@@ -192,6 +192,8 @@ function deletePageState(vault: string, slug: string): void {
  *  no name in a hidden folder, and one that hides itself only when it certainly has no other name. */
 function pageJudge(root: string, real: string): (file: OpenedHere) => boolean {
     const isOwn = isOwnPlace(root, PAGES, real)
+    // a whole `.daemon` kept elsewhere may be a folder of notes, where one that hides itself is a page only when it says so
+    const isLed = normalizeForCompare(real) !== normalizeForCompare(join(leadsTo(root), PAGES))
     const hasHiddenName = hiddenNameCheck(root, real)
     let hasWaited = false
     /** Asks once more of a page written this very moment. */
@@ -202,9 +204,10 @@ function pageJudge(root: string, real: string): (file: OpenedHere) => boolean {
     }
     return ({ text, stat, isAlone }) => {
         const isPlain = isAlone()
-        if (isOwn && isPlain) return true
         const isOpen = isShown(text)
         if (!isOwn && !isOpen) return false
+        if (isLed && !isOpen && !saysPage(text)) return false
+        if (isOwn && isPlain) return true
         if (isPlain) return true
         if (stat.nlink > 1n && !(isOpen && saysPage(text))) return false
         return (isOpen && hasHiddenName(stat) === false) || (stat.nlink === 1n && isAloneLater(isAlone))

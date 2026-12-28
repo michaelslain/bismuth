@@ -22,12 +22,14 @@ import {
     isDeniedPath,
     isVisibleToChat,
     isVisibleToDaemon,
+    leadsTo,
     resolveFolderVisibility,
     VisibilityUndeterminedError,
     type DenyEntry,
     type VisibilityChannel,
 } from './visibility'
 import { readFolderVisibilityResult } from './folderVisibility'
+import { hiddenOutsideCheck } from './strayLink'
 import { cliGateChannel } from './visibilityCliGate'
 import { realpathLoose } from './realPath'
 import { nameFoldFor } from './diskNames'
@@ -251,7 +253,7 @@ export function agentMemoryDirAllowed(vault: string, dir: string): boolean {
  *
  * A folder is compared the way the vault's disk does: a name in another case or another Unicode form
  * is the same folder, and so is the folder a link on the way leads to (the nearest existing parent is
- * resolved, the rest of the path follows it).
+ * resolved, the rest of the path follows it), also one outside that another vault hides.
  */
 export async function folderRestricted(
     vault: string,
@@ -262,9 +264,11 @@ export async function folderRestricted(
     const visible = channel === 'chat' ? isVisibleToChat : isVisibleToDaemon
     const fold = nameFoldFor(vault)
     const hidden = (dirRel: string) => !visible(resolveFolderVisibility(dirRel, res.map, fold))
+    const isOutsideHidden = hiddenOutsideCheck(vault, channel)
     return dirRel => {
         if (hidden(dirRel)) return true
         const real = vaultRealRel(vault, dirRel)
-        return real !== null && real !== dirRel && hidden(real)
+        if (real !== null && real !== dirRel && hidden(real)) return true
+        return isOutsideHidden(leadsTo(join(vault, dirRel)))
     }
 }

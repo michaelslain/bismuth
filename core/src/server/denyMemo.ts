@@ -6,6 +6,9 @@ import { hiddenBy } from '../visibilityFilter'
 import type { RequestChannel } from '../ownerToken'
 import {
     buildDenyPaths,
+    changedElsewhere,
+    isWithin,
+    leadsTo,
     type DenyEntry,
     type VisibilityChannel,
 } from '../visibility'
@@ -54,14 +57,14 @@ type Held = {
 
 /** Adds to a fresh walk's `list` the notes that were hidden and are not on it any more, while a feed may
  *  still hold what they said: deleting a hidden note must not show it. */
-function withHeld(list: DenyEntry[], held: Held, takenAtStart: Held['taken']): DenyEntry[] {
+function withHeld(list: DenyEntry[], held: Held, takenAtStart: Held['taken'], isShownElsewhere: (entry: DenyEntry) => boolean): DenyEntry[] {
     const listed = new Set(list.map(e => e.rel))
     const taken = takenAtStart ? [...takenAtStart] : []
     for (const [rel, entry] of held.seen) {
         if (listed.has(rel)) continue
         // the feeds follow what changed: a note named there is out of them, and one still on the disk is
         // hidden no more
-        if (takenAtStart && (taken.some(p => rel === p || rel.startsWith(`${p}/`)) || existsSync(entry.abs))) held.seen.delete(rel)
+        if (isShownElsewhere(entry) || (takenAtStart && (taken.some(p => rel === p || rel.startsWith(`${p}/`)) || existsSync(entry.abs)))) held.seen.delete(rel)
         else list.push(entry)
     }
     for (const e of list) if (!e.kind) held.seen.set(e.rel, e)
@@ -123,13 +126,22 @@ export function createDenyEntries(deps: {
         }
 
         const cached = denyPathsMemo.get(channel)
-        if (cached) return cached
+        // no version of this vault goes up with the rules of another one
+        if (cached && !changedElsewhere(await cached)) return cached
+        // another request may have started a new walk meanwhile
+        const newer = denyPathsMemo.get(channel)
+        if (newer && newer !== cached) return newer
 
+        // another vault hides it no more, and it is the same file as when it was listed: nothing changed in this one, so no feed will tell
+        const isShownElsewhere = ({ abs, aliases = [] }: DenyEntry) => {
+            const real = leadsTo(abs)
+            return cached !== undefined && existsSync(real) && !isWithin(real, leadsTo(vault)) && aliases.includes(real)
+        }
         const held = heldBy.get(channel) ?? { seen: new Map(), taken: null }
         heldBy.set(channel, held)
         const taken = held.taken
         const walk: Promise<DenyEntry[]> = buildDenyPaths(vault, channel)
-            .then(list => withHeld(list, held, taken))
+            .then(list => withHeld(list, held, taken, isShownElsewhere))
             .catch(err => {
                 if (denyPathsMemo.get(channel) === walk)
                     denyPathsMemo.delete(channel)

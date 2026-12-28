@@ -82,6 +82,18 @@ describe('vaultSection', () => {
         expect(find(await run(vault), 'vault.pages-link')?.detail).toContain('Keep the link')
     })
 
+    test('an inbox behind two links: the one to remove is named', async () => {
+        const vault = vaultWith({ '.settings': 'folderVisibility:\n  Private: hidden\n', 'Private/pages/a.md': 'mine' })
+        const daemon = join(vault, '.daemon')
+        const away = tempDir('doctor-daemon-')
+        symlinkSync(join(vault, 'Private/pages'), join(away, 'pages'))
+        symlinkSync(away, daemon)
+        expect(find(await run(vault), 'vault.pages-link')?.detail).toStartWith('.daemon/pages leads')
+        rmSync(daemon)
+        symlinkSync(join(vault, 'Private'), daemon)
+        expect(find(await run(vault), 'vault.pages-link')?.detail).toStartWith('.daemon leads')
+    })
+
     test('a daemon folder that a link leads out: warn with the command that allows it, until it is allowed', async () => {
         const vault = vaultWith({ '.daemon/processes/p.md': '', '.daemon/logs/x': '' })
         const out = realpathSync(tempDir('doctor-crons-'))

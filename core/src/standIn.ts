@@ -3,6 +3,7 @@
 // that stands in a folder keeps that very folder, whatever its path leads to by then, and the system says where it is.
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync, type BigIntStats } from 'node:fs'
 import { parse, resolve } from 'node:path'
+import { NO_WAIT } from '@bismuth/memory'
 
 /** Run `work` with this process standing in `dir`, so that a bare file name there is one in that folder. It is given
  *  the folder's real place. A bare folder name is one in the folder already stood in, whatever its path leads to by
@@ -65,9 +66,10 @@ export function openHere(name: string): OpenedHere {
     for (let i = 0; i < READ_TRIES; i++) {
         const seen = lstatSync(name, { bigint: true })
         if (!seen.isFile()) throw new Error(`${name} is not a file`)
-        const fd = openSync(name, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+        const fd = openSync(name, constants.O_RDONLY | NO_WAIT | (constants.O_NOFOLLOW ?? 0))
         try {
             const stat = fstatSync(fd, { bigint: true })
+            if (!stat.isFile()) continue
             // Windows has no O_NOFOLLOW, so a link put there since shows by the file it leads to
             if (constants.O_NOFOLLOW || (stat.ino === seen.ino && stat.dev === seen.dev)) {
                 const text = readFileSync(fd, 'utf8')

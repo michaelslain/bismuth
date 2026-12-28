@@ -76,9 +76,10 @@ const stateDir = (vault: string) => join(vault, '.daemon', 'state')
 function dropNotes(): void {
     for (const name of readdirSync('.').filter(isNotes)) {
         try {
-            rmSync(name, { force: true })
+            // a folder in its place, left here, would make every later change the person's
+            rmSync(name, { force: true, recursive: true })
         } catch {
-            /* a folder of that name holds no notes */
+            /* the others still go */
         }
     }
 }
@@ -215,15 +216,18 @@ export function recordingStarted(vault: string, id: string): void {
 
 /** A run stopped recording. The last one out clears the notes. */
 export function recordingEnded(vault: string, id: string): void {
-    inDaemonFolder(vault, recDir(vault), () => rmSync(id, { force: true }))
-    inDaemonFolder(vault, stateDir(vault), () => {
+    // one that began there is taken away whatever the rules say by now: left behind, it would have each save noted there
+    const isThere = isMarker(join(recDir(vault), id))
+    inDaemonFolder(vault, recDir(vault), () => rmSync(id, { force: true }), isThere)
+    const clear = () => {
         try {
             rmdirSync(RECORDING) // fails while another run is still recording
             dropNotes()
         } catch {
             /* another run is recording, or the folder is already gone */
         }
-    })
+    }
+    inDaemonFolder(vault, stateDir(vault), clear, isThere)
 }
 
 /** Forget every recording and every note: the daemon calls it when it starts, since a run that was
@@ -297,18 +301,20 @@ let counter = 0
 const noteId = () => `${process.pid}-${(counter += 1)}-${Math.random().toString(36).slice(2, 6)}`
 
 function append(vault: string, o: object): void {
-    try {
-        inDaemonFolder(vault, stateDir(vault), () => {
-            for (const file of [WRITES, SHARED_WRITES]) {
-                if (lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(file)
-                const fd = openAt(file, true, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND)
-                try {
-                    writeFileSync(fd, `${JSON.stringify(o)}\n`)
-                } finally {
-                    closeSync(fd)
-                }
+    const add = () => {
+        for (const file of [WRITES, SHARED_WRITES]) {
+            if (lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(file)
+            const fd = openAt(file, true, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND)
+            try {
+                writeFileSync(fd, `${JSON.stringify(o)}\n`)
+            } finally {
+                closeSync(fd)
             }
-        })
+        }
+    }
+    try {
+        // a save left out here would count as the run's own change, and be undone with it
+        inDaemonFolder(vault, stateDir(vault), add, true)
     } catch {
         /* the state folder vanished with the last recording: nothing is listening */
     }
@@ -437,8 +443,9 @@ function noteLines(vault: string): string[] | null {
     for (const name of names.filter(isNotes)) {
         try {
             const path = join(dir, name)
-            // a folder or a pipe of that name holds no notes
-            if (statSync(path).isFile()) lines.push(...readPlainSync(path).split('\n'))
+            // with a folder or a pipe in its place, a save could not be noted
+            if (!statSync(path).isFile()) return null
+            lines.push(...readPlainSync(path).split('\n'))
         } catch (e) {
             if (!isGone(e)) return null // gone: with the last recording
         }
@@ -448,8 +455,8 @@ function noteLines(vault: string): string[] | null {
 
 /** The notes whose range meets `fromMs`..`toMs` (inclusive). One still open counts until it ends. */
 function notesBetween(vault: string, fromMs: number, toMs: number): Note[] {
+    const anything: Note[] = [{ b: fromMs, e: toMs, p: [''] }]
     // led out since the run began, so no save was noted: any change may be the person's
-    const anything = [{ b: fromMs, e: toMs, p: [''] }]
     if (!isDaemonFolder(vault, stateDir(vault))) return anything
     const lines = noteLines(vault)
     if (!lines) return anything

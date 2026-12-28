@@ -34,7 +34,7 @@ import type { GateFeatures, GateModel, GateTraceRow } from './sourceGate'
 import { hasTimeRefs, timeRecall } from './timeRecall'
 import type { TimeApi, TimeRecallResult } from './timeRecall'
 import { loadShownNotes } from './shownMemory'
-import { resolveDenyPlan } from './visibility'
+import { changedElsewhere, resolveDenyPlan } from './visibility'
 import type { DenyPlan } from './visibility'
 import { readDaemonEnabledSync } from './settings'
 
@@ -1024,10 +1024,14 @@ export function createRecallService(deps: RecallDeps): {
 
 const denyPlans = new Map<string, { at: number; p: Promise<DenyPlan> }>()
 /** The deny plan walks every frontmatter in the vault: share one per vault and channel for 30 s. */
-const denyPlanFor = (vault: string, ch: 'chat' | 'daemon') => {
+const denyPlanFor = async (vault: string, ch: 'chat' | 'daemon'): Promise<DenyPlan> => {
     const k = `${vault}|${ch}`
     const hit = denyPlans.get(k)
-    if (hit && Date.now() - hit.at < 30_000) return hit.p
+    if (hit && Date.now() - hit.at < 30_000) {
+        const plan = await hit.p
+        // the watcher tells of this vault alone
+        if (!plan.determined || !changedElsewhere(plan.entries)) return plan
+    }
     const p = resolveDenyPlan(vault, ch)
     denyPlans.set(k, { at: Date.now(), p })
     p.catch(() => denyPlans.delete(k))

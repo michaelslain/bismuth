@@ -173,7 +173,7 @@ Ids are unique within a report. The human report pads the id column to at most 3
 | `vault.settings-link` | An error: `.settings`, or the older `settings.yaml` in use, is a link that leads to nothing, to an empty file or to a folder with no settings in it, so the app runs on defaults and agents are refused. | none |
 | `vault.settings-retired-keys` | `.settings` carries keys the schema does not define. | reconciles the file (safe) |
 | `vault.pages-link` | `.daemon/pages` is a link to a folder of notes, or to one that cannot be told from a hidden folder of this vault or another, so the inbox is empty. | none |
-| `vault.daemon-folder-link` | A folder the daemon keeps files in, such as `.daemon/crons`, is a link that leads out of the vault, so what needs it waits. The line gives the `bismuth link-writes allow` command that allows it. | none |
+| `vault.daemon-folder-link` | A folder the daemon keeps files in, such as `.daemon/crons`, is a link that leads out of the vault, or all of `.daemon` is one to a hidden folder, so what needs it waits. The line gives the `bismuth link-writes allow` command that allows it. | none |
 | `vault.pages-second-name` | A page has a second name on the disk, and a hidden folder that may hold it cannot be read, so the inbox leaves the page out. | none |
 | `vault.task-syntax` | Notes use the old emoji task syntax. | converts them to bracketed fields (safe) |
 | `vault.base-views-list` | Bases use a one-entry `views:` list. | rewrites each flat (destructive) |

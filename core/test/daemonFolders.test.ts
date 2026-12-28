@@ -3,7 +3,8 @@ import { expect, test } from 'bun:test'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { beginUserWrite, clearRecordings, noteUserWrite, othersWroteBetween, recordingEnded, recordingStarted, userWritesBetween } from '../src/daemonRuns/userWrites'
-import { foldersLedOut } from '../src/daemonFolders'
+import { foldersLedOut, isLedInside } from '../src/daemonFolders'
+import { isInLinkedDaemon } from '../src/strayLink'
 import { machineDenyPaths } from '../src/visibility'
 import { allowAlways, outsideWritesFile } from '../src/outsideWriteStore'
 import { tempDir } from './helpers'
@@ -95,6 +96,99 @@ test('a state folder led to a folder of the vault loses only the markers there',
     clearRecordings(vault)
     noteUserWrite(vault, ['a.md'])
     expect(readdirSync(join(vault, 'Private/recording')).sort()).toEqual(['TODO', 'Total', 'empty.md', 'song.md'])
+})
+
+test('a whole .daemon that leads to a hidden folder is not written in, and is named once', () => {
+    const { vault, out } = setup()
+    mkdirSync(join(vault, 'Private'))
+    writeFileSync(join(vault, '.settings'), 'folderVisibility:\n  Private: hidden\n')
+    const daemon = join(vault, '.daemon')
+    rmSync(daemon, { recursive: true })
+    symlinkSync(join(vault, 'Private'), daemon)
+    expect(() => recordingStarted(vault, 'run')).toThrow('leads out of the vault')
+    expect(readdirSync(join(vault, 'Private'))).toEqual([])
+    expect(foldersLedOut(vault)).toEqual(['.daemon'])
+    expect(isLedInside(vault, '.daemon')).toBe(true)
+    expect(isInLinkedDaemon(vault, join(daemon, 'locks/a'))).toBe(false)
+    rmSync(daemon)
+    symlinkSync(out, daemon)
+    expect(foldersLedOut(vault)).toEqual([])
+    expect(isInLinkedDaemon(vault, join(daemon, 'locks/a'))).toBe(true)
+})
+
+test('a save during a run is noted whatever the rules of another vault say meanwhile', () => {
+    const { vault, out } = setup()
+    const other = realpathSync(tempDir('daemon-other-'))
+    const prior = process.env.BISMUTH_DAEMON_DIR
+    process.env.BISMUTH_DAEMON_DIR = realpathSync(tempDir('daemon-machine-'))
+    try {
+        writeFileSync(join(process.env.BISMUTH_DAEMON_DIR, 'vaults.json'), JSON.stringify([vault, other]))
+        rmSync(join(vault, '.daemon'), { recursive: true })
+        symlinkSync(out, join(vault, '.daemon'))
+        // as the daemon left it, which could still tell
+        mkdirSync(join(out, 'state/recording'), { recursive: true })
+        writeFileSync(join(out, 'state/recording/run'), `${Date.now()} ${process.pid}`)
+
+        writeFileSync(join(other, '.settings'), 'folderVisibility: [')
+        noteUserWrite(vault, ['a.md'])
+        expect(readFileSync(join(out, 'state/user-writes.jsonl'), 'utf8')).toContain('a.md')
+        // no run begins there, but one that did keeps the save apart from its own changes
+        expect(() => recordingStarted(vault, 'other')).toThrow('leads out of the vault')
+        rmSync(join(out, 'state/user-writes.jsonl'))
+        symlinkSync(out, join(other, 'Private'))
+        writeFileSync(join(other, '.settings'), 'folderVisibility:\n  Private: hidden\n')
+        expect(() => recordingStarted(vault, 'other')).toThrow('leads out of the vault')
+        noteUserWrite(vault, ['b.md'])
+        const hiding = readFileSync(join(other, '.settings'))
+        writeFileSync(join(other, '.settings'), '')
+        expect(othersWroteBetween(vault, 'run', 0, Date.now())('b.md')).toBe(true)
+        expect(othersWroteBetween(vault, 'run', 0, Date.now())('c.md')).toBe(false)
+        // the run ends while the folder is hidden: nothing of it stays, and no save is noted there any more
+        writeFileSync(join(other, '.settings'), hiding)
+        recordingEnded(vault, 'none')
+        expect(existsSync(join(out, 'state/recording/run'))).toBe(true)
+        recordingEnded(vault, 'run')
+        noteUserWrite(vault, ['d.md'])
+        expect(readdirSync(join(out, 'state'))).toEqual([])
+    } finally {
+        if (prior === undefined) delete process.env.BISMUTH_DAEMON_DIR
+        else process.env.BISMUTH_DAEMON_DIR = prior
+    }
+})
+
+test.skipIf(process.platform === 'win32')('a named pipe in place of the saved switches is an answer at once', () => {
+    const { vault } = setup()
+    mkdirSync(join(vault, '.daemon/crons'))
+    Bun.spawnSync(['mkfifo', join(vault, '.daemon/crons/.seed-enabled.json')])
+    const code = `import { pendingEnabled } from '${join(import.meta.dir, '../src/seededCronSwitch.ts')}'; console.log(String(pendingEnabled('${vault}/.daemon', 'dream')))`
+    const child = Bun.spawnSync([process.execPath, '-e', code], { timeout: 20_000, killSignal: 'SIGKILL' })
+    expect(child.stdout.toString().trim()).toBe('undefined')
+}, 30_000)
+
+test('with something else in place of the notes, any change may be the person\'s', () => {
+    const { vault, state } = setup()
+    recordingStarted(vault, 'run')
+    expect(othersWroteBetween(vault, 'run', 0, Date.now())('a.md')).toBe(false)
+    rmSync(join(state, 'user-writes.jsonl'), { force: true })
+    mkdirSync(join(state, 'user-writes.jsonl'))
+    noteUserWrite(vault, ['a.md'])
+    expect(othersWroteBetween(vault, 'run', 0, Date.now())('a.md')).toBe(true)
+})
+
+test('with a folder in place of this process\'s own notes too, any change may be the person\'s', () => {
+    const { vault, state } = setup()
+    recordingStarted(vault, 'run')
+    noteUserWrite(vault, ['b.md'])
+    const names = readdirSync(state).filter(n => n.startsWith('user-writes'))
+    expect(names.length).toBe(2)
+    for (const n of names) {
+        rmSync(join(state, n))
+        mkdirSync(join(state, n))
+    }
+    noteUserWrite(vault, ['a.md'])
+    expect(othersWroteBetween(vault, 'run', 0, Date.now())('a.md')).toBe(true)
+    recordingEnded(vault, 'run')
+    expect(readdirSync(state).filter(n => n.startsWith('user-writes'))).toEqual([])
 })
 
 test('what a running cron found is closed to agents', () => {

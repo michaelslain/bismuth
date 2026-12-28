@@ -12,12 +12,10 @@
 //     migrateDreamSwitch copies that value into dream.md (or the saved choice) once; core's
 //     reconcileSettings calls it before pruning the key, and the daemon calls it before seeding,
 //     because either process can reach an upgraded vault first.
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { readPlainSync } from '@bismuth/memory'
 import { dirname, join } from 'node:path'
-import { writeFileAtomicSync } from './atomicWrite'
-import { writeChecked } from './checkedWrite'
-import { checkOutsideWrite } from './outsideWrite'
+import { inOwnCrons, isOwnCrons, makeInOwnCrons } from './ownCrons'
 import { isStrayLink } from './strayLink'
 
 /** Crons the daemon seeds into every vault (daemon/src/daemon/defaultCrons.ts; a daemon test pins
@@ -77,7 +75,7 @@ function pendingPath(home: string): string {
 
 function readPending(home: string): Record<string, boolean> {
     try {
-        const parsed = JSON.parse(readFileSync(pendingPath(home), 'utf8'))
+        const parsed = JSON.parse(readPlainSync(pendingPath(home)))
         if (!parsed || typeof parsed !== 'object') return {}
         const out: Record<string, boolean> = {}
         for (const [k, v] of Object.entries(parsed))
@@ -89,10 +87,9 @@ function readPending(home: string): Record<string, boolean> {
 }
 
 function writePending(home: string, pending: Record<string, boolean>): void {
-    checkOutsideWrite(pendingPath(home), { replaces: true, ahead: true })
-    mkdirSync(join(home, 'crons'), { recursive: true })
+    const text = JSON.stringify(pending, null, 2) + '\n'
     // by a rename, which takes the place of a link and does not write through it
-    writeFileAtomicSync(pendingPath(home), JSON.stringify(pending, null, 2) + '\n', { check: { replaces: true } })
+    makeInOwnCrons(home, PENDING_ENABLED_FILE, crons => crons.replace(PENDING_ENABLED_FILE, text))
 }
 
 /** Save the switch for a seeded cron whose file the daemon has not written yet (`home` is the
@@ -122,10 +119,11 @@ export function takePendingEnabled(home: string, name: string): boolean | undefi
  * the setting alone held it on or off. With no dream.md yet, a `true` is saved for the daemon to
  * apply when it writes the file (a missing or `false` setting matches the stock `enabled: false`).
  * A dream.md that already has the line is left alone, so this runs once per vault. Returns whether
- * it wrote anything. `home` is the vault's `.daemon` dir.
+ * it wrote anything, which it does in no folder of notes that a link leads the crons to. `home` is the vault's `.daemon` dir.
  */
 export function migrateDreamSwitch(home: string, legacyOn: boolean): boolean {
     const file = join(home, 'crons', 'dream.md')
+    if (!isOwnCrons(home)) return false
     if (existsSync(file)) {
         let md: string
         try {
@@ -135,7 +133,7 @@ export function migrateDreamSwitch(home: string, legacyOn: boolean): boolean {
         }
         // a link to another file of the vault is no cron of the person's, and that file is not one to change
         if (enabledLine(md) !== undefined || isStrayLink(dirname(home), '.daemon/crons/dream.md')) return false
-        writeChecked(file, withEnabled(md, legacyOn))
+        inOwnCrons(home, crons => crons.rewrite('dream.md', text => (enabledLine(text) === undefined ? withEnabled(text, legacyOn) : text)))
         return true
     }
     if (!legacyOn || pendingEnabled(home, 'dream') !== undefined) return false

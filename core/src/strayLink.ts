@@ -5,7 +5,7 @@ import { existsSync, lstatSync, readdirSync, readlinkSync, statSync, type Dirent
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import { readFolderVisibilitySync } from './folderVisibility'
 import { readRegisteredVaultRoots, registeredVaultRoots } from './vaultRegistry'
-import { AGENT_PROTECTED_PATHS, leadsTo, normalizeForCompare, type Visibility } from './visibility'
+import { AGENT_PROTECTED_PATHS, inAgentSandbox, isVisibleToChannel, leadsTo, normalizeForCompare, type Visibility, type VisibilityChannel } from './visibility'
 
 /** Both in the form of {@link normalizeForCompare}, which has `/` between names on every system. */
 const isWithin = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`)
@@ -149,7 +149,8 @@ const KEPT_FOLDERS = ['.daemon', '.daemon/pages', '.daemon/pages/.state', '.daem
 /** As many entries as a walk of the hidden folders looks at. */
 const MAX_ENTRIES = 200_000
 
-type HiddenPlaces = { folders: string[]; files: string[] }
+/** `folders` and `files` in the form of {@link normalizeForCompare}, `places` both as the disk spells them. */
+type HiddenPlaces = { folders: Set<string>; files: Set<string>; places: Set<string> }
 
 /** What a walk of the hidden folders does besides. */
 type HiddenWalk = {
@@ -161,7 +162,12 @@ type HiddenWalk = {
     onFile?: (path: string) => void
     /** A real folder that is passed by. */
     except?: string
+    /** Leaves out the rules on the `.daemon` of the vault and on folders in it. */
+    isDaemonLeftOut?: boolean
 }
+
+/** Whether `folder`, as a rule has it, is the `.daemon` of the vault or in it. */
+const isDaemonName = (folder: string) => isWithin(normalizeForCompare(folder), '.daemon')
 
 /** The hidden folders of the vault at `root`, and the places outside it that they lead to: such a folder that is a link
  *  itself, each link in one, and each link in what those lead to. A folder is hidden with all that is in it, a file by
@@ -176,7 +182,7 @@ function hiddenPlaces(root: string, walk: HiddenWalk = {}): HiddenPlaces | undef
     }
 }
 
-function walkHidden(root: string, { askedBy, counts = () => true, onFile, except }: HiddenWalk): HiddenPlaces | undefined {
+function walkHidden(root: string, { askedBy, counts = () => true, onFile, except, isDaemonLeftOut }: HiddenWalk): HiddenPlaces | undefined {
     const rules = readFolderVisibilitySync(root)
     if (!rules.ok) return undefined
     const top = normalizeForCompare(leadsTo(root))
@@ -192,16 +198,30 @@ function walkHidden(root: string, { askedBy, counts = () => true, onFile, except
     const nestedKept = nested.flatMap(v => keptIn(join(root, relative(leadsTo(root), v))).filter(k => !k.endsWith('/.daemon')))
     const kept = [...ownKept, ...nestedKept]
     // where the app keeps files of its own, which are hidden from the vault around it and from any other all the same
+    const ownCrons = normalizeForCompare(join(root, '.daemon/crons'))
     const isExempt = (path: string, real: string) => {
         const at = normalizeForCompare(path)
+        // no notes to share with another vault, but the person's own arrangement in this one
+        if (at === ownCrons && askedBy === undefined && onFile === undefined) return true
         return kept.includes(at) && !(isOfVault(real) && askedBy !== undefined)
     }
     // a vault in a hidden folder of the one around it goes by its own rules
     const passed = [askedBy, except].flatMap(p => (p === undefined ? [] : [normalizeForCompare(leadsTo(p))]))
+    // the sandbox of an agent's own shell shuts what the core that started it found hidden, and what that leads to with it.
+    // Only a sandbox answers EPERM. A caller that has to see each file is told that it cannot
+    const unlessShut = <T>(look: () => T, shut: T): T => {
+        try {
+            return look()
+        } catch (e) {
+            if (onFile === undefined && (e as NodeJS.ErrnoException).code === 'EPERM' && inAgentSandbox()) return shut
+            throw e
+        }
+    }
     const folders = new Set<string>()
     const files = new Set<string>()
+    const places = new Set<string>()
     const seen = new Set<string>()
-    const hidden = Object.entries(rules.map).flatMap(([folder, level]) => (counts(level) ? [folder] : []))
+    const hidden = Object.entries(rules.map).flatMap(([folder, level]) => (counts(level) && !(isDaemonLeftOut && isDaemonName(folder)) ? [folder] : []))
     const withTrash = hidden.length > 0 && (askedBy !== undefined || onFile !== undefined)
     const queue = hidden.map(folder => ({ path: join(root, folder), isTrash: false }))
     if (withTrash) queue.push({ path: join(root, '.trash'), isTrash: true })
@@ -210,20 +230,21 @@ function walkHidden(root: string, { askedBy, counts = () => true, onFile, except
         const { path, isTrash } = next
         const real = leadsTo(path)
         const isKept = kept.includes(normalizeForCompare(path))
+        const isCounted = !isExempt(path, real)
         // a folder reached as the app's own is still a hidden one when a hidden link leads there too
-        const visit = `${isKept}:${isTrash}:${real}`
+        const visit = `${isKept}:${isCounted}:${isTrash}:${real}`
         if (seen.has(visit) || passed.includes(normalizeForCompare(real))) continue
         seen.add(visit)
-        const isCounted = !isExempt(path, real)
         if (isCounted) {
-            if (isFile(real)) {
+            places.add(real)
+            if (unlessShut(() => isFile(real), false)) {
                 files.add(normalizeForCompare(real))
                 onFile?.(real)
                 continue
             }
             folders.add(normalizeForCompare(real))
         }
-        for (const e of listed(real)) {
+        for (const e of unlessShut(() => listed(real), [])) {
             if (++entries > MAX_ENTRIES) return undefined
             // the vault itself may be in a folder that one of its own leads to
             const at = join(isKept || isInside(real) ? path : real, e.name)
@@ -233,7 +254,7 @@ function walkHidden(root: string, { askedBy, counts = () => true, onFile, except
             if (isNext) queue.push({ path: at, isTrash })
         }
     }
-    return { folders: [...folders], files: [...files] }
+    return { folders, files, places }
 }
 
 /** The vaults this machine knows besides the one at `root`. Undefined when the list of them, or one of them, cannot be
@@ -252,42 +273,85 @@ function otherVaults(root: string): string[] | undefined {
 
 /** How long what another vault hides is remembered: it takes a walk of its hidden folders, and the inbox is read every few
  *  seconds. A changed rule counts at once, and so does a hidden folder that leads elsewhere; a new link deep in one may
- *  take this long. */
+ *  take this long. That it cannot be told is remembered for a moment only, since the person may be repairing it. */
 const REMEMBER_MS = 10_000
+const REMEMBER_UNKNOWN_MS = 1_000
+type RememberedWalk = Pick<HiddenWalk, 'askedBy' | 'counts' | 'isDaemonLeftOut'>
 const remembered = new Map<string, { basis: string; until: number; hidden: HiddenPlaces | undefined }>()
 
-function hiddenInOther(other: string, askedBy: string, counts?: (level: Visibility) => boolean): HiddenPlaces | undefined {
-    const rules = readFolderVisibilitySync(other)
+/** {@link hiddenPlaces} of the vault at `of`, remembered. Without the rules on its `.daemon` when `isDaemonLeftOut`. */
+function rememberedHidden(of: string, { askedBy, counts = () => true, isDaemonLeftOut = false }: RememberedWalk = {}): HiddenPlaces | undefined {
+    const rules = readFolderVisibilitySync(of)
     if (!rules.ok) return undefined
-    const meant = Object.entries(rules.map).filter(([, level]) => !counts || counts(level))
-    if (meant.length === 0) return { folders: [], files: [] }
-    const key = JSON.stringify([askedBy, other, meant.map(([folder]) => folder)])
-    const basis = JSON.stringify(meant.map(([folder]) => leadsTo(join(other, folder))))
+    const meant = Object.entries(rules.map).filter(([folder, level]) => counts(level) && !(isDaemonLeftOut && isDaemonName(folder)))
+    if (meant.length === 0) return { folders: new Set(), files: new Set(), places: new Set() }
+    const key = JSON.stringify([askedBy, of, isDaemonLeftOut, meant.map(([folder]) => folder)])
+    const basis = JSON.stringify(meant.map(([folder]) => leadsTo(join(of, folder))))
     const last = remembered.get(key)
-    if (last?.hidden && last.basis === basis && Date.now() < last.until) return last.hidden
-    const hidden = hiddenPlaces(other, { askedBy, counts })
+    if (last && last.basis === basis && Date.now() < last.until) return last.hidden
+    const hidden = hiddenPlaces(of, { askedBy, counts, isDaemonLeftOut })
     for (const [k, { until }] of remembered) if (until <= Date.now()) remembered.delete(k)
-    remembered.set(key, { basis, until: Date.now() + REMEMBER_MS, hidden })
+    remembered.set(key, { basis, until: Date.now() + (hidden ? REMEMBER_MS : REMEMBER_UNKNOWN_MS), hidden })
     return hidden
 }
 
-/** Whether the folder at `at`, in the form of {@link normalizeForCompare}, is in a hidden one or holds a hidden file. */
-const isAmong = (at: string, { folders, files }: HiddenPlaces): boolean =>
-    folders.some(p => isWithin(at, p)) || files.some(p => p === at || p.slice(0, p.lastIndexOf('/')) === at)
+/** Whether the file or folder at `at`, in the form of {@link normalizeForCompare}, is a hidden one or in one. */
+function isHiddenAt(at: string, { folders, files }: HiddenPlaces): boolean {
+    if (files.has(at)) return true
+    for (let p = at; p !== ''; p = p.slice(0, Math.max(0, p.lastIndexOf('/')))) if (folders.has(p)) return true
+    return false
+}
+
+/** Whether the folder at `at` is hidden so, or holds a hidden file. */
+const isAmong = (at: string, hidden: HiddenPlaces): boolean =>
+    isHiddenAt(at, hidden) || [...hidden.files].some(p => p.slice(0, p.lastIndexOf('/')) === at)
 
 /** Whether a rule of another vault that this machine knows hides the folder at `real`: the notes there are the person's,
  *  whichever vault they were hidden in. Undefined when that cannot be told of one of them. `counts` for the levels meant. */
 export const hiddenByOtherVault = (vault: string, real: string, counts?: (level: Visibility) => boolean): boolean | undefined =>
-    otherVaultsCheck(vault, counts)(real)
+    otherVaultsCheck(vault, counts).isHidden(real)
 
-/** {@link hiddenByOtherVault} for many folders at once: the rules are read one time. */
-export function otherVaultsCheck(vault: string, counts?: (level: Visibility) => boolean): (real: string) => boolean | undefined {
+export type OtherVaults = {
+    isHidden: (real: string, holds?: boolean) => boolean | undefined
+    /** The real places of the hidden folders and files, none of them in another. Undefined when that cannot be told. */
+    places: () => string[] | undefined
+}
+
+/** {@link hiddenByOtherVault} for many places at once: the rules are read one time. A file is asked about, or a folder
+ *  that may hold a hidden file and be none, with `holds` off. */
+export function otherVaultsCheck(vault: string, counts?: (level: Visibility) => boolean): OtherVaults {
     const root = resolve(vault)
-    const hidden = otherVaults(root)?.map(other => hiddenInOther(other, root, counts))
-    return real => {
+    const hidden = otherVaults(root)?.map(other => rememberedHidden(other, { askedBy: root, counts }))
+    const isHidden = (real: string, holds = true) => {
         const at = normalizeForCompare(real)
-        if (hidden?.some(h => h !== undefined && isAmong(at, h))) return true
+        if (hidden?.some(h => h !== undefined && (holds ? isAmong : isHiddenAt)(at, h))) return true
         return hidden?.every(h => h !== undefined) ? false : undefined
+    }
+    const places = () => {
+        const found: string[] = []
+        for (const h of hidden ?? [undefined]) {
+            if (h === undefined) return undefined
+            found.push(...h.places)
+        }
+        // what is in a folder comes right after it
+        let last: string | undefined
+        const outer = found.map(p => p + sep).sort().filter(p => {
+            if (last !== undefined && p.startsWith(last)) return false
+            last = p
+            return true
+        })
+        return outer.map(p => p.slice(0, -1))
+    }
+    return { isHidden, places }
+}
+
+/** Tells of a folder outside `vault` whether another vault hides it from `channel`, or may. */
+export function hiddenOutsideCheck(vault: string, channel: VisibilityChannel): (real: string) => boolean {
+    const top = normalizeForCompare(leadsTo(resolve(vault)))
+    let others: OtherVaults | undefined
+    return real => {
+        if (isWithin(normalizeForCompare(real), top)) return false
+        return (others ??= otherVaultsCheck(vault, level => !isVisibleToChannel(level, channel))).isHidden(real, false) !== false
     }
 }
 
@@ -321,21 +385,42 @@ export function isProtectedPlace(vault: string, real: string): boolean {
 /** The vault and its `.daemon`, which the person may keep elsewhere. */
 const topsOf = (root: string) => [root, join(root, '.daemon')]
 
-/** Whether `real` is where `rel` is by its name, with no link on the way but one that is the vault or its `.daemon`. */
+/** Whether `real` is where `rel` is by its name below `top`, with no link on the way but `top` itself. */
+function isByName(root: string, top: string, rel: string, real: string): boolean {
+    const inner = relative(top, join(root, rel))
+    return !inner.startsWith('..') && normalizeForCompare(join(leadsTo(top), inner)) === normalizeForCompare(real)
+}
+
+type PlaceKind = 'own' | 'stray' | 'unknown'
+
+/** What `real`, a place that a name in the `.daemon` of the vault was found to lead to, is. `own` in the vault's own
+ *  `.daemon`, and in one that the person keeps elsewhere; `stray` in a hidden folder, where a script can have led a link.
+ *  It goes by `real` alone: where the `.daemon` leads may be another place by now. */
+export function daemonPlaceKind(vault: string, real: string): PlaceKind {
+    const root = resolve(vault)
+    if (isWithin(normalizeForCompare(real), normalizeForCompare(join(leadsTo(root), '.daemon')))) return 'own'
+    // a rule of the vault for its own `.daemon` hides what is in it by its name, which is no link to a hidden folder
+    const hidden = rememberedHidden(root, { isDaemonLeftOut: true })
+    if (hidden && isAmong(normalizeForCompare(real), hidden)) return 'stray'
+    const byOther = hiddenByOtherVault(root, real)
+    if (byOther) return 'stray'
+    return hidden && byOther === false ? 'own' : 'unknown'
+}
+
+/** Whether `real` is where `rel` is by its name, with no link on the way but one that is the vault, or a `.daemon` that
+ *  the person keeps elsewhere. */
 export const isOwnPlace = (root: string, rel: string, real: string): boolean =>
-    topsOf(root).some(top => {
-        const inner = relative(top, join(root, rel))
-        return !inner.startsWith('..') && normalizeForCompare(join(leadsTo(top), inner)) === normalizeForCompare(real)
-    })
+    isByName(root, root, rel, real) || (isByName(root, join(root, '.daemon'), rel, real) && daemonPlaceKind(root, real) === 'own')
 
 /** What `real`, where the folder `rel` of the vault leads, is to the app. `stray`: another place of the same vault, a
  *  hidden one outside it, whichever vault this machine knows hides it, a folder outside that holds a hidden file, or a
  *  protected file of any vault. `own`: its place
- *  by its name, or any other place outside, which is the person's own arrangement, as is a `.daemon` kept elsewhere.
- *  `unknown`: a place outside, while what is hidden cannot be told. */
-export function placeKind(vault: string, rel: string, real: string): 'own' | 'stray' | 'unknown' {
+ *  by its name, or any other place outside, which is the person's own arrangement, as is a `.daemon` kept elsewhere in no
+ *  hidden folder. `unknown`: a place outside, while what is hidden cannot be told. */
+export function placeKind(vault: string, rel: string, real: string): PlaceKind {
     const root = resolve(vault)
-    if (isOwnPlace(root, rel, real)) return 'own'
+    if (isByName(root, root, rel, real)) return 'own'
+    if (isByName(root, join(root, '.daemon'), rel, real)) return daemonPlaceKind(root, real)
     const at = normalizeForCompare(real)
     if (topsOf(root).some(top => isWithin(at, normalizeForCompare(leadsTo(top))))) return 'stray'
     if (isProtectedPlace(root, real)) return 'stray'
@@ -414,10 +499,12 @@ export function landsOnProtected(vault: string, landing: string, places: () => s
     return /\/(\.settings|\.daemon(\/processes)?)$/.test(lands)
 }
 
-/** Whether `path` is in a `.daemon` that the person keeps elsewhere as a whole, with no other link on the way. */
+/** Whether `path` is in a `.daemon` that the person keeps elsewhere as a whole, with no other link on the way. One that leads
+ *  to a hidden folder is not theirs. */
 export function isInLinkedDaemon(root: string, path: string): boolean {
     const daemon = join(root, '.daemon')
     const rel = relative(daemon, path)
     if (rel.startsWith('..') || isAbsolute(rel) || !lstatSync(daemon, { throwIfNoEntry: false })?.isSymbolicLink()) return false
-    return leadsTo(dirname(path)) === join(leadsTo(daemon), dirname(rel))
+    const real = leadsTo(dirname(path))
+    return real === join(leadsTo(daemon), dirname(rel)) && daemonPlaceKind(root, real) === 'own'
 }

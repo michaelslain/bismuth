@@ -9,8 +9,8 @@ import type { MemoryNote } from '@bismuth/memory'
 import { readFolderVisibilitySync } from './folderVisibility'
 import { readHere, standIn } from './standIn'
 import { isProtectedPlace } from './strayLink'
-import { leadsTo, normalizeForCompare } from './visibility'
-import type { VisibilityChannel } from './visibility'
+import { buildDenyPaths, changedElsewhere, leadsTo, normalizeForCompare } from './visibility'
+import type { DenyEntry, VisibilityChannel } from './visibility'
 import { closedPlaceCheck } from './visibilityCliGate'
 
 export type ShownMemory = {
@@ -29,22 +29,23 @@ export function vaultOfMemory(dir: string): string | null {
 const TRIES = 3
 
 /** How long what is closed is remembered: it takes a walk of the whole vault, and a turn recalls after every batch of
- *  tools. A changed rule, note or place of the graph counts at once, and so does a hidden folder that becomes a link;
+ *  tools. A changed rule, of another vault too, note or place of the graph counts at once, and so does a hidden folder that becomes a link;
  *  a new link deep in one may take this long. */
 const REMEMBER_MS = 10_000
-const closedChecks = new Map<string, { basis: string; until: number; check: Promise<(real: string) => boolean> }>()
+const closedChecks = new Map<string, { basis: string; until: number; list: Promise<DenyEntry[]>; check: Promise<(real: string) => boolean> }>()
 
 /** `notes` were read before: the check knows every file that is there when it is made. */
-function closedCheck(vault: string, channel: VisibilityChannel, real: string, notes: LoadedNote[]): Promise<(real: string) => boolean> {
+async function closedCheck(vault: string, channel: VisibilityChannel, real: string, notes: LoadedNote[]): Promise<(real: string) => boolean> {
     const key = `${channel}:${vault}`
     const read = readFolderVisibilitySync(vault)
     if (!read.ok) return closedPlaceCheck(vault, channel) // which says why it cannot tell
     const rules = Object.entries(read.map).map(([folder, level]) => [folder, level, leadsTo(join(vault, folder))])
     const basis = JSON.stringify([real, rules, notes.map(n => [n.note.name, ...Object.values(n.version)])])
     const last = closedChecks.get(key)
-    if (last && last.basis === basis && Date.now() < last.until) return last.check
-    const check = closedPlaceCheck(vault, channel)
-    closedChecks.set(key, { basis, until: Date.now() + REMEMBER_MS, check })
+    if (last && last.basis === basis && Date.now() < last.until && !changedElsewhere(await last.list)) return last.check
+    const list = buildDenyPaths(vault, channel)
+    const check = closedPlaceCheck(vault, channel, () => list)
+    closedChecks.set(key, { basis, until: Date.now() + REMEMBER_MS, list, check })
     check.catch(() => closedChecks.delete(key))
     return check
 }

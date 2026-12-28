@@ -1,9 +1,10 @@
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { lstatSync, mkdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { AppError } from './error'
 import { inKeptFolder, makeKeptFolder, TRIES } from './keptFolder'
 import { checkedLanding, checkOutsideWrite, movedMeanwhile, type CheckOptions } from './outsideWrite'
 import { standIn } from './standIn'
+import { isStrayPlace } from './strayLink'
 import { normalizeForCompare } from './visibility'
 
 const TRIGGERS = '.triggers'
@@ -91,6 +92,9 @@ function untilDropped(dir: string, attempt: () => boolean | undefined): void {
  *  Best-effort: only the running, owner daemon consumes it. Its own module so daemonPages.ts —
  *  which the daemon binary imports for the email bridge — stays free of daemon.ts's settings chain. */
 export function writeTrigger(dir: string, base: string): void {
+    const home = dirname(dir)
+    // an agent's script can leave a link in place of the folder of crons, not of that of processes
+    const isCrons = basename(dir) === 'crons' && basename(home) === '.daemon'
     checkTrigger(dir, base)
     const triggerDir = join(dir, TRIGGERS)
     // before the check: the trigger does not go where the link leads
@@ -101,9 +105,12 @@ export function writeTrigger(dir: string, base: string): void {
     const checkIs = (real: string, place: string | undefined) => {
         if (place !== undefined && normalizeForCompare(real) !== normalizeForCompare(place)) throw movedMeanwhile(triggerDir)
     }
-    mkdirSync(dir, { recursive: true })
+    if (isCrons) makeKeptFolder(dirname(home), '.daemon/crons', join(TRIGGERS, base))
+    else mkdirSync(dir, { recursive: true })
     untilDropped(dir, () =>
         standIn(dir, above => {
+            if (isCrons && isStrayPlace(dirname(home), '.daemon/crons', above))
+                throw new AppError('EINVAL', '.daemon/crons is a link to another folder; remove the link first', 409)
             // before a folder is made there
             checkIs(above, folder && dirname(folder))
             return dropHere(base, real => checkIs(real, folder))

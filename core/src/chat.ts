@@ -17,6 +17,7 @@ import {
 } from './chatProviders/privateErase'
 import {
     buildDenyPaths,
+    changedElsewhere,
     noSandboxRefusal,
     type DenyEntry,
 } from './visibility'
@@ -246,6 +247,8 @@ export async function sendMessage(
     // respawn query() BEFORE running the turn: managedSettings/sandbox are spawn-fixed, so a stale
     // session would keep reading a since-hidden file. Resumes the same conversation, so history
     // survives. Messages sent while it respawns wait for the new query, in order.
+    // The rules of another vault count for what this one links to, and nothing here is told of a change of those.
+    if (changedElsewhere(session.deniedEntries)) session.visibilityDirty = true
     while (session.visibilityDirty || session.respawning)
         await respawnSession(session)
     // Closed or ended while it waited: the frame that said so has gone out.

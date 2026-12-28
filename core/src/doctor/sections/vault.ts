@@ -10,16 +10,17 @@ import {
     unlinkSync,
 } from 'node:fs'
 import { join } from 'node:path'
-import { lostSettingsLink, readPlainSync } from '@bismuth/memory'
+import { isLink, lostSettingsLink, readPlainSync } from '@bismuth/memory'
 import { baseFormatOf, readBaseConfigRaw } from '../../bases/baseFile'
 import { writeChecked } from '../../checkedWrite'
 import { checkOutsideWrite, mayWriteAt } from '../../outsideWrite'
 import { flattenBaseViews } from '../../bases/flattenViews'
-import { allowCommand, foldersLedOut, stopsWithout } from '../../daemonFolders'
+import { allowCommand, foldersLedOut, isLedInside, stopsWithout } from '../../daemonFolders'
 import { listBases, listMarkdown } from '../../files'
 import { readPageFiles, unjudgedPages } from '../../daemonPages'
 import { isKeptUnknown } from '../../keptFolder'
-import { isStrayLink } from '../../strayLink'
+import { daemonPlaceKind, isStrayLink } from '../../strayLink'
+import { leadsTo } from '../../visibility'
 import { holdNote } from '../../noteWriteLock'
 import { toPosix } from '../../posixPath'
 import { FRONTMATTER_REGEX, parseFrontmatterData } from '../../frontmatter'
@@ -109,13 +110,16 @@ function checkPagesFolder(vault: string): Finding[] {
             },
         ]
     }
+    // a `.daemon` that the person keeps elsewhere stays, and only the link in it is to blame
+    const isWhole = isLink(join(vault, '.daemon')) && (!isLink(join(vault, '.daemon/pages')) || daemonPlaceKind(vault, leadsTo(join(vault, '.daemon'))) !== 'own')
+    const link = isWhole ? '.daemon' : '.daemon/pages'
     if (isKeptUnknown(vault, '.daemon/pages'))
         return [
             {
                 id: 'vault.pages-link',
                 severity: 'warn',
                 title: 'The inbox stays empty until the hidden folders can be told',
-                detail: `.daemon/pages is a link, and Bismuth cannot tell whether it leads to a hidden folder: ${SETTINGS_FILE} or a hidden folder, of this vault or of another on this computer, cannot be read, or the hidden folders hold too many files to look through. Keep the link; repair what cannot be read, or keep the inbox in the vault`,
+                detail: `${link} is a link, and Bismuth cannot tell whether it leads to a hidden folder: ${SETTINGS_FILE} or a hidden folder, of this vault or of another on this computer, cannot be read, or the hidden folders hold too many files to look through. Keep the link; repair what cannot be read, or keep the inbox in the vault`,
             },
         ]
     if (!isStrayLink(vault, '.daemon/pages')) return []
@@ -124,18 +128,24 @@ function checkPagesFolder(vault: string): Finding[] {
             id: 'vault.pages-link',
             severity: 'warn',
             title: 'The inbox is a link to a folder of notes',
-            detail: '.daemon/pages leads to a folder whose files are not inbox pages, so the inbox is empty and the daemon can file nothing in it. Remove the link to have an inbox again',
+            detail: `${link} leads to a folder whose files are not inbox pages, so the inbox is empty and the daemon can file nothing in it. Remove the link to have an inbox again`,
         },
     ]
 }
 
 function checkDaemonFolders(vault: string): Finding[] {
-    return foldersLedOut(vault).map(rel => ({
-        id: 'vault.daemon-folder-link',
-        severity: 'warn' as const,
-        title: `${rel} is a link that leads out of the vault, so the daemon waits. To allow it, run in the vault: ${allowCommand(rel)}`,
-        detail: `${stopsWithout(rel)} If the link is not yours, delete it`,
-    }))
+    return foldersLedOut(vault).map(rel => {
+        const isInside = isLedInside(vault, rel)
+        const place = rel === '.daemon' ? 'to a hidden folder, or to one that Bismuth cannot tell of' : 'out of the vault'
+        return {
+            id: 'vault.daemon-folder-link',
+            severity: 'warn' as const,
+            title: isInside
+                ? `${rel} is a link that leads to a folder of the vault that is hidden, or may be while Bismuth cannot read what a vault hides, so the daemon waits. Remove the link, or repair what cannot be read`
+                : `${rel} is a link that leads ${place}, so the daemon waits. To allow it, run in the vault: ${allowCommand(rel)}`,
+            detail: isInside ? stopsWithout(rel) : `${stopsWithout(rel)} If the link is not yours, delete it`,
+        }
+    })
 }
 
 function checkRetiredKeys(vault: string): Finding[] {

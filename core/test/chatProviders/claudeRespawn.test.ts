@@ -2,7 +2,7 @@
 // a fake that records what each spawn was given and what it read, and a stand-in `claude` sits on
 // PATH, so no real one runs.
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from 'bun:test'
-import { chmodSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as sdk from '@anthropic-ai/claude-agent-sdk'
 import * as claude from '../../src/chat'
@@ -153,6 +153,30 @@ describe('the Claude driver', () => {
         await claude.sendMessage(c.id, 'hello', vault, c.sink)
         expect(spawns).toHaveLength(2)
         expect(spawns[1]!.options.permissionMode).toBe('plan')
+    })
+
+    test('a rule another vault sets for what this one links to counts from the next message', async () => {
+        const prior = process.env.BISMUTH_DAEMON_DIR
+        process.env.BISMUTH_DAEMON_DIR = tempDir('respawn-daemon-')
+        const other = tempDir('respawn-other-')
+        mkdirSync(join(other, 'Notes'))
+        writeFileSync(join(other, 'Notes/x.md'), 'x')
+        writeFileSync(join(process.env.BISMUTH_DAEMON_DIR, 'vaults.json'), JSON.stringify([vault, other]))
+        symlinkSync(join(other, 'Notes'), join(vault, 'N'))
+        try {
+            const c = await open()
+            await claude.sendMessage(c.id, 'one', vault, c.sink)
+            expect(spawns).toHaveLength(1)
+            writeFileSync(join(other, '.settings'), 'folderVisibility:\n  Notes: hidden\n')
+            await claude.sendMessage(c.id, 'two', vault, c.sink)
+            await claude.sendMessage(c.id, 'three', vault, c.sink)
+            expect(spawns).toHaveLength(2)
+            expect(JSON.stringify(spawns[1]!.options)).toContain('Notes')
+        } finally {
+            rmSync(join(vault, 'N'))
+            if (prior === undefined) delete process.env.BISMUTH_DAEMON_DIR
+            else process.env.BISMUTH_DAEMON_DIR = prior
+        }
     })
 
     test('an approved plan is not undone by the respawn', async () => {
