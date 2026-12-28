@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { bismuthHome } from '../src/bismuthHome'
@@ -51,6 +51,19 @@ describe('the vaults of a command', () => {
         writeFileSync(join(inner, '.settings'), '')
         const link = join(top, 'inner')
         expect(rootsOf(join(link, '.daemon/memory'))).toEqual({ vaults: [{ path: link, real: inner }], others: [] })
+    })
+
+    // root may look into every folder, so this shows something only for another user
+    test('a listed vault in a folder that is closed to this process stops no command for another vault', () => {
+        const { top, outer, rootsOf } = nested((o, i) => [join(o, '../shut/v'), o, i])
+        const shut = join(top, 'shut')
+        mkdirSync(join(shut, 'v'), { recursive: true })
+        chmodSync(shut, 0)
+        try {
+            expect(rootsOf(join(top, 'outer')).vaults).toEqual([{ path: join(top, 'outer'), real: outer }])
+        } finally {
+            chmodSync(shut, 0o700)
+        }
     })
 
     test("the session's own vault may be a link to a folder that comes later, as on a drive that is mounted late", () => {

@@ -96,13 +96,19 @@ export function writeTrigger(dir: string, base: string): void {
     // before the check: the trigger does not go where the link leads
     dropLink(triggerDir)
     const landing = checkedLanding(join(triggerDir, base), TRIGGER)
-    const folder = landing === null ? undefined : normalizeForCompare(dirname(landing))
+    const folder = landing === null ? undefined : dirname(landing)
     // told by the place itself: a check asked from inside a folder of processes refuses all of them
-    const check = (real: string) => {
-        if (folder !== undefined && normalizeForCompare(real) !== folder) throw movedMeanwhile(triggerDir)
+    const checkIs = (real: string, place: string | undefined) => {
+        if (place !== undefined && normalizeForCompare(real) !== normalizeForCompare(place)) throw movedMeanwhile(triggerDir)
     }
     mkdirSync(dir, { recursive: true })
-    untilDropped(dir, () => standIn(dir, () => dropHere(base, check)))
+    untilDropped(dir, () =>
+        standIn(dir, above => {
+            // before a folder is made there
+            checkIs(above, folder && dirname(folder))
+            return dropHere(base, real => checkIs(real, folder))
+        }),
+    )
 }
 
 /** {@link writeTrigger} for a press: `rel` is the folder of the vault that the app keeps pages or buttons in, and

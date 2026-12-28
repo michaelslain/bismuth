@@ -160,8 +160,15 @@ type Guard = {
 let guard: Guard | undefined
 
 /** Where a vault at `path` really is, found as every landing is, so that the two compare: a folder that is not there yet
- *  included, and in the spelling the disk gives. */
-export const vaultPlace = (path: string): string => follow(resolve(path)) ?? resolve(path)
+ *  included, and in the spelling the disk gives. As it is named where that cannot be told, such as in a folder that is
+ *  closed to this process: a vault this machine lists must not stop a command that has nothing to do with it. */
+export function vaultPlace(path: string): string {
+    try {
+        return follow(resolve(path)) ?? resolve(path)
+    } catch {
+        return resolve(path)
+    }
+}
 
 /** A vault as it was named, and the real place it was judged by. */
 export type WriteRoot = { path: string; real: string }
