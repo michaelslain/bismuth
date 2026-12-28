@@ -159,14 +159,23 @@ type Guard = {
 
 let guard: Guard | undefined
 
+/** Where a vault at `path` really is, found as every landing is, so that the two compare: a folder that is not there yet
+ *  included, and in the spelling the disk gives. */
+export const vaultPlace = (path: string): string => follow(resolve(path)) ?? resolve(path)
+
+/** A vault as it was named, and the real place it was judged by. */
+export type WriteRoot = { path: string; real: string }
+
 /** From here on, has every write of this process checked that names a path of one of `vaults`,
  *  or a place outside them, and every write to one of `others` refused. `command` gives what this process
- *  was started to do; one that does many things has none, and no yes to one run counts for it. */
-export function guardOutsideWrites({ vaults, others = [] }: { vaults: string[]; others?: string[] }, command?: () => Command): void {
-    const spelled = (folders: string[]) => folders.flatMap(v => [resolve(v), follow(resolve(v)) ?? resolve(v)])
-    const roots = spelled(vaults)
+ *  was started to do; one that does many things has none, and no yes to one run counts for it. A vault given by its
+ *  path alone is looked up here. */
+export function guardOutsideWrites({ vaults, others = [] }: { vaults: (string | WriteRoot)[]; others?: string[] }, command?: () => Command): void {
+    const spelled = (folders: string[]) => folders.flatMap(v => [resolve(v), vaultPlace(v)])
+    const roots = vaults.flatMap(v => (typeof v === 'string' ? spelled([v]) : [v.path, v.real]))
+    const first = vaults[0]
     // the inner one of two nested vaults comes first: a path belongs to the nearest
-    guard = { primary: vaults[0], roots: [...new Set(roots)].sort((a, b) => b.length - a.length), others: spelled(others), command, allowed: new Set(), filled: [], asked: new Set(), passed: new Set() }
+    guard = { primary: typeof first === 'object' ? first.path : first, roots: [...new Set(roots)].sort((a, b) => b.length - a.length), others: spelled(others), command, allowed: new Set(), filled: [], asked: new Set(), passed: new Set() }
 }
 
 /** Whether this process works for an agent, so that its writes are checked. */

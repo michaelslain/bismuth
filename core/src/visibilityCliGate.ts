@@ -80,6 +80,7 @@ import { realpathLoose } from './realPath'
 import { bismuthHome } from './bismuthHome'
 import { claudeConfigDir } from './claudeSettings'
 import { outsideWritesFile } from './outsideWriteStore'
+import { vaultPlace, type WriteRoot } from './outsideWrite'
 import { readRunRecords } from './runRegistry'
 import { findVaultRoot } from './findVaultRoot'
 import {
@@ -797,23 +798,40 @@ function namedVaults(args: string[], env: Record<string, string | undefined>): s
 /**
  * Where an agent's command may write (outsideWrite.ts), as spelled. `vaults` are the session's own and any other vault
  * the command names. A folder in one of them is not a vault of its own, or `--vault <vault>/<link>` would make the far
- * end of a link one. `others` are the folders the command names as a vault that are none, where it writes nothing.
+ * end of a link one. Each comes with the real place it was judged by, as a script may lead a link on the way elsewhere
+ * later. `others` are the folders the command names as a vault that are none, where it writes nothing.
  */
-export function agentWriteRoots(args: string[], env: Record<string, string | undefined> = process.env): { vaults: string[]; others: string[] } {
+export function agentWriteRoots(args: string[], env: Record<string, string | undefined> = process.env): { vaults: WriteRoot[]; others: string[] } {
     const memory = env.BISMUTH_MEMORY_DIR && resolve(env.BISMUTH_MEMORY_DIR)
     const ofMemory = memory && basename(memory) === 'memory' && basename(dirname(memory)) === '.daemon' ? dirname(dirname(memory)) : undefined
     const own = env.BISMUTH_VAULT || findVaultRoot(process.cwd()) || undefined
     // a vault with no settings yet is known by this machine's list, or by the app that has it open
-    const known = [...registeredVaultRoots(), ...readRunRecords().map(r => r.vault)].map(realOrResolved)
+    const known = [...registeredVaultRoots(), ...readRunRecords().map(r => r.vault)].map(vaultPlace)
     const named = namedVaults(args, env).map(r => resolve(r))
-    const vaults = [own, ofMemory].filter((r): r is string => !!r).map(r => resolve(r))
+    const vaults = [own, ofMemory].filter((r): r is string => !!r).map(r => ({ path: resolve(r), real: vaultPlace(r) }))
     // the outer one of two nested folders comes first
     for (const r of [...named].sort((a, b) => a.length - b.length)) {
-        if (vaults.some(v => isInFolder(r, v))) continue
-        const around = hasSettingsFile(r) ? r : (known.find(v => isInFolder(realOrResolved(r), v)) ?? findVaultRoot(dirname(r)))
-        if (around) vaults.push(resolve(around))
+        if (vaults.some(v => isInFolder(r, v.path))) continue
+        const around = vaultAround(r, known)
+        if (around) vaults.push(around)
     }
-    return { vaults, others: named.filter(r => !vaults.some(v => isInFolder(r, v))) }
+    return { vaults, others: named.filter(r => !vaults.some(v => isInFolder(r, v.path))) }
+}
+
+/** The nearest vault that `r` is, or is in: one of `known`, by their real places, or a folder with settings. As `r`
+ *  spells it, since the command's paths go by that spelling and a vault may be reached over a link. By its real place
+ *  where only a link in `r` leads into it. */
+function vaultAround(r: string, known: string[]): WriteRoot | undefined {
+    for (let at = r; ; at = dirname(at)) {
+        // looked at by its real place, so that what is judged is what is returned
+        const real = vaultPlace(at)
+        // the old settings file marks only a folder that is named itself: other projects have a `settings.yaml` too
+        if (known.includes(real) || (at === r ? hasSettingsFile(real) : isEntry(join(real, SETTINGS_FILE)))) return { path: at, real }
+        if (dirname(at) === at) break
+    }
+    const inside = vaultPlace(r)
+    const [nearest] = known.filter(v => isInFolder(inside, v)).sort((a, b) => b.length - a.length)
+    return nearest === undefined ? undefined : { path: nearest, real: nearest }
 }
 
 const isInFolder = (path: string, folder: string): boolean => {

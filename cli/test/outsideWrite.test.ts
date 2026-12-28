@@ -514,6 +514,32 @@ test('an agent of no vault writes in no folder that is none, though it names it 
     }
 }, 30_000)
 
+test('a listed vault that is reached over a link is the same vault, for a folder in it as well', async () => {
+    const [home, out, vault] = [realpathSync(tempDir('home-')), realpathSync(tempDir('outside-')), realpathSync(tempDir('listed-'))]
+    mkdirSync(join(home, 'daemon'))
+    writeFileSync(join(home, 'daemon/vaults.json'), JSON.stringify([vault]))
+    for (const d of ['sub', '.daemon/processes', '.daemon/memory']) mkdirSync(join(vault, d), { recursive: true })
+    symlinkSync('../.daemon/processes', join(vault, 'sub/procs'))
+    symlinkSync(out, join(vault, 'sub/away'))
+    symlinkSync(out, join(vault, 'Away'))
+    const over = join(home, 'link')
+    symlinkSync(vault, over)
+    const env = { ...process.env, HOME: home, BISMUTH_HOME: join(home, 'bismuth'), BISMUTH_DAEMON_DIR: join(home, 'daemon'), BISMUTH_VAULT: undefined, BISMUTH_MEMORY_DIR: undefined, BISMUTH_AGENT_CHANNEL: undefined, BISMUTH_MCP_CHANNEL: 'chat' }
+    const write = async (path: string, at: string) => {
+        const proc = Bun.spawn(['bun', 'run', join(import.meta.dir, '../src/index.ts'), 'write', path, '--content', 'x', '--vault', at], { env, cwd: home, stdout: 'ignore', stderr: 'pipe' })
+        const said = await new Response(proc.stderr).text()
+        return { code: await proc.exited, said }
+    }
+    for (const [path, at] of [['x.md', over], ['y.md', join(over, 'sub')], ['z.md', join(over, '.daemon/memory')]] as const) {
+        const r = await write(path, at)
+        expect(r.code, `${at} ${r.said}`).toBe(0)
+        expect(existsSync(join(realpathSync(at), path))).toBe(true)
+    }
+    const no = await Promise.all([write('procs/p.md', join(over, 'sub')), write('away/x.md', join(over, 'sub')), write('x.md', join(over, 'Away')), write('Away/x.md', over)])
+    for (const r of no) expect(r.code, r.said).not.toBe(0)
+    expect([readdirSync(out), readdirSync(join(vault, '.daemon/processes'))]).toEqual([[], []])
+}, 30_000)
+
 test('an agent cannot allow itself, by the command or by writing the list', async () => {
     const { vault, out } = linked()
     for (const channel of ['chat', 'daemon'] as const)

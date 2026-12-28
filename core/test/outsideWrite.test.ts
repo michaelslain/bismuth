@@ -7,6 +7,7 @@ import { appendBinary, deleteEntry, moveEntry, writeNote } from '../src/files'
 import { appendJot } from '../src/jot'
 import { blockedWrite, checkOutsideWrite, fillFolder, guardOutsideWrites, mayWriteAt, outsideWriteAt, settleBlockedWrite, unguardOutsideWrites } from '../src/outsideWrite'
 import { allowAlways, allowedPlaces, allowOnce, canAllowAlways, commandPrint, forgetPlace, isAlwaysAllowed, outsideWritesFile, takeOnce } from '../src/outsideWriteStore'
+import { agentWriteRoots } from '../src/visibilityCliGate'
 import { makeVault, tempDir } from './helpers'
 
 const outsideDir = () => realpathSync(tempDir('outside-'))
@@ -14,6 +15,71 @@ const outsideDir = () => realpathSync(tempDir('outside-'))
 afterEach(() => {
     unguardOutsideWrites()
     rmSync(outsideWritesFile(), { force: true })
+})
+
+describe('the vaults of a command', () => {
+    const before = process.env.BISMUTH_DAEMON_DIR
+    afterEach(() => {
+        if (before === undefined) delete process.env.BISMUTH_DAEMON_DIR
+        else process.env.BISMUTH_DAEMON_DIR = before
+    })
+    /** Two vaults, one in the other, listed in the order that `list` puts them, and a link to each. */
+    function nested(list: (outer: string, inner: string) => string[]) {
+        const top = outsideDir()
+        const [outer, inner] = [join(top, 'o'), join(top, 'o/i')]
+        for (const d of ['o/i/sub', 'o/i/.daemon/memory']) mkdirSync(join(top, d), { recursive: true })
+        symlinkSync(outer, join(top, 'outer'))
+        symlinkSync(inner, join(top, 'inner'))
+        const daemon = join(top, 'daemon')
+        mkdirSync(daemon)
+        writeFileSync(join(daemon, 'vaults.json'), JSON.stringify(list(outer, inner)))
+        process.env.BISMUTH_DAEMON_DIR = daemon
+        const rootsOf = (named: string) => agentWriteRoots(['write', 'x.md', '--vault', named], { BISMUTH_VAULT: undefined })
+        return { top, outer, inner, rootsOf }
+    }
+
+    test('a vault in a vault is found over a link, whatever the order of the list', () => {
+        for (const list of [(o: string, i: string) => [o, i], (o: string, i: string) => [i, o]]) {
+            const { top, inner, rootsOf } = nested(list)
+            const link = join(top, 'inner')
+            for (const named of [link, join(link, 'sub'), join(link, '.daemon/memory')]) expect(rootsOf(named), named).toEqual({ vaults: [{ path: link, real: inner }], others: [] })
+        }
+    })
+
+    test('so is one that only its settings show, in a vault that is listed', () => {
+        const { top, inner, rootsOf } = nested(o => [o])
+        writeFileSync(join(inner, '.settings'), '')
+        const link = join(top, 'inner')
+        expect(rootsOf(join(link, '.daemon/memory'))).toEqual({ vaults: [{ path: link, real: inner }], others: [] })
+    })
+
+    test("the session's own vault may be a link to a folder that comes later, as on a drive that is mounted late", () => {
+        const { top } = nested(() => [])
+        const [late, link] = [join(top, 'late'), join(top, 'own')]
+        symlinkSync(late, link)
+        const roots = agentWriteRoots([], { BISMUTH_VAULT: link })
+        expect(roots.vaults).toEqual([{ path: link, real: late }])
+        guardOutsideWrites(roots)
+        mkdirSync(late)
+        checkOutsideWrite(join(link, 'x.md'))
+    })
+
+    test('a link that is led out of the vault once the vaults are known lets nothing out', () => {
+        for (const settings of [false, true]) {
+            const { top, outer, rootsOf } = nested(o => (settings ? [] : [o]))
+            if (settings) writeFileSync(join(outer, '.settings'), '')
+            const out = join(top, 'out')
+            mkdirSync(out)
+            const link = join(top, 'outer')
+            const roots = rootsOf(link)
+            expect(roots.vaults).toEqual([{ path: link, real: outer }])
+            rmSync(link)
+            symlinkSync(out, link)
+            guardOutsideWrites(roots)
+            expect(() => checkOutsideWrite(join(link, 'x.md'))).toThrow('refused')
+            unguardOutsideWrites()
+        }
+    })
 })
 
 describe('outsideWriteAt', () => {
