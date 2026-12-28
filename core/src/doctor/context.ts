@@ -2,7 +2,7 @@
 // the CLI; every test builds its own context under a temp dir (core/test/doctor/fakeCtx.ts).
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { LINK_DIRS } from '../bismuthInstall'
+import { LINK_DIRS, machineFolder } from '../bismuthInstall'
 import { whichBinary } from '../claudeWhich'
 import { registeredVaultRoots, vaultDaemonDir } from '../daemon'
 import { appendActivity } from '../daemonActivity'
@@ -22,10 +22,12 @@ export function activityVaults(
 
 export function defaultContext(opts: { vault?: string } = {}): DoctorContext {
     const home = homedir()
-    const bismuthHome = join(home, '.bismuth')
+    const { path: bismuthHome, moved, shared } = machineFolder()
     return {
         home,
         bismuthHome,
+        moved,
+        shared,
         claudeDir: join(home, '.claude'),
         tmpDir: tmpdir(),
         platform: process.platform,

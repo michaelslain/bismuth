@@ -660,7 +660,8 @@ Drafted these. Review before sending.
 `
 
 /** A table in a message is text to read: a click opens no cell, the box in a cell stays as written,
- *  nothing offers to add or move a row or column, and a link opens. */
+ *  nothing offers to add or move a row or column, no key draws a focus ring around the page, and a
+ *  link opens. */
 export const MessageWithTable: Story = {
     name: 'Message with table',
     render: () => {
@@ -699,6 +700,10 @@ export const MessageWithTable: Story = {
         for (const target of [cells[4], box, cells[1]]) await userEvent.click(target, { pointerEventsCheck: 0 })
         await userEvent.pointer({ keys: '[MouseRight]', target: cells[4] })
         await userEvent.keyboard('typed')
+        const scroller = canvasElement.querySelector<HTMLElement>('.cm-scroller')!
+        await expect(document.activeElement).toBe(scroller)
+        await expect(scroller.matches(':focus-visible')).toBe(true)
+        await expect(getComputedStyle(scroller).outlineStyle).toBe('none')
         await userEvent.click(cells[3].querySelector('a')!)
         window.removeEventListener('bismuth-context-menu', onMenu)
         window.removeEventListener('bismuth-open', onOpen)
@@ -819,7 +824,7 @@ export const WriteOutsideVault: Story = {
     play: async ({ canvasElement }) => {
         await waitFor(() =>
             expect(canvasElement.querySelector('[data-testid="inbox-page-actions"]')?.textContent).toMatch(
-                /allow once.*always allow in this folder.*don't allow/,
+                /always allow in this folder.*don't allow.*allow once/,
             ),
         )
         await assertChipsClearText(canvasElement)

@@ -104,6 +104,11 @@ becomes `doctor // fixed <k> of <n>`. It disappears after 20 seconds, and there 
 nothing is pending or `/doctor` is unavailable (the in-process backend for mobile answers 501). Running
 `bismuth doctor --fix` in a shell is the same decision, made by hand.
 
+## What does the doctor check with `BISMUTH_HOME` set?
+
+When `BISMUTH_HOME` names a folder other than `~/.bismuth`, the doctor checks and repairs that folder and nothing else on the machine: not the `PATH` link, the agent registrations, the daemon service, or leftovers in your home folder and the app's config.
+In a folder not named `.bismuth`, which [may hold files of yours](storage.md#what-do-install-and-uninstall-do-with-bismuth_home-set), it also skips every cleanup that would judge a file by its name alone.
+
 ## Agent mode
 
 A process Bismuth stamped as an agent's hand (`BISMUTH_AGENT_CHANNEL` set to anything but owner), or
@@ -143,7 +148,7 @@ Ids are unique within a report. The human report pads the id column to at most 3
 | `install.mcp-claude-stale` | Claude's `bismuth` MCP registration points at a stale binary. | re-registers it (safe) |
 | `install.mcp-other-stale:<registrarId>` | Another agent CLI's `bismuth` MCP entry (one you opted into) is stale. | re-registers that entry (safe) |
 | `legacy.skill-link:<id>` | An old Bismuth skill symlink remains in `~/.claude/skills`. | unlinks it (safe) |
-| `legacy.skills-dir` | `~/.bismuth/skills` remains from a build that shipped skills. | removes the directory (safe) |
+| `legacy.skills-dir` | `~/.bismuth/skills` remains from a build that shipped skills. Not reported when `~/.bismuth` is a link to a folder of another name. | removes the directory (safe) |
 | `legacy.claude-bot-service` | The old claude-bot service is still registered with launchd/systemd. | unloads and removes it (destructive) |
 | `legacy.claude-bot-clone` | A clone of the old claude-bot repo sits in `~/.bismuth/claude-bot`. | removes the directory (destructive) |
 | `legacy.claude-bot-home` | `~/.claude-bot` still exists (info when its contents are already in a vault, warn when not). | removes it, only when the migrated copy is found in the destination vault's `.daemon/memory` (destructive) |
@@ -179,6 +184,10 @@ Ids are unique within a report. The human report pads the id column to at most 3
 
 One engine in `core/src/doctor/` runs each section (`sections/*.ts`) against a context, applies the
 eligible repairs and builds one sorted report.
+
+`machineFolder()` in `core/src/bismuthInstall.ts` tells the context whether `BISMUTH_HOME` moved the machine
+folder and whether that folder may hold other files; `claimMachineFiles()` beside it guards what the daemon's
+installer (`core/src/daemonInstall.ts`) places there.
 
 A destructive `Repair` must list `touches`, the paths it deletes or rewrites; the type makes it
 required. Before applying one, `runDoctor` calls the context's `backup`, which in the real context is

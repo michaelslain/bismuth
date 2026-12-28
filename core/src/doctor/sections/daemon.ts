@@ -435,10 +435,10 @@ export const daemonSection: DoctorSection = {
     id: 'daemon',
     title: 'daemon',
     // Windows has no daemon (core/src/daemonInstall.ts): nothing to find, nothing to repair.
-    check: async ctx => ctx.platform === 'win32' ? [] : [
-        ...unitFindings(ctx),
-        ...(await serviceFindings(ctx)),
-        ...skewFindings(ctx),
+    // The service, and placing the daemon that registers it, are the machine's: a moved folder leaves
+    // both alone.
+    check: async ctx => ctx.platform === 'win32' || ctx.shared ? [] : [
+        ...(ctx.moved ? [] : [...unitFindings(ctx), ...(await serviceFindings(ctx)), ...skewFindings(ctx)]),
         ...tempBinaryFindings(ctx),
         ...atomicTmpFindings(ctx),
         ...logFindings(ctx),

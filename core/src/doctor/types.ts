@@ -30,7 +30,12 @@ export interface Finding {
 }
 export interface DoctorContext {
     home: string
-    bismuthHome: string // <home>/.bismuth
+    bismuthHome: string // the machine folder: <home>/.bismuth, or what BISMUTH_HOME names
+    /** BISMUTH_HOME names another folder: everything outside it belongs to the person's own install,
+     *  so nothing there is reported or repaired. */
+    moved?: boolean
+    /** That folder may hold files that are not Bismuth's, so nothing in it is judged by name alone. */
+    shared?: boolean
     claudeDir: string // <home>/.claude
     tmpDir: string // os.tmpdir()
     platform: NodeJS.Platform

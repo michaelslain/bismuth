@@ -937,6 +937,24 @@ test.each([
     expect(await applyToSource(map)).toEqual({ phase: 'error', message })
 })
 
+test('a failed fetch is said, not called up to date', async () => {
+    const offline = { fetch: { code: 128, stderr: 'fatal: unable to access' }, 'rev-list': { stdout: '0' } }
+    expect(await getUpdateStatus({ origin: ORIGIN, git: fakeGit(offline) })).toMatchObject({
+        available: false,
+        reason: 'fetch-failed',
+    })
+    expect(await applyToSource(offline)).toEqual({
+        phase: 'error',
+        message: "Couldn't reach the update source to check for updates",
+    })
+})
+
+test('a failed fetch still shows an update the last fetched main holds', async () => {
+    const s = await getUpdateStatus({ origin: ORIGIN, git: fakeGit({ fetch: { code: 1 }, 'rev-list': { stdout: '2' } }) })
+    expect(s).toMatchObject({ available: true, behind: 2 })
+    expect(s.reason).toBeUndefined()
+})
+
 test('a source build with nothing to pull is already up to date', async () => {
     expect(await applyToSource({ 'rev-list': { stdout: '0' } })).toEqual({
         phase: 'idle',

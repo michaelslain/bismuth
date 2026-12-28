@@ -9,5 +9,7 @@ export function updateReasonMessage(reason: string): string {
           ? "Can't read the update source — grant Bismuth Files & Folders access in System Settings"
           : reason === 'no-upstream'
             ? 'No upstream configured to update from'
-            : "Update source unavailable — couldn't check for updates"
+            : reason === 'fetch-failed'
+              ? "Couldn't reach the update source to check for updates"
+              : "Update source unavailable — couldn't check for updates"
 }

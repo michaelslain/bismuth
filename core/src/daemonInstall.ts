@@ -10,6 +10,8 @@
 // own service when the app is deleted (daemon/src/lib/appRemoval.ts). Every function is best-effort and never throws —
 // a failed daemon install must never block the app.
 import { bismuthHome } from './bismuthHome'
+import { claimMachineFiles, machineFolder } from './bismuthInstall'
+import { BISMUTH_DAEMON_UNIT, serviceUnitPath } from './serviceUnit'
 import { join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import {
@@ -38,6 +40,9 @@ function daemonUnavailable(
 ): string | null {
     return platform === 'win32' ? DAEMON_UNAVAILABLE_ON_WINDOWS : null
 }
+
+/** Which bundled daemon was placed, kept in the machine folder. */
+const DAEMON_MARKER = '.daemon-installed'
 
 /** Stable installed path of the daemon binary (env override BISMUTH_DAEMON_BIN). */
 export function daemonBinPath(): string {
@@ -247,6 +252,29 @@ export function placeDaemonBinary(src: string, bin: string, link: boolean): void
     renameSync(tmp, bin)
 }
 
+/** Did an earlier boot put what is at `bin`? `prev` is its marker, `<size>:<mtime>` of the binary it
+ *  placed: a copy has that size, and a link leads to a bundled daemon. */
+function placedEarlier(prev: string, bin: string): boolean {
+    const size = /^(\d+):\d+$/.exec(prev)?.[1]
+    if (!size) return false
+    const st = lstatSync(bin, { throwIfNoEntry: false })
+    if (!st) return true
+    return st.isSymbolicLink()
+        ? /\.app\/.*\/bismuth-daemon$/.test(readlinkSync(bin))
+        : st.isFile() && st.size === Number(size)
+}
+
+/** Register the daemon's service at boot. The service is the machine's, one for every install, so a
+ *  machine folder set by BISMUTH_HOME keeps up only a service that already runs its daemon: a
+ *  throwaway run never takes the person's own service over. BISMUTH_DAEMON_BIN asks for one by name. */
+async function ensureService(bin: string): Promise<void> {
+    if (machineFolder().moved && !process.env.BISMUTH_DAEMON_BIN) {
+        const unit = serviceUnitPath(process.platform, homedir(), BISMUTH_DAEMON_UNIT)
+        if (!unit || !existsSync(unit) || !readFileSync(unit, 'utf8').includes(bin)) return
+    }
+    await runSetup()
+}
+
 /**
  * Boot-time install: place the bundled daemon binary (BISMUTH_DAEMON_BUNDLE/bin/bismuth-daemon,
  * staged by the app's Tauri lib.rs) at ~/.bismuth/bin (linksDaemon decides link or copy) and
@@ -261,7 +289,7 @@ export async function installDaemonFromBundle(): Promise<void> {
     const src = join(bundle, 'bin', 'bismuth-daemon')
     if (!existsSync(src)) return
     const bin = daemonBinPath()
-    const marker = bismuthHome('.daemon-installed')
+    const marker = bismuthHome(DAEMON_MARKER)
     try {
         const st = statSync(src)
         const sig = `${st.size}:${Math.floor(st.mtimeMs)}`
@@ -273,9 +301,17 @@ export async function installDaemonFromBundle(): Promise<void> {
         }
         const link = linksDaemon(src, process.platform)
         if (!needsPlacement(prev, sig, daemonPlaced(src, bin, link))) {
-            await runSetup()
+            await ensureService(bin)
             return
         } // current → just ensure the service
+        // A machine folder that holds other files too: never over a file Bismuth did not put there.
+        const placed = process.env.BISMUTH_DAEMON_BIN ? [] : [join('bin', 'bismuth-daemon')]
+        const files = [...placed, DAEMON_MARKER]
+        const refused = claimMachineFiles(files, placedEarlier(prev, bin) ? files : [])
+        if (refused) {
+            console.warn(`bismuth daemon: ${refused}`)
+            return
+        }
         mkdirSync(bismuthHome('bin'), { recursive: true })
         placeDaemonBinary(src, bin, link)
         writeFileSync(marker, sig)
@@ -283,7 +319,7 @@ export async function installDaemonFromBundle(): Promise<void> {
         // source's mtime), and --ensure-installed then leaves the old process running. Dropping
         // it forces exactly one restart onto what was just placed.
         rmSync(daemonBinSigPath(), { force: true })
-        await runSetup()
+        await ensureService(bin)
     } catch (e) {
         // best-effort — a failed daemon install never blocks the app
         logInstallOutcome(false, `could not place the daemon: ${e}`)

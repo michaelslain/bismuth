@@ -11,7 +11,7 @@ import {
     unlinkSync,
 } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { LEGACY_SKILL_IDS } from '../../bismuthInstall'
+import { LEGACY_SKILL_IDS, leadsToBismuthFolder } from '../../bismuthInstall'
 import { isBismuthOwnedPath } from '../../ownership'
 import {
     CLAUDE_BOT_UNIT,
@@ -247,9 +247,10 @@ export const legacySection: DoctorSection = {
     id: 'legacy',
     title: 'legacy leftovers',
     async check(ctx) {
-        const out: Finding[] = [...skillLinks(ctx)]
+        if (ctx.shared) return []
+        const out: Finding[] = ctx.moved ? [] : skillLinks(ctx)
         const skillsDir = join(ctx.bismuthHome, 'skills')
-        if (present(skillsDir))
+        if (present(skillsDir) && leadsToBismuthFolder(ctx.bismuthHome))
             out.push({
                 id: 'legacy.skills-dir',
                 severity: 'warn',
@@ -259,7 +260,7 @@ export const legacySection: DoctorSection = {
                     skillsDir,
                 ]),
             })
-        out.push(...claudeBotFindings(ctx), ...obsidianFindings(ctx))
+        if (!ctx.moved) out.push(...claudeBotFindings(ctx), ...obsidianFindings(ctx))
         const sandboxes = join(ctx.bismuthHome, 'sandboxes')
         if (present(sandboxes))
             out.push({

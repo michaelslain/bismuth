@@ -241,10 +241,8 @@ export const runtimeSection: DoctorSection = {
     id: 'runtime',
     title: 'runtime state',
     check: async ctx => [
-        ...runRecordFindings(ctx),
-        ...trustedCommandFindings(ctx),
+        ...(ctx.shared ? [] : [...runRecordFindings(ctx), ...trustedCommandFindings(ctx)]),
         ...gcalFindings(ctx),
-        ...appConfigFindings(ctx),
-        ...agentShimFindings(ctx),
+        ...(ctx.moved ? [] : [...appConfigFindings(ctx), ...agentShimFindings(ctx)]),
     ],
 }

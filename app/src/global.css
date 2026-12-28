@@ -1803,6 +1803,12 @@ html[data-highlight-hover], html[data-highlight-hover] * {
   border-radius: var(--r-0);
 }
 
+/* ── A page that is only shown ─────────────────────────────────────────────────
+   Its text is not editable, so a click on a table or beside the text focuses CodeMirror's scroller
+   (tabindex -1), and the next key makes that `:focus-visible`: the engine's own ring around the
+   whole page. Focus is not drawn in this app (DESIGN.md, Buttons, Focus). */
+.cm-editor .cm-scroller:focus { outline: none; }
+
 /* ── Focused-field text selection inside the editor (#23: table cells, the note title textarea, any widget input) ──────────────────────────────────────
    A table cell (editor/tableWidget.ts `.cm-td`) is a contenteditable inside a block
    widget, so selecting text in it uses the browser's NATIVE ::selection. CodeMirror's

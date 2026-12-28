@@ -67,7 +67,8 @@ function versionSkew(ctx: DoctorContext, marker: string): Promise<Finding[]> {
                                     return [
                                         `install source ${src} is missing or incomplete`,
                                     ]
-                                return r.warnings
+                                // a moved folder gets no PATH link by design: not a failure
+                                return ctx.moved && r.action !== 'refused' ? [] : r.warnings
                             } catch (e) {
                                 return [`reinstall failed: ${message(e)}`]
                             }
@@ -287,6 +288,7 @@ export const installSection: DoctorSection = {
                     detail: `no ${join(ctx.bismuthHome, '.version')} — only the bundled app installs it`,
                 },
             ]
+        if (ctx.moved) return versionSkew(ctx, marker)
         return [
             ...(await versionSkew(ctx, marker)),
             ...cliLinkFindings(ctx),

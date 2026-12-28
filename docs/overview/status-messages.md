@@ -49,6 +49,7 @@ The banner at the top of the window and the toasts below carry the update wordin
 | `Update failed: <reason>` | The update failed. Retry; [self-update](self-update.md#what-if-an-update-fails) lists each failure reason. |
 | `Bismuth <version> is available, but this copy can't update itself` | A copy installed from a `.deb`, or one in a folder it cannot replace. The **download** action opens the release page. |
 | `Couldn't reach GitHub to check for updates` | A downloaded copy could not read the release list. Retry when online. |
+| `Couldn't reach the update source to check for updates` | A build from source could not fetch `origin/main`. Retry when online. |
 | `This build can't self-update (not built from source)` | The copy is a dev run or has no build information, so it has no updater. |
 | `Can't read the update source — grant Bismuth Files & Folders access in System Settings` | macOS blocked access to the source folder. Grant the permission and retry. |
 | `No upstream configured to update from` | The checkout has no `origin/main` to compare against. |

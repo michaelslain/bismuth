@@ -57,7 +57,8 @@ export interface UpdateStatus {
     /** When unavailable: why — "not-a-source-build" | "not-a-git-repo" | "access-denied"
      *  (the app can't read the build-source repo, typically macOS TCC: a Finder-launched app
      *  only has access to the vault folder it was granted, not the dev clone under ~/Documents)
-     *  | "repo-missing" | "git-not-found" | "no-upstream". */
+     *  | "repo-missing" | "git-not-found" | "no-upstream" | "fetch-failed" (origin did not answer and
+     *  the last fetched main holds nothing newer, so whether there is an update is unknown). */
     reason?: string
     /** Present exactly when the build is a release build. */
     release?: ReleaseStatus
@@ -338,8 +339,9 @@ export async function getUpdateStatus(
     if (probe.code !== 0) {
         return { ...base, reason: classifyGitFailure(probe) }
     }
-    // Best-effort fetch; if offline we still report against the last-known remote.
-    await git(repoRoot, ['fetch', '--quiet', 'origin', 'main'], 20_000)
+    // A failed fetch still reports an update the last fetched main already shows; it never says
+    // "up to date" (below).
+    const fetched = await git(repoRoot, ['fetch', '--quiet', 'origin', 'main'], 20_000)
     const remote = await git(repoRoot, ['rev-parse', 'origin/main'])
     if (remote.code !== 0) return { ...base, reason: 'no-upstream' }
 
@@ -382,6 +384,7 @@ export async function getUpdateStatus(
         remoteSha,
         builtSha: builtSha || null,
         dirty,
+        ...(fetched.code !== 0 && behind === 0 ? { reason: 'fetch-failed' } : {}),
     }
 }
 

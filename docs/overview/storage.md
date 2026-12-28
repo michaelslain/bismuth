@@ -155,8 +155,12 @@ When `BISMUTH_HOME` names a folder other than `~/.bismuth`, `bismuth install` wr
 `bismuth uninstall` then leaves the daemon service, the `PATH` link and the agent registrations as they are, and removes only that folder.
 
 - A folder named `.bismuth` is deleted whole. A link of that name to a folder with another name counts as a folder with another name.
-- A folder with any other name may hold files of yours, so uninstall removes only the `bismuth` and `bismuth-mcp` binaries and `.version`, leaves the rest, and says so in its warnings. The files Bismuth put there are listed in `.bismuth-installed`. Install changes nothing when a file that is not on that list has the name of one it would write, and uninstall changes nothing in a folder without the list.
+- A folder with any other name may hold files of yours, so uninstall removes only the `bismuth` and `bismuth-mcp` binaries and `.version`, leaves the rest, the `bismuth-daemon` binary included, and says so in its warnings. The files Bismuth put there are listed in `.bismuth-installed`. Install changes nothing when a file that is not on that list has the name of one it would write, and uninstall changes nothing in a folder without the list. The app places its daemon there under the same rule: a `bin/bismuth-daemon` it did not put there stays as it is, and core logs why.
 - A relative path, your home folder, or a folder that holds your home folder is refused: install and uninstall change nothing and report why.
+
+The app starts the daemon at launch only when the machine's daemon service already runs from that folder, so a trial run leaves your own daemon alone. `bismuth daemon setup` registers the service for that folder when you want it there.
+
+Uninstall answers `removed: true` only when nothing it had to delete is left; otherwise a warning names what stays. When the machine folder is a link, uninstall removes the link and names the folder it leads to. When `~/.bismuth` links to a folder of another name, install adds its `docs` to the ones there and deletes none. The [doctor](doctor.md#what-does-the-doctor-check-with-bismuth_home-set) stays inside the folder too.
 
 ## What does the app store outside the vault?
 

@@ -102,6 +102,7 @@ const MCP: Record<string, (vault: string) => Promise<string | null> | string | n
             readFile: () => null,
             writeFile: () => {},
             homedir: () => '/home',
+            bismuthHome: () => '/home/.bismuth',
             now: () => '',
         })
         await registrar.register({ mcpBin: FAKE_MCP, cliBin: '/opt/bismuth/bin/bismuth' })

@@ -56,6 +56,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { AcpMcpServerStdio } from '../chatProviders/acp/protocol'
 import { isMap, isNode, isSeq, parseDocument } from 'yaml'
+import { bismuthHome } from '../bismuthHome'
 import { whichBinary } from '../claudeWhich'
 import { isBismuthOwnedPath } from '../ownership'
 import { spawnWithTimeout } from './spawnWithTimeout'
@@ -95,6 +96,8 @@ export interface RegistrarIO {
     readFile(path: string): string | null
     writeFile(path: string, content: string): void
     homedir(): string
+    /** The machine folder (bismuthHome.ts): `~/.bismuth`, or what BISMUTH_HOME names. */
+    bismuthHome(): string
     now(): string
 }
 
@@ -132,6 +135,7 @@ export const defaultRegistrarIO: RegistrarIO = {
         writeFileSync(path, content)
     },
     homedir: () => homedir(),
+    bismuthHome: () => bismuthHome(),
     now: () => new Date().toISOString(),
 }
 
@@ -310,14 +314,13 @@ export function isOurCommand(
 }
 
 /** Ownership check generalized over where in an entry the `command` field lives — every JSON
- *  registrar keeps it at the top level (`entry.command`), Goose calls it `entry.cmd`. True when it points into `<home>/.bismuth` or is `…/.bismuth/bin/
+ *  registrar keeps it at the top level (`entry.command`), Goose calls it `entry.cmd`. True when it points into `prefix` (the machine folder) or is `…/.bismuth/bin/
  *  bismuth-mcp` under any older home — i.e. something we (a past run of this installer) wrote, not
  *  the user's own unrelated config. */
 function ownsEntryCommand(
-    home: string,
+    prefix: string,
     extractCommand: (existing: unknown) => unknown,
 ): (existing: unknown) => boolean {
-    const prefix = join(home, '.bismuth')
     return existing => {
         if (!existing || typeof existing !== 'object') return false
         const command = extractCommand(existing)
@@ -327,9 +330,9 @@ function ownsEntryCommand(
 
 /** True when an existing MCP-server JSON entry's `command` is ours (see isOurCommand) — i.e.
  *  something we (a past run of this installer) wrote, not the user's own unrelated config. */
-function ownsCommand(home: string): (existing: unknown) => boolean {
+function ownsCommand(prefix: string): (existing: unknown) => boolean {
     return ownsEntryCommand(
-        home,
+        prefix,
         existing => (existing as Record<string, unknown>).command,
     )
 }
@@ -447,7 +450,7 @@ export interface McpLedgerEntry {
 }
 
 function ledgerPath(io: RegistrarIO): string {
-    return join(io.homedir(), '.bismuth', '.mcp-registrations.json')
+    return join(io.bismuthHome(), '.mcp-registrations.json')
 }
 
 function readLedger(io: RegistrarIO): Record<string, McpLedgerEntry> {
@@ -617,7 +620,7 @@ function createMcpAddRegistrar(
     const { id, label, binaryName, mcpServersPath } = cfg
     const bin = () => io.which(binaryName)
     const configPath = () => join(io.homedir(), ...cfg.configPathParts)
-    const isOurs = () => ownsCommand(io.homedir())
+    const isOurs = () => ownsCommand(io.bismuthHome())
     return {
         id,
         label,
@@ -964,7 +967,7 @@ export function createCrushRegistrar(
     const bin = () => io.which('crush')
     const configPath = () =>
         join(io.homedir(), '.config', 'crush', 'crush.json')
-    const isOurs = () => ownsCommand(io.homedir())
+    const isOurs = () => ownsCommand(io.bismuthHome())
     return {
         id,
         label,
@@ -1039,7 +1042,7 @@ export function createGooseRegistrar(
         join(io.homedir(), '.config', 'goose', 'config.yaml')
     const isOurs = () =>
         ownsEntryCommand(
-            io.homedir(),
+            io.bismuthHome(),
             // `transport.command`: the entry as a list item, which goose cannot read
             existing => (existing as any)?.cmd ?? (existing as any)?.transport?.command,
         )

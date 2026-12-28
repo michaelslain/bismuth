@@ -133,12 +133,13 @@ The banner appears only when an update is available. These states hide it, and t
 |---|---|---|
 | `Bismuth is up to date` | A build from source matches `origin/main`; or a downloaded copy is on the newest release, no release is published yet, or the newest release has no update file for your OS and CPU | None |
 | `Couldn't reach GitHub to check for updates` | A downloaded copy could not read the release list: it is offline, GitHub did not answer, or the answer was unreadable | Retry; the app asks again every 5 minutes |
+| `Couldn't reach the update source to check for updates` | A build from source could not fetch `origin/main`: it is offline, or the remote did not answer or refused | Go online, or run `git fetch origin main` in the clone to see why; then retry |
 | `This build can't self-update (not built from source)` | A dev run, or a build without origin information | Install with `bun run build:app` |
 | `Can't read the update source — grant Bismuth Files & Folders access in System Settings` | macOS blocks the app from the clone, which is common under `~/Documents` | Grant Files and Folders access to Bismuth |
 | `No upstream configured to update from` | The clone has no `origin/main` | Add the remote and fetch |
 | `Update source unavailable — couldn't check for updates` | `git` is missing, the clone moved, or it is not a git repository | Restore the clone, or rebuild from a current one |
 
-A build from source treats being offline as no error: its check reports against the last `origin/main` it fetched.
+A build from source that cannot fetch compares with the last `origin/main` it fetched: the banner still shows an update that commit holds, and without one the check says it could not reach the source.
 
 ## What if an update fails?
 
@@ -240,7 +241,7 @@ interface ReleaseStatus {
 }
 ```
 
-The steps are: read the origin (`reason: "not-a-source-build"` without it), probe the clone with `git rev-parse --is-inside-work-tree`, run `git fetch --quiet origin main` (20-second limit, failure tolerated), resolve `origin/main` (`reason: "no-upstream"` on failure), then count `git rev-list --count <baseRev>..origin/main`. A failed probe is classified by `classifyGitFailure()` into `git-not-found`, `access-denied`, `repo-missing` or `not-a-git-repo`.
+The steps are: read the origin (`reason: "not-a-source-build"` without it), probe the clone with `git rev-parse --is-inside-work-tree`, run `git fetch --quiet origin main` (20-second limit), resolve `origin/main` (`reason: "no-upstream"` on failure), then count `git rev-list --count <baseRev>..origin/main`. A failed fetch with a count of 0 gives `reason: "fetch-failed"`. A failed probe is classified by `classifyGitFailure()` into `git-not-found`, `access-denied`, `repo-missing` or `not-a-git-repo`.
 
 A release build skips these git steps: `releaseStatus()` returns `behind: 0`, `available` true when `latest` is newer than `current` and the manifest has an entry for this platform (`manual` or not), and `reason: "offline"` when `latest.json` is unreachable or unreadable. A 404 (no release published) is `available: false`, `latest: null` and no reason. `GET /update/status?fresh=1` skips the manifest cache; `bismuth update status` always sends it.
 

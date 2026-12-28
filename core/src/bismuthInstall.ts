@@ -21,6 +21,7 @@ import {
     existsSync,
     mkdirSync,
     rmSync,
+    statSync,
     readdirSync,
     renameSync,
     cpSync,
@@ -38,6 +39,7 @@ import {
 } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { agentSpawn, whichClaude } from './claudeWhich'
+import { writeFileAtomicSync } from './atomicWrite'
 import { bismuthHome, installedBinaryName } from './bismuthHome'
 
 export { installedBinaryName }
@@ -74,7 +76,9 @@ export const LEGACY_SKILL_IDS = [
 /** The machine folder and what install keeps in it. Called when used, never at load:
  *  bismuthHome() throws under test without BISMUTH_HOME. */
 function machinePaths() {
-    const home = bismuthHome()
+    const set = bismuthHome()
+    // no trailing slash, which would hide our own links; a relative path stays, to be refused as written
+    const home = isAbsolute(set) ? resolve(set) : set
     const bin = join(home, 'bin')
     return {
         home,
@@ -114,6 +118,8 @@ export function refusedHomeReason(dir: string, userHome: string = homedir()): st
     const own = realPath(userHome)
     if (own === folder || own.startsWith(folder.endsWith(sep) ? folder : folder + sep))
         return `BISMUTH_HOME (${dir}) is or holds your home folder, so nothing is changed`
+    if (realPath(join(userHome, '.bismuth')).startsWith(folder + sep))
+        return `BISMUTH_HOME (${dir}) holds the folder ~/.bismuth leads to, so nothing is changed`
     return null
 }
 
@@ -125,6 +131,10 @@ const homeRefusal = () => (isMoved() ? refusedHomeReason(bismuthHome()) : null)
 const ownsWholeFolder = () =>
     !isMoved() || [resolve, realPath].every(at => basename(at(bismuthHome())) === '.bismuth')
 
+/** Whether folders in `dir` may be deleted for their names. `~/.bismuth` may be a link to a folder of another
+ *  name, such as dotfiles, whose `skills` and `docs` may be the person's. */
+export const leadsToBismuthFolder = (dir: string) => basename(realPath(dir)) === '.bismuth'
+
 /** The files install put in a shared folder, or null when it never wrote there. */
 function sharedFiles(): string[] | null {
     const { sharedMark } = machinePaths()
@@ -132,7 +142,44 @@ function sharedFiles(): string[] | null {
 }
 
 const writeSharedFiles = (files: Iterable<string>) =>
-    writeFileSync(machinePaths().sharedMark, [...new Set(files)].sort().join('\n') + '\n')
+    writeFileAtomicSync(machinePaths().sharedMark, [...new Set(files)].sort().join('\n') + '\n')
+
+/** The machine folder, and how far Bismuth may go: `moved` = everything outside it is another
+ *  install's; `shared` = files in it may not be Bismuth's. */
+export function machineFolder(): { path: string; moved: boolean; shared: boolean } {
+    return { path: bismuthHome(), moved: isMoved(), shared: homeRefusal() != null || !ownsWholeFolder() }
+}
+
+/** Claim `files` (paths in the machine folder) before writing them. Returns why they may not be
+ *  written, or null: a refused folder, or a shared one that holds one of them already and did not
+ *  get it from Bismuth. `known` are files the caller can show Bismuth put there without listing them. */
+export function claimMachineFiles(files: string[], known: string[] = []): string | null {
+    const refused = homeRefusal() ?? foreignReason(files.filter(rel => !known.includes(rel)))
+    if (refused || ownsWholeFolder()) return refused
+    mkdirSync(bismuthHome(), { recursive: true })
+    writeSharedFiles([...(sharedFiles() ?? []), ...files])
+    return null
+}
+
+/** Whether anything has this name: a dangling link too, and a path that cannot be looked at. */
+function isThere(path: string): boolean {
+    try {
+        return lstatSync(path, { throwIfNoEntry: false }) != null
+    } catch {
+        return true
+    }
+}
+
+/** Why writing `files` would write over one that is not Bismuth's, or null. */
+function foreignReason(files: string[]): string | null {
+    if (ownsWholeFolder()) return null
+    const { home } = machinePaths()
+    const ours = new Set(sharedFiles())
+    const taken = files.find(rel => !ours.has(rel) && isThere(join(home, rel)))
+    return taken
+        ? `BISMUTH_HOME (${home}) already has ${taken}, which is not Bismuth's, so nothing is changed`
+        : null
+}
 
 /** Every file an install from `src` writes in the machine folder, as paths from it. */
 function installedFiles(src: string): string[] {
@@ -171,21 +218,27 @@ export function windowsPathNote(binDir: string, pathEnv: string | undefined): st
     )
 }
 
+/** Where Windows moves a binary that is being replaced. */
+const asideName = (file: string, pid: number) => `${file}.old-${pid}`
+/** An aside of one of the binaries install writes, whichever run left it. */
+const OUR_ASIDE = /^bismuth(-mcp)?\.exe\.old-\d+$/
+
 /** Copy `<src>/bin` into `binDir`. Windows cannot overwrite a running .exe but can rename one, so
  *  each existing file is renamed to `<name>.old-<pid>` first and the new one copied in; leftover
- *  `.old-*` files from an earlier install are removed (a failure is ignored: that one may still be
- *  running). Other platforms copy over the top as before. */
+ *  `.old-*` files of the same binaries that `mine` accepts are removed (a failure is ignored: that
+ *  one may still be running). Other platforms copy over the top as before. */
 export function installBinFiles(
     srcBin: string,
     binDir: string,
     platform: NodeJS.Platform = process.platform,
     pid: number = process.pid,
+    mine: (name: string) => boolean = () => true,
 ): void {
     mkdirSync(binDir, { recursive: true })
     if (platform === 'win32') {
         const sweep = () => {
             for (const f of readdirSync(binDir))
-                if (/\.old-\d+$/.test(f)) {
+                if (OUR_ASIDE.test(f) && mine(f)) {
                     try {
                         rmSync(join(binDir, f), { force: true })
                     } catch {
@@ -198,7 +251,7 @@ export function installBinFiles(
             const dest = join(binDir, f)
             if (!existsSync(dest)) continue
             try {
-                renameSync(dest, `${dest}.old-${pid}`)
+                renameSync(dest, asideName(dest, pid))
             } catch {
                 // not renamable: the copy below reports the real failure
             }
@@ -420,7 +473,7 @@ export function removeLegacySkills(
         }
     }
     try {
-        rmSync(join(bismuthHome, 'skills'), { recursive: true, force: true })
+        if (leadsToBismuthFolder(bismuthHome)) rmSync(join(bismuthHome, 'skills'), { recursive: true, force: true })
     } catch (e) {
         warnings.push(
             `failed to remove legacy ${join(bismuthHome, 'skills')}: ${e instanceof Error ? e.message : String(e)}`,
@@ -507,27 +560,31 @@ export const defaultIO: InstallIO = {
         return r.code === 0
     },
     foreignFile(src) {
-        if (ownsWholeFolder()) return null
-        const { home } = machinePaths()
-        const ours = new Set(sharedFiles())
-        const taken = installedFiles(src).find(rel => !ours.has(rel) && existsSync(join(home, rel)))
-        return taken
-            ? `BISMUTH_HOME (${home}) already has ${taken}, which is not Bismuth's, so nothing is changed`
-            : null
+        return foreignReason(installedFiles(src))
     },
     installFiles(src) {
         const { home, bin, docs, cli, mcp } = machinePaths()
         if (!ownsWholeFolder()) {
             mkdirSync(home, { recursive: true })
-            writeSharedFiles([...(sharedFiles() ?? []), ...installedFiles(src)])
+            const files = installedFiles(src)
+            // On Windows a replaced binary waits beside the new one until it stops running.
+            const asides = IS_WIN
+                ? files.filter(rel => dirname(rel) === 'bin').map(rel => asideName(rel, process.pid))
+                : []
+            writeSharedFiles([...(sharedFiles() ?? []), ...files, ...asides])
         }
-        installBinFiles(join(src, 'bin'), bin)
+        const recorded = ownsWholeFolder() ? null : new Set(sharedFiles())
+        installBinFiles(join(src, 'bin'), bin, process.platform, process.pid, f =>
+            recorded ? recorded.has(join('bin', f)) : true,
+        )
         if (!IS_WIN)
             for (const f of [cli, mcp])
                 if (existsSync(f)) chmodSync(f, 0o755)
-        if (ownsWholeFolder()) rmSync(docs, { recursive: true, force: true })
+        if (ownsWholeFolder() && leadsToBismuthFolder(home)) rmSync(docs, { recursive: true, force: true })
         const docsSrc = join(src, 'docs')
-        if (existsSync(docsSrc)) cpSync(docsSrc, docs, { recursive: true })
+        // a kept `docs` that is a link or a file is the person's: nothing is written there
+        const free = !isThere(docs) || (statSync(docs, { throwIfNoEntry: false })?.isDirectory() && !isLink(docs))
+        if (free && existsSync(docsSrc)) cpSync(docsSrc, docs, { recursive: true })
     },
     linkCli() {
         if (isMoved()) return { ok: false, path: null, warning: movedNote() }
@@ -560,7 +617,7 @@ export const defaultIO: InstallIO = {
         }
     },
     removeLegacySkills() {
-        return isMoved() ? [] : removeLegacySkills(bismuthHome(), CLAUDE_SKILLS_DIR)
+        return isMoved() ? [] : removeLegacySkills(machinePaths().home, CLAUDE_SKILLS_DIR)
     },
     async registerMcp() {
         if (isMoved()) return { ok: false }
@@ -724,41 +781,128 @@ export async function ensureBismuthInstalled(
     return { action: wasInstalled ? 'updated' : 'installed', status, warnings }
 }
 
+function isLink(path: string): boolean {
+    try {
+        return lstatSync(path).isSymbolicLink()
+    } catch {
+        return false
+    }
+}
+
+/** The replaced Windows binaries waiting in `bin`. */
+function asidesIn(bin: string): string[] {
+    try {
+        return readdirSync(bin).filter(f => OUR_ASIDE.test(f))
+    } catch {
+        return []
+    }
+}
+
+/** goose's stand-in home (chatProviders/acp/gooseBudget.ts) is read-only, so nothing in it can be
+ *  deleted until its owner may write there. A link of that name is left alone. */
+function unlockGooseHome(home: string): void {
+    const dir = join(home, 'goose-home')
+    try {
+        if (lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) chmodSync(dir, 0o755)
+    } catch {
+        // not ours to change: the delete below reports what stays
+    }
+}
+
+const ownFolder = () => join(homedir(), '.bismuth')
+
+/** The folder a whole delete takes. `~/.bismuth` may be a link and BISMUTH_HOME the folder it leads
+ *  to: that folder goes when it is named `.bismuth`, else only the link. */
+function wholeFolderPath(home: string): string {
+    if (isMoved()) return resolve(home)
+    const named = resolve(home)
+    return isLink(ownFolder()) && !isLink(named) && basename(named) === '.bismuth' ? named : ownFolder()
+}
+
 /** Delete the machine folder. One that may hold other files keeps everything but the installed
- *  binaries and the version marker. */
-function removeMachineFolder(): string[] {
-    const { home, cli, mcp, marker } = machinePaths()
+ *  binaries and the version marker, and a link goes without the folder it leads to. `removed` is
+ *  false when any of what Bismuth put there stays. */
+function removeMachineFolder(): { removed: boolean; warnings: string[] } {
+    const { home, bin, cli, mcp, marker } = machinePaths()
     const whole = ownsWholeFolder()
     const warnings: string[] = []
-    const installed = sharedFiles() ?? []
-    const ours = [cli, mcp, marker].filter(p => installed.includes(relative(home, p)))
-    for (const path of whole ? [isMoved() ? resolve(home) : join(homedir(), '.bismuth')] : ours) {
+    const installed = whole ? [] : (sharedFiles() ?? [])
+    // Not the daemon: its service still runs from there, and a moved folder leaves the service alone.
+    const own = [cli, mcp, marker].map(p => relative(home, p))
+    const ours = installed
+        .filter(rel => own.includes(rel) || (dirname(rel) === 'bin' && OUR_ASIDE.test(basename(rel))))
+        .map(rel => join(home, rel))
+    const folder = wholeFolderPath(home)
+    const linked = whole && isLink(folder) ? resolve(realPath(dirname(folder)), readlinkSync(folder)) : null
+    // the other names of the folder that goes: left behind, they would break the next install
+    const aliases = [ownFolder(), resolve(home)].filter(p => p !== folder && isLink(p) && realPath(p) === realPath(folder))
+    if (whole && !linked) unlockGooseHome(home)
+    let removed = true
+    if (isMoved() && whole && !isThere(folder)) {
+        // it may be on a disk that is not connected
+        removed = false
+        warnings.push(`${folder} is not there, so nothing is removed`)
+    }
+    for (const path of whole ? [folder] : ours) {
+        let why = 'some of it could not be deleted'
         try {
             rmSync(path, { recursive: whole, force: true })
         } catch (e) {
-            warnings.push(
-                `failed to remove ${path}: ${e instanceof Error ? e.message : String(e)}`,
-            )
+            why = e instanceof Error ? e.message : String(e)
+        }
+        // Looked at, not assumed: a forced delete can leave files behind without an error.
+        if (isThere(path)) {
+            removed = false
+            warnings.push(`failed to remove ${path}: ${why}`)
         }
     }
+    if (linked) {
+        // one that cannot be seen may be on a disk that is not connected
+        removed = false
+        warnings.push(`${folder} is a link, so the folder it leads to (${linked}) is left in place`)
+    } else if (whole && removed)
+        for (const alias of aliases)
+            try {
+                rmSync(alias, { force: true })
+            } catch (e) {
+                warnings.push(`failed to remove ${alias}: ${e instanceof Error ? e.message : String(e)}`)
+            }
     if (!whole) {
-        writeSharedFiles(installed.filter(rel => existsSync(join(home, rel))))
+        const unlisted = [...own, ...asidesIn(bin).map(f => join('bin', f))].filter(
+            rel => !installed.includes(rel) && isThere(join(home, rel)),
+        )
+        if (unlisted.length) {
+            // an empty list is a damaged one: these may well be Bismuth's
+            if (!installed.length) removed = false
+            warnings.push(`left in place, not listed as installed by Bismuth: ${unlisted.join(', ')}`)
+        }
+        try {
+            writeSharedFiles(installed.filter(rel => isThere(join(home, rel))))
+        } catch (e) {
+            warnings.push(`could not update the list of installed files: ${e instanceof Error ? e.message : String(e)}`)
+        }
         warnings.push(`${home} is not named .bismuth, so the folder and its other files are left in place`)
     }
-    return warnings
+    return { removed, warnings }
 }
 
 /** Remove the daemon service, every CLI symlink that is ours, the global MCP registration, and
- *  ~/.bismuth. A moved machine folder is all that is removed. Never throws. */
+ *  ~/.bismuth. A moved machine folder is all that is removed. `removed` is false when
+ *  something it had to delete is still there. Never throws. */
 export async function uninstallBismuth(): Promise<{
     removed: boolean
     warnings: string[]
 }> {
-    const refused = homeRefusal() ?? notInstalledReason()
+    let refused: string | null
+    try {
+        refused = homeRefusal() ?? notInstalledReason()
+    } catch (e) {
+        refused = `could not read the list of installed files, so nothing is removed: ${e instanceof Error ? e.message : String(e)}`
+    }
     if (refused) return { removed: false, warnings: [refused] }
     const warnings = isMoved() ? [] : await removeOutsideFolder()
-    warnings.push(...removeMachineFolder())
-    return { removed: true, warnings }
+    const folder = removeMachineFolder()
+    return { removed: folder.removed, warnings: [...warnings, ...folder.warnings] }
 }
 
 /** What install puts outside the machine folder, and the daemon service that runs from it. */

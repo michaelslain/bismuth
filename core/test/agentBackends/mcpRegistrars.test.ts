@@ -262,9 +262,12 @@ test('removeYamlExtension takes our item out of a list and keeps the rest', () =
 // ------------------------------------------------------------------------------------------------
 
 let home: string
+/** What BISMUTH_HOME names, when a test moves the machine folder out of `home`. */
+let machine: string | undefined
 let runCalls: Array<{ bin: string; args: string[] }>
 
 beforeEach(() => {
+    machine = undefined
     home = tempDir('bismuth-mcpreg-home-')
     runCalls = []
 })
@@ -299,6 +302,7 @@ function makeIO(
         readFile: defaultRegistrarIO.readFile,
         writeFile: defaultRegistrarIO.writeFile,
         homedir: () => home,
+        bismuthHome: () => machine ?? join(home, '.bismuth'),
         now: () => '2026-01-01T00:00:00.000Z',
     }
 }
@@ -647,6 +651,18 @@ test('Codex: register()/unregister() round-trip is ledger-gated (TOML itself is 
     runCalls = []
     await registrar.unregister() // ledger already cleared — second call is a no-op
     expect(runCalls).toEqual([])
+})
+
+test('the ledger is kept in the machine folder, wherever BISMUTH_HOME puts it', async () => {
+    machine = join(home, 'elsewhere')
+    const registrar = createCodexRegistrar(makeIO())
+    expect((await registrar.register(specFor(home))).ok).toBe(true)
+    expect(existsSync(join(machine, '.mcp-registrations.json'))).toBe(true)
+    expect(existsSync(join(home, '.bismuth'))).toBe(false)
+})
+
+test('the real IO reads the machine folder from BISMUTH_HOME', () => {
+    expect(defaultRegistrarIO.bismuthHome()).toBe(process.env.BISMUTH_HOME!)
 })
 
 // --- Cline / Qwen: two-step "CLI creates the entry, we patch in only env" ------------------------
