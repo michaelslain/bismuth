@@ -47,6 +47,7 @@ import {
     newSubagentRoster,
     observeSubagentFrame,
 } from './chatSubagentRoster'
+import { newBackgroundWork } from './chatBackgroundWork'
 import {
     type ChatFrame,
     type ChatManifest,
@@ -538,6 +539,7 @@ async function createSession(
         turnCount: 0,
         lastActivityAt: Date.now(),
         subagents: newSubagentRoster(),
+        background: newBackgroundWork(),
         private: privateChats.has(chatId),
         resumeId: resume,
         visibilityDirty: generation !== visibilityGeneration,
@@ -588,13 +590,14 @@ export function invalidateChatVisibility(): void {
     for (const s of sessions.values()) s.visibilityDirty = true
 }
 
-/** The `claude` child that ran this session's subagents is gone, and its subagents with it: end
- *  every row still running as `failed`, so the faces leave and a later Stop takes the plain
+/** The `claude` child that ran this session's subagents and background shells is gone, and they with
+ *  it: end every row still running as `failed`, so the faces leave and a later Stop takes the plain
  *  interrupt path instead of telling the model dead subagents keep running. */
 function endRunningSubagents(session: ChatSession): void {
     for (const sub of session.subagents.running())
         emit(session, { ...sub, status: 'failed' })
     session.subagents = newSubagentRoster()
+    for (const f of session.background.end()) emit(session, f)
 }
 
 /**
@@ -992,6 +995,9 @@ async function drain(session: ChatSession): Promise<void> {
                 }
                 continue
             }
+
+            if (msg.type === 'system')
+                for (const f of session.background.observe(msg)) emit(session, f)
 
             if (msg.type === 'system' && msg.subtype === 'task_started') {
                 for (const sub of session.subagents.taskStarted(msg))
@@ -1412,6 +1418,12 @@ export function rebindSink(
                 /* the sink swallows its own write errors */
             }
         }
+    // Always, 0 included: what the socket that dropped was told may be out of date.
+    try {
+        s.sink(s.background.level())
+    } catch {
+        /* the sink swallows its own write errors */
+    }
     return true
 }
 

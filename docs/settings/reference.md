@@ -246,7 +246,7 @@ ui:
 
 ## `layout`
 
-Which edge the sidebar and tab rail sit on, which sidebar sections show, and the status bar. [Shell layout](layout.md) explains the placement rules.
+Which edge the sidebar and tab rail sit on, which sidebar sections show, the status bar, and closing old tabs. [Shell layout](layout.md) explains the placement rules.
 
 | Key | Type | Default | Values | Effect |
 |---|---|---|---|---|
@@ -254,6 +254,7 @@ Which edge the sidebar and tab rail sit on, which sidebar sections show, and the
 | `tabRailSide` | enum | `right` | `left`, `right` | Window edge the tab rail sits on. |
 | `sidebar` | list of enum | `[toolbar, files, graph]` | `toolbar`, `files`, `graph` | Sidebar sections, top to bottom. A section you leave out is hidden. |
 | `statusBar` | boolean | `true` | | Show the status bar along the bottom edge. |
+| `closeTabsAfterDays` | number | `0` | 0 to 365 | Close a tab not looked at for this many days; `0` never does. [What stays open](layout.md#close-old-tabs-by-themselves). |
 
 ```yaml
 layout:

@@ -95,20 +95,30 @@ export interface EnumerableStore extends EditStore {
     key(index: number): string | null
 }
 
+function stashKeys(store: EnumerableStore | undefined): string[] {
+    const keys: string[] = []
+    try {
+        for (let i = 0; i < (store?.length ?? 0); i++) {
+            const k = store!.key(i)
+            if (k !== null && k.startsWith(`${PREFIX}::`)) keys.push(k)
+        }
+    } catch {
+        /* a blocked store lists nothing */
+    }
+    return keys
+}
+
 /** Removes every stash that is expired or malformed, whatever vault it belongs to: a note nobody
  *  reopens would otherwise keep its stash for good. */
 export function sweepPendingEdits(store: EnumerableStore | undefined, now: number = Date.now()): void {
-    if (!store) return
-    try {
-        const keys: string[] = []
-        for (let i = 0; i < store.length; i++) {
-            const k = store.key(i)
-            if (k !== null && k.startsWith(`${PREFIX}::`)) keys.push(k)
-        }
-        for (const k of keys) readPendingEdit(store, k, now)
-    } catch {
-        /* a blocked store has nothing to sweep */
-    }
+    for (const k of stashKeys(store)) readPendingEdit(store, k, now)
+}
+
+/** Whether typing in `path` is still stashed because its save has not landed. Every vault's stashes
+ *  share the store and the scope of this one is not known to the caller, so another vault's note of the
+ *  same path answers too. It only looks: a stash past its age still counts and stays where it is. */
+export function hasPendingEdit(store: EnumerableStore | undefined, path: string): boolean {
+    return stashKeys(store).some(k => k.endsWith(`::${path}`))
 }
 
 export function clearPendingEdit(store: EditStore | undefined, key: string): void {

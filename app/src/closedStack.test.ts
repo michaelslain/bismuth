@@ -15,6 +15,7 @@ import {
     type Tab,
 } from './panes'
 import {
+    closedCap,
     pushClosed,
     remapClosed,
     reopenPane,
@@ -110,6 +111,15 @@ test('the stack keeps the newest entries past its cap', () => {
     let s: ClosedEntry[] = []
     for (let i = 0; i < 5; i++) s = pushClosed(s, { kind: 'tab', tab: makeTab(`${i}.md`), index: i }, 3)
     expect(s.map(e => (e.kind === 'tab' ? e.index : -1))).toEqual([2, 3, 4])
+})
+
+test('every tab of one large close stays on the stack, also after the next close', () => {
+    const entry = (index: number): ClosedEntry => ({ kind: 'tab', tab: makeTab(`${index}.md`), index })
+    let s: ClosedEntry[] = [entry(-1)]
+    for (let i = 0; i < 130; i++) s = pushClosed(s, entry(i), closedCap(s, 130))
+    expect(s).toHaveLength(130)
+    expect(s[0]).toMatchObject({ index: 0 })
+    expect(pushClosed(s, entry(130))).toHaveLength(130)
 })
 
 // --- Persisted across a relaunch: the stack is stored and follows the restored layout's ids ---

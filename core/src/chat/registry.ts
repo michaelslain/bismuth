@@ -2,6 +2,7 @@ import type { Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { DenyEntry } from '../visibility'
 import type { ResolvedLocal } from '../agentBackends/localModelProbe'
 import type { SubagentRoster } from '../chatSubagentRoster'
+import type { BackgroundWork } from '../chatBackgroundWork'
 import {
     type ChatManifest,
     type ChatFrame,
@@ -224,6 +225,8 @@ export interface ChatSession {
     /** The subagents this chat dispatched, fed live by the drain loop; each change becomes a
      *  `subagent` frame (chatSubagentRoster.ts). */
     subagents: SubagentRoster
+    /** Its background shells and workflows still running (chatBackgroundWork.ts). */
+    background: BackgroundWork
     /** Latch so a grace-timeout close after an explicit close can't write the note twice. */
     captured?: boolean
     /** The chat's private toggle (setPrivate): when the conversation ends its transcript and saved

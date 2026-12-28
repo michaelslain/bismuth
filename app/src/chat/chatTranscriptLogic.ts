@@ -349,6 +349,7 @@ export function applyChatFrame(
         case 'session': // → rememberChatSession / publishChatOrigin
         case 'context': // → header context-usage pill
         case 'subagent': // → ChatSession.subagents (the strip above the composer), never a transcript item
+        case 'background': // → ChatSession.backgroundWork, never a transcript item
         case 'error': // → setup / visibility-refusal / per-turn error signals
         case 'retry': // → ChatSession.retryNote (the muted line under the working row)
         case 'history': // → ChatSession rebuilds the whole transcript from its frames

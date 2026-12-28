@@ -158,7 +158,7 @@ The app caches view state in `localStorage` so the next launch paints instantly.
 
 | Key | Holds |
 |---|---|
-| `bismuth-tabs-v1` | This window's tab and pane layout. Other windows use `bismuth-tabs-v1:<window id>` |
+| `bismuth-tabs-v1` | This window's tab and pane layout, and when each tab was last on screen. Other windows use `bismuth-tabs-v1:<window id>` |
 | `bismuth-closed-tabs-v1` | This window's Reopen closed tab list: closed tabs and panes, newest last. Other windows use `bismuth-closed-tabs-v1:<window id>` |
 | `bismuth-closed-sessions-v1` | The tab layouts of closed second windows, for Reopen closed tab once a window's own list is empty |
 | `bismuth-sidebar-visible-v1`, `bismuth-tab-rail-pinned-v1` | Sidebar and tab-rail visibility |

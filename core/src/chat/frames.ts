@@ -83,6 +83,9 @@ export type ChatFrame =
     | { type: 'tool-result'; id: string; content: string; isError: boolean }
     /** A subagent the current reply dispatched, upserted by `id` (core/src/chatSubagentTypes.ts). Live only. */
     | ({ type: 'subagent' } & ChatSubagent)
+    /** How many background shells and workflows this chat has running (core/src/chatBackgroundWork.ts):
+     *  sent when the count changes and to a window that reconnects. Live only. */
+    | { type: 'background'; running: number }
     /** canUseTool is asking the USER to approve/deny a not-pre-allowed tool. */
     | {
           type: 'permission'

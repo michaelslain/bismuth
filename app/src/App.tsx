@@ -171,6 +171,7 @@ import { chatName } from './chat/chatNames'
 import { chatPaneName, statusLocationText } from './shell/statusLocation'
 import {
     isClosedEntry,
+    closedCap,
     pushClosed,
     remapClosed,
     remapClosedIds,
@@ -182,6 +183,9 @@ import { createBootGate } from './bootGate'
 import { fileIsGone, homeContent, homeSetting, retargetSeed } from './homePage'
 import { moveMergeMatches } from './running/mergeMatches'
 import { useRunningWork } from './app/useRunningWork'
+import { useTabTidy } from './app/useTabTidy'
+import { createTabSeen, tidiedMessage } from './tabTidy'
+import { pushUndoToast } from './undoToast'
 import { createStatusBarFeed } from './shell/statusBarFeed'
 import { dictationLine, dictationPhase } from './voice/dictation'
 import { handleDictationKey } from './voice/dictationKeys'
@@ -1823,11 +1827,16 @@ export default function App() {
     // Persist tab/pane layout whenever it changes. On a cold launch the startup logic above decides
     // NOT to restore it (stashing it for Cmd+Shift+T instead); on a reload it's restored as-is. The
     // same signal read also heartbeats the control channel (one extra send, no new state).
-    createEffect(() => {
+    // When each tab was last on screen is noted here and goes into the same blob.
+    const tabSeen = createTabSeen(restored.seen)
+    const saveTabs = () =>
         writeRaw(
             TABS_STORAGE_KEY,
-            serializeTabs(tabs(), activeTabId(), Date.now(), vaultPath()),
+            serializeTabs(tabs(), activeTabId(), Date.now(), vaultPath(), tabSeen.at),
         )
+    createEffect(() => {
+        tabSeen.look(tabs(), activeTabId(), Date.now())
+        saveTabs()
         uiControl?.heartbeat(listTabsSnapshot())
     })
     // Stack of what closed in this window's session, for "Reopen closed tab" (Cmd+Shift+T):
@@ -1843,15 +1852,16 @@ export default function App() {
         closedStack = next
         writeCache(CLOSED_TABS_STORAGE_KEY, next)
     }
-    // Close one tab by id (its whole pane tree goes with it), recording it for reopen.
-    const closeTabById = (id: string) => {
+    // Close one tab by id (its whole pane tree goes with it), recording it for reopen. `among`: how
+    // many tabs close together with it.
+    const closeTabById = (id: string, among = 1) => {
         const closing = tabs().find(t => t.id === id)
         if (closing) {
             setClosedStack(pushClosed(closedStack, {
                 kind: 'tab',
                 tab: closing,
                 index: tabs().indexOf(closing),
-            }))
+            }, closedCap(closedStack, among)))
         }
         setTabs(ts => {
             const i = ts.findIndex(t => t.id === id)
@@ -1877,8 +1887,43 @@ export default function App() {
             return next
         })
     }
-    // Reopen the most recently closed tab, revived with fresh ids (via the persistence
-    // round-trip so no id collides with a live pane), and focus it.
+    // Put a closed tab back in the rail, revived with fresh ids (via the persistence round-trip so no
+    // id collides with a live pane). Not focused here.
+    const reviveTab = (entry: Extract<ClosedEntry, { kind: 'tab' }>): Tab | undefined => {
+        const last = entry.tab
+        const { tabs: revived, ids: revivedIds } = deserializeTabs(
+            serializeTabs([last], last.id),
+            () => true,
+        )
+        const tab = revived[0]
+        if (!tab) return
+        // Its panes reopen where they were scrolled, under their fresh ids.
+        remapPaneScroll(revivedIds)
+        // Panes closed out of this tab before it closed now point at its fresh ids.
+        setClosedStack(remapClosed(closedStack, last, tab))
+        // Back at its old place in the rail; insertTabAt keeps pins first.
+        setTabs(ts => insertTabAt(ts, tab, entry.index))
+        // Carry the closed tab's navigation history across the id-reviving round-trip so Cmd+[ /
+        // Cmd+] still walk it. The revive assigns fresh leaf ids, but closeTabById never deleted the
+        // old leaves' history entries — so map old→new leaf (leaves() walks in the same stable order
+        // pre/post round-trip) and copy each stack onto the new id. Falls back to a fresh single-entry
+        // history for any leaf that had none.
+        const oldLeaves = leaves(last.root)
+        const newLeaves = leaves(tab.root)
+        newLeaves.forEach((nl, i) => {
+            const prev = oldLeaves[i]
+                ? histories.get(oldLeaves[i].id)
+                : undefined
+            if (prev)
+                histories.set(nl.id, {
+                    stack: [...prev.stack],
+                    idx: prev.idx,
+                })
+            else recordNav(nl.id, nl.content)
+        })
+        return tab
+    }
+    // Reopen what closed last and focus it.
     const reopenClosedTab = () => {
         const entry = closedStack[closedStack.length - 1]
         if (entry) setClosedStack(closedStack.slice(0, -1))
@@ -1891,39 +1936,9 @@ export default function App() {
             if (!histories.has(out.leafId)) recordNav(out.leafId, out.content)
             return
         }
-        const last = entry?.tab
-        if (last) {
-            const { tabs: revived, ids: revivedIds } = deserializeTabs(
-                serializeTabs([last], last.id),
-                () => true,
-            )
-            const tab = revived[0]
-            if (!tab) return
-            // Its panes reopen where they were scrolled, under their fresh ids.
-            remapPaneScroll(revivedIds)
-            // Panes closed out of this tab before it closed now point at its fresh ids.
-            setClosedStack(remapClosed(closedStack, last, tab))
-            // Back at its old place in the rail; insertTabAt keeps pins first.
-            setTabs(ts => insertTabAt(ts, tab, entry.index))
-            setActiveTabId(tab.id)
-            // Carry the closed tab's navigation history across the id-reviving round-trip so Cmd+[ /
-            // Cmd+] still walk it. The revive assigns fresh leaf ids, but closeTabById never deleted the
-            // old leaves' history entries — so map old→new leaf (leaves() walks in the same stable order
-            // pre/post round-trip) and copy each stack onto the new id. Falls back to a fresh single-entry
-            // history for any leaf that had none.
-            const oldLeaves = leaves(last.root)
-            const newLeaves = leaves(tab.root)
-            newLeaves.forEach((nl, i) => {
-                const prev = oldLeaves[i]
-                    ? histories.get(oldLeaves[i].id)
-                    : undefined
-                if (prev)
-                    histories.set(nl.id, {
-                        stack: [...prev.stack],
-                        idx: prev.idx,
-                    })
-                else recordNav(nl.id, nl.content)
-            })
+        if (entry) {
+            const tab = reviveTab(entry)
+            if (tab) setActiveTabId(tab.id)
             return
         }
         // Nothing left in THIS window's stack: fall back to the most recently closed WINDOW and
@@ -1962,6 +1977,30 @@ export default function App() {
         const id = activeTabId()
         if (id) closeTabById(id)
     }
+    // `layout.closeTabsAfterDays`: tabs nobody looked at for that long close by themselves, each onto the
+    // Reopen closed tab stack. The message's undo puts back the ones still there, newest close first, so
+    // each index is right again, and leaves the tab on screen where it is.
+    useTabTidy({
+        tabs,
+        activeId: activeTabId,
+        seen: tabSeen,
+        dragging: () => draggingTabId() !== null,
+        save: saveTabs,
+        close: (old, days) => {
+            const names = old.map(t => tabBarLabel(t, terminalContentIndex()))
+            const ids = new Set(old.map(t => t.id))
+            batch(() => ids.forEach(id => closeTabById(id, ids.size)))
+            pushUndoToast(tidiedMessage(names, days), () =>
+                batch(() => {
+                    for (const e of [...closedStack].reverse()) {
+                        if (e.kind !== 'tab' || !ids.has(e.tab.id)) continue
+                        setClosedStack(closedStack.filter(x => x !== e))
+                        reviveTab(e)
+                    }
+                }),
+            )
+        },
+    })
     const closeTab = (id: string, e: Event) => {
         e.stopPropagation()
         closeTabById(id)

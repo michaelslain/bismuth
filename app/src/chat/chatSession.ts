@@ -246,6 +246,8 @@ export type ChatSession = {
      *  keeps them, and each leaves when its own agent ends. Feeds the subagent list over the
      *  composer. */
     subagents: Accessor<ChatSubagent[]>
+    /** How many background shells and workflows the agent has running; they end with the chat. */
+    backgroundWork: Accessor<number>
     manifest: Accessor<ChatManifest | null>
     setupError: Accessor<ChatProviderChoice | null>
     gateRefusal: Accessor<ChatGateRefusal | null>
@@ -433,6 +435,7 @@ export function createChatSession(
     const [transcript, setTranscript] = createStore<TurnItem[]>([])
     const [draft, setDraft] = createSignal('')
     const [subagents, setSubagents] = createSignal<ChatSubagent[]>([])
+    const [backgroundWork, setBackgroundWork] = createSignal(0)
     const [attachments, setAttachments] = createSignal<ChatAttachment[]>([])
     const [streaming, setStreaming] = createSignal(false)
     const [manifest, setManifest] = createSignal<ChatManifest | null>(null)
@@ -920,6 +923,9 @@ export function createChatSession(
             case 'subagent':
                 setSubagents(list => applySubagentFrame(list, frame))
                 break
+            case 'background':
+                setBackgroundWork(frame.running)
+                break
             case 'result':
                 // Don't clobber the specific message an earlier `error` frame already set.
                 setRetryNote(null)
@@ -1027,6 +1033,8 @@ export function createChatSession(
                 ])
                 // The strip is rebuilt from the subagent frames the history carries.
                 setSubagents(subagentsFromHistory(frame.frames))
+                // A session still alive says its own count right after.
+                setBackgroundWork(0)
                 // A turn held here never reached the server, so no history carries it.
                 for (const t of queuedTurns()) {
                     if (
@@ -1741,6 +1749,7 @@ export function createChatSession(
         undelivered = []
         setTranscript([])
         setSubagents([])
+        setBackgroundWork(0)
         setStreaming(false)
         setTurnError(null)
         setManifest(null)
@@ -2120,6 +2129,7 @@ export function createChatSession(
         streaming,
         awaitingReply,
         subagents,
+        backgroundWork,
         manifest,
         setupError,
         gateRefusal,

@@ -126,6 +126,7 @@ export interface Settings {
         tabRailSide: 'left' | 'right' // window edge the tab rail sits on
         sidebar: Array<'toolbar' | 'files' | 'graph'> // sections top → bottom; an omitted id is hidden
         statusBar: boolean // show the bottom status bar
+        closeTabsAfterDays: number // close a tab not looked at for this many days; 0 = never
     }
     server: {
         fileWatchDebounceMs: number // backend: coalesce file changes (ms)

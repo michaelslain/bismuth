@@ -299,6 +299,7 @@ The server answers with `ChatFrame` messages, defined in `core/src/chat/frames.t
 | `question` | `{id, questions}`: 1 to 4 multiple-choice questions |
 | `result`, `done` | A turn ended (`isError`, `numTurns`, `costUsd`), then fully drained; `done` carries `idle: true` when a reconnect finds no turn running |
 | `subagent` | `{id, agentType, description, status}` with `status` `running`, `done` or `failed`: an upsert keyed by `id`, sent live and inside a `history` frame from the session's log, never in a disk history replay; feeds the subagent list |
+| `background` | `{running}`, how many background shells and workflows a Claude chat has going (`core/src/chatBackgroundWork.ts`): sent when the count changes and to a window that reconnects. A tab whose count is above 0 is not [closed for being old](../settings/layout.md#close-old-tabs-by-themselves) |
 | `delivered` | `{ids}`: the backend took up these user-frame ids; empty `ids` means the backend started a turn by itself, such as a subagent's report |
 | `models` | The models this login can run, each with `effortLevels` and an optional `free` flag; sent once per session |
 | `title` | The conversation summary, which names the tab. `resumed: true` marks one from a resumed session; the client takes that only when the chat has no name yet |

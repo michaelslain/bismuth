@@ -3458,6 +3458,13 @@
     "max": null,
     "required": false
   },
+  "layout.closeTabsAfterDays": {
+    "type": "number",
+    "default": 0,
+    "min": 0,
+    "max": 365,
+    "required": false
+  },
   "layout.sidebar": {
     "type": {
       "kind": "list",

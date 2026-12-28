@@ -17,6 +17,7 @@ const {
     createStashLedger,
     landStash,
     pendingEditKey,
+    hasPendingEdit,
     planRecovery,
     readPendingEdit,
     stashPendingEdit,
@@ -239,8 +240,24 @@ describe('sweeping stashes at startup', () => {
         expect([...store.m.keys()].sort()).toEqual([fresh, 'some-other-key'].sort())
     })
 
+    test('a note whose typing is still stashed is known by its path alone', () => {
+        const store = memoryStore()
+        stashPendingEdit(store, pendingEditKey('/v', 'sub/a.md'), { ...edit, path: 'sub/a.md' })
+        expect(hasPendingEdit(store, 'sub/a.md')).toBe(true)
+        for (const path of ['a.md', 'other.md']) expect(hasPendingEdit(store, path)).toBe(false)
+    })
+
+    test('asking whether a note has one leaves an old stash where it is', () => {
+        const store = memoryStore()
+        const old = pendingEditKey('/v', 'old.md')
+        stashPendingEdit(store, old, { ...edit, path: 'old.md', at: Date.now() - STASH_MAX_AGE_MS * 2 })
+        expect(hasPendingEdit(store, 'old.md')).toBe(true)
+        expect(store.getItem(old)).not.toBeNull()
+    })
+
     test('a missing store is no error', () => {
         sweepPendingEdits(undefined)
+        expect(hasPendingEdit(undefined, 'a.md')).toBe(false)
     })
 })
 

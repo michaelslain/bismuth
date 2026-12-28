@@ -34,6 +34,7 @@ import {
     detachSink,
     newChatId,
     openSession,
+    rebindSink,
     resumeSession,
     sendMessage,
 } from '../../src/chat'
@@ -387,6 +388,8 @@ describeDrain('chat.ts drain: subagent frames off a faked SDK stream', () => {
                 ],
             },
         })
+        let endChild = () => {}
+        const childEnds = new Promise<void>(r => (endChild = r))
         const stream = [
             toolUse('bg1', {
                 subagent_type: 'Explore',
@@ -416,6 +419,7 @@ describeDrain('chat.ts drain: subagent frames off a faked SDK stream', () => {
                 output_file: '',
                 summary: '',
             },
+            { type: 'system', subtype: 'task_started', task_id: 'sh1', task_type: 'local_bash', description: 'dev server' },
             { type: 'result', is_error: false, num_turns: 1 },
         ]
         mock.module('@anthropic-ai/claude-agent-sdk', () => ({
@@ -423,6 +427,7 @@ describeDrain('chat.ts drain: subagent frames off a faked SDK stream', () => {
             query: () => {
                 async function* messages() {
                     for (const m of stream) yield m
+                    await childEnds
                 }
                 return Object.assign(messages(), {
                     supportedModels: async () => [],
@@ -452,7 +457,16 @@ describeDrain('chat.ts drain: subagent frames off a faked SDK stream', () => {
                 'fg1:agent:failed',
                 'bg1:Explore:done',
             ])
+            // A shell left running is counted, told again to a window that reconnects, and gone with the child.
+            const counts = () => frames.flatMap(f => (f.type === 'background' ? [f.running] : []))
+            expect(counts()).toEqual([1])
+            rebindSink(chatId, sink)
+            expect(counts()).toEqual([1, 1])
+            endChild()
+            await waitFor(f => f.type === 'background' && f.running === 0)
+            expect(counts()).toEqual([1, 1, 0])
         } finally {
+            endChild()
             closeChat(chatId)
             mock.module('@anthropic-ai/claude-agent-sdk', () => originalExports)
             await rm(cwd, { recursive: true, force: true }).catch(() => {})

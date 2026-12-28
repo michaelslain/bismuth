@@ -95,6 +95,7 @@ export const SETTING_ABOUT: Record<string, string> = {
     'layout.tabRailSide': 'which edge the tab list sits on',
     'layout.sidebar': 'which parts the sidebar shows, from top to bottom',
     'layout.statusBar': 'show the status bar along the bottom',
+    'layout.closeTabsAfterDays': 'days until an unused tab closes by itself, 0 for never',
 
     'server.fileWatchDebounceMs':
         'wait after files change to reload, in milliseconds',
@@ -233,6 +234,7 @@ export const SETTING_ALSO: Record<string, string> = {
 
     'layout.sidebarSide': 'left right position',
     'layout.tabRailSide': 'left right position tabs',
+    'layout.closeTabsAfterDays': 'tidy clean up auto old unused manage',
 
     'daemon.enabled': 'memory crons',
     'daemon.inboxRetentionDays': 'delete expire',

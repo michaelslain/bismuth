@@ -19,13 +19,18 @@ export type ClosedEntry =
     | { kind: 'tab'; tab: Tab; index: number }
     | { kind: 'pane'; tabId: string; leaf: Leaf; place: LeafPlace }
 
-const CLOSED_CAP = 25
+const CLOSED_CAP = 100
+
+/** Room for `closing` tabs the app closes at once (tabTidy.ts), so every one can still come back. A
+ *  stack that such a close made longer keeps its length. */
+export const closedCap = (stack: readonly ClosedEntry[], closing = 1): number =>
+    Math.max(CLOSED_CAP, stack.length, closing)
 
 /** Push an entry, dropping the oldest past `cap`. Returns a new array. */
 export function pushClosed(
     stack: readonly ClosedEntry[],
     entry: ClosedEntry,
-    cap = CLOSED_CAP,
+    cap = closedCap(stack),
 ): ClosedEntry[] {
     const next = [...stack, entry]
     return next.length > cap ? next.slice(next.length - cap) : next

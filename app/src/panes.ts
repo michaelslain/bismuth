@@ -672,8 +672,10 @@ export function setRatio(
 // windows can be put on the reopen stack oldest first (closedSession.ts). `vault` is the folder the
 // window showed: windows of every vault share one storage, and a rename in one vault may only edit
 // the layouts of that vault.
+// A stored tab's `seenAt` (epoch ms) is when it was last on screen (tabTidy.ts); it is kept beside the
+// live tabs, not on them, so looking at a tab does not make it a changed tab.
 export type Persisted = {
-    tabs: Tab[]
+    tabs: (Tab & { seenAt?: number })[]
     activeTabId: string | null
     savedAt?: number
     vault?: string
@@ -684,8 +686,12 @@ export function serializeTabs(
     activeTabId: string | null,
     savedAt?: number,
     vault?: string,
+    seen?: ReadonlyMap<string, number>,
 ): string {
-    const payload: Persisted = { tabs, activeTabId }
+    const payload: Persisted = {
+        tabs: seen ? tabs.map(t => ({ ...t, seenAt: seen.get(t.id) })) : tabs,
+        activeTabId,
+    }
     if (savedAt !== undefined) payload.savedAt = savedAt
     if (vault) payload.vault = vault
     return JSON.stringify(payload)
@@ -745,21 +751,23 @@ function reassignIds(node: PaneNode, map: Map<string, string>): PaneNode {
 // node/tab so no two share an id. A tab whose whole tree is gone is dropped; a focusId
 // pointing at a pruned leaf is reset to the tab's first surviving leaf. Malformed input
 // yields an empty layout. `ids` maps every stored tab and node id to its new id, so state
-// keyed by the old ids (the persisted reopen stack) can follow the layout.
+// keyed by the old ids (the persisted reopen stack) can follow the layout. `seen` holds when each tab
+// was last on screen, under its new id, for the tabs whose record says.
 export function deserializeTabs(
     json: string | null,
     exists: (content: string) => boolean,
-): Persisted & { ids: Map<string, string> } {
+): Persisted & { ids: Map<string, string>; seen: Map<string, number> } {
     const ids = new Map<string, string>()
-    if (!json) return { tabs: [], activeTabId: null, ids }
+    const seen = new Map<string, number>()
+    if (!json) return { tabs: [], activeTabId: null, ids, seen }
     let parsed: Persisted
     try {
         parsed = JSON.parse(json) as Persisted
     } catch {
-        return { tabs: [], activeTabId: null, ids }
+        return { tabs: [], activeTabId: null, ids, seen }
     }
     if (!parsed || !Array.isArray(parsed.tabs))
-        return { tabs: [], activeTabId: null, ids }
+        return { tabs: [], activeTabId: null, ids, seen }
     const tabs: Tab[] = []
     const tabIdMap = ids
     for (const t of parsed.tabs) {
@@ -778,6 +786,7 @@ export function deserializeTabs(
             typeof t.name === 'string' && t.name.trim() ? t.name : undefined
         // Preserve the pinned flag across reloads (only the truthy case; absent otherwise).
         const pinned = t.pinned === true ? true : undefined
+        if (typeof t.seenAt === 'number') seen.set(tabId, t.seenAt)
         tabs.push({ id: tabId, root, focusId, name, pinned })
     }
     // Normalize the partition so pinned tabs lead even if the stored order was inconsistent.
@@ -786,7 +795,7 @@ export function deserializeTabs(
         tabIdMap.get(parsed.activeTabId ?? '') ?? sorted[0]?.id ?? null
     const savedAt =
         typeof parsed.savedAt === 'number' ? parsed.savedAt : undefined
-    return { tabs: sorted, activeTabId, savedAt, ids }
+    return { tabs: sorted, activeTabId, savedAt, ids, seen }
 }
 
 // === Tab-bar presentation (the tab rail — App.tsx renders these, dragging reads tabNotePath) ===

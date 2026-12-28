@@ -549,6 +549,13 @@ export const SETTINGS_SCHEMA: Schema = {
             default: true,
             doc: 'Show the status bar along the bottom edge of the window.',
         },
+        closeTabsAfterDays: {
+            type: 'number',
+            default: 0,
+            min: 0,
+            max: 365,
+            doc: 'Close a tab once you have not looked at it for this many days. 0 (the default) never closes one. A pinned tab, a terminal, a chat that is replying and a tab with unsaved text always stay. A message says what closed, with undo, and "Reopen closed tab" brings them back too.',
+        },
     }),
     server: object({
         fileWatchDebounceMs: {

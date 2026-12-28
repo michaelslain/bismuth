@@ -232,6 +232,7 @@ export function makeStubChatSession(
         streaming,
         awaitingReply,
         subagents,
+        backgroundWork: () => 0,
         setSubagents,
         subagentFrame: frame =>
             setSubagents(list => applySubagentFrame(list, frame)),

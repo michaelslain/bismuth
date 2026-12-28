@@ -4,11 +4,11 @@
 // confirm key (`ui-confirm`, Enter by default) sends and Shift+Enter is a new line. The daemon reads
 // the reply and presses the button it means, or asks a question back (core's replyToPage).
 import { createEffect, createUniqueId, on, onCleanup, onMount, type Component } from 'solid-js'
-import { createStore } from 'solid-js/store'
 import TextInput from './ui/TextInput'
 import IconButton from './ui/IconButton'
 import MessageBox from './ui/MessageBox'
 import { isConfirmKey } from './ui/widgetKeys'
+import { replyDraft, setReplyDraft } from './inboxReplyDrafts'
 import styles from './InboxReplyField.module.css'
 
 export type InboxReplyFieldProps = {
@@ -26,13 +26,10 @@ export type InboxReplyFieldProps = {
 /** Rows the field grows to before it scrolls. */
 const MAX_ROWS = 8
 
-// Outside the component: a page that changes under the field mounts it again.
-const [drafts, setDrafts] = createStore<Record<string, string>>({})
-
 const InboxReplyField: Component<InboxReplyFieldProps> = props => {
     const ownKey = createUniqueId()
     const key = () => props.draftKey ?? ownKey
-    const text = () => drafts[key()] ?? ''
+    const text = () => replyDraft(key())
     let root!: HTMLDivElement
     let field: HTMLTextAreaElement | undefined
 
@@ -76,7 +73,7 @@ const InboxReplyField: Component<InboxReplyFieldProps> = props => {
             takeFocus()
             return
         }
-        setDrafts(sentFrom, '')
+        setReplyDraft(sentFrom, '')
         queueMicrotask(fit)
     }
 
@@ -105,7 +102,7 @@ const InboxReplyField: Component<InboxReplyFieldProps> = props => {
                     class={styles.input}
                     value={text()}
                     onInput={v => {
-                        setDrafts(key(), v)
+                        setReplyDraft(key(), v)
                         fit()
                     }}
                     placeholder={props.placeholder}

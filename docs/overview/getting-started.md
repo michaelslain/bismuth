@@ -86,6 +86,8 @@ Every open item lives in a tab, and each tab holds one or more panes. A pane sho
 
 Tabs and their splits come back when the app restarts, after a quit, a crash or a computer restart, and `Mod+Shift+T` still reopens what closed last before it. Each pane comes back where it was scrolled: a note at the same line, a PDF at the same spot and a chat at the same message, even when two panes in one tab show the same file. Once nothing in the window is left to reopen, `Mod+Shift+T` brings back the tabs of the second window you closed most recently. Windows holding only the graph, the home page and empty panes are skipped.
 
+Tabs stay open until you close them. To have old ones close by themselves, set [`layout.closeTabsAfterDays`](../settings/layout.md#close-old-tabs-by-themselves).
+
 Opening anything from a split tab never replaces one of its panes. A note, a new chat, a terminal, the graph, the daemon's inbox or the settings file opens in a tab of its own, and one already open in a pane or tab is focused there instead.
 
 An empty pane is the other way in. A fresh split shows three icon buttons, open file, chat and terminal (hover one for its name): each fills that pane, and open file opens the search with the picked file landing in the pane. Escape leaves the pane empty.

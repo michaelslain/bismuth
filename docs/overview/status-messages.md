@@ -78,6 +78,7 @@ Opening a folder never switches the current window's vault. Each folder opens in
 |---|---|---|
 | `This note changed elsewhere while you were editing — your edits were kept, but check nearby content for an overwritten external change.` | Another program wrote the file while you typed; Bismuth merged both. | Read the lines around your edit. |
 | `Deleted <name>` / `Deleted <n> items` | A delete finished. The toast has an **undo** button for 8 seconds. | Click **undo** to restore. |
+| `Closed <tab>, not looked at for <n> days` / `Closed <n> tabs, not looked at for <n> days` | The [`layout.closeTabsAfterDays`](../settings/layout.md#close-old-tabs-by-themselves) setting closed tabs you had not looked at. | Click **undo** to bring them back, or press `Mod+Shift+T` later. |
 | `Restored <name>` | An undo or restore finished. | None. |
 | `undo failed: <reason>` | An undo could not complete. | Read the reason. |
 | `Delete failed: <reason>`, `Create failed: <reason>`, `Move failed: <reason>`, `Rename failed: <reason>`, `Restore failed: <reason>` | The file operation did not happen. | Read the reason; usually a name clash or a permission. |
