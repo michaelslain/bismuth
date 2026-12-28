@@ -1,6 +1,6 @@
-import { watch, writeFileSync, statSync, unlinkSync } from 'node:fs'
+import { existsSync, realpathSync, watch, writeFileSync, statSync, unlinkSync } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { toPosix } from './posixPath'
 
 /**
@@ -24,7 +24,15 @@ import { toPosix } from './posixPath'
  * already live (Bun 1.4 on macOS: about 20-25 writes lost around one open/close, from just before
  * the open call to the close). So every live watcher keeps a process-wide registry entry, and a
  * sibling opening or closing makes each of them run the same catch-up again, from just before the
- * sibling's call, once the sibling has settled.
+ * sibling's call, once the sibling has settled. An open is settled for certain only when the opened
+ * watch has proved itself live, so that moment asks for one more catch-up.
+ *
+ * macOS can also drop events at any time, when the machine is busy with files (an app start, a build):
+ * it then sends one event that says "scan again", on the root or above it, in place of the lost ones.
+ * Bun's callback never reads that flag. It skips such an event, or passes on the root folder's own name.
+ * So the name is read as "extent unknown", and the files named in `check` are looked at on disk every
+ * second: one that changed with no report means events were lost, so it is reported and the root is
+ * walked for whatever else was lost with it.
  */
 
 export type LiveWatcher = { close(): void }
@@ -34,6 +42,10 @@ export type LiveWatchOptions = {
     skipDir?: (rel: string) => boolean
     /** How often to rewrite the probe until the watcher reports it. */
     probeIntervalMs?: number
+    /** Files (root-relative) whose change must never be missed: their stat is compared with the last
+     *  one known every `checkIntervalMs`, whatever the watcher says. */
+    check?: string[]
+    checkIntervalMs?: number
     /** Test seam — defaults to node:fs watch. */
     watchFn?: typeof watch
     /** Test seam — the platform whose path separator the watcher's file names use. */
@@ -113,8 +125,43 @@ export function watchLive(
         }, SIBLING_SETTLE_MS)
         rescanTimer.unref?.()
     }
+    // A `check` file's stat, compared by value; null when it is not there.
+    const stampOf = (rel: string): string | null => {
+        const st = statSync(join(root, rel), { throwIfNoEntry: false })
+        return st ? `${st.ino}:${st.mtimeMs}:${st.size}` : null
+    }
+    const safeStamp = (rel: string, otherwise: string | null) => {
+        try {
+            return stampOf(rel)
+        } catch {
+            return otherwise // unreadable for now: no change to report
+        }
+    }
+    // path -> its `seen` time when a check, not the watcher, reported it. Its folder then lost events
+    // too, so the report does not explain a change of that folder.
+    const foundByCheck = new Map<string, number>()
+    // `late`: changed on disk at the last check, with no report since.
+    const checked = new Map<string, { known: string | null; late?: boolean }>()
+    const report = (name: string | null) => {
+        if (name !== null) {
+            seen.set(name, reportedAt())
+            const c = checked.get(name)
+            if (c) {
+                c.known = safeStamp(name, c.known)
+                c.late = false
+            }
+        }
+        onChange(name)
+    }
+    for (const rel of opts.check ?? []) checked.set(rel, { known: safeStamp(rel, null) })
+    // The root's own name, as the watcher gives it when it means the root itself.
+    let rootName = basename(root)
+    try {
+        rootName = basename(realpathSync(root))
+    } catch {}
     // This watcher's own open blocks the loop and drops the live siblings' events.
-    announceSibling(sibling, Date.now())
+    const openedAt = Date.now()
+    announceSibling(sibling, openedAt)
 
     let boundary: number
     let probing = true
@@ -148,8 +195,7 @@ export function watchLive(
                 return
             }
             if (name !== null && isProbe(name)) return
-            if (name !== null) seen.set(name, reportedAt())
-            onChange(name)
+            report(name === rootName && !existsSync(join(root, name)) ? null : name)
         })
     } catch (err) {
         probeDirListeners.delete(onProbeDir)
@@ -173,6 +219,7 @@ export function watchLive(
             liveFloor = boundary
         }
         liveWatchers.add(sibling)
+        announceSibling(sibling, openedAt)
         void catchUp(boundary, false, rootMtime)
             .catch(() => {})
             .finally(() => {
@@ -248,13 +295,13 @@ export function watchLive(
         await walk('', rootMtime ?? 0, false)
         if (closed) return
         const explained = new Set(explainedByNewDir)
-        for (const [p, at] of seen) if (at > from) explained.add(parentOf(p))
+        for (const [p, at] of seen)
+            if (at > from && foundByCheck.get(p) !== at) explained.add(parentOf(p))
         for (const p of changed.keys()) explained.add(parentOf(p))
         // Anything the watcher reported while the walk ran has already gone through onChange.
         for (const [p, at] of [...changed, ...newDirs]) {
             if ((seen.get(p) ?? 0) >= at) continue
-            seen.set(p, reportedAt())
-            onChange(p)
+            report(p)
         }
         const lostChild = movedDirs.some(
             d =>
@@ -291,10 +338,38 @@ export function watchLive(
         timer.unref?.()
     }
 
+    // The last check that found every file as the watcher had it: nothing was lost before it.
+    let lastGood = Date.now()
+    const checkTimer = checked.size
+        ? setInterval(() => {
+              const now = Date.now()
+              let good = true
+              for (const [rel, c] of checked) {
+                  const stamp = safeStamp(rel, c.known)
+                  if (stamp === c.known) {
+                      c.late = false
+                      continue
+                  }
+                  good = false
+                  // Its event may still be on the way: it gets one more interval to arrive.
+                  if (!c.late) {
+                      c.late = true
+                      continue
+                  }
+                  report(rel)
+                  foundByCheck.set(rel, seen.get(rel)!)
+                  sibling.rescanFrom(lastGood)
+              }
+              if (good) lastGood = now
+          }, opts.checkIntervalMs ?? 1000)
+        : undefined
+    checkTimer?.unref?.()
+
     return {
         close() {
             if (closed) return
             closed = true
+            clearInterval(checkTimer)
             clearTimeout(timer)
             clearTimeout(rescanTimer)
             liveWatchers.delete(sibling)

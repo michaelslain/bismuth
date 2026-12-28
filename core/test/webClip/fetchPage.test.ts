@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { join } from 'node:path'
-import { gzipSync, brotliCompressSync, constants, deflateSync } from 'node:zlib'
+import zlib, { gzipSync, brotliCompressSync, constants, deflateSync } from 'node:zlib'
 import { AppError } from '../../src/error'
 import { fetchImage, fetchPage, fetchPageDeps, MAX_IMAGE_BYTES, MAX_PAGE_BYTES } from '../../src/webClip/fetchPage'
 import { SPAWN_TIMEOUT_MS } from '../spawnBudget'
@@ -241,20 +241,41 @@ describe('the response', () => {
 
 describe('a refused compressed page', () => {
     test('stops unpacking at once', async () => {
-        // About 340 KB on the wire, 512 MB once unpacked.
-        const bomb = brotliCompressSync(Buffer.alloc(512 * 1024 * 1024, 97), {
+        // About 45 KB on the wire, 64 MB once unpacked.
+        const full = 64 * 1024 * 1024
+        const bomb = brotliCompressSync(Buffer.alloc(full, 97), {
             params: { [constants.BROTLI_PARAM_QUALITY]: 0, [constants.BROTLI_PARAM_LGWIN]: 24 },
         })
         const s = serve(
             () => new Response(bomb, { headers: { 'content-type': 'text/html', 'content-encoding': 'br' } }),
         )
-        const err = await code(fetchPage(`http://bomb.test:${s.port}/`))
-        expect(err.code).toBe('CLIP_TOO_BIG')
-        const start = process.cpuUsage()
-        await new Promise(r => setTimeout(r, 1500))
-        const burned = process.cpuUsage(start)
-        expect((burned.user + burned.system) / 1000).toBeLessThan(120)
-    })
+        // Counts what the decoder unpacks, so the test measures the work itself and not the time it takes.
+        let unpacked = 0
+        let decoder: zlib.BrotliDecompress | undefined
+        const create = zlib.createBrotliDecompress
+        const spy = spyOn(zlib, 'createBrotliDecompress').mockImplementation(options => {
+            const d = create(options)
+            const push = d.push.bind(d)
+            d.push = (chunk, encoding) => {
+                unpacked += chunk?.length ?? 0
+                return push(chunk, encoding)
+            }
+            return (decoder = d)
+        })
+        try {
+            const err = await code(fetchPage(`http://bomb.test:${s.port}/`))
+            expect(err.code).toBe('CLIP_TOO_BIG')
+            expect(decoder!.destroyed).toBe(true)
+            const atRefusal = unpacked
+            expect(atRefusal).toBeGreaterThan(MAX_PAGE_BYTES)
+            if (!decoder!.closed) await new Promise(r => decoder!.once('close', r))
+            for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r))
+            expect(unpacked).toBe(atRefusal)
+            expect(unpacked).toBeLessThan(full / 2)
+        } finally {
+            spy.mockRestore()
+        }
+    }, SPAWN_TIMEOUT_MS)
 })
 
 describe('fetchImage', () => {

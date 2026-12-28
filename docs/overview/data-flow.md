@@ -121,7 +121,7 @@ A burst of writes never defers the update forever: a batch flushes at the latest
 ## What goes wrong silently?
 
 - **Two edits inside one debounce window** produce one event, with both paths in `paths`.
-- **A watcher event with no filename** forces `{ graph: true, tree: true }` with an empty `paths`, because the extent is unknown.
+- **A watcher event with no filename** forces `{ graph: true, tree: true }` with an empty `paths`, because the extent is unknown. A settings or theme file named in the same batch follows in an event of its own, because clients refetch those only when they are named.
 - **A vault change during a graph build** discards that build's result; the next `GET /graph` starts a fresh one.
 - **A route that writes the vault without being marked as a self-write** produces a second event when the watcher notices the file.
 - **A dead stream behind a proxy or after sleep** sends no close frame; only the poll notices.
@@ -130,7 +130,12 @@ A burst of writes never defers the update forever: a batch flushes at the latest
 ## How it works: watcher and debounce
 
 `createServer` starts `startWatchers` (`core/src/server/watchers.ts`), which watches the vault (and the memory directory, when one is set) with `watchLive`, which also reports changes made while the watch is starting.
-Bun drops events on a live recursive watch while another recursive watcher in the same process opens or closes, so `watchLive` keeps a process-wide registry of live watchers: after any of them opens or closes, each of the others rescans its root for changes since shortly before that moment, never earlier than its own start.
+Bun drops events on a live recursive watch while another recursive watcher in the same process opens or closes, so `watchLive` keeps a process-wide registry of live watchers: after any of them opens or closes, each of the others rescans its root for changes since shortly before that moment, never earlier than its own start. A watch that has just proved itself live asks the others for one more rescan, because the stream they share is certain to work only from then on.
+
+macOS drops file events when the machine is busy, and sends one "scan again" event in their place, which Bun's `fs.watch` skips or passes on as the root folder's own name. `watchLive` handles both forms:
+
+- The root folder's own name, with no entry of that name in the root, is reported as an unknown extent.
+- The files in its `check` option (the server passes `.settings`) are compared with the disk every second, by inode, mtime and size. A file that changed and was not reported within the next second is reported, and the root is rescanned for other changes since the last second in which every checked file matched. A lost `.settings` change therefore shows within about two seconds plus the debounce. A lost change to a note with no lost `.settings` change beside it is not detected.
 Each event passes a layered filter before it is scheduled:
 
 1. `isDaemonRuntimeNoise` drops daemon runtime churn: everything under `.daemon` except the memory directory, `identity.md`, `PAGES.md`, cron and process definitions, and inbox pages.
@@ -160,7 +165,7 @@ Without suppression, each API write would trigger two event waves: one from the 
 - `mark(paths)` runs before the write, so the watcher cannot win the race. Its expiry is a backstop of one debounce interval. It records the stamp the file has before the write, because a macOS save clones the note into its temp file and FSEvents reports the note for that: a report with the file still at that stamp is swallowed and does not count as the write's echo.
 - `rearm(paths)` runs when the write resolves. It extends the expiry to the larger of the debounce and `SELF_WRITE_GRACE_MS` (10 seconds, since a busy FSEvents can hold an echo back for several) and records the path's mtime-and-size stamp. It only touches entries still present.
 - `consume(path)` swallows an echo while the stamp still matches what the write left, however many echoes arrive, because one write can produce several watcher deliveries. When the stamp has changed, it deletes the mark and lets the event through, so a genuine external write (the CLI, an agent, `git checkout`, the daemon) is never swallowed.
-- `unmark(paths)` runs when a handler throws or returns a status of 400 or above. Several routes reject by returning an error response, so both shapes unmark; otherwise a failed request leaves the path armed and swallows the next external edit.
+- `unmark(paths)` runs when a handler throws or returns a status of 400 or above. It returns the paths whose changed file was reported while marked: that edit was someone else's, so the server schedules it. The boot-time `.settings` reconcile unmarks the same way when it writes nothing. Several routes reject by returning an error response, so both shapes unmark; otherwise a failed request leaves the path armed and swallows the next external edit.
 
 Marked writes are the `mutatingRoutes` entries (only the paths their `pathOf` returns), `PUT /file`, the boot-time `.settings` reconcile, and any handler or job that calls `markSelfWritten` itself because its paths are known only while it runs: `POST /clip`, the Anki import, `/jot`, `/links/base`, the transcription routes and the AI image description pass. `POST /daily-note` and the inline `.settings` reconcile in `GET /file` write without marking, so each can produce an extra event.
 

@@ -107,6 +107,28 @@ test('an unmarked failed write never swallows a later external change', () => {
     expect(marks.consume('a.md')).toBe(false)
 })
 
+test('unmark names an outside edit whose report was swallowed while nothing of ours was written', () => {
+    const { write, marks } = setup()
+    write('a.md')
+    marks.mark(['a.md', 'b.md'])
+    write('a.md') // someone else, during a write of ours that never happens
+    expect(marks.consume('a.md')).toBe(true)
+    expect(marks.unmark(['a.md', 'b.md'])).toEqual(['a.md'])
+    // Taken off once: nothing left to pass on.
+    expect(marks.unmark(['a.md'])).toEqual([])
+})
+
+test('a swallowed outside edit is still named after the sweep, or after a second mark of the path', () => {
+    const { env, write, marks } = setup()
+    marks.mark(['a.md'])
+    write('a.md')
+    expect(marks.consume('a.md')).toBe(true)
+    env.t = 300
+    marks.mark(['b.md'])
+    marks.mark(['a.md'])
+    expect(marks.unmark(['a.md'])).toEqual(['a.md'])
+})
+
 test('a fast write within the debounce still swallows its echo (unchanged behaviour)', () => {
     const { env, write, marks } = setup()
     marks.mark(['a.md'])

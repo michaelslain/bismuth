@@ -157,3 +157,17 @@ test('what else changed in the batch of a swap is still taken in', async () => {
     f.scheduleVault('old-1')
     await settles(f.all, everywhere(['old/b.md']))
 })
+
+test('a settings change in the same batch as an unknown extent is still named and loaded', async () => {
+    const f = await fixture()
+    f.sent.length = 0
+    f.configs.n = 0
+    f.scheduleVault('.settings')
+    f.scheduleVault()
+    const deadline = Date.now() + 4000
+    while ((f.configs.n === 0 || f.sent.length < 3) && Date.now() < deadline) await sleep(10)
+    expect(f.configs.n).toBe(1)
+    expect(f.sent.filter(e => e.paths.includes('.settings'))).toHaveLength(1)
+    // The unknown extent is still told as one.
+    expect(f.sent.some(e => e.paths.length === 0)).toBe(true)
+})

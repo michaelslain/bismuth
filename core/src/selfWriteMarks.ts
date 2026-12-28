@@ -49,8 +49,10 @@ export interface SelfWriteMarks {
     consume(path: string): boolean
     /** Undo mark() for a write that never actually happened (threw, or the route resolved with
      *  an error status) — otherwise the path stays armed with nothing on disk to ever produce
-     *  the echo that would consume it, silently swallowing the NEXT genuine external write. */
-    unmark(paths: string[]): void
+     *  the echo that would consume it, silently swallowing the NEXT genuine external write.
+     *  Returns the paths that changed on disk and were reported while marked: that change was
+     *  someone else's, consume() swallowed its report, and the caller has to pass it on. */
+    unmark(paths: string[]): string[]
 }
 
 type Mark = {
@@ -62,7 +64,14 @@ type Mark = {
     /** Stamp at the last echo swallowed (in flight) or at rearm (resolved); undefined = no echo of
      *  a changed file yet. */
     stamp?: string | null
+    /** An earlier unresolved mark of this path swallowed a changed file's report: unmark names it. */
+    swallowed?: boolean
 }
+
+/** Whether a report was swallowed by a write that has not resolved: if that write never happens, the
+ *  report was of someone else's edit. */
+const holdsReport = (m: Mark | undefined): boolean =>
+    m !== undefined && !m.resolved && (m.swallowed === true || m.stamp !== undefined)
 
 export function createSelfWriteMarks(
     opts: SelfWriteMarksOptions,
@@ -75,13 +84,14 @@ export function createSelfWriteMarks(
             // Sweep anything already expired so the map can't grow without bound across a long
             // server lifetime full of writes whose echoes never arrived.
             for (const [p, m] of marks) {
-                if (m.expiresAt <= now) marks.delete(p)
+                if (m.expiresAt <= now && !holdsReport(m)) marks.delete(p)
             }
             for (const p of paths)
                 marks.set(p, {
                     expiresAt: now + opts.debounceMs(),
                     resolved: false,
                     before: opts.stampOf(p),
+                    swallowed: holdsReport(marks.get(p)),
                 })
         },
         rearm(paths) {
@@ -124,7 +134,9 @@ export function createSelfWriteMarks(
             return false
         },
         unmark(paths) {
+            const swallowed = paths.filter(p => holdsReport(marks.get(p)))
             for (const p of paths) marks.delete(p)
+            return swallowed
         },
     }
 }

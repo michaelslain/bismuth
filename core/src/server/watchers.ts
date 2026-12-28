@@ -1,7 +1,7 @@
 // core/src/server/watchers.ts
 
 import { statSync } from 'node:fs'
-import { watchLive, type LiveWatcher } from '../liveWatch'
+import { watchLive, type LiveWatcher, type LiveWatchOptions } from '../liveWatch'
 import { isThemePath } from '../theme/customTheme'
 import {
     isHidden,
@@ -11,6 +11,7 @@ import {
     skipWatchWalk,
 } from '../watchSkip'
 import { isSettingsPath } from '../changeClassifier'
+import { SETTINGS_FILE } from '../settings'
 import type { CoreConfig } from '../server'
 import { isDaemonRuntimeNoise } from './daemonNoise'
 
@@ -22,6 +23,8 @@ export function startWatchers(
         scheduleVault(path?: string): void
         scheduleMemory(): void
     },
+    /** Test seam for the vault's watch: defaults to node:fs watch. */
+    watchFn?: LiveWatchOptions['watchFn'],
 ): LiveWatcher[] {
     const { consumeSelfWritten, scheduleVault, scheduleMemory } = on
     // Retained so stop() can close them: like gcalTicker below, a watcher outlives the server that
@@ -98,7 +101,7 @@ export function startWatchers(
                     if (filename && consumeSelfWritten(filename)) return
                     scheduleVault(filename ?? undefined)
                 },
-                { skipDir: skipWatchWalk },
+                { skipDir: skipWatchWalk, check: [SETTINGS_FILE], watchFn },
             ),
         )
     } catch {

@@ -173,7 +173,8 @@ export function createServer(cfg: CoreConfig) {
         return selfWriteMarks.consume(path)
     }
     function unmarkSelfWritten(paths: string[]): void {
-        selfWriteMarks.unmark(paths)
+        // someone else's edit, reported while the mark was on: no other report of it comes
+        for (const p of selfWriteMarks.unmark(paths)) scheduleVault(p)
     }
 
     // On boot: reconcile .settings against SETTINGS_SCHEMA — write a fresh
@@ -203,7 +204,7 @@ export function createServer(cfg: CoreConfig) {
         .catch(() => unmarkSelfWritten([SETTINGS_FILE]))
     // Vault-note embeddings (a no-op while `embeddings.enabled` is false): index once at boot, after the
     // settings reconcile so the switch is read from the settled file.
-    imageDescribeDeps.marks = selfWriteMarks
+    imageDescribeDeps.marks = { mark: markSelfWritten, rearm: rearmSelfWritten, unmark: unmarkSelfWritten }
     imageDescribeDeps.written = paths => invalidate(...paths)
     // a save of a PDF's pages that a crash cut short is finished before its ink is read again
     void getFileAccess()

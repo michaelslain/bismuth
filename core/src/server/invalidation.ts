@@ -453,6 +453,11 @@ export function createInvalidation(deps: InvalidationDeps) {
                 pendingMemory = false
                 void (async () => {
                     let dirty = { graph: false, tree: false }
+                    // An event of unknown extent names no path, but the settings and themes are read
+                    // again only where they are named, here and in the app.
+                    const named = unknown
+                        ? vaultPaths.filter(p => isSettingsPath(p) || isThemePath(p))
+                        : []
                     // An external delete, rename or edit may keep its mtime and size, or leave a
                     // dead key behind; drop every flushed path (all of them when the extent is
                     // unknown) before anything reads the notes again.
@@ -461,6 +466,7 @@ export function createInvalidation(deps: InvalidationDeps) {
                         forgetParsedNotes(cfg.vault, vaultPaths)
                     if (unknown) {
                         await followRules()
+                        if (named.length) await classifyVault(named)
                         dirty = { graph: true, tree: true }
                     } else if (vaultPaths.length) {
                         dirty = await classifyVault(vaultPaths)
@@ -498,6 +504,8 @@ export function createInvalidation(deps: InvalidationDeps) {
                         vaultTouched,
                         swapped && !unknown,
                     )
+                    if (named.length)
+                        sse.publish({ version: deps.bumpVersion(), paths: named, dirty })
                 })()
             },
             flushDelayMs(

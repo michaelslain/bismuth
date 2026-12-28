@@ -8,7 +8,7 @@ import {
     writeFileSync,
     watch,
 } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { watchLive } from '../src/liveWatch'
 import { tempDir } from './tempDirs'
 
@@ -308,5 +308,109 @@ test('a sibling opened inside the root long after going live does not read as a 
     await new Promise(r => setTimeout(r, 700))
     expect(got).toEqual([])
     sib.close()
+    w.close()
+})
+
+test('a checked file whose event never comes is reported, with whatever else was lost beside it', async () => {
+    const root = tempDir('live-watch-')
+    writeFileSync(join(root, '.settings'), 'a: 1')
+    writeFileSync(join(root, 'old.md'), 'x')
+    const fake = fakeWatch()
+    const got: (string | null)[] = []
+    const w = watchLive(root, f => got.push(f), {
+        watchFn: fake.watchFn,
+        check: ['.settings'],
+        checkIntervalMs: 40,
+    })
+    fake.goLive(root)
+    await settle(root, fake)
+    await new Promise(r => setTimeout(r, 300))
+    expect(got).toEqual([])
+
+    writeFileSync(join(root, 'lost.md'), 'x')
+    writeFileSync(join(root, '.settings'), 'a: 22')
+    await until(() => got.length >= 2)
+    expect(got.sort()).toEqual(['.settings', 'lost.md'])
+
+    // A delete is a change too, and is told once.
+    rmSync(join(root, '.settings'))
+    await until(() => got.filter(f => f === '.settings').length >= 2)
+    await new Promise(r => setTimeout(r, 500))
+    expect(got.filter(f => f === '.settings')).toHaveLength(2)
+    w.close()
+})
+
+test('a checked file the watcher reports is not reported again', async () => {
+    const root = tempDir('live-watch-')
+    writeFileSync(join(root, '.settings'), 'a: 1')
+    const fake = fakeWatch()
+    const got: (string | null)[] = []
+    const w = watchLive(root, f => got.push(f), {
+        watchFn: fake.watchFn,
+        check: ['.settings'],
+        checkIntervalMs: 100,
+    })
+    fake.goLive(root)
+    await settle(root, fake)
+    writeFileSync(join(root, '.settings'), 'a: 22')
+    fake.emit(root, '.settings')
+    await new Promise(r => setTimeout(r, 700))
+    expect(got).toEqual(['.settings'])
+    w.close()
+})
+
+test("the root's own name, sent in place of dropped events, is extent-unknown", async () => {
+    const root = tempDir('live-watch-')
+    const fake = fakeWatch()
+    const got: (string | null)[] = []
+    const w = watchLive(root, f => got.push(f), { watchFn: fake.watchFn })
+    fake.goLive(root)
+    await settle(root, fake)
+    fake.emit(root, basename(root))
+    expect(got).toEqual([null])
+    // An entry that really has that name is an ordinary one.
+    mkdirSync(join(root, basename(root)))
+    fake.emit(root, basename(root))
+    expect(got).toEqual([null, basename(root)])
+    w.close()
+})
+
+test('a write dropped while a slow sibling is still opening is delivered once that one is live', async () => {
+    const root = tempDir('live-watch-')
+    const other = tempDir('live-watch-')
+    const fake = fakeWatch()
+    const got: (string | null)[] = []
+    const w = watchLive(root, f => got.push(f), { watchFn: fake.watchFn })
+    fake.goLive(root)
+    await settle(root, fake)
+    const sib = watchLive(other, () => {}, { watchFn: fake.watchFn })
+    // Past the rescan the open itself asked for, and the stream is still not live.
+    await new Promise(r => setTimeout(r, 600))
+    writeFileSync(join(root, 'late.md'), 'x')
+    fake.goLive(other)
+    await until(() => got.length >= 1)
+    expect(got).toEqual(['late.md'])
+    sib.close()
+    w.close()
+})
+
+test('a note deleted from the root beside a lost checked file is extent-unknown', async () => {
+    const root = tempDir('live-watch-')
+    writeFileSync(join(root, '.settings'), 'a: 1')
+    writeFileSync(join(root, 'gone.md'), 'x')
+    const fake = fakeWatch()
+    const got: (string | null)[] = []
+    const w = watchLive(root, f => got.push(f), {
+        watchFn: fake.watchFn,
+        check: ['.settings'],
+        checkIntervalMs: 40,
+    })
+    fake.goLive(root)
+    await settle(root, fake)
+    await new Promise(r => setTimeout(r, 300))
+    rmSync(join(root, 'gone.md'))
+    writeFileSync(join(root, '.settings'), 'a: 22')
+    await until(() => got.length >= 2)
+    expect(got).toEqual(['.settings', null])
     w.close()
 })
