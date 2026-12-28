@@ -1,4 +1,5 @@
 import { test, expect } from 'bun:test'
+import { join } from 'node:path'
 import * as mem from '@bismuth/memory'
 import type { MemoryNote } from '@bismuth/memory'
 import { createRecallService } from '../src/memoryRecall'
@@ -159,7 +160,9 @@ test('service: time block sits before # Vault files and the ledger stops a resen
 test('service: a prompt with no time words is byte-identical to the pre-change output', async () => {
     // the expected output with no time words; time routing must not change it
     const expected =
-        '{"context":"<bismuth-memory>\\nB\\n\\n# Memories\\n\\nmem\\n\\nPossibly related, unverified. Open one only if it helps; ignore the rest.\\n\\n# Vault files\\n\\n- a.md (note) — an excerpt (open: `/v/a.md`)\\n\\n</bismuth-memory>","injected":["m"],"sources":["note:a.md"]}'
+        '{"context":"<bismuth-memory>\\nB\\n\\n# Memories\\n\\nmem\\n\\nPossibly related, unverified. Open one only if it helps; ignore the rest.\\n\\n# Vault files\\n\\n- a.md (note) — an excerpt (open: `' +
+        JSON.stringify(join('/v', 'a.md')).slice(1, -1) +
+        '`)\\n\\n</bismuth-memory>","injected":["m"],"sources":["note:a.md"]}'
     const svc = mk([note('day-2026-11-05', 'did the thing')])
     const r = await svc.recall({ mode: 'prompt', sessionId: 's', prompt: 'how do calendars work' })
     expect(JSON.stringify(r)).toBe(expected)

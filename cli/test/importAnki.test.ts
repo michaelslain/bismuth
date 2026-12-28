@@ -3,7 +3,7 @@
 import { expect, test as bunTest } from 'bun:test'
 import { chmodSync, existsSync, symlinkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { unzipSync, zipSync } from '../../core/node_modules/fflate'
 import { buildApkg } from '../../core/test/ankiImport/buildApkg'
 import { isolateCliEnv, onSmallDisk, spawnCli, test } from './cliHarness'
@@ -188,7 +188,7 @@ test('a rerun after a stop halfway finishes the job', async () => {
 })
 
 test('a write that fails partway removes everything this run created', async () => {
-    if (process.getuid?.() === 0) return // root ignores directory permissions
+    if (process.getuid?.() === 0 || process.platform === 'win32') return // folder permissions stop no write there
     const v = vault()
     // Media and the first base land, then the write into the unwritable Anki/Locked folder fails.
     mkdirSync(join(v, 'Anki'))
@@ -280,7 +280,7 @@ test('refusals are one plain line naming the file, exit 1, nothing written', asy
     const cases: [string[], string][] = [
         [[], '<file> required'],
         [[join(dir, 'missing.apkg')], 'missing.apkg: file not found'],
-        [[dir], `${dir.split('/').pop()}: not a file`],
+        [[dir], `${basename(dir)}: not a file`],
         [[notZip], 'notes.apkg: this is not a zip file'],
         [[noCards], 'empty.apkg: no cards to import'],
     ]

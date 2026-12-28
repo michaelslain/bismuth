@@ -303,6 +303,9 @@ test("reapOrphans leaves another vault's supervised child alive and clears the c
 // ── What the reaper may kill ─────────────────────────────────────────────────
 // Every duration carries this test process's pid, so no other program's `sleep` can match.
 
+/** The daemon does not run on Windows: nothing there says when a process started, and `sh` is not its shell. */
+const daemonTest = test.skipIf(process.platform === 'win32')
+
 const alive = (p: ChildProcess) => p.exitCode === null && p.signalCode === null
 
 function logCtx(): VaultContext {
@@ -357,7 +360,7 @@ test('a pid file whose pid now belongs to another process kills nothing', async 
     })
 })
 
-test('an orphan the daemon recorded is reaped', async () => {
+daemonTest('an orphan the daemon recorded is reaped', async () => {
     const secs = `105.${process.pid}`
     const ctx2 = logCtx()
     procFile('orphan', `command: sleep\nargs: ["${secs}"]\nrestart: never`)
@@ -373,7 +376,7 @@ test('an orphan the daemon recorded is reaped', async () => {
     })
 })
 
-test('a pid file with no start time reaps the process running exactly its command, before a start', async () => {
+daemonTest('a pid file with no start time reaps the process running exactly its command, before a start', async () => {
     const secs = `107.${process.pid}`
     const ctx2 = logCtx()
     procFile('dated', `command: sleep\nargs: ["${secs}"]\nrestart: never`)
@@ -410,7 +413,7 @@ test('a pid file with no start time leaves a longer command alone and starts its
     })
 })
 
-test('a started child is recorded with its start time', async () => {
+daemonTest('a started child is recorded with its start time', async () => {
     const ctx2 = logCtx()
     procFile('rec', `command: sleep\nargs: ["106.${process.pid}"]\nrestart: never`)
     await startProcesses(ctx2)
@@ -423,7 +426,7 @@ test('a started child is recorded with its start time', async () => {
     await stopProcessesForVault(ctx2)
 })
 
-test('starting a process that waits to restart leaves exactly one child', async () => {
+daemonTest('starting a process that waits to restart leaves exactly one child', async () => {
     const ctx2 = logCtx()
     const spawns = join(processesDir, 'spawns')
     const script = join(processesDir, 'flaky.sh')

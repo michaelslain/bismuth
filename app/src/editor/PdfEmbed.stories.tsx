@@ -4,6 +4,9 @@
 // transport never serves `/asset`. The box is a fixed 520px, the widget's default embed height.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent, waitFor } from 'storybook/test'
+import { Editor } from '../Editor'
+import { setTransport } from '../api'
+import { fakeTransport } from '../ui/_fakeTransport'
 import PdfEmbed from './PdfEmbed'
 import { buildLetterPdf, inkedPct } from '../ui/_pdfStoryFixtures'
 import { applyPdfHighlightEdits } from '../../../core/src/drawing/pdfHighlights'
@@ -245,5 +248,48 @@ export const WithHighlight: Story = {
         const c = canvasElement.querySelector('canvas') as HTMLCanvasElement
         // Page point (280pt, 50pt): paper above the highlight.
         expect(pixelAt(c, 280 / 612, 50 / 792)).toEqual([255, 255, 255])
+    },
+}
+
+const NOTE = 'The first chapter covers the setup.\n\n![[papers/handbook.pdf|680x420]]\n\nRead the second one next.\n'
+
+/** In a note: click the file name to show the embed's own text and edit it, click another line to
+ *  draw it again. A click on a page or on the header's controls leaves it drawn. */
+export const InNote: Story = {
+    args: { load, name: 'papers/handbook.pdf' },
+    render: () => {
+        const src = URL.createObjectURL(
+            new Blob([buildLetterPdf([{ label: 'Page one', color: [200, 60, 60] }, { label: 'Page two', color: [60, 140, 60] }])]),
+        )
+        setTransport(fakeTransport({ files: { 'Reading.md': NOTE }, assets: { 'papers/handbook.pdf': src } }))
+        return (
+            <div style={{ height: '640px', width: '100%' }}>
+                <Editor
+                    path="Reading.md"
+                    initialText={NOTE}
+                    onSaved={() => {}}
+                    noteNames={() => []}
+                    memoryNames={() => []}
+                    tagNames={() => []}
+                />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const source = () =>
+            [...canvasElement.querySelectorAll('.cm-line')].some(l => l.textContent?.startsWith('![['))
+        const page = await waitFor(() => {
+            const el = canvasElement.querySelector('.cm-embed canvas')
+            expect(el).not.toBeNull()
+            return el!
+        }, { timeout: 5000 })
+        await userEvent.click(page)
+        await expect(source()).toBe(false)
+        const name = [...canvasElement.querySelectorAll('.cm-embed *')].filter(e => e.textContent === 'papers/handbook.pdf').pop()!
+        await userEvent.click(name)
+        await waitFor(() => expect(source()).toBe(true))
+        // back at rest: a click on another line draws the PDF again
+        await userEvent.click([...canvasElement.querySelectorAll('.cm-line')].pop()!)
+        await waitFor(() => expect(canvasElement.querySelector('.cm-embed')).not.toBeNull())
     },
 }

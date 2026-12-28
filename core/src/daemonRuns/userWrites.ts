@@ -45,7 +45,7 @@ import {
     writeFileSync,
 } from 'node:fs'
 import { randomBytes } from 'node:crypto'
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { readPlainSync } from '@bismuth/memory'
 import { pidAlive } from '../daemonState'
 import { tmpKey } from '../atomicWrite'
@@ -148,7 +148,7 @@ export function vaultSpellings(vault: string, abs: string): string[] {
     for (const path of new Set([resolve(abs), realOf(resolve(abs))]))
         for (const [root, prefix] of roots) {
             const rel = relative(root.normalize('NFC'), path.normalize('NFC'))
-            if (rel === '..' || rel.startsWith('../') || isAbsolute(rel)) continue
+            if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) continue
             out.add(normalizeWritePath(join(prefix, rel)))
         }
     return [...out]

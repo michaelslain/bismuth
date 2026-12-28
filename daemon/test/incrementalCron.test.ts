@@ -9,7 +9,6 @@ import {
     rmSync,
     writeFileSync,
     mkdirSync,
-    chmodSync,
     symlinkSync,
 } from 'node:fs'
 import { join } from 'node:path'
@@ -448,17 +447,15 @@ test('resolveIncrementalRun never moves refs', async () => {
 
 test('a failed snapshot skips with a note and never reads as a first run', async () => {
     await twoRepos()
-    const bad = join(dir, 'locked.md')
-    writeFileSync(bad, '# locked')
-    chmodSync(bad, 0o000)
-    try {
-        const plan = await resolveIncrementalRun(ctx, dreamJob)
-        expect(plan.skip).toBe(true)
-        expect(plan.note).toMatch(/^skipped: could not snapshot /)
-        expect(plan.areas.some(a => a.firstRun)).toBe(false)
-    } finally {
-        chmodSync(bad, 0o644)
-    }
+    // A required filter that cannot run stops git's add on every system, also for root.
+    await $`git -C ${dir} config filter.gone.clean bismuth-no-such-command`.quiet()
+    await $`git -C ${dir} config filter.gone.required true`.quiet()
+    writeFileSync(join(dir, '.git', 'info', 'attributes'), 'stuck.md filter=gone\n')
+    writeFileSync(join(dir, 'stuck.md'), '# stuck')
+    const plan = await resolveIncrementalRun(ctx, dreamJob)
+    expect(plan.skip).toBe(true)
+    expect(plan.note).toMatch(/^skipped: could not snapshot /)
+    expect(plan.areas.some(a => a.firstRun)).toBe(false)
 })
 
 test('legacy single checkpointDir: memory keeps ref cron-<name>', async () => {

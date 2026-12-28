@@ -3,7 +3,7 @@
 // empty answer and logs every message POST.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { chmodSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import * as oc from '../../src/chatProviders/opencode/opencode'
 import { stopAllOpencodeServers } from '../../src/chatProviders/opencode/opencodeServer'
 import { makeChatFrameCollector } from '../support/chatFrameCollector'
@@ -12,28 +12,29 @@ import { useSpawnBudget } from '../spawnBudget'
 
 useSpawnBudget()
 
-const SERVER = `
-import { appendFileSync } from 'node:fs'
-const log = process.env.FAKE_LOG
-if (process.argv[2] === '--version') console.log('1.4.0')
+// Plain node, because on Windows the driver starts an npm-shaped `opencode.cmd` shim's script under node.
+const SERVER = (log: string) => `const { appendFileSync } = require('node:fs')
+const http = require('node:http')
+const command = process.argv[2]
+if (command === '--version') console.log('1.4.0')
 // every other command, such as \`auth list\`, ends at once
-if (process.argv[2] !== 'serve') process.exit(0)
-const enc = new TextEncoder()
-const server = Bun.serve({
-    port: 0,
-    hostname: '127.0.0.1',
-    async fetch(req) {
-        const path = new URL(req.url).pathname
-        if (req.method === 'POST') appendFileSync(log, Date.now() + ' ' + path + ' ' + (await req.text()) + '\\n')
-        if (path === '/event')
-            return new Response(new ReadableStream({ start(c) { c.enqueue(enc.encode('data: {"type":"server.connected","properties":{}}\\n\\n')) } }), { headers: { 'content-type': 'text/event-stream' } })
-        if (path === '/session' && req.method === 'POST') return Response.json({ id: 'ses_stub', title: '' })
-        if (/\\/message$/.test(path) && req.method === 'POST') return Response.json({ info: {}, parts: [] })
-        if (path.startsWith('/session/ses_stub') && req.method === 'GET') return Response.json({ id: 'ses_stub', title: '' })
-        return Response.json([])
-    },
-})
-console.log('opencode server listening on http://127.0.0.1:' + server.port)
+if (command === 'serve') {
+    const server = http.createServer(async (req, res) => {
+        const path = new URL(req.url, 'http://x').pathname
+        const json = body => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body))
+        let body = ''
+        for await (const part of req) body += part
+        if (req.method === 'POST') appendFileSync(${JSON.stringify(log)}, Date.now() + ' ' + path + ' ' + body + '\\n')
+        if (path === '/event') {
+            res.writeHead(200, { 'content-type': 'text/event-stream' })
+            res.write('data: {"type":"server.connected","properties":{}}\\n\\n')
+        } else if (path === '/session' && req.method === 'POST') json({ id: 'ses_stub', title: '' })
+        else if (/\\/message$/.test(path) && req.method === 'POST') json({ info: {}, parts: [] })
+        else if (path.startsWith('/session/ses_stub') && req.method === 'GET') json({ id: 'ses_stub', title: '' })
+        else json([])
+    })
+    server.listen(0, '127.0.0.1', () => console.log('opencode server listening on http://127.0.0.1:' + server.address().port))
+}
 `
 
 let dir = ''
@@ -44,15 +45,16 @@ beforeAll(() => {
     dir = realpathSync(tempDir('bismuth-oc-v1-stop-'))
     logFile = join(dir, 'posts.log')
     writeFileSync(logFile, '')
-    writeFileSync(join(dir, 'server.ts'), SERVER)
-    const stub = join(dir, 'opencode')
-    writeFileSync(
-        stub,
-        `#!/bin/bash\nexport FAKE_LOG=${JSON.stringify(logFile)}\nexec bun run ${JSON.stringify(join(dir, 'server.ts'))} "$@"\n`,
-    )
-    chmodSync(stub, 0o755)
+    const script = join(dir, 'opencode.js')
+    writeFileSync(script, SERVER(logFile))
+    if (process.platform === 'win32') writeFileSync(join(dir, 'opencode.cmd'), '@node "%~dp0\\opencode.js" %*\r\n')
+    else {
+        const stub = join(dir, 'opencode')
+        writeFileSync(stub, `#!/bin/bash\nexec bun run ${JSON.stringify(script)} "$@"\n`)
+        chmodSync(stub, 0o755)
+    }
     savedPath = process.env.PATH
-    process.env.PATH = `${dir}:${savedPath ?? ''}`
+    process.env.PATH = `${dir}${delimiter}${savedPath ?? ''}`
 })
 
 afterAll(() => {

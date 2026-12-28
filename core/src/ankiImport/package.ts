@@ -6,6 +6,7 @@ import { Database } from 'bun:sqlite'
 import { inflateRawSync, zstdDecompressSync } from 'node:zlib'
 import { unzipSync, type UnzipFileInfo } from 'fflate'
 import { AppError } from '../error'
+import { forgetUnicase } from './forgetUnicase'
 import { allBytesOf, bytesOf, readFields, stringOf, varintOf } from './protobuf'
 import type { AnkiCard, AnkiNote, AnkiNotetype, AnkiPackage, AnkiReview } from './types'
 
@@ -109,8 +110,7 @@ function readCurrent(db: Database): Collection {
     for (const r of db.query('select key as k, val from config').all() as any[]) {
         config.set(String(r.k), parseJson(utf8(r.val)))
     }
-    // Plain scans only: the name columns declare `collate unicase`, which bun:sqlite cannot
-    // register, so any order by, where or group by on them fails. Sort in JS instead.
+    // Plain scans only: `nocase` (forgetUnicase.ts) is not Anki's order. Sort in JS instead.
     const fieldRows = db.query('select ntid, ord, name from fields').all() as any[]
     const tmplRows = db.query('select ntid, ord, name, config from templates').all() as any[]
     const notetypes = new Map<number, AnkiNotetype>()
@@ -247,6 +247,7 @@ function openCollection(bytes: Uint8Array, name: string): Database {
     const copy = Uint8Array.from(bytes)
     if (copy.length > 19 && copy[18] === 2) copy[18] = 1
     if (copy.length > 19 && copy[19] === 2) copy[19] = 1
+    forgetUnicase(copy)
     try {
         return Database.deserialize(copy, true)
     } catch {

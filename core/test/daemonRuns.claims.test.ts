@@ -108,7 +108,8 @@ const probe = tempDir('bismuth-claims-')
 put(probe, 'a', '')
 /** The disk takes `A` and `a` for one file. */
 const foldsCase = existsSync(join(probe, 'A'))
-const isRoot = process.getuid?.() === 0
+/** No mode shuts a file here: root reads every file, and Windows has no mode bits. */
+const readsAll = process.getuid?.() === 0 || process.platform === 'win32'
 
 // ── Every spelling of a path ─────────────────────────────────────────────────────────────────
 
@@ -415,7 +416,7 @@ test('I7: autocrlf and safecrlf on the machine change nothing in a record', asyn
     expect(dec.decode(await readBlob(vault, 'vault', r.files[0]!.edits[0]!.after!))).toBe('one\r\ntwo\n')
 })
 
-test.skipIf(isRoot)('I8: an unreadable file and a nested repo with no commit do not stop the rest', async () => {
+test.skipIf(readsAll)('I8: an unreadable file and a nested repo with no commit do not stop the rest', async () => {
     const vault = await vaultWith({ 'a.md': 'a0' })
     put(vault, 'secret.md', 's')
     chmodSync(join(vault, 'secret.md'), 0)
@@ -427,7 +428,7 @@ test.skipIf(isRoot)('I8: an unreadable file and a nested repo with no commit do 
     expect(r.unrecorded).toBeUndefined() // they were like that before the run
 })
 
-test.skipIf(isRoot)('I8: a file the run left unreadable is said, beside what was recorded', async () => {
+test.skipIf(readsAll)('I8: a file the run left unreadable is said, beside what was recorded', async () => {
     const vault = await vaultWith({ 'a.md': 'a0' })
     const r = await duringShell(vault, () => {
         put(vault, 'a.md', 'a1')
@@ -439,7 +440,7 @@ test.skipIf(isRoot)('I8: a file the run left unreadable is said, beside what was
     expect(r.unrecorded).toBe('failed')
 })
 
-test.skipIf(isRoot)('a one-shot snapshot is whole or nothing; a kept one names what it left out', async () => {
+test.skipIf(readsAll)('a one-shot snapshot is whole or nothing; a kept one names what it left out', async () => {
     const vault = await vaultWith({ 'a.md': 'a0' })
     put(vault, 'locked.md', 'l')
     chmodSync(join(vault, 'locked.md'), 0)

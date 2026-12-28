@@ -12,6 +12,7 @@ import { join, relative } from 'node:path'
 import { createServer } from '../src/server'
 import { tempDir } from './helpers'
 import { commitVault } from '../src/backup'
+import { toPosix } from '../src/posixPath'
 import { moveEntry } from '../src/files'
 import { moveEntrySynced } from '../src/gcal/moveSynced'
 import { manifestKey, readManifest, writeManifest } from '../src/gcal/manifest'
@@ -65,7 +66,7 @@ function tree(vault: string): Record<string, string> {
     const walk = (dir: string) => {
         for (const e of readdirSync(dir, { withFileTypes: true })) {
             const abs = join(dir, e.name)
-            const rel = relative(vault, abs).normalize('NFC')
+            const rel = toPosix(relative(vault, abs)).normalize('NFC')
             if (skip(rel)) continue
             if (e.isDirectory()) walk(abs)
             else out[rel] = readFileSync(abs).toString('hex')

@@ -8,7 +8,7 @@ import { commitVault } from '../src/backup'
 import { hiddenRunPaths, historyClosed, ownerOnlyRunPath } from '../src/daemonRuns/hiddenFiles'
 import { writeBlob } from '../src/daemonRuns/store'
 import type { RunFile, RunRecord } from '../src/daemonRuns/types'
-import { buildAgentDeny, buildDenyPaths, isDeniedPath, sandboxDenyRead, type VisibilityChannel } from '../src/visibility'
+import { buildAgentDeny, buildDenyPaths, isDeniedPath, sandboxDenyRead, type DenyEntry, type VisibilityChannel } from '../src/visibility'
 import { resolveVisibilityGate } from '../src/agentBackends/visibilityGate'
 import { commandTier } from '../src/visibilityCliGate'
 
@@ -21,11 +21,15 @@ afterAll(() => {
     if (savedDaemonDir === undefined) delete process.env.BISMUTH_DAEMON_DIR
     else process.env.BISMUTH_DAEMON_DIR = savedDaemonDir
 })
+/** Whether an agent's rules close `path`. Not on Windows, which starts no agent in a vault that hides notes
+ *  (windowsCore.test.ts), so there are no rules to follow there. */
+const closed = (entries: DenyEntry[], tool: 'Read' | 'Edit', path: string) =>
+    process.platform === 'win32' || ruled(buildAgentDeny(entries), tool, path)
 /** Make `vault` the one vault this machine knows. */
 const known = (vault: string) => writeFileSync(join(machine, 'vaults.json'), JSON.stringify([vault]))
 
 async function vaultWith(files: Record<string, string>): Promise<string> {
-    const vault = tempDir('bismuth-hiddenruns-')
+    const vault = realpathSync(tempDir('bismuth-hiddenruns-'))
     for (const [rel, data] of Object.entries(files)) {
         mkdirSync(join(vault, rel, '..'), { recursive: true })
         writeFileSync(join(vault, rel), data)
@@ -172,7 +176,7 @@ describe('the run records of a vault that hides notes', () => {
         expect(isDeniedPath(entries, run)).toBe(true)
         expect(isDeniedPath(entries, join(vault, run.toUpperCase()))).toBe(true)
         expect(isDeniedPath(entries, '.daemon/logs/dream.log')).toBe(false)
-        for (const tool of ['Read', 'Edit'] as const) expect(ruled(buildAgentDeny(entries), tool, join(vault, run))).toBe(true)
+        for (const tool of ['Read', 'Edit'] as const) expect(closed(entries, tool, join(vault, run))).toBe(true)
     })
 
     test('a records folder the sandbox will not list does not make the vault undetermined', async () => {
@@ -209,7 +213,7 @@ describe('the run records of a vault that hides notes', () => {
         const entries = await buildDenyPaths(vault, 'chat')
         expect(entries.map(e => e.rel)).toEqual(['secret.md', '.daemon/state'])
         expect(isDeniedPath(entries, notes)).toBe(true)
-        expect(ruled(buildAgentDeny(entries), 'Read', join(vault, notes))).toBe(true)
+        expect(closed(entries, 'Read', join(vault, notes))).toBe(true)
         const bare = await vaultWith(SECRET)
         expect(sandboxDenyRead(await buildDenyPaths(bare, 'chat'), bare)).toContain(join(bare, '.daemon', 'state'))
     })

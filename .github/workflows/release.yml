@@ -77,7 +77,8 @@ jobs:
 
       # Note writes held across processes and the Codex process cleanup act differently on Windows
       # (its own file locks, no process groups), and so do the checks of where a write lands (no
-      # O_NOFOLLOW, junctions). No other run tests them there.
+      # O_NOFOLLOW, junctions). An Anki deck is read by the SQLite inside Bun there, not by the Mac's.
+      # No other run tests them there.
       - name: Windows tests
         if: runner.os == 'Windows'
         env:
@@ -100,6 +101,7 @@ jobs:
             ./core/test/daemonRuns.undo.test.ts \
             ./cli/test/importObsidian.test.ts \
             ./cli/test/importKilled.test.ts \
+            ./cli/test/importAnki.test.ts \
             ./mcp/test/memory.test.ts
           do
             bun test --timeout 30000 "$file"

@@ -50,6 +50,7 @@ interface EmbedCtx {
     /** Persist a drag-resize back into the `![[file|size]]` source at the widget's position. */
     commitResize: (dom: HTMLElement, size: string) => void
     mountNote?: MountNote
+    pressedFrame: (event: Event) => HTMLElement | null
     /** Where a drawn embed sits in the text, or null once it is gone. */
     placeOf: (dom: HTMLElement) => EmbedPlace | null
 }
@@ -224,6 +225,7 @@ class EmbedWidget extends WidgetType {
             startH = 0
         const onUp = () => {
             window.removeEventListener('pointerup', onUp)
+            if (!wrap.isConnected) return // the press showed the source, so the box is gone and measures 0
             const w = Math.round(wrap.clientWidth),
                 h = Math.round(wrap.clientHeight)
             if (Math.abs(w - startW) > 1 || Math.abs(h - startH) > 1)
@@ -353,9 +355,10 @@ class EmbedWidget extends WidgetType {
         disposeSolid(dom)
     }
 
-    // Keep media interactive (PDF scroll, audio/video controls).
-    ignoreEvent(): boolean {
-        return true
+    // Media keeps its events (PDF scroll, audio/video controls). CodeMirror runs none of its handlers for an
+    // event a widget ignores, so the press embedRevealOnClick answers is the one let through.
+    ignoreEvent(event: Event): boolean {
+        return !this.ctx.pressedFrame(event)
     }
 }
 
@@ -505,29 +508,36 @@ function commitEmbedSize(
     view.dispatch({ changes: edit })
 }
 
-// Elements that keep their OWN click instead of revealing the source: native audio/video
-// controls, a PDF's page stack + page readout (`data-embed-own-click`, PdfEmbed.tsx), an html
-// embed's iframe, an in-body link (note transclusion), and the resize handle.
+// Parts that keep their own click instead of showing the source: an image, native audio/video
+// controls, a PDF's pages and header controls (`data-embed-own-click`, PdfEmbed.tsx), an html embed's
+// iframe, a shown note, a link and the resize handle.
 const EMBED_KEEP_OWN_CLICK =
-    'audio, video, iframe, a, .cm-embed-handle, [data-embed-own-click], .cm-embed-live'
+    'img, audio, video, iframe, a, .cm-embed-handle, [data-embed-own-click], .cm-embed-live, .cm-embed-note-body'
 
-/** A plain click on an embed's rendered chrome (the image itself, a note transclusion's title,
- *  etc.) drops the cursor onto its source so decorationsFor's cursor check reveals the raw
- *  `![[...]]`/`![]()` text for editing — otherwise a standalone embed (esp. one with no visible
- *  "handle" of its own, like a plain image) can never be clicked into, since EmbedWidget's
- *  ignoreEvent() (by design) swallows every event so PDF scroll / audio-video controls / the
- *  resize handle keep working. Mirrors the `.cm-html-block` click-reveal in livePreview.ts —
- *  same domEventHandlers mechanism, which (like the callout widget's dblclick reveal) runs
- *  regardless of what the widget's own ignoreEvent() returns. Arrow-key navigation already
- *  reveals via the selection-driven StateField update; this is the click half of that same gate. */
+/** The embed of `view` whose own frame `event` is a left press on (a PDF card's file name, a note box's
+ *  title, the line in place of a missing file), or null. None in text that is only read. */
+function pressedFrame(view: EditorView, event: Event): HTMLElement | null {
+    if (event.type !== 'mousedown') return null
+    const { button, ctrlKey, shiftKey, metaKey, altKey } = event as MouseEvent
+    // with a key held it is another gesture: ctrl opens the menu on a Mac, shift extends the selection
+    if (button !== 0 || ctrlKey || shiftKey || metaKey || altKey) return null
+    // a note that is only shown is not `editable`; a chat message is `readOnly` as well
+    if (view.state.readOnly || !view.state.facet(EditorView.editable)) return null
+    const target = event.target as HTMLElement
+    const wrap = target.closest<HTMLElement>('.cm-embed')
+    // an embedded note is an editor of its own, with embeds of its own
+    if (!wrap || wrap.closest('.cm-content') !== view.contentDOM) return null
+    // a press on the box itself, and nothing in it, is on the browser's resize corner
+    if (target.matches('.cm-embed-resizable')) return null
+    const own = target.closest(EMBED_KEEP_OWN_CLICK)
+    return own && wrap.contains(own) ? null : wrap
+}
+
+/** A click on an embed's frame puts the caret in its source, so decorationsFor shows the raw `![[...]]`
+ *  or `![]()` text to edit, as an arrow key onto its line does. */
 const embedRevealOnClick = EditorView.domEventHandlers({
     mousedown(event, view) {
-        if ((event as MouseEvent).button !== 0) return false // left-click only
-        const target = event.target as HTMLElement | null
-        if (!target || target.closest(EMBED_KEEP_OWN_CLICK)) return false
-        const wrap = target.closest<HTMLElement>(
-            '.cm-embed-block, .cm-embed-inline',
-        )
+        const wrap = pressedFrame(view, event)
         if (!wrap) return false
         let pos: number
         try {
@@ -678,6 +688,7 @@ export function embedBlock(
     const ctx: EmbedCtx = {
         getNotes,
         mountNote: opts.mountNote,
+        pressedFrame: event => (view ? pressedFrame(view, event) : null),
         placeOf: dom => (view && dom.isConnected ? { view, pos: view.posAtDOM(dom) } : null),
         commitResize: (dom, size) => {
             if (view) commitEmbedSize(view, dom, size)
