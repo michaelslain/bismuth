@@ -23,7 +23,7 @@ import { access, open, readdir, stat } from 'node:fs/promises'
 import type { BigIntStats, Dirent } from 'node:fs'
 import { parseFrontmatter } from './frontmatter'
 import { createError } from './error'
-import { checkPlain, NO_WAIT } from '@bismuth/memory'
+import { checkPlain, NO_WAIT, openPlain } from '@bismuth/memory'
 import type { TreeEntry } from './graph'
 import { mapWithConcurrency } from './concurrency'
 import { BASE_EXT, isBasePath, readBaseConfigRaw } from './bases/baseFile'
@@ -513,7 +513,7 @@ export async function writeBinaryAtomic(
 export async function changeBinary(root: string, rel: string, change: (bytes: Uint8Array) => Uint8Array | null): Promise<void> {
     const full = join(realpathSync.native(root), relative(resolve(root), resolveInVault(root, rel)))
     await access(full, constants.W_OK) // a read-only file stays so, as in writeNote
-    const fh = await open(full, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+    const fh = await openPlain(full, constants.O_NOFOLLOW ?? 0)
     let bytes: Uint8Array
     let was: BigIntStats
     try {

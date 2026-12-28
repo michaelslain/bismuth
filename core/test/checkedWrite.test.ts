@@ -349,6 +349,13 @@ describe('a note rewritten from what it held, by a process that works for an age
         expect(readdirSync(join(vault, 'in')).sort()).toEqual(['a.md', 'b.md'])
     })
 
+    test.skipIf(isWindows)('one that a script has made a named pipe is refused, and not waited for', async () => {
+        const vault = guarded()
+        rmSync(join(vault, 'in/a.md'))
+        expect(Bun.spawnSync(['mkfifo', join(vault, 'in/a.md')]).exitCode).toBe(0)
+        expect(await code(change(vault, () => {}))).toBe('ENOTAFILE')
+    }, 5000)
+
     test('one saved, replaced or led elsewhere in between keeps what it holds', async () => {
         const cases: [(vault: string) => void, string, string][] = [
             [v => writeFileSync(join(v, 'in/a.md'), 'newer words\n'), 'in/a.md', 'newer words\n'],
