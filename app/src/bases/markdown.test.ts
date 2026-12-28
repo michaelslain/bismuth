@@ -159,7 +159,7 @@ describe('renderMarkdown — side by side columns', () => {
     test('columns nest, and links work in them', () => {
         const html = renderNoteBody(writeColumns([writeColumns(['a', '[[Note]]']), 'b']))
         expect(html.match(/class="bismuth-columns"/g)).toHaveLength(2)
-        expect(html).toContain('data-href="Note.md"')
+        expect(html).toContain('data-href="Note"')
     })
 
     test('markers in code are shown as code', () => {
@@ -228,7 +228,12 @@ describe('renderNoteBody — wikilinks/tags vs code', () => {
     test('a wikilink in prose becomes an anchor', () => {
         const html = renderNoteBody('see [[Another Note]] here')
         expect(html).toContain('class="bismuth-wikilink"')
-        expect(html).toContain('data-href="Another Note.md"')
+        expect(html).toContain('data-href="Another Note"')
+    })
+
+    test('a link names its file as written: an image, and a note by its full name', () => {
+        expect(renderNoteBody('[[pics/photo.png]]')).toContain('data-href="pics/photo.png"')
+        expect(renderNoteBody('[[photo.png.md]]')).toContain('data-href="photo.png.md"')
     })
 
     test('a folder wikilink keeps its slash and shows the folder name', () => {
@@ -272,7 +277,7 @@ describe('renderNoteBody — wikilinks/tags vs code', () => {
 
     test('mixed: prose wikilink resolves, code wikilink does not, in one string', () => {
         const html = renderNoteBody('[[Real]] vs `[[Fake]]`')
-        expect(html).toContain('data-href="Real.md"')
+        expect(html).toContain('data-href="Real"')
         // Exactly one anchor — the code one is not linkified.
         expect(html.match(/bismuth-wikilink/g)?.length).toBe(1)
     })
@@ -318,7 +323,7 @@ describe('renderNoteBody — `~slug` memory references', () => {
 
     test('a wikilink and a memory ref coexist on one line', () => {
         const html = renderNoteBody('[[Some Note]] and ~alpha-beta')
-        expect(html).toContain('data-href="Some Note.md"')
+        expect(html).toContain('data-href="Some Note"')
         expect(html).toContain('data-href=".daemon/memory/alpha-beta.md"')
     })
 
@@ -359,7 +364,7 @@ describe('image embeds', () => {
 
     test('a real [[wikilink]] still linkifies — the `!` guard only spares embeds', () => {
         const html = renderNoteBody('[[Some Note]] and ![[shot.png]]')
-        expect(html).toContain('data-href="Some Note.md"')
+        expect(html).toContain('data-href="Some Note"')
         expect(html).toContain('<img')
     })
 

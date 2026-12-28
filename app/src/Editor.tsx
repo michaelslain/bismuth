@@ -69,6 +69,9 @@ import {
 } from './editor/drawScrollSpace'
 import { taskFold, reorderAroundLine } from './editor/taskFold'
 import { embedBlock, type MountNote } from './editor/embedBlock'
+import { imageClicks } from './editor/imageClicks'
+import { openDrawnImage } from './ui/openImage'
+import { openExternalUrl } from './appWindow'
 import { mountSolidSoon } from './editor/solidWidget'
 import { wikilinkOpenPath } from './editor/wikilink'
 import { isBaseText } from '../../core/src/bases/baseFile'
@@ -2223,6 +2226,7 @@ export function Editor(props: {
             diagramBlock(),
             drawBlockExtension(),
             embedBlock(props.noteNames, undefined, { revealOnFocus: true, mountNote }),
+            imageClicks(openDrawnImage, url => void openExternalUrl(url)),
             notePathFacet.of(path),
             dictationSpot,
             // Note candidates so a wikilink clicked inside a table cell resolves to its real vault

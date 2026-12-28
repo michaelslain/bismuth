@@ -28,6 +28,9 @@ import {
     type ButtonBlockHost,
 } from '../editor/buttonBlock'
 import { embedBlock } from '../editor/embedBlock'
+import { imageClicks } from '../editor/imageClicks'
+import { openDrawnImage } from './openImage'
+import { openExternalUrl } from '../appWindow'
 import { diagramBlock } from '../editor/diagramBlock'
 import { noteLinkClicks } from '../editor/linkClicks'
 import { fitContentTheme, noteProseTheme } from '../editor/noteProseTheme'
@@ -100,6 +103,7 @@ const NoteProse: Component<NoteProseProps> = props => {
             diagramBlock(),
             ...(props.buttons ? [buttonHostFacet.of(props.buttons)] : []),
             embedBlock(noteNames, undefined, { revealOnFocus: true }),
+            imageClicks(openDrawnImage, url => void openExternalUrl(url)),
             noteNamesFacet.of(noteNames),
             taskFold(),
             foldBlocks(() => props.foldKey, 'markdown'),

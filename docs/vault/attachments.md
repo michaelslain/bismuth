@@ -15,7 +15,7 @@ Read this page for the embed syntax, resizing, adding files, and the settings; t
 ![remote](https://example.com/photo.jpg)
 ```
 
-Each line sits on its own, so each renders as a block in the note. Click an embed or move the cursor onto its line to see and edit the raw text.
+Each line sits on its own, so each renders as a block in the note. Move the cursor onto an embed's line, or click beside it, to see and edit the raw text.
 
 ## Which embed syntaxes are supported?
 
@@ -133,6 +133,14 @@ A base draws this way only in notes, not in chat, on card faces or in exports.
 - Broken image. Shows `can't load image: <name>` in place.
 
 An embed that is the only thing on its line, or follows a list marker (`- ![[photo.png]]`), renders as a block. An embed in the middle of text renders inline.
+
+## See an image large
+
+Click an image in a note or a chat message to open it over the app, as large as the window holds. `Escape`, `[x]` or a click outside closes it.
+
+- An image more than three times as tall as it is wide, or one that would come out smaller than it is on the page, opens at its natural width, as far as the window allows, and scrolls.
+- It works for an image on its own line, in the middle of text, and in a table cell, a callout, an embedded note or raw HTML, and for one you attached to a chat message, before or after you send it.
+- An image inside a link opens the link.
 
 ## How do I resize an embed?
 
@@ -253,7 +261,10 @@ Image resize uses a custom 20 by 20 px corner handle (`div.cm-embed-handle`) tha
 PDF, video and HTML use native CSS `resize: both`.
 On release, `commitEmbedSize` locates the embed with `view.posAtDOM`, builds the edit with `computeSizeEdit` (keeping the target and fragment, replacing the part after `|`), and dispatches it as a transaction.
 If the widget's position cannot be found, the commit is skipped without error.
-A click on an embed's chrome moves the caret onto its source; audio, video, frames, links, the handle and the PDF controls keep their own clicks.
+A plain click on an image is `imageClicks` (`app/src/editor/imageClicks.ts`), in the capture phase so a table cell, a callout or an HTML block under the image does not act on it; a click with a modifier key held goes to them.
+An image that is a markdown link's words opens the link's address, and an image inside a live block or an embedded note belongs to the editor that draws it.
+When the keyboard was in another pane, that pane gives it up, so typing after the image closes does not land there.
+It calls `openDrawnImage` (`app/src/ui/openImage.ts`), which mounts `ImageViewer`.
 
 ### Notes, parts and bases on a page
 
@@ -279,4 +290,4 @@ On the desktop app a native OS drop arrives as the `bismuth-native-drag` window 
 The folder under the cursor comes from the nearest `data-drop-folder` or `data-drop-root` attribute.
 A tree row dragged into a note uses `descriptorEmbedPath` and `embedFor` in `app/src/dnd/noteRef.ts`.
 
-Source: `app/src/editor/embedBlock.ts`, `app/src/editor/embedSpec.ts`, `app/src/editor/NoteEmbed.tsx`, `app/src/editor/noteParts.ts`, `app/src/editor/noteMenu.ts`, `app/src/editor/noteDrop.ts`, `app/src/editor/embedPlace.ts`, `app/src/combineNotes.ts`, `core/src/noteSection.ts`, `app/src/editor/showPart.ts`, `app/src/editor/fileGone.ts`, `app/src/editor/PdfEmbed.tsx`, `app/src/dropIntake.ts`, `app/src/fileTreeDrop.ts`, `app/src/nativeDropRouting.ts`, `app/src/dnd/noteRef.ts`, `app/src/attachmentPath.ts`, `core/src/files.ts`, `core/src/assetFetch.ts`, `core/src/routes/vault.ts`, `core/src/routes/context.ts`, `core/src/schema/settingsSchema.ts`
+Source: `app/src/editor/embedBlock.ts`, `app/src/editor/imageClicks.ts`, `app/src/ui/openImage.ts`, `app/src/ui/ImageViewer.tsx`, `app/src/editor/embedSpec.ts`, `app/src/editor/NoteEmbed.tsx`, `app/src/editor/noteParts.ts`, `app/src/editor/noteMenu.ts`, `app/src/editor/noteDrop.ts`, `app/src/editor/embedPlace.ts`, `app/src/combineNotes.ts`, `core/src/noteSection.ts`, `app/src/editor/showPart.ts`, `app/src/editor/fileGone.ts`, `app/src/editor/PdfEmbed.tsx`, `app/src/dropIntake.ts`, `app/src/fileTreeDrop.ts`, `app/src/nativeDropRouting.ts`, `app/src/dnd/noteRef.ts`, `app/src/attachmentPath.ts`, `core/src/files.ts`, `core/src/assetFetch.ts`, `core/src/routes/vault.ts`, `core/src/routes/context.ts`, `core/src/schema/settingsSchema.ts`

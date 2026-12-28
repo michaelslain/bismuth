@@ -245,8 +245,10 @@ function Modal(props: ModalProps) {
                 // input and released over the backdrop fires its `click` here too (see outsidePress).
                 onPointerDown={e => backdropPress.down(e.target)}
                 onClick={e => {
+                    // `detail`: the second click of a double click lands here when the first opened us.
                     if (
                         backdropPress.isOutsideClick(e.target) &&
+                        e.detail < 2 &&
                         props.closeOnBackdrop !== false
                     )
                         props.onClose()

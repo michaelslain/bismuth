@@ -402,7 +402,7 @@ describe('#41 tags in table cells', () => {
         const cell = renderCellDom('see [[Some Note]] here')
         const link = cell.querySelector<HTMLElement>('a.bismuth-wikilink')
         expect(link).not.toBeNull()
-        expect(link!.dataset.href).toBe('Some Note.md')
+        expect(link!.dataset.href).toBe('Some Note')
         expect(link!.textContent).toBe('Some Note')
     })
 
@@ -1680,7 +1680,7 @@ describe('a table in a read-only view', () => {
 
     test('a wikilink opens on a click, and a drag from it opens nothing', () => {
         const cell = document.createElement('td')
-        cell.innerHTML = '<a class="bismuth-wikilink" data-href="Target.md">Target</a>'
+        cell.innerHTML = '<a class="bismuth-wikilink" data-href="Target">Target</a>'
         document.body.appendChild(cell)
         const opened: string[] = []
         readOnlyCell(cell, t => opened.push(t))
@@ -1692,6 +1692,11 @@ describe('a table in a read-only view', () => {
         press(a, 'mousedown', 10)
         press(a, 'click', 40)
         expect(opened).toEqual(['Target'])
+        // a note named in full keeps its name: `photo.png.md` is the note beside the image
+        a.dataset.href = 'photo.png.md'
+        press(a, 'mousedown', 10)
+        press(a, 'click', 10)
+        expect(opened).toEqual(['Target', 'photo.png.md'])
         cell.remove()
     })
 })

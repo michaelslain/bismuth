@@ -6,7 +6,7 @@
 // supply a representative dialog panel (styled from theme tokens) to show it in context.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal, type JSX } from 'solid-js'
-import { expect, userEvent, waitFor } from 'storybook/test'
+import { expect, fireEvent, userEvent, waitFor } from 'storybook/test'
 import TextInput from './TextInput'
 import Modal from './Modal'
 import Button from './Button'
@@ -314,6 +314,35 @@ export const StackedEscape: Story = {
         ).not.toBeNull()
         // A second Escape closes the one underneath.
         pressKey('Escape')
+        await waitFor(() => expect(dialogs().length).toBe(0))
+    },
+}
+
+/** A click on the backdrop closes it, but not the second click of a double click: that one lands here
+ *  when the first click opened the modal. */
+export const DoubleClickKeepsOpen: Story = {
+    render: () => {
+        const [open, setOpen] = createSignal(true)
+        return (
+            <>
+                {open() && (
+                    <Modal label="opened by a click" onClose={() => setOpen(false)}>
+                        <DialogPanel />
+                    </Modal>
+                )}
+            </>
+        )
+    },
+    play: async () => {
+        await waitFor(() => expect(dialogs().length).toBe(1))
+        const press = async (detail: number) => {
+            const backdrop = dialogs()[0]!.parentElement!
+            await fireEvent.pointerDown(backdrop)
+            await fireEvent.click(backdrop, { detail })
+        }
+        await press(2)
+        await expect(dialogs().length).toBe(1)
+        await press(1)
         await waitFor(() => expect(dialogs().length).toBe(0))
     },
 }

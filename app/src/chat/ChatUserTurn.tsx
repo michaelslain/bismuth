@@ -13,6 +13,8 @@ import {
     type Component,
 } from 'solid-js'
 import Text from '../ui/Text'
+import PlainButton from '../ui/PlainButton'
+import { openDrawnImage } from '../ui/openImage'
 import ChatTurnColumn from './ChatTurnColumn'
 import ChatTurnLabel from './ChatTurnLabel'
 import ChatTextBubble from './ChatTextBubble'
@@ -119,11 +121,17 @@ const ChatUserTurn: Component<ChatUserTurnProps> = props => {
                     <div class={styles['chat-user-images']}>
                         <For each={props.item.images}>
                             {src => (
-                                <img
-                                    class={styles['chat-user-image']}
-                                    src={src}
-                                    alt="attachment"
-                                />
+                                <PlainButton
+                                    class={styles['chat-user-image-button']}
+                                    aria-label="Open image"
+                                    onClick={e => openDrawnImage(e.currentTarget.querySelector('img')!, '')}
+                                >
+                                    <img
+                                        class={styles['chat-user-image']}
+                                        src={src}
+                                        alt="attachment"
+                                    />
+                                </PlainButton>
                             )}
                         </For>
                     </div>

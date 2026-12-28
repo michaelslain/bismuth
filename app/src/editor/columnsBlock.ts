@@ -458,7 +458,8 @@ class ColumnsWidget extends WidgetType {
         // A press on a column's empty space below its text puts the caret at its end.
         block.addEventListener('mousedown', e => {
             const col = drawn.get(block)?.find(c => c.el === e.target)
-            if (!col || e.button !== 0) return
+            // `defaultPrevented`: an image in the column took the press (imageClicks.ts).
+            if (!col || e.button !== 0 || e.defaultPrevented) return
             e.preventDefault()
             col.view.dispatch({ selection: { anchor: col.view.state.doc.length } })
             col.view.focus()

@@ -48,6 +48,7 @@ composed from these; a part it needs and cannot find here is added to the folder
 - `IconBar`: The unified icon-toolbar primitive (toolbar-iconbar plan). The icon toolbars that share one
 - `IconButton`: Selection state — see buttonClass.ts. "normal" = standalone, full opacity.
 - `IconTextButton`: Selection state — see buttonClass.ts. "normal" = standalone button.
+- `ImageViewer`: What the frame calls the image: its file name, or its description.
 - `InlineCode`: A short run of inline code inside prose — a property path, a setting key, a snippet quoted in
 - `InlineTextInput`: The inline-rename input: swapped in where a label sits, auto-focused with its text selected,
 - `Label`: 'ui' (default) leaves the ambient --ui-font-stack; 'prose' switches ONLY the family to

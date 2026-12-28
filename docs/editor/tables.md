@@ -50,7 +50,7 @@ Changes are written to the note when focus leaves the table, so moving between c
 
 A cell is one markdown line, so a line break inside a cell is stored as `<br>`. A cell whose lines all start with `-`, `*`, `1.` or `1)` is stored as `- a<br>- b` and displays as a list.
 
-Click a `[[wikilink]]` in a cell to open the note, or a web link (`[text](url)`, a bare URL) to open it in your browser; clicking anywhere else in the cell edits it. Drop an image, PDF or media file onto a cell to embed it there. By default the file is copied into the vault's attachment folder; set `attachments.onDrop` to `reference` to link it in place. In a browser, holding `Alt` while dropping also links it.
+Click a `[[wikilink]]` in a cell to open the note, or a web link (`[text](url)`, a bare URL) to open it in your browser, or an image to [see it large](../vault/attachments.md#see-an-image-large); clicking anywhere else in the cell edits it. Drop an image, PDF or media file onto a cell to embed it there. By default the file is copied into the vault's attachment folder; set `attachments.onDrop` to `reference` to link it in place. In a browser, holding `Alt` while dropping also links it.
 
 A table in a view that takes no edits, such as a chat or inbox message or a note in draw mode, is read-only. It has no `+` bars, reorder grips, cell editor or table menu. In a chat or inbox message you can select its text and open its links.
 

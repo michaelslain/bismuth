@@ -1,0 +1,19 @@
+/* app/src/ui/ImageViewer.module.css — ImageViewer.tsx is the ONLY importer.
+   The frame is as wide as the image drawn at the largest size that fits FormModal's own caps (32px of
+   window at the sides, 48px above and below), and never narrower than --image-min: past the height
+   cap ModalBody scrolls. --image-ratio and --image-min are set inline from the image. */
+.frame {
+    --image-pad: calc(var(--sp-6) * 2); /* ModalBody's padding, both sides */
+    --image-room: calc(100vh - 48px - var(--row-h) - var(--image-pad));
+    --form-modal-width: max(
+        320px,
+        var(--image-min, 0px) + var(--image-pad),
+        min(100vw - 32px, var(--image-room) * var(--image-ratio, 1) + var(--image-pad))
+    );
+}
+.image {
+    display: block;
+    width: 100%;
+    aspect-ratio: var(--image-ratio, 1);
+    outline: none; /* it takes focus on open, and focus is never drawn (DESIGN.md) */
+}

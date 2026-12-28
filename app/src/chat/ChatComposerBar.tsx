@@ -23,6 +23,8 @@ import styles from './ChatComposerBar.module.css'
 import type { ChatSession } from './chatSession'
 import { ChatComposer, type ComposerHandle } from './ChatComposer'
 import Text from '../ui/Text'
+import PlainButton from '../ui/PlainButton'
+import { openDrawnImage } from '../ui/openImage'
 import IconButton from '../ui/IconButton'
 import MessageBox from '../ui/MessageBox'
 import PopoverList, { type PopoverRow } from '../ui/popover/PopoverList'
@@ -364,12 +366,20 @@ const ChatComposerBar: Component<ChatComposerBarProps> = props => {
                             <For each={attachments()}>
                                 {(att, i) => (
                                     <div class={styles.attachment}>
-                                        <img
-                                            class={styles['attachment-img']}
-                                            src={`data:${att.mediaType};base64,${att.data}`}
-                                            alt={att.name}
-                                            title={att.name}
-                                        />
+                                        <PlainButton
+                                            class={styles['attachment-open']}
+                                            aria-label={`Open ${att.name}`}
+                                            onClick={e =>
+                                                openDrawnImage(e.currentTarget.querySelector('img')!)
+                                            }
+                                        >
+                                            <img
+                                                class={styles['attachment-img']}
+                                                src={`data:${att.mediaType};base64,${att.data}`}
+                                                alt={att.name}
+                                                title={att.name}
+                                            />
+                                        </PlainButton>
                                         <CloseButton
                                             label="Remove attachment"
                                             class={styles['attachment-remove']}

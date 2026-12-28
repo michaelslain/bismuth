@@ -277,7 +277,7 @@ The numbers after `columns` are each column's share of the width; `<!-- columns 
 
 ## HTML
 
-Raw HTML in a note is drawn, not shown as text. A block starting with a block-level tag such as `div`, `details`, `table` or `figure`, or with `<!--`, renders as a unit until the next blank line; click it to edit its source. Inline tags such as `<mark>`, `<sub>` and `<br>` render in place. Every piece of HTML is sanitized first: scripts, event handlers and `javascript:` links are removed, while formatting, images, links, tables and `style` and `class` attributes are kept.
+Raw HTML in a note is drawn, not shown as text. A block starting with a block-level tag such as `div`, `details`, `table` or `figure`, or with `<!--`, renders as a unit until the next blank line; click it to edit its source, or click an image in it to [see it large](../vault/attachments.md#see-an-image-large). Inline tags such as `<mark>`, `<sub>` and `<br>` render in place. Every piece of HTML is sanitized first: scripts, event handlers and `javascript:` links are removed, while formatting, images, links, tables and `style` and `class` attributes are kept.
 
 ## Find in a note
 

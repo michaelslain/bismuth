@@ -365,9 +365,9 @@ export function renderMarkdown(src: string): string {
 }
 
 // Obsidian `[[wikilinks]]` aren't standard markdown, so `marked` would emit them
-// verbatim (`[[Note]]`). Pre-convert them to anchors carrying the resolved path in
-// `data-href`; a host (BodyCard) opens them via the global `bismuth-open` event — the
-// same in-app navigation ListView uses. Done on the raw source, BEFORE marked, so
+// verbatim (`[[Note]]`). Pre-convert them to anchors carrying the link's target, as written, in
+// `data-href`; whoever opens one resolves it as a click on the link in a note does
+// (editor/tableWidget/readOnlyCell.ts `chipTarget`, editor/wikilink.ts). Done on the raw source, BEFORE marked, so
 // the surrounding markdown (lists, headings, links) still renders normally and the
 // anchor passes through marked's raw-HTML passthrough.
 // The `(?<!!)` guard leaves an EMBED (`![[picture.png]]`) alone: its `[[…]]` is not a link to
@@ -382,11 +382,10 @@ function wikilinksToAnchors(src: string): string {
         const folder = target.length > 1 && target.endsWith('/')
         const name = folder ? `${target.slice(0, -1).split('/').pop()}/` : target.split('/').pop()
         const label = (alias ?? name ?? target).trim()
-        const path = folder || target.endsWith('.md') ? target : `${target}.md`
         const missing = Object.entries(missingLinkAttrs(target) ?? {})
             .map(([name, value]) => ` ${name}="${escapeAttr(value)}"`)
             .join('')
-        return `<a class="bismuth-wikilink" data-href="${escapeAttr(path)}"${missing}>${escapeHtml(label)}</a>`
+        return `<a class="bismuth-wikilink" data-href="${escapeAttr(target)}"${missing}>${escapeHtml(label)}</a>`
     })
 }
 

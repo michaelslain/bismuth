@@ -18,6 +18,9 @@
     gap: var(--sp-3);
     margin-top: var(--sp-3);
 }
+.chat-user-image-button {
+    cursor: zoom-in;
+}
 .chat-user-image {
     max-width: 180px;
     max-height: 180px;

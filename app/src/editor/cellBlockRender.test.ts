@@ -99,7 +99,7 @@ describe('#15 renderCellBlockHtml — block engine output', () => {
     test("wikilinks and tags render as the reader's chips", () => {
         const html = renderCellBlockHtml('see [[Note]] and #work')
         expect(html).toContain('class="bismuth-wikilink"')
-        expect(html).toContain('data-href="Note.md"')
+        expect(html).toContain('data-href="Note"')
         expect(html).toContain('class="bismuth-tag"')
     })
 
