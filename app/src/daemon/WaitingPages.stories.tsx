@@ -1,10 +1,11 @@
-// Visual spec for <WaitingPages> — the inbox pages listed above the file tree. `InTheApp` is the whole
+// Visual spec for <WaitingPages> — the inbox pages on the first branches of the file tree. `InTheApp` is the whole
 // window with the real inbox, the real pages and the real `daemon.openNewPages` hook over a stand-in
 // daemon that finishes two seconds after it is answered.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { createSignal, Match, onCleanup, onMount, Switch } from 'solid-js'
 import type { DaemonPage } from '../../../core/src/daemonPages'
+import type { TreeEntry } from '../../../core/src/graph'
 import WaitingPages from './WaitingPages'
 import DaemonInboxPage from './DaemonInboxPage'
 import { dueCount, refreshDaemonPages } from './daemonInboxApi'
@@ -21,7 +22,7 @@ import { Sidebar } from '../shell/Sidebar'
 import { CommandButton } from '../shell/CommandButton'
 import { EditorPane } from '../shell/EditorPane'
 import { StatusBar } from '../shell/StatusBar'
-import AsciiTree from '../ui/ascii/AsciiTree'
+import { FileTree } from '../FileTree'
 import Heading from '../ui/Heading'
 import NoteProse from '../ui/NoteProse'
 import TextButton from '../ui/TextButton'
@@ -38,6 +39,7 @@ type Story = StoryObj<typeof meta>
 
 const noop = () => {}
 const noNames = () => []
+const noDrop = () => null
 const PAGES: [title: string, minutesAgo: number, body: string, yes: string, no: string][] = [
     ['Weekly reflection: December 20', 4300, 'Three questions about the week. Answer any of them, in a line or a page.\n\n1. The essay was done two days early. What made that possible?\n2. The reading plan has six books. Which one do you want to read first?', 'Done', 'Skip this week'],
     ['3 reply drafts ready', 130, 'Jane, Omar and the reading group wrote yesterday.\n\n**Jane**: the budget looks fine, talk Friday.\n\n**Omar**: yes to the draft, by Sunday.', 'Send all', 'Discard'],
@@ -66,9 +68,24 @@ const page = (i: number, arriving = false): DaemonPage => {
 const text = (p: DaemonPage) => `---\ntype: daemon-page\ntitle: "${p.title}"\n---\n\n${p.body}\n`
 const FILES = Object.fromEntries(Array.from({ length: 30 }, (_, i) => page(i)).map(p => [p.path, text(p)]))
 
+const TREE: TreeEntry[] = [
+    { path: 'journal', kind: 'dir' },
+    { path: 'journal/2026-12-22.md', kind: 'file' },
+    { path: 'journal/2026-12-23.md', kind: 'file' },
+    { path: 'projects', kind: 'dir' },
+    { path: 'projects/reading group.md', kind: 'file' },
+    { path: 'recipes', kind: 'dir' },
+    { path: 'recipes/bread.md', kind: 'file' },
+    { path: 'Books.md', kind: 'file' },
+    { path: 'Budget.sheet', kind: 'file' },
+    { path: 'reading group.md', kind: 'file' },
+    { path: '.daemon', kind: 'dir', isSystemFolder: true, label: 'bismuth' },
+    { path: '.settings', kind: 'file' },
+]
+
 /** A daemon that holds `pages`, takes a press or a reply, and is done two seconds later. */
 function standInDaemon(pages: DaemonPage[]): Transport {
-    const base = fakeTransport({ files: FILES })
+    const base = fakeTransport({ files: FILES, tree: TREE })
     const finish = (p: DaemonPage) =>
         setTimeout(() => {
             Object.assign(p, { status: 'done', replying: false, daemonNote: 'finished', completedAt: new Date().toISOString() })
@@ -99,14 +116,7 @@ function standInDaemon(pages: DaemonPage[]): Transport {
     }
 }
 
-const TREE = [
-    { id: 'journal', label: 'journal/', glyph: '▸' },
-    { id: 'j1', label: '2026-12-22', depth: 1 },
-    { id: 'j2', label: '2026-12-23', depth: 1, last: true },
-    { id: 'projects', label: 'projects/', glyph: '▸' },
-    { id: 'note', label: 'reading group', depth: 1, last: true },
-    { id: 'books', label: 'books', last: true },
-]
+const NOTE_PATH = 'reading group.md'
 const NOTE = `The reading group starts on the 4th. Six people so far, and the room is booked until nine.
 
 - [x] Ask Omar about the draft
@@ -120,7 +130,7 @@ const App = (props: { count: number; comesDue?: boolean }) => {
     const pages = Array.from({ length: props.count }, (_, i) => page(i))
     // The oldest was scheduled, and its time came a moment ago.
     if (props.comesDue) pages[0]!.deliverAt = new Date(Date.now() - 1000).toISOString()
-    const [open, setOpen] = createSignal('note')
+    const [open, setOpen] = createSignal(NOTE_PATH)
     // Its own record: two tabs may open in the same millisecond.
     const vault = `/story/${crypto.randomUUID()}`
     const before = { enabled: settings.daemon.enabled, openNewPages: settings.daemon.openNewPages }
@@ -169,13 +179,13 @@ const App = (props: { count: number; comesDue?: boolean }) => {
                                 </>
                             }
                             waiting={<WaitingPages pages={listed.pages()} onOpen={setOpen} onOpenInbox={inbox} onClose={listed.close} />}
-                            tree={<AsciiTree rows={TREE} activeId={open()} onSelect={() => setOpen('note')} />}
+                            tree={<FileTree onOpen={() => setOpen(NOTE_PATH)} activeFile={open()} startItemDrag={noop} dropHighlight={noDrop} />}
                         />
                     }
                     main={
                         <EditorPane banner={<></>} switcher={<></>} bodyRef={noop}>
                             <Switch>
-                                <Match when={open() === 'note'}>
+                                <Match when={open() === NOTE_PATH}>
                                     <div style={{ 'max-width': 'var(--note-column)', margin: '0 auto', padding: 'var(--sp-7) var(--sp-6)' }}>
                                         <Heading level={1}>reading group</Heading>
                                         <NoteProse text={NOTE} foldKey="waiting-pages-story" />
@@ -222,7 +232,7 @@ const App = (props: { count: number; comesDue?: boolean }) => {
 const rows = (root: HTMLElement) =>
     [...root.querySelectorAll<HTMLElement>('[data-testid="waiting-pages"] button')]
         .filter(b => !b.ariaLabel?.startsWith('close'))
-        .map(b => b.title || b.textContent)
+        .map(b => b.title || b.textContent?.replace('|--', ''))
 
 /** Two waiting, newest first, live: open one, answer it, let another arrive. */
 export const InTheApp: Story = { render: () => <App count={2} /> }
@@ -286,5 +296,47 @@ export const CloseHere: Story = {
         await expect(canvas.getByRole('button', { name: /^Inbox: 3 pages awaiting review/ })).toBeInTheDocument()
         await userEvent.click(canvas.getByRole('button', { name: /^Inbox: 3/ }))
         await expect(await canvas.findByText('3 need you')).toBeInTheDocument()
+    },
+}
+
+/** The left edge of each row's connector, top to bottom, and the gap between each row and the next. */
+const stem = (root: HTMLElement) => {
+    const boxes = [
+        ...root.querySelectorAll<HTMLElement>('[data-testid="waiting-pages"] [aria-hidden="true"], [data-ft-path] > [aria-hidden="true"]'),
+    ]
+        .filter(b => /^[|`]/.test(b.textContent ?? ''))
+        .map(b => b.getBoundingClientRect())
+        .filter(b => b.height > 0)
+    return {
+        lefts: boxes.map(b => b.left),
+        steps: boxes.slice(1).map((b, i) => b.top + b.height / 2 - (boxes[i]!.top + boxes[i]!.height / 2)),
+    }
+}
+
+const oneLine = async (root: HTMLElement) =>
+    waitFor(() => {
+        // Four pages' rows and the bare `|`, then the vault's eight top rows.
+        const { lefts, steps } = stem(root)
+        expect(lefts.length).toBe(13)
+        for (const left of lefts) expect(Math.abs(left - lefts[0]!)).toBeLessThan(0.1)
+        for (const step of steps) expect(Math.abs(step - steps[0]!)).toBeLessThan(0.1)
+    }, SLOW)
+
+/** The pages and the files hang on one line: the same `|` column, one row apart all the way down,
+ *  also when a list in the sidebar starts with a space above it (`--list-lead`). */
+export const OnTheTree: Story = {
+    render: () => <App count={8} />,
+    play: async ({ canvasElement }) => {
+        await oneLine(canvasElement)
+        const files = within(canvasElement).getByTestId('waiting-pages').nextElementSibling as HTMLElement
+        const frame = files.parentElement!
+        frame.style.setProperty('--list-lead', '9px')
+        files.style.paddingTop = 'var(--list-lead)'
+        try {
+            await oneLine(canvasElement)
+        } finally {
+            frame.style.removeProperty('--list-lead')
+            files.style.removeProperty('padding-top')
+        }
     },
 }

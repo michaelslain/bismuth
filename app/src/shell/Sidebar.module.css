@@ -53,6 +53,8 @@
    into its character cell, and the row itself pads --sp-4: --sp-1 here puts that backtick at 11.5.
    (The tree's `|` stems sit 1.5px further right than the backtick by the glyph's own design.) */
 .sidebar-files { flex: 1; overflow: auto; padding: 0 var(--sp-1) var(--sp-4); min-height: 0; }
+/* The waiting inbox pages end in the tree's own `|`, and the files carry it on: no space between. */
+[data-tree-head] + .sidebar-files { --list-lead: 0px; }
 /* The toolbar's first glyph is drawn 4.5px inside its 18px button, so the button steps back by
    --sp-2 and the glyph's ink lands at 12.5 beside the wordmark's 12. `[data-sidebar-toolbar]` is the
    runtime hook Sidebar.tsx already passes to the band; `margin-inline-start` is logical, so the

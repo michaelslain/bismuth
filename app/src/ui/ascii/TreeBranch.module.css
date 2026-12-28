@@ -1,0 +1,10 @@
+/* app/src/ui/ascii/TreeBranch.module.css — TreeBranch.tsx is the ONLY importer.
+   Faint structure, never content. Never italic: a slanted row would turn the `|` into a `/`. */
+.branch {
+    flex-shrink: 0;
+    color: var(--faint);
+    white-space: pre;
+    font-family: var(--ui-font-stack);
+    font-size: var(--fs-ui);
+    font-style: normal;
+}

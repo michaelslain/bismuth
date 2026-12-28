@@ -114,6 +114,7 @@ composed from these; a part it needs and cannot find here is added to the folder
 - `AsciiTree`: The vault file tree, drawn with typed connectors. Ported from
 - `GlyphArt`: Animated glyph art on the graph's own cell grid. The scene (pure: time -> characters) lives in
 - `Kbd`: Keybinding display: the command palette, the switcher, menu rows and the flashcard grades all
+- `TreeBranch`: The typed connector (`|--`, `` `-- ``, a bare `|`) that leads a row of a list drawn as a tree, for a
 
 ## app/src/ui/gallery
 

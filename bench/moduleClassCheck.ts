@@ -31,10 +31,10 @@
 //
 // THE THREE CHECKS.
 //   A. REACHABILITY. Every hashed class in the emitted CSS must be reached from the emitted JS —
-//      either as a key read off its module's `styles` map (`Ke["ft-prefix"]`, `Ke.selected`), or
+//      either as a key read off its module's `styles` map (`Ke["ft-icon"]`, `Ke.selected`), or
 //      composed into another class (`composes: block` emits "_cell_1tsjj_38 _block_1tsjj_12").
 //      This is deliberately NOT the naive "the hashed string appears somewhere in the JS". Vite
-//      emits the module's export map into the chunk — `{"ft-prefix":"_ft-prefix_163am_35", …}` —
+//      emits the module's export map into the chunk — `{"ft-icon":"_ft-icon_163am_35", …}` —
 //      and the naive form is only saved from vacuity by an OPTIMIZATION: measured on this repo's
 //      real build, Rollup+esbuild prune the map entries nothing reads, which is why
 //      `_ft-chevron_163am_27` is in the emitted CSS and in no JS chunk at all. That is a minifier
@@ -42,9 +42,9 @@
 //      object literals, would silently turn the naive check green forever. Finding the map and then
 //      finding reads OF the map does not depend on it.
 //   B. NO UNHASHED LITERAL. A module-owned class name must not appear as a literal class attribute
-//      in a compiled template (`class=ft-prefix`) — that is the exact bug above. B is not redundant
-//      with A: `.ft-prefix` has TWO call sites in FileTree.tsx, and sabotaging ONE of them leaves
-//      the other reading `styles["ft-prefix"]`, so A stays green and only B fires. A partially
+//      in a compiled template (`class=ft-icon`) — that is the exact bug above. B is not redundant
+//      with A: `.ft-icon` has TWO call sites in FileTree.tsx, and sabotaging ONE of them leaves
+//      the other reading `styles["ft-icon"]`, so A stays green and only B fires. A partially
 //      migrated class is the likelier real mistake, and A alone cannot see it. B only runs for
 //      names UNIQUE to modules: a name a global stylesheet also declares (`.active`, `.row`,
 //      `.hidden`, …) is genuinely indistinguishable in the bundle, so those are listed as skipped

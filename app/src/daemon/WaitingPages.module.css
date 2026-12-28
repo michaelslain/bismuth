@@ -1,25 +1,28 @@
 /* app/src/daemon/WaitingPages.module.css — WaitingPages.tsx is the ONLY importer.
-   One grid for every row, so titles and ages line up, inset to the sidebar's 12px left axis. */
+   One grid for every row, so titles and ages line up. The rows are the top of the file tree below
+   (FileTree.module.css): the same left inset, gap and icon column, so the `|` runs on into the files
+   and a title starts where a file's name does. */
 .waiting {
     position: relative;
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto var(--icon) minmax(0, 1fr) auto;
     column-gap: var(--sp-3);
     flex-shrink: 0;
-    padding: var(--sp-4) var(--sp-5) 0;
+    padding: var(--sp-4) var(--sp-5) 0 calc(var(--sp-1) + var(--sp-4));
 }
 .row {
     position: relative;
     grid-column: 1 / -1;
     display: grid;
-    grid-template-columns: subgrid;
+    grid-template: minmax(0, 1fr) / subgrid; /* a text line taller than the row would push it low */
     height: var(--row-h);
 }
 .open {
     grid-column: 1 / -1;
     display: grid;
-    grid-template-columns: subgrid;
+    grid-template: minmax(0, 1fr) / subgrid;
     align-items: center;
+    justify-items: center; /* the dot sits where a file's icon does */
     text-align: start;
 }
 /* In the age's place, so it takes no room at rest. */
@@ -33,7 +36,7 @@
 .border {
     position: absolute;
     top: var(--sp-4);
-    bottom: calc(2 * var(--sp-4) + 1px);
+    bottom: var(--row-h);
     right: 0.5px;
     width: 0;
     display: flex;
@@ -84,20 +87,30 @@
     }
 }
 .title {
+    justify-self: stretch;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 .age {
-    text-align: end;
+    justify-self: end;
     white-space: nowrap;
 }
-/* Starts on the titles' column. */
 .more {
-    grid-column: 2 / -1;
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template: minmax(0, 1fr) / subgrid;
+    align-items: center;
     height: var(--row-h);
 }
-.rule {
+/* Starts on the titles' column. */
+.rest {
+    grid-column: 3 / -1;
+}
+/* The line between the pages and the files. */
+.stem {
     grid-column: 1 / -1;
-    margin: var(--sp-4) 0;
+    display: flex;
+    align-items: center;
+    height: var(--row-h);
 }

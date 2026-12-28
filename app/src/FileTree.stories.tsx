@@ -87,7 +87,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 /** The tree at rest, every folder collapsed. Covers the row grid (`ft-row`), the connector
- *  prefixes (`ft-prefix`), the typed glyphs (`ft-icon`), both visibility badge tiers
+ *  prefixes (`ui/ascii/TreeBranch`), the typed glyphs (`ft-icon`), both visibility badge tiers
  *  (`ft-visibility-badge`, plus its `hidden` danger variant on `journal`), the muted `system`
  *  rows (`.daemon`, `.settings`), and the collapsed disclosure wrapper (`ft-collapse` at 0fr with
  *  `ft-collapse-inner` clipping it) — the folder subtrees are in the DOM but measure zero. */

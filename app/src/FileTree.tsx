@@ -73,6 +73,7 @@ import { claimNativeDrop } from './nativeDropRouting'
 // Scoped chrome. Bracket access, not `styles.ftRow`: vite.config.ts sets no
 // `css.modules.localsConvention`, so only the literal names exist on this object.
 import styles from './FileTree.module.css'
+import TreeBranch from './ui/ascii/TreeBranch'
 import { treePrefix } from './ui/ascii/treePrefix'
 import Text from './ui/Text'
 import DropCue from './ui/DropCue'
@@ -1645,9 +1646,7 @@ function Level(props: {
                                 className={styles['ft-row-cue']}
                                 edges={['top', 'bottom']}
                             />
-                            <Text as="span" inherit class={styles['ft-prefix']}>
-                                {prefixFor(i()).trimEnd()}
-                            </Text>
+                            <TreeBranch prefix={prefixFor(i())} />
                             {/* One glyph, not two: the folder icon's own shape IS the disclosure state (Folder "▸" /
                   FolderOpen "▾" — see icons/registry.ts), so there is no separate chevron icon here.
                   A bare ChevronRight/ChevronDown alongside it drew the same triangle twice. */}
@@ -1751,9 +1750,7 @@ function Level(props: {
                         }}
                         onContextMenu={e => props.onMenu(child, e)}
                     >
-                        <Text as="span" inherit class={styles['ft-prefix']}>
-                            {prefixFor(i()).trimEnd()}
-                        </Text>
+                        <TreeBranch prefix={prefixFor(i())} />
                         <Icon
                             value={child.icon}
                             fallback={
