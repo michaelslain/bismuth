@@ -109,7 +109,11 @@ A vault whose repository is kept elsewhere for it alone is snapshotted: a `git w
 
 ### Which files does a snapshot leave out?
 
-The exclusion rules live in `.git/info/exclude` and are kept current on every snapshot. Lines you add by hand are left alone.
+The exclusion rules live in the repository's `info/exclude` and are kept current on every snapshot. Lines you add by hand are left alone. In a vault whose `.git` is a file, such as a git worktree, a submodule or a separate git dir, they go in the `info/exclude` of the repository it names.
+
+There, Bismuth writes one block at the top, marked with its name, once the vault has a `.daemon` folder. Your own lines stand below it, so they win. Git worktrees of one repository share the file, so the block holds in your other checkouts too.
+
+A rule does not reach a file already in the history. To stop keeping one, run `git rm --cached <file>`.
 
 ## What is in `~/.bismuth`?
 

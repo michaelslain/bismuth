@@ -140,7 +140,8 @@
    collapsed, so the approximation is never seen. */
 .tab-rail-row .tab-x, .tab-rail-row .tab-pin {
   position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
-  opacity: 0;
+  /* Hidden, it can lie over the end of the name: a tap there is for the tab. */
+  opacity: 0; pointer-events: none;
   transition: opacity calc(0.12s * var(--motion-scale)) var(--ease-std);
 }
 /* No color override here any more (one-button task 9): `.tab-x` is a `size="sm"` IconButton in
@@ -156,13 +157,16 @@
 [data-tab-rail]:not([data-hover-off]):hover .tab-rail-row:hover .tab-pin,
 [data-tab-rail][data-rail-pinned] .tab-rail-row:hover .tab-x,
 [data-tab-rail][data-rail-pinned] .tab-rail-row:hover .tab-pin,
-[data-tab-rail]:focus-within .tab-rail-row.pinned .tab-pin { opacity: 1; }
-/* Rejoins the row's flex flow the moment the rail is expanded, the same "every row, not just the
-   hovered one" rule as the gap restore above — an expanded rail has the room, whether or not this
-   particular row is being hovered. */
-[data-tab-rail]:not([data-hover-off]):hover .tab-x, [data-tab-rail]:not([data-hover-off]):hover .tab-pin,
-[data-tab-rail]:focus-within .tab-x, [data-tab-rail]:focus-within .tab-pin,
-[data-tab-rail][data-rail-pinned] .tab-x, [data-tab-rail][data-rail-pinned] .tab-pin { position: static; transform: none; flex: 0 0 auto; }
+[data-tab-rail]:focus-within .tab-rail-row.pinned .tab-pin { opacity: 1; pointer-events: auto; }
+/* A trailing button joins the row's flex flow only while it SHOWS, so a name is cut at a button a
+   person can see or at the row's end, never at room kept for a hidden one. The pin shows on every
+   pinned row of an open rail; the close X only on the row under the pointer. */
+[data-tab-rail]:not([data-hover-off]):hover .tab-pin, [data-tab-rail]:focus-within .tab-pin,
+[data-tab-rail][data-rail-pinned] .tab-pin,
+[data-tab-rail]:not([data-hover-off]):hover .tab-rail-row:hover .tab-x,
+[data-tab-rail][data-rail-pinned] .tab-rail-row:hover .tab-x { position: static; transform: none; flex: 0 0 auto; }
+/* The X leaves at once: fading out, it would lie over the name that has just taken its room. */
+.tab-rail-row:not(:hover) .tab-x { transition: none; }
 /* The inline rename input sits in place of the label; give it room within the expanded row. */
 .tab-rail-row .tab-rename { flex: 1; min-width: 0; width: auto; margin: 0; }
 

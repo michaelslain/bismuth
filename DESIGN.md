@@ -717,6 +717,8 @@ the accent. An outline appears only when it means something.
   its icon plus accent text — the same "on" mark as a selected icon button — with no fill and no
   edge bar; the brackets sit outside the icon's box, so the active icon stays on the column's axis,
   and revealed names sit 0.6em off their icon on every row so they keep one column.
+  A name runs to the row's end: a row keeps no room for a close `[x]` that is not showing, and is cut
+  shorter only while the pointer is on it, or by a pin.
 - **Keybindings** (`Kbd`) are typed, never drawn: one run of mono text per chord at `--fs-micro`, in
   `--text-muted` (`--faint` inside a menu/palette row or under a control, via `muted`), no box, border
   or background. Glyphs glue and word keys take a space (`⌘K`, `⌘ shift 3`); alternatives join with

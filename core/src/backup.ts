@@ -1,7 +1,7 @@
 import {
+    chmodSync,
     existsSync,
     lstatSync,
-    writeFileSync,
     mkdirSync,
     readFileSync,
     copyFileSync,
@@ -22,6 +22,7 @@ import { removeStaleLock } from './staleGitLock'
 import { onlyOwnPrograms, type FolderPrograms } from './gitPrograms'
 import { gitDirLeak } from './gitDirReach'
 import { realpathLoose } from './realPath'
+import { writeFileAtomicSync } from './atomicWrite'
 
 // Env vars that redirect WHICH REPOSITORY a git call operates on, regardless of the path given.
 //
@@ -544,73 +545,130 @@ const STALE_EXCLUDE_LINES = [
     'settings.yaml',
 ]
 
-function excludePathOf(dir: string): string {
-    return join(dir, '.git', 'info', 'exclude')
+/** The git folder whose `info/exclude` git reads for `dir`. `linked` when the vault's `.git` only names it: a
+ *  `.git` file (a submodule, a `git worktree`, a separate git dir), or a link to a worktree's git folder.
+ *  Null when there is no repo, or it is another folder's. */
+function excludeHome(dir: string): { at: string; linked: boolean } | null {
+    const own = join(dir, '.git')
+    if (lstatSync(own).isDirectory()) return { at: own, linked: false }
+    const dirs = gitDirsOf(dir)
+    // a name that is no text cannot be looked up
+    if (!dirs || dirs.commonDir.includes('\ufffd') || otherOwner(dir) !== null) return null
+    // git passes by a broken `.git`, and answers for a repo around it
+    if (!sameFolder(line(askGit(dir, 'rev-parse', '--show-toplevel').stdout.toString()), dir)) return null
+    const linked = !statSync(own).isDirectory() || existsSync(join(own, 'commondir'))
+    return { at: linked ? realpathSync.native(dirs.commonDir) : own, linked }
 }
 
-/** Whether `.git/info/exclude` is, or would be made, outside the `.git` it is in, or is another folder's. */
-function excludeLeaves(dir: string): boolean {
+/** Where the rules for `dir` are, or would be made, with every link followed. Null when there is no
+ *  repo of its own, or when that is outside its git folder. */
+function excludeFile(dir: string): { path: string; linked: boolean } | null {
     try {
-        const path = excludePathOf(dir)
+        const home = excludeHome(dir)
+        if (!home) return null
+        const named = join(home.at, 'info', 'exclude')
         // realpath throws on a link to nothing, where the file would be made
-        const at = lstatSync(path, { throwIfNoEntry: false }) ? realpathSync.native(path) : realpathLoose(dirname(path))
-        if (!isUnderPath(at, realpathLoose(join(dir, '.git')))) return true
-        // whose repo a link leads to is unknown when git cannot say
-        const elsewhere = !lstatSync(join(dir, '.git')).isDirectory()
-        return elsewhere && (gitDirsOf(dir) === null || otherOwner(dir) !== null)
+        const path = lstatSync(named, { throwIfNoEntry: false })
+            ? realpathSync.native(named)
+            : join(realpathLoose(dirname(named)), 'exclude')
+        return isUnderPath(path, realpathLoose(home.at)) ? { path, linked: home.linked } : null
     } catch {
-        return true
+        return null
     }
 }
 
-function readExclude(dir: string): string {
-    if (excludeLeaves(dir)) return ''
+const BOM = '\xef\xbb\xbf' // as latin1, like the text
+
+/** The rules at `path`: none for no file yet, null for one that cannot be read. As latin1, which keeps
+ *  every byte of a line that is not UTF-8. `mark` is its byte order mark, which git reads past only at
+ *  the very start of the file. */
+function readExclude(path: string): { mark: string; text: string } | null {
     try {
-        return readFileSync(excludePathOf(dir), 'utf8')
-    } catch {
-        return '' // file may not exist yet
+        const all = readFileSync(path, 'latin1')
+        const mark = all.startsWith(BOM) ? BOM : ''
+        return { mark, text: all.slice(mark.length) }
+    } catch (e) {
+        return (e as { code?: string }).code === 'ENOENT' ? { mark: '', text: '' } : null
     }
 }
 
-/** The rules a previous version wrote that `.git/info/exclude` in `dir` still carries (pure read;
- *  empty when the file or repo is absent). What {@link pruneExclude} would remove. */
+/** Replace the exclude file whole or not at all, as it can hold rules of the person's. */
+function writeExclude(path: string, text: string): void {
+    try {
+        mkdirSync(dirname(path), { recursive: true })
+        const mode = statSync(path, { throwIfNoEntry: false })?.mode
+        writeFileAtomicSync(path, Buffer.from(text, 'latin1'), { mode: mode && mode & 0o777 })
+        if (mode) chmodSync(path, mode & 0o777) // the umask took from it, and others may share the repo
+    } catch {
+        /* a git folder that cannot be written: the snapshot goes on without the rules */
+    }
+}
+
+/** The rules a previous version wrote that the exclude file of `dir` still carries (pure read; empty
+ *  when the file or repo is absent). What {@link pruneExclude} would remove. Bismuth never wrote them in
+ *  a linked git folder, so there such a line is the person's own. */
 export function staleExcludeLines(dir: string): string[] {
+    const file = excludeFile(dir)
+    if (!file || file.linked) return []
     const stale = new Set(STALE_EXCLUDE_LINES)
-    return readExclude(dir)
+    return (readExclude(file.path)?.text ?? '')
         .split('\n')
         .map(line => line.trim())
         .filter(line => stale.has(line))
 }
 
-/** Rewrite `.git/info/exclude`: drop this module's stale lines, and when `add` is set append any
+const BLOCK_START = '# Bismuth: daemon files left out of vault snapshots'
+const BLOCK_END = '# end of the Bismuth rules'
+const LINKED_BLOCK = [BLOCK_START, ...EXCLUDE_LINES, BLOCK_END, ''].join('\n')
+
+/** Put the rules in a linked git folder's exclude file. The person's other checkouts can read it too, so
+ *  the rules stand above theirs, where git lets every line of theirs win, and only once there is a use. */
+function addLinkedRules(dir: string, path: string): void {
+    if (!existsSync(join(dir, '.daemon'))) return
+    const rules = readExclude(path)
+    if (!rules || rules.text.startsWith(LINKED_BLOCK)) return
+    const lines = rules.text.split('\n')
+    const start = lines.findIndex(line => line.trim() === BLOCK_START)
+    const end = lines.findIndex((line, i) => i > start && line.trim() === BLOCK_END)
+    if (start !== -1 && end !== -1) {
+        // a line the person typed inside the block goes below it with their others
+        const ours = new Set(['', BLOCK_START, ...EXCLUDE_LINES, BLOCK_END])
+        const theirs = lines.slice(start, end + 1).filter(line => !ours.has(line.trim()))
+        lines.splice(start, end - start + 1, ...theirs)
+    }
+    writeExclude(path, rules.mark + LINKED_BLOCK + lines.join('\n'))
+}
+
+/** Rewrite the exclude file: drop this module's stale lines, and when `add` is set append any
  *  EXCLUDE_LINES that are missing. Writes only when something changed. */
 function rewriteExclude(dir: string, add: boolean): void {
-    if (excludeLeaves(dir)) return
-    const excludePath = excludePathOf(dir)
-    const lines = readExclude(dir).split('\n')
+    const file = excludeFile(dir)
+    if (!file) return
+    if (file.linked) {
+        if (add) addLinkedRules(dir, file.path)
+        return
+    }
+    const rules = readExclude(file.path)
+    if (!rules) return
+    const lines = rules.text.split('\n')
     const stale = new Set(STALE_EXCLUDE_LINES)
     const kept = lines.filter(line => !stale.has(line.trim()))
     const pruned = kept.length !== lines.length
     const have = new Set(kept.map(line => line.trim()))
     const missing = add ? EXCLUDE_LINES.filter(line => !have.has(line)) : []
     if (!pruned && missing.length === 0) return
-    try {
-        mkdirSync(dirname(excludePath), { recursive: true })
-        const body = kept.join('\n').replace(/\n+$/, '')
-        const tail = missing.length > 0 ? `${missing.join('\n')}\n` : ''
-        writeFileSync(excludePath, `${body}\n${tail}`)
-    } catch {
-        /* non-standard .git layout (worktree, partial clone) — degrade gracefully */
-    }
+    const body = kept.join('\n').replace(/\n+$/, '')
+    const tail = missing.length > 0 ? `${missing.join('\n')}\n` : ''
+    writeExclude(file.path, `${rules.mark}${body}\n${tail}`)
 }
 
-/** Remove only the stale rules (see {@link staleExcludeLines}) from `.git/info/exclude`, adding
+/** Remove only the stale rules (see {@link staleExcludeLines}) from the exclude file, adding
  *  nothing. Idempotent; what `bismuth doctor --fix` runs. */
 export function pruneExclude(dir: string): void {
     rewriteExclude(dir, false)
 }
 
-/** Ensure .git/info/exclude carries exactly the rules above (idempotent).
+/** Ensure the repo's `info/exclude` carries the rules above (idempotent).
  *
  *  Two halves, and the second is what migrates an existing vault:
  *   - ADD any rule that is missing, so a vault picks up a newly-added one on its next backup.
@@ -642,7 +700,7 @@ export async function ensureRepo(dir: string): Promise<void> {
         await $`git -C ${dir} config user.email "vault@local"`.env(gitEnv()).quiet()
         await $`git -C ${dir} config user.name "Bismuth"`.env(gitEnv()).quiet()
     }
-    // .git/info/exclude exists after init; ensureExclude runs every time
+    // info/exclude exists after init; ensureExclude runs every time
     // (idempotent) so existing vaults pick up the rule on their next backup.
     ensureExclude(dir)
 }

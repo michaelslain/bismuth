@@ -8,10 +8,10 @@
 // `data-tab-rail` attribute TabRail.tsx sets on its root — the cross-module hover/focus/pinned
 // reveal rules in `TabRailRow.module.css` key off that attribute, not a class.
 //
-// EIGHT STORIES: `Default` (rest). `Active` — `.active` + its `::before` gradient bar. `Pinned` —
+// THE STORIES: `Default` (rest). `Active` — `.active` + its `::before` gradient bar. `Pinned` —
 // the pin glyph replaces the close X. `Dragging` — `.dragging`, the row as the drop slot. `Renaming` — the `.tab-rename`
 // input in place of the label. `Colored` — a chat tint on the icon (`color` prop). `LongLabel` —
-// the ellipsis. Rendered inside `Shell/TabRail`'s own `.tab-rail`/`.tab-rail-inner`/
+// the ellipsis. `NarrowRail` — names that fit show whole at 160px. Rendered inside `Shell/TabRail`'s own `.tab-rail`/`.tab-rail-inner`/
 // `.tab-rail-list` ancestry (not bare), since the row's own rules (icon column alignment, hover
 // reveal) are written as descendants of `.tab-rail`.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
@@ -30,10 +30,14 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-const Wrap = (props: { children: unknown; side?: 'left' | 'right' }) => (
+const Wrap = (props: {
+    children: unknown
+    side?: 'left' | 'right'
+    width?: string
+}) => (
     <div
         style={{
-            width: '232px',
+            width: props.width ?? '232px',
             border: '1px solid var(--border-soft)',
             background: 'var(--rail)',
         }}
@@ -60,6 +64,15 @@ const Wrap = (props: { children: unknown; side?: 'left' | 'right' }) => (
         </div>
     </div>
 )
+
+/** Px between the end of a label's box and the end of its row's content box. */
+const roomAfter = (label: HTMLElement) => {
+    const row = label.closest('[data-tab-chip]')!
+    const end =
+        row.getBoundingClientRect().right -
+        parseFloat(getComputedStyle(row).paddingRight)
+    return end - label.getBoundingClientRect().right
+}
 
 const base = {
     label: 'design-notes.md',
@@ -188,6 +201,27 @@ export const LongLabel: Story = {
         await waitFor(() => expect(label.clientWidth).toBeGreaterThan(0))
         expect(label.scrollWidth).toBeGreaterThan(label.clientWidth)
         expect(getComputedStyle(label).textOverflow).toBe('ellipsis')
+        // Cut at the row's end, not at room kept for the close X that is not showing.
+        expect(roomAfter(label)).toBeLessThan(1)
+    },
+}
+
+/** The rail at its narrowest open width (160px): names that fit show whole, on the open tab and on
+ *  the others. */
+export const NarrowRail: Story = {
+    render: () => (
+        <Wrap width="160px">
+            <TabRailRow {...base} label="Task Calendar" />
+            <TabRailRow {...base} label="Calendar" active={true} />
+            <TabRailRow {...base} label="Reading list" pinned={true} />
+            <TabRailRow {...base} label={LONG} />
+        </Wrap>
+    ),
+    play: async ({ canvasElement }) => {
+        const label = within(canvasElement).getByText('Task Calendar')
+        await waitFor(() => expect(label.clientWidth).toBeGreaterThan(0))
+        expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth)
+        expect(roomAfter(label)).toBeLessThan(1)
     },
 }
 
