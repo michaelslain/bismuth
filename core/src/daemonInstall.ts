@@ -11,7 +11,7 @@
 // a failed daemon install must never block the app.
 import { bismuthHome } from './bismuthHome'
 import { claimMachineFiles, machineFolder } from './bismuthInstall'
-import { BISMUTH_DAEMON_UNIT, serviceUnitPath } from './serviceUnit'
+import { BISMUTH_DAEMON_UNIT, serviceRuns, serviceUnitPath } from './serviceUnit'
 import { join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import {
@@ -270,7 +270,7 @@ function placedEarlier(prev: string, bin: string): boolean {
 async function ensureService(bin: string): Promise<void> {
     if (machineFolder().moved && !process.env.BISMUTH_DAEMON_BIN) {
         const unit = serviceUnitPath(process.platform, homedir(), BISMUTH_DAEMON_UNIT)
-        if (!unit || !existsSync(unit) || !readFileSync(unit, 'utf8').includes(bin)) return
+        if (!unit || !existsSync(unit) || !serviceRuns(readFileSync(unit, 'utf8'), bin)) return
     }
     await runSetup()
 }

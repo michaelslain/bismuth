@@ -46,6 +46,7 @@ import {
     vaultRootPresence,
 } from '../src/daemon'
 import { daemonSnapshot } from '../src/daemonGraph'
+import { readRegisteredVaultRoots } from '../src/vaultRegistry'
 
 const created: string[] = []
 
@@ -238,12 +239,57 @@ test('registerVaultRoot appends to an existing registry without clobbering other
     expect(readVaultPaths(home).sort()).toEqual([vaultA, vaultB].sort())
 })
 
-test('registerVaultRoot never throws against a malformed vaults.json', () => {
-    const home = makeHome({ 'vaults.json': 'not json{{{' })
-    const vault = tempDir('vaultRoot-')
-    created.push(vault)
-    expect(() => registerVaultRoot(vault, home)).not.toThrow()
-    expect(readVaultPaths(home)).toEqual([vault])
+const DAMAGED = ['', 'not json{{{', '["/a", "/b', '{"vaults":[]}', 'null']
+
+test('registerVaultRoot makes a damaged vaults.json again from the stamps, every vault in it', () => {
+    for (const text of [...DAMAGED, '[7]']) {
+        const home = makeHome({})
+        const [a, b, c] = ['a', 'b', 'c'].map(n => tempDir(`vaultRoot-${n}-`)) as [string, string, string]
+        created.push(a, b, c)
+        registerVaultRoot(a, home)
+        registerVaultRoot(b, home)
+        writeFileSync(join(home, 'vaults.json'), text)
+        registerVaultRoot(c, home)
+        expect(readVaultPaths(home).sort()).toEqual([a, b, c].sort())
+        expect(readFileSync(vaultRegistryLogFile(home), 'utf8')).toContain('was damaged')
+    }
+})
+
+test('registerVaultRoot takes a vaults.json that is a link to nothing for a damaged one', () => {
+    const home = makeHome({})
+    const [a, b] = ['a', 'b'].map(n => tempDir(`vaultRoot-${n}-`)) as [string, string]
+    created.push(a, b)
+    registerVaultRoot(a, home)
+    rmSync(join(home, 'vaults.json'))
+    symlinkSync('/nowhere/vaults.json', join(home, 'vaults.json'))
+    expect(() => readRegisteredVaultRoots(home)).toThrow()
+    registerVaultRoot(b, home)
+    expect(readVaultPaths(home).sort()).toEqual([a, b].sort())
+})
+
+test('registerVaultRoot keeps what a partly damaged vaults.json still names, stamped or not', () => {
+    const home = makeHome({})
+    const [a, b, c] = ['a', 'b', 'c'].map(n => tempDir(`vaultRoot-${n}-`)) as [string, string, string]
+    created.push(a, b, c)
+    registerVaultRoot(a, home)
+    writeFileSync(join(home, 'vaults.json'), JSON.stringify([b, null]))
+    registerVaultRoot(c, home)
+    expect(readVaultPaths(home).sort()).toEqual([a, b, c].sort())
+    // each has a stamp now, so the list can be made again from them
+    expect(Object.keys(readVaultsSeen(home)!).sort()).toEqual([a, b, c].sort())
+})
+
+test('registerVaultRoot leaves a damaged vaults.json when nothing tells which vaults it named', () => {
+    for (const text of DAMAGED) {
+        const home = makeHome({ 'vaults.json': text })
+        const vault = tempDir('vaultRoot-')
+        created.push(vault)
+        expect(() => registerVaultRoot(vault, home)).not.toThrow()
+        expect(readFileSync(join(home, 'vaults.json'), 'utf8')).toBe(text)
+        expect(() => readRegisteredVaultRoots(home)).toThrow()
+        expect(existsSync(vaultsSeenFile(home))).toBe(false)
+        expect(readFileSync(vaultRegistryLogFile(home), 'utf8')).toContain('open each of your vaults')
+    }
 })
 
 test('daemonMachineDir honors BISMUTH_DAEMON_DIR, else falls back to ~/.bismuth/daemon', () => {
@@ -948,6 +994,12 @@ test('registerVaultRoot does not retire an expired vault whose stamp is UNPARSEA
     seedSeen(home, { [vault]: 'yesterday-ish' })
     registerVaultRoot(realHome('ttl-badstamp-trigger'), home)
     expect(readVaultPaths(home)).toContain(vault)
+})
+
+test('daemonOptIn: a link that leads to nothing is unknown', () => {
+    const vault = realHome('optin-dead')
+    symlinkSync('gone/rules', join(vault, '.settings'))
+    expect(daemonOptIn(vault)).toBe('unknown')
 })
 
 test('daemonOptIn: enabled / disabled / absent / unreadable', () => {

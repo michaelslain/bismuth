@@ -29,7 +29,7 @@ The daemon keeps its state in two places: one machine directory shared by every 
 | `vaults-seen.json` | `{ "<vault path>": "<ISO>" }` | When each vault was last in use |
 | `codex/<id>/` | Codex's own state and sessions | `CODEX_HOME` for one vault's daemon on the Codex backend; `<id>` is derived from the vault path |
 | `logs/bismuth-daemon.{stdout,stderr}.log` | text | The service's output |
-| `logs/vault-registry.log` | text | A line each time a vault is dropped from `vaults.json` |
+| `logs/vault-registry.log` | text | A line each time a vault is dropped from `vaults.json`, or the list is found damaged |
 | `.claude-bot-migrated` | vault path | The vault that received a copy of a standalone `~/.claude-bot` brain; see [migrating](../overview/migrating.md) |
 
 The service definition itself lives outside this directory: see [the service files](lifecycle.md#where-the-service-files-and-logs-are). The binary is `~/.bismuth/bin/bismuth-daemon`, and the install marker is `~/.bismuth/.daemon-installed`. The email bridge's mail account is `~/.bismuth/email.json` ([inbox by email](email.md#account-keys)).
@@ -170,6 +170,8 @@ A session on the Codex backend has no session id in its environment, so `bismuth
 ## Which vaults the daemon serves
 
 The daemon serves the vaults listed in `vaults.json`. Bismuth adds a vault to the list when it opens the vault, and each vault still has to set `daemon.enabled: true`. The list is a plain array of path strings; the daemon ignores any element that is not one, so never edit it into another shape.
+
+When `vaults.json` cannot be read as such a list, the daemon serves no vault and agents are refused writes. Opening any vault makes the list again from `vaults-seen.json`, which names every vault in it. With that file missing or unreadable too, nothing tells which vaults the list named, so it is left as it is and `logs/vault-registry.log` says so: delete `vaults.json`, then open each of your vaults in Bismuth.
 
 Bismuth keeps the list short. When it registers a vault it also drops entries for directories that do not exist, for temp or agent scratch folders, and for vaults unseen for 30 days whose daemon is off. A vault with the daemon on is never dropped for age. Dropped entries are logged in `logs/vault-registry.log`. A vault inside a folder whose name starts with `.dev-vault` is never registered, and the daemon skips one it finds. A vault on `/Volumes`, `/mnt`, `/media`, `/net` or `/run/media` is kept when its path is missing, because an unplugged drive looks the same as a deleted one.
 

@@ -5,6 +5,11 @@ import type { ButtonState } from './buttonTypes'
 
 export const BUTTON_STATE = '.daemon/buttons/.state'
 
+const isButtonState = (data: unknown): boolean => {
+    const { status, host, prompt } = (data ?? {}) as Partial<ButtonState>
+    return typeof host === 'string' && typeof prompt === 'string' && ['working', 'done', 'failed'].includes(status ?? '')
+}
+
 /** The stored states for `keys`. One that is missing or malformed is absent, and so are all where a link leads to files
  *  that are no button's. */
 export function readButtonStates(vault: string, keys: string[]): Record<string, ButtonState> {
@@ -25,5 +30,5 @@ export const readButtonState = (vault: string, key: string): ButtonState | null 
 
 /** Write a button's sidecar, whole or not at all: core and the daemon read each other's. */
 export function writeButtonState(vault: string, key: string, state: ButtonState, may?: (real: string) => boolean): void {
-    writeKept(vault, BUTTON_STATE, `${key}.json`, JSON.stringify(state, null, 2), may)
+    writeKept(vault, BUTTON_STATE, `${key}.json`, JSON.stringify(state, null, 2), isButtonState, may)
 }

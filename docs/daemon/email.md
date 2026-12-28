@@ -84,7 +84,7 @@ The bridge sends from the account in `email.json`, so with your own account its 
 
 ## Who the bridge listens to
 
-The bridge acts only on INBOX mail from the last three days that comes from the `to` address and either answers a page email or is addressed to the vault's `address`. A request also has to be sent after the bridge was turned on. Every other message is left untouched. A message it acts on is marked read, and its Message-ID is recorded so it is never acted on twice; whether you already read a message makes no difference, since mail you send to yourself often arrives read.
+The bridge acts only on INBOX mail from the last three days that comes from the `to` address and either answers a page email or is addressed to the vault's `address`. An answer to a page email is never a request: one to a page that was cleaned up gets a reply that says so, or stays unread when the bridge has dropped the page from its state. A request also has to be sent after the bridge was turned on. Every other message is left untouched. A message it acts on is marked read, and its Message-ID is recorded so it is never acted on twice; whether you already read a message makes no difference, since mail you send to yourself often arrives read.
 
 A reply counts only when it answers the page email's own Message-ID, which carries a random part. Someone who never received the page email cannot press its buttons, even with a forged sender.
 
@@ -143,6 +143,6 @@ The daemon runs the bridge on the owner device every 15 seconds, and a pass goes
 - A reply goes to core's `replyToPage` with `via: email`, the same function behind the app's reply prompt and `bismuth page reply`. The daemon's page runtime reads it with `readReply`; see [read a reply in plain words](pages.md#read-a-reply-in-plain-words).
 - A request becomes a page through core's `createDaemonPage`, with `source: email`, then is mailed at once as a reply to the incoming message.
 
-The bridge's bookkeeping is `<vault>/.daemon/pages/.email/state.json`: `enabledAt`; for each mailed page its `messageId`, `subject`, `sentAt`, whether a reply arrived by email, how many thread entries were mailed, and when its result was sent; and `handled`, the Message-IDs already acted on, each dropped four days after it was handled. An entry whose page was archived or garbage-collected is dropped on the next pass. The dot-prefixed folder keeps it out of the file tree.
+The bridge's bookkeeping is `<vault>/.daemon/pages/.email/state.json`: `enabledAt`; for each mailed page its `messageId`, `subject`, `sentAt`, whether a reply arrived by email, how many thread entries were mailed, and when its result was sent; and `handled`, the Message-IDs already acted on, each dropped four days after it was handled. An entry whose page was archived or garbage-collected is dropped on the next pass. The dot-prefixed folder keeps it out of the file tree. While `.daemon/pages` is a link to [notes that are no pages](../vault/visibility.md#gate-rules-for-agents), the bridge leaves the vault out: it mails nothing, reads no reply for it, and keeps what it knows until you remove the link.
 
 Source: `daemon/src/daemon/{emailBridge,emailFormat,emailTransport,pageReply,pages}.ts`, `daemon/src/lib/emailConfig.ts`, `daemon/src/lib/registry.ts`, `core/src/daemonPages.ts`, `cli/src/commands/daemon.ts`

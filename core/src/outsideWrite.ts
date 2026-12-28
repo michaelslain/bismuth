@@ -173,11 +173,12 @@ export function guardOutsideWrites({ vaults, others = [] }: { vaults: string[]; 
 export const worksForAgent = (): boolean => guard !== undefined
 
 /** Where a write to `path` leaves the vaults of this process, null when it stays in them. */
-function leaves(path: string, root: string | undefined, replaces: boolean): OutsideWrite | null {
+function leaves(path: string, root: string | undefined, replaces: boolean, vault?: string): OutsideWrite | null {
     if (root !== undefined) return path === root ? null : outsideWriteAt(root, path, { replaces })
-    if (guard!.primary === undefined)
+    const asked = vault !== undefined && guard!.roots.includes(resolve(vault)) ? vault : guard!.primary
+    if (asked === undefined)
         throw createError('OUTSIDE_VAULT', `refused: "${toPosix(path)}" is outside every vault this agent works in, and only the person can write there: they can run this command themselves`, 403)
-    const out = outsideWriteAt(guard!.primary, path, { replaces })
+    const out = outsideWriteAt(asked, path, { replaces })
     return out && guard!.roots.some(r => isWithin(out.landing, r)) ? null : out
 }
 
@@ -211,7 +212,7 @@ function keptPlaces(): () => Kept[] {
         try {
             listed = readRegisteredVaultRoots()
         } catch {
-            throw refuse('the list of vaults cannot be read. The person can bring it back by opening each of their vaults in Bismuth')
+            throw refuse('the list of vaults cannot be read. The person can bring it back by opening a vault in Bismuth. If that does not help, they delete vaults.json in the daemon folder of Bismuth and open each of their vaults')
         }
         try {
             return (kept = [...new Set([...guard!.roots, ...listed.map(v => resolve(v))])].map(keptOf))
@@ -277,7 +278,7 @@ function verdict(abs: string, opts: CheckOptions, kept = keptPlaces()): Verdict 
     if (own ? landsInAnother(path, root!, landing, kept()) : landsOffLimits(path, root, landing, opts, kept())) throw offLimits()
     const passes: Verdict = { landing }
     if (guard!.filled.some(f => isWithin(landing, f))) return passes
-    const out = leaves(path, root, replaces)
+    const out = leaves(path, root, replaces, opts.vault)
     if (out === null ? !guard!.roots.some(r => isWithin(landing, r)) : out.landing !== landing) throw movedMeanwhile(path)
     if (out === null || guard!.allowed.has(out.landing)) return passes
     // before the places that are always allowed: this run is the one a yes to one command was for, whatever lets it through
@@ -301,6 +302,8 @@ export type CheckOptions = {
     own?: boolean
     /** For a command that is there to write the definitions of processes: they are off-limits to every other. */
     keeps?: boolean
+    /** The vault that a place outside is written for, whose person is asked: without it, the first vault. */
+    vault?: string
 }
 
 /** Before a write to `abs`, or to each of them: throws where it would land outside the vault and the person has not

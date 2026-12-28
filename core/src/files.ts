@@ -39,6 +39,8 @@ import {
     pagesSaveFor,
     binaryForCompanion,
 } from './fileKinds'
+import { isPageState, PAGE_STATE } from './daemonPages'
+import { isKeptOurs } from './keptFolder'
 import { isThroughLinkToProtected, isLinkToProtected, isStrayLink } from './strayLink'
 import { leadsTo } from './visibility'
 import { RefusedMove, renameGuarded, type BeforeRename } from './guardedRename'
@@ -957,6 +959,8 @@ function carrySidecars(
             const fAbs = join(root, f)
             if (!existsSync(fAbs)) continue
             const tAbs = join(root, t)
+            // in a folder of the person's own that the state is kept in, a file of theirs may have that name
+            if ([f, t].some(p => dirname(p) === PAGE_STATE && !isKeptOurs(root, PAGE_STATE, basename(p), isPageState))) continue
             // On a case-insensitive disk a case-only rename makes `P.pdf.draw` and `p.pdf.draw` one
             // file: the "orphan at the destination" below would be the source itself. Same file
             // (dev+ino) means rename, never evict.

@@ -79,14 +79,14 @@ afterEach(() => {
     rmSync(tmp, { recursive: true, force: true })
 })
 
-function ensureInstalled() {
+function ensureInstalled(home = join(tmp, 'home', '.bismuth')) {
     writeFileSync(join(tmp, 'calls'), '')
     const r = spawnSync(process.execPath, [ENTRY, '--ensure-installed'], {
         encoding: 'utf8',
         env: {
             HOME: join(tmp, 'home'),
             PATH: `${join(tmp, 'path')}:/usr/bin:/bin`,
-            BISMUTH_HOME: join(tmp, 'bismuth'),
+            BISMUTH_HOME: home,
             BISMUTH_DAEMON_DIR: machine,
             BISMUTH_DAEMON_BIN: bin,
             BISMUTH_DAEMON_LABEL: LABEL,
@@ -130,6 +130,33 @@ mac('a move whose register fails puts the plist back, and this build does not tr
     expect(existsSync(trial())).toBe(false)
     expect(alive()).toBe(true)
 }, 60_000)
+
+mac('a folder set by BISMUTH_HOME runs from a written plist that names it, never the app agent', () => {
+    rmSync(plist)
+    helper(`${START()}; echo enabled`)
+    const moved = join(tmp, 'moved', '.bismuth')
+    const r = ensureInstalled(moved)
+    expect(r.stderr).toBe('')
+    expect(r.status).toBe(0)
+    expect(readFileSync(plist, 'utf8')).toContain(`<key>BISMUTH_HOME</key><string>${moved}</string>`)
+    expect(r.calls).not.toContain('service register')
+}, 60_000)
+
+macSlow('a folder set by BISMUTH_HOME whose daemon does not start leaves the app agent as it was', () => {
+    for (const status of ['enabled', 'not-registered']) {
+        rmSync(plist, { force: true })
+        spawnSync('sh', ['-c', STOP()])
+        script(
+            join(tmp, 'Fake.app', 'Contents', 'MacOS', 'bismuth-service'),
+            `echo "service $1" >> "${tmp}/calls"\necho ${status}`,
+        )
+        script(join(tmp, 'path', 'launchctl'), `echo "launchctl $1" >> "${tmp}/calls"\n[ "$1" != print ]`)
+        const r = ensureInstalled(join(tmp, 'moved', '.bismuth'))
+        expect(r.status).toBe(1)
+        expect(existsSync(plist)).toBe(status !== 'enabled')
+        expect(r.calls.includes('service register')).toBe(status === 'enabled')
+    }
+}, 120_000)
 
 mac('an install killed after it deleted the plist is finished by the next one', () => {
     rmSync(plist)

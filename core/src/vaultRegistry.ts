@@ -2,6 +2,7 @@
 // imports this module, which needs nothing of the daemon's.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isLink } from '@bismuth/memory'
 import { bismuthHome } from './bismuthHome'
 
 /** The daemon's machine-level identity dir: BISMUTH_DAEMON_DIR env, else ~/.bismuth/daemon. */
@@ -46,13 +47,13 @@ export function normalizeVaultEntry(raw: unknown): VaultRegistryEntry | null {
 }
 
 /** Every vault root in the machine-level `vaults.json` registry, in file order. Empty when the file is absent. Throws
- *  when it is there and cannot be read whole, for a check that must not miss a vault. */
+ *  when it is there and cannot be read whole, or is a link to nothing, for a check that must not miss a vault. */
 export function readRegisteredVaultRoots(home: string = daemonMachineDir()): string[] {
     let text: string
     try {
         text = readFileSync(join(home, 'vaults.json'), 'utf8')
     } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return []
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT' && !isLink(join(home, 'vaults.json'))) return []
         throw e
     }
     const parsed: unknown = JSON.parse(text)

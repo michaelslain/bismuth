@@ -13,8 +13,16 @@ import {
     lstatSync,
     readdirSync,
     symlinkSync,
+    realpathSync,
 } from 'node:fs'
 import { join } from 'node:path'
+import { spawn } from 'node:child_process'
+import { createHere } from '../src/atomicWrite'
+import { guardOutsideWrites, unguardOutsideWrites } from '../src/outsideWrite'
+import { changeInKept, writeKept } from '../src/keptFolder'
+import { deleteEntry, moveEntry } from '../src/files'
+import { allowAlways } from '../src/outsideWriteStore'
+import { standIn } from '../src/standIn'
 import {
     vaultPagesDir,
     pageStateDir,
@@ -26,6 +34,8 @@ import {
     archivePage,
     createDaemonPage,
     replyToPage,
+    readPageFile,
+    writePageDraft,
 } from '../src/daemonPages'
 
 const created: string[] = []
@@ -487,7 +497,210 @@ test('no note is deleted where .daemon/pages is a link to a folder of the vault'
     writeFileSync(join(vault, 'Notes/.state/a.json'), OLD)
     mkdirSync(join(vault, '.daemon'))
     symlinkSync(join(vault, 'Notes'), vaultPagesDir(vault))
-    listDaemonPages(vault, 1)
+    expect(listDaemonPages(vault, 1)).toEqual([])
     expect(() => archivePage(vault, '.daemon/pages/a.md')).toThrow('is a link to another folder')
     expect(readFileSync(join(vault, 'Notes/a.md'), 'utf8')).toBe('mine')
+})
+
+/** A vault whose `.daemon/pages` leads to a folder a rule hides, in the vault or kept outside it. */
+function vaultWithHiddenPages(where: 'inside' | 'outside'): { vault: string; hidden: string } {
+    const vault = makeVault()
+    const hidden = where === 'inside' ? join(vault, 'Private') : makeVault()
+    mkdirSync(hidden, { recursive: true })
+    if (where === 'outside') symlinkSync(hidden, join(vault, 'Private'))
+    writeFileSync(join(hidden, 'diary.md'), '---\ntitle: Secret\nactions:\n  - id: go\n    label: Go\n    prompt: x\n---\nmine')
+    writeFileSync(join(vault, '.settings'), 'folderVisibility:\n  Private: hidden\n')
+    mkdirSync(join(vault, '.daemon'))
+    symlinkSync(hidden, vaultPagesDir(vault))
+    return { vault, hidden }
+}
+
+test.each(['inside', 'outside'] as const)('notes of a hidden folder %s the vault are no pages: not listed, pressed, answered or added to', where => {
+    const { vault, hidden } = vaultWithHiddenPages(where)
+    const diary = '.daemon/pages/diary.md'
+    expect(listDaemonPages(vault, 7)).toEqual([])
+    expect(() => resolvePage(vault, diary, 'go')).toThrow('page not found')
+    expect(() => replyToPage(vault, diary, 'go')).toThrow('page not found')
+    expect(() => createDaemonPage(vault, { slug: 'new' })).toThrow('is a link to another folder')
+    expect(readdirSync(hidden)).toEqual(['diary.md'])
+})
+
+test('pages kept in a folder of their own outside the vault are listed, made and pressed', () => {
+    const vault = makeVault()
+    const mine = makeVault()
+    mkdirSync(join(vault, '.daemon'))
+    symlinkSync(mine, vaultPagesDir(vault))
+    createDaemonPage(vault, { slug: 'a', actions: [{ id: 'no', label: 'No', kind: 'default' }] })
+    expect(readdirSync(mine)).toEqual(['a.md'])
+    resolvePage(vault, '.daemon/pages/a.md', 'no')
+    expect(listDaemonPages(vault, 7).map(p => [p.slug, p.status])).toEqual([['a', 'dismissed']])
+})
+
+test('createDaemonPage takes the place of a link to nothing, and never of a file', () => {
+    const vault = makeVault()
+    const elsewhere = join(vault, 'made.md')
+    mkdirSync(vaultPagesDir(vault), { recursive: true })
+    symlinkSync(elsewhere, join(vaultPagesDir(vault), 'a.md'))
+    createDaemonPage(vault, { slug: 'a', body: 'first' })
+    expect(existsSync(elsewhere)).toBe(false)
+    expect(() => createDaemonPage(vault, { slug: 'a', body: 'second' })).toThrow('already exists')
+    expect(readFileSync(join(vaultPagesDir(vault), 'a.md'), 'utf8')).toContain('first')
+    expect(readdirSync(vaultPagesDir(vault))).toEqual(['a.md'])
+    // another process made the file since the check
+    expect(standIn(vaultPagesDir(vault), () => createHere('a.md', 'x'))).toBe(false)
+})
+
+test('no page lands in a hidden folder while a script swaps .daemon/pages for a link to it', async () => {
+    const vault = makeVault()
+    const hidden = join(vault, 'Private')
+    mkdirSync(hidden)
+    mkdirSync(vaultPagesDir(vault), { recursive: true })
+    const swap = `const f=require('fs'),p=${JSON.stringify(vaultPagesDir(vault))},h=${JSON.stringify(hidden)};f.symlinkSync(h,p+'.l');console.log('on');const end=Date.now()+20000;while(Date.now()<end){try{f.renameSync(p,p+'.d');f.renameSync(p+'.l',p);f.renameSync(p,p+'.l');f.renameSync(p+'.d',p)}catch{try{f.lstatSync(p).isSymbolicLink()&&f.renameSync(p,p+'.l')}catch{}try{f.renameSync(p+'.d',p)}catch{}}}`
+    const script = spawn(process.execPath, ['-e', swap], { stdio: ['ignore', 'pipe', 'ignore'] })
+    try {
+        await new Promise(r => script.stdout!.once('data', r))
+        let made = 0
+        for (let i = 0; i < 6000; i++) {
+            try {
+                createDaemonPage(vault, { slug: `p${i}` })
+                made++
+            } catch {
+                // refused while the link was there
+            }
+        }
+        expect(made).toBeGreaterThan(0)
+        expect(readdirSync(hidden).filter(n => n.endsWith('.md'))).toEqual([])
+    } finally {
+        script.kill('SIGKILL')
+    }
+}, 30_000)
+
+test('a write for an agent is judged by the folder it stands in, not only by the path', () => {
+    const vault = makeVault()
+    const outside = makeVault()
+    mkdirSync(join(vault, '.daemon'))
+    symlinkSync(outside, vaultPagesDir(vault))
+    try {
+        guardOutsideWrites({ vaults: [vault] })
+        expect(() => changeInKept(vault, '.daemon/pages', 'a.md', () => createHere('a.md', 'x'))).toThrow('outside the vault')
+        expect(readdirSync(outside)).toEqual([])
+    } finally {
+        unguardOutsideWrites()
+    }
+})
+
+test('a press never writes over a file of the person in a linked .state', () => {
+    const theirs = ['{"name":"mine","version":"1.0.0"}', '{"status":"done","total":3}', 'not json', '[]']
+    for (const text of theirs) {
+        const vault = makeVault()
+        const mine = makeVault()
+        const actions = 'actions:\n  - id: no\n    label: No\n  - id: go\n    label: Go\n    prompt: x'
+        writePage(vault, 'package', `type: daemon-page\n${actions}`)
+        writeFileSync(join(mine, 'package.json'), text)
+        symlinkSync(mine, pageStateDir(vault))
+        const page = '.daemon/pages/package.md'
+        const answers = [() => resolvePage(vault, page, 'no'), () => resolvePage(vault, page, 'go'), () => replyToPage(vault, page, 'yes'), () => markPageFailed(vault, page)]
+        for (const answer of answers) {
+            try {
+                answer()
+            } catch (e) {
+                expect(String(e)).toContain('package.json')
+            }
+            expect(readFileSync(join(mine, 'package.json'), 'utf8')).toBe(text)
+        }
+        expect(existsSync(pageTriggerDir(vault))).toBe(false)
+        archivePage(vault, page)
+        expect(readdirSync(mine)).toEqual(['package.json'])
+        expect(readFileSync(join(mine, 'package.json'), 'utf8')).toBe(text)
+    }
+})
+
+test('half a state in the own .state folder is written anew', () => {
+    const vault = makeVault()
+    writePage(vault, 'a', 'type: daemon-page\nactions:\n  - id: no\n    label: No')
+    mkdirSync(pageStateDir(vault), { recursive: true })
+    writeFileSync(join(pageStateDir(vault), 'a.json'), '{"sta')
+    expect(resolvePage(vault, '.daemon/pages/a.md', 'no').status).toBe('dismissed')
+    expect(readPageState(vault, 'a')?.status).toBe('dismissed')
+    writeKept(vault, '.daemon/pages/.state', 'a.json', '{}', () => false)
+    expect(readFileSync(join(pageStateDir(vault), 'a.json'), 'utf8')).toBe('{}')
+})
+
+test('a note that hides itself is no page in a folder kept outside, and is not deleted either', () => {
+    const vault = makeVault()
+    const outside = makeVault()
+    mkdirSync(join(vault, '.daemon'))
+    symlinkSync(outside, vaultPagesDir(vault))
+    const old = JSON.stringify({ status: 'done', completedAt: '2020-01-01T00:00:00Z' })
+    writePage(vault, 'open', 'title: Open')
+    const closed = { own: '---\nvisibility: hidden\n---\nmine', chat: '---\nvisibility: chat-only\n---\nmine', broken: '---\nvisibility: hidden\n: [\n---\nmine', base: '{"type":"base","visibility":"hidden"}' }
+    for (const [slug, text] of Object.entries(closed)) {
+        writeFileSync(join(outside, `${slug}.md`), text)
+        writeState(vault, slug, JSON.parse(old))
+    }
+    expect(listDaemonPages(vault, 1).map(p => p.slug)).toEqual(['open'])
+    for (const [slug, text] of Object.entries(closed)) {
+        expect(readPageFile(vault, slug)).toBeNull()
+        expect(writePageDraft(vault, slug, () => 'x')).toBe(false)
+        expect(() => archivePage(vault, `.daemon/pages/${slug}.md`)).toThrow('not found')
+        expect(readFileSync(join(outside, `${slug}.md`), 'utf8')).toBe(text)
+    }
+})
+
+test('clearing away an old page never deletes a note of its name when a link takes the folder’s place', async () => {
+    const vault = makeVault()
+    const outside = makeVault()
+    writePage(vault, 'diary', 'title: Page')
+    writeState(vault, 'diary', { status: 'done', completedAt: '2020-01-01T00:00:00Z' })
+    writeFileSync(join(outside, 'diary.md'), 'mine')
+    const script = spawn(process.execPath, [join(import.meta.dir, 'support/linkSwapper.ts'), vaultPagesDir(vault), outside])
+    try {
+        await new Promise(r => script.stdout.once('data', r))
+        for (let i = 0; i < 6000; i++) {
+            listDaemonPages(vault, 1)
+            expect(existsSync(join(outside, 'diary.md'))).toBe(true)
+        }
+    } finally {
+        script.kill('SIGKILL')
+    }
+}, 30_000)
+
+test('an empty state, as a power cut leaves, is written anew in a linked .state', () => {
+    const vault = makeVault()
+    const outside = makeVault()
+    writePage(vault, 'a', 'type: daemon-page\nactions:\n  - id: no\n    label: No')
+    symlinkSync(outside, pageStateDir(vault))
+    writeFileSync(join(outside, 'a.json'), '\0\0')
+    expect(resolvePage(vault, '.daemon/pages/a.md', 'no').status).toBe('dismissed')
+})
+
+test('moving or deleting a page leaves a file of the person in a linked .state', () => {
+    const vault = makeVault()
+    const mine = makeVault()
+    writeFileSync(join(mine, 'package.json'), '{"name":"mine"}')
+    writePage(vault, 'a', 'title: A')
+    writePage(vault, 'b', 'title: B')
+    symlinkSync(mine, pageStateDir(vault))
+    writeState(vault, 'a', { status: 'pending' })
+    moveEntry(vault, '.daemon/pages/a.md', '.daemon/pages/package.md')
+    expect(readFileSync(join(mine, 'package.json'), 'utf8')).toBe('{"name":"mine"}')
+    deleteEntry(vault, '.daemon/pages/package.md')
+    expect(readFileSync(join(mine, 'package.json'), 'utf8')).toBe('{"name":"mine"}')
+    writeState(vault, 'b', { status: 'pending' })
+    moveEntry(vault, '.daemon/pages/b.md', '.daemon/pages/c.md')
+    expect(readdirSync(mine).sort()).toEqual(['a.json', 'c.json', 'package.json'])
+})
+
+test('a page in a second vault’s folder outside is judged by what that vault’s person allowed', () => {
+    const [a, b, outside] = [makeVault(), makeVault(), makeVault()]
+    mkdirSync(join(b, '.daemon'))
+    symlinkSync(outside, vaultPagesDir(b))
+    allowAlways(b, realpathSync(outside), true)
+    try {
+        guardOutsideWrites({ vaults: [a, b] })
+        expect(createDaemonPage(b, { slug: 'x' }).slug).toBe('x')
+        expect(existsSync(join(outside, 'x.md'))).toBe(true)
+    } finally {
+        unguardOutsideWrites()
+    }
 })

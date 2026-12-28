@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -150,6 +150,83 @@ function daemonAnswers(next: Record<string, unknown>) {
     delete s.reply
     writeFileSync(file, JSON.stringify({ ...s, ...next }))
 }
+
+describe('linked folders', () => {
+    test('notes of a hidden folder that .daemon/pages leads to are not mailed, and nothing is written there', async () => {
+        const hidden = join(root, 'Private')
+        mkdirSync(join(root, '.daemon'))
+        mkdirSync(hidden)
+        writeFileSync(join(root, '.settings'), 'folderVisibility:\n  Private: hidden\n')
+        writeFileSync(join(hidden, 'diary.md'), '---\ntitle: Secret\n---\nmine')
+        symlinkSync(hidden, ctx.pagesDir)
+        const t = new FakeTransport()
+        t.inbox.push(mail({ to: ['me+bismuth@example.com'], subject: 'do it', text: 'please', date: new Date() }))
+        await runEmailBridge([ctx], cfg, t, new Date(Date.now() - 1000))
+        await runEmailBridge([ctx], cfg, t, new Date())
+        expect(t.sent).toEqual([])
+        expect(t.seen.size).toBe(0)
+        expect(readdirSync(hidden)).toEqual(['diary.md'])
+    })
+
+    test('a page mailed before is not mailed again once such a link is gone', async () => {
+        const t = new FakeTransport()
+        await runEmailBridge([ctx], cfg, t, new Date(0))
+        draftPage()
+        await runEmailBridge([ctx], cfg, t, new Date())
+        expect(t.sent).toHaveLength(1)
+        mkdirSync(join(root, 'Notes'))
+        renameSync(ctx.pagesDir, `${ctx.pagesDir}.kept`)
+        symlinkSync(join(root, 'Notes'), ctx.pagesDir)
+        await runEmailBridge([ctx], cfg, t, new Date())
+        rmSync(ctx.pagesDir)
+        renameSync(`${ctx.pagesDir}.kept`, ctx.pagesDir)
+        await runEmailBridge([ctx], cfg, t, new Date())
+        expect(t.sent).toHaveLength(1)
+    })
+
+    test("a state.json of the person's own in a linked .email stays, and the other vaults are mailed", async () => {
+        const mine = mkdtempSync(join(tmpdir(), 'email-mine-'))
+        const second = mkdtempSync(join(tmpdir(), 'email-second-'))
+        try {
+            writeFileSync(join(mine, 'state.json'), '{"mine":1}')
+            mkdirSync(ctx.pagesDir, { recursive: true })
+            symlinkSync(mine, join(ctx.pagesDir, '.email'))
+            const other = vaultPaths(second, 'Bob')
+            other.email = { enabled: true, address: '' }
+            const t = new FakeTransport()
+            await runEmailBridge([ctx, other], cfg, t, new Date(0))
+            createDaemonPage(second, { slug: 'a' })
+            await runEmailBridge([ctx, other], cfg, t, new Date())
+            expect(t.sent.map(m => m.page)).toEqual(['a'])
+            expect(readFileSync(join(mine, 'state.json'), 'utf8')).toBe('{"mine":1}')
+        } finally {
+            for (const d of [mine, second]) rmSync(d, { recursive: true, force: true })
+        }
+    })
+})
+
+test('an answer to a page of a vault that is left out is no request to another vault', async () => {
+    const second = mkdtempSync(join(tmpdir(), 'email-second-'))
+    try {
+        const other = vaultPaths(second, 'Bob')
+        other.email = { enabled: true, address: 'me+bismuth@example.com' }
+        const t = new FakeTransport()
+        const out = await mailedPage(t)
+        mkdirSync(join(root, 'Notes'))
+        renameSync(ctx.pagesDir, `${ctx.pagesDir}.kept`)
+        symlinkSync(join(root, 'Notes'), ctx.pagesDir)
+        await runEmailBridge([ctx, other], cfg, t, new Date(0))
+        t.inbox.push(mail({ to: ['me+bismuth@example.com'], inReplyTo: out.messageId, text: 'private answer', date: new Date() }))
+        await runEmailBridge([ctx, other], cfg, t, new Date())
+        expect(listDaemonPages(second, 30)).toEqual([])
+        rmSync(ctx.pagesDir)
+        renameSync(`${ctx.pagesDir}.kept`, ctx.pagesDir)
+        await runEmailBridge([ctx, other], cfg, t, new Date())
+        expect(readPageState(root, 'reply-drafts')?.status).toBe('working')
+    } finally {
+        rmSync(second, { recursive: true, force: true })
+    }
+})
 
 describe('replies', () => {
     test('a reply in plain words goes to the page as a reply, quote cut', async () => {

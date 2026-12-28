@@ -1,14 +1,13 @@
 // The inbox-page announcer: one desktop notice per page filed after the vault was seeded, whatever
 // filed it, gated on settings.daemon.notifications at send time.
 import { test, expect, afterEach } from 'bun:test'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
     announceNewPages,
     forgetPageNotices,
     isPagesPath,
-    listPageSlugs,
     notificationsEnabled,
     seedPageNotices,
 } from '../src/daemon/pageNotices.ts'
@@ -138,13 +137,29 @@ test('isPagesPath: true only under .daemon/pages', () => {
     expect(isPagesPath('.daemon/crons/x.md')).toBe(false)
 })
 
-test('listPageSlugs: page stems only, never a dot file or a missing dir', async () => {
-    const v = vault(null)
-    writeFileSync(join(v.pagesDir, 'a.md'), 'x')
-    writeFileSync(join(v.pagesDir, '.a.md.9.1.tmp'), 'x')
-    writeFileSync(join(v.pagesDir, 'notes.txt'), 'x')
-    expect([...(await listPageSlugs(v.pagesDir))]).toEqual(['a'])
-    expect((await listPageSlugs(join(root!, 'nope'))).size).toBe(0)
+test('announceNewPages: nothing of a linked page or a folder of notes, and pages kept there before are not new after', async () => {
+    const { ctx: c, pagesDir } = vault(`${ON}folderVisibility:\n  Private: hidden\n`)
+    const secret = '---\ntitle: Secret\n---\n'
+    mkdirSync(join(c.root, 'Private'))
+    writeFileSync(join(c.root, 'Private/diary.md'), secret)
+    writeFileSync(join(pagesDir, 'old.md'), 'x')
+    await seedPageNotices(c)
+    const r = recorder()
+    symlinkSync(join(c.root, 'Private/diary.md'), join(pagesDir, 'linked.md'))
+    writeFileSync(join(pagesDir, '.dot.md'), secret)
+    expect(await announceNewPages(c, { send: r.send })).toEqual([])
+    renameSync(pagesDir, `${pagesDir}.kept`)
+    symlinkSync(join(c.root, 'Private'), pagesDir)
+    expect(await announceNewPages(c, { send: r.send })).toEqual([])
+    // a daemon that starts meanwhile takes none of them for the pages of the vault
+    forgetPageNotices(c)
+    await seedPageNotices(c)
+    rmSync(pagesDir)
+    renameSync(`${pagesDir}.kept`, pagesDir)
+    expect(await announceNewPages(c, { send: r.send })).toEqual([])
+    writeFileSync(join(pagesDir, 'new.md'), 'x')
+    expect(await announceNewPages(c, { send: r.send })).toEqual(['new'])
+    expect(r.calls).toEqual([['m: new', 'New in your inbox']])
 })
 
 test('notificationsEnabled: on only for an explicit daemon.notifications: true', async () => {

@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, sep } from 'node:path'
 import type { OutsidePlace } from './chat/frames'
-import { createDaemonPage, listDaemonPages, vaultPagesDir, type PageAction } from './daemonPages'
+import { createDaemonPage, listDaemonPages, readPageFiles, vaultPagesDir, type PageAction } from './daemonPages'
 import { mayWriteAt, unchecked, type OutsideWrite } from './outsideWrite'
 import { canAllowAlways, pagePrint, readAsk, saveAsk, type Command } from './outsideWriteStore'
 import { readDaemonEnabledSync } from './settings'
@@ -70,7 +70,7 @@ export type FiledPage = 'filed' | 'waiting' | 'denied' | 'full' | 'off'
  * work when it was stopped.
  */
 export async function fileOutsidePage(vault: string, write: OutsideWrite, command: Command, name: string, partly = false): Promise<FiledPage> {
-    if (!readDaemonEnabledSync(vault)) return 'off'
+    if (!readDaemonEnabledSync(vault) || readPageFiles(vault) === null) return 'off'
     const key = createHash('sha256').update(JSON.stringify([write.landing, command])).digest('hex').slice(0, 12)
     const pages = listDaemonPages(vault, 90)
     let slug = ''

@@ -448,14 +448,13 @@ describe('the folders beside a page, as links', () => {
 })
 
 describe('the owner and the other commands', () => {
-    test('a link to a visible folder, and the owner, are served', async () => {
-        const vault = vaultWith('', { 'Inbox pages/real.md': page('real') })
-        link(vault, '.daemon/pages', 'Inbox pages')
-        const seen = await runCli(['page', 'list', '--vault', vault], { channel: 'daemon' })
-        expect(JSON.parse(seen.stdout).map((p: { slug: string }) => p.slug)).toEqual(['real'])
-        link(vault, '.daemon/pages', 'Private')
-        const own = await runCli(['page', 'list', '--vault', vault], { channel: 'owner' })
-        expect(own.stdout).toContain(SECRET)
+    test('notes of a folder that .daemon/pages is a link to are no pages, for the owner either', async () => {
+        const vault = vaultWith('', { 'Notes/real.md': page('real') })
+        for (const [folder, channel] of [['Notes', 'daemon'], ['Notes', 'owner'], ['Private', 'owner']] as const) {
+            link(vault, '.daemon/pages', folder)
+            const seen = await runCli(['page', 'list', '--vault', vault], { channel })
+            expect({ code: seen.code, pages: JSON.parse(seen.stdout) }).toEqual({ code: 0, pages: [] })
+        }
     })
 
     test('daemon graph names no note of a hidden folder that .daemon/crons is a link to', async () => {

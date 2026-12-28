@@ -7,18 +7,18 @@
 //    and the daemon's page runtime (pageReply.ts) reads it. Fresh mail to the vault's `address`
 //    becomes a new request page, which runs only once a reply or click approves it.
 // Runs on the owner device only; nothing listens for connections.
-import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import {
     createDaemonPage,
     listDaemonPages,
+    readPageFiles,
     readPageState,
     replyToPage,
     shownThread,
     type DaemonPage,
 } from '../../../core/src/daemonPages.ts'
 import { asksByPage } from '../../../core/src/outsideWriteStore.ts'
-import { atomicWriteJson } from '../lib/atomicJson.ts'
+import { readKept, writeKept } from '../../../core/src/keptFolder.ts'
 import type { VaultContext } from '../lib/config.ts'
 import { readEmailConfig, type EmailConfig } from '../lib/emailConfig.ts'
 import { isOwner } from '../lib/owner.ts'
@@ -27,6 +27,7 @@ import { safeTick } from '../lib/safeTick.ts'
 import {
     composePageEmail,
     composeResultEmail,
+    isBridgeMessageId,
     newMessageId,
     pageSubject,
     requestPage,
@@ -68,14 +69,21 @@ export interface BridgeState {
  *  garbage-collects a page sooner than the user's own daemon.inboxRetentionDays would. */
 const LIST_RETENTION_DAYS = 90
 
+const EMAIL_STATE = '.daemon/pages/.email'
+const STATE_FILE = 'state.json'
+
+const isBridgeState = (data: unknown): data is BridgeState => {
+    const { enabledAt, pages } = (data ?? {}) as Partial<BridgeState>
+    return typeof enabledAt === 'string' && !!pages
+}
+
 export async function readBridgeState(
     ctx: VaultContext,
     now: Date,
 ): Promise<BridgeState> {
     try {
-        const raw = JSON.parse(await readFile(ctx.emailStateFile, 'utf-8'))
-        if (raw && typeof raw.enabledAt === 'string' && raw.pages)
-            return raw as BridgeState
+        const raw: unknown = JSON.parse(readKept(ctx.root, EMAIL_STATE, STATE_FILE) ?? 'null')
+        if (isBridgeState(raw)) return raw
     } catch {
         /* first run */
     }
@@ -83,7 +91,7 @@ export async function readBridgeState(
 }
 
 async function saveState(ctx: VaultContext, state: BridgeState): Promise<void> {
-    await atomicWriteJson(ctx.emailStateFile, state, { ensureDir: true })
+    writeKept(ctx.root, EMAIL_STATE, STATE_FILE, JSON.stringify(state, null, 2), isBridgeState)
 }
 
 function isDue(page: DaemonPage, now: Date): boolean {
@@ -139,6 +147,8 @@ async function sendOutbound(
     state: BridgeState,
     now: Date,
 ): Promise<void> {
+    // not the app's folder any more, which says nothing of the pages mailed before
+    if (readPageFiles(ctx.root) === null) return
     const pages = listDaemonPages(ctx.root, LIST_RETENTION_DAYS)
     const enabledAt = Date.parse(state.enabledAt)
     for (const page of pages) {
@@ -284,8 +294,11 @@ async function receiveInbound(
     now: Date,
 ): Promise<void> {
     // A request must postdate the bridge, or turning it on would file the last days' mail.
+    // An answer to a mailed page is none, also where that page's vault is left out of this pass.
     const requestVault = (h: MailHeader) =>
-        vaults.find(
+        [h.inReplyTo, ...h.references].some(id => id && isBridgeMessageId(id))
+            ? undefined
+            : vaults.find(
             v =>
                 v.ctx.email.address &&
                 h.to.some(t => sameAddress(t, v.ctx.email.address)) &&
@@ -312,6 +325,14 @@ async function receiveInbound(
     )
 }
 
+/** Why a vault's mail is not handled, by its root: said once, not every poll. */
+const leftOut = new Map<string, string>()
+
+function leaveOut(ctx: VaultContext, why: string): void {
+    if (leftOut.get(ctx.root) !== why) console.warn(`[email] ${ctx.name} is left out: ${why}`)
+    leftOut.set(ctx.root, why)
+}
+
 /** One bridge pass over the given vaults: replies first, so a press is mailed back promptly. */
 export async function runEmailBridge(
     vaults: VaultContext[],
@@ -321,14 +342,27 @@ export async function runEmailBridge(
 ): Promise<void> {
     const bridged = vaults.filter(v => v.email.enabled)
     if (!bridged.length) return
-    const withState = await Promise.all(
-        bridged.map(async ctx => ({ ctx, state: await readBridgeState(ctx, now) })),
-    )
+    const withState: Array<{ ctx: VaultContext; state: BridgeState }> = []
     // Persist a first run's enabledAt before anything else, so pages older than it stay unmailed.
-    for (const v of withState) {
-        pruneHandled(v.state, now)
-        await saveState(v.ctx, v.state)
+    for (const ctx of bridged) {
+        // where .daemon/pages is a link to the person's notes there is nothing to mail, nor a place for the state
+        if (readPageFiles(ctx.root) === null) {
+            leaveOut(ctx, '.daemon/pages is a link to a folder of notes, or to one that may be hidden')
+            continue
+        }
+        const state = await readBridgeState(ctx, now)
+        pruneHandled(state, now)
+        try {
+            await saveState(ctx, state)
+        } catch (e) {
+            // the other vaults are still mailed
+            leaveOut(ctx, e instanceof Error ? e.message : String(e))
+            continue
+        }
+        leftOut.delete(ctx.root)
+        withState.push({ ctx, state })
     }
+    if (!withState.length) return
     await receiveInbound(cfg, transport, withState, now)
     for (const v of withState) await sendOutbound(v.ctx, cfg, transport, v.state, now)
 }

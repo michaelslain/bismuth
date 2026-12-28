@@ -1,5 +1,8 @@
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { bismuthHome } from '../../../core/src/bismuthHome.ts'
+import { isMoved } from '../../../core/src/machineHome.ts'
+import { unitText, unitWord, xmlText } from '../../../core/src/serviceUnit.ts'
 import { notifierPointerPath } from '../../../core/src/notifierPointer.ts'
 import { pidAlive } from '../../../core/src/daemonState.ts'
 import { spawnSync } from 'node:child_process'
@@ -36,7 +39,18 @@ interface DaemonOpts {
     logsDir: string
     workDir: string
     envPath: string
+    /** The machine folder when BISMUTH_HOME moved it (movedHome), else null. The service starts with an
+     *  environment of its own, so without this its daemon would keep its state in ~/.bismuth. */
+    home: string | null
 }
+
+/** The machine folder a service has to be told about, or null for ~/.bismuth. */
+export const movedHome = (): string | null => (isMoved() ? resolve(bismuthHome()) : null)
+
+/** Can a service file name this path? A line break would start another setting, and systemd runs no
+ *  program with a quote or a backslash in its path. */
+export const servicePathOk = (path: string) =>
+    !/[\x00-\x1f]/.test(path) && !(IS_LINUX && /["'\\]/.test(path))
 
 export function generateDaemonConfig(opts: DaemonOpts): string {
     return IS_LINUX ? generateSystemdUnit(opts) : generatePlist(opts)
@@ -47,9 +61,11 @@ function generatePlist({
     logsDir,
     workDir,
     envPath,
+    home,
 }: DaemonOpts): string {
+    const homeVar = home ? `<key>BISMUTH_HOME</key><string>${xmlText(home)}</string>` : ''
     const args = programArgs
-        .map(a => `        <string>${a}</string>`)
+        .map(a => `        <string>${xmlText(a)}</string>`)
         .join('\n')
     return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -61,12 +77,12 @@ function generatePlist({
 ${args}
     </array>
     <key>EnvironmentVariables</key>
-    <dict><key>PATH</key><string>${envPath}</string></dict>
+    <dict><key>PATH</key><string>${xmlText(envPath)}</string>${homeVar}</dict>
     <key>RunAtLoad</key><true/>
     <key>KeepAlive</key><true/>
-    <key>StandardOutPath</key><string>${join(logsDir, 'bismuth-daemon.stdout.log')}</string>
-    <key>StandardErrorPath</key><string>${join(logsDir, 'bismuth-daemon.stderr.log')}</string>
-    <key>WorkingDirectory</key><string>${workDir}</string>
+    <key>StandardOutPath</key><string>${xmlText(join(logsDir, 'bismuth-daemon.stdout.log'))}</string>
+    <key>StandardErrorPath</key><string>${xmlText(join(logsDir, 'bismuth-daemon.stderr.log'))}</string>
+    <key>WorkingDirectory</key><string>${xmlText(workDir)}</string>
 </dict>
 </plist>`
 }
@@ -76,20 +92,22 @@ function generateSystemdUnit({
     logsDir,
     workDir,
     envPath,
+    home,
 }: DaemonOpts): string {
+    const homeVar = home ? `\nEnvironment=${unitWord(`BISMUTH_HOME=${home}`)}` : ''
     return `[Unit]
 Description=Bismuth daemon
 After=network.target
 
 [Service]
 Type=simple
-ExecStart=${programArgs.join(' ')}
-WorkingDirectory=${workDir}
-Environment=PATH=${envPath}
+ExecStart=${programArgs.map(unitWord).join(' ')}
+WorkingDirectory=${unitText(workDir)}
+Environment=${unitWord(`PATH=${envPath}`)}${homeVar}
 Restart=always
 RestartSec=5
-StandardOutput=append:${join(logsDir, 'bismuth-daemon.stdout.log')}
-StandardError=append:${join(logsDir, 'bismuth-daemon.stderr.log')}
+StandardOutput=append:${unitText(join(logsDir, 'bismuth-daemon.stdout.log'))}
+StandardError=append:${unitText(join(logsDir, 'bismuth-daemon.stderr.log'))}
 
 [Install]
 WantedBy=default.target`

@@ -24,13 +24,13 @@ import {
     statSync,
     readdirSync,
     renameSync,
+    rmdirSync,
     cpSync,
     chmodSync,
     readFileSync,
     writeFileSync,
     lstatSync,
     readlinkSync,
-    realpathSync,
     unlinkSync,
     symlinkSync,
     accessSync,
@@ -41,6 +41,7 @@ import { createHash } from 'node:crypto'
 import { agentSpawn, whichClaude } from './claudeWhich'
 import { writeFileAtomicSync } from './atomicWrite'
 import { bismuthHome, installedBinaryName } from './bismuthHome'
+import { brokenLink, isInstalledBinary, isMoved, realPath } from './machineHome'
 
 export { installedBinaryName }
 import {
@@ -77,7 +78,7 @@ export const LEGACY_SKILL_IDS = [
  *  bismuthHome() throws under test without BISMUTH_HOME. */
 function machinePaths() {
     const set = bismuthHome()
-    // no trailing slash, which would hide our own links; a relative path stays, to be refused as written
+    // a relative path stays, to be refused as written
     const home = isAbsolute(set) ? resolve(set) : set
     const bin = join(home, 'bin')
     return {
@@ -85,29 +86,12 @@ function machinePaths() {
         bin,
         docs: join(home, 'docs'),
         marker: join(home, '.version'),
-        /** In a folder shared with other files: the installed files, one path a line. Any other file there
+        /** In a folder that keepsList(): the installed files, one path a line. Any other file there
          *  is not Bismuth's. Uninstall keeps it for the docs it leaves. */
         sharedMark: join(home, '.bismuth-installed'),
         cli: join(bin, installedBinaryName('bismuth')),
         mcp: join(bin, installedBinaryName('bismuth-mcp')),
     }
-}
-
-/** `p` with symlinks followed, as far as it exists. */
-function realPath(p: string): string {
-    const full = resolve(p)
-    try {
-        return realpathSync.native(full)
-    } catch {
-        const up = dirname(full)
-        return up === full ? full : join(realPath(up), basename(full))
-    }
-}
-
-/** True when the machine folder is somewhere other than ~/.bismuth. */
-function isMoved(): boolean {
-    const dir = bismuthHome()
-    return !isAbsolute(dir) || realPath(dir) !== realPath(join(homedir(), '.bismuth'))
 }
 
 /** Why install and uninstall leave a moved machine folder alone, or null when they may write and
@@ -135,7 +119,11 @@ const ownsWholeFolder = () =>
  *  name, such as dotfiles, whose `skills` and `docs` may be the person's. */
 export const leadsToBismuthFolder = (dir: string) => basename(realPath(dir)) === '.bismuth'
 
-/** The files install put in a shared folder, or null when it never wrote there. */
+/** Whether install lists what it writes and never writes over a file it did not list: a shared folder,
+ *  and one of another name that ~/.bismuth leads to. */
+const keepsList = () => !ownsWholeFolder() || !leadsToBismuthFolder(bismuthHome())
+
+/** The files install put in such a folder, or null when it never wrote there. */
 function sharedFiles(): string[] | null {
     const { sharedMark } = machinePaths()
     return existsSync(sharedMark) ? readFileSync(sharedMark, 'utf8').split('\n').filter(Boolean) : null
@@ -150,12 +138,24 @@ export function machineFolder(): { path: string; moved: boolean; shared: boolean
     return { path: bismuthHome(), moved: isMoved(), shared: homeRefusal() != null || !ownsWholeFolder() }
 }
 
+/** Why nothing can be written in the machine folder, or null: a refused one, or one behind a link that
+ *  leads nowhere. */
+function writeRefusal(): string | null {
+    const refused = homeRefusal()
+    if (refused) return refused
+    const broken = brokenLink(bismuthHome())
+    return broken
+        ? `${broken.link} is a link to ${broken.target}, which is not there, so nothing is changed. If it is on a disk, connect the disk and try again`
+        : null
+}
+
 /** Claim `files` (paths in the machine folder) before writing them. Returns why they may not be
- *  written, or null: a refused folder, or a shared one that holds one of them already and did not
- *  get it from Bismuth. `known` are files the caller can show Bismuth put there without listing them. */
+ *  written, or null: a folder that cannot be written in, or one that keepsList(), holds one of them
+ *  already and did not get it from Bismuth. `known` are files the caller can show Bismuth put there
+ *  without listing them. */
 export function claimMachineFiles(files: string[], known: string[] = []): string | null {
-    const refused = homeRefusal() ?? foreignReason(files.filter(rel => !known.includes(rel)))
-    if (refused || ownsWholeFolder()) return refused
+    const refused = writeRefusal() ?? foreignReason(files.filter(rel => !known.includes(rel)))
+    if (refused || !keepsList()) return refused
     mkdirSync(bismuthHome(), { recursive: true })
     writeSharedFiles([...(sharedFiles() ?? []), ...files])
     return null
@@ -172,19 +172,137 @@ function isThere(path: string): boolean {
 
 /** Why writing `files` would write over one that is not Bismuth's, or null. */
 function foreignReason(files: string[]): string | null {
-    if (ownsWholeFolder()) return null
+    if (!keepsList()) return null
     const { home } = machinePaths()
     const ours = new Set(sharedFiles())
     const taken = files.find(rel => !ours.has(rel) && isThere(join(home, rel)))
-    return taken
-        ? `BISMUTH_HOME (${home}) already has ${taken}, which is not Bismuth's, so nothing is changed`
-        : null
+    if (!taken) return null
+    const folder = isMoved() ? `BISMUTH_HOME (${home})` : `the folder ~/.bismuth leads to (${realPath(home)})`
+    return `${folder} already has ${taken}, which is not Bismuth's, so nothing is changed`
+}
+
+const VERSION = /^([0-9a-f]{64}):([0-9a-f]{64})$/
+
+/** Whether an older version installed in the folder ~/.bismuth leads to: those listed nothing there. Its
+ *  traces are the version marker and the PATH link, which an install cut short leaves without a marker. */
+function installedUnlisted(): boolean {
+    const { home, cli } = machinePaths()
+    if (isMoved() || sharedFiles()?.includes(relative(home, cli))) return false
+    return VERSION.test(defaultIO.readMarker() ?? '') || (!IS_WIN && findCurrentLink() != null)
+}
+
+/** After such an install, move the files that `src` would write over and that nothing shows to be Bismuth's
+ *  to a folder beside them. Returns that folder, or null when there were none. */
+function setAsideUnlisted(src: string): string | null {
+    const { home, cli, mcp, marker } = machinePaths()
+    const listed = new Set(sharedFiles())
+    const hash = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex')
+    const version = VERSION.exec(defaultIO.readMarker() ?? '')
+    const isOurs = (rel: string) => {
+        const file = join(home, rel)
+        if (!lstatSync(file).isFile()) return false
+        if (file === marker) return version != null
+        const placed = file === cli ? version?.[1] : file === mcp ? version?.[2] : undefined
+        const now = hash(file)
+        return now === placed || now === hash(join(src, rel))
+    }
+    // a link or a file where Bismuth has a folder in `docs` stands in the way as a whole
+    const inTheWay = (rel: string) => {
+        const parts = rel.split(sep)
+        for (let n = 2; n < parts.length; n++) {
+            const up = parts.slice(0, n).join(sep)
+            const st = lstatSync(join(home, up), { throwIfNoEntry: false })
+            if (!st) return null
+            if (!st.isDirectory()) return up
+        }
+        return isThere(join(home, rel)) && !isOurs(rel) ? rel : null
+    }
+    const others = [...new Set(installedFiles(src).filter(rel => !listed.has(rel)).map(inTheWay))].filter(rel => rel != null)
+    if (!others.length) return null
+    const aside = newAsideFolder(home)
+    const moved: string[] = []
+    try {
+        for (const rel of others) {
+            mkdirSync(dirname(join(aside, rel)), { recursive: true })
+            try {
+                renameSync(join(home, rel), join(aside, rel))
+            } catch (e) {
+                // gone meanwhile: another install at the same moment moved it, so nothing is in the way
+                if (!isThere(join(home, rel))) continue
+                throw e
+            }
+            moved.push(rel)
+        }
+    } catch (e) {
+        // one that cannot be moved stops the install: put the others back
+        const left = moved.filter(rel => !putBack(join(aside, rel), join(home, rel)))
+        if (!left.length) removeEmptyAside(aside, others)
+        const stays = left.length ? `; moved to ${aside} and not put back: ${left.join(', ')}` : ''
+        throw new Error(`${e instanceof Error ? e.message : String(e)}${stays}`)
+    }
+    if (moved.length) return aside
+    removeEmptyAside(aside, others)
+    return null
+}
+
+const ASIDE_NOTE = 'README.md'
+
+/** A folder no other install uses, with a note in it: the app's log is all that says so otherwise. */
+function newAsideFolder(home: string): string {
+    for (let n = 1; ; n++) {
+        const aside = join(home, n === 1 ? 'replaced-by-bismuth' : `replaced-by-bismuth-${n}`)
+        try {
+            mkdirSync(aside)
+        } catch (e) {
+            if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue
+            throw e
+        }
+        try {
+            writeFileSync(
+                join(aside, ASIDE_NOTE),
+                'Bismuth installs files with these names in the folder above. It could not tell whether these were yours, so it moved them here instead of writing over them. Delete what you do not need.\n',
+            )
+        } catch {
+            // a full disk: the warning still names the folder
+        }
+        return aside
+    }
+}
+
+/** Move a file back unless its place is taken. True when it is back. */
+function putBack(from: string, to: string): boolean {
+    try {
+        if (isThere(to)) return false
+        renameSync(from, to)
+        return true
+    } catch {
+        return false
+    }
+}
+
+/** Remove the folders made for `files` in `aside`, and never one that holds a file. */
+function removeEmptyAside(aside: string, files: string[]): void {
+    const dirs = new Set([aside])
+    for (const rel of files)
+        for (let dir = dirname(join(aside, rel)); dir !== aside; dir = dirname(dir)) dirs.add(dir)
+    try {
+        rmSync(join(aside, ASIDE_NOTE), { force: true })
+        for (const dir of [...dirs].sort((x, y) => y.length - x.length)) if (existsSync(dir)) rmdirSync(dir)
+    } catch {
+        // not empty: something else put a file there
+    }
+}
+
+/** Whether install may write in `docs`: a kept one that is a link or a file is the person's. */
+function docsFree(): boolean {
+    const { docs } = machinePaths()
+    return !isThere(docs) || (!isLink(docs) && !!statSync(docs, { throwIfNoEntry: false })?.isDirectory())
 }
 
 /** Every file an install from `src` writes in the machine folder, as paths from it. */
 function installedFiles(src: string): string[] {
     const { home, marker } = machinePaths()
-    return ['bin', 'docs']
+    return (docsFree() ? ['bin', 'docs'] : ['bin'])
         .filter(dir => existsSync(join(src, dir)))
         .flatMap(dir => readdirSync(join(src, dir), { recursive: true, withFileTypes: true }))
         .filter(e => !e.isDirectory())
@@ -316,8 +434,8 @@ export interface InstallIO {
     mcpRegistered(): Promise<boolean>
     /** Is `claude` on this machine? Absent means yes. */
     claudeAvailable?(): boolean
-    /** Copy bin/ + docs/ from src into the machine folder and chmod the binaries. */
-    installFiles(src: string): void
+    /** Copy bin/ + docs/ from src into the machine folder and chmod the binaries. Returns warnings. */
+    installFiles(src: string): string[] | void
     /** Symlink ~/.bismuth/bin/bismuth onto PATH (never clobbering a foreign file). */
     linkCli(): { ok: boolean; path: string | null; warning?: string }
     /** Remove what older builds installed as skills: our ~/.claude/skills/<id> symlinks and
@@ -408,7 +526,11 @@ export function isOurCliLink(target: string, bismuthHome: string): boolean {
         const dest = resolve(dirname(target), readlinkSync(target))
         return (
             underHome(dest, bismuthHome) ||
-            isBismuthOwnedPath(dest, 'bin/bismuth')
+            isBismuthOwnedPath(dest, 'bin/bismuth') ||
+            // written while BISMUTH_HOME named the folder ~/.bismuth leads to; only the list tells that
+            // binary from one of the person's own
+            (isInstalledBinary(dest, installedBinaryName('bismuth'), bismuthHome) &&
+                !!sharedFiles()?.includes(join('bin', installedBinaryName('bismuth'))))
         )
     } catch {
         return false // unreadable — skip
@@ -519,6 +641,49 @@ export function installedMcpLaunch(): {
     }
 }
 
+/** After a copy that failed, take the names nothing was written under off the list: they are not Bismuth's. */
+function dropUnwritten(): void {
+    if (!keepsList()) return
+    const { home, sharedMark } = machinePaths()
+    try {
+        const there = (sharedFiles() ?? []).filter(rel => isThere(join(home, rel)))
+        try {
+            writeSharedFiles(there)
+        } catch {
+            // no room for a second copy on a full disk: the shorter list fits in the place of the longer
+            writeFileSync(sharedMark, there.join('\n') + '\n')
+        }
+    } catch {
+        // no list claims nothing, where a wrong one claims files of the person's
+        rmSync(sharedMark, { force: true })
+    }
+}
+
+/** Copy bin/ and docs/ from `src` into the machine folder, listing them first where it keepsList(). */
+function copyFiles(src: string): void {
+    const { home, bin, docs, cli, mcp } = machinePaths()
+    const listed = keepsList()
+    if (listed) {
+        mkdirSync(home, { recursive: true })
+        const files = installedFiles(src)
+        // On Windows a replaced binary waits beside the new one until it stops running.
+        const asides = IS_WIN
+            ? files.filter(rel => dirname(rel) === 'bin').map(rel => asideName(rel, process.pid))
+            : []
+        writeSharedFiles([...(sharedFiles() ?? []), ...files, ...asides])
+    }
+    const recorded = listed ? new Set(sharedFiles()) : null
+    installBinFiles(join(src, 'bin'), bin, process.platform, process.pid, f =>
+        recorded ? recorded.has(join('bin', f)) : true,
+    )
+    if (!IS_WIN)
+        for (const f of [cli, mcp])
+            if (existsSync(f)) chmodSync(f, 0o755)
+    if (!listed) rmSync(docs, { recursive: true, force: true })
+    const docsSrc = join(src, 'docs')
+    if (docsFree() && existsSync(docsSrc)) cpSync(docsSrc, docs, { recursive: true })
+}
+
 /** The real, default IO — does the actual fs + claude work. */
 export const defaultIO: InstallIO = {
     async hashSrc(src) {
@@ -527,7 +692,7 @@ export const defaultIO: InstallIO = {
         if (!existsSync(cli) || !existsSync(mcp)) return null
         return `${await sha256File(cli)}:${await sha256File(mcp)}`
     },
-    refusal: homeRefusal,
+    refusal: writeRefusal,
     readMarker() {
         try {
             const { marker } = machinePaths()
@@ -560,31 +725,24 @@ export const defaultIO: InstallIO = {
         return r.code === 0
     },
     foreignFile(src) {
-        return foreignReason(installedFiles(src))
+        try {
+            const reason = foreignReason(installedFiles(src))
+            return reason && installedUnlisted() ? null : reason
+        } catch (e) {
+            return `could not read what is installed, so nothing is changed: ${e instanceof Error ? e.message : String(e)}`
+        }
     },
     installFiles(src) {
-        const { home, bin, docs, cli, mcp } = machinePaths()
-        if (!ownsWholeFolder()) {
-            mkdirSync(home, { recursive: true })
-            const files = installedFiles(src)
-            // On Windows a replaced binary waits beside the new one until it stops running.
-            const asides = IS_WIN
-                ? files.filter(rel => dirname(rel) === 'bin').map(rel => asideName(rel, process.pid))
-                : []
-            writeSharedFiles([...(sharedFiles() ?? []), ...files, ...asides])
+        // before the list names them as Bismuth's
+        const aside = keepsList() && installedUnlisted() ? setAsideUnlisted(src) : null
+        const moved = aside ? [`files that may be yours had the names of Bismuth's and were moved to ${aside}`] : []
+        try {
+            copyFiles(src)
+        } catch (e) {
+            dropUnwritten()
+            throw new Error([e instanceof Error ? e.message : String(e), ...moved].join('; '))
         }
-        const recorded = ownsWholeFolder() ? null : new Set(sharedFiles())
-        installBinFiles(join(src, 'bin'), bin, process.platform, process.pid, f =>
-            recorded ? recorded.has(join('bin', f)) : true,
-        )
-        if (!IS_WIN)
-            for (const f of [cli, mcp])
-                if (existsSync(f)) chmodSync(f, 0o755)
-        if (ownsWholeFolder() && leadsToBismuthFolder(home)) rmSync(docs, { recursive: true, force: true })
-        const docsSrc = join(src, 'docs')
-        // a kept `docs` that is a link or a file is the person's: nothing is written there
-        const free = !isThere(docs) || (statSync(docs, { throwIfNoEntry: false })?.isDirectory() && !isLink(docs))
-        if (free && existsSync(docsSrc)) cpSync(docsSrc, docs, { recursive: true })
+        return moved
     },
     linkCli() {
         if (isMoved()) return { ok: false, path: null, warning: movedNote() }
@@ -643,9 +801,13 @@ export const defaultIO: InstallIO = {
         const out: Record<string, { ok: boolean; warning?: string }> = {}
         for (const registrar of MCP_REGISTRARS) {
             if (!wantAll && !ids.includes(registrar.id)) continue
-            out[registrar.id] = isMoved()
-                ? { ok: false, warning: movedNote() }
-                : await registrar.register(spec)
+            try {
+                out[registrar.id] = isMoved()
+                    ? { ok: false, warning: movedNote() }
+                    : await registrar.register(spec)
+            } catch (e) {
+                out[registrar.id] = { ok: false, warning: e instanceof Error ? e.message : String(e) }
+            }
         }
         return out
     },
@@ -736,7 +898,7 @@ export async function ensureBismuthInstalled(
     if (!hash)
         return { action: 'skipped-no-src', status: status0, warnings: [] }
 
-    const refused = io.refusal?.() ?? io.foreignFile?.(src)
+    const refused = io.refusal?.()
     if (refused) return { action: 'refused', status: status0, warnings: [refused] }
 
     const wasInstalled = status0.version != null
@@ -755,6 +917,8 @@ export async function ensureBismuthInstalled(
         const status = registerClaude || pending.length ? await getBismuthStatus(io) : status0
         return { action: 'up-to-date', status, warnings }
     }
+    const foreign = io.foreignFile?.(src)
+    if (foreign) return { action: 'refused', status: status0, warnings: [foreign] }
     if (opts.dryRun) {
         return {
             action: wasInstalled ? 'would-update' : 'would-install',
@@ -764,7 +928,13 @@ export async function ensureBismuthInstalled(
     }
 
     const warnings: string[] = []
-    io.installFiles(src)
+    try {
+        warnings.push(...(io.installFiles(src) ?? []))
+    } catch (e) {
+        // no marker is written, so the next pass tries again
+        const why = `the files could not be installed: ${e instanceof Error ? e.message : String(e)}`
+        return { action: 'refused', status: await getBismuthStatus(io), warnings: [why] }
+    }
     const link = io.linkCli()
     if (link.warning) warnings.push(link.warning)
     warnings.push(...io.removeLegacySkills())
@@ -775,7 +945,12 @@ export async function ensureBismuthInstalled(
     // registered has been silently ignored. So consent recorded in settings is acted on here, while a
     // CLI absent from the list is still never touched. Best-effort + idempotent, like every step above.
     warnings.push(...(await registerListedMcp(opts.registerWith ?? [], io)))
-    io.writeMarker(hash)
+    try {
+        io.writeMarker(hash)
+    } catch (e) {
+        // the next pass installs again
+        warnings.push(`the version marker could not be written: ${e instanceof Error ? e.message : String(e)}`)
+    }
 
     const status = await getBismuthStatus(io)
     return { action: wasInstalled ? 'updated' : 'installed', status, warnings }
@@ -823,7 +998,7 @@ function wholeFolderPath(home: string): string {
  *  binaries and the version marker, and a link goes without the folder it leads to. `removed` is
  *  false when any of what Bismuth put there stays. */
 function removeMachineFolder(): { removed: boolean; warnings: string[] } {
-    const { home, bin, cli, mcp, marker } = machinePaths()
+    const { home, bin, cli, mcp, marker, sharedMark } = machinePaths()
     const whole = ownsWholeFolder()
     const warnings: string[] = []
     const installed = whole ? [] : (sharedFiles() ?? [])
@@ -833,6 +1008,8 @@ function removeMachineFolder(): { removed: boolean; warnings: string[] } {
         .filter(rel => own.includes(rel) || (dirname(rel) === 'bin' && OUR_ASIDE.test(basename(rel))))
         .map(rel => join(home, rel))
     const folder = wholeFolderPath(home)
+    // What the folder behind a link keeps is the person's from here on, so its list goes with the link.
+    const list = keepsList() ? join(realPath(home), basename(sharedMark)) : null
     const linked = whole && isLink(folder) ? resolve(realPath(dirname(folder)), readlinkSync(folder)) : null
     // the other names of the folder that goes: left behind, they would break the next install
     const aliases = [ownFolder(), resolve(home)].filter(p => p !== folder && isLink(p) && realPath(p) === realPath(folder))
@@ -858,6 +1035,12 @@ function removeMachineFolder(): { removed: boolean; warnings: string[] } {
     }
     if (linked) {
         // one that cannot be seen may be on a disk that is not connected
+        if (removed && list)
+            try {
+                rmSync(list, { force: true })
+            } catch (e) {
+                warnings.push(`failed to remove ${list}: ${e instanceof Error ? e.message : String(e)}`)
+            }
         removed = false
         warnings.push(`${folder} is a link, so the folder it leads to (${linked}) is left in place`)
     } else if (whole && removed)

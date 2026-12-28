@@ -45,6 +45,20 @@ export function serviceUnitPath(
     return null
 }
 
+// A path as each kind of service file writes it. An ordinary path is written as it is, so a service
+// already installed still reads the same.
+/** In a plist. */
+export const xmlText = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+/** In a systemd setting that is one path to the end of its line: `%` starts a specifier there. */
+export const unitText = (s: string) => s.replace(/%/g, '%%')
+/** In a systemd setting that splits on spaces. */
+export const unitWord = (s: string) =>
+    /[\s"'\\%]/.test(s) ? `"${unitText(s.replace(/[\\"]/g, '\\$&'))}"` : s
+
+/** Does the service file's `text` run the program at `bin`? */
+export const serviceRuns = (text: string, bin: string) =>
+    [bin, xmlText(bin), unitWord(bin)].some(written => text.includes(written))
+
 /** Real process runner: 15s default, never throws (a spawn error → code -1, stderr = message). */
 export const defaultExec: Exec = async (argv, timeoutMs = 15_000) => {
     const r = await spawnWithTimeout(argv, timeoutMs)

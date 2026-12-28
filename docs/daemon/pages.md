@@ -51,7 +51,7 @@ An action missing `id` or `label` is skipped, and the page keeps its other butto
 
 ## Create a page from the CLI
 
-`bismuth page create` validates the slug, stamps `type` and `createdAt`, serializes `actions` correctly, and refuses to overwrite an existing page. Use it instead of hand-writing the nested YAML.
+`bismuth page create` validates the slug, stamps `type` and `createdAt`, serializes `actions` correctly, and refuses to overwrite an existing page or to write where `.daemon/pages` is a link to [notes of yours](../vault/visibility.md#gate-rules-for-agents). Use it instead of hand-writing the nested YAML.
 
 ```bash
 bismuth page create reply-drafts --vault ~/vault \
@@ -157,7 +157,7 @@ If the daemon had already written `done` or `failed` by the time you mark it, th
 
 ## Archive and clean up
 
-The `[ archive ]` control on an inbox row deletes the page and its status file, whatever its state, except while it is `working`. A page archived while pending is never answered; the vault's snapshots can restore it. Pages are also removed on their own: a page that is `done`, `failed` or `dismissed` is deleted when it is older than `daemon.inboxRetentionDays` (default 7, range 1 to 90), checked whenever the inbox is read.
+The `[ archive ]` control on an inbox row deletes the page and its status file, whatever its state, except while it is `working`. A page archived while pending is never answered; the vault's snapshots can restore it. Pages are also removed on their own: a page that is `done`, `failed` or `dismissed` is deleted when it is older than `daemon.inboxRetentionDays` (default 7, range 1 to 90), checked whenever the inbox is read. Where `.daemon/pages` is a link to a folder outside the vault, only a page with `type: daemon-page` is.
 
 ## How it works
 
@@ -177,7 +177,7 @@ A non-owner device deletes the trigger without acting. Execution is runtime code
 
 ### Desktop notifications
 
-`announceNewPages` in `daemon/src/daemon/pageNotices.ts` lists the pages folder and sends one notice per slug it has not seen. Each vault's seen set is seeded when its brain starts (`seedPageNotices` in `startVault`), and a slug joins it before any await, so two checks racing on one page announce it once. A slug that appears while `daemon.notifications` is off joins the set unannounced. Two callers run the check through `announceVaultPages` in `cron.ts`, which skips a page whose `source` names a `notify: true` cron (`cronNotifiesItself`): the vault's file watcher (`startFileWatch` in `fileWatch.ts`) after any debounced burst that touches `.daemon/pages/`, and every cron run as it ends. The `notify: true` per-run notice goes through `notifyVault` in `cron.ts`. Both check `daemon.notifications` (`notificationsEnabled`) at send time before calling `notify` in `daemon/src/lib/platform.ts`.
+`announceNewPages` in `daemon/src/daemon/pageNotices.ts` lists the pages folder through `readPageFiles` (`core/src/daemonPages.ts`), which takes no link for a page, and sends one notice per slug it has not seen. Each vault's seen set is seeded when its brain starts (`seedPageNotices` in `startVault`), and a slug joins it before any await, so two checks racing on one page announce it once. A slug that appears while `daemon.notifications` is off joins the set unannounced. Two callers run the check through `announceVaultPages` in `cron.ts`, which skips a page whose `source` names a `notify: true` cron (`cronNotifiesItself`): the vault's file watcher (`startFileWatch` in `fileWatch.ts`) after any debounced burst that touches `.daemon/pages/`, and every cron run as it ends. The `notify: true` per-run notice goes through `notifyVault` in `cron.ts`. Both check `daemon.notifications` (`notificationsEnabled`) at send time before calling `notify` in `daemon/src/lib/platform.ts`.
 
 On macOS, `notify` runs `bismuth-notify`, a Swift helper (`app/src-tauri/notifier/main.swift`) that ships as a Tauri `externalBin` and so sits in `Bismuth.app/Contents/MacOS`. A process there resolves to the app's bundle, which is what gives the notification Bismuth's identity and icon. macOS also requires the helper's code-signing identifier to equal the bundle id, so `app/scripts/build-notifier.ts` embeds `app/src-tauri/notifier/Info.plist` (`CFBundleIdentifier` `com.bismuth.app`) in the binary, and `codesign` takes the identifier from it. With any other identifier every request is refused as not allowed, with no prompt. A copied daemon runs outside the bundle and cannot find it, so core writes the helper's absolute path to `~/.bismuth/notifier` on every launch (`recordNotifierPath`, `core/src/notifierPointer.ts`).
 

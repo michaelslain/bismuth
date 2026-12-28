@@ -149,8 +149,9 @@ function syncDirSync(file: string): void {
     }
 }
 
-/** {@link createFileAtomic} in the folder this process stands in. */
-function createHere(name: string, data: string | Uint8Array, mode?: number): boolean {
+/** {@link createFileAtomic} in the folder this process stands in; a link there counts as taken. `whole`: on a drive
+ *  without hard links the name is looked at first and then taken, for a file that must not be read half done. */
+export function createHere(name: string, data: string | Uint8Array, { mode, whole = false }: { mode?: number; whole?: boolean } = {}): boolean {
     const tmp = tmpPath(name)
     try {
         writeTmpSync(tmp, data, { mode, sync: true })
@@ -158,6 +159,12 @@ function createHere(name: string, data: string | Uint8Array, mode?: number): boo
             linkSync(tmp, name)
         } catch (e) {
             if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw e
+            if (whole) {
+                if (lstatSync(name, { throwIfNoEntry: false })) return false
+                renameWithRetrySync(tmp, name)
+                syncDirSync(name)
+                return true
+            }
             try {
                 writeTmpSync(name, data, { mode, sync: true })
             } catch (e) {
@@ -260,7 +267,7 @@ export async function createFileAtomic(
     data: string | Uint8Array,
     opts: { mode?: number; check?: CheckOptions } = {},
 ): Promise<boolean> {
-    if (worksForAgent()) return atChecked(file, opts.check ?? OWN, at => createHere(at, data, opts.mode))
+    if (worksForAgent()) return atChecked(file, opts.check ?? OWN, at => createHere(at, data, { mode: opts.mode }))
     const tmp = tmpPath(file)
     try {
         await writeTmp(tmp, data, { ...opts, sync: true })
