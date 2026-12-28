@@ -149,7 +149,7 @@ test('no run is recorded, no cron is seeded and no transcript kept in a folder t
     expect(existsSync(ctx.identityFile)).toBe(true)
 })
 
-test('a pipe in place of the activity log is refused at once, and does not stop the daemon', async () => {
+test.skipIf(process.platform === 'win32')('a pipe in place of the activity log is refused at once, and does not stop the daemon', async () => {
     mkdirSync(ctx.logsDir, { recursive: true })
     const file = join(ctx.logsDir, activityFileName(new Date()))
     expect(Bun.spawnSync(['mkfifo', file]).exitCode).toBe(0)
@@ -220,7 +220,7 @@ const until = async (what: string, is: () => boolean | Promise<boolean>) => {
 }
 const statusOf = async () => (await listProcesses(ctx)).processes.map(p => p.status)
 
-test('a background process waits while the folder of its pid leads out, and starts by itself after a yes', async () => {
+test.skipIf(process.platform === 'win32')('a background process waits while the folder of its pid leads out, and starts by itself after a yes', async () => {
     for (const dir of [join(ctx.processesDir, '.pids'), ctx.processesDir]) {
         rmSync(ctx.processesDir, { recursive: true, force: true })
         service()
@@ -278,7 +278,7 @@ test.skipIf(process.platform === 'win32')('a pipe in place of a pid file is pass
     expect(readdirSync(join(ctx.processesDir, '.pids'))).toEqual([])
 })
 
-test('a background process runs without its output being kept where the logs lead out, or one of them is a link', async () => {
+test.skipIf(process.platform === 'win32')('a background process runs without its output being kept where the logs lead out, or one of them is a link', async () => {
     writeFileSync(join(out, 'rc'), 'kept\n')
     service()
     lead(ctx.logsDir)

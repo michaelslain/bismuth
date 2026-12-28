@@ -13,6 +13,7 @@
 //     reconcileSettings calls it before pruning the key, and the daemon calls it before seeding,
 //     because either process can reach an upgraded vault first.
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { readPlainSync } from '@bismuth/memory'
 import { dirname, join } from 'node:path'
 import { writeFileAtomicSync } from './atomicWrite'
 import { writeChecked } from './checkedWrite'
@@ -128,7 +129,7 @@ export function migrateDreamSwitch(home: string, legacyOn: boolean): boolean {
     if (existsSync(file)) {
         let md: string
         try {
-            md = readFileSync(file, 'utf8')
+            md = readPlainSync(file)
         } catch {
             return false
         }

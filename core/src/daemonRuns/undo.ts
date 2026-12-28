@@ -24,24 +24,21 @@
 // person's edits with it, or both ends stay as they are.
 
 import {
-    chmod,
-    link,
     lstat,
     mkdir,
     mkdtemp,
     readFile,
     readdir,
     realpath,
-    rename,
     rm,
     rmdir,
-    unlink,
-    utimes,
     writeFile,
 } from 'node:fs/promises'
-import { realpathSync } from 'node:fs'
+import { closeSync, constants, fchmodSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
+import { renameWithRetrySync } from '../atomicWrite'
+import { atChecked, openAt, removeChecked } from '../checkedWrite'
 import { mapWithConcurrency } from '../concurrency'
 import { pidAlive } from '../daemonState'
 import { AppError } from '../error'
@@ -52,7 +49,8 @@ import { renameInVault, sidecarPairs } from '../files'
 import { checkOutsideWrite } from '../outsideWrite'
 import { manifestKey, movedSyncPairs, readManifest } from '../gcal/manifest'
 import { deleteEntrySynced, deleteHeldEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
-import { areaRoot, gitRaw, pinRun, poolSize, readBlob, readFileBlob, readRun, runsDir, writeBlob, writeRun } from './store'
+import { normalizeForCompare } from '../visibility'
+import { areaRoot, gitRaw, inRuns, pinRun, poolSize, readBlob, readFileBlob, readRun, runsDir, writeBlob, writeRun } from './store'
 import { beginUserWrite, recordingActive } from './userWrites'
 import { vaultPathOf } from './writePaths'
 import type { LeftReason, RunFile, RunRecord, UndoResult } from './types'
@@ -656,32 +654,77 @@ async function writeGuardedNow(job: Job, it: Item, expected: Cur, data: Bytes): 
     const segs = it.segs!
     const abs = join(it.root, ...segs)
     const dir = dirname(abs)
-    const tmp = join(dir, tmpName(job.run, it))
     let done = false
     try {
         // the folders may be gone (a deleted file's folder); nothing in the path is a symlink
-        if (expected === null && (await inspect(it.root, segs)) !== null) return 'conflict'
+        const found = bytesOf(await inspect(it.root, segs))
+        if (!same(found, expected)) return 'conflict'
         await mkdir(dir, { recursive: true })
-        const mode = expected === null ? undefined : (await lstat(abs)).mode & 0o777
-        await writeFile(tmp, data, { mode: mode ?? 0o644, flag: 'wx' })
-        if (mode !== undefined) await chmod(tmp, mode) // the umask narrows the mode of a new file
-        // the last look, as close to the rename as it gets
-        if (!same(bytesOf(await inspect(it.root, segs)), expected)) return 'conflict'
-        if (expected === null) {
-            try {
-                await link(tmp, abs)
-            } catch (e) {
-                if ((e as NodeJS.ErrnoException).code === 'EEXIST') return 'conflict'
-                await rename(tmp, abs) // a filesystem without hard links
-            }
-        } else await rename(tmp, abs)
-        done = true
-        return 'ok'
+        const r = atOwnPlace(it, at => replaceExpected(at, join(dirname(at), tmpName(job.run, it)), expected, data))
+        done = r === 'ok'
+        return r
     } catch {
         return 'unreadable'
     } finally {
-        await unlink(tmp).catch(() => {}) // gone already when it was renamed
         if (!done && expected === null) await pruneEmptyDirs(it.root, dir, job.since)
+    }
+}
+
+/** Has `work` change `it`, standing in its folder for an agent. Throws when a folder on the way is a link by now: what
+ *  it leads to may be in the vault, and is still another file. */
+function atOwnPlace<T>(it: Item, work: (at: string) => T): T {
+    const segs = it.segs!
+    const folder = join(realpathSync.native(it.root), ...segs.slice(0, -1))
+    return atChecked(join(it.root, ...segs), { replaces: true }, (at, stands) => {
+        const here = realpathSync.native(stands ? '.' : dirname(at))
+        if (normalizeForCompare(here) !== normalizeForCompare(folder)) throw new Unreadable()
+        return work(at)
+    })
+}
+
+/** The bytes of the plain file `at`, null when nothing is there. Throws for anything else. */
+function bytesAt(at: string): Cur {
+    let fd: number
+    try {
+        fd = openAt(at, true, constants.O_RDONLY)
+    } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
+        throw e
+    }
+    try {
+        return new Uint8Array(readFileSync(fd))
+    } finally {
+        closeSync(fd)
+    }
+}
+
+/** Puts `data` at `at` by way of `tmp`, when `at` still holds `expected`. Nothing in this process runs in between. */
+function replaceExpected(at: string, tmp: string, expected: Cur, data: Bytes): 'ok' | LeftReason {
+    try {
+        const mode = expected === null ? undefined : lstatSync(at).mode & 0o777
+        const fd = openSync(tmp, 'wx', mode ?? 0o644)
+        try {
+            writeFileSync(fd, data)
+            // the umask narrows the mode of a new file
+            if (mode !== undefined && process.platform !== 'win32') fchmodSync(fd, mode)
+        } finally {
+            closeSync(fd)
+        }
+        // the last look, as close to the rename as it gets
+        if (!same(bytesAt(at), expected)) return 'conflict'
+        if (expected !== null) {
+            renameWithRetrySync(tmp, at)
+            return 'ok'
+        }
+        try {
+            linkSync(tmp, at)
+        } catch (e) {
+            if ((e as NodeJS.ErrnoException).code === 'EEXIST') return 'conflict'
+            renameWithRetrySync(tmp, at) // a filesystem without hard links
+        }
+        return 'ok'
+    } finally {
+        rmSync(tmp, { force: true }) // gone already when it was renamed
     }
 }
 
@@ -789,10 +832,14 @@ async function applyItem(job: Job, it: Item): Promise<'ok' | LeftReason> {
 
 /** Take back what was just written at a path where nothing was, if it is still that. */
 async function unwrite(job: Job, it: Item, target: Bytes): Promise<void> {
-    const abs = join(it.root, ...it.segs!)
-    if (!same(bytesOf(await inspect(it.root, it.segs!).catch(() => null)), target)) return
-    await unlink(abs).catch(() => {})
-    await pruneEmptyDirs(it.root, dirname(abs), job.since)
+    try {
+        atOwnPlace(it, at => {
+            if (same(bytesAt(at), target)) unlinkSync(at)
+        })
+    } catch {
+        return
+    }
+    await pruneEmptyDirs(it.root, dirname(join(it.root, ...it.segs!)), job.since)
 }
 
 /** How many times a path reads as a sidecar of another (`x.pdf.md.draw` is one of `x.pdf.md`). */
@@ -875,7 +922,11 @@ async function dropLeftovers(vault: string, r: RunRecord): Promise<void> {
         const names = await readdir(dir).catch(() => [] as string[])
         for (const name of names)
             if (name.startsWith(`${TMP_PREFIX}${r.id}-`) && name.endsWith('.tmp'))
-                await unlink(join(dir, name)).catch(() => {})
+                try {
+                    removeChecked(join(dir, name))
+                } catch {
+                    // gone, or its folder leads elsewhere
+                }
     })
 }
 
@@ -901,12 +952,12 @@ const queues = new Map<string, Promise<void>>()
 const LOCK_STALE_MS = 10 * 60_000
 const LOCK_RENEW_MS = 60_000
 
-type Lock = { file: string; token: string }
+type Lock = { daemonDir: string; name: string; token: string }
 
-async function readLock(file: string): Promise<{ token: string; at: number } | null> {
+function readLock(file: string): { token: string; at: number } | null {
     try {
-        const at = (await lstat(file)).mtimeMs
-        return { token: await readFile(file, 'utf8'), at }
+        const st = lstatSync(file)
+        return st.isFile() ? { token: readFileSync(file, 'utf8'), at: st.mtimeMs } : null
     } catch {
         return null
     }
@@ -920,50 +971,64 @@ function lockIsDead(l: { token: string; at: number }): boolean {
     return Number.isInteger(pid) && pid > 0 && (pid === process.pid || !pidAlive(pid))
 }
 
+/** Whether `change` was made: false when it fails. */
+function tried(change: () => void): boolean {
+    try {
+        change()
+        return true
+    } catch {
+        return false
+    }
+}
+
 /** A lock file beside the run's record, so a second process (the CLI, headless) is turned away too.
  *  It appears with its pid already in it (a link of a written file), so nobody reads it half made.
  *  A dead lock is taken over. */
 async function takeFileLock(vault: string, id: string): Promise<Lock> {
-    const dir = runsDir(join(vault, '.daemon'))
-    await mkdir(dir, { recursive: true })
-    const file = join(dir, `${id}.lock`)
+    const daemonDir = join(vault, '.daemon')
+    await mkdir(runsDir(daemonDir), { recursive: true })
     const tag = `${process.pid}-${Math.random().toString(36).slice(2, 10)}`
     const token = `${process.pid} ${tag}`
-    const mine = join(dir, `.${id}.${tag}.lock.tmp`)
-    const aside = join(dir, `.${id}.${tag}.dead.tmp`)
-    try {
-        await writeFile(mine, token)
-        for (let attempt = 0; attempt < 3; attempt++) {
-            try {
-                await link(mine, file)
-                return { file, token }
-            } catch (e) {
-                if ((e as NodeJS.ErrnoException).code !== 'EEXIST') {
+    const isTaken = inRuns(daemonDir, `${id}.lock`, file => {
+        const mine = join(dirname(file), `.${id}.${tag}.lock.tmp`)
+        const aside = join(dirname(file), `.${id}.${tag}.dead.tmp`)
+        try {
+            writeFileSync(mine, token, { flag: 'wx' })
+            for (let attempt = 0; attempt < 3; attempt++) {
+                try {
+                    linkSync(mine, file)
+                    return true
+                } catch (e) {
                     // a filesystem without hard links
-                    const made = await writeFile(file, token, { flag: 'wx' }).then(
-                        () => true,
-                        () => false,
-                    )
-                    if (made) return { file, token }
+                    if ((e as NodeJS.ErrnoException).code !== 'EEXIST' && tried(() => writeFileSync(file, token, { flag: 'wx' }))) return true
+                }
+                const seen = readLock(file)
+                if (!seen) continue // released meanwhile
+                if (!lockIsDead(seen)) return false
+                // Moved aside, then looked at: someone else may have taken the dead lock over already,
+                // and theirs goes back.
+                tried(() => renameSync(file, aside))
+                const got = readLock(aside)
+                if (got && got.token !== seen.token) {
+                    tried(() => linkSync(aside, file))
+                    return false
                 }
             }
-            const seen = await readLock(file)
-            if (!seen) continue // released meanwhile
-            if (!lockIsDead(seen)) break
-            // Moved aside, then looked at: someone else may have taken the dead lock over already,
-            // and theirs goes back.
-            await rename(file, aside).catch(() => {})
-            const got = await readLock(aside)
-            if (got && got.token !== seen.token) {
-                await link(aside, file).catch(() => {})
-                break
-            }
+            return false
+        } finally {
+            rmSync(mine, { force: true })
+            rmSync(aside, { force: true })
         }
-    } finally {
-        await rm(mine, { force: true })
-        await rm(aside, { force: true })
-    }
-    throw conflict('this run is being put back already')
+    })
+    if (!isTaken) throw conflict('this run is being put back already')
+    return { daemonDir, name: `${id}.lock`, token }
+}
+
+/** Changes a lock while it is still ours. */
+function onLock({ daemonDir, name, token }: Lock, change: (file: string) => void): void {
+    inRuns(daemonDir, name, file => {
+        if (readLock(file)?.token === token) change(file)
+    })
 }
 
 async function withRunLock<T>(vault: string, id: string, fn: () => Promise<T>): Promise<T> {
@@ -983,8 +1048,8 @@ async function withRunLock<T>(vault: string, id: string, fn: () => Promise<T>): 
     try {
         await loadRun(vault, id) // an id that names no run never becomes a lock's path
         lock = await takeFileLock(vault, id)
-        const { file } = lock
-        renew = setInterval(() => void utimes(file, new Date(), new Date()).catch(() => {}), LOCK_RENEW_MS)
+        const taken = lock
+        renew = setInterval(() => void tried(() => onLock(taken, file => utimesSync(file, new Date(), new Date()))), LOCK_RENEW_MS)
         renew.unref?.()
         // different runs of one vault take turns: they may touch the same file
         const prev = queues.get(real) ?? Promise.resolve()
@@ -997,7 +1062,7 @@ async function withRunLock<T>(vault: string, id: string, fn: () => Promise<T>): 
         clearInterval(renew)
         release()
         if (tail && queues.get(real) === tail) queues.delete(real)
-        if (lock && (await readLock(lock.file))?.token === lock.token) await rm(lock.file, { force: true })
+        if (lock) tried(() => onLock(lock!, file => rmSync(file, { force: true })))
         held.delete(key)
     }
 }

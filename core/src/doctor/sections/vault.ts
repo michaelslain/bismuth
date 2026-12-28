@@ -4,14 +4,13 @@
 // re-implements a migration, it only decides whether one is pending.
 import {
     existsSync,
-    readFileSync,
     readdirSync,
     rmSync,
     statSync,
     unlinkSync,
 } from 'node:fs'
 import { join } from 'node:path'
-import { lostSettingsLink } from '@bismuth/memory'
+import { lostSettingsLink, readPlainSync } from '@bismuth/memory'
 import { baseFormatOf, readBaseConfigRaw } from '../../bases/baseFile'
 import { writeChecked } from '../../checkedWrite'
 import { checkOutsideWrite, mayWriteAt } from '../../outsideWrite'
@@ -177,7 +176,7 @@ async function readNotes(vault: string): Promise<Array<{ rel: string; text: stri
         // yield to the event loop so a big vault never stalls core's request handling
         if (++n % 200 === 0) await new Promise(r => setImmediate(r))
         try {
-            out.push({ rel, text: readFileSync(join(vault, rel), 'utf8') })
+            out.push({ rel, text: readPlainSync(join(vault, rel)) })
         } catch {
             /* unreadable note — not this section's problem */
         }
@@ -284,7 +283,7 @@ function checkBaseViews(
                             const abs = join(vault, rel)
                             // Read and written under the note's hold, so a jot appended meanwhile is kept.
                             await holdNote(vault, rel, async () => {
-                                const current = readFileSync(abs, 'utf8')
+                                const current = readPlainSync(abs)
                                 const next = flattenBaseViews(current)
                                 if (next === current) return
                                 writeChecked(abs, next)
@@ -454,7 +453,7 @@ async function checkJsonlBases(vault: string): Promise<Finding[]> {
     const broken: string[] = []
     for (const rel of rels.sort()) {
         try {
-            const text = readFileSync(join(vault, rel), 'utf8')
+            const text = readPlainSync(join(vault, rel))
             if (readBaseConfigRaw(text) === null) broken.push(rel)
         } catch {
             /* unreadable base — not this check's problem */

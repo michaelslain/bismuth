@@ -31,7 +31,7 @@ describe('writeFileAtomic', () => {
         rmSync(dir, { recursive: true })
     })
 
-    test('mode is honoured, sync and async', async () => {
+    test.skipIf(process.platform === 'win32')('mode is honoured, sync and async', async () => {
         const dir = scratch()
         writeFileAtomicSync(join(dir, 'x'), 'x', { mode: 0o600 })
         await writeFileAtomic(join(dir, 'y'), 'y', { mode: 0o600 })

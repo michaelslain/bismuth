@@ -1,4 +1,5 @@
-import { readFileSync, statSync } from 'node:fs'
+import { statSync } from 'node:fs'
+import { readPlainSync } from '@bismuth/memory'
 import { join } from 'node:path'
 import { parse } from 'yaml'
 import { SETTINGS_FILE } from './settings'
@@ -25,7 +26,7 @@ function readSettingsDoc(vault: string): SettingsDoc {
         let doc: SettingsDoc = null
         try {
             settingsParseStats.parses++
-            doc = parse(readFileSync(full, 'utf8')) as SettingsDoc
+            doc = parse(readPlainSync(full)) as SettingsDoc
         } catch {
             doc = null
         }

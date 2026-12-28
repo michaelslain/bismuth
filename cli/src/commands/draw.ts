@@ -1,5 +1,5 @@
 import { besidePages } from '../../../core/src/pdfPagesSave'
-import { readFileSync } from 'node:fs'
+import { readPlainSync, readPlainBytesSync } from '../../../memory/src'
 import type { CommandMap } from '../types'
 import {
     BOOLEAN_FLAGS,
@@ -41,7 +41,7 @@ export async function renderDrawFile(
     if (themeArg !== 'dark' && themeArg !== 'light')
         fail(`--theme must be "dark" or "light": ${themeArg}`)
     const theme = themeArg as 'dark' | 'light'
-    const doc = parseDocOrEmpty(readFileSync(file, 'utf8'))
+    const doc = parseDocOrEmpty(readPlainSync(file))
     // Loaded on use, like the pdf text below: the renderer adds ~0.1s to every CLI start.
     const { renderDocToPdf, renderDocToPng } = await import('../../../core/src/drawing/export')
     const bytes = pdf
@@ -72,11 +72,11 @@ type HighlightRow = {
 /** An epub's highlights are the `==marks==` of its transcript, listed under their chapter. */
 async function epubHighlights(vault: string, source: string, sidecar: string, args: string[]): Promise<void> {
     const companion = companionPathFor(source)
-    const md = fileExists(vault, companion) ? readFileSync(resolveInVault(vault, companion), 'utf8') : ''
+    const md = fileExists(vault, companion) ? readPlainSync(resolveInVault(vault, companion)) : ''
     const titles = new Map<number, string>()
     if (fileExists(vault, source)) {
         const { readEpub } = await import('../../../core/src/epub')
-        const bytes = new Uint8Array(readFileSync(resolveInVault(vault, source)))
+        const bytes = new Uint8Array(readPlainBytesSync(resolveInVault(vault, source)))
         for (const c of readEpub(bytes).chapters) titles.set(c.index, c.title)
     }
     const rows = readTranscript(md).flatMap(p =>
@@ -123,7 +123,7 @@ async function highlights(args: string[]): Promise<void> {
 
     const rows: HighlightRow[] = []
     if (hasSidecar) {
-        const doc = parseDocOrEmpty(readFileSync(resolveInVault(vault, sidecar), 'utf8'))
+        const doc = parseDocOrEmpty(readPlainSync(resolveInVault(vault, sidecar)))
         doc.pages.forEach((pg, i) => {
             const byId = new Map(listHighlights({ ...doc, pages: [pg] }).map(e => [e.id, e]))
             for (const h of pg.highlights ?? []) {
@@ -218,7 +218,7 @@ async function migrate(args: string[]): Promise<void> {
         if (isDeniedPath(entries, rel)) continue
         const sidecar = inkSidecarFor(rel)
         if (!fileExists(vault, sidecar) || isDeniedPath(entries, sidecar)) continue
-        const doc = parseDocOrEmpty(readFileSync(resolveInVault(vault, sidecar), 'utf8'))
+        const doc = parseDocOrEmpty(readPlainSync(resolveInVault(vault, sidecar)))
         if (!doc.pages.some(p => p.highlights?.length)) continue
         try {
             lines.push(await migrateOne(vault, rel))

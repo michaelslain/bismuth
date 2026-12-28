@@ -2,7 +2,8 @@
 // How the person is asked about an agent's write that would land outside the vault (outsideWrite.ts): the words both
 // the chat's card and the inbox page use, and that page, which waits when nobody is there to answer a card.
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { readPlainSync } from '@bismuth/memory'
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, sep } from 'node:path'
 import type { OutsidePlace } from './chat/frames'
@@ -122,7 +123,7 @@ export async function fileOutsidePage(vault: string, write: OutsideWrite, comman
     const { path } = mayHoldText ? file() : await unchecked(file)
     saveAsk(vault, id, {
         slug,
-        print: pagePrint(readFileSync(join(vault, path), 'utf8')),
+        print: pagePrint(readPlainSync(join(vault, path))),
         path: write.path,
         replaces: write.replaces,
         landing: write.landing,

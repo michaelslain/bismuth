@@ -1,8 +1,9 @@
 import { existsSync } from 'fs'
 import { join, relative, resolve, sep } from 'path'
 import { toPosix } from './posixPath'
-import { mkdir as fsMkdir, readFile, unlink } from 'fs/promises'
+import { mkdir as fsMkdir, stat, unlink } from 'fs/promises'
 import { todayISO } from './dates'
+import { readPlain, readPlainBytesSync } from './plainFile'
 import { replaceFile } from './replaceFile'
 
 // The memory dir is always supplied explicitly: the daemon passes the active vault's
@@ -494,13 +495,18 @@ export async function readNote(
     await ensureDir(dir)
     const ref = resolveRef(name, folder)
     const path = notePath(dir, ref.name, ref.folder)
-    const file = Bun.file(path)
-    if (!(await file.exists())) return null
-    return parseNoteText(toPosix(relative(dir, path)).replace(/\.md$/, ''), await file.text())
+    // something other than a file there, such as a named pipe, is no note
+    if (!(await isFileAt(path))) return null
+    return parseNoteText(toPosix(relative(dir, path)).replace(/\.md$/, ''), textOf(readPlainBytesSync(path)))
 }
+
+/** The text of a note's bytes: UTF-8, or UTF-16 where the mark at its start says so. */
+const textOf = (bytes: Buffer): string => bytes.toString(bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf16le' : 'utf8')
 
 /** The note `name`, folder-prefixed, as the text of its file says. */
 export const parseNoteText = (name: string, raw: string): MemoryNote => parseNoteFile(name, noMark(raw))
+
+const isFileAt = (path: string): Promise<boolean> => stat(path).then(at => at.isFile(), () => false)
 
 /** `raw` without a leading byte order mark, which would hide the frontmatter behind it. */
 const noMark = (raw: string) => raw.replace(/^\uFEFF/, '')
@@ -525,6 +531,15 @@ function appendBody(body: string, added: string): string {
     return `${old}${LIST_ITEM.test(last) && LIST_ITEM.test(added) ? '\n' : '\n\n'}${added}`
 }
 
+/** How a note reaches the disk. A process that works for an agent passes one that checks where each write lands. */
+export type NoteDisk = {
+    /** Gives the file at `path` new contents, the old ones whole until the new ones are there. */
+    replace: (path: string, text: string) => Promise<void>
+    remove: (path: string) => Promise<void>
+}
+
+const OWN_DISK: NoteDisk = { replace: replaceFile, remove: unlink }
+
 /**
  * Write (create or overwrite) a note. `name` may be folder-prefixed; pass
  * `folder` explicitly to override. With `append` the old body stays as it is and `content` goes under
@@ -537,18 +552,18 @@ export async function writeNote(
     content: string,
     dir: string = getMemoryDir(),
     folder?: string,
-    opts: { append?: boolean } = {},
+    opts: { append?: boolean; disk?: NoteDisk } = {},
 ): Promise<void> {
     await ensureDir(dir)
     const ref = resolveRef(name, folder)
     const path = notePath(dir, ref.name, ref.folder)
-    const old = await readFile(path, 'utf8').then(noMark, e => {
+    const old = await readPlain(path).then(noMark, e => {
         if ((e as NodeJS.ErrnoException).code === 'ENOENT') return ''
         throw e
     })
     const body = opts.append ? appendBody(rawBody(old), content) : content
     const serialized = `${serializeFrontmatter(frontmatter, unknownFrontmatter(old))}\n\n${body}\n`
-    await replaceFile(path, serialized)
+    await (opts.disk ?? OWN_DISK).replace(path, serialized)
 }
 
 /**
@@ -559,13 +574,13 @@ export async function deleteNote(
     name: string,
     dir: string = getMemoryDir(),
     folder?: string,
+    disk: NoteDisk = OWN_DISK,
 ): Promise<boolean> {
     await ensureDir(dir)
     const ref = resolveRef(name, folder)
     const path = notePath(dir, ref.name, ref.folder)
-    const file = Bun.file(path)
-    if (!(await file.exists())) return false
-    await unlink(path)
+    if (!(await isFileAt(path))) return false
+    await disk.remove(path)
     return true
 }
 

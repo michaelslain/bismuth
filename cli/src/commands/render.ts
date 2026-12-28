@@ -3,7 +3,8 @@
 // (POST /render/pdf); anywhere else it renders here. Either way the page loads only the files beside
 // it that the shell could read (renderAssets.ts) and public web addresses (core/src/render/renderPdf.ts).
 // An agent's page brings no file its vault's visibility hides from that agent.
-import { readFileSync, realpathSync, statSync } from 'node:fs'
+import { realpathSync, statSync } from 'node:fs'
+import { readPlainSync, readPlainBytesSync } from '../../../memory/src'
 import { dirname, join, resolve } from 'node:path'
 import type { CommandMap } from '../types'
 import { BOOLEAN_FLAGS, fail, flag, out, positionals } from '../args'
@@ -21,7 +22,7 @@ function readBeside(dir: string, real: Map<string, string>): (rel: string) => Ui
             const abs = realpathSync(join(dir, rel))
             if (!statSync(abs).isFile()) return undefined
             real.set(rel, abs)
-            return new Uint8Array(readFileSync(abs))
+            return new Uint8Array(readPlainBytesSync(abs))
         } catch {
             return undefined
         }
@@ -45,7 +46,7 @@ export const commands: CommandMap = {
             let html: string
             try {
                 page = realpathSync(named)
-                html = readFileSync(page, 'utf8')
+                html = readPlainSync(page)
             } catch {
                 return fail(`render pdf: cannot read ${file}`)
             }

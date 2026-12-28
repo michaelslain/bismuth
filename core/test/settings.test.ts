@@ -1,7 +1,7 @@
 import { tempDir } from './helpers'
 // core/test/settings.test.ts
 import { test, expect, describe, it, afterEach } from 'bun:test'
-import { writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { writeNote } from '../src/files'
 import { holdNote } from '../src/noteWriteLock'
@@ -9,6 +9,8 @@ import {
     readSettings,
     getVaultSchema,
     reconcileSettings,
+    setSettingInFile,
+    setSettingsInFile,
     unsetSettingInFile,
     readDaemonEnabledSync,
 } from '../src/settings'
@@ -323,7 +325,6 @@ test('serializeSettingsForFrontend omits the properties registry section', async
     expect(data.properties).toBeUndefined()
 })
 
-import { readFileSync } from 'node:fs'
 
 test('reconcile never fills missing keys — they read as their defaults instead', async () => {
     const vault = await emptyVault()
@@ -851,7 +852,6 @@ describe('reconcile prunes retired schema keys', () => {
     })
 })
 
-import { setSettingInFile } from '../src/settings'
 
 test('setSettingInFile updates a nested key, preserving siblings/comments/unknowns', async () => {
     const vault = await emptyVault()
@@ -1574,4 +1574,30 @@ describe('a section or file that lost its last key takes a typed line', () => {
         await unsetSettingInFile(flow.vault, ['homePage'])
         expect(flow.raw().trim()).toBe('# c')
     })
+})
+
+test('several settings are one write that no other writer comes between', async () => {
+    const vault = await emptyVault()
+    writeFileSync(join(vault, '.settings'), '# mine\n')
+    const text = () => readFileSync(join(vault, '.settings'), 'utf8')
+    const seen: string[] = []
+    const mine = setSettingsInFile(vault, [{ path: ['attachments', 'folder'], value: 'img' }, { path: ['daily'], value: 1 }], [{ folder: 'a', icon: 'Star' }], () => {
+        seen.push(text())
+        return () => void seen.push(text())
+    })
+    const other = setSettingInFile(vault, ['editor', 'vimMode'], true)
+    await Promise.all([mine, other])
+    expect(seen[0]).toBe('# mine\n')
+    expect(seen[1]).toContain('folder: img')
+    expect(seen[1]).toContain('Star')
+    expect(seen[1]).not.toContain('vimMode')
+    expect(text()).toContain('vimMode')
+})
+
+test('what several settings wrote is told of when the write fails too', async () => {
+    const vault = await emptyVault()
+    mkdirSync(join(vault, '.settings'))
+    let isDone = false
+    await expect(setSettingsInFile(vault, [{ path: ['attachments', 'folder'], value: 'img' }], [], () => () => void (isDone = true))).rejects.toThrow()
+    expect(isDone).toBe(true)
 })

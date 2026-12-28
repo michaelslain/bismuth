@@ -11,7 +11,6 @@ import {
     statSync,
     rmSync,
     readdirSync,
-    readFileSync,
 } from 'node:fs'
 import {
     parse,
@@ -25,7 +24,7 @@ import {
     isScalar,
     isSeq,
 } from 'yaml'
-import { lostSettingsLink } from '@bismuth/memory'
+import { lostSettingsLink, readPlainSync } from '@bismuth/memory'
 import { AppError } from './error'
 import { toPosix } from './posixPath'
 import { normalizeFolderKey } from './folderVisibility'
@@ -150,7 +149,7 @@ export function readDaemonEnabledSync(vault: string): boolean {
     try {
         const full = join(vault, SETTINGS_FILE)
         if (!existsSync(full)) return fallback
-        const parsed = parse(readFileSync(full, 'utf8')) as Record<
+        const parsed = parse(readPlainSync(full)) as Record<
             string,
             unknown
         > | null
@@ -879,7 +878,7 @@ function pruneRetiredKeys(doc: Document): boolean {
 export function retiredKeysPresent(vault: string): string[] {
     let doc: Document
     try {
-        doc = parseDocument(readFileSync(join(vault, SETTINGS_FILE), 'utf8'))
+        doc = parseDocument(readPlainSync(join(vault, SETTINGS_FILE)))
     } catch {
         return []
     }
@@ -1005,6 +1004,37 @@ export async function setSettingInFile(
         await writeSettled(vault, doc)
     })
 }
+
+/** {@link setSettingInFile} and {@link setFolderIcon} for several at once, as one write under one hold. `start` runs
+ *  before the first change to the file, and what it returns when the file is written, or the write failed: nobody else
+ *  writes the settings in between. */
+export async function setSettingsInFile(
+    vault: string,
+    settings: { path: string[]; value: unknown }[],
+    icons: { folder: string; icon: string }[],
+    start: () => () => void,
+): Promise<void> {
+    if (settings.length === 0 && icons.length === 0) return
+    await holdSettings(vault, async () => {
+        const done = start()
+        try {
+            await initializeSettings(vault)
+            await reconcilePass(vault, true)
+            const doc = parseDocument(await readNote(vault, SETTINGS_FILE))
+            if (doc.errors.length) return // corrupt: never clobber existing content
+            for (const { path, value } of [...settings, ...icons.map(({ folder, icon }) => ({ path: ['folderIcons', folder], value: icon }))]) {
+                openSections(doc, path.slice(0, -1))
+                doc.setIn(path, value)
+            }
+            await writeSettled(vault, doc)
+        } finally {
+            done()
+        }
+    })
+}
+
+/** Runs `work` while nobody else writes the settings of `vault`. */
+export const withSettingsHeld = <T>(vault: string, work: () => T): Promise<T> => holdSettings(vault, async () => work())
 
 /**
  * Remove the key at `path` from settings.yaml, and any parent map it empties (an emptied map is its

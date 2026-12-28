@@ -6,7 +6,8 @@
 // login, the searchPrompt.ts pattern, or one turn on the vault's `localModel` when that is on; the call sits behind `imageDescribeDeps.describe` so tests
 // never reach Claude.
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { readPlainSync, readPlainBytesSync } from '@bismuth/memory'
+import { existsSync, statSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -183,7 +184,7 @@ function tidy(text: string): string {
 
 function readCompanion(vault: string, companion: string): string {
     try {
-        return readFileSync(resolveInVault(vault, companion), 'utf8')
+        return readPlainSync(resolveInVault(vault, companion))
     } catch {
         return ''
     }
@@ -232,7 +233,7 @@ async function describeWith(
     const mediaType = MEDIA_TYPES[extOfPath(path)]
     if (!mediaType) return skip('unsupported')
 
-    const bytes = readFileSync(abs)
+    const bytes = readPlainBytesSync(abs)
     const hash = contentHash(bytes)
     if (!opts.force && fm.describedHash === hash && prior) return skip('unchanged')
 

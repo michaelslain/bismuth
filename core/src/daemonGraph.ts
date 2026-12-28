@@ -21,7 +21,8 @@
 //
 // Only crons/processes that EXIST as *.md files are included — stale `.last-fired` entries with
 // no backing file (e.g. a renamed/removed cron) are dropped.
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync } from 'node:fs'
+import { readPlainSync } from '@bismuth/memory'
 import { join } from 'node:path'
 import { daemonMachineDir } from './daemon'
 import {
@@ -79,7 +80,7 @@ export interface DaemonSnapshot {
 function identityBlurb(home: string): string {
     try {
         const { body } = parseFrontmatter(
-            readFileSync(join(home, 'identity.md'), 'utf8'),
+            readPlainSync(join(home, 'identity.md')),
         )
         const line = body
             .split('\n')

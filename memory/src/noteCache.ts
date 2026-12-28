@@ -1,7 +1,8 @@
 import { constants } from 'node:fs'
-import { lstat, open } from 'node:fs/promises'
+import { lstat } from 'node:fs/promises'
 import { listNotes, memoryNotePath, parseNoteRef, parseNoteText } from './graph'
 import type { MemoryNote } from './graph'
+import { openPlain } from './plainFile'
 
 /** Which file, in which state: size and `mtimeMs` alone are easily given to another file. */
 export type NoteVersion = { dev: number; ino: number; ctimeMs: number; mtimeMs: number; size: number }
@@ -16,7 +17,7 @@ const caches = new Map<string, Map<string, LoadedNote>>()
 /** The note at `path` with the version of the file it was read from, through one open file: a path looked up twice may
  *  lead to two files. Null when it is gone, or is a link. */
 async function readVersion(ref: string, path: string): Promise<LoadedNote | null> {
-    const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)).catch(() => null)
+    const file = await openPlain(path, constants.O_NOFOLLOW ?? 0).catch(() => null)
     if (!file) return null
     try {
         const { dev, ino, ctimeMs, mtimeMs, size } = await file.stat()

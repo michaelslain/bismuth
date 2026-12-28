@@ -1,28 +1,31 @@
 // Put back and redo of a daemon run: real scratch vaults, the real recorder builds every record.
 // Each test would fail if a person's words were lost, merged badly or overwritten.
-import { test, expect, afterEach } from 'bun:test'
+import { test, expect, afterEach, spyOn } from 'bun:test'
 import {
     existsSync,
     lstatSync,
     mkdirSync,
     readFileSync,
     readdirSync,
+    realpathSync,
     renameSync,
     rmSync,
     symlinkSync,
     utimesSync,
     writeFileSync,
 } from 'node:fs'
+import * as fsp from 'node:fs/promises'
 import { join } from 'node:path'
 import { tempDir } from './helpers'
 import { personalGit, restoreGit } from './support/personalGit'
 import { commitVault } from '../src/backup'
 import { startRunRecorder } from '../src/daemonRuns/recorder'
-import { gitRaw, readBlob, readRun, runsDir, writeBlob, writeRun } from '../src/daemonRuns/store'
+import { gitRaw, inRuns, readBlob, readRun, runsDir, writeBlob, writeRun } from '../src/daemonRuns/store'
 import { redoRun, undoHooks, undoRun } from '../src/daemonRuns/undo'
 import { clearRecordings, recordingEnded } from '../src/daemonRuns/userWrites'
 import { runWritePaths } from '../src/daemonRuns/writePaths'
 import { moveEntry } from '../src/files'
+import { guardOutsideWrites, unguardOutsideWrites } from '../src/outsideWrite'
 import { manifestKey, readManifest, writeManifest } from '../src/gcal/manifest'
 import { moveEntrySynced } from '../src/gcal/moveSynced'
 import type { RunRecord } from '../src/daemonRuns/types'
@@ -35,6 +38,7 @@ useSpawnBudget()
 afterEach(() => {
     restoreGit()
     delete undoHooks.afterFile
+    unguardOutsideWrites()
 })
 
 function put(root: string, rel: string, data: string | Uint8Array): void {
@@ -1297,4 +1301,90 @@ test('`check` judges the very record that is applied, and a refusal writes nothi
     expect(redone.changed).toEqual(['a.md'])
     expect(seen).toEqual([['a.md'], ['a.md']])
     expect(tree(vault)).toEqual({ 'a.md': 'a1\n', 'b.md': 'b0\n' })
+})
+
+/** Has `swap` run once the folder of a file that is put back was looked at, right before the file is written. */
+function betweenLookAndWrite(folder: string, swap: () => void) {
+    const mkdir = fsp.mkdir
+    let isDone = false
+    return spyOn(fsp, 'mkdir').mockImplementation((async (path: string, opts: object) => {
+        const made = await mkdir(path, opts)
+        if (path === folder && !isDone) {
+            isDone = true
+            swap()
+        }
+        return made
+    }) as typeof mkdir)
+}
+
+for (const place of ['outside', 'inside'] as const)
+    test(`an agent's put back writes nothing where a folder leads that a script swapped for a link (${place})`, async () => {
+        const vault = realpathSync(await vaultWith({ 'notes/a.md': 'before\n', 'notes/gone.md': 'gone\n', 'other/keep.md': 'x\n' }))
+        const id = await recorded(vault, () => {
+            put(vault, 'notes/a.md', 'after\n')
+            rmSync(join(vault, 'notes/gone.md'))
+        })
+        const to = place === 'outside' ? realpathSync(tempDir('outside-')) : join(vault, 'other')
+        writeFileSync(join(to, 'a.md'), 'after\n')
+        const before = readdirSync(to).sort()
+        guardOutsideWrites({ vaults: [vault] })
+        const looked = betweenLookAndWrite(join(vault, 'notes'), () => {
+            renameSync(join(vault, 'notes'), join(vault, 'notes-was'))
+            symlinkSync(to, join(vault, 'notes'))
+        })
+        try {
+            const res = await undoRun(vault, id, { asUser: false })
+            expect(res.changed).toEqual([])
+            expect(res.left.map(l => l.path).sort()).toEqual(['notes/a.md', 'notes/gone.md'])
+        } finally {
+            looked.mockRestore()
+        }
+        expect(readdirSync(to).sort()).toEqual(before)
+        expect(read(to, 'a.md')).toBe('after\n')
+        expect(read(vault, 'notes-was/a.md')).toBe('after\n')
+    })
+
+test("an agent's put back puts a file and a memory note back, and leaves nothing beside them", async () => {
+    const vault = await vaultWith({ 'notes/a.md': 'before\n', 'notes/gone.md': 'gone\n' }, { 'm.md': 'known\n' })
+    const id = await recorded(vault, () => {
+        put(vault, 'notes/a.md', 'after\n')
+        rmSync(join(vault, 'notes/gone.md'))
+        put(vault, '.daemon/memory/m.md', 'changed\n')
+    })
+    guardOutsideWrites({ vaults: [vault] })
+    const res = await undoRun(vault, id, { asUser: false })
+    expect(res.left).toEqual([])
+    expect([read(vault, 'notes/a.md'), read(vault, 'notes/gone.md'), read(vault, '.daemon/memory/m.md')]).toEqual(['before\n', 'gone\n', 'known\n'])
+    expect(readdirSync(join(vault, 'notes')).sort()).toEqual(['a.md', 'gone.md'])
+    expect(readdirSync(runsDir(join(vault, '.daemon')))).toEqual([`${id}.json`])
+})
+
+test("an agent's put back keeps its record and its lock in the vault", async () => {
+    const vault = await vaultWith({ 'a.md': 'before\n' })
+    const id = await recorded(vault, () => put(vault, 'a.md', 'after\n'))
+    const out = tempDir('outside-')
+    const runs = runsDir(join(vault, '.daemon'))
+    renameSync(runs, join(out, 'runs'))
+    symlinkSync(join(out, 'runs'), runs)
+    guardOutsideWrites({ vaults: [vault] })
+    await expect(undoRun(vault, id, { asUser: false })).rejects.toMatchObject({ code: 'OUTSIDE_VAULT' })
+    expect(readdirSync(join(out, 'runs'))).toEqual([`${id}.json`])
+    expect(read(vault, 'a.md')).toBe('after\n')
+})
+
+// Windows moves no folder a process stands in
+test.skipIf(process.platform === 'win32')('a record in a .daemon kept elsewhere as a whole stays in its folder when a script swaps that', () => {
+    const vault = realpathSync(tempDir('vault-'))
+    const [kept, out] = [realpathSync(tempDir('kept-')), realpathSync(tempDir('outside-'))]
+    const runs = join(kept, 'logs/runs')
+    mkdirSync(runs, { recursive: true })
+    symlinkSync(kept, join(vault, '.daemon'))
+    guardOutsideWrites({ vaults: [vault] })
+    inRuns(join(vault, '.daemon'), 'r.json', at => {
+        renameSync(runs, `${runs}-was`)
+        symlinkSync(out, runs)
+        writeFileSync(at, '{}')
+    })
+    expect(readdirSync(out)).toEqual([])
+    expect(readdirSync(`${runs}-was`)).toEqual(['r.json'])
 })

@@ -1,4 +1,4 @@
-import { join, dirname, basename, isAbsolute, relative, resolve, sep } from 'node:path'
+import { join, dirname, basename, relative, resolve, sep } from 'node:path'
 import { keepingFileId } from './fileId'
 import {
     mkdirSync,
@@ -23,6 +23,7 @@ import { access, open, readdir, stat } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
 import { parseFrontmatter } from './frontmatter'
 import { createError } from './error'
+import { checkPlain, NO_WAIT } from '@bismuth/memory'
 import type { TreeEntry } from './graph'
 import { mapWithConcurrency } from './concurrency'
 import { BASE_EXT, isBasePath, readBaseConfigRaw } from './bases/baseFile'
@@ -41,8 +42,7 @@ import {
 } from './fileKinds'
 import { isPageState, PAGE_STATE } from './daemonPages'
 import { assertKeptKnown, isKeptOurs, isKeptUnknown } from './keptFolder'
-import { isThroughLinkToProtected, isLinkToProtected, isStrayLink } from './strayLink'
-import { leadsTo } from './visibility'
+import { isInLinkedDaemon, isThroughLinkToProtected, isLinkToProtected, isStrayLink } from './strayLink'
 import { RefusedMove, renameGuarded, type BeforeRename } from './guardedRename'
 
 /** Resolve a vault-relative path to an absolute path, throwing if it escapes the vault root. */
@@ -404,7 +404,9 @@ export async function listTree(
 }
 
 export async function readNote(root: string, rel: string): Promise<string> {
-    return await Bun.file(resolveInVault(root, rel)).text()
+    const full = resolveInVault(root, rel)
+    checkPlain(full)
+    return await Bun.file(full).text()
 }
 
 /** True if `rel` exists in the vault. Path-traversal-checked like every other accessor here —
@@ -417,7 +419,7 @@ export function fileExists(root: string, rel: string): boolean {
 function startsWithBom(full: string): boolean {
     let fd: number
     try {
-        fd = openSync(full, 'r')
+        fd = openSync(full, constants.O_RDONLY | NO_WAIT)
     } catch {
         return false
     }
@@ -486,9 +488,9 @@ export async function readBinary(
     root: string,
     rel: string,
 ): Promise<Uint8Array> {
-    return new Uint8Array(
-        await Bun.file(resolveInVault(root, rel)).arrayBuffer(),
-    )
+    const full = resolveInVault(root, rel)
+    checkPlain(full)
+    return new Uint8Array(await Bun.file(full).arrayBuffer())
 }
 
 /** Write raw bytes whole or not at all (atomicWrite.ts), so a reader never sees a half-written file. */
@@ -595,14 +597,6 @@ function releaseHeldLocksOnExit(): void {
             }
         }
     })
-}
-
-/** Whether `path` is in a `.daemon` that the person keeps elsewhere as a whole, with no other link on the way. */
-function isInLinkedDaemon(root: string, path: string): boolean {
-    const daemon = join(root, '.daemon')
-    const rel = relative(daemon, path)
-    if (rel.startsWith('..') || isAbsolute(rel) || !lstatSync(daemon, { throwIfNoEntry: false })?.isSymbolicLink()) return false
-    return leadsTo(dirname(path)) === join(leadsTo(daemon), dirname(rel))
 }
 
 /** Runs `fn` while holding an exclusive lock on `rel`, shared by every process on the machine. The

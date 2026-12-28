@@ -1,6 +1,6 @@
 import { tempDir } from './helpers'
-import { test, expect } from 'bun:test'
-import { existsSync, utimesSync, writeFileSync } from 'node:fs'
+import { describe, test, expect } from 'bun:test'
+import { existsSync, mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { $ } from 'bun'
 import { backupSettled, commitVault, ensureRepo, gitEnv, scheduleBackup } from '../src/backup'
@@ -114,4 +114,27 @@ test('an old index.lock stays while a git process works in the vault', async () 
         holder.kill()
         await holder.exited
     }
+})
+
+describe.skipIf(process.platform === 'win32')('a named pipe in the place of a file git reads', () => {
+    test('stops the snapshot with its name, in any folder of the vault', async () => {
+        for (const rel of ['.gitignore', 'in/deep/.gitattributes', '.git/info/exclude']) {
+            const vault = tempDir('bismuth-bk-pipe-')
+            await ensureRepo(vault)
+            mkdirSync(join(vault, 'in/deep'), { recursive: true })
+            rmSync(join(vault, rel), { force: true })
+            expect(Bun.spawnSync(['mkfifo', join(vault, rel)]).exitCode).toBe(0)
+            await expect(commitVault(vault, 'snap')).rejects.toThrow(`${rel}" is a named pipe`)
+        }
+    })
+
+    test('stops nothing where git does not look, nor does a link to an empty device', async () => {
+        const vault = tempDir('bismuth-bk-pipe-')
+        mkdirSync(join(vault, 'node_modules/p'), { recursive: true })
+        writeFileSync(join(vault, '.gitignore'), 'node_modules\n')
+        symlinkSync('/dev/null', join(vault, '.gitattributes'))
+        expect(Bun.spawnSync(['mkfifo', join(vault, 'node_modules/p/.gitignore'), join(vault, 'pipe.md')]).exitCode).toBe(0)
+        expect(await commitVault(vault, 'snap')).toBe(true)
+        expect(await tracked(vault)).toEqual(['.gitattributes', '.gitignore'])
+    })
 })

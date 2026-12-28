@@ -3,8 +3,8 @@
 // `~/.bismuth/cache/summaries/<sha1(vault)>.jsonl`, the last line for a path winning. Kept apart from
 // the writer so the embedder's chunk headers (vaultEmbed.ts) read it without pulling in a backend.
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readPlainSync, readPlain } from '@bismuth/memory'
+import { existsSync } from 'node:fs'
 import { bismuthHome, vaultCacheKey } from './bismuthHome'
 
 export type SummaryPoint = { text: string; line: number; quote: string }
@@ -49,7 +49,7 @@ function parseLines(raw: string): Map<string, NoteSummary> {
 /** Every stored summary by vault-relative path; the last line for a path wins. Empty when none. */
 export async function loadSummaries(vault: string, file = summariesFile(vault)): Promise<Map<string, NoteSummary>> {
     try {
-        return parseLines(await readFile(file, 'utf-8'))
+        return parseLines(await readPlain(file))
     } catch {
         return new Map()
     }
@@ -58,7 +58,7 @@ export async function loadSummaries(vault: string, file = summariesFile(vault)):
 /** The same, read synchronously: the embedder builds chunk headers inside a synchronous step. */
 export function loadSummariesSync(vault: string, file = summariesFile(vault)): Map<string, NoteSummary> {
     try {
-        return existsSync(file) ? parseLines(readFileSync(file, 'utf-8')) : new Map()
+        return existsSync(file) ? parseLines(readPlainSync(file)) : new Map()
     } catch {
         return new Map()
     }

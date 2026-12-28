@@ -5,6 +5,7 @@
 // to a safe default. (daemon.ts keeps its own name-based, null-returning JSON reader,
 // whose error contract differs.)
 import { readFileSync } from 'node:fs'
+import { readPlainSync } from '@bismuth/memory'
 import { join } from 'node:path'
 import { parseFrontmatter } from './frontmatter'
 
@@ -59,7 +60,7 @@ export function parseJsonObj(text: string): Record<string, unknown> | null {
 /** Read + JSON-parse a file, returning {} on any failure (missing/malformed). */
 export function readJsonObj(path: string): Record<string, unknown> {
     try {
-        return parseJsonObj(readFileSync(path, 'utf8')) ?? {}
+        return parseJsonObj(readPlainSync(path)) ?? {}
     } catch {
         return {}
     }
@@ -68,7 +69,7 @@ export function readJsonObj(path: string): Record<string, unknown> {
 /** Parse a cron/process `*.md`'s frontmatter, returning {} on any failure. */
 export function readFrontmatter(path: string): Record<string, unknown> {
     try {
-        return parseFrontmatter(readFileSync(path, 'utf8')).data
+        return parseFrontmatter(readPlainSync(path)).data
     } catch {
         return {}
     }

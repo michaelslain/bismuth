@@ -1,15 +1,17 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import * as fs from 'node:fs'
-import { constants, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { constants, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createFileAtomic, replaceFileAtomic, writeFileAtomic, writeFileAtomicSync } from '../src/atomicWrite'
 import { atChecked, openAt, writeChecked } from '../src/checkedWrite'
-import { createBinary, writeNote } from '../src/files'
+import { appendBinary, createBinary, writeNote } from '../src/files'
 import { appendJot } from '../src/jot'
 import { holdNote } from '../src/noteWriteLock'
-import { blockedWrite, guardOutsideWrites, unguardOutsideWrites } from '../src/outsideWrite'
+import { blockedWrite, guardOutsideWrites, namesInVaults, unguardOutsideWrites } from '../src/outsideWrite'
 import { allowAlways, outsideWritesFile } from '../src/outsideWriteStore'
 import { makeVault, tempDir } from './helpers'
+
+const isWindows = process.platform === 'win32'
 
 afterEach(() => unguardOutsideWrites())
 
@@ -21,9 +23,25 @@ function led() {
     guardOutsideWrites({ vaults: [vault] })
     const swap = () => {
         symlinkSync(out, join(vault, 'next'))
+        if (isWindows) unlinkSync(join(vault, 'D')) // which has no rename over a link
         renameSync(join(vault, 'next'), join(vault, 'D'))
     }
     return { vault, out, swap }
+}
+
+/** Runs `script` beside the test until it is stopped, once it has printed a line. It knows `vault` and `out`. */
+async function flip(script: string, vault: string, out: string) {
+    const code = `const { linkSync, symlinkSync, renameSync, rmSync, unlinkSync } = require('node:fs')
+                  const [vault, out] = process.argv.slice(-2)
+                  ${script}`
+    const child = Bun.spawn([process.execPath, '-e', code, vault, out], { stdout: 'pipe', stderr: 'inherit' })
+    await child.stdout.getReader().read()
+    return {
+        stop: async () => {
+            child.kill()
+            await child.exited
+        },
+    }
 }
 
 describe('a link led elsewhere after its write was checked', () => {
@@ -55,25 +73,15 @@ describe('a link led elsewhere after its write was checked', () => {
     test('while a script leads it back and forth, no kind of write ever lands outside', async () => {
         const { vault, out } = led()
         writeFileSync(join(out, 'a.md'), 'kept\n')
-        const flipper = Bun.spawn(
-            [
-                process.execPath,
-                '-e',
-                `const { symlinkSync, renameSync, rmSync } = require('node:fs')
-                 const [vault, out] = process.argv.slice(-2)
-                 for (let i = 0; ; i++) {
-                     rmSync(vault + '/next', { force: true })
-                     symlinkSync(i % 2 ? out : 'in', vault + '/next')
-                     renameSync(vault + '/next', vault + '/D')
-                     if (i === 0) console.log('on')
-                 }`,
-                vault,
-                out,
-            ],
-            { stdout: 'pipe', stderr: 'inherit' },
-        )
+        const flipper = await flip(`
+            for (let i = 0; ; i++) {
+                rmSync(vault + '/next', { force: true })
+                symlinkSync(i % 2 ? out : 'in', vault + '/next')
+                if (process.platform !== 'win32') renameSync(vault + '/next', vault + '/D')
+                else try { unlinkSync(vault + '/D'); renameSync(vault + '/next', vault + '/D') } catch {} // held open by the other side
+                if (i === 0) console.log('on')
+            }`, vault, out)
         try {
-            await flipper.stdout.getReader().read()
             const writes: ((i: number) => unknown)[] = [
                 () => writeNote(vault, 'D/a.md', 'x\n'),
                 i => createBinary(vault, `D/b${i}.png`, new Uint8Array([1])),
@@ -96,11 +104,106 @@ describe('a link led elsewhere after its write was checked', () => {
                 }
             expect(done).toBeGreaterThan(0)
         } finally {
-            flipper.kill()
-            await flipper.exited
+            await flipper.stop()
         }
         expect(readdirSync(out)).toEqual(['a.md'])
         expect(readFileSync(join(out, 'a.md'), 'utf8')).toBe('kept\n')
+    }, 20_000)
+})
+
+describe('a file in the vault that has a second name outside it', () => {
+    /** Every kind of write, on a file `name` of the vault that holds `old\n`, with what it holds afterwards. */
+    const kinds: [string, (vault: string, name: string) => unknown, string][] = [
+        ['a note is saved', (v, n) => writeNote(v, n, 'new\n'), 'new\n'],
+        ['a file is replaced', (v, n) => replaceFileAtomic(join(v, n), 'new\n'), 'new\n'],
+        ['a file is written', (v, n) => writeChecked(join(v, n), 'new\n'), 'new\n'],
+        ['text is added', (v, n) => writeChecked(join(v, n), 'new\n', { flag: 'a' }), 'old\nnew\n'],
+        ['a jot is added', (v, n) => appendJot(v, n, 'new'), 'old\n- new\n'],
+        ['bytes are added', (v, n) => appendBinary(v, n, new TextEncoder().encode('new\n'), 4), 'old\nnew\n'],
+    ]
+    for (const [what, write, holds] of kinds)
+        test(`${what}: the one outside keeps its text`, async () => {
+            const { vault, out } = led()
+            writeFileSync(join(out, 'rc'), 'old\n', { mode: 0o640 })
+            linkSync(join(out, 'rc'), join(vault, 'in/l.md'))
+            linkSync(join(out, 'rc'), join(vault, 'in/second.md'))
+            await write(vault, 'in/l.md')
+            expect(readFileSync(join(vault, 'in/l.md'), 'utf8')).toBe(holds)
+            expect(readFileSync(join(out, 'rc'), 'utf8')).toBe('old\n')
+            if (!isWindows) expect(statSync(join(vault, 'in/l.md')).mode & 0o777).toBe(0o640)
+            expect(readdirSync(join(vault, 'in')).sort()).toEqual(['a.md', 'l.md', 'second.md'])
+        })
+
+    test('the settings of the vault under another name are not written by that name', async () => {
+        const { vault } = led()
+        writeFileSync(join(vault, '.settings'), 'a: 1\n')
+        linkSync(join(vault, '.settings'), join(vault, 'in/l.md'))
+        await writeNote(vault, 'in/l.md', 'a: 2\n')
+        expect(readFileSync(join(vault, '.settings'), 'utf8')).toBe('a: 1\n')
+        expect(readFileSync(join(vault, 'in/l.md'), 'utf8')).toBe('a: 2\n')
+    })
+
+    test('a script that renames its folder meanwhile does not have the one name counted twice', async () => {
+        const { vault, out } = led()
+        const [first, last] = [0, 39].map(n => join(vault, `d${n}`)) as [string, string]
+        for (let i = 0; i < 40; i++) {
+            mkdirSync(join(vault, `d${i}`))
+            for (let j = 0; j < 60; j++) writeFileSync(join(vault, `d${i}/f${j}`), '')
+        }
+        mkdirSync(join(first, 'in'))
+        writeFileSync(join(out, 'rc'), 'old\n')
+        linkSync(join(out, 'rc'), join(first, 'in/x.md'))
+        const flipper = await flip(`
+            for (let i = 0; ; i++) {
+                for (const [a, b] of [['d0', 'd39'], ['d39', 'd0']]) {
+                    try { renameSync(vault + '/' + a + '/in', vault + '/' + b + '/in') } catch {}
+                    Bun.sleepSync(Math.random() * 8)
+                }
+                if (i === 1) console.log('on')
+            }`, vault, out)
+        let most = 0
+        try {
+            const stat = statSync(join(out, 'rc'), { bigint: true })
+            for (const until = Date.now() + 3000; Date.now() < until; ) {
+                try {
+                    most = Math.max(most, namesInVaults(stat))
+                } catch (e) {
+                    expect(String(e)).toContain('led elsewhere')
+                }
+            }
+        } finally {
+            await flipper.stop()
+        }
+        expect(most).toBe(1)
+        expect(existsSync(last)).toBe(true)
+    }, 20_000)
+
+    test('while a script puts it there and takes it away, nothing is written outside', async () => {
+        const { vault, out } = led()
+        writeFileSync(join(out, 'rc'), 'old\n')
+        const flipper = await flip(`
+            for (let i = 0; ; i++) {
+                rmSync(vault + '/in/l.md', { force: true })
+                if (i % 2) try { linkSync(out + '/rc', vault + '/in/l.md') } catch {}
+                if (i === 1) console.log('on')
+            }`, vault, out)
+        let done = 0
+        try {
+            const until = Date.now() + 1500
+            for (let i = 0; Date.now() < until; i++)
+                for (const [, write] of kinds) {
+                    try {
+                        await write(vault, 'in/l.md')
+                        done++
+                    } catch {
+                        // it was taken away meanwhile
+                    }
+                }
+        } finally {
+            await flipper.stop()
+        }
+        expect(done).toBeGreaterThan(0)
+        expect(readFileSync(join(out, 'rc'), 'utf8')).toBe('old\n')
     }, 20_000)
 })
 
@@ -170,7 +273,7 @@ describe('a write for an agent that fails halfway', () => {
         expect(readdirSync(join(vault, 'in'))).toEqual(['a.md'])
     })
 
-    test('leaves the old text whole, or no file, and nothing beside it', async () => {
+    test.skipIf(isWindows)('leaves the old text whole, or no file, and nothing beside it', async () => {
         const { vault } = led()
         const script = `
             const { replaceFileAtomic, createFileAtomic } = await import(${JSON.stringify(join(import.meta.dir, '../src/atomicWrite'))})
@@ -197,7 +300,8 @@ describe('what a write for an agent keeps', () => {
         await replaceFileAtomic(file, 'one')
         expect(readFileSync(second, 'utf8')).toBe('one')
         await replaceFileAtomic(join(vault, 'in/run.sh'), 'z')
-        expect([readFileSync(join(vault, 'in/run.sh'), 'utf8'), statSync(join(vault, 'in/run.sh')).mode & 0o777]).toEqual(['z', 0o750])
+        expect(readFileSync(join(vault, 'in/run.sh'), 'utf8')).toBe('z')
+        if (!isWindows) expect(statSync(join(vault, 'in/run.sh')).mode & 0o777).toBe(0o750)
         expect(readdirSync(join(vault, 'in')).sort()).toEqual(['a.md', 'b.md', 'run.sh'])
     })
 

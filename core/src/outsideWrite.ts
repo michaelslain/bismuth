@@ -7,13 +7,14 @@
 //
 // The check throws before anything is written and never waits for an answer, since a writer may hold the note. The
 // command ends, the person is asked, and on a yes the command runs again (cli/src/outsideWrite.ts).
-import { lstatSync, readlinkSync, realpathSync, statSync } from 'node:fs'
+import { lstatSync, readdirSync, readlinkSync, realpathSync, statSync, type BigIntStats } from 'node:fs'
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import { createError } from './error'
 import { allowOnce, commandPrint, isAlwaysAllowed, takeOnce, type Command } from './outsideWriteStore'
 import { toPosix } from './posixPath'
 import { followed, namesProtected, protectedPlaces } from './strayLink'
 import { readRegisteredVaultRoots } from './vaultRegistry'
+import { standIn } from './standIn'
 import { AGENT_PROTECTED_PATHS } from './visibility'
 
 export type OutsideWrite = {
@@ -291,6 +292,7 @@ function verdict(abs: string, opts: CheckOptions, kept = keptPlaces()): Verdict 
     const landing = landingOf(path, replaces)
     if (landing === null) throw circle(path)
     // no yes is for that
+    if (own && opts.notes && kept().some(k => k.places.some(p => isWithin(landing, p)))) throw offLimits()
     if (own ? landsInAnother(path, root!, landing, kept()) : landsOffLimits(path, root, landing, opts, kept())) throw offLimits()
     const passes: Verdict = { landing }
     if (guard!.filled.some(f => isWithin(landing, f))) return passes
@@ -316,6 +318,8 @@ export type CheckOptions = {
     ahead?: boolean
     /** For a writer that also keeps Bismuth's own files, whose place no command names: only a path in a vault is checked. */
     own?: boolean
+    /** With `own`, for the notes of the memory: none is one of the files that decide what a vault hides, or runs. */
+    notes?: boolean
     /** For a command that is there to write the definitions of processes: they are off-limits to every other. */
     keeps?: boolean
     /** The vault that a place outside is written for, whose person is asked: without it, the first vault. */
@@ -406,6 +410,45 @@ export function fillFolder(folder: string): void {
     if (!guard) return
     const landing = landingOf(resolve(folder), false)
     if (landing !== null) guard.filled.push(landing)
+}
+
+/** How many names the file `stat` tells of has in the vaults of this process, none that a link leads to. A name that
+ *  decides what a vault hides, or runs, is not counted: nothing is written there by another name. None in a process that
+ *  works for the person, or when a folder cannot be looked into. A name is known by the folder it is in and not by its
+ *  path, as a script that renames the folder meanwhile has one name met at two paths. Throws when this process stands
+ *  in another folder afterwards. */
+export function namesInVaults(stat: BigIntStats): number {
+    const found = new Set<string>()
+    const idOf = (at: BigIntStats) => `${at.dev}:${at.ino}`
+    const from = idOf(statSync('.', { bigint: true }))
+    const look = (root: string, dir: string): void => {
+        const folders = standIn(dir, real => {
+            // a link put in the place of the folder leads out of the vault
+            if (!isWithin(real, root)) return undefined
+            const here = idOf(statSync('.', { bigint: true }))
+            const inner: string[] = []
+            for (const e of readdirSync('.', { withFileTypes: true })) {
+                const path = join(real, e.name)
+                if (e.isDirectory()) inner.push(path)
+                else if (e.isFile() && !namesProtected(relative(root, path))) {
+                    const at = lstatSync(e.name, { bigint: true, throwIfNoEntry: false })
+                    if (at && idOf(at) === idOf(stat)) found.add(`${here}/${e.name}`)
+                }
+            }
+            return inner
+        })
+        if (!folders) throw new Error(`${dir} is not there any more`)
+        for (const folder of folders) look(root, folder)
+    }
+    let count = 0
+    try {
+        for (const root of new Set((guard?.roots ?? []).map(r => realpathSync.native(r)))) look(root, root)
+        count = found.size
+    } catch {
+        // a folder that cannot be looked into: no name is counted
+    }
+    if (idOf(statSync('.', { bigint: true })) !== from) throw movedMeanwhile('.')
+    return count
 }
 
 /** Runs `work` with nothing checked: its writes are Bismuth's own. */

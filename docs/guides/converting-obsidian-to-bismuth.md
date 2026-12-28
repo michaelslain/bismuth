@@ -99,6 +99,7 @@ bismuth card decks --vault "$OUT" --pretty               # one deck per flashcar
 ## Failure modes
 
 - If you treat exit code `0` as a clean conversion, decide items go unread; they are listed only in the report.
+- If the import stops, for example because the disk is full, it takes back everything it wrote: the copy, the report and its changes to `.settings`. The message says why. Run the same command again once that is fixed. A file that something else changed in the meantime stays, and the message names it. An import that is killed takes nothing back: empty the output folder before the next run.
 - If a base filters on `#x`, it matches nothing. The tag filter is `file.hasTag("x")`, and tags are case-sensitive in Bismuth (`#Foo` is not `#foo`).
 - If a filter calls a function Bismuth does not define, `bismuth base validate` still passes and the function evaluates to nothing, so a filter on it matches no rows. Check names against `docs/bases/functions.md`.
 - If a base is left as a `.base` file, Bismuth never reads it. The command converts every `.base` file that parses; one that does not is listed under Needs a decision.

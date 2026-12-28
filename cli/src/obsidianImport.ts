@@ -1,32 +1,20 @@
 // `bismuth import obsidian`: copy an Obsidian vault, apply every fixed rewrite in memory, write the
 // result and a conversion report beside it. The converters are pure (core/src/obsidianImport/);
 // this file does all the I/O.
-import {
-    constants,
-    copyFileSync,
-    existsSync,
-    lstatSync,
-    mkdirSync,
-    readdirSync,
-    mkdtempSync,
-    readFileSync,
-    realpathSync,
-    rmSync,
-    statSync,
-    utimesSync,
-} from 'node:fs'
+import { existsSync, lstatSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fail } from './args'
-import { renameWithRetrySync, tmpPath } from '../../core/src/atomicWrite'
-import { atChecked, writeChecked } from '../../core/src/checkedWrite'
+import { openSource, putCopy, putText, type FileTimes, type Source } from './importCopy'
+import { whyStopped } from '../../core/src/diskError'
+import { AppError } from '../../core/src/error'
 import { checkOffLimits, checkOutsideWrite, fillFolder, wouldLeave } from '../../core/src/outsideWrite'
 import { namesProtected } from '../../core/src/strayLink'
 import { cliGateChannel, mayCopyFrom } from '../../core/src/visibilityCliGate'
 import { todayISO } from '../../core/src/dates'
 import { validateBaseText } from './baseValidate'
 import { isBaseText } from '../../core/src/bases/baseFile'
-import { setFolderIcon, setSettingInFile } from '../../core/src/settings'
+import { setSettingsInFile, withSettingsHeld } from '../../core/src/settings'
 import { migrateContent } from '../../core/src/taskMigrate'
 import { extractTasks } from '../../core/src/taskParse'
 import { findQueryFences, migrateQueryBody } from '../../core/src/bases/migrateQueries'
@@ -39,6 +27,7 @@ import { scanUnconverted } from '../../core/src/obsidianImport/scan'
 import { mapSettings } from '../../core/src/obsidianImport/settings'
 import { collectVaultTags, normalizeTags } from '../../core/src/obsidianImport/tags'
 import { convertTasks } from '../../core/src/obsidianImport/tasks'
+import { WrittenFiles } from '../../core/src/writtenFiles'
 import type {
     FileEdit,
     ImportContext,
@@ -74,56 +63,51 @@ function realPathOfPlanned(p: string): string {
     return join(realpathSync.native(cur), ...rest)
 }
 
-function walk(root: string, symlinks: string[], dir = ''): string[] {
+function walk(source: Source, symlinks: string[], dir = ''): string[] {
     const out: string[] = []
-    for (const e of readdirSync(join(root, dir), { withFileTypes: true })) {
+    for (const e of source.list(dir)) {
         const rel = dir ? `${dir}/${e.name}` : e.name
         if (!dir && SKIP_TOP.has(e.name)) continue
         if (e.isSymbolicLink()) symlinks.push(rel)
-        else if (e.isDirectory()) out.push(...walk(root, symlinks, rel))
+        else if (e.isDirectory()) out.push(...walk(source, symlinks, rel))
         else if (e.isFile()) out.push(rel)
     }
     return out.sort()
 }
 
-function readJson(path: string, opened: string[]): Record<string, unknown> | null {
-    opened.push(path)
-    try {
-        const v = JSON.parse(readFileSync(path, 'utf8'))
-        return v && typeof v === 'object' && !Array.isArray(v) ? v : null
-    } catch {
-        return null
-    }
-}
-
-/** `opened` gets each path read, which a link may lead anywhere. */
-function readObsidianConfig(src: string, opened: string[]): ObsidianConfig {
-    const dir = join(src, '.obsidian')
-    const snippets = join(dir, 'snippets')
-    opened.push(join(dir, 'community-plugins.json'), snippets)
-    if (existsSync(snippets)) opened.push(...readdirSync(snippets).map(f => join(snippets, f)))
+/** `opened` gets each place read, which a link may lead anywhere. */
+function readObsidianConfig(source: Source, opened: string[]): { config: ObsidianConfig; snippets: string[] } {
+    const dir = join(source.root, '.obsidian')
+    const snippets = source.namesLinked(join(dir, 'snippets'), opened).filter(f => f.endsWith('.css')).sort()
     const present = existsSync(dir)
-    let plugins: string[] = []
-    try {
-        const v = JSON.parse(readFileSync(join(dir, 'community-plugins.json'), 'utf8'))
-        if (Array.isArray(v)) plugins = v.filter((x): x is string => typeof x === 'string')
-    } catch {
-        /* absent or malformed: no plugins */
+    const read = (path: string): unknown => {
+        try {
+            return JSON.parse(source.readLinked(path, opened))
+        } catch {
+            return null // absent or malformed
+        }
     }
+    const readJson = (path: string) => {
+        const v = read(path)
+        return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null
+    }
+    const listed = read(join(dir, 'community-plugins.json'))
+    const plugins = Array.isArray(listed) ? listed.filter((x): x is string => typeof x === 'string') : []
     const pluginData: Record<string, unknown> = {}
     for (const id of plugins) {
-        const d = readJson(join(dir, 'plugins', id, 'data.json'), opened)
+        const d = readJson(join(dir, 'plugins', id, 'data.json'))
         if (d) pluginData[id] = d
     }
-    return {
+    const config = {
         present,
         plugins,
-        app: readJson(join(dir, 'app.json'), opened),
-        dailyNotes: readJson(join(dir, 'daily-notes.json'), opened),
-        templates: readJson(join(dir, 'templates.json'), opened),
-        appearance: readJson(join(dir, 'appearance.json'), opened),
+        app: readJson(join(dir, 'app.json')),
+        dailyNotes: readJson(join(dir, 'daily-notes.json')),
+        templates: readJson(join(dir, 'templates.json')),
+        appearance: readJson(join(dir, 'appearance.json')),
         pluginData,
     }
+    return { config, snippets }
 }
 
 function apply(files: VaultText, edits: FileEdit[]): void {
@@ -142,18 +126,15 @@ function freeReportName(out: string, srcFiles: string[]): string {
     }
 }
 
-/** Copies a file to `to`, whole or not at all, and not through a link that a script puts there. */
-function copyChecked(from: string, to: string): void {
-    atChecked(to, {}, at => {
-        const tmp = tmpPath(at)
-        try {
-            copyFileSync(from, tmp, constants.COPYFILE_EXCL)
-            renameWithRetrySync(tmp, at)
-        } catch (e) {
-            rmSync(tmp, { force: true })
-            throw e
-        }
-    })
+/** Removes what an import wrote in `target`, while no other writer of the settings there is at work. */
+async function takeBack(target: string, written: WrittenFiles): Promise<string[]> {
+    let left: string[] | undefined
+    const undo = () => (left ??= written.undoFiles())
+    // the lock is a file, which a full disk may have no room for
+    if (existsSync(join(target, '.settings'))) await withSettingsHeld(target, undo).catch(undo)
+    undo()
+    written.undoFolders()
+    return left ?? []
 }
 
 const taskCount = (files: VaultText) =>
@@ -182,9 +163,10 @@ export async function importObsidian(
 
     // read
     const symlinks: string[] = []
-    let srcFiles = walk(src, symlinks)
+    const source = openSource(src, channel !== undefined)
+    let srcFiles = walk(source, symlinks)
     const configFiles: string[] = []
-    const config = readObsidianConfig(src, configFiles)
+    const { config, snippets } = readObsidianConfig(source, configFiles)
     // before anything found there is copied or named, in a dry run too
     if (channel && !(await mayCopyFrom(src, [...srcFiles.map(p => join(src, p)), ...configFiles], channel)))
         fail(`refused: ${src} holds files that are off-limits to AI sessions. Ask the person to run the import themselves`)
@@ -200,9 +182,11 @@ export async function importObsidian(
         push('defaults', 'plugins', '.git', "the source's git history is not copied; Bismuth starts its own snapshot history in the new vault")
     push('lossy', 'settings', '', 'file creation dates are the import time; modified dates are kept')
     const files: VaultText = new Map()
+    const times = new Map<string, FileTimes>()
     for (const p of srcFiles) {
         if (!isText(p)) continue
-        const raw = readFileSync(join(src, p), 'utf8')
+        const { text: raw, times: at } = source.read(p)
+        times.set(p, at)
         const text = raw.includes('\r') ? raw.replace(/\r\n?/g, '\n') : raw
         if (text !== raw) push('defaults', 'syntax', p, 'CRLF line endings converted to LF')
         files.set(p, text)
@@ -229,10 +213,8 @@ export async function importObsidian(
         push('converted', 'settings', '.settings', `folder icon ${f.folder} = ${f.icon} (from the icon folder plugin data)`)
     if (existsSync(join(src, '.obsidian', 'hotkeys.json')))
         push('lossy', 'settings', '.obsidian/hotkeys.json', 'hotkeys.json: no automatic mapping to keybindings')
-    const snippets = join(src, '.obsidian', 'snippets')
-    if (existsSync(snippets))
-        for (const f of readdirSync(snippets).filter(f => f.endsWith('.css')).sort())
-            push('lossy', 'settings', `.obsidian/snippets/${f}`, 'css snippet is not imported, port its rules to a theme by hand')
+    for (const f of snippets)
+        push('lossy', 'settings', `.obsidian/snippets/${f}`, 'css snippet is not imported, port its rules to a theme by hand')
 
     // converters
     for (const step of [
@@ -254,9 +236,9 @@ export async function importObsidian(
     const beside = `${out}.conversion-report.md`
     const reportPath = !opts.dryRun && wouldLeave(beside) ? join(out, freeReportName(out, srcFiles)) : beside
     // the folder as a whole, then each file, which a link already in it could lead elsewhere, and the report
+    // a settings write may also turn the dream cron on, in these
+    const settings = ['.settings', '.daemon/crons/dream.md', '.daemon/crons/.seed-enabled.json']
     if (!opts.dryRun) {
-        // a settings write may also turn the dream cron on, in these
-        const settings = ['.settings', '.daemon/crons/dream.md', '.daemon/crons/.seed-enabled.json']
         checkOffLimits(settings.map(p => join(out, p)))
         checkOutsideWrite(out, { ahead: true })
         fillFolder(out)
@@ -264,32 +246,24 @@ export async function importObsidian(
     }
     const target = opts.dryRun ? mkdtempSync(join(tmpdir(), 'bismuth-import-dry-')) : out
     if (opts.dryRun) fillFolder(target)
-    const keepDate = (p: string, from: string) => {
-        try {
-            const st = statSync(join(src, from))
-            utimesSync(join(target, p), st.atime, st.mtime)
-        } catch {
-            /* no source file to take a date from: keep the import time */
-        }
+    // a converted base has the date of the file it was made from; one with no source file has the import's
+    const timesOf = (p: string) => times.get(p) ?? times.get(p.replace(/\.jsonl$/, ''))
+    const written = new WrittenFiles()
+    const put = (path: string, write: () => void) => {
+        written.makeDir(dirname(path))
+        const done = written.start(path)
+        write()
+        done()
     }
-    const sources = new Set(srcFiles)
-    const dateSource = (p: string) =>
-        sources.has(p) ? p : p.endsWith('.base.jsonl') ? p.replace(/\.jsonl$/, '') : p
     try {
-        mkdirSync(target, { recursive: true })
-        if (!opts.dryRun)
-            for (const p of binaries) {
-                mkdirSync(dirname(join(target, p)), { recursive: true })
-                copyChecked(join(src, p), join(target, p))
-                keepDate(p, p)
-            }
-        for (const [p, text] of files) {
-            mkdirSync(dirname(join(target, p)), { recursive: true })
-            writeChecked(join(target, p), text)
-            keepDate(p, dateSource(p))
-        }
-        for (const s of mapped.settings) await setSettingInFile(target, s.path, s.value)
-        for (const f of mapped.folderIcons) await setFolderIcon(target, f.folder, f.icon)
+        written.makeDir(target)
+        written.mayMake(['.daemon', '.daemon/locks', '.daemon/crons'].map(p => join(target, p)))
+        if (!opts.dryRun) for (const p of binaries) put(join(target, p), () => putCopy(source, p, join(target, p)))
+        for (const [p, text] of files) put(join(target, p), () => putText(join(target, p), text, timesOf(p)))
+        await setSettingsInFile(target, mapped.settings, mapped.folderIcons, () => {
+            const settled = settings.map(p => written.start(join(target, p)))
+            return () => settled.forEach(done => done())
+        })
         // validation, on the in-memory copy that is about to be written
         const failures: string[] = []
         const fail1 = (area: 'validation', path: string, detail: string) => {
@@ -330,8 +304,18 @@ export async function importObsidian(
         const report = renderReport({ source: src, out, inventory: inv, items })
         const validation = { ok: failures.length === 0, failures: failures.length }
         if (opts.dryRun) return { out, reportPath: null, report, counts, validation }
-        writeChecked(reportPath, report)
+        put(reportPath, () => putText(reportPath, report))
         return { out, reportPath, report, counts, validation }
+    } catch (e) {
+        const left = opts.dryRun ? [] : await takeBack(target, written)
+        // a refusal goes on as it is: the person may be asked, and the command run again
+        if (e instanceof AppError && left.length === 0) throw e
+        const rest = opts.dryRun
+            ? ''
+            : left.length === 0
+              ? '. All it had written was removed again, and nothing else changed'
+              : `. What it had written was removed again, except for ${left.join(', ')}`
+        throw new AppError('IMPORT_STOPPED', `import stopped: ${whyStopped(e)}${rest}`, 500)
     } finally {
         if (opts.dryRun) rmSync(target, { recursive: true, force: true })
     }

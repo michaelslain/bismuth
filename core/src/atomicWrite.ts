@@ -2,12 +2,12 @@
 // The ONE temp-then-rename write. A reader (the daemon, the CLI, a second core) racing the writer
 // sees either the old file or the new one, never a torn half. The caller owns `mkdir` of the parent
 // dir and any try/catch — this throws on failure, after removing its tmp file.
-import { closeSync, constants, copyFileSync, existsSync, fchmodSync, fsyncSync, ftruncateSync, linkSync, lstatSync, openSync, realpathSync, writeFileSync, renameSync, unlinkSync } from 'node:fs'
-import { chmod, copyFile, link, lstat, open, rename as fsRename, stat, unlink } from 'node:fs/promises'
+import { closeSync, constants, copyFileSync, existsSync, fchmodSync, fsyncSync, ftruncateSync, linkSync, lstatSync, openSync, realpathSync, writeFileSync, unlinkSync } from 'node:fs'
+import { chmod, copyFile, link, lstat, open, stat, unlink } from 'node:fs/promises'
 import { createError } from './error'
-import { basename, dirname, join } from 'node:path'
-import { createHash, randomBytes } from 'node:crypto'
-import { atChecked, openAt } from './checkedWrite'
+import { dirname } from 'node:path'
+import { atChecked, knowMade, openAt, ownsEveryName } from './checkedWrite'
+import { renameWithRetry, renameWithRetrySync, tmpPath } from './tmpFile'
 import { worksForAgent, type CheckOptions } from './outsideWrite'
 
 export type AtomicWriteOptions = {
@@ -24,75 +24,7 @@ export type AtomicWriteOptions = {
 /** The check of a writer that Bismuth's own files go through too, and whose callers check a path a command names. */
 const OWN: CheckOptions = { replaces: true, own: true }
 
-// Windows refuses a rename over a file another process holds open, for a moment: a virus scanner,
-// the search indexer, a reader mid-read. It reports EPERM (sometimes EACCES or EBUSY). The hold is
-// short, so retry briefly with backoff, then fail with the original error. Elsewhere a rename over
-// an open file succeeds, so those platforms never retry and never wait.
-const RENAME_RETRY_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
-const RENAME_RETRY_DELAYS_MS = [10, 20, 40, 80, 160, 320]
-
-export type RenameRetryOptions = {
-    platform?: NodeJS.Platform
-    delaysMs?: number[]
-}
-
-const retryable = (e: unknown, platform: NodeJS.Platform): boolean =>
-    platform === 'win32' && RENAME_RETRY_CODES.has((e as NodeJS.ErrnoException)?.code ?? '')
-
-function sleepSync(ms: number): void {
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
-}
-
-export function renameWithRetrySync(
-    from: string,
-    to: string,
-    rename: (from: string, to: string) => void = renameSync,
-    opts: RenameRetryOptions = {},
-): void {
-    const platform = opts.platform ?? process.platform
-    const delays = opts.delaysMs ?? RENAME_RETRY_DELAYS_MS
-    for (let i = 0; ; i++) {
-        try {
-            return rename(from, to)
-        } catch (e) {
-            const delay = delays[i]
-            if (delay === undefined || !retryable(e, platform)) throw e
-            sleepSync(delay)
-        }
-    }
-}
-
-export async function renameWithRetry(
-    from: string,
-    to: string,
-    rename: (from: string, to: string) => Promise<void> = fsRename,
-    opts: RenameRetryOptions = {},
-): Promise<void> {
-    const platform = opts.platform ?? process.platform
-    const delays = opts.delaysMs ?? RENAME_RETRY_DELAYS_MS
-    for (let i = 0; ; i++) {
-        try {
-            return await rename(from, to)
-        } catch (e) {
-            const delay = delays[i]
-            if (delay === undefined || !retryable(e, platform)) throw e
-            await new Promise(r => setTimeout(r, delay))
-        }
-    }
-}
-
-/** Stands for a file's name in its temp file's, whatever case or accent form it is spelled in. */
-export function tmpKey(name: string): string {
-    return createHash('sha1').update(name.normalize('NFC').toUpperCase()).digest('hex').slice(0, 16)
-}
-
-/** Random, so concurrent writes to one file never share a tmp and no script can put a link at the name first.
- *  Dot-prefixed in the destination's directory, so the vault tree walk (which skips dot-entries) never lists a tmp
- *  file. Short whatever the file is called, so a name as long as the disk allows can still be saved. In digits:
- *  `daemonRuns/userWrites.ts` and the doctor know a tmp file by its form. */
-export function tmpPath(file: string): string {
-    return join(dirname(file), `.${tmpKey(basename(file))}.${process.pid}.${randomBytes(8).readBigUInt64BE()}.tmp`)
-}
+export { renameWithRetry, renameWithRetrySync, tmpKey, tmpPath, type RenameRetryOptions } from './tmpFile'
 
 export function writeFileAtomicSync(
     file: string,
@@ -201,13 +133,16 @@ function replaceKeeping(name: string, data: string | Uint8Array, opts: { mustExi
             closeSync(fd)
         }
     }
-    if (old.nlink > 1 || !old.isFile()) return overwrite(name)
+    // a second name in the vault keeps the same text; one outside it keeps the old text, and this one gets a file of its own
+    if (!old.isFile() || (old.nlink > 1 && ownsEveryName(name))) return overwrite(name)
     const tmp = tmpPath(name)
     const mode = old.mode & 0o7777
     try {
         try {
-            if (process.platform === 'darwin') copyFileSync(name, tmp, constants.COPYFILE_FICLONE_FORCE | constants.COPYFILE_EXCL)
-            else closeSync(openSync(tmp, 'wx', mode | 0o200))
+            if (process.platform === 'darwin') {
+                copyFileSync(name, tmp, constants.COPYFILE_FICLONE_FORCE | constants.COPYFILE_EXCL)
+                knowMade(tmp)
+            } else closeSync(openAt(tmp, true, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, mode | 0o200))
             const fd = openAt(tmp, true, constants.O_RDONLY)
             try {
                 fchmodSync(fd, mode | 0o200)
@@ -228,7 +163,7 @@ function replaceKeeping(name: string, data: string | Uint8Array, opts: { mustExi
 }
 
 /** Opens a tmp file made here again, and nothing that a script has put in its place: a link is not followed. */
-const TMP_AGAIN = constants.O_WRONLY | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0)
+const TMP_AGAIN = constants.O_RDWR | (constants.O_NOFOLLOW ?? 0)
 
 /** Sets the mode of a tmp file made here, no link followed. Windows changes it by name. */
 async function chmodTmp(tmp: string, mode: number): Promise<void> {
@@ -245,6 +180,7 @@ async function chmodTmp(tmp: string, mode: number): Promise<void> {
 async function writeTmp(tmp: string, data: string | Uint8Array, opts: AtomicWriteOptions, again?: { mode: number }): Promise<void> {
     const fh = await open(tmp, again ? TMP_AGAIN : 'wx', opts.mode)
     try {
+        if (again) await fh.truncate() // not a flag of the open: Windows refuses it without O_CREAT
         await fh.writeFile(data)
         if (again) await (process.platform === 'win32' ? chmod(tmp, again.mode) : fh.chmod(again.mode))
         if (opts.sync) await fh.sync()

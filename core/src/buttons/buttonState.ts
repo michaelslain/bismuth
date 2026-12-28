@@ -3,7 +3,8 @@
 // Core's half of a daemon button press: the sidecar store at <vault>/.daemon/buttons/.state and the
 // trigger the daemon polls at .daemon/buttons/.triggers. Mirrors daemonPages.ts. Core writes only
 // `working`; the daemon writes `done` / `failed`. Server-only (node:fs), unlike buttonBlock.ts.
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
+import { readPlainSync } from '@bismuth/memory'
 import { join, relative, resolve, isAbsolute } from 'node:path'
 import { checkOutsideWrite } from '../outsideWrite'
 import { readDaemonEnabledSync } from '../settings'
@@ -68,7 +69,7 @@ export function pressButton(vault: string, req: PressRequest): PressResult {
         const inside = rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
         if (inside && existsSync(full)) {
             try {
-                markdown = readFileSync(full, 'utf8')
+                markdown = readPlainSync(full)
             } catch {
                 markdown = ''
             }

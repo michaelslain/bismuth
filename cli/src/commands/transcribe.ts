@@ -4,6 +4,8 @@ import type { CommandMap } from '../types'
 import { BOOLEAN_FLAGS, bool, fail, flag, out, positionals, requireVault } from '../args'
 import { stdinText } from '../stdin'
 import { companionPathFor } from '../../../core/src/fileKinds'
+import { resolveInVault } from '../../../core/src/files'
+import { checkPlain } from '../../../memory/src'
 import { createError } from '../../../core/src/error'
 import { writeTranscriptPage } from '../../../core/src/transcript'
 import {
@@ -92,6 +94,7 @@ export const commands: CommandMap = {
             // A hidden page reads exactly like a missing one for an agent.
             const entries = await agentDenyEntries(vault)
             requireVisibleFile(vault, entries, file, 'transcribe')
+            checkPlain(resolveInVault(vault, file)) // an engine is another program, which would wait on a named pipe
             // --progress: one JSON line per page state change on stderr; Ctrl-C stops the run.
             const progress = bool(args, 'progress')
             const ctrl = new AbortController()

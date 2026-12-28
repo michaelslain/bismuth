@@ -6,7 +6,7 @@
 // seeded by an async listing that runs off the boot path, so a large vault does not hold the
 // event loop at boot. An event that lands before the seed does is a first sighting: structural,
 // exactly as createPresenceTracker treats the other files.
-import { readFile } from 'node:fs/promises'
+import { readPlain } from '@bismuth/memory'
 import { join } from 'node:path'
 import { listBases } from '../files'
 import { mapWithConcurrency } from '../concurrency'
@@ -66,7 +66,7 @@ export function createBaseIndex(opts: BaseIndexOptions): BaseIndex {
                     fingerprints.seed(
                         rel,
                         extractFingerprint(
-                            await readFile(join(opts.vault, rel), 'utf8'),
+                            await readPlain(join(opts.vault, rel)),
                         ),
                     )
                 } catch {

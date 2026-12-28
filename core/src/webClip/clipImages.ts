@@ -1,8 +1,10 @@
 // Saves the pictures a clipped page shows into the vault, so the note keeps them when the site
 // removes them. A picture that does not download stays linked to the web, as it would be without
 // this step: a save never fails because of a picture.
-import { lstat, mkdir, unlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
+import { createFileAtomic } from '../atomicWrite'
+import { removeChecked } from '../checkedWrite'
 import { stripCode } from '../wikilinks'
 import { fetchImage, IMAGE_TYPES, type FetchedImage } from './fetchPage'
 import { removeMade } from '../newNoteFile'
@@ -141,7 +143,12 @@ export async function keepImages(
     const written: string[] = []
     let firstMade: string | undefined
     const undo = async () => {
-        for (const rel of written) await unlink(resolve(vault, rel)).catch(() => {})
+        for (const rel of written)
+            try {
+                removeChecked(resolve(vault, rel))
+            } catch {
+                // gone already, or its folder leads elsewhere by now
+            }
         await removeMade(absFolder, firstMade)
     }
     const stem = pictureStem(opts.name)
@@ -162,12 +169,7 @@ export async function keepImages(
                 const file = `${stem}-${n}.${ext}`
                 const rel = opts.folder ? `${opts.folder}/${file}` : file
                 if (!opts.writable(rel)) break
-                try {
-                    await writeFile(resolve(absFolder, file), image.bytes, { flag: 'wx' })
-                } catch (e) {
-                    if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue
-                    throw e
-                }
+                if (!(await createFileAtomic(resolve(absFolder, file), image.bytes, { check: { replaces: true } }))) continue
                 written.push(rel)
                 // An address with a space would end the markdown image early; the app also finds a
                 // picture by its file name alone.

@@ -1,11 +1,12 @@
 // Saving a page's pictures into the vault: each distinct picture once, named after the note, never
 // over an existing file; a picture that fails stays linked, and a failed save leaves nothing.
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { makeVault } from '../helpers'
 import { saveClip, saveClipDeps } from '../../src/webClip/saveClip'
 import { clipImagesDeps, keepImages, pictureStem } from '../../src/webClip/clipImages'
+import { guardOutsideWrites, unguardOutsideWrites } from '../../src/outsideWrite'
 import type { PageNote } from '../../src/webClip/pageToNote'
 
 const realSave = { ...saveClipDeps }
@@ -123,7 +124,7 @@ test('an agent keeps the pictures linked when it cannot see the attachments fold
     expect(readdirSync(join(v, 'attachments'))).toEqual(['n.png'])
 })
 
-test('a note that cannot be written takes its pictures away again', async () => {
+test.skipIf(process.platform === 'win32')('a note that cannot be written takes its pictures away again', async () => {
     const v = makeVault({ '.settings': 'clip:\n  images: download\n' })
     mkdirSync(join(v, 'clippings'))
     chmodSync(join(v, 'clippings'), 0o500)
@@ -222,4 +223,33 @@ test('pictures still coming when time is up stay linked', async () => {
 test('a picture stem has no characters a markdown address would break on', () => {
     expect(pictureStem('Why (not) "this" 50% off')).toBe('Why-not-this-50-off')
     expect(pictureStem('   ')).toBe('picture')
+})
+
+test("for an agent, a folder that turns into a link as a picture is written gets nothing where it leads", async () => {
+    const out = realpathSync(makeVault({}))
+    const v = realpathSync(makeVault({}))
+    guardOutsideWrites({ vaults: [v] })
+    const swap = () => {
+        renameSync(join(v, 'pics'), join(v, 'pics-was'))
+        symlinkSync(out, join(v, 'pics'))
+    }
+    let asked = 0
+    try {
+        const urls = ['one', 'two'].map(n => `![x](https://cdn.e.com/${n}.png)`).join(' ')
+        const kept = await keepImages(v, urls, {
+            pageUrl: 'https://e.com/post',
+            folder: 'pics',
+            name: 'A page',
+            writable: () => {
+                // the first is written, and then the folder is led elsewhere
+                if (++asked === 2) swap()
+                return true
+            },
+        })
+        expect(asked).toBe(2)
+        expect(kept.written).toEqual([])
+    } finally {
+        unguardOutsideWrites()
+    }
+    expect(readdirSync(out)).toEqual([])
 })

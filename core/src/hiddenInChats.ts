@@ -12,7 +12,8 @@
 //
 // What it misses is listed for the user in docs/vault/visibility.md ("Which past chats can an agent search?").
 import { homedir } from 'node:os'
-import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { readPlainSync, readPlainBytesSync } from '@bismuth/memory'
+import { lstatSync, readdirSync, statSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
 import { linesOf } from '../../memory/src/logLines'
 import { walkDir } from './files'
@@ -181,7 +182,7 @@ export function hiddenText(e: DenyEntry): string | null {
         if (st.isDirectory()) return null
         // Linux's sandbox puts a device over a denied file, which reads as empty.
         if (!st.isFile()) throw new HiddenUnreadableError()
-        bytes = readFileSync(e.abs)
+        bytes = readPlainBytesSync(e.abs)
     } catch (err) {
         if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw new HiddenUnreadableError()
         // A link whose target is away still hides what is there. Deleted since the walk: nothing to quote.
@@ -356,7 +357,7 @@ function* recordsOf(log: ChatLog): Generator<LogRecord> {
 function* recordsIn(file: string): Generator<LogRecord> {
     if (!file.endsWith('.jsonl')) {
         // Read whatever its bytes: `cat Private/*` saves pictures and notes in one file.
-        yield { content: readFileSync(file, 'utf8') }
+        yield { content: readPlainSync(file) }
         return
     }
     for (const line of linesOf(file)) {
@@ -507,7 +508,7 @@ export async function chatsHoldingHidden(
         if (pace.due()) await pace.rest()
         if (!TEXT_EXT.has(extname(f.name).toLowerCase())) continue
         try {
-            Runs.find(readFileSync(join(vault, f.rel), 'utf8'), [[runs, explain], [lines, explain]])
+            Runs.find(readPlainSync(join(vault, f.rel)), [[runs, explain], [lines, explain]])
         } catch {
             // Unreadable: its words stay unexplained, and the chat stays withheld.
         }

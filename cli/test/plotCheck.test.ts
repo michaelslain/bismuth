@@ -118,3 +118,8 @@ test("an agent's plot check never reads a hidden note's row or a hidden base", a
         { line: 12, error: 'no base called Sealed' },
     ])
 }, 40_000)
+
+test.skipIf(process.platform === 'win32')("a spec is taken from the shell's own pipe", async () => {
+    const proc = Bun.spawn(['sh', '-c', 'printf %s "$0" | bun "$1" plot check /dev/stdin', BAR, join(import.meta.dir, '../src/index.ts')], { stdout: 'pipe', stderr: 'pipe' })
+    expect(await new Response(proc.stdout).text()).toContain('"plots":1')
+}, 30_000)

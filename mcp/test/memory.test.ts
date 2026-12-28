@@ -1,4 +1,4 @@
-import { test, expect, beforeEach, afterEach, afterAll, describe } from 'bun:test'
+import { test, expect, beforeEach, afterEach, afterAll, describe, spyOn } from 'bun:test'
 import { loadAllNotes } from '@bismuth/memory'
 import { tempDir, sweepTempDirs } from './tempDirs'
 import {
@@ -8,9 +8,12 @@ import {
     existsSync,
     readdirSync,
     realpathSync,
+    renameSync,
     symlinkSync,
 } from 'node:fs'
 import { join } from 'node:path'
+import * as memory from '@bismuth/memory'
+import { guardOutsideWrites, unguardOutsideWrites } from '../../core/src/outsideWrite'
 import {
     memoryDir,
     resolveVaultRoot,
@@ -521,6 +524,11 @@ describe('remember on a note that is already there', () => {
         expect(readFileSync(file(), 'utf8')).toMatch(/^---\ntype: person\n/)
     })
 
+    test('a note another program saved in UTF-16 is read as its text', async () => {
+        writeFileSync(file(), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(OLD, 'utf16le')]))
+        expect((await memory.readNote('alice', dir))?.frontmatter.type).toBe('person')
+    })
+
     test('a name that carries its folder is the same note', async () => {
         await remember({ name: 'n1', folder: 'fo', content: '- one' }, dir)
         await expect(remember({ name: 'fo/n1', folder: 'fo', content: '- two' }, dir)).rejects.toThrow(/"fo\/n1" already exists/)
@@ -546,5 +554,69 @@ describe('remember on a note that is already there', () => {
         const old = body()
         await run(['--name', 'alice', '--content', '- sings', '--mode', 'append', '--memory', dir])
         expect(body()).toBe(`${old}- sings\n`)
+    })
+})
+
+describe('a memory folder that a script leads elsewhere while a note is written', () => {
+    /** A vault with a note in its memory, and a folder outside that holds one of the same name. */
+    function led() {
+        const vault = realpathSync(tempDir('bismuth-memory-led-'))
+        const out = realpathSync(tempDir('bismuth-memory-out-'))
+        writeVaultSettings(vault, true)
+        const dir = join(vault, '.daemon', 'memory')
+        mkdirSync(dir, { recursive: true })
+        for (const at of [dir, out]) writeFileSync(join(at, 'n.md'), '---\ntype: fact\ntags: []\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n\nold\n')
+        const swap = () => {
+            renameSync(dir, `${dir}-was`)
+            symlinkSync(out, dir)
+        }
+        return { vault, out, dir, swap }
+    }
+
+    /** Runs `call` as an agent, with `swap` once its last look at the note is over. */
+    async function whileSwapped(vault: string, swap: () => void, call: () => Promise<unknown>) {
+        guardOutsideWrites({ vaults: [vault] })
+        const readNote = memory.readNote
+        const looked = spyOn(memory, 'readNote').mockImplementation(async (...args) => {
+            const note = await readNote(...args)
+            swap()
+            return note
+        })
+        try {
+            await expect(call()).rejects.toThrow('only the person can allow')
+        } finally {
+            looked.mockRestore()
+            unguardOutsideWrites()
+        }
+    }
+
+    test('remember writes nothing there', async () => {
+        const { vault, out, dir, swap } = led()
+        const before = readFileSync(join(out, 'n.md'), 'utf8')
+        await whileSwapped(vault, swap, () => remember({ name: 'n', content: 'new', mode: 'replace' }, dir))
+        expect(readFileSync(join(out, 'n.md'), 'utf8')).toBe(before)
+        expect(readdirSync(out)).toEqual(['n.md'])
+    })
+
+    test('forget deletes nothing there', async () => {
+        const { vault, out, dir, swap } = led()
+        await whileSwapped(vault, swap, () => forget({ name: 'n' }, dir))
+        expect(readdirSync(out)).toEqual(['n.md'])
+    })
+
+    test('no note is written or forgotten among the processes of the vault, over a link to them', async () => {
+        const { vault, dir } = led()
+        const processes = join(vault, '.daemon', 'processes')
+        mkdirSync(processes)
+        writeFileSync(join(processes, 'p.md'), '---\ncommand: x\n---\n')
+        symlinkSync(processes, join(dir, 'sub'))
+        guardOutsideWrites({ vaults: [vault] })
+        try {
+            await expect(remember({ name: 'sub/new', content: 'x' }, dir)).rejects.toThrow('off-limits')
+            await expect(forget({ name: 'sub/p' }, dir)).rejects.toThrow('off-limits')
+        } finally {
+            unguardOutsideWrites()
+        }
+        expect(readdirSync(processes)).toEqual(['p.md'])
     })
 })

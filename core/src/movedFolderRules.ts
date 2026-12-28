@@ -6,11 +6,10 @@
 // The order keeps a hidden folder hidden at every moment. The entries are written under the new path
 // before the folder moves and taken off the old path after it has, so a crash in between leaves a rule
 // too many, never one too few. A rule that cannot be written stops the move.
-import { lstatSync, readFileSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { lstatSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { parse, Pair, YAMLMap, isAlias, isCollection, isMap, isNode, isScalar, parseDocument, type Document, type Node } from 'yaml'
-import { lostSettingsLink, readVaultSettingsDoc, SETTINGS_SHAPES } from '@bismuth/memory'
+import { lostSettingsLink, readVaultSettingsDoc, SETTINGS_SHAPES, readPlainSync, readPlain } from '@bismuth/memory'
 import { areApart, foldCase, joiningFold, meet, nameFoldFor, type NameFold } from './diskNames'
 import { AppError } from './error'
 import { readNote, resolveInVault, writeNote } from './files'
@@ -162,7 +161,7 @@ function diskMove(vault: string, from: string, to: string): FolderMove {
 /** Whether moving `from` to `to` writes the vault's settings. */
 export function moveWritesSettings(vault: string, from: string, to: string): boolean {
     try {
-        const config = parse(readFileSync(join(vault, SETTINGS_FILE), 'utf8'))
+        const config = parse(readPlainSync(join(vault, SETTINGS_FILE)))
         return !!config && typeof config === 'object' && hasFolderRules(config, diskMove(vault, from, to), nameFoldFor(vault))
     } catch {
         return false // no settings, none that parse, or a path the move itself refuses
@@ -252,7 +251,7 @@ async function readSettingsToCarry(vault: string): Promise<Settings | null> {
     } catch (e) {
         if (lostSettingsLink(vault)) throw notCarried(e)
         for (const shape of SETTINGS_SHAPES) {
-            const text = await readFile(join(vault, shape), 'utf8').catch(err =>
+            const text = await readPlain(join(vault, shape)).catch(err =>
                 ['ENOENT', 'ENOTDIR', 'EISDIR'].includes(err?.code) ? '' : null,
             )
             if (text === null || text.includes('folderVisibility')) throw notCarried(e)

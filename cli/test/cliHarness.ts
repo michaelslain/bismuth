@@ -201,3 +201,14 @@ export function mockUpdateServer(
         stop: () => server.stop(true),
     }
 }
+
+/** Runs an import with no file allowed over `kb`, which stands in for a full disk: the system refuses the write. */
+export async function onSmallDisk(kb: number, args: string[], channel?: string) {
+    const proc = Bun.spawn(['sh', '-c', `ulimit -f ${kb * 2}; exec bun "$@"`, 'sh', join(import.meta.dir, '../src/index.ts'), 'import', ...args], {
+        env: { ...process.env, BISMUTH_AGENT_CHANNEL: channel },
+        stdout: 'pipe',
+        stderr: 'pipe',
+    })
+    const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()])
+    return { code, stderr }
+}

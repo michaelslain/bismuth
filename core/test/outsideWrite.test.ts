@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { bismuthHome } from '../src/bismuthHome'
 import { appendBinary, deleteEntry, moveEntry, writeNote } from '../src/files'
 import { appendJot } from '../src/jot'
@@ -405,7 +405,7 @@ describe('what the person allowed', () => {
         expect(isAlwaysAllowed(vault, join(out, 'x/y.md'))).toBe(true)
         expect(isAlwaysAllowed(vault, `${out}-2/x.md`)).toBe(false)
         expect(isAlwaysAllowed(makeVault({}), join(out, 'x.md'))).toBe(false)
-        expect(allowedPlaces(vault)).toEqual([`${out}/`])
+        expect(allowedPlaces(vault)).toEqual([out + sep])
         expect(forgetPlace(vault, out)).toBe(true)
         expect(isAlwaysAllowed(vault, join(out, 'x.md'))).toBe(false)
     })
@@ -427,6 +427,12 @@ describe('what the person allowed', () => {
         expect(() => run(join(out, 'x'))).toThrow('outside the vault')
         allowOnce(vault, print, [join(other, 'x')])
         run(join(other, 'x'))
+    })
+
+    test.skipIf(process.platform !== 'win32')('a folder on another drive can be allowed, and lets nothing on a third one through', () => {
+        const vault = makeVault({})
+        allowAlways(vault, 'Y:\\notes', true)
+        expect(['Y:\\notes\\a.md', 'Y:\\a.md', 'Z:\\notes\\a.md'].map(p => isAlwaysAllowed(vault, p))).toEqual([true, false, false])
     })
 
     test('always for a file is not for what a folder there would hold', () => {
