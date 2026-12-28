@@ -1,6 +1,6 @@
 // A `links` row's `file` is the REAL note the problem is in. Every write below would be keyed off
 // `row.file.path` and corrupt, move or trash that note, so each must reach the api zero times.
-import { afterAll, afterEach, beforeAll, expect, mock, test } from 'bun:test'
+import { afterEach, expect, mock, test } from 'bun:test'
 import { createSignal } from 'solid-js'
 import type { BaseConfig, ResultGroup, Row, ViewConfig, ViewResult } from '../../../core/src/bases/types'
 import { placeholderFile } from '../../../core/src/bases/types'
@@ -21,11 +21,6 @@ const originalBase = apiBase()
 afterEach(() => setTransport(httpTransport(originalBase)))
 
 /** Records every request the api makes. */
-// a rename tells the open tabs and the tree
-const realWindow = globalThis.window
-beforeAll(() => void (globalThis.window = new EventTarget() as unknown as Window & typeof globalThis))
-afterAll(() => void (globalThis.window = realWindow))
-
 function install(calls: string[]): void {
     const nope = () => Promise.reject(new Error('not stubbed'))
     setTransport({
@@ -127,7 +122,14 @@ test('rowWrites: rename, property edit and delete write nothing for a problem ro
 test('rowWrites: the same calls DO write for a note row (the guard is the difference)', async () => {
     const calls: string[] = []
     install(calls)
-    await commitRename(note('a'), view, 'Other')
+    // a rename tells the open tabs and the tree. Only here: a module first loaded beside a window reads its address
+    const realWindow = globalThis.window
+    globalThis.window = new EventTarget() as unknown as Window & typeof globalThis
+    try {
+        await commitRename(note('a'), view, 'Other')
+    } finally {
+        globalThis.window = realWindow
+    }
     await commitDelete(note('a'))
     expect(calls).toContain('/move')
     expect(calls).toContain('/delete')
