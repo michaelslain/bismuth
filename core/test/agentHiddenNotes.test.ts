@@ -539,7 +539,7 @@ test('an agent is not sent a summary made before the note last changed', async (
     mkdirSync(join(summariesFile(vault), '..'), { recursive: true })
     writeFileSync(summariesFile(vault), `${JSON.stringify({ path: 'trip.md', hash: contentHash('old'), summary: 'OLD', points: [] })}\n`)
     const docs = (currentSummariesOnly: boolean) =>
-        gatherAskDocs({ vault, question: 'trip?', now: new Date(), memoryDir: join(vault, '.daemon/memory'), hits: ['trip.md'], allowed: () => true, currentSummariesOnly })
+        gatherAskDocs({ vault, question: 'trip?', now: new Date(), memoryDir: join(vault, '.daemon/memory'), channel: 'chat', hits: ['trip.md'], allowed: () => true, currentSummariesOnly })
     expect((await docs(false))[0]!.summary).toBe('OLD')
     expect((await docs(true))[0]).toEqual({ path: 'trip.md', layer: 'note', text: 'new text' })
 })

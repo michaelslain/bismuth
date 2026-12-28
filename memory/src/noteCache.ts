@@ -1,25 +1,39 @@
-import { stat } from 'node:fs/promises'
-import { listNotes, memoryNotePath, parseNoteRef, readNote } from './graph'
+import { constants } from 'node:fs'
+import { lstat, open } from 'node:fs/promises'
+import { listNotes, memoryNotePath, parseNoteRef, parseNoteText } from './graph'
 import type { MemoryNote } from './graph'
 
 /** Which file, in which state: size and `mtimeMs` alone are easily given to another file. */
-type Version = { dev: number; ino: number; ctimeMs: number; mtimeMs: number; size: number }
-type Entry = Version & { note: MemoryNote }
+export type NoteVersion = { dev: number; ino: number; ctimeMs: number; mtimeMs: number; size: number }
+/** A note and the very file its text came from. */
+export type LoadedNote = { note: MemoryNote; version: NoteVersion }
 
-const isSameVersion = (a: Version, b: Version) =>
+export const isSameVersion = (a: NoteVersion, b: NoteVersion) =>
     a.dev === b.dev && a.ino === b.ino && a.ctimeMs === b.ctimeMs && a.mtimeMs === b.mtimeMs && a.size === b.size
 
-const caches = new Map<string, Map<string, Entry>>()
+const caches = new Map<string, Map<string, LoadedNote>>()
+
+/** The note at `path` with the version of the file it was read from, through one open file: a path looked up twice may
+ *  lead to two files. Null when it is gone, or is a link. */
+async function readVersion(ref: string, path: string): Promise<LoadedNote | null> {
+    const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)).catch(() => null)
+    if (!file) return null
+    try {
+        const { dev, ino, ctimeMs, mtimeMs, size } = await file.stat()
+        return { note: parseNoteText(ref, await file.readFile('utf8')), version: { dev, ino, ctimeMs, mtimeMs, size } }
+    } finally {
+        await file.close()
+    }
+}
 
 /**
- * `loadAllNotes(dir)` with a per-file cache keyed on the file and its times and size. Only new or changed files are
- * re-read; entries whose file is gone are dropped. A note's `backlinks` are the `[[links]]` found in
- * ITS OWN content (see `parseNoteFile`), so they are derived from the file the entry caches — a
- * re-read of a changed file recomputes them, and no other note's backlinks depend on it.
- * A note whose name `keep` refuses is neither read nor held.
+ * `loadAllNotes(dir)` with a per-file cache keyed on the file and its times and size, each note with the version it
+ * was read at. Only new or changed files are re-read; entries whose file is gone are dropped. A note's `backlinks` are
+ * the `[[links]]` found in ITS OWN content (see `parseNoteFile`), so they are derived from the file the entry caches:
+ * a re-read of a changed file recomputes them, and no other note's backlinks depend on it.
  */
-export async function loadAllNotesCached(dir: string, keep: (name: string) => boolean = () => true): Promise<MemoryNote[]> {
-    const refs = (await listNotes(dir)).filter(keep)
+export async function loadNoteVersions(dir: string): Promise<LoadedNote[]> {
+    const refs = await listNotes(dir)
     let cache = caches.get(dir)
     if (!cache) {
         cache = new Map()
@@ -29,30 +43,23 @@ export async function loadAllNotesCached(dir: string, keep: (name: string) => bo
     const notes = await Promise.all(
         refs.map(async ref => {
             const parsed = parseNoteRef(ref)
-            let st
-            try {
-                st = await stat(memoryNotePath(parsed.name, dir, parsed.folder))
-            } catch {
-                live.delete(ref)
-                return null
-            }
+            const path = memoryNotePath(parsed.name, dir, parsed.folder)
+            const st = await lstat(path).catch(() => null)
             const hit = live.get(ref)
-            if (hit && isSameVersion(hit, st))
-                return hit.note
-            const note = await readNote(parsed.name, dir, parsed.folder)
-            if (!note) {
-                live.delete(ref)
-                return null
-            }
-            const { dev, ino, ctimeMs, mtimeMs, size } = st
-            live.set(ref, { dev, ino, ctimeMs, mtimeMs, size, note })
-            return note
+            if (st && hit && isSameVersion(hit.version, st)) return hit
+            const read = st && (await readVersion(ref, path))
+            if (read) live.set(ref, read)
+            else live.delete(ref)
+            return read
         }),
     )
     const present = new Set(refs)
     for (const key of live.keys()) if (!present.has(key)) live.delete(key)
-    return notes.filter((n): n is MemoryNote => n !== null)
+    return notes.filter((n): n is LoadedNote => n !== null)
 }
+
+/** The notes of {@link loadNoteVersions} alone. */
+export const loadAllNotesCached = async (dir: string): Promise<MemoryNote[]> => (await loadNoteVersions(dir)).map(n => n.note)
 
 /** Drop one dir's cache, or every dir's when omitted. */
 export function clearNoteCache(dir?: string): void {

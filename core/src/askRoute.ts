@@ -43,6 +43,7 @@ export async function askRoute(
             question,
             now: new Date(),
             memoryDir: readDaemonEnabledSync(vault) ? join(vault, '.daemon', 'memory') : null,
+            channel: ctx.channel === 'daemon' ? 'daemon' : 'chat',
             hits: found.hits.filter(h => h.kind !== 'chat').map(h => h.path),
             allowed: p => !readDeniedIn(vault, deny, p) && !readDeniedIn(vault, aiDeny, p),
             currentSummariesOnly: hold !== undefined,

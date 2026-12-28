@@ -488,9 +488,11 @@ export async function readNote(
     const path = notePath(dir, ref.name, ref.folder)
     const file = Bun.file(path)
     if (!(await file.exists())) return null
-    const raw = noMark(await file.text())
-    return parseNoteFile(toPosix(relative(dir, path)).replace(/\.md$/, ''), raw)
+    return parseNoteText(toPosix(relative(dir, path)).replace(/\.md$/, ''), await file.text())
 }
+
+/** The note `name`, folder-prefixed, as the text of its file says. */
+export const parseNoteText = (name: string, raw: string): MemoryNote => parseNoteFile(name, noMark(raw))
 
 /** `raw` without a leading byte order mark, which would hide the frontmatter behind it. */
 const noMark = (raw: string) => raw.replace(/^\uFEFF/, '')

@@ -3,12 +3,12 @@
 // Core's half of a daemon button press: the sidecar store at <vault>/.daemon/buttons/.state and the
 // trigger the daemon polls at .daemon/buttons/.triggers. Mirrors daemonPages.ts. Core writes only
 // `working`; the daemon writes `done` / `failed`. Server-only (node:fs), unlike buttonBlock.ts.
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { dirname, join, relative, resolve, isAbsolute } from 'node:path'
-import { writeFileAtomicSync } from '../atomicWrite'
+import { existsSync, readFileSync } from 'node:fs'
+import { join, relative, resolve, isAbsolute } from 'node:path'
 import { checkOutsideWrite } from '../outsideWrite'
 import { readDaemonEnabledSync } from '../settings'
 import { checkTrigger, writeTrigger } from '../writeTrigger'
+import { readButtonState, readButtonStates as readStates, writeButtonState } from './buttonSidecar'
 import {
     buttonKey,
     hostString,
@@ -39,29 +39,8 @@ function stateFile(vault: string, key: string): string {
     return join(buttonStateDir(vault), `${key}.json`)
 }
 
-function readState(vault: string, key: string): ButtonState | null {
-    try {
-        return JSON.parse(
-            readFileSync(stateFile(vault, key), 'utf8'),
-        ) as ButtonState
-    } catch {
-        return null
-    }
-}
-
 /** The stored states for `keys`; a key with a missing or unreadable file is absent. */
-export function readButtonStates(
-    vault: string,
-    keys: string[],
-): Record<string, ButtonState> {
-    const out: Record<string, ButtonState> = {}
-    for (const key of keys) {
-        if (!KEY_RE.test(key)) continue
-        const state = readState(vault, key)
-        if (state) out[key] = state
-    }
-    return out
-}
+export const readButtonStates = (vault: string, keys: string[]): Record<string, ButtonState> => readStates(vault, keys.filter(key => KEY_RE.test(key)))
 
 /** The prompt the daemon runs: the button's text, a blank line, `---`, then where it was pressed. */
 function composePrompt(prompt: string, hostLine: string): string {
@@ -106,7 +85,7 @@ export function pressButton(vault: string, req: PressRequest): PressResult {
         return refuse('invalid', 'not a prompt button')
 
     const key = buttonKey(req.host, req.body, req.index)
-    const prev = readState(vault, key)
+    const prev = readButtonState(vault, key)
     if (
         prev?.status === 'working' &&
         Date.now() - Date.parse(prev.pressedAt) <=
@@ -133,8 +112,7 @@ export function pressButton(vault: string, req: PressRequest): PressResult {
     // both files of a press are checked before either: one without the other leaves the button stuck
     checkOutsideWrite(file, { replaces: true, ahead: true })
     checkTrigger(buttonsDir(vault), key)
-    mkdirSync(dirname(file), { recursive: true })
-    writeFileAtomicSync(file, JSON.stringify(state, null, 2))
+    writeButtonState(vault, key, state)
     writeTrigger(buttonsDir(vault), key)
     return { ok: true, key, state }
 }

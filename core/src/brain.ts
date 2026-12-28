@@ -10,8 +10,8 @@ import {
 } from '@bismuth/memory'
 import type { MemoryNote } from '@bismuth/memory'
 import { resolve } from 'node:path'
-import { loadAllNotesCached } from '../../memory/src/noteCache'
 import { withDeadline } from './deadline'
+import { loadShownNotes } from './shownMemory'
 import { buildVaultMap, formatVaultMap } from './vaultMap'
 import type { VaultMap } from './vaultMap'
 import { formatUsedFiles, rankUsedFiles, USED_BUDGET_CHARS, USED_WINDOW_DAYS } from './usedFiles'
@@ -41,7 +41,7 @@ export type BrainDeps = {
     buildMap: (root: string, opts: { deny: DenyEntry[] }) => Promise<VaultMap>
     formatMap: (map: VaultMap, budgetChars: number) => string
     denyFor: (vaultDir: string, channel: BrainChannel) => Promise<DenyEntry[]>
-    loadNotes: (memoryDir: string) => Promise<MemoryNote[]>
+    loadNotes: (memoryDir: string, channel: BrainChannel) => Promise<MemoryNote[]>
     /** The vault's most-used files, most used first (core/src/usedFiles.ts); built with the map and cached with it. */
     usedFiles?: (vaultDir: string, opts: { channel: BrainChannel; deny: DenyEntry[] }) => Promise<string[]>
     formatProfile?: typeof formatProfile
@@ -129,7 +129,7 @@ export function createBrainComposer(deps: BrainDeps) {
         let notes: MemoryNote[] = []
         if (opts.memoryDir) {
             try {
-                notes = (await deps.loadNotes(opts.memoryDir)).filter(isMemoryNoteVisibleToDaemon)
+                notes = (await deps.loadNotes(opts.memoryDir, opts.channel)).filter(isMemoryNoteVisibleToDaemon)
             } catch {
                 notes = []
             }
@@ -191,7 +191,7 @@ const shared = createBrainComposer({
     buildMap: (root, o) => buildVaultMap(root, o),
     formatMap: formatVaultMap,
     denyFor: (vaultDir, channel) => buildDenyPaths(vaultDir, channel),
-    loadNotes: dir => loadAllNotesCached(dir),
+    loadNotes: loadShownNotes,
     usedFiles: async (vaultDir, o) => {
         const { gatherUseEvents } = await import('./usedFilesEvidence')
         const at = Date.now()

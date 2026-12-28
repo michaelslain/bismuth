@@ -8,7 +8,8 @@ import {
     vaultNeighbourhood,
     type VaultMap,
 } from '../../../core/src/vaultMap'
-import { agentDenyEntries } from '../../../core/src/visibilityFilter'
+import { loadShownNotes } from '../../../core/src/shownMemory'
+import { agentChannel, agentDenyEntries } from '../../../core/src/visibilityFilter'
 import { semanticNeighbours } from '../semantic'
 import { memoryDirFor } from '../../../mcp/src/memory'
 
@@ -56,6 +57,12 @@ export const commands: CommandMap = {
                     memoryDir: memoryDirFor(vault) ?? undefined,
                 })
                 if (!n) fail(`note not found: ${around}`)
+                const channel = agentChannel()
+                const memory = memoryDirFor(vault)
+                if (channel && memory && n.memories.length > 0) {
+                    const shown = new Set((await loadShownNotes(memory, channel)).map(m => m.name))
+                    n.memories = n.memories.filter(m => shown.has(m))
+                }
                 // Best effort: embeddings off, unavailable or slow leave the output unchanged.
                 const sim = await semanticNeighbours(args, vault, n.path, deny, SIMILAR_MAX, SIMILAR_WAIT_MS).catch(() => null)
                 const similar = Array.isArray(sim) ? sim.filter(h => h.kind !== 'chat').map(h => h.path) : []

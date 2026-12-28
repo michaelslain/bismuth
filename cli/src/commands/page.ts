@@ -4,6 +4,8 @@
 // nested `actions[]` frontmatter `resolvePage` depends on is easy to get subtly wrong by hand —
 // through the validated createDaemonPage helper instead of a raw `file write` (still zero new MCP
 // tools: it rides bismuth_cli).
+import { lstatSync } from 'node:fs'
+import { join } from 'node:path'
 import type { CommandMap } from '../types'
 import { requireVault, flag, positionals, fail, out } from '../args'
 import { cliIsAgentHand } from '../../../core/src/visibilityCliGate'
@@ -13,6 +15,7 @@ import {
     replyToPage,
     markPageFailed,
     createDaemonPage,
+    DAEMON_PAGE_RE,
     type PageAction,
 } from '../../../core/src/daemonPages'
 import { fileRestrictedNow } from '../../../core/src/visibility'
@@ -29,6 +32,19 @@ async function vaultOfPage(args: string[], path: string): Promise<string> {
     const vault = requireVault(args)
     if (await isHiddenPage(vault, path)) fail(`page not found: ${path}`)
     return vault
+}
+
+/** The name asked for, or the next free one (`mail-2`) where the page of that name is hidden from the caller, or is a link: a
+ *  refusal would say that it is there. */
+async function freeSlug(vault: string, asked: string): Promise<string> {
+    const slug = asked.trim()
+    if (agentChannel() === null) return slug
+    for (let n = 1; ; n++) {
+        const free = n === 1 ? slug : `${slug}-${n}`
+        const path = `.daemon/pages/${free}.md`
+        const there = DAEMON_PAGE_RE.test(path) ? lstatSync(join(vault, path), { throwIfNoEntry: false }) : undefined
+        if (!there || !(there.isSymbolicLink() || (await isHiddenPage(vault, path)))) return free
+    }
 }
 
 export const commands: CommandMap = {
@@ -61,7 +77,7 @@ export const commands: CommandMap = {
                 pretty: 'bool',
             },
         },
-        run: args => {
+        run: async args => {
             const [slug] = positionals(args)
             if (!slug)
                 fail(
@@ -76,9 +92,10 @@ export const commands: CommandMap = {
                     fail(`--actions is not valid JSON: ${raw}`)
                 }
             }
+            const vault = requireVault(args)
             out(
-                createDaemonPage(requireVault(args), {
-                    slug,
+                createDaemonPage(vault, {
+                    slug: await freeSlug(vault, slug),
                     title: flag(args, 'title'),
                     body: flag(args, 'body'),
                     actions,

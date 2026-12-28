@@ -9,7 +9,6 @@ import type {
     RecallMode,
     TranscriptEntry,
 } from '@bismuth/memory'
-import { loadAllNotesCached } from '../../memory/src/noteCache'
 import { composeBrain } from './brain'
 import { withDeadline } from './deadline'
 import type { BrainOpts } from './brain'
@@ -34,6 +33,7 @@ import { SOURCE_K, backgroundOf, gateAccepts, gateProbability, loadGateModel } f
 import type { GateFeatures, GateModel, GateTraceRow } from './sourceGate'
 import { hasTimeRefs, timeRecall } from './timeRecall'
 import type { TimeApi, TimeRecallResult } from './timeRecall'
+import { loadShownNotes } from './shownMemory'
 import { resolveDenyPlan } from './visibility'
 import type { DenyPlan } from './visibility'
 import { readDaemonEnabledSync } from './settings'
@@ -120,7 +120,7 @@ export type RecallDeps = {
     now?: () => number
     /** Test seams; the defaults are the real `@bismuth/memory` functions. */
     engine?: RecallEngine
-    loadNotes?: (dir: string) => Promise<MemoryNote[]>
+    loadNotes?: (dir: string, channel: 'chat' | 'daemon') => Promise<MemoryNote[]>
     readTranscript?: (path: string) => Promise<TranscriptEntry[]>
     /** Bytes of a transcript from `offset` to EOF, with the file's size and inode; null = no such file.
      *  Default reads the file; standing rules scan the whole transcript through it, incrementally. */
@@ -504,7 +504,7 @@ export function createRecallService(deps: RecallDeps): {
     const now = deps.now ?? Date.now
     const engine = (): RecallEngine => deps.engine ?? mem
     const loadNotes =
-        deps.loadNotes ?? (async dir => (await loadAllNotesCached(dir)).filter(mem.isMemoryNoteVisibleToDaemon))
+        deps.loadNotes ?? (async (dir, channel) => (await loadShownNotes(dir, channel)).filter(mem.isMemoryNoteVisibleToDaemon))
     const readTranscript = deps.readTranscript ?? readTranscriptTail
 
     const ledgers = new Map<string, LedgerEntry>()
@@ -512,7 +512,7 @@ export function createRecallService(deps: RecallDeps): {
         `${sessionId}|${agentId ?? ''}`
 
     // One index per memory dir, rebuilt only when the loaded notes are not the same objects as last
-    // time. `loadAllNotesCached` hands back the cached object for any file whose mtime + size are
+    // time. `loadShownNotes` hands back the cached object for any file whose mtime + size are
     // unchanged, so identity IS the mtime/size check, and an unchanged graph is never re-read.
     const indexes = new Map<
         string,
@@ -577,7 +577,7 @@ export function createRecallService(deps: RecallDeps): {
         const t = now()
         sweep(t)
 
-        const notes = await loadNotes(dir)
+        const notes = await loadNotes(dir, req.channel ?? 'daemon')
         seen.notes = notes
         // sources can answer a prompt even when memory has nothing
         const sourcesOn =

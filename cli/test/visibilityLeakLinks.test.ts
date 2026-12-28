@@ -91,6 +91,29 @@ describe('the inbox of a vault with a link in it', () => {
         expect(readdirSync(join(vault, '.daemon/processes'))).toEqual(['mail.md'])
     })
 
+    test('page create takes the next name where a hidden page or a link is, and says nothing of it', async () => {
+        const hidden = '---\ntype: daemon-page\nvisibility: hidden\n---\n\nSECRETTOKEN\n'
+        const vault = vaultWith('', { '.daemon/pages/mail.md': hidden, '.daemon/pages/real.md': page('real') })
+        link(vault, '.daemon/pages/mail-2.md', 'Private/secret.md')
+        const create = (slug: string, channel: 'daemon' | 'owner') => runCli(['page', 'create', slug, '--body', 'x', '--vault', vault], { channel })
+        const r = await create(' mail ', 'daemon')
+        expect(r.code, r.stderr).toBe(0)
+        expect(JSON.parse(r.stdout)).toEqual({ path: '.daemon/pages/mail-3.md', slug: 'mail-3' })
+        expect(readFileSync(join(vault, '.daemon/pages/mail.md'), 'utf8')).toBe(hidden)
+        expect(lstatSync(join(vault, '.daemon/pages/mail-2.md')).isSymbolicLink()).toBe(true)
+        // a page the caller sees is still refused, and so is a hidden one for the person
+        for (const [slug, channel] of [['real', 'daemon'], ['mail', 'owner']] as const)
+            expect((await create(slug, channel)).stderr).toContain('page already exists')
+    })
+
+    test('map --around names no memory note of a hidden folder that a link leads to', async () => {
+        const vault = vaultWith('daemon:\n  enabled: true\n', { 'Private/fact.md': '---\ntype: fact\n---\n\n[[seen]]\n' })
+        link(vault, '.daemon/memory', 'Private')
+        const around = async (channel: 'chat' | 'owner') => JSON.parse((await runCli(['map', '--around', 'Open/seen.md', '--json', '--vault', vault], { channel })).stdout).memories
+        expect(await around('chat')).toEqual([])
+        expect(await around('owner')).toEqual(['fact'])
+    })
+
     test('page resolve presses nothing on a page that is a link to a hidden note', async () => {
         const vault = vaultWith('', { 'Private/secret.md': '---\nactions:\n  - id: go\n    label: Go\n---\n' })
         link(vault, '.daemon/pages/planted.md', 'Private/secret.md')

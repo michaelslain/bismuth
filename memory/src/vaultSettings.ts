@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse } from 'yaml'
@@ -39,29 +40,43 @@ export async function readVaultSettingsDoc(
         try {
             raw = await readFile(join(root, rel), 'utf-8')
         } catch (e) {
-            const code = (e as NodeJS.ErrnoException)?.code
-            if (
-                opts.strict &&
-                code !== 'ENOENT' &&
-                code !== 'ENOTDIR' &&
-                code !== 'EISDIR'
-            )
-                throw new VaultSettingsParseError(
-                    `${rel} could not be read (${code ?? 'unknown error'})`,
-                )
-            continue // absent, a directory, or (non-strict) unreadable in this shape → try the next
-        }
-        let doc: unknown
-        try {
-            doc = parse(raw)
-        } catch (e) {
-            if (opts.strict)
-                throw new VaultSettingsParseError(
-                    `${rel} is not valid YAML (${e instanceof Error ? e.message : String(e)})`,
-                )
+            skipShape(rel, e, opts.strict)
             continue
         }
+        const doc = docOf(rel, raw, opts.strict)
         if (doc !== null) return doc
     }
     return null
+}
+
+/** {@link readVaultSettingsDoc}, for a check that cannot wait. */
+export function readVaultSettingsDocSync(root: string, opts: { strict?: boolean } = {}): unknown | null {
+    for (const rel of SETTINGS_SHAPES) {
+        let raw: string
+        try {
+            raw = readFileSync(join(root, rel), 'utf-8')
+        } catch (e) {
+            skipShape(rel, e, opts.strict)
+            continue
+        }
+        const doc = docOf(rel, raw, opts.strict)
+        if (doc !== null) return doc
+    }
+    return null
+}
+
+/** Passes for a shape that is absent or a directory, or in non-strict mode unreadable: the next one is tried. */
+function skipShape(rel: string, e: unknown, strict?: boolean): void {
+    const code = (e as NodeJS.ErrnoException)?.code
+    if (strict && code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'EISDIR')
+        throw new VaultSettingsParseError(`${rel} could not be read (${code ?? 'unknown error'})`)
+}
+
+function docOf(rel: string, raw: string, strict?: boolean): unknown | null {
+    try {
+        return parse(raw)
+    } catch (e) {
+        if (strict) throw new VaultSettingsParseError(`${rel} is not valid YAML (${e instanceof Error ? e.message : String(e)})`)
+        return null
+    }
 }

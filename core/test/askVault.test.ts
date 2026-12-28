@@ -183,6 +183,7 @@ describe('gatherAskDocs', () => {
             question: 'what did I do yesterday?',
             now: new Date(2026, 10, 11, 12),
             memoryDir: join(vault, '.daemon', 'memory'),
+            channel: 'chat',
             hits: [],
             allowed: p => !p.startsWith('.daemon/'),
         })
@@ -206,6 +207,7 @@ describe('gatherAskDocs', () => {
             question: 'what did I do yesterday?',
             now: new Date(2026, 10, 11, 12),
             memoryDir: join(vault, '.daemon', 'memory'),
+            channel: 'chat',
             hits: ['Hit.md', 'scan.pdf', 'missing.pdf'],
             allowed: p => p !== 'Secret.md',
         })
@@ -222,7 +224,7 @@ describe('gatherAskDocs', () => {
         const { gatherAskDocs } = await import('../src/askVault')
         const { makeVault } = await import('./helpers')
         const vault = makeVault({ 'a.md': 'x' })
-        const docs = await gatherAskDocs({ vault, question: 'q', now: new Date(), memoryDir: null, hits: ['a.md'], allowed: () => true })
+        const docs = await gatherAskDocs({ vault, question: 'q', now: new Date(), memoryDir: null, channel: 'chat', hits: ['a.md'], allowed: () => true })
         expect(docs).toEqual([{ path: 'a.md', layer: 'note', text: 'x' }])
     })
 })

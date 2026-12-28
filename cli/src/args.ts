@@ -1,5 +1,6 @@
 // Shared argument-parsing + output helpers for the `bismuth` CLI.
 // Pure and dependency-free so every command group imports a stable contract.
+import { resolve } from 'node:path'
 import { findVaultRoot } from '../../core/src/findVaultRoot'
 import { blockedWrite } from '../../core/src/outsideWrite'
 
@@ -122,7 +123,7 @@ export function requireVault(args: string[]): string {
         fail(
             'no vault — run inside a vault, pass --vault <dir> or set BISMUTH_VAULT',
         )
-    return v
+    return resolve(v)
 }
 
 /** The vault dir: `--vault <dir>` flag, then `BISMUTH_VAULT` env, then the nearest ancestor of the

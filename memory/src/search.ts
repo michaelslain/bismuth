@@ -17,9 +17,14 @@ export async function searchMemory(
     dir: string = getMemoryDir(),
     maxResults: number = 10,
 ): Promise<MemoryNote[]> {
+    return searchNotes(await loadAllNotesCached(dir), prompt, maxResults)
+}
+
+/** {@link searchMemory} over notes already loaded. */
+export function searchNotes(all: MemoryNote[], prompt: string, maxResults: number = 10): MemoryNote[] {
     // Visibility gate (docs/vault/visibility.md): a "chat-only"/"hidden" memory note never
     // surfaces via recall — memory notes are flat, so this is a per-note check, not a cascade.
-    const notes = (await loadAllNotesCached(dir)).filter(isMemoryNoteVisibleToDaemon)
+    const notes = all.filter(isMemoryNoteVisibleToDaemon)
     const ranked = rankNotes(buildRecallIndex(notes), { primary: prompt }, { limit: maxResults })
     return ranked.filter(r => r.score >= PACK_LIMITS.prompt.minScore).map(r => r.note)
 }

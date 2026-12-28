@@ -8,6 +8,7 @@
 import { resolve, relative } from 'node:path'
 import type { CommandMap } from '../types'
 import { realpathLoose } from '../../../core/src/realPath'
+import { loadShownNotes } from '../../../core/src/shownMemory'
 import { flag, positionals, fail, out } from '../args'
 import {
     agentChannel,
@@ -150,11 +151,13 @@ export const commands: CommandMap = {
             const query = positionals(args).join(' ')
             if (!query) fail('usage: bismuth memory recall <query…> [--folder <f>]')
             const { dir, denied } = await resolveMemory(args)
-            const visible = (name: string) => {
-                const ref = parseNoteRef(name)
-                return !denied(ref.name, ref.folder)
-            }
-            out(await recall({ query, folder: flag(args, 'folder') }, dir, visible), args)
+            const channel = agentChannel()
+            const shown = async (graph: string) =>
+                (await loadShownNotes(graph, channel ?? 'chat')).filter(n => {
+                    const ref = parseNoteRef(n.name)
+                    return !denied(ref.name, ref.folder)
+                })
+            out(await recall({ query, folder: flag(args, 'folder') }, dir, channel ? shown : undefined), args)
         },
     },
     'memory forget': {

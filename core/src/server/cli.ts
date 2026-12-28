@@ -1,5 +1,6 @@
 // core/src/server/cli.ts
 
+import { resolve } from 'node:path'
 import { readMcpRegisterWith } from '../settings'
 import { ensureBismuthInstalled } from '../bismuthInstall'
 import { bootDoctor } from '../doctor/routes'
@@ -24,8 +25,9 @@ export function runStandalone(
     }
     const portArg = cliArg('port')
     const s = createServer({
-        vault,
-        memory,
+        // a write that stands in a folder moves the whole process, and a relative path with it (standIn.ts)
+        vault: resolve(vault),
+        memory: resolve(memory),
         port: portArg ? Number(portArg) : 4321,
         ownerToken,
     })

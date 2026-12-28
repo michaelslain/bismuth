@@ -1,4 +1,5 @@
 import { test, expect, beforeEach, afterEach, afterAll, describe } from 'bun:test'
+import { loadAllNotes } from '@bismuth/memory'
 import { tempDir, sweepTempDirs } from './tempDirs'
 import {
     mkdirSync,
@@ -353,8 +354,10 @@ describe('recall with a sentence for a query', () => {
         expect(got.hint).toContain('bismuth search')
     })
 
+    const without = (...names: string[]) => async (dir: string) => (await loadAllNotes(dir)).filter(n => !names.includes(n.name))
+
     test('notes the caller may not see are dropped before anything is counted', async () => {
-        const hidden = (name: string) => name !== 'budget' && name !== 'income'
+        const hidden = without('budget', 'income')
         const got = await recall({ query: 'budget money spending finances income' }, memDir, hidden)
         expect(got.count).toBe(0)
         expect(got.matched).toBeUndefined()
@@ -364,7 +367,7 @@ describe('recall with a sentence for a query', () => {
     test('a strict match the caller may not see still lets the any-word fallback run', async () => {
         await remember({ name: 'rent-history', content: 'Rent rose this year.' }, memDir)
         expect((await recall({ query: 'budget rent' }, memDir)).notes.map(n => n.name)).toEqual(['budget'])
-        const got = await recall({ query: 'budget rent' }, memDir, name => name !== 'budget')
+        const got = await recall({ query: 'budget rent' }, memDir, without('budget'))
         expect(got.matched).toBe('any word')
         expect(got.notes.map(n => n.name)).toEqual(['rent-history'])
     })

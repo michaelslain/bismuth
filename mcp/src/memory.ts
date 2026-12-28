@@ -8,10 +8,9 @@ import { findVaultRoot } from '../../core/src/findVaultRoot'
 import { readDaemonEnabledSync } from '../../core/src/settings'
 import { holdNote } from '../../core/src/noteWriteLock'
 import { checkOutsideWrite } from '../../core/src/outsideWrite'
-import { closedLinks } from '../../core/src/visibilityCliGate'
 import { agentMemoryDirAllowed } from '../../core/src/visibilityFilter'
+import { vaultOfMemory } from '../../core/src/shownMemory'
 import {
-    listNotes,
     writeNote,
     deleteNote,
     readNote,
@@ -24,6 +23,7 @@ import {
     todayISO,
     type NoteType,
     type MemoryNote,
+    type NoteLoader,
 } from '@bismuth/memory'
 
 /** The refusal text for the memory tools when the daemon is not enabled for the vault — shared by the
@@ -102,12 +102,6 @@ export type RememberMode = (typeof REMEMBER_MODES)[number]
 const modeNeeded = (name: string) =>
     `a memory note named "${name}" already exists, so nothing was written: pass mode "append" to keep its text and add this under it, or mode "replace" to put this in place of all its text (recall it first)`
 
-/** The vault `dir` is the memory graph of, by its place in it; null for a graph kept anywhere else. */
-function vaultOf(dir: string): string | null {
-    const vault = resolve(dir, '..', '..')
-    return dir === join(vault, '.daemon', 'memory') ? vault : null
-}
-
 /** Run `work` as the only writer of the note at `path` in the graph at `dir`. The lock belongs to the
  *  folder on the disk, so two spellings of it (a symlink, `--memory`) wait for each other. A graph
  *  linked into a vault from elsewhere takes the vault's lock too, the one the app holds. */
@@ -121,11 +115,11 @@ async function holdMemoryNote<T>(dir: string, path: string, work: () => Promise<
     const note = relative(given, resolve(path))
     const hold = (root: string, folder: string, run: () => Promise<T>) =>
         holdNote(root, join(relative(root, folder), note), run)
-    const own = () => hold(vaultOf(real) ?? real, real, work)
-    const vault = vaultOf(given)
+    const own = () => hold(vaultOfMemory(real) ?? real, real, work)
+    const vault = vaultOfMemory(given)
     if (!vault) return own()
     const realVault = await realpath(vault).catch(() => vault)
-    return vaultOf(real) === realVault ? own() : hold(realVault, join(realVault, '.daemon', 'memory'), own)
+    return vaultOfMemory(real) === realVault ? own() : hold(realVault, join(realVault, '.daemon', 'memory'), own)
 }
 
 type RememberArgs = {
@@ -196,26 +190,6 @@ async function save(
     return { ok: true, name }
 }
 
-/**
- * Which notes of the graph at `dir` an agent of `channel` may be shown, by folder-prefixed name. A memory note is
- * hidden by its own `visibility`, which the search itself goes by; this adds the notes that a link in place of the
- * graph, or of the `folder` asked for, leads to in a hidden folder of the vault. A note that was not there when this
- * looked is left out. Throws when what is hidden cannot be told.
- */
-export async function notesShownTo(
-    channel: 'chat' | 'daemon',
-    dir: string,
-    folder?: string,
-): Promise<(name: string) => boolean> {
-    const vault = vaultOf(resolve(dir))
-    if (!vault) return () => true
-    const names = await listNotes(dir, folder || undefined)
-    const relOf = (name: string) => `.daemon/memory/${name}.md`
-    const closed = new Set(await closedLinks(vault, names.map(relOf), channel))
-    const shown = new Set(names.filter(name => !closed.has(relOf(name))))
-    return name => shown.has(name)
-}
-
 /** What a recall says when matches were left out of both the whole notes and the pointers. */
 const RECALL_NARROW_HINT =
     'more notes matched than fit one result; narrow the query: fewer words, a `tag:` or `type:` filter, or the note\'s exact name; to go through every note, list the folder the `path`s are in'
@@ -227,8 +201,8 @@ const RECALL_EMPTY_HINT =
 export async function recall(
     args: { query: string; folder?: string },
     dir: string,
-    /** Drops notes the caller may not see (by folder-prefixed name) before they are read. */
-    visible: (name: string) => boolean = () => true,
+    /** Reads the notes of the graph the caller may see; all of them when absent. */
+    load?: NoteLoader,
 ): Promise<{
     ok: true
     count: number
@@ -242,7 +216,7 @@ export async function recall(
     notes: MemoryNote[]
     more: { name: string; type: string; description: string; path: string }[]
 }> {
-    const { notes: results, anyWord } = await queryAnyWordFallback(args.query, dir, args.folder || undefined, visible)
+    const { notes: results, anyWord } = await queryAnyWordFallback(args.query, dir, args.folder || undefined, load)
     // Best matches whole, the rest as pointers, so a broad query fits one tool result.
     const ordered = orderMatches(results, parseQuery(args.query).keywords)
     const pathOf = (name: string) => {

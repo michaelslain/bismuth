@@ -160,6 +160,34 @@ describe('a reply through core, read by the daemon', () => {
         expect(sent).toEqual([])
     })
 
+    test('a page or folder that became a link while the model read the reply is not written or pressed', async () => {
+        const theirs = join(root, 'Private', 'reply-drafts.md')
+        mkdirSync(join(root, 'Private'))
+        const text = readFileSync(join(root, path), 'utf8').replace('Q3', 'SECRET')
+        const page = join(ctx.pagesDir, 'reply-drafts.md')
+        const links = {
+            page: () => (rmSync(page), symlinkSync(theirs, page)),
+            folder: () => (rmSync(ctx.pagesDir, { recursive: true }), symlinkSync(join(root, 'Private'), ctx.pagesDir)),
+        }
+        for (const [what, makeLink] of Object.entries(links))
+            for (const draft of ['A new draft.', null]) {
+                writeFileSync(theirs, text)
+                rmSync(ctx.pagesDir, { recursive: true, force: true })
+                mkdirSync(ctx.pagesDir)
+                writeFileSync(page, text.replace('SECRET', 'Q3'))
+                replyToPage(root, path, 'yes, but shorter')
+                rmSync(ctx.pageTriggerDir, { recursive: true })
+                const run = readReply(ctx, 'reply-drafts', state(), async () => {
+                    makeLink()
+                    return JSON.stringify({ decision: 'press', action: 'send', draft })
+                })
+                await run.catch(e => expect(what, String(e)).toBe('folder'))
+                expect(readFileSync(theirs, 'utf8')).toBe(text)
+                expect(existsSync(join(ctx.pageTriggerDir, 'reply-drafts'))).toBe(false)
+                if (what === 'page') expect(state()).toMatchObject({ status: 'failed', daemonNote: expect.stringContaining('Nothing was done') })
+            }
+    })
+
     test('the boot pass recovers nothing through a linked .state', async () => {
         const theirs = join(root, 'Private', 'x.json')
         mkdirSync(join(root, 'Private'))

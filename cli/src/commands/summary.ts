@@ -123,6 +123,7 @@ export const commands: CommandMap = {
                     question,
                     now: new Date(),
                     memoryDir: memoryDirFor(vault),
+                    channel: agentChannel() ?? 'chat',
                     hits: hits.hits.filter(h => h.kind !== 'chat').map(h => h.path),
                     allowed,
                     currentSummariesOnly: hold !== undefined,

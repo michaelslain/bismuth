@@ -1,8 +1,9 @@
 import { test, expect, beforeEach, afterEach } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { NOW_FACTS_PLACEHOLDER, nowFacts } from '../src/daemon/nowFacts.ts'
+import { resolveBrainAgenda } from '../src/daemon/brainReport.ts'
 import { substituteNowFacts } from '../src/daemon/cron.ts'
 import { vaultPaths } from '../src/lib/config.ts'
 
@@ -175,4 +176,15 @@ test('tasks due today or later come before overdue ones', async () => {
     const out = await nowFacts(root, memory, NOW)
     expect(out.indexOf('today chore')).toBeLessThan(out.indexOf('soon chore'))
     expect(out.indexOf('soon chore')).toBeLessThan(out.indexOf('overdue chore'))
+})
+
+test('day notes that a link leads to in a hidden folder are left out, and out of the brain report', async () => {
+    put('.settings', 'folderVisibility:\n  Private: hidden\n')
+    put('Private/day-2026-11-05.md', '---\nname: day-2026-11-05\ntype: daily\ndescription: SECRET day\n---\n\n[[SECRETLINK]]\n')
+    rmSync(memory, { recursive: true })
+    symlinkSync(join(root, 'Private'), memory)
+    expect(await nowFacts(root, memory, NOW)).not.toContain('SECRET')
+    const read: string[] = []
+    const agenda = await resolveBrainAgenda(vaultPaths(root, 'Ada'), { health: ((notes: { name: string }[]) => (read.push(...notes.map(n => n.name)), { items: [] })) as never, format: () => '' })
+    expect([read, agenda.text]).toEqual([[], ''])
 })

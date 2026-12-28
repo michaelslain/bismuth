@@ -1,8 +1,8 @@
 import { test, expect, afterEach } from 'bun:test'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
+import { lstatSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { processButtonTriggers } from '../src/daemon/buttons'
+import { processButtonTriggers, recoverInterruptedButtons } from '../src/daemon/buttons'
 import { vaultPaths } from '../src/lib/config'
 
 const made: string[] = []
@@ -130,4 +130,48 @@ test('not the owner: nothing runs and the trigger is dropped', async () => {
     expect(n).toBe(0)
     expect(read(ctx, 'k4').status).toBe('working')
     expect(existsSync(join(ctx.buttonTriggerDir, 'k4'))).toBe(false)
+})
+
+test('a link in place of the state folder: nothing in it is run, recovered or written over', async () => {
+    const ctx = setup()
+    const theirs = join(ctx.root, 'Private', 'k.json')
+    const link = () => {
+        rmSync(ctx.buttonStateDir, { recursive: true })
+        symlinkSync(join(ctx.root, 'Private'), ctx.buttonStateDir)
+    }
+    mkdirSync(join(ctx.root, 'Private'))
+    writeFileSync(theirs, JSON.stringify(state()))
+    link()
+    writeFileSync(join(ctx.buttonTriggerDir, 'k'), '')
+    const sent: string[] = []
+    await processButtonTriggers(ctx, { owner, send: (async (p: string) => (sent.push(p), { result: '', sessionId: 's' })) as never })
+    rmSync(join(ctx.buttonTriggerDir, 'k'), { force: true })
+    await recoverInterruptedButtons(ctx, owner)
+    expect(sent).toEqual([])
+    expect(JSON.parse(readFileSync(theirs, 'utf-8'))).toEqual(state())
+    rmSync(ctx.buttonStateDir)
+    mkdirSync(ctx.buttonStateDir)
+    put(ctx, 'k', state())
+    // the run leaves a link there
+    await processButtonTriggers(ctx, { owner, send: (async () => (link(), { result: 'ok', sessionId: 's' })) as never })
+    for (let i = 0; i < 200 && lstatSync(ctx.buttonStateDir).isSymbolicLink(); i++) await new Promise(r => setTimeout(r, 10))
+    expect(await settled(ctx, 'k')).toMatchObject({ status: 'done', note: 'ok' })
+    expect(JSON.parse(readFileSync(theirs, 'utf-8'))).toEqual(state())
+})
+
+test('a press waits while the state folder is a link outside the vault and .settings cannot be read', async () => {
+    const ctx = setup()
+    const mine = mkdtempSync(join(tmpdir(), 'bismuth-buttons-'))
+    made.push(mine)
+    rmSync(ctx.buttonStateDir, { recursive: true })
+    symlinkSync(mine, ctx.buttonStateDir)
+    writeFileSync(join(mine, 'k.json'), JSON.stringify(state()))
+    writeFileSync(join(ctx.buttonTriggerDir, 'k'), '')
+    const run = () => processButtonTriggers(ctx, { owner, send: (async () => ({ result: 'ok', sessionId: 's' })) as never })
+    writeFileSync(join(ctx.root, '.settings'), 'folderVisibility: [')
+    await run()
+    expect(existsSync(join(ctx.buttonTriggerDir, 'k'))).toBe(true)
+    writeFileSync(join(ctx.root, '.settings'), '')
+    await run()
+    expect(await settled(ctx, 'k')).toMatchObject({ status: 'done' })
 })

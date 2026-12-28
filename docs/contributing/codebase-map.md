@@ -164,7 +164,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | `core/src/webClip/` | Saving a web page as a note: download, extract, convert, defuse, write (the app's dialog is `app/src/clip/`) | `saveClip.ts`, `pageToNote.ts` |
 | `core/src/obsidianImport/` | The Obsidian importer behind `bismuth import obsidian`: one pure step per area (settings, tags, links, bases, tasks, flashcards, scan) over the vault's text, plus the report; `cli/src/obsidianImport.ts` does the copy, writes and validation | `types.ts`, `bases.ts` |
 | `core/src/ankiImport/` | The Anki importer behind `bismuth import anki` and the app's import dialog: package reader, template renderer, HTML to markdown, rows per deck; `run.ts` does the checks and writes, and `core/src/ankiImportRunner.ts` runs it in a worker for the app | `run.ts`, `convert.ts` |
-| `core/src/buttons/` | [Buttons](../editor/buttons.md): the ` ```button ` fence parser and the store of a daemon press | `buttonBlock.ts`, `buttonState.ts` |
+| `core/src/buttons/` | [Buttons](../editor/buttons.md): the ` ```button ` fence parser and the store of a daemon press | `buttonBlock.ts`, `buttonState.ts`, `buttonSidecar.ts` |
 | `core/src/linkFix/` | [Broken links and lonely notes](../vault/broken-links.md): finding the problems, suggesting fixes, accepting, refusing and undoing them | `problems.ts`, `service.ts` |
 | `core/src/schema/` | The settings schema, validation, coercion, completion suggestions | `settingsSchema.ts` |
 | `core/src/theme/` | Theme tokens, the design-token registry, custom themes, font families | `tokens.ts`, `designTokens.ts` |

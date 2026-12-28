@@ -141,11 +141,14 @@ function noteMatchesQuery(note: MemoryNote, query: ParsedQuery): boolean {
     return true
 }
 
+/** Reads the notes of the graph at `dir`. */
+export type NoteLoader = (dir: string) => Promise<MemoryNote[]>
+
 /** Every note a query over `dir` (or one folder of it) may return. */
-async function loadQueryable(dir: string, folder?: string, keep?: (name: string) => boolean): Promise<MemoryNote[]> {
+async function loadQueryable(dir: string, folder?: string, load: NoteLoader = loadAllNotesCached): Promise<MemoryNote[]> {
     const safeFolder = resolveFolder(dir, folder)
     if (folder !== undefined && !safeFolder) return []
-    const notes = await loadAllNotesCached(dir, keep)
+    const notes = await load(dir)
     // Visibility gate (docs/vault/visibility.md): a "chat-only"/"hidden" memory note never
     // surfaces via recall — memory notes are flat, so this is a per-note check, not a cascade.
     return notes.filter(
@@ -184,17 +187,17 @@ export async function query(
  * `query`, then, when its bare words all had to match and nothing did, the same filters with any one
  * of its content words matching (stop words and words under three letters left out). A question
  * asked in a sentence ("budget money spending income") rarely has every word in one note, and
- * recall has no meaning channel to rescue it. `keep` drops notes the caller may not see, by
- * folder-prefixed name, before they are read. `anyWord` says the fallback answered.
+ * recall has no meaning channel to rescue it. `load` gives the notes of the graph the caller may
+ * see. `anyWord` says the fallback answered.
  */
 export async function queryAnyWordFallback(
     queryString: string,
     dir: string = getMemoryDir(),
     folder?: string,
-    keep?: (name: string) => boolean,
+    load?: NoteLoader,
 ): Promise<{ notes: MemoryNote[]; anyWord: boolean }> {
     const parsed = parseQuery(queryString)
-    const all = await loadQueryable(dir, folder, keep)
+    const all = await loadQueryable(dir, folder, load)
     const notes = all.filter(note => noteMatchesQuery(note, parsed))
     if (notes.length > 0 || parsed.keywords.length < 2) return { notes, anyWord: false }
     // `tokenize` strips the punctuation a sentence leaves on its words ("rent?", "what's") and drops

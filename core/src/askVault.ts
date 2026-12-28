@@ -18,6 +18,8 @@ import { locateQuote } from './searchPrompt'
 import { MAX_FIND_TEXT } from './findAi'
 import { contentHash, lineAt, loadSummaries, replyPathKey } from './noteSummaryStore'
 import type { TurnHold } from './agentBackends/confinement'
+import { loadShownMemory } from './shownMemory'
+import type { VisibilityChannel } from './visibility'
 
 /** Where a document sits in the layers: a day/week/month digest, another memory note, a vault note. */
 export type AskLayer = 'digest' | 'memory' | 'note'
@@ -231,6 +233,8 @@ export async function gatherAskDocs(o: {
     question: string
     now: Date
     memoryDir: string | null
+    /** Whose view of the memory notes the documents hold. */
+    channel: VisibilityChannel
     /** Vault-relative paths vault search found, best first. */
     hits: string[]
     allowed: (path: string) => boolean
@@ -245,11 +249,12 @@ export async function gatherAskDocs(o: {
     const vaultPaths = (await summaryPaths(o.vault).catch(() => [] as string[])).filter(o.allowed)
     const docs: AskDoc[] = []
     const seen = new Set<string>()
-    const push = async (path: string, layer: AskLayer) => {
+    const push = async (path: string, layer: AskLayer, read: () => Promise<string> | string | null = () => readNote(o.vault, path)) => {
         if (seen.has(path) || !o.allowed(path)) return
         seen.add(path)
         try {
-            const text = await readNote(o.vault, path)
+            const text = await read()
+            if (text === null) return
             const stored = summaries.get(path)
             const summary = o.currentSummariesOnly && stored?.hash !== contentHash(text) ? undefined : stored?.summary
             docs.push({ path, layer, text, ...(summary ? { summary } : {}) })
@@ -258,10 +263,10 @@ export async function gatherAskDocs(o: {
         }
     }
     const linked: string[] = []
-    if (o.memoryDir) {
-        const notes = (await mem.loadAllNotes(o.memoryDir).catch(() => [] as MemoryNote[])).filter(mem.isMemoryNoteVisibleToDaemon)
-        const visible = new Set(notes.map(n => n.name))
-        const matches = (await mem.searchMemory(o.question, o.memoryDir).catch(() => [] as MemoryNote[])).filter(n => visible.has(n.name))
+    const shown = o.memoryDir ? await loadShownMemory(o.memoryDir, o.channel).catch(() => null) : null
+    if (o.memoryDir && shown) {
+        const notes = shown.notes.filter(mem.isMemoryNoteVisibleToDaemon)
+        const matches = mem.searchNotes(notes, o.question)
         const layer = memoryLayer(o.question, notes, {
             now: o.now,
             timeRefs: mem.timeRefs,
@@ -270,7 +275,7 @@ export async function gatherAskDocs(o: {
             matches,
         })
         for (const { note, layer: l } of layer) {
-            await push(toPosix(relative(o.vault, mem.memoryNotePath(note.name, o.memoryDir))), l)
+            await push(toPosix(relative(o.vault, mem.memoryNotePath(note.name, o.memoryDir))), l, () => shown.textOf(note))
             linked.push(...resolveLinkedNotes(note.backlinks, vaultPaths))
         }
     }

@@ -1,10 +1,11 @@
 import { describe, test, expect, afterAll, afterEach, spyOn } from 'bun:test'
-import { utimesSync } from 'node:fs'
+import { lstatSync, renameSync, symlinkSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
 import * as graph from '../src/graph.ts'
 import { loadAllNotes, writeNote, deleteNote } from '../src/graph.ts'
 import type { NoteFrontmatter } from '../src/graph.ts'
-import { clearNoteCache, loadAllNotesCached } from '../src/noteCache.ts'
+import { clearNoteCache, isSameVersion, loadAllNotesCached, loadNoteVersions } from '../src/noteCache.ts'
+import type { LoadedNote } from '../src/noteCache.ts'
 import { sweepTempDirs, tempDir } from './tempDirs.ts'
 
 afterAll(sweepTempDirs)
@@ -31,7 +32,7 @@ describe('loadAllNotesCached', () => {
         await writeNote('a', fm, 'alpha', dir)
         await writeNote('b', fm, 'beta', dir)
         await loadAllNotesCached(dir)
-        const spy = spyOn(graph, 'readNote')
+        const spy = spyOn(graph, 'parseNoteText')
         await loadAllNotesCached(dir)
         const calls = spy.mock.calls.length
         spy.mockRestore()
@@ -85,7 +86,7 @@ describe('loadAllNotesCached', () => {
         await writeNote('f', fm, 'in folder', dir, 'sub')
         await sameAsUncached(dir)
         clearNoteCache(dir)
-        const spy = spyOn(graph, 'readNote')
+        const spy = spyOn(graph, 'parseNoteText')
         await loadAllNotesCached(dir)
         const calls = spy.mock.calls.length
         spy.mockRestore()
@@ -93,16 +94,17 @@ describe('loadAllNotesCached', () => {
     })
 })
 
-test('a note that is left out is not held, so another file of its name, size and time does not bring it back', async () => {
+test('another file of the same name, size and time is read anew, and a link is not followed', async () => {
     const dir = tempDir('note-cache-')
-    await writeNote('a', fm, 'aaaa', dir)
     const t = new Date(1_700_000_000_000)
-    utimesSync(join(dir, 'a.md'), t, t)
-    expect(await loadAllNotesCached(dir, () => false)).toEqual([])
-    await writeNote('a', fm, 'bbbb', dir)
-    utimesSync(join(dir, 'a.md'), t, t)
-    expect((await loadAllNotesCached(dir))[0]!.content).toBe('bbbb')
-    await writeNote('a', fm, 'cccc', dir)
-    utimesSync(join(dir, 'a.md'), t, t)
-    expect((await loadAllNotesCached(dir))[0]!.content).toBe('cccc')
+    for (const text of ['aaaa', 'bbbb']) {
+        await writeNote('a', fm, text, dir)
+        utimesSync(join(dir, 'a.md'), t, t)
+        expect((await loadAllNotesCached(dir))[0]!.content).toBe(text)
+    }
+    const [{ version }] = (await loadNoteVersions(dir)) as [LoadedNote]
+    expect(isSameVersion(version, lstatSync(join(dir, 'a.md')))).toBe(true)
+    renameSync(join(dir, 'a.md'), join(dir, 'kept.txt'))
+    symlinkSync(join(dir, 'kept.txt'), join(dir, 'a.md'))
+    expect(await loadAllNotesCached(dir)).toEqual([])
 })

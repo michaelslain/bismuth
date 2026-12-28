@@ -923,6 +923,23 @@ async function shutBy(entries: DenyEntry[], vault: string, channel: VisibilityCh
 /** The place a path leads to, in the form paths are compared in. */
 const place = (p: string): string => normalizeForCompare(leadsTo(resolve(p)))
 
+/** Whether a real place is closed to `channel` in `vault`: hidden by a rule or a note's own level, a file that decides
+ *  what is hidden or what the daemon runs, and in a vault that hides something the app's own files too. */
+export async function closedPlaceCheck(
+    vault: string,
+    channel: VisibilityChannel,
+    list: () => Promise<DenyEntry[]> = () => buildDenyPaths(vault, channel),
+): Promise<(real: string) => boolean> {
+    const entries = await list()
+    const isShut = await shutBy(entries, vault, channel)
+    const hides = hidesAnything(entries) || (await rulesHideAFolder(vault, channel))
+    const kept = [...AGENT_PROTECTED_PATHS.map(p => join(vault, p)), outsideWritesFile(), ...(hides ? [...vaultWriteProtectedPaths(vault), ...machineDenyPaths()] : [])].map(place)
+    return real => {
+        const at = normalizeForCompare(real)
+        return kept.some(k => at === k || at.startsWith(`${k}/`)) || findDeniedEntry(entries, real) !== undefined || isShut(real)
+    }
+}
+
 /** Those of `rels`, paths in the vault, that a link leads to a place closed to `channel`: a hidden note, a new
  *  note in a hidden folder, or `.daemon/processes` and the other {@link AGENT_PROTECTED_PATHS}. In a vault that hides
  *  something, so are the other files the app or the daemon goes by. A script the agent runs can leave such a link
@@ -941,14 +958,7 @@ export async function closedLinks(
     const isAstray = ({ rel, real }: { rel: string; real: string }) => normalizeForCompare(real) !== normalizeForCompare(resolve(realRoot, relative(root, resolve(root, rel))))
     const linked = look().filter(isAstray)
     if (linked.length === 0) return []
-    const entries = await list()
-    const isShut = await shutBy(entries, vault, channel)
-    const hides = hidesAnything(entries) || (await rulesHideAFolder(vault, channel))
-    const kept = [...AGENT_PROTECTED_PATHS.map(p => join(vault, p)), outsideWritesFile(), ...(hides ? [...vaultWriteProtectedPaths(vault), ...machineDenyPaths()] : [])].map(place)
-    const isClosed = (real: string) => {
-        const at = normalizeForCompare(real)
-        return kept.some(k => at === k || at.startsWith(`${k}/`)) || findDeniedEntry(entries, real) !== undefined || isShut(real)
-    }
+    const isClosed = await closedPlaceCheck(vault, channel, list)
     // the walk of a large vault takes long enough for a script to lead a link elsewhere, or to make one
     const closed = [...linked, ...look().filter(isAstray)].filter(({ rel, real }) => isClosed(real) || leadsToProtected(resolve(root, rel), root))
     return [...new Set(closed.map(c => c.rel))]

@@ -7,15 +7,16 @@
 import { composeBackendRefusalNote } from './session'
 import {
     drainSidecarTriggers,
-    readSidecar,
     recoverStranded,
     runSidecarSession,
-    writeSidecar,
     INTERRUPTED_NOTE,
     type SidecarRuntimeDeps,
 } from './sidecarRun'
 import { isOwner } from '../lib/owner'
 import type { VaultContext } from '../lib/config.ts'
+import { BUTTON_STATE, readButtonState, writeButtonState } from '../../../core/src/buttons/buttonSidecar.ts'
+import type { ButtonState as StoredState } from '../../../core/src/buttons/buttonTypes.ts'
+import { isKeptAstray, isKeptUnknown } from '../../../core/src/keptFolder.ts'
 
 /** A button's sidecar, as written by core/src/buttons/buttonState.ts. Only the fields this
  *  runtime reads/writes are typed; core's ButtonState is the canonical shape. */
@@ -35,8 +36,10 @@ export type ButtonRuntimeDeps = SidecarRuntimeDeps
 
 const runningButtons = new Set<string>()
 
-const writeState = (ctx: VaultContext, key: string, state: ButtonState) =>
-    writeSidecar(ctx.buttonStateDir, key, state)
+const readState = (ctx: VaultContext, key: string) => readButtonState(ctx.root, key) as ButtonState | null
+
+const writeState = async (ctx: VaultContext, key: string, state: ButtonState) =>
+    writeButtonState(ctx.root, key, state as StoredState)
 
 function summarize(text: string): string {
     const trimmed = text.trim()
@@ -49,13 +52,15 @@ export async function processButtonTriggers(
     ctx: VaultContext,
     deps: ButtonRuntimeDeps = {},
 ): Promise<void> {
+    // the triggers wait until the state of their buttons can be read
+    if (isKeptUnknown(ctx.root, BUTTON_STATE)) return
     await drainSidecarTriggers(
         ctx,
         ctx.buttonTriggerDir,
         runningButtons,
         deps.owner ?? isOwner,
         async key => {
-            const state = await readSidecar<ButtonState>(ctx.buttonStateDir, key)
+            const state = readState(ctx, key)
             // A missing sidecar, a non-"working" status or a missing prompt means nothing is
             // queued (stale or duplicate trigger).
             if (!state || state.status !== 'working' || !state.prompt) return
@@ -101,9 +106,11 @@ export async function recoverInterruptedButtons(
     owner: () => Promise<boolean> = isOwner,
     before?: number,
 ): Promise<void> {
+    if (isKeptAstray(ctx.root, BUTTON_STATE)) return
     await recoverStranded<ButtonState>(
         ctx,
         { state: ctx.buttonStateDir, triggers: ctx.buttonTriggerDir },
+        key => readState(ctx, key),
         runningButtons,
         owner,
         (key, state) =>

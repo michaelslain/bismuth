@@ -14,12 +14,12 @@ import {
     remember,
     recall,
     forget,
-    notesShownTo,
     MEMORY_UNAVAILABLE,
     REMEMBER_MODES,
 } from './memory'
 import { guardLinkedWrites } from '../../core/src/linkedWrite'
 import { blockedWrite, guardOutsideWrites, settleBlockedWrite } from '../../core/src/outsideWrite'
+import { loadShownNotes } from '../../core/src/shownMemory'
 import { mcpChannel, agentWriteRoots } from '../../core/src/visibilityCliGate'
 
 // The MCP server is a thin adapter over the `bismuth` CLI, which owns every feature: an agent with a
@@ -207,7 +207,7 @@ const memoryHandlers: Record<
         ),
     recall: async (args, dir) => {
         const query = args as { query: string; folder?: string }
-        return recall(query, dir, await notesShownTo(mcpChannel(), dir, query.folder))
+        return recall(query, dir, graph => loadShownNotes(graph, mcpChannel()))
     },
     forget: (args, dir) =>
         forget(args as { name: string }, dir, { channel: mcpChannel() }),

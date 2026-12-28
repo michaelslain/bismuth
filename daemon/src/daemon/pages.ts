@@ -7,14 +7,11 @@
 // "done"/"failed" after, never anything else).
 import { lstatSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { readFile } from 'node:fs/promises'
 import { sendMessage, composeBackendRefusalNote } from './session'
 import {
     drainSidecarTriggers,
-    readSidecar,
     recoverStranded,
     runSidecarSession,
-    writeSidecar,
     INTERRUPTED_NOTE,
     type SidecarRuntimeDeps,
 } from './sidecarRun'
@@ -24,15 +21,18 @@ import type { VaultContext } from '../lib/config.ts'
 import { isStrayLink } from '../../../core/src/strayLink.ts'
 import { writeTrigger } from '../../../core/src/writeTrigger.ts'
 import {
-    dropStrayPageState,
-    isPageStateAstray,
     listDaemonPages,
+    PAGE_STATE,
+    readPageFile,
+    readPageState,
     resolvePage,
+    writePageDraft,
+    writePageState as writeState,
     type ThreadEntry,
     ONLY_BUTTONS,
 } from '../../../core/src/daemonPages.ts'
 import { asksByPage } from '../../../core/src/outsideWriteStore.ts'
-import { writeFileAtomicSync } from '../../../core/src/atomicWrite.ts'
+import { isKeptAstray, isKeptUnknown } from '../../../core/src/keptFolder.ts'
 import {
     buildReplyPrompt,
     exactAction,
@@ -58,14 +58,7 @@ export interface PageState {
 
 const runningPages = new Set<string>()
 
-const readPageState = async (ctx: VaultContext, slug: string) =>
-    isPageStateAstray(ctx.root) ? null : readSidecar<PageState>(ctx.pageStateDir, slug)
-
-const writePageState = async (ctx: VaultContext, slug: string, state: PageState) => {
-    // a link that a run left there would have the outcome written over the file it leads to
-    dropStrayPageState(ctx.root)
-    await writeSidecar(ctx.pageStateDir, slug, state)
-}
+const writePageState = async (ctx: VaultContext, slug: string, state: PageState) => writeState(ctx.root, slug, state)
 
 /** Trim a session's result down to a short sidecar note — the inbox UI shows this at a glance,
  *  not the full transcript. */
@@ -85,6 +78,8 @@ export async function processPageTriggers(
     ctx: VaultContext,
     deps: PageRuntimeDeps = {},
 ): Promise<void> {
+    // the triggers wait until the state of their pages can be read
+    if (isKeptUnknown(ctx.root, PAGE_STATE)) return
     await drainSidecarTriggers(
         ctx,
         ctx.pageTriggerDir,
@@ -110,7 +105,7 @@ async function preparePage(
         console.warn(`[pages] "${slug}" is a link to another file and is not run (${ctx.name})`)
         return
     }
-    const state = await readPageState(ctx, slug)
+    const state = readPageState(ctx.root, slug) as PageState | null
     // A plain-language reply (core's replyToPage): read it, then press or ask back.
     if (state?.status === 'working' && state.reply && !state.prompt)
         return () => readReply(ctx, slug, state)
@@ -119,14 +114,8 @@ async function preparePage(
     // approved to run (a stale/duplicate trigger, or the page was already resolved elsewhere).
     if (!state || state.status !== 'working' || !state.prompt) return
 
-    let body: string
-    try {
-        const raw = await readFile(join(ctx.pagesDir, `${slug}.md`), 'utf-8')
-        // This runtime's frontmatter parser is single-line-only and can't handle the page's
-        // nested `actions[]`, but core already resolved that into state.prompt, so the body
-        // (the user's exact edited draft) is all this needs.
-        body = parseFrontmatter(raw).body
-    } catch {
+    const raw = readPageFile(ctx.root, slug)
+    if (raw === null) {
         // Page deleted out from under the trigger: nothing left to act on.
         await writePageState(ctx, slug, {
             ...state,
@@ -137,7 +126,9 @@ async function preparePage(
         return
     }
 
-    const prompt = `${state.prompt}\n\n---\n${body}`
+    // This runtime's frontmatter parser is single-line-only and can't handle the page's nested `actions[]`, but core
+    // already resolved that into state.prompt, so the body (the user's exact edited draft) is all this needs.
+    const prompt = `${state.prompt}\n\n---\n${parseFrontmatter(raw).body}`
 
     // An isolated one-shot session (never the persistent vault thread, never resumed). Completion
     // is written deterministically here, not by the LLM. The reply classifier is not a run.
@@ -184,10 +175,11 @@ export async function recoverInterruptedPages(
     owner: () => Promise<boolean> = isOwner,
     before?: number,
 ): Promise<void> {
-    if (isPageStateAstray(ctx.root)) return
+    if (isKeptAstray(ctx.root, PAGE_STATE)) return
     await recoverStranded<PageState>(
         ctx,
         { state: ctx.pageStateDir, triggers: ctx.pageTriggerDir },
+        slug => readPageState(ctx.root, slug) as PageState | null,
         runningPages,
         owner,
         async (slug, state) => {
@@ -228,19 +220,19 @@ export async function readReply(
 ): Promise<void> {
     const reply = state.reply!
     const thread = state.thread ?? []
-    const page = listDaemonPages(ctx.root, LIST_RETENTION_DAYS).find(
-        p => p.slug === slug,
-    )
-    if (!page) {
-        await writePageState(ctx, slug, {
+    const fail = (daemonNote: string) =>
+        writePageState(ctx, slug, {
             ...state,
             reply: undefined,
             status: 'failed',
-            daemonNote: 'Page was deleted before its reply could be read.',
+            daemonNote,
             completedAt: new Date().toISOString(),
         })
-        return
-    }
+    const page = listDaemonPages(ctx.root, LIST_RETENTION_DAYS).find(
+        p => p.slug === slug,
+    )
+    const raw = readPageFile(ctx.root, slug)
+    if (!page || raw === null) return fail('Page was deleted before its reply could be read.')
 
     let decision: ReplyDecision
     const exact = exactAction(page.actions, reply.text)
@@ -250,7 +242,7 @@ export async function readReply(
     else {
         try {
             decision = parseDecision(
-                await classify(buildReplyPrompt({ ...page, thread }, reply.text), ctx),
+                await classify(buildReplyPrompt({ ...page, body: parseFrontmatter(raw).body, thread }, reply.text), ctx),
                 page.actions,
             )
         } catch (err) {
@@ -273,13 +265,10 @@ export async function readReply(
         return
     }
 
-    if (decision.draft !== null) {
-        const file = join(ctx.root, page.path)
-        writeFileAtomicSync(
-            file,
-            replaceBody(await readFile(file, 'utf-8'), decision.draft),
-        )
-    }
+    // The model took its time, and a script may have put a link in place of the page or its folder meanwhile.
+    const { draft } = decision
+    const isThere = draft === null ? readPageFile(ctx.root, slug) !== null : writePageDraft(ctx.root, slug, now => replaceBody(now, draft))
+    if (!isThere) return fail('Page was deleted, or became a link to another file, while its reply was read. Nothing was done.')
     await writePageState(ctx, slug, { status: 'pending', thread })
     resolvePage(ctx.root, page.path, decision.actionId)
     console.log(

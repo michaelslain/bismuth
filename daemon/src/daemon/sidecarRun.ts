@@ -1,12 +1,11 @@
 // What the inbox page runtime (pages.ts) and the button runtime (buttons.ts) share: a JSON sidecar
 // per item whose status says `working`, a trigger file that queues it, one run per item at a time,
 // and the boot pass over the runs a dead daemon left `working`.
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { sendMessage, type BotResponse } from './session'
 import { trackedSession, type RunStarter } from './runHooks'
 import { consumeTrigger, listTriggers } from '../lib/drainTriggers'
-import { atomicWriteJson } from '../lib/atomicJson.ts'
 import type { VaultContext } from '../lib/config.ts'
 
 /** Seams for tests; production passes nothing. */
@@ -23,28 +22,6 @@ export const INTERRUPTED_NOTE =
 // Keyed by `${ctx.root}::${key}` so two vaults never collide and an overlapping trigger poll never
 // double-fires an item already mid-run.
 const runKey = (ctx: VaultContext, key: string): string => `${ctx.root}::${key}`
-
-export async function readSidecar<T>(
-    dir: string,
-    key: string,
-): Promise<T | null> {
-    try {
-        return JSON.parse(
-            await readFile(join(dir, `${key}.json`), 'utf-8'),
-        ) as T
-    } catch {
-        return null
-    }
-}
-
-/** Atomic temp-then-rename write: core reads these sidecars while this runs. */
-export async function writeSidecar(
-    dir: string,
-    key: string,
-    state: unknown,
-): Promise<void> {
-    await atomicWriteJson(join(dir, `${key}.json`), state, { ensureDir: true })
-}
 
 /** Consume each pending trigger and start, in the background, the run `prepare` returns for it. */
 export async function drainSidecarTriggers(
@@ -69,7 +46,11 @@ export async function drainSidecarTriggers(
         } finally {
             if (!run) running.delete(rk)
         }
-        if (run) void run().finally(() => running.delete(rk))
+        if (!run) continue
+        void run()
+            // its outcome could not be written, such as with the state folder behind a link: nothing waits for it
+            .catch(err => console.warn(`[${ctx.name}] The outcome of "${key}" was not saved: ${err}`))
+            .finally(() => running.delete(rk))
     }
 }
 
@@ -117,6 +98,7 @@ export async function runSidecarSession(
 export async function recoverStranded<T extends { status: string }>(
     ctx: VaultContext,
     dirs: { state: string; triggers: string },
+    read: (key: string) => T | null,
     running: Set<string>,
     owner: () => Promise<boolean>,
     recover: (key: string, state: T) => Promise<void>,
@@ -131,7 +113,7 @@ export async function recoverStranded<T extends { status: string }>(
         if (pending.has(key) || running.has(runKey(ctx, key))) continue
         const written = await stat(join(dirs.state, file)).catch(() => null)
         if (!written || written.mtimeMs >= before) continue
-        const state = await readSidecar<T>(dirs.state, key)
+        const state = read(key)
         if (state?.status !== 'working') continue
         try {
             await recover(key, state)

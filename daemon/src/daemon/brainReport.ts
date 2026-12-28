@@ -12,7 +12,7 @@ import {
     isMemoryNoteVisibleToDaemon,
 } from '@bismuth/memory'
 import type { loadAllNotes } from '@bismuth/memory'
-import { loadAllNotesCached } from '../../../memory/src/noteCache'
+import { loadShownNotes } from '../lib/coreMemory.js'
 import type { VaultContext } from '../lib/config.ts'
 
 export const BRAIN_REPORT_PLACEHOLDER = '{{brainReport}}'
@@ -60,7 +60,7 @@ export async function resolveBrainAgenda(
     ctx: VaultContext,
     deps: BrainReportDeps = {},
 ): Promise<BrainAgenda> {
-    const { loadNotes = loadAllNotesCached, health = brainHealth, format = formatBrainHealth } = deps
+    const { loadNotes = (dir = ctx.memoryDir) => loadShownNotes(dir, 'daemon'), health = brainHealth, format = formatBrainHealth } = deps
     try {
         const [all, vaultNames] = await Promise.all([
             loadNotes(ctx.memoryDir),

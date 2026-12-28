@@ -1,8 +1,9 @@
 // A link inside the vault that an agent's script left where the app keeps something of its own. The app writes there
 // for the person, whom no visibility rule holds back, so following the link would write over a hidden note, over
 // `.settings`, or into `.daemon/processes`, whose definitions the daemon runs.
-import { existsSync, lstatSync, readdirSync, readlinkSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readlinkSync, statSync, type Dirent } from 'node:fs'
 import { basename, dirname, join, parse, relative, resolve, sep } from 'node:path'
+import { readFolderVisibilitySync } from './folderVisibility'
 import { registeredVaultRoots } from './vaultRegistry'
 import { AGENT_PROTECTED_PATHS, leadsTo, normalizeForCompare } from './visibility'
 
@@ -121,15 +122,109 @@ export function keptFolders(vault: string): string[] {
     return [...new Set(folders)]
 }
 
-/** Whether `rel` in the vault goes through a link to another place of the same vault, or to a protected file of any.
- *  Any other link that leads outside is the person's own arrangement, and so is a `.daemon` kept elsewhere. */
+/** What the folder at `path` holds; nothing for a file, or one that is not there. */
+function listed(path: string): Dirent[] {
+    try {
+        return readdirSync(path, { withFileTypes: true })
+    } catch {
+        return []
+    }
+}
+
+function isFile(path: string): boolean {
+    try {
+        return statSync(path).isFile()
+    } catch {
+        return false // a loop of links, a name too long, or nothing there
+    }
+}
+
+/** Where the app keeps files of its own. A link in place of one is the app's arrangement, not a note of the folder around
+ *  it, also when that folder is hidden. */
+const KEPT_FOLDERS = ['.daemon', '.daemon/pages', '.daemon/pages/.state', '.daemon/buttons', '.daemon/buttons/.state']
+
+/** As many entries as a walk of the hidden folders looks at. */
+const MAX_ENTRIES = 200_000
+
+/** The places outside the vault at `root` that its hidden folders lead to: such a folder that is a link itself, each link
+ *  in one, and each link in what those lead to. A folder is hidden with all that is in it, a file by itself. Undefined
+ *  when that cannot be told: the rules cannot be read, or there is too much to look through. */
+function hiddenOutside(root: string): { folders: string[]; files: string[] } | undefined {
+    const rules = readFolderVisibilitySync(root)
+    if (!rules.ok) return undefined
+    const top = normalizeForCompare(leadsTo(root))
+    const isInside = (real: string) => isWithin(normalizeForCompare(real), top)
+    const kept = KEPT_FOLDERS.map(k => normalizeForCompare(join(root, k)))
+    const folders = new Set<string>()
+    const files = new Set<string>()
+    const seen = new Set<string>()
+    const queue = Object.keys(rules.map).map(folder => join(root, folder))
+    let entries = 0
+    for (let path = queue.pop(); path !== undefined; path = queue.pop()) {
+        const real = leadsTo(path)
+        const isKept = kept.includes(normalizeForCompare(path))
+        // a folder reached as the app's own is still a hidden one when a hidden link leads there too
+        const visit = `${isKept}:${real}`
+        if (seen.has(visit)) continue
+        seen.add(visit)
+        if (!isInside(real) && !isKept) {
+            if (isFile(real)) {
+                files.add(normalizeForCompare(real))
+                continue
+            }
+            folders.add(normalizeForCompare(real))
+        }
+        for (const e of listed(real)) {
+            if (++entries > MAX_ENTRIES) return undefined
+            // the vault itself may be in a folder that one of its own leads to
+            const at = join(isKept || isInside(real) ? path : real, e.name)
+            // a link back into the vault is closed at its own place
+            if (e.isDirectory() ? isKept || isInside(real) || !isInside(at) : e.isSymbolicLink() && !isInside(leadsTo(at))) queue.push(at)
+        }
+    }
+    return { folders: [...folders], files: [...files] }
+}
+
+/** Whether `real`, a real place, is in a protected file or folder of `vault` or of another vault. */
+export function isProtectedPlace(vault: string, real: string): boolean {
+    const root = resolve(vault)
+    const kept = [root, ...knownVaults()].flatMap(of => AGENT_PROTECTED_PATHS.map(p => leadsTo(join(of, p))))
+    return isProtectedByName(real, leadsTo(root)) || kept.some(p => isWithin(normalizeForCompare(real), normalizeForCompare(p)))
+}
+
+/** The vault and its `.daemon`, which the person may keep elsewhere. */
+const topsOf = (root: string) => [root, join(root, '.daemon')]
+
+/** Whether `real` is where `rel` is by its name, with no link on the way but one that is the vault or its `.daemon`. */
+const isOwnPlace = (root: string, rel: string, real: string) =>
+    topsOf(root).some(top => {
+        const inner = relative(top, join(root, rel))
+        return !inner.startsWith('..') && normalizeForCompare(join(leadsTo(top), inner)) === normalizeForCompare(real)
+    })
+
+/** What `real`, where the folder `rel` of the vault leads, is to the app. `stray`: another place of the same vault, a
+ *  hidden one outside it, a folder outside that holds a hidden file, or a protected file of any vault. `own`: its place
+ *  by its name, or any other place outside, which is the person's own arrangement, as is a `.daemon` kept elsewhere.
+ *  `unknown`: a place outside, while what is hidden cannot be told. */
+export function placeKind(vault: string, rel: string, real: string): 'own' | 'stray' | 'unknown' {
+    const root = resolve(vault)
+    if (isOwnPlace(root, rel, real)) return 'own'
+    const at = normalizeForCompare(real)
+    if (topsOf(root).some(top => isWithin(at, normalizeForCompare(leadsTo(top))))) return 'stray'
+    if (isProtectedPlace(root, real)) return 'stray'
+    const hidden = hiddenOutside(root)
+    if (!hidden) return 'unknown'
+    return hidden.folders.some(p => isWithin(at, p)) || hidden.files.some(p => p === at || p.slice(0, p.lastIndexOf('/')) === at) ? 'stray' : 'own'
+}
+
+/** Whether `real`, where `rel` leads, is not known to be the app's own. See {@link placeKind}. */
+export const isStrayPlace = (vault: string, rel: string, real: string): boolean => placeKind(vault, rel, real) !== 'own'
+
+/** Whether `rel` in the vault goes through a link to a {@link isStrayPlace}, or by way of a protected file of any vault. */
 export function isStrayLink(vault: string, rel: string): boolean {
     const root = resolve(vault)
-    const own = join(root, rel)
-    const real = normalizeForCompare(leadsTo(own))
-    const tops = [root, join(root, '.daemon')].map(top => ({ inner: relative(top, own), real: leadsTo(top) }))
-    if (tops.some(t => !t.inner.startsWith('..') && normalizeForCompare(join(t.real, t.inner)) === real)) return false
-    return isLinkToProtected(vault, rel) || tops.some(t => isWithin(real, normalizeForCompare(t.real)))
+    const real = leadsTo(join(root, rel))
+    return !isOwnPlace(root, rel, real) && (isLinkToProtected(root, rel) || isStrayPlace(root, rel, real))
 }
 
 /** Whether the folder at `path` is a vault: it holds the rules or the process definitions of one. A folder named

@@ -14,11 +14,10 @@
 // `resolvePage` looks up the action, stamps its prompt/model/timeout into the sidecar, and drops
 // a trigger file — the daemon's `processPageTriggers` just reads the sidecar + the page body and
 // fires a session; it never parses the page's frontmatter itself.
-import { join, dirname } from 'node:path'
+import { join } from 'node:path'
 import {
     readFileSync,
     mkdirSync,
-    unlinkSync,
     readdirSync,
     existsSync,
     lstatSync,
@@ -30,6 +29,8 @@ import { beginUserWrite } from './daemonRuns/userWrites'
 import { checkTrigger, writeTrigger } from './writeTrigger'
 import { checkOutsideWrite, mayWriteAt, outsideWriteAt } from './outsideWrite'
 import { allowAlways, allowOnce, canAllowAlways, asksByPage, commandPrint, pagePrint, readAsk, takeBack, type OutsideAsk } from './outsideWriteStore'
+import { assertKeptKnown, deleteKept, inKeptFolder, readAllKept, readKept, writeKept } from './keptFolder'
+import { readHere, replaceHere } from './standIn'
 import { isStrayLink } from './strayLink'
 import { AppError } from './error'
 
@@ -144,56 +145,57 @@ function stateFile(vault: string, slug: string): string {
     return join(pageStateDir(vault), `${slug}.json`)
 }
 
-/** Whether the sidecar dir is a link to another place of the vault, which an agent's script can leave: the
- *  files there are no page's state, whatever they are called. */
-export function isPageStateAstray(vault: string): boolean {
-    const isLink = lstatSync(pageStateDir(vault), { throwIfNoEntry: false })?.isSymbolicLink() === true
-    return isLink && isStrayLink(vault, '.daemon/pages/.state')
-}
+const PAGES = '.daemon/pages'
+export const PAGE_STATE = `${PAGES}/.state`
 
-/** Take such a link away, so that the next write makes a folder in its place. */
-export function dropStrayPageState(vault: string): void {
-    if (!isPageStateAstray(vault)) return
-    console.warn(`[pages] ${pageStateDir(vault)} was a link to another place of the vault; a folder takes its place`)
-    unlinkSync(pageStateDir(vault))
-}
+/** Read a page's sidecar; null when absent/malformed, or where a link leads to files that are no page's state
+ *  (never throws: a fresh page has none yet). */
+export const readPageState = (vault: string, slug: string): PageState | null => parseState(readKept(vault, PAGE_STATE, `${slug}.json`))
 
-/** Read a page's sidecar; null when absent/malformed (never throws — a fresh page has none yet). */
-export function readPageState(vault: string, slug: string): PageState | null {
-    if (isPageStateAstray(vault)) return null
+function parseState(text: string | null | undefined): PageState | null {
     try {
-        return JSON.parse(
-            readFileSync(stateFile(vault, slug), 'utf8'),
-        ) as PageState
+        return JSON.parse(text ?? 'null') as PageState | null
     } catch {
         return null
     }
 }
 
-/** Write a page's sidecar via a temp-then-rename swap — the daemon may be reading this same
- *  file (its `processPageTriggers` polls status) concurrently, so a partial write must never be
- *  observable. Mirrors `registerVaultRoot`'s vaults.json swap in ./daemon.ts. */
-function writePageState(vault: string, slug: string, state: PageState): void {
-    dropStrayPageState(vault)
-    const file = stateFile(vault, slug)
-    checkOutsideWrite(file, { replaces: true })
-    mkdirSync(dirname(file), { recursive: true })
-    writeFileAtomicSync(file, JSON.stringify(state, null, 2))
+/** Write a page's sidecar, whole or not at all: core and the daemon read each other's. */
+export function writePageState(vault: string, slug: string, state: PageState): void {
+    writeKept(vault, PAGE_STATE, `${slug}.json`, JSON.stringify(state, null, 2))
+}
+
+const STATUSES: PageStatus[] = ['pending', 'working', 'done', 'failed', 'dismissed']
+
+/** Delete the page's sidecar. The person may keep the folder elsewhere, with files of their own in it, so a file that is
+ *  no page's state stays. */
+function deletePageState(vault: string, slug: string): void {
+    const state = readPageState(vault, slug)
+    if (state && STATUSES.includes(state.status)) deleteKept(vault, PAGE_STATE, `${slug}.json`)
+}
+
+/** The page's file, as it is in the vault's own pages folder; null when it is not there, is a link, or is behind one to
+ *  another place. */
+export const readPageFile = (vault: string, slug: string): string | null => readKept(vault, PAGES, `${slug}.md`)
+
+/** Write the page anew from what it holds. False when {@link readPageFile} finds no page. */
+export function writePageDraft(vault: string, slug: string, redraw: (raw: string) => string): boolean {
+    const name = `${slug}.md`
+    checkOutsideWrite(join(vaultPagesDir(vault), name), { replaces: true })
+    return (
+        inKeptFolder(vault, PAGES, () => {
+            if (lstatSync(name, { throwIfNoEntry: false })?.isFile() !== true) return false
+            replaceHere(name, redraw(readHere(name)))
+            return true
+        })?.done === true
+    )
 }
 
 /** A press writes two files, and one without the other leaves the page stuck: both are checked before either. */
 function checkPress(vault: string, slug: string): void {
+    assertKeptKnown(vault, PAGE_STATE)
     checkOutsideWrite(stateFile(vault, slug), { replaces: true, ahead: true })
     checkTrigger(vaultPagesDir(vault), slug)
-}
-
-function deletePageState(vault: string, slug: string): void {
-    if (isPageStateAstray(vault)) return
-    try {
-        unlinkSync(stateFile(vault, slug))
-    } catch {
-        /* none yet, or already gone */
-    }
 }
 
 /** Tolerant parse of frontmatter `actions[]` — skips any entry missing `id`/`label` rather than
@@ -280,7 +282,8 @@ export function listDaemonPages(
     const now = Date.now()
     const pages: DaemonPage[] = []
     const questions = asksByPage(vault)
-    const collects = !isStrayLink(vault, '.daemon/pages')
+    const collects = !isStrayLink(vault, PAGES)
+    const states = readAllKept(vault, PAGE_STATE, files.map(file => `${file.slice(0, -3)}.json`))
 
     for (const file of files) {
         const slug = file.slice(0, -3)
@@ -291,7 +294,7 @@ export function listDaemonPages(
             continue // deleted mid-scan
         }
         const { data, body } = parseFrontmatter(raw)
-        const state = readPageState(vault, slug)
+        const state = parseState(states.get(`${slug}.json`))
         const status: PageStatus = state?.status ?? 'pending'
 
         if (
@@ -302,15 +305,13 @@ export function listDaemonPages(
         ) {
             const anchor = state?.completedAt ?? state?.pressedAt
             const anchorMs = anchor ? Date.parse(anchor) : NaN
-            const mayDelete = () => mayWriteAt(join(dir, file)) && mayWriteAt(stateFile(vault, slug))
+            // the daemon may have written the state since it was read
+            const isStill = () => readPageState(vault, slug)?.status === status
+            const mayDelete = () => isStill() && mayWriteAt(join(dir, file)) && mayWriteAt(stateFile(vault, slug))
             if (!Number.isNaN(anchorMs) && now - anchorMs > retentionMs && mayDelete()) {
                 // housekeeping, never the change of a daemon run that is recording
                 const endWrite = beginUserWrite(vault, [`.daemon/pages/${file}`])
-                try {
-                    unlinkSync(join(dir, file))
-                } catch {
-                    /* best-effort */
-                }
+                deleteKept(vault, PAGES, file)
                 deletePageState(vault, slug)
                 endWrite?.()
                 continue // GC'd — excluded from the result, not just hidden
@@ -551,6 +552,8 @@ export function createDaemonPage(
     const md = `---\n${yamlStringify(fm)}---\n\n${body}\n`
 
     checkOutsideWrite(file, { replaces: true })
+    // what an earlier page of this name left says nothing of this one
+    if (mayWriteAt(stateFile(vault, slug))) deletePageState(vault, slug)
     mkdirSync(dir, { recursive: true })
     writeFileAtomicSync(file, md)
     return { path: rel, slug }
@@ -575,20 +578,17 @@ export function createDaemonPage(
  */
 export function archivePage(vault: string, path: string): void {
     assertPagePath(path)
-    if (isStrayLink(vault, '.daemon/pages'))
+    assertKeptKnown(vault, PAGE_STATE)
+    if (isStrayLink(vault, PAGES))
         throw new AppError('EINVAL', '.daemon/pages is a link to another folder; remove the link first', 409)
     const slug = slugOf(path)
     if (readPageState(vault, slug)?.status === 'working')
         throw new AppError('EBUSY', `page is being worked on: ${path}`, 409)
     // Only the app archives: a daemon run that is recording must not bring the page back.
     const endWrite = beginUserWrite(vault, [path])
-    try {
-        unlinkSync(join(vault, path))
-    } catch {
-        throw new AppError('ENOENT', `page not found: ${path}`, 404)
-    } finally {
-        endWrite?.()
-    }
+    const isGone = deleteKept(vault, PAGES, `${slug}.md`)
+    endWrite?.()
+    if (!isGone) throw new AppError('ENOENT', `page not found: ${path}`, 404)
     deletePageState(vault, slug)
 }
 

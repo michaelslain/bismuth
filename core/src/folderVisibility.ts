@@ -3,7 +3,7 @@
 // every visibility check uses, and the normalizer that turns a stored map into the keys the
 // resolvers compare against. Kept apart from settings.ts, whose schema and theme code it does not
 // need, so the daemon can import the visibility walk without them.
-import { readVaultSettingsDoc, VaultSettingsParseError } from '@bismuth/memory'
+import { readVaultSettingsDoc, readVaultSettingsDocSync, VaultSettingsParseError } from '@bismuth/memory'
 
 const SETTINGS_FILE = '.settings'
 
@@ -63,6 +63,20 @@ export async function readFolderVisibilityResult(
             return { ok: false, reason: e.message }
         throw e
     }
+    return rulesOf(doc)
+}
+
+/** {@link readFolderVisibilityResult}, for a check that cannot wait. */
+export function readFolderVisibilitySync(vault: string): FolderVisibilityResult {
+    try {
+        return rulesOf(readVaultSettingsDocSync(vault, { strict: true }))
+    } catch (e) {
+        if (e instanceof VaultSettingsParseError) return { ok: false, reason: e.message }
+        throw e
+    }
+}
+
+function rulesOf(doc: unknown): FolderVisibilityResult {
     if (doc === null || typeof doc !== 'object' || Array.isArray(doc))
         return { ok: true, map: {} }
     const data = doc as Record<string, unknown>
