@@ -4,6 +4,7 @@ import {
     mkdirSync,
     readFileSync,
     rmSync,
+    symlinkSync,
     utimesSync,
     writeFileSync,
 } from 'node:fs'
@@ -65,6 +66,18 @@ describe('vaultSection', () => {
         await f.repair!.apply()
         expect(readFileSync(join(vault, '.settings'), 'utf8')).toContain('autoSaveDelay: 900')
         expect(find(await run(vault), 'vault.settings-location')).toBeUndefined()
+    })
+
+    test('an inbox that is a link to a folder of notes: warn, and nothing for one kept outside the vault', async () => {
+        const vault = vaultWith({ 'Notes/a.md': 'mine', '.daemon/identity.md': '' })
+        const pages = join(vault, '.daemon/pages')
+        symlinkSync(join(vault, 'Notes'), pages)
+        expect(find(await run(vault), 'vault.pages-link')?.severity).toBe('warn')
+        rmSync(pages)
+        symlinkSync(tempDir('doctor-pages-'), pages)
+        expect(find(await run(vault), 'vault.pages-link')).toBeUndefined()
+        writeFileSync(join(vault, '.settings'), 'folderVisibility: [')
+        expect(find(await run(vault), 'vault.pages-link')?.detail).toContain('Keep the link')
     })
 
     test('retired daemon.home: info, apply removes it and keeps comments, twice', async () => {

@@ -6,13 +6,50 @@ import { join, resolve } from 'node:path'
 import { AppError } from './error'
 import { checkOutsideWrite } from './outsideWrite'
 import { readHere, replaceHere, standIn } from './standIn'
-import { isStrayLink, isStrayPlace, placeKind } from './strayLink'
+import { isOwnPlace, isStrayLink, isStrayPlace, placeKind } from './strayLink'
 import { leadsTo } from './visibility'
 
 /** `work` while standing in `rel` of the vault, or undefined when that is not there or is a stray place. */
-export function inKeptFolder<T>(vault: string, rel: string, work: () => T): { done: T } | undefined {
+export function inKeptFolder<T>(vault: string, rel: string, work: (real: string) => T): { done: T } | undefined {
     const root = resolve(vault)
-    return standIn(join(root, rel), real => (isStrayPlace(root, rel, real) ? undefined : { done: work() }))
+    return standIn(join(root, rel), real => (isStrayPlace(root, rel, real) ? undefined : { done: work(real) }))
+}
+
+/** {@link inKeptFolder} for a `work` that writes `name` there. Where an agent's command may write is asked of the folder
+ *  stood in: the path may have led elsewhere when it was checked. */
+export function changeInKept<T>(vault: string, rel: string, name: string, work: (real: string) => T): { done: T } | undefined {
+    return inKeptFolder(vault, rel, real => {
+        checkOutsideWrite(join(real, name), { replaces: true, vault })
+        return work(real)
+    })
+}
+
+/** Tells whether what a file holds, parsed, is the app's own. */
+export type IsOurs = (data: unknown) => boolean
+
+/** Whether `name`, in the folder stood in, may be replaced or deleted. In a folder that the person keeps elsewhere, a
+ *  file is the app's only when it reads as one: any other is theirs, whatever it is called. One with nothing in it is
+ *  what a power cut leaves of a write. */
+function mayReplace(vault: string, rel: string, real: string, name: string, isOurs: IsOurs): boolean {
+    if (isOwnPlace(resolve(vault), rel, real) || !lstatSync(name, { throwIfNoEntry: false })) return true
+    try {
+        const text = readHere(name)
+        return /^[\s\0]*$/.test(text) || isOurs(JSON.parse(text))
+    } catch {
+        return false
+    }
+}
+
+const notOurs = (rel: string, name: string) =>
+    new AppError('EEXIST', `${rel} is a link to a folder that already has a ${name}, and Bismuth did not make it. Rename that file, or remove the link`, 409)
+
+/** Whether what is called `name` in `rel`, if anything, may be taken for the app's own. */
+export const isKeptOurs = (vault: string, rel: string, name: string, isOurs: IsOurs): boolean =>
+    inKeptFolder(vault, rel, real => mayReplace(vault, rel, real, name, isOurs))?.done !== false
+
+/** Throws where {@link writeKept} would for a file that is not the app's, before a caller writes anything else. */
+export function checkKeptFile(vault: string, rel: string, name: string, isOurs: IsOurs): void {
+    if (!isKeptOurs(vault, rel, name, isOurs)) throw notOurs(rel, name)
 }
 
 /** Whether `rel` is a link to a stray place: the files there are none of the app's. */
@@ -30,7 +67,7 @@ export function isKeptUnknown(vault: string, rel: string): boolean {
 /** Throws for {@link isKeptUnknown}. */
 export function assertKeptKnown(vault: string, rel: string): void {
     if (isKeptUnknown(vault, rel))
-        throw new AppError('EINVAL', `${rel} is a link, and .settings does not say whether it leads to a hidden folder. Repair .settings first`, 409)
+        throw new AppError('EINVAL', `${rel} is a link, and Bismuth cannot tell whether it leads to a hidden folder: .settings cannot be read, or the hidden folders hold too many files to look through`, 409)
 }
 
 /** Take such a link away, so that the next write makes a folder in its place. Throws when the rules of the vault cannot
@@ -68,23 +105,33 @@ export const readKept = (vault: string, rel: string, name: string): string | nul
 /** How often a write starts over: each time a script has to put a link there in the same instant. */
 const TRIES = 5
 
-/** Write a file the app keeps in `rel`, whole or not at all: another process may be reading it. */
-export function writeKept(vault: string, rel: string, name: string, data: string): void {
+/** Write a file the app keeps in `rel`, whole or not at all: another process may be reading it. Throws, and writes
+ *  nothing, where a file of the person's own has that name. */
+export function writeKept(vault: string, rel: string, name: string, data: string, isOurs: IsOurs): void {
     for (let i = 0; i < TRIES; i++) {
         dropStrayFolder(vault, rel)
         checkOutsideWrite(join(vault, rel, name), { replaces: true })
         // behind a link further up, where a folder would be made in the person's
         if (isStrayLink(vault, rel)) continue
         mkdirSync(join(vault, rel), { recursive: true })
-        if (inKeptFolder(vault, rel, () => replaceHere(name, data))) return
+        const write = (real: string) => {
+            if (!mayReplace(vault, rel, real, name, isOurs)) throw notOurs(rel, name)
+            replaceHere(name, data)
+        }
+        if (changeInKept(vault, rel, name, write)) return
     }
     throw new AppError('EINVAL', `${rel} is behind a link to another folder; remove the link first`, 409)
 }
 
-/** Delete a file the app keeps in `rel`; false when it is not there. */
-export function deleteKept(vault: string, rel: string, name: string): boolean {
+/** Delete a file the app keeps in `rel`; false when it is not there, or is the person's by `isOurs`. */
+export function deleteKept(vault: string, rel: string, name: string, isOurs?: IsOurs): boolean {
+    const remove = (real: string) => {
+        if (isOurs && !mayReplace(vault, rel, real, name, isOurs)) return false
+        unlinkSync(name)
+        return true
+    }
     try {
-        return inKeptFolder(vault, rel, () => unlinkSync(name)) !== undefined
+        return inKeptFolder(vault, rel, remove)?.done === true
     } catch {
         return false
     }

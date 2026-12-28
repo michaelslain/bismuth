@@ -145,7 +145,7 @@ Matching notes by meaning, not only by words, is the separate `embeddings.enable
 
 ## Failure modes
 
-- The vault is not in `vaults.json`. The daemon never sees it and nothing happens, with no error. Open the vault in Bismuth once.
+- The vault is not in `vaults.json`. The daemon never sees it and nothing happens, with no error. Open the vault in Bismuth once. If it is still missing, the list may be [damaged](storage.md#which-vaults-the-daemon-serves).
 - This device is not the owner. With several devices, only the owner device runs sessions. Crons on the others tick without firing, and an approved inbox page does nothing. Run `bismuth daemon devices --pretty`, then `bismuth daemon owner <deviceId>` on the device that should work.
 - The status bar reads `daemon: not running` while `daemon.enabled` is true. The service is not up. Run `bismuth daemon setup`, which fails with launchd's last exit code when the daemon still does not start; `bismuth doctor` names a service that is registered but not loaded, or loaded but exiting. A build from source has no bundled daemon binary, so setup reports `daemon binary not installed`.
 - Crons that record memory write nothing. The bundled `bismuth-mcp` binary is missing from `~/.bismuth/bin`, so the session has no `remember` tool. Open the bundled app once to install it.

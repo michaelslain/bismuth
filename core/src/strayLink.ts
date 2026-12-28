@@ -141,7 +141,7 @@ function isFile(path: string): boolean {
 
 /** Where the app keeps files of its own. A link in place of one is the app's arrangement, not a note of the folder around
  *  it, also when that folder is hidden. */
-const KEPT_FOLDERS = ['.daemon', '.daemon/pages', '.daemon/pages/.state', '.daemon/buttons', '.daemon/buttons/.state']
+const KEPT_FOLDERS = ['.daemon', '.daemon/pages', '.daemon/pages/.state', '.daemon/pages/.email', '.daemon/buttons', '.daemon/buttons/.state']
 
 /** As many entries as a walk of the hidden folders looks at. */
 const MAX_ENTRIES = 200_000
@@ -196,7 +196,7 @@ export function isProtectedPlace(vault: string, real: string): boolean {
 const topsOf = (root: string) => [root, join(root, '.daemon')]
 
 /** Whether `real` is where `rel` is by its name, with no link on the way but one that is the vault or its `.daemon`. */
-const isOwnPlace = (root: string, rel: string, real: string) =>
+export const isOwnPlace = (root: string, rel: string, real: string): boolean =>
     topsOf(root).some(top => {
         const inner = relative(top, join(root, rel))
         return !inner.startsWith('..') && normalizeForCompare(join(leadsTo(top), inner)) === normalizeForCompare(real)

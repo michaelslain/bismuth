@@ -30,6 +30,9 @@ export function newMessageId(slug: string, from: string): string {
     return `<bismuth.${safe}.${randomBytes(9).toString('hex')}@${domain}>`
 }
 
+/** Whether a Message-ID is one of {@link newMessageId}'s. */
+export const isBridgeMessageId = (id: string): boolean => /^<bismuth\.[\w-]*\.[0-9a-f]{18}@/.test(id)
+
 /** Lowercased bare address out of `Name <a@b>` or `a@b`. */
 export function bareAddress(addr: string): string {
     const m = /<([^>]+)>/.exec(addr)

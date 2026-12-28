@@ -503,8 +503,14 @@ async function ownVisibility(path: string, readHead: HeadReader): Promise<FileVi
             return unreadableVisibility(e)
         }
     }
-    const m = text.match(FRONTMATTER_REGEX)
-    if (!m) return unfenced // unclosed fence — not frontmatter
+    if (!FRONTMATTER_REGEX.test(text)) return unfenced // unclosed fence — not frontmatter
+    return frontmatterVisibility(text)
+}
+
+/** The `visibility` that the frontmatter of a whole text gives; undefined where it has none. */
+export function frontmatterVisibility(text: string): FileVisibility {
+    const m = stripBOM(text).match(FRONTMATTER_REGEX)
+    if (!m) return undefined
     // null = YAML error or a non-map document: fail closed when the block names `visibility`,
     // else inherit. An empty block is {} and inherits.
     const data = parseFrontmatterData(m[1] ?? '')

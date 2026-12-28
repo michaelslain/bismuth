@@ -3,26 +3,11 @@
 // `.daemon/pages/` (`bismuth page create`, the app's create route, the email bridge, an agent
 // writing the file by hand). One per-vault set of slugs already seen means each page is announced
 // once, whichever path noticed it first.
-import { readdir, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { notify } from '../lib/platform'
 import { readVaultSettingsDoc } from '../lib/vaultSettings'
 import { parseFrontmatter } from '../lib/frontmatter'
 import type { VaultContext } from '../lib/config.ts'
-
-/** Slugs (file stems) of the inbox pages currently in `.daemon/pages/`. Never throws. */
-export async function listPageSlugs(pagesDir: string): Promise<Set<string>> {
-    try {
-        const names = await readdir(pagesDir)
-        return new Set(
-            names
-                .filter(n => n.endsWith('.md') && !n.startsWith('.'))
-                .map(n => n.slice(0, -3)),
-        )
-    } catch {
-        return new Set()
-    }
-}
+import { readPageFiles } from '../../../core/src/daemonPages.ts'
 
 /** settings.daemon.notifications, read straight from the vault's `.settings` at send time so a
  *  toggle reaches the very next notice. Only an explicit `true` is on: absent, malformed or
@@ -42,11 +27,12 @@ export async function notificationsEnabled(root: string): Promise<boolean> {
 const seen = new Map<string, Set<string>>()
 
 /** Record the pages already in the inbox, so only pages filed after this are announced. A no-op
- *  once the vault is seeded. */
+ *  once the vault is seeded, and while `.daemon/pages` leads to files that are no pages: those kept
+ *  there before are not new when it is back. */
 export async function seedPageNotices(ctx: VaultContext): Promise<void> {
     if (seen.has(ctx.root)) return
-    const slugs = await listPageSlugs(ctx.pagesDir)
-    if (!seen.has(ctx.root)) seen.set(ctx.root, slugs)
+    const pages = readPageFiles(ctx.root)
+    if (pages) seen.set(ctx.root, new Set(pages.keys()))
 }
 
 /** Drop a vault's seen set (its brain stopped). */
@@ -79,22 +65,16 @@ export async function announceNewPages(
         await seedPageNotices(ctx)
         return []
     }
-    const fresh = [...(await listPageSlugs(ctx.pagesDir))]
-        .filter(slug => !known.has(slug))
-        .sort()
+    const fresh = [...(readPageFiles(ctx.root) ?? [])]
+        .filter(([slug]) => !known.has(slug))
+        .sort(([a], [b]) => (a < b ? -1 : 1))
     // Claimed before any await, so two checks racing on one burst never announce a page twice.
-    for (const slug of fresh) known.add(slug)
+    for (const [slug] of fresh) known.add(slug)
     if (fresh.length === 0 || !(await notificationsEnabled(ctx.root))) return []
 
     const send = opts.send ?? notify
     const announced: string[] = []
-    for (const slug of fresh) {
-        let text: string
-        try {
-            text = await readFile(join(ctx.pagesDir, `${slug}.md`), 'utf-8')
-        } catch {
-            continue // gone again before the check read it: nothing left to announce
-        }
+    for (const [slug, text] of fresh) {
         let title = slug
         try {
             const { frontmatter } = parseFrontmatter(text)

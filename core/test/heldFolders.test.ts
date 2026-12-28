@@ -178,7 +178,7 @@ describe('the state of pages and buttons', () => {
         let writes = 0
         for (const end = Date.now() + 1500; Date.now() < end; ) {
             try {
-                writeKept(vault, PAGE_STATE, 'a.json', 'state')
+                writeKept(vault, PAGE_STATE, 'a.json', 'state', () => true)
                 writes++
             } catch {
                 // five swaps in a row fell in the same instant as a try
@@ -229,11 +229,11 @@ describe('the state of pages and buttons', () => {
         const vault = vaultWith({ '.daemon/pages/a.md': PAGE })
         const mine = realpathSync(tempDir('mine-'))
         linkAt(vault, PAGE_STATE, mine)
-        writeKept(vault, PAGE_STATE, 'a.json', OLD)
+        writeKept(vault, PAGE_STATE, 'a.json', OLD, () => true)
         expect(readFileSync(join(mine, 'a.json'), 'utf8')).toBe(OLD)
         writeFileSync(join(vault, '.settings'), 'folderVisibility: [')
         expect(isKeptAstray(vault, PAGE_STATE)).toBe(true)
-        expect(() => writeKept(vault, PAGE_STATE, 'a.json', 'x')).toThrow('.settings does not say')
+        expect(() => writeKept(vault, PAGE_STATE, 'a.json', 'x', () => true)).toThrow('cannot tell whether')
         expect(lstatSync(join(vault, PAGE_STATE)).isSymbolicLink()).toBe(true)
         expect(readFileSync(join(mine, 'a.json'), 'utf8')).toBe(OLD)
     })
@@ -242,7 +242,7 @@ describe('the state of pages and buttons', () => {
         const vault = vaultWith({ 'Private/a.json': OLD })
         linkAt(vault, `${PAGE_STATE}/a.json`, join(vault, 'Private/a.json'))
         expect(readPageState(vault, 'a')).toBeNull()
-        writeKept(vault, PAGE_STATE, 'a.json', '{"status":"pending"}')
+        writeKept(vault, PAGE_STATE, 'a.json', '{"status":"pending"}', () => true)
         expect(readPageState(vault, 'a')?.status).toBe('pending')
         expect(readFileSync(join(vault, 'Private/a.json'), 'utf8')).toBe(OLD)
     })
@@ -281,7 +281,7 @@ describe('the state of pages and buttons', () => {
         mkdirSync(join(vault, PAGE_STATE), { recursive: true })
         writeFileSync(join(vault, '.settings'), RULES)
         symlinkSync(top, join(vault, 'Private'))
-        writeKept(vault, PAGE_STATE, 'a.json', OLD)
+        writeKept(vault, PAGE_STATE, 'a.json', OLD, () => true)
         expect(readKept(vault, PAGE_STATE, 'a.json')).toBe(OLD)
     })
 
@@ -296,7 +296,7 @@ describe('the state of pages and buttons', () => {
             linkAt(vault, PAGE_STATE, mine)
             writeFileSync(join(mine, 'a.json'), OLD)
             expect(readPageState(vault, 'a')?.status).toBe('done')
-            writeKept(vault, PAGE_STATE, 'b.json', OLD)
+            writeKept(vault, PAGE_STATE, 'b.json', OLD, () => true)
             expect(lstatSync(join(vault, PAGE_STATE)).isSymbolicLink()).toBe(true)
             expect(readdirSync(mine).sort()).toEqual(['a.json', 'b.json'])
         })
@@ -307,8 +307,8 @@ describe('the state of pages and buttons', () => {
         linkAt(vault, PAGE_STATE, mine)
         writePageState(vault, 'a', { status: 'working' })
         writeFileSync(join(vault, '.settings'), 'folderVisibility: [')
-        expect(() => archivePage(vault, '.daemon/pages/a.md')).toThrow('Repair .settings first')
-        expect(() => resolvePage(vault, '.daemon/pages/a.md', 'no')).toThrow('Repair .settings first')
+        expect(() => archivePage(vault, '.daemon/pages/a.md')).toThrow('cannot tell whether')
+        expect(() => resolvePage(vault, '.daemon/pages/a.md', 'no')).toThrow('cannot tell whether')
         expect(existsSync(join(vault, '.daemon/pages/a.md'))).toBe(true)
         writeFileSync(join(vault, '.settings'), RULES)
         expect(() => archivePage(vault, '.daemon/pages/a.md')).toThrow('being worked on')
@@ -338,7 +338,7 @@ describe('the state of pages and buttons', () => {
     test('a write behind a linked pages folder makes nothing where the link leads', () => {
         const vault = vaultWith({ 'Private/n.md': 'x', '.daemon/x': '' })
         linkAt(vault, '.daemon/pages', join(vault, 'Private'))
-        expect(() => writeKept(vault, PAGE_STATE, 'a.json', 'x')).toThrow('behind a link')
+        expect(() => writeKept(vault, PAGE_STATE, 'a.json', 'x', () => true)).toThrow('behind a link')
         expect(readdirSync(join(vault, 'Private'))).toEqual(['n.md'])
     })
 

@@ -30,6 +30,7 @@ import {
     unlinkSync,
 } from 'node:fs'
 import { parse } from 'yaml'
+import { isLink } from '@bismuth/memory'
 import { parseFrontmatter, setFrontmatterKey } from './frontmatter'
 import { isDaemonAlive, readFrontmatter, readJsonObj, VAULT_REGISTRY_TTL_MS } from './daemonState'
 import { isTempPath } from './tempPath'
@@ -251,7 +252,7 @@ function logVaultRegistryChange(home: string, message: string): void {
  * `enabled` is a POSITIVE statement that the vault is in use — its crons are firing on a schedule
  * whether or not anyone has opened it lately — and it always beats the TTL, which is only a
  * heuristic about disuse. `unknown` (a `.settings` that exists but we could not read or parse: a
- * permissions blip, a half-written file, an unmounted volume) counts as in-use too: we retire only
+ * permissions blip, a half-written file, an unmounted volume, a link that leads to nothing) counts as in-use too: we retire only
  * what we can PROVE is idle. Only a cleanly-parsed file that does not say `daemon.enabled: true`
  * reads as `disabled`.
  *
@@ -265,7 +266,7 @@ export function daemonOptIn(vault: string): 'enabled' | 'disabled' | 'unknown' {
     } catch (err) {
         // Never opened / never configured → no opt-in exists, so the schema default (false) applies.
         // Anything else (EACCES, EIO, a directory) is a read we could not perform, not a "no".
-        return (err as NodeJS.ErrnoException)?.code === 'ENOENT'
+        return (err as NodeJS.ErrnoException)?.code === 'ENOENT' && !isLink(join(vault, SETTINGS_FILE))
             ? 'disabled'
             : 'unknown'
     }
@@ -394,6 +395,29 @@ export function vaultRootPresence(root: string): VaultRootPresence {
     }
 }
 
+/** The vaults in `vaults.json`: what it holds, and the entries to go on with. A list that is there and cannot be read
+ *  whole, or is a link to nothing, is made up from the stamps, which name every vault in it. Null when there are none either: which vaults it
+ *  named cannot be told then, and a list of this one alone would read as if there were no other. */
+function readVaultList(
+    file: string,
+    stamped: Record<string, string> | null,
+): { onDisk: unknown[]; known: VaultRegistryEntry[]; damaged: boolean } | null {
+    let parsed: unknown
+    try {
+        parsed = JSON.parse(readFileSync(file, 'utf8'))
+    } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT' && !isLink(file)) return { onDisk: [], known: [], damaged: false }
+    }
+    const onDisk: unknown[] = Array.isArray(parsed) ? parsed : []
+    const entries = onDisk.map(normalizeVaultEntry)
+    const known = entries.filter((e): e is VaultRegistryEntry => e !== null)
+    if (Array.isArray(parsed) && known.length === entries.length) return { onDisk, known, damaged: false }
+    const paths = Object.keys(stamped ?? {})
+    if (paths.length === 0) return null
+    const lost = paths.filter(path => !known.some(e => e.path === path))
+    return { onDisk, known: [...known, ...lost.map(path => ({ path, lastSeenISO: '' }))], damaged: true }
+}
+
 /**
  * Register this vault's absolute root in the machine-level `vaults.json` registry — the
  * list the daemon's `loadEnabledVaults()` (daemon/src/lib/registry.ts) iterates every cron
@@ -407,6 +431,9 @@ export function vaultRootPresence(root: string): VaultRootPresence {
  * installed `bismuth-daemon` binary has always parsed it. "Last seen" stamps go to the
  * {@link vaultsSeenFile} sidecar instead — see the block comment there for why enriching the
  * elements is a machine-wide kill switch rather than a schema upgrade.
+ *
+ * A DAMAGED LIST is rebuilt from the sidecar, or left as it is when that is gone too, never replaced by
+ * one with this vault alone: see {@link readVaultList}.
  *
  * TWO PROCESSES stamp the sidecar: this one (a core boot = "the user opened this vault") and the
  * daemon (`refreshVaultsSeen`, daemon/src/lib/registry.ts = "this brain is actually being served").
@@ -426,25 +453,22 @@ export function registerVaultRoot(
     if (realHome && isEphemeralVaultRoot(root)) return
     const file = join(home, 'vaults.json')
     try {
-        let onDisk: unknown[] = []
-        let known: VaultRegistryEntry[] = []
-        try {
-            const parsed = JSON.parse(readFileSync(file, 'utf8'))
-            if (Array.isArray(parsed)) {
-                onDisk = parsed
-                known = parsed
-                    .map(normalizeVaultEntry)
-                    .filter((e): e is VaultRegistryEntry => e !== null)
-            }
-        } catch {
-            // absent/malformed → start fresh
+        const stored = readVaultsSeen(home)
+        const list = readVaultList(file, stored)
+        if (!list) {
+            logVaultRegistryChange(
+                home,
+                `vaults.json is damaged and nothing else tells which vaults it named, so ${root} was not added. Delete ${file}, then open each of your vaults in Bismuth`,
+            )
+            return
         }
+        const { onDisk, known, damaged } = list
+        if (damaged) logVaultRegistryChange(home, `vaults.json was damaged and is made again from vaults-seen.json: ${known.map(e => e.path).join(', ')}`)
         const now = new Date().toISOString()
 
         // Stamps come from the sidecar, plus anything inlined by the read-only legacy object shape
         // (most recent wins — both mean "observed in use at"). `readVaultsSeen` returns null for
         // "no history on record", which is NOT the same as "seen long ago".
-        const stored = readVaultsSeen(home)
         const seen: Record<string, string> = { ...(stored ?? {}) }
         for (const e of known) {
             if (
@@ -470,7 +494,7 @@ export function registerVaultRoot(
             if (!realHome) {
                 // Throwaway home (test sandbox): keep the mechanics, skip the destructive self-heal.
                 kept.push(e.path)
-                if (seen[e.path]) nextSeen[e.path] = seen[e.path]
+                nextSeen[e.path] = seen[e.path] || now
                 continue
             }
             // Self-healing (real home only): drop scratch strays from before the guard above, vanished
@@ -515,8 +539,9 @@ export function registerVaultRoot(
             }
             // Kept — with its OLD stamp: refreshing "last seen" belongs to the processes that actually
             // serve or open the vault, not to a side effect of some other vault's boot.
+            // One without a stamp starts its clock, so that the sidecar names every vault in the list.
             kept.push(e.path)
-            if (stamp) nextSeen[e.path] = stamp
+            nextSeen[e.path] = stamp || now
         }
         if (!kept.includes(root)) kept.push(root)
         nextSeen[root] = now

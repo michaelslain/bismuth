@@ -170,7 +170,9 @@ Ids are unique within a report. The human report pads the id column to at most 3
 | `runtime.app-config-vault-missing` | The app's saved vault folder is missing. | none |
 | `runtime.agent-shim` | Leftover agent PATH-shim directories remain. | removes them all (safe) |
 | `vault.settings-location` | The vault's settings sit in the old `settings.yaml` location. | migrates them to `.settings` (safe) |
+| `vault.settings-link` | An error: `.settings`, or the older `settings.yaml` in use, is a link that leads to nothing, so the app runs on defaults and agents are refused. | none |
 | `vault.settings-retired-keys` | `.settings` carries keys the schema does not define. | reconciles the file (safe) |
+| `vault.pages-link` | `.daemon/pages` is a link to a folder of notes, or to one that cannot be told from a hidden folder, so the inbox is empty. | none |
 | `vault.task-syntax` | Notes use the old emoji task syntax. | converts them to bracketed fields (safe) |
 | `vault.base-views-list` | Bases use a one-entry `views:` list. | rewrites each flat (destructive) |
 | `vault.base-views-multi` | Bases have a `views:` list with two or more entries, which cannot be flattened. | none |

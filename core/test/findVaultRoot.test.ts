@@ -1,6 +1,6 @@
 import { tempDir } from './helpers'
 import { test, expect } from 'bun:test'
-import { mkdirSync, writeFileSync, realpathSync } from 'node:fs'
+import { mkdirSync, writeFileSync, realpathSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { findVaultRoot } from '../src/findVaultRoot'
 
@@ -22,4 +22,13 @@ test('a legacy settings.yaml alone does not make a folder a vault', () => {
     const dir = realpathSync(tempDir('bismuth-find-yaml-'))
     writeFileSync(join(dir, 'settings.yaml'), 'x: 1\n')
     expect(findVaultRoot(dir)).toBeNull()
+})
+
+test('a `.settings` that is a link to nothing still marks its vault', () => {
+    const outer = realpathSync(tempDir('bismuth-find-dead-'))
+    writeFileSync(join(outer, '.settings'), '')
+    const vault = join(outer, 'inner')
+    mkdirSync(vault)
+    symlinkSync('gone/../rules', join(vault, '.settings'))
+    expect(findVaultRoot(vault)).toBe(vault)
 })

@@ -170,11 +170,12 @@ export function guardOutsideWrites({ vaults, others = [] }: { vaults: string[]; 
 }
 
 /** Where a write to `path` leaves the vaults of this process, null when it stays in them. */
-function leaves(path: string, root: string | undefined, replaces: boolean): OutsideWrite | null {
+function leaves(path: string, root: string | undefined, replaces: boolean, vault?: string): OutsideWrite | null {
     if (root !== undefined) return path === root ? null : outsideWriteAt(root, path, { replaces })
-    if (guard!.primary === undefined)
+    const asked = vault !== undefined && guard!.roots.includes(resolve(vault)) ? vault : guard!.primary
+    if (asked === undefined)
         throw createError('OUTSIDE_VAULT', `refused: "${toPosix(path)}" is outside every vault this agent works in, and only the person can write there: they can run this command themselves`, 403)
-    const out = outsideWriteAt(guard!.primary, path, { replaces })
+    const out = outsideWriteAt(asked, path, { replaces })
     return out && guard!.roots.some(r => isWithin(out.landing, r)) ? null : out
 }
 
@@ -201,7 +202,7 @@ function keptPlaces(): () => Kept[] {
         try {
             listed = readRegisteredVaultRoots()
         } catch {
-            throw refuse('the list of vaults cannot be read. The person can bring it back by opening each of their vaults in Bismuth')
+            throw refuse('the list of vaults cannot be read. The person can bring it back by opening a vault in Bismuth. If that does not help, they delete vaults.json in the daemon folder of Bismuth and open each of their vaults')
         }
         try {
             return (kept = [...new Set([...guard!.roots, ...listed.map(v => resolve(v))])].map(keptOf))
@@ -250,7 +251,7 @@ function landsOffLimits(path: string, root: string | undefined, replaces: boolea
 
 const offLimits = () => createError('NOTE_NOT_VISIBLE', 'refused: that leads to files that are off-limits to this agent', 403)
 
-function verdict(abs: string, replaces: boolean, own: boolean, kept = keptPlaces()): OutsideWrite | null {
+function verdict(abs: string, replaces: boolean, own: boolean, kept = keptPlaces(), vault?: string): OutsideWrite | null {
     const path = resolve(abs)
     const root = guard!.roots.find(r => isWithin(path, r))
     if (root === undefined && guard!.others.some(r => isWithin(path, r)))
@@ -262,7 +263,7 @@ function verdict(abs: string, replaces: boolean, own: boolean, kept = keptPlaces
         const landing = landingOf(path, replaces)
         if (landing !== null && guard!.filled.some(f => isWithin(landing, f))) return null
     }
-    const out = leaves(path, root, replaces)
+    const out = leaves(path, root, replaces, vault)
     if (out === null || guard!.allowed.has(out.landing)) return null
     // before the places that are always allowed: this run is the one a yes to one command was for, whatever lets it through
     if (guard!.command && !guard!.asked.has(out.vault)) {
@@ -276,15 +277,16 @@ function verdict(abs: string, replaces: boolean, own: boolean, kept = keptPlaces
  *  said yes. Nothing in a process that works for the person. `replaces` for a rename, a delete and a write that puts
  *  a new file in the place of `abs`, which do not follow a link at that name itself. `ahead` when other work comes
  *  before the write, which has a check of its own. `own` for a writer that also keeps Bismuth's own files, whose place
- *  no command names: only a path in a vault is checked. */
-export function checkOutsideWrite(abs: string | string[], { replaces = false, ahead = false, own = false }: { replaces?: boolean; ahead?: boolean; own?: boolean } = {}): void {
+ *  no command names: only a path in a vault is checked. `vault` is the one a place outside is written for, whose person
+ *  is asked: without it, that of the first vault. */
+export function checkOutsideWrite(abs: string | string[], { replaces = false, ahead = false, own = false, vault }: { replaces?: boolean; ahead?: boolean; own?: boolean; vault?: string } = {}): void {
     if (!guard) return
     const paths = [abs].flat()
     // the system goes up from where a link leads, so `..` behind one names another place than the text does
     const astray = own ? undefined : paths.find(p => /(^|[\\/])\.\.([\\/]|$)/.test(p) && follow(isAbsolute(p) ? p : process.cwd() + sep + p) !== follow(resolve(p)))
     if (astray !== undefined) throw createError('EINVAL', `refused: "${toPosix(astray)}" goes up from a link. Give the path without "..".`, 400)
     const kept = keptPlaces()
-    const out = paths.map(p => verdict(p, replaces, own, kept)).find(o => o !== null)
+    const out = paths.map(p => verdict(p, replaces, own, kept, vault)).find(o => o !== null)
     if (!out) {
         if (!ahead) for (const p of paths) if (!own || guard.roots.some(r => isWithin(resolve(p), r))) guard.passed.add(resolve(p))
         return

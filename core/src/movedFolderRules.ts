@@ -10,7 +10,7 @@ import { lstatSync, readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { parse, Pair, YAMLMap, isAlias, isCollection, isMap, isNode, isScalar, parseDocument, type Document, type Node } from 'yaml'
-import { readVaultSettingsDoc, SETTINGS_SHAPES } from '@bismuth/memory'
+import { isDeadLink, readVaultSettingsDoc, SETTINGS_SHAPES } from '@bismuth/memory'
 import { nameFoldFor, type NameFold } from './diskNames'
 import { AppError } from './error'
 import { readNote, resolveInVault, writeNote } from './files'
@@ -218,7 +218,8 @@ function editSettings(vault: string, edit: (doc: Document) => void): Promise<voi
 }
 
 /** The parsed settings, or null when there are none, or none that name a folder rule. Settings that
- *  cannot be read while they do name one throw: what the folder's rule is cannot be told. */
+ *  cannot be read while they do name one, or may, as a link to nothing, throw: what the folder's rule is
+ *  cannot be told. */
 async function readSettingsToCarry(vault: string): Promise<Settings | null> {
     try {
         const doc = await readVaultSettingsDoc(vault, { strict: true })
@@ -228,7 +229,7 @@ async function readSettingsToCarry(vault: string): Promise<Settings | null> {
             const text = await readFile(join(vault, shape), 'utf8').catch(err =>
                 ['ENOENT', 'ENOTDIR', 'EISDIR'].includes(err?.code) ? '' : null,
             )
-            if (text === null || text.includes('folderVisibility')) throw notCarried(e)
+            if (text === null || text.includes('folderVisibility') || isDeadLink(join(vault, shape))) throw notCarried(e)
         }
         return null
     }

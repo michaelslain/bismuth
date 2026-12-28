@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse } from 'yaml'
@@ -13,12 +13,46 @@ export const SETTINGS_SHAPES = [
 ]
 
 /** Thrown by {@link readVaultSettingsDoc} in strict mode when a settings file is PRESENT but cannot
- *  be read or is not valid YAML. The message names the shape, e.g. ".settings is not valid YAML (...)"
- *  or ".settings could not be read (EACCES)". */
+ *  be read, is a link that leads to nothing, or is not valid YAML. The message names the shape, e.g.
+ *  ".settings is not valid YAML (...)" or ".settings could not be read (EACCES)". */
 export class VaultSettingsParseError extends Error {
     constructor(message: string) {
         super(message)
         this.name = 'VaultSettingsParseError'
+    }
+}
+
+/** Whether `path` is a link and there is nothing where it leads, such as after a folder on the way was deleted. */
+export function isDeadLink(path: string): boolean {
+    return isLink(path) && !existsSync(path)
+}
+
+/** Whether `path` is a link, wherever it leads. */
+export const isLink = (path: string): boolean => entryAt(path)?.isSymbolicLink() === true
+
+/** The shape of the settings in the vault at `root` that is a link to nothing, when no settings stand before it: a value
+ *  written to `.settings` would then hide that the rules are lost. */
+export function deadSettingsLink(root: string): string | undefined {
+    for (const rel of SETTINGS_SHAPES) {
+        const path = join(root, rel)
+        if (isDeadLink(path)) return rel
+        try {
+            if (docOf(rel, readFileSync(path, 'utf-8')) !== null) return undefined
+        } catch {
+            // absent, a folder or not to be read: the next shape
+        }
+    }
+    return undefined
+}
+
+/** Whether something is at `path`, a link that leads to nothing included. */
+export const isEntry = (path: string): boolean => entryAt(path) !== undefined
+
+function entryAt(path: string) {
+    try {
+        return lstatSync(path)
+    } catch {
+        return undefined
     }
 }
 
@@ -29,7 +63,8 @@ export class VaultSettingsParseError extends Error {
  *
  * `strict` makes a PRESENT shape that cannot be read (EACCES, EIO…) or parsed throw
  * {@link VaultSettingsParseError} instead — for callers (the visibility walk) where "cannot read"
- * must not collapse into "nothing set". Only absent (ENOENT, ENOTDIR) and a directory (EISDIR) skip.
+ * must not collapse into "nothing set". Only absent (ENOENT, ENOTDIR) and a directory (EISDIR) skip. A
+ * link that leads to nothing is not absent: the settings were there, and what they hid cannot be told.
  */
 export async function readVaultSettingsDoc(
     root: string,
@@ -40,7 +75,7 @@ export async function readVaultSettingsDoc(
         try {
             raw = await readFile(join(root, rel), 'utf-8')
         } catch (e) {
-            skipShape(rel, e, opts.strict)
+            skipShape(root, rel, e, opts.strict)
             continue
         }
         const doc = docOf(rel, raw, opts.strict)
@@ -56,7 +91,7 @@ export function readVaultSettingsDocSync(root: string, opts: { strict?: boolean 
         try {
             raw = readFileSync(join(root, rel), 'utf-8')
         } catch (e) {
-            skipShape(rel, e, opts.strict)
+            skipShape(root, rel, e, opts.strict)
             continue
         }
         const doc = docOf(rel, raw, opts.strict)
@@ -66,10 +101,13 @@ export function readVaultSettingsDocSync(root: string, opts: { strict?: boolean 
 }
 
 /** Passes for a shape that is absent or a directory, or in non-strict mode unreadable: the next one is tried. */
-function skipShape(rel: string, e: unknown, strict?: boolean): void {
+function skipShape(root: string, rel: string, e: unknown, strict?: boolean): void {
+    if (!strict) return
     const code = (e as NodeJS.ErrnoException)?.code
-    if (strict && code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'EISDIR')
+    if (code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'EISDIR')
         throw new VaultSettingsParseError(`${rel} could not be read (${code ?? 'unknown error'})`)
+    // not asked again where the link leads: what was away for the read may be back by now
+    if (code !== 'EISDIR' && isLink(join(root, rel))) throw new VaultSettingsParseError(`${rel} is a link that leads to nothing`)
 }
 
 function docOf(rel: string, raw: string, strict?: boolean): unknown | null {

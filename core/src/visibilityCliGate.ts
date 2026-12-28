@@ -75,6 +75,7 @@
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { isEntry } from '@bismuth/memory'
 import { realpathLoose } from './realPath'
 import { bismuthHome } from './bismuthHome'
 import { claudeConfigDir } from './claudeSettings'
@@ -829,8 +830,7 @@ function realOrResolved(p: string): string {
 }
 
 const hasSettingsFile = (dir: string) =>
-    existsSync(resolve(dir, SETTINGS_FILE)) ||
-    existsSync(resolve(dir, LEGACY_SETTINGS_FILE))
+    isEntry(resolve(dir, SETTINGS_FILE)) || isEntry(resolve(dir, LEGACY_SETTINGS_FILE))
 
 /** The vault that strictly contains `root` while `root` itself holds no settings file, or undefined.
  *  `buildDenyPaths(root)` reads `folderVisibility` from `<root>/.settings` only, so addressing a
