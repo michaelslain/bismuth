@@ -3,6 +3,7 @@ import { spawnSync as realSpawnSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { serviceRuns } from '../../core/src/serviceUnit.ts'
 import {
     planEnsureInstalled,
     generateDaemonConfig,
@@ -157,6 +158,7 @@ describe('planEnsureInstalled', () => {
             logsDir: '/Users/x/.bismuth/daemon/logs',
             workDir: '/Users/x/.bismuth/daemon',
             envPath: '/usr/bin:/bin',
+            home: null,
         }
         const a = generateDaemonConfig(opts)
         const b = generateDaemonConfig(opts)
@@ -172,6 +174,75 @@ describe('planEnsureInstalled', () => {
     })
 })
 
+// Two reasons the platform tests import a FRESH, cache-busted module instance rather than a plain
+// top-level `import { unloadDaemon }`: (1) IS_LINUX is a module-scope const captured from
+// process.platform at import time, so exercising the Linux branch needs a module evaluated
+// while process.platform reads "linux"; (2) cli/test/cliBasesDaemonGcal.test.ts mock.module's this same
+// specifier (daemon/src/lib/platform) for the whole `bun test` process — mock.module mutates
+// the shared module-namespace object in place, so a plain import here could silently pick up
+// that CLI-test stub instead of the real spawnSync-driven implementation when both test files
+// run together. A query-suffixed specifier is a distinct module Bun re-evaluates from source,
+// immune to a mock registered against the unqueried specifier.
+async function freshPlatform(platform: 'darwin' | 'linux') {
+    const originalPlatform = process.platform
+    Object.defineProperty(process, 'platform', { value: platform })
+    try {
+        return (await import(
+            `../src/lib/platform.ts?fresh-${platform}-${Math.random()}`
+        )) as typeof import('../src/lib/platform.ts')
+    } finally {
+        Object.defineProperty(process, 'platform', {
+            value: originalPlatform,
+        })
+    }
+}
+
+describe('a service for a folder set by BISMUTH_HOME', () => {
+    const at = async (platform: 'darwin' | 'linux', home: string, moved: boolean) =>
+        (await freshPlatform(platform)).generateDaemonConfig({
+            programArgs: [`${home}/bin/bismuth-daemon`],
+            logsDir: `${home}/logs`,
+            workDir: `${home}/daemon`,
+            envPath: `/usr/bin:${home}/bin`,
+            home: moved ? home : null,
+        })
+
+    test('the plist and the unit carry it, whatever its name holds', async () => {
+        const home = '/my disk/a&b 50%/.bismuth'
+        const plist = await at('darwin', home, true)
+        expect(plist).toContain('<key>BISMUTH_HOME</key><string>/my disk/a&amp;b 50%/.bismuth</string></dict>')
+        expect(plist).not.toContain('a&b')
+        const unit = await at('linux', home, true)
+        const line = '/my disk/a&b 50%%/.bismuth'
+        expect(unit).toContain(
+            `\nExecStart="${line}/bin/bismuth-daemon"\nWorkingDirectory=${line}/daemon\nEnvironment="PATH=/usr/bin:${line}/bin"\nEnvironment="BISMUTH_HOME=${line}"\nRestart=`,
+        )
+        expect(unit).toContain(`\nStandardOutput=append:${line}/logs/`)
+        for (const text of [plist, unit]) {
+            expect(serviceRuns(text, `${home}/bin/bismuth-daemon`)).toBe(true)
+            expect(serviceRuns(text, '/other/.bismuth/bin/bismuth-daemon')).toBe(false)
+        }
+    })
+
+    test('a path a service file cannot name is told apart', async () => {
+        const linux = await freshPlatform('linux')
+        const mac = await freshPlatform('darwin')
+        for (const p of ['/a/x\nExecStartPre=/bin/y', '/a\r']) expect([linux.servicePathOk(p), mac.servicePathOk(p)]).toEqual([false, false])
+        for (const p of ['/a "b"', "/it's", '/a\\b']) expect([linux.servicePathOk(p), mac.servicePathOk(p)]).toEqual([false, true])
+        expect(linux.servicePathOk('/my disk/a&b 50%')).toBe(true)
+    })
+
+    // Any other text would differ from the service already written and restart the daemon at the next launch.
+    test('a service for ~/.bismuth names no folder and quotes nothing', async () => {
+        expect(await at('darwin', '/h/.bismuth', false)).toContain(
+            '<dict><key>PATH</key><string>/usr/bin:/h/.bismuth/bin</string></dict>',
+        )
+        expect(await at('linux', '/h/.bismuth', false)).toContain(
+            '\nExecStart=/h/.bismuth/bin/bismuth-daemon\nWorkingDirectory=/h/.bismuth/daemon\nEnvironment=PATH=/usr/bin:/h/.bismuth/bin\nRestart=',
+        )
+    })
+})
+
 // unloadDaemon used to fire spawnSync and discard the result unconditionally, so `bismuth daemon
 // stop` reported {ok:true} even when launchctl/systemctl actually failed. These stub spawnSync —
 // NEVER a real launchctl/systemctl call — and restore the real implementation after every test.
@@ -179,34 +250,6 @@ describe('unloadDaemon', () => {
     afterEach(() => {
         mock.module('node:child_process', () => ({ spawnSync: realSpawnSync }))
     })
-
-    // Two reasons this always imports a FRESH, cache-busted module instance rather than a plain
-    // top-level `import { unloadDaemon }`: (1) IS_LINUX is a module-scope const captured from
-    // process.platform at import time, so exercising the Linux branch needs a module evaluated
-    // while process.platform reads "linux"; (2) cli/test/cliBasesDaemonGcal.test.ts mock.module's this same
-    // specifier (daemon/src/lib/platform) for the whole `bun test` process — mock.module mutates
-    // the shared module-namespace object in place, so a plain import here could silently pick up
-    // that CLI-test stub instead of the real spawnSync-driven implementation when both test files
-    // run together. A query-suffixed specifier is a distinct module Bun re-evaluates from source,
-    // immune to a mock registered against the unqueried specifier.
-    async function freshPlatform(platform: 'darwin' | 'linux') {
-        const originalPlatform = process.platform
-        Object.defineProperty(process, 'platform', { value: platform })
-        try {
-            return (await import(
-                `../src/lib/platform.ts?fresh-${platform}-${Math.random()}`
-            )) as {
-                unloadDaemon: (configPath: string) => {
-                    ok: boolean
-                    error?: string
-                }
-            }
-        } finally {
-            Object.defineProperty(process, 'platform', {
-                value: originalPlatform,
-            })
-        }
-    }
 
     test('macOS: launchctl unload succeeds → {ok: true}', async () => {
         const calls: unknown[][] = []

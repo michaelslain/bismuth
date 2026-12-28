@@ -56,7 +56,8 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { AcpMcpServerStdio } from '../chatProviders/acp/protocol'
 import { isMap, isNode, isSeq, parseDocument } from 'yaml'
-import { bismuthHome } from '../bismuthHome'
+import { bismuthHome, installedBinaryName } from '../bismuthHome'
+import { isInstalledBinary } from '../machineHome'
 import { whichBinary } from '../claudeWhich'
 import { isBismuthOwnedPath } from '../ownership'
 import { spawnWithTimeout } from './spawnWithTimeout'
@@ -324,7 +325,10 @@ function ownsEntryCommand(
     return existing => {
         if (!existing || typeof existing !== 'object') return false
         const command = extractCommand(existing)
-        return typeof command === 'string' && isOurCommand(command, prefix)
+        return (
+            typeof command === 'string' &&
+            (isOurCommand(command, prefix) || isInstalledBinary(command, installedBinaryName('bismuth-mcp'), prefix))
+        )
     }
 }
 

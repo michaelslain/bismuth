@@ -1038,6 +1038,315 @@ posixTest(
     SPAWN_TIMEOUT_MS,
 )
 
+/** A home whose ~/.bismuth is a link to a folder named dotfiles. */
+function linkedSandbox() {
+    const box = sandbox()
+    const target = join(box.root, 'disk', 'dotfiles')
+    mkdirSync(target, { recursive: true })
+    symlinkSync(target, join(box.user, '.bismuth'))
+    return { ...box, target }
+}
+
+posixTest(
+    "install through a link to a folder of another name never writes over the person's files",
+    async () => {
+        for (const own of ['bin/bismuth', '.version', 'docs/a.md', 'bin/bismuth-daemon']) {
+            const box = linkedSandbox()
+            put(join(box.target, own), 'mine')
+            const bundled = join(box.root, 'bundle', 'bin', 'bismuth-daemon')
+            put(bundled, '#!/bin/sh\n')
+            chmodSync(bundled, 0o755)
+            const got = await inSandbox(
+                box,
+                `
+                process.env.BISMUTH_DAEMON_BUNDLE = ${JSON.stringify(join(box.root, 'bundle'))}
+                const warned = []
+                console.warn = t => warned.push(t)
+                const first = await m.ensureBismuthInstalled(src)
+                const d = await import(${JSON.stringify(DAEMON_INSTALL)})
+                await d.installDaemonFromBundle()
+                console.log(JSON.stringify({ first, warned }))
+            `,
+            )
+            expect(readFileSync(join(box.target, own), 'utf8')).toBe('mine')
+            const said = [...got.first.warnings, ...got.warned].join()
+            expect(said).toContain(`(${realpathSync(box.target)}) already has ${own}`)
+            expect(got.first.action).toBe(own === 'bin/bismuth-daemon' ? 'installed' : 'refused')
+        }
+    },
+    SPAWN_TIMEOUT_MS,
+)
+
+posixTest(
+    'an update in such a folder is refused over a file added since, and from before the list sets it aside',
+    async () => {
+        const at = (rel: string) => `process.env.HOME + '/.bismuth/${rel}'`
+        const noList = `fs.rmSync(${at('.bismuth-installed')});`
+        const cases: [change: string, action: string, mine: string | null][] = [
+            ['', 'updated', null],
+            [noList, 'updated', null],
+            // the daemon was placed first and is all the list names
+            [`fs.writeFileSync(${at('.bismuth-installed')}, 'bin/bismuth-daemon\\n');`, 'updated', null],
+            // the last install was cut short before its version marker
+            [`${noList} fs.rmSync(${at('.version')});`, 'installed', null],
+            // a page of the person's, which the newer version has too
+            [`fs.writeFileSync(${at('docs/new.md')}, 'mine');`, 'refused', 'docs/new.md'],
+            [`${noList} fs.writeFileSync(${at('docs/new.md')}, 'mine');`, 'updated', 'docs/new.md'],
+            [`${noList} fs.writeFileSync(${at('bin/bismuth')}, 'mine');`, 'updated', 'bin/bismuth'],
+        ]
+        for (const [change, action, mine] of cases) {
+            const box = linkedSandbox()
+            put(join(box.target, 'docs', 'mine.md'), 'mine')
+            const got = await inSandbox(
+                box,
+                `
+                const fs = await import('node:fs')
+                await m.ensureBismuthInstalled(src)
+                ${change}
+                fs.writeFileSync(src + '/bin/bismuth', 'newer cli')
+                fs.writeFileSync(src + '/docs/new.md', 'bundled')
+                const { action, warnings } = await m.ensureBismuthInstalled(src)
+                console.log(JSON.stringify({ action, warnings }))
+            `,
+            )
+            expect(got.action).toBe(action)
+            const refused = action === 'refused'
+            expect(readFileSync(join(box.target, 'bin', 'bismuth'), 'utf8')).toBe(refused ? 'cli' : 'newer cli')
+            if (!refused) expect(readFileSync(join(box.target, 'docs', 'new.md'), 'utf8')).toBe('bundled')
+            expect(readFileSync(join(box.target, 'docs', 'mine.md'), 'utf8')).toBe('mine')
+            if (!mine) continue
+            const kept = refused ? box.target : join(box.target, 'replaced-by-bismuth')
+            expect(readFileSync(join(kept, mine), 'utf8')).toBe('mine')
+            expect(got.warnings.join()).toContain(refused ? mine : 'replaced-by-bismuth')
+        }
+    },
+    SPAWN_TIMEOUT_MS,
+)
+
+posixTest(
+    'what stands where Bismuth has a folder is set aside whole, and a copy that fails says so',
+    async () => {
+        for (const kind of ['link', 'file']) {
+            const box = linkedSandbox()
+            put(join(box.root, 'pages', 'b.md'), 'mine')
+            const sub = join(box.target, 'docs', 'sub')
+            await inSandbox(box, 'console.log(JSON.stringify(await m.ensureBismuthInstalled(src)))')
+            rmSync(join(box.target, '.bismuth-installed'))
+            if (kind === 'link') symlinkSync(join(box.root, 'pages'), sub)
+            else put(sub, 'mine')
+            put(join(box.src, 'docs', 'sub', 'b.md'), 'bundled')
+            put(join(box.src, 'bin', 'bismuth'), 'newer cli')
+            const got = await inSandbox(box, 'console.log(JSON.stringify(await m.ensureBismuthInstalled(src)))')
+            expect(got.action).toBe('updated')
+            const kept = join(box.target, 'replaced-by-bismuth', 'docs', 'sub')
+            expect(readFileSync(kind === 'link' ? join(kept, 'b.md') : kept, 'utf8')).toBe('mine')
+            expect(readFileSync(join(box.root, 'pages', 'b.md'), 'utf8')).toBe('mine')
+            expect(readFileSync(join(sub, 'b.md'), 'utf8')).toBe('bundled')
+        }
+        // a first install that could not copy claims only what it wrote
+        const box = linkedSandbox()
+        const sub = join(box.target, 'docs', 'sub')
+        put(join(box.root, 'pages', 'c.md'), 'mine')
+        mkdirSync(dirname(sub))
+        symlinkSync(join(box.root, 'pages'), sub)
+        put(join(box.src, 'docs', 'sub', 'b.md'), 'bundled')
+        const install = 'console.log(JSON.stringify(await m.ensureBismuthInstalled(src)))'
+        expect((await inSandbox(box, install)).action).toBe('refused')
+        rmSync(sub)
+        put(join(sub, 'b.md'), 'mine')
+        expect((await inSandbox(box, install)).action).toBe('refused')
+        expect(readFileSync(join(sub, 'b.md'), 'utf8')).toBe('mine')
+
+        const { io, calls } = fakeIO()
+        io.installFiles = () => {
+            throw new Error('disk full; moved to /x')
+        }
+        const failed = await ensureBismuthInstalled('/src', io)
+        expect([failed.action, failed.warnings]).toEqual(['refused', [expect.stringContaining('disk full; moved to /x')]])
+        expect(calls).not.toContain('writeMarker')
+    },
+    SPAWN_TIMEOUT_MS,
+)
+
+posixTest(
+    'when one file cannot be set aside, the others stay where they were',
+    async () => {
+        const box = linkedSandbox()
+        const got = await inSandbox(
+            box,
+            `
+            const fs = await import('node:fs')
+            const at = p => process.env.HOME + '/.bismuth/' + p
+            await m.ensureBismuthInstalled(src)
+            fs.rmSync(at('.bismuth-installed'))
+            fs.mkdirSync(src + '/docs/sub')
+            fs.writeFileSync(src + '/docs/sub/b.md', 'bundled')
+            fs.writeFileSync(src + '/bin/bismuth', 'newer cli')
+            fs.mkdirSync(at('docs/sub'))
+            fs.writeFileSync(at('docs/sub/b.md'), 'mine')
+            fs.writeFileSync(at('docs/a.md'), 'mine')
+            const own = p => process.getuid() === 0 && fs.chownSync(p, 65534, 65534)
+            for (const p of ['.', ...fs.readdirSync(at('.'), { recursive: true })]) own(at(p))
+            for (const dir of [src + '/../disk', src, src + '/bin', src + '/docs', src + '/docs/sub']) fs.chmodSync(dir, 0o755)
+            ${AS_USER}
+            fs.chmodSync(at('docs/sub'), 0o555)
+            const { action, warnings } = await m.ensureBismuthInstalled(src)
+            fs.chmodSync(at('docs/sub'), 0o755)
+            console.log(JSON.stringify({ action, warnings, left: ['docs/a.md', 'docs/sub/b.md'].map(p => fs.readFileSync(at(p), 'utf8')), names: fs.readdirSync(at('.')) }))
+        `,
+        )
+        expect(got.action).toBe('refused')
+        expect(got.warnings).toEqual([expect.stringContaining('b.md')])
+        expect(got.left).toEqual(['mine', 'mine'])
+        expect(got.names).not.toContain('replaced-by-bismuth')
+    },
+    SPAWN_TIMEOUT_MS,
+)
+
+posixTest(
+    'a folder another install set files aside in is never used or removed, and a failed registration hides nothing',
+    async () => {
+        const box = linkedSandbox()
+        const install = "console.log(JSON.stringify(await m.ensureBismuthInstalled(src, undefined, { registerWith: ['crush'] })))"
+        await inSandbox(box, install)
+        rmSync(join(box.target, '.bismuth-installed'))
+        put(join(box.target, 'docs', 'a.md'), 'mine')
+        put(join(box.target, 'replaced-by-bismuth', 'docs', 'a.md'), 'older')
+        put(join(box.src, 'bin', 'bismuth'), 'newer cli')
+        put(join(box.root, 'stubs', 'crush'), '#!/bin/sh\n')
+        chmodSync(join(box.root, 'stubs', 'crush'), 0o755)
+        put(join(box.user, '.config'), 'a file, so crush cannot be registered')
+        const got = await inSandbox(box, install)
+        expect(got.action).toBe('updated')
+        expect(got.warnings).toEqual([expect.stringContaining('replaced-by-bismuth-2'), expect.stringContaining('crush: ')])
+        expect(readFileSync(join(box.target, 'replaced-by-bismuth', 'docs', 'a.md'), 'utf8')).toBe('older')
+        expect(readFileSync(join(box.target, 'replaced-by-bismuth-2', 'docs', 'a.md'), 'utf8')).toBe('mine')
+    },
+    SPAWN_TIMEOUT_MS,
+)
+
+posixTest(
+    'a file put in such a folder after the uninstall is kept by the next install',
+    async () => {
+        const box = linkedSandbox()
+        const link = join(box.user, '.bismuth')
+        await inSandbox(box, 'await m.ensureBismuthInstalled(src); console.log(JSON.stringify(await m.uninstallBismuth()))')
+        put(join(box.target, 'bin', 'bismuth'), 'mine')
+        symlinkSync(box.target, link)
+        await inSandbox(box, 'console.log(JSON.stringify(await m.ensureBismuthInstalled(src)))')
+        expect(readFileSync(join(box.target, 'replaced-by-bismuth', 'bin', 'bismuth'), 'utf8')).toBe('mine')
+    },
+    SPAWN_TIMEOUT_MS,
+)
+
+posixTest(
+    'install says so when it cannot read the list of installed files',
+    async () => {
+        const box = linkedSandbox()
+        put(join(box.target, '.bismuth-installed', 'x'), 'x')
+        const got = await inSandbox(box, 'console.log(JSON.stringify(await m.ensureBismuthInstalled(src)))')
+        expect([got.action, got.warnings]).toEqual(['refused', [expect.stringContaining('could not read')]])
+    },
+    SPAWN_TIMEOUT_MS,
+)
+
+posixTest(
+    'a docs folder that is a link holds back only the docs, whatever its pages are called',
+    async () => {
+        const box = linkedSandbox()
+        put(join(box.root, 'pages', 'a.md'), 'mine')
+        symlinkSync(join(box.root, 'pages'), join(box.target, 'docs'))
+        expect((await inSandbox(box, 'console.log(JSON.stringify(await m.ensureBismuthInstalled(src)))')).action).toBe('installed')
+        expect(readFileSync(join(box.root, 'pages', 'a.md'), 'utf8')).toBe('mine')
+    },
+    SPAWN_TIMEOUT_MS,
+)
+
+posixTest(
+    'install says when the machine folder is behind a link that leads nowhere, and changes nothing',
+    async () => {
+        for (const over of [undefined, ['alias'], ['alias', 'deeper', '.bismuth']]) {
+            const box = sandbox()
+            const gone = join(box.root, 'unplugged', '.bismuth')
+            const link = over ? join(box.root, 'alias') : join(box.user, '.bismuth')
+            symlinkSync(gone, link)
+            const got = await inSandbox(
+                box,
+                `
+                const plan = await m.ensureBismuthInstalled(src, undefined, { dryRun: true })
+                console.log(JSON.stringify([plan, await m.ensureBismuthInstalled(src)]))
+            `,
+                over && join(box.root, ...over),
+            )
+            for (const { action, warnings } of got) {
+                expect(action).toBe('refused')
+                expect(warnings).toEqual([expect.stringContaining(`${link} is a link to ${gone}, which is not there`)])
+            }
+            expect(existsSync(join(box.root, 'unplugged'))).toBe(false)
+            expect(readdirSync(box.user)).toEqual(over ? [] : ['.bismuth'])
+            expect(box.log()).not.toMatch(/mcp (add|remove)/)
+        }
+    },
+    SPAWN_TIMEOUT_MS,
+)
+
+posixTest(
+    "uninstall takes Bismuth out of Crush and Goose when BISMUTH_HOME ends in a slash",
+    async () => {
+        const box = linkedSandbox()
+        for (const name of ['crush', 'goose']) {
+            put(join(box.root, 'stubs', name), '#!/bin/sh\n')
+            chmodSync(join(box.root, 'stubs', name), 0o755)
+        }
+        const crush = join(box.user, '.config', 'crush', 'crush.json')
+        const goose = join(box.user, '.config', 'goose', 'config.yaml')
+        put(crush, JSON.stringify({ mcp: { other: { command: 'x' } } }))
+        const got = await inSandbox(
+            box,
+            `
+            const { readFileSync } = await import('node:fs')
+            const read = () => [${JSON.stringify(crush)}, ${JSON.stringify(goose)}].map(p => readFileSync(p, 'utf8'))
+            await m.ensureBismuthInstalled(src, undefined, { registerWith: ['crush', 'goose'] })
+            const before = read()
+            await m.uninstallBismuth()
+            console.log(JSON.stringify({ before, after: read() }))
+        `,
+            `${box.target}/`,
+        )
+        for (const text of got.before) expect(text).toContain(`${box.target}/bin/bismuth-mcp`)
+        for (const text of got.after) expect(text).not.toContain('bismuth')
+        expect(JSON.parse(got.after[0])).toEqual({ mcp: { other: { command: 'x' } } })
+    },
+    SPAWN_TIMEOUT_MS,
+)
+
+posixTest(
+    'uninstall without BISMUTH_HOME knows what was written while it named the folder ~/.bismuth leads to',
+    async () => {
+        for (const installed of [true, false]) {
+            const box = linkedSandbox()
+            put(join(box.root, 'stubs', 'crush'), '#!/bin/sh\n')
+            chmodSync(join(box.root, 'stubs', 'crush'), 0o755)
+            const crush = join(box.user, '.config', 'crush', 'crush.json')
+            const link = join(box.user, '.local', 'bin', 'bismuth')
+            if (installed)
+                await inSandbox(box, "console.log(JSON.stringify(await m.ensureBismuthInstalled(src, undefined, { registerWith: ['crush'] })))", box.target)
+            else {
+                // the person's own program and entry of those names
+                put(join(box.target, 'bin', 'bismuth'), 'mine')
+                put(crush, JSON.stringify({ mcp: { bismuth: { command: join(box.target, 'bin', 'bismuth-mcp') } } }))
+                mkdirSync(dirname(link), { recursive: true })
+                symlinkSync(join(box.target, 'bin', 'bismuth'), link)
+            }
+            expect(readlinkSync(link)).toBe(join(box.target, 'bin', 'bismuth'))
+            await inSandbox(box, 'console.log(JSON.stringify(await m.uninstallBismuth()))')
+            expect(lstatSync(link, { throwIfNoEntry: false }) === undefined).toBe(installed)
+            expect(readFileSync(crush, 'utf8').includes('bismuth')).toBe(!installed)
+        }
+    },
+    SPAWN_TIMEOUT_MS,
+)
+
 test('refusedHomeReason refuses the root, the home folder, what holds it, and a relative path', () => {
     const root = tempDir('bismuth-refused-')
     const user = join(root, 'people', 'me')

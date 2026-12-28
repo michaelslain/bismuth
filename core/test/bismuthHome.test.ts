@@ -22,6 +22,19 @@ test('bismuthHome joins parts under BISMUTH_HOME (the test preload sets it)', ()
     )
 })
 
+test('bismuthHome never ends in a slash, however BISMUTH_HOME is written', () => {
+    for (const [set, home] of [
+        ['/custom/home/', '/custom/home'],
+        ['/custom/home//', '/custom/home'],
+        ['/custom/home/.', '/custom/home'],
+        ['/', '/'],
+        ['relative/', 'relative'],
+    ]) {
+        process.env.BISMUTH_HOME = set
+        expect(bismuthHome()).toBe(home)
+    }
+})
+
 test('bismuthHome is ~/.bismuth outside a test run', () => {
     delete process.env.BISMUTH_HOME
     process.env.NODE_ENV = 'production'
