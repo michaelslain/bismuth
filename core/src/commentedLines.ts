@@ -9,7 +9,7 @@ import { appendFile, mkdir, readFile } from 'node:fs/promises'
 import { join, posix } from 'node:path'
 import { createError } from './error'
 import { listMarkdown } from './files'
-import { parseComments } from './noteComments'
+import { commentMarks } from './noteComments'
 import { mayWriteAt } from './outsideWrite'
 
 const file = (vault: string) => join(vault, '.daemon', 'commented-lines')
@@ -22,10 +22,9 @@ const printPath = (path: string) => print(posix.normalize(path))
 export function plainLines(md: string): string[] {
     let plain = ''
     let at = 0
-    for (const c of parseComments(md)) {
-        const breaks = md.slice(c.body.from, c.body.to).replace(/[^\n]/g, '')
-        plain += md.slice(at, c.from) + (c.anchor?.text ?? '') + breaks
-        at = c.to
+    for (const mark of commentMarks(md)) {
+        plain += md.slice(at, mark.from) + md.slice(mark.from, mark.to).replace(/[^\n]/g, '')
+        at = mark.to
     }
     return (plain + md.slice(at)).split('\n').map(line => line.replace(/\s+/g, ' ').trim())
 }

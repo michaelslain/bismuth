@@ -7,7 +7,7 @@ import { scanButtonFences } from '../buttons/buttonBlock'
 import { scanDrawBlocks } from '../drawing/drawBlocks'
 import { extractEmbeds } from '../embeds'
 import { MEMORY_REF_RE } from '../memoryRef'
-import { parseComments } from '../noteComments'
+import { commentTokens } from '../noteComments'
 import { INLINE_TAG_REGEX, extractTags } from '../tags'
 import { extractTasks } from '../taskParse'
 import { extractWikilinks, stripCode } from '../wikilinks'
@@ -50,7 +50,7 @@ function findTriggers(note: string): Map<number, string> {
     const marks = pairs(note, /%(?=%)/g)
     if (tooMany(marks)) marks.forEach(join)
     else if (marks.length > 0) {
-        const comments = parseComments(note)
+        const comments = commentTokens(note)
         let n = 0
         for (const at of marks) {
             while (n < comments.length && comments[n].to <= at) n++

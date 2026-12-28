@@ -23,6 +23,7 @@ import { drawDiagrams } from '../drawDiagrams'
 import { sanitizeHtml } from '../../sanitizeHtml'
 import { scanCalloutLineBlocks, calloutBlocksInRange } from '../blockRegions'
 import { blockHeightKey, estimateBlockHeight } from '../blockHeights'
+import { drawComments, markCallout, selectInCallout } from '../drawnComments'
 
 // --- callout "edit mode" ------------------------------------------------------
 // A callout normally renders as the CalloutWidget block (typed box + title + rendered body). Like a
@@ -139,6 +140,8 @@ class CalloutWidget extends WidgetType {
     constructor(
         private readonly header: CalloutHeader,
         private readonly body: string,
+        /** `body` as it is in the note, without the marks of drawn comments. */
+        private readonly source: string,
     ) {
         super()
     }
@@ -161,11 +164,12 @@ class CalloutWidget extends WidgetType {
             other.header.title === this.header.title &&
             other.header.foldable === this.header.foldable &&
             other.header.collapsed === this.header.collapsed &&
-            other.body === this.body
+            other.body === this.body &&
+            other.source === this.source
         )
     }
 
-    toDOM(): HTMLElement {
+    toDOM(view: EditorView): HTMLElement {
         const wrap = document.createElement('div')
         wrap.className = 'cm-callout-wrap'
         const titleHtml = renderInline(this.header.title)
@@ -173,7 +177,9 @@ class CalloutWidget extends WidgetType {
         wrap.innerHTML = sanitizeHtml(
             renderCalloutHtml(this.header, bodyHtml, titleHtml),
         )
+        drawComments(wrap)
         selectFromLinks(wrap)
+        selectInCallout(view, wrap)
         ;(wrap as CalloutWrap)._unbox = typeCallouts(wrap)
         ;(wrap as CalloutWrap)._untype = typeCalloutTables(wrap)
         ;(wrap as CalloutWrap)._undraw = drawDiagrams(wrap)
@@ -187,7 +193,7 @@ class CalloutWidget extends WidgetType {
             title.append(slot)
             ;(wrap as CalloutWrap)._uncopy = render(
                 () =>
-                    BlockCopyButton({ text: this.body, label: 'Copy callout' }),
+                    BlockCopyButton({ text: this.source, label: 'Copy callout' }),
                 slot,
             )
         }
@@ -208,8 +214,10 @@ class CalloutWidget extends WidgetType {
     // meant a callout could never be revealed: the moment you finished typing one it rendered as
     // an atomic block widget and became permanently uneditable. The original intent — "enter via
     // double-click, not a stray click" — is what this now actually implements.
+    // A right click opens the note's menu (contextMenu.ts), and a press on a comment opens its card.
     ignoreEvent(event: Event): boolean {
-        return event.type !== 'dblclick'
+        if (event.type === 'mousedown') return !(event.target as Element).closest('[data-comment-glyph], [data-comment-anchor]')
+        return event.type !== 'dblclick' && event.type !== 'contextmenu'
     }
 }
 
@@ -224,9 +232,10 @@ function buildCalloutWidgets(state: EditorState): DecorationSet {
         if (active.includes(c.fromLine)) continue
         const from = doc.line(c.fromLine).from
         const to = doc.line(c.toLine).to
+        const { header, body } = markCallout(state, c)
         deco.push(
             Decoration.replace({
-                widget: new CalloutWidget(c.header, c.body),
+                widget: new CalloutWidget(header, body, c.body),
                 block: true,
             }).range(from, to),
         )

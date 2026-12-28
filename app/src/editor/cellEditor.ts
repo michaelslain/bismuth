@@ -29,6 +29,7 @@ import {
 } from '@codemirror/autocomplete'
 import { markdownEditingExtensions } from './cellEditorExtensions'
 import { buildSettingsKeymap } from './settingsKeymap'
+import { addCommentCommand, noteComments, type CommentCell } from './comments'
 import { autoCloseBrackets } from './autoCloseBrackets'
 import { nextMathField, previousMathField } from './mathFields'
 import { wrapSelection } from './wrapSelection'
@@ -61,6 +62,8 @@ export interface CellEditorHooks {
     onGrowRow: () => void
     /** Optional click coordinates, so the caret lands where the user clicked (else at doc end). */
     atCoords?: { x: number; y: number }
+    /** The comments in the cell, in a note that draws them. */
+    comments?: CommentCell
 }
 
 // A caret line that Enter should CONTINUE as list/blockquote markup (so it must NOT grow the table
@@ -196,6 +199,7 @@ export function mountCellEditor(h: CellEditorHooks): EditorView {
                 // transient and rebuilt on every activation.
                 buildSettingsKeymap([
                     { id: 'open-completion', run: startCompletion },
+                    ...(h.comments ? [{ id: 'add-comment' as const, run: addCommentCommand }] : []),
                 ]),
                 // The shared markdown stack (live preview + markdown + autocomplete + math + bold/italic) —
                 // the SAME code the note editor runs, so the cell reads + completes identically (#15/#49).
@@ -220,6 +224,7 @@ export function mountCellEditor(h: CellEditorHooks): EditorView {
                     ...defaultKeymap,
                     ...historyKeymap,
                 ]),
+                ...(h.comments ? [noteComments({ cell: h.comments })] : []),
                 EditorView.lineWrapping,
                 longRunMarks,
                 cellEditorTheme,

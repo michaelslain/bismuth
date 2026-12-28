@@ -357,4 +357,13 @@ test('a review leaves every schedule but its own card alone', async () => {
     // a comment that ends on the schedule's line
     const tail = await review('Q\n?\nA\n%%a\nb%% <!--SR:!2026-05-01,27,250-->', 0)
     expect(tail).toMatch(/^Q\n\?\nA\n<!--SR:[^>]*--><!--FSRS:[^>]*--> %%a\nb%%\n$/)
+    // the words of one comment run over both cards, and onto the schedule's own line
+    const both = 'Q %%[%%one\n?\nA\n<!--SR:!2026-01-01,3,250-->\n\nR\n?\nB\n<!--SR:!2027-01-01,30,250--> z%%]why%%'
+    const reviewed = await review(both, 0)
+    expect(reviewed).toContain('<!--SR:!2027-01-01,30,250--> z%%]why%%')
+    expect(reviewed.startsWith('Q %%[%%one\n?\nA\n')).toBe(true)
+    expect(reviewed.match(/<!--SR:/g)).toHaveLength(2)
+    const second = await review(both, 1)
+    expect(second.startsWith(both.slice(0, both.indexOf('R\n?')))).toBe(true)
+    expect(second.trim().endsWith('z%%]why%%')).toBe(true)
 })

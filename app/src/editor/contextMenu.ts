@@ -10,14 +10,17 @@
 // options — see editor/emojiQuickAction.ts for the full #67 rationale.
 import { forEachDiagnostic, type Action } from '@codemirror/lint'
 import { EditorView } from '@codemirror/view'
-import { Prec, type Extension } from '@codemirror/state'
+import { Prec, type EditorSelection, type Extension } from '@codemirror/state'
 import type { MenuItem } from '../ui/ContextMenu'
+import { isMacPlatform } from '../platform'
 import { requestRelint } from './relint'
+import { suppressRightClickWordSelect } from './rightClickSelect'
 import { markFieldMenu } from './fieldMenu'
 import { isMenuKey } from '../ui/menuKeys'
 import { emojiQuickAction, type EmojiInsert, type QuickActionSpec } from './emojiQuickAction'
 import { addCommentCommand, commentsField } from './comments'
 import { columnMenuItems } from './columnsMenu'
+import { spotInCallout } from './drawnComments'
 import { noteMenuItems } from './noteMenu'
 import { partMenuItems } from './partsMenu'
 import { canDictate } from './dictationSpot'
@@ -75,6 +78,25 @@ export function editorContextMenu(options: EditorMenuOptions = {}): Extension {
             return true
         },
     })
+    /** What was selected as the button went down, and the end of keeping it so. Browsers move the caret on a
+     *  right press outside the selection, and WebKit selects the word under any. */
+    const pressed = new WeakMap<EditorView, { was: EditorSelection; end: () => void }>()
+    const press = EditorView.domEventHandlers({
+        mousedown(event, view) {
+            pressed.get(view)?.end()
+            pressed.delete(view)
+            if (marksOnly || (event.button !== 2 && !(event.ctrlKey && isMacPlatform()))) return false
+            if (event.button === 2) {
+                event.preventDefault()
+                if (!view.hasFocus) view.focus()
+            }
+            const end = suppressRightClickWordSelect(view.contentDOM)
+            pressed.set(view, { was: view.state.selection, end })
+            // the button can come up outside the editor
+            view.dom.ownerDocument.addEventListener('mouseup', end, { capture: true, once: true })
+            return false
+        },
+    })
     const menu = EditorView.domEventHandlers({
         contextmenu(event, view) {
             // A task checkbox owns its own right-click (the status menu in livePreview's
@@ -117,9 +139,15 @@ export function editorContextMenu(options: EditorMenuOptions = {}): Extension {
             // Move the caret to where they clicked, but only when there's no active selection —
             // so the emoji / Paste land at the click point, while a right-click on a
             // deliberately-selected range (to Copy/Cut it) keeps that selection intact.
+            const held = pressed.get(view)
+            held?.end()
+            pressed.delete(view)
+            if (held && !held.was.eq(view.state.selection) && held.was.main.to <= view.state.doc.length)
+                view.dispatch({ selection: held.was })
             const hadSelection = !view.state.selection.main.empty
-            if (!hadSelection && pos != null)
-                view.dispatch({ selection: { anchor: pos } })
+            const spot = spotInCallout(view, { x: event.clientX, y: event.clientY, target: event.target }) ?? pos
+            if (!hadSelection && spot != null)
+                view.dispatch({ selection: { anchor: spot } })
 
             const items: EditorMenuItem[] = []
 
@@ -252,5 +280,5 @@ export function editorContextMenu(options: EditorMenuOptions = {}): Extension {
             return true
         },
     })
-    return [Prec.highest(menuKeys), menu]
+    return [Prec.highest(menuKeys), press, menu]
 }

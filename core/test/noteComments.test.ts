@@ -60,7 +60,7 @@ describe('parseComments', () => {
         const md = 'x\n%%first line\nsecond line [ai] reply%%\ny'
         const [c] = parseComments(md)
         expect(c.entries).toEqual([
-            { author: 'user', text: 'first line second line' },
+            { author: 'user', text: 'first line\nsecond line' },
             { author: 'ai', text: 'reply' },
         ])
         expect(c.line).toBe(2)
@@ -182,7 +182,9 @@ describe('changes', () => {
         const cs = parseComments(out)
         expect(cs.length).toBe(1)
         expect(out.includes('\n')).toBe(false)
-        expect(cs[0].entries[0].text).toBe('a % % b c 50%')
+        expect(cs[0].entries[0].text).toBe('a % % b\nc 50%')
+        const airy = parseComments(applyChange(md, addCommentChange(md, { from: 1, to: 1 }, ' a \n\n\n\n b', 'ai')))
+        expect(airy[0].entries[0].text).toBe('a\n\nb')
     })
 
     test('errors', () => {
@@ -205,7 +207,6 @@ describe('changes', () => {
         bad(() => replyChange(md, 1, '\n\n', 'ai'))
         bad(() => addCommentChange(md, { from: 0, to: 0 }, '', 'user'))
         bad(() => addCommentChange(md, { from: 10, to: 20 }, 'x', 'user'))
-        bad(() => addCommentChange(md, { from: 12, to: 18 }, 'x', 'user'))
         bad(() => addCommentChange(md, { from: 0, to: 99 }, 'x', 'user'))
     })
 })
@@ -299,12 +300,11 @@ describe('review fixes', () => {
         const out = run('50% up', { from: 3, to: 3 }, 'hm')
         expect(parseComments(out)[0].entries[0].text).toBe('hm')
     })
-    test('uncommentable positions throw', () => {
-        expect(() => addCommentChange('`abc`', { from: 2, to: 2 }, 'x', 'user')).toThrow(AppError)
-        const md = '```\ncode\n```\n'
-        expect(() => addCommentChange(md, { from: 4, to: 8 }, 'x', 'user')).toThrow(AppError)
+    test('code cannot hold a comment, so it goes after a piece of it and around a block', () => {
+        expect(run('`abc`', { from: 2, to: 2 }, 'x')).toBe('`abc`%%x%%')
+        expect(run('```\ncode\n```\n', { from: 4, to: 8 }, 'x')).toBe('%%[%%\n```\ncode\n```\n%%]x%%\n')
     })
-    test('frontmatter and fence delimiters refuse a comment', () => {
+    test('frontmatter refuses a comment', () => {
         const fm = '---\ntags: [a]\n---\nbody\n'
         for (const p of [0, 3, 16, 17])
             expect(() => addCommentChange(fm, { from: p, to: p }, 'x', 'user')).toThrow(AppError)
@@ -312,8 +312,6 @@ describe('review fixes', () => {
         const out = run(fm, { from: 18, to: 18 }, 'x')
         expect(parseComments(out)).toHaveLength(1)
         const fence = 'a\n```js\nlet x = 1\n```\nb\n'
-        expect(() => addCommentChange(fence, { from: 2, to: 2 }, 'x', 'user')).toThrow(AppError)
-        expect(() => addCommentChange(fence, { from: 2, to: 7 }, 'x', 'user')).toThrow(AppError)
         const after = fence.indexOf('b\n')
         expect(parseComments(run(fence, { from: after, to: after }, 'x'))).toHaveLength(1)
     })
@@ -325,10 +323,9 @@ describe('review fixes', () => {
 })
 
 describe('a comment that would not come back as itself is refused', () => {
-    test('after a stray %%, and on words that end in =', () => {
+    test('after a stray %%', () => {
         const stray = 'sale: 50%% off\nimportant\nlast\n'
         expect(() => addCommentChange(stray, { from: 25, to: 25 }, 'c', 'ai')).toThrow('stray %%')
-        expect(() => addCommentChange('E = mc', { from: 0, to: 3 }, 'c', 'user')).toThrow('cannot be placed')
     })
     test('a highlight right before an inline comment is not its anchor', () => {
         const md = 'my ==own=='
@@ -359,7 +356,7 @@ describe('resolving gives back the note as it was before the comment', () => {
                     continue
                 }
                 const next = applyChange(md, change)
-                const added = parseComments(next).find(c => c.to === change.from + change.insert.length)!
+                const added = parseComments(next).find(c => c.to === change.from + change.insert.trimEnd().length)!
                 expect(added.anchor).toBeNull()
                 expect(applyChange(next, resolveChange(next, added.n))).toBe(md)
                 expect(parseComments(next)).toHaveLength(before.length + 1)
@@ -396,4 +393,117 @@ describe('stripCommentsByLine', () => {
             { first: 6, last: 6 },
         ])
     })
+})
+
+/** `md` with a comment on the text `words`, and that comment. */
+function on(md: string, words: string, text = 'c') {
+    const from = md.indexOf(words)
+    const out = applyChange(md, addCommentChange(md, { from, to: from + words.length }, text, 'user'))
+    const c = parseComments(out).find(x => x.entries[0].text === text)!
+    return { out, c, back: applyChange(out, resolveChange(out, c.n)) }
+}
+
+describe('a comment is on the whole selection', () => {
+    test('over lines, paragraphs, list items, a table and a code block', () => {
+        const md =
+            'one ==mine== two\nthree four\n\n- a b\n- [ ] c d\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\n```\ncode ==\n```\n\nlast words\n'
+        const all = md.trim()
+        for (const words of [
+            'two\nthree',
+            'four\n\n- a b\n- [ ] c',
+            'b\n- [ ] c d\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\n```\ncode ==\n```\n\nlast',
+            all.slice(all.indexOf('two')),
+        ]) {
+            const { c, back } = on(md, words)
+            expect(c.anchor?.text).toBe(words)
+            expect(back).toBe(md)
+        }
+    })
+    test('the marks that make a line a heading, a list item or a task stay at its start', () => {
+        expect(on('# A heading\ntext', '# A heading\nte').out).toBe('# %%[%%A heading\nte%%]c%%xt')
+        expect(on('- [ ] do it\n- [ ] more', '- [ ] do it\n- [ ] more').out).toBe(
+            '- [ ] %%[%%do it\n- [ ] more%%]c%%',
+        )
+        expect(on('> - quoted', '> - quoted').out).toBe('> - ==quoted==%%c%%')
+        expect(on('a\n- b', 'a\n- ').out).toBe('==a==%%c%%\n- b')
+    })
+    test('a link, a tag, a field, code or math it cuts through is taken whole', () => {
+        expect(on('see [[B note]] end', 'B no').c.anchor?.text).toBe('[[B note]]')
+        expect(on('see [the page](https://a.b/c) end', 'page').c.anchor?.text).toBe('[the page](https://a.b/c)')
+        expect(on('pay [due 2026-01-01] now', 'pay [due').c.anchor?.text).toBe('pay [due 2026-01-01]')
+        expect(on('a #big/tag b', 'big').c.anchor?.text).toBe('#big/tag')
+        expect(on('if `x == y` and $a^2$ go', 'y` and $a').c.anchor?.text).toBe('`x == y` and $a^2$')
+    })
+    test('where it cannot hold all of it, it refuses and says why', () => {
+        const md = 'x ==h l==%%q%% y z'
+        expect(() => on(md, 'l==%%q%% y')).toThrow('comment 1 is on some of these words')
+        expect(() => on(md, 'x ==h')).toThrow('comment 1 is on some of these words')
+        expect(() => on(md, 'h l')).toThrow('comment 1 is on these words')
+        expect(on(md, 'x ==h l==%%q%% y').out).toBe('%%[%%x ==h l==%%q%% y%%]c%% z')
+        expect(on(md, 'l').out).toBe('x %%[%%h ==l==%%c%%%%]q%% y z')
+    })
+    test('a highlight left open earlier in the note is not taken for the start', () => {
+        const { c, back } = on('a ==open\nb == c\n\nd e\nf g', 'e\nf')
+        expect(c.anchor?.text).toBe('e\nf')
+        expect(back).toBe('a ==open\nb == c\n\nd e\nf g')
+    })
+    test('a reader that goes line by line, and an agent, get the words in their lines', () => {
+        const { out } = on('a\nb c\nd e\nf', 'c\nd')
+        expect(stripCommentsByLine(out)).toEqual({
+            text: 'a\nb c\nd e\nf',
+            lines: [0, 1, 2, 3].map(n => ({ first: n, last: n })),
+        })
+        expect(formatCommentsForAgent('n.md', parseComments(out))).toContain('on "c d" (line 2): c')
+    })
+})
+
+describe('comments in a table cell', () => {
+    const table = '| a | b c |\n|---|---|\n| x y | z \\| w |\n'
+    /** The cells of each row, split the way every table reader splits them. */
+    const cells = (md: string) => md.trim().split('\n').map(l => l.split(/(?<!\\)\|/).length)
+    test('a pipe in a comment, a reply or an edit never ends the cell', () => {
+        for (const words of ['x y', 'b c', 'z \\| w', 'z']) {
+            let { out } = on(table, words, 'p|q \\| $|r|$')
+            const n = 1
+            out = applyChange(out, replyChange(out, n, 'yes|no', 'ai'))
+            out = applyChange(out, replyChange(out, n, 'or', 'user'))
+            out = applyChange(out, editEntryChange(out, n, 2, 'or|and'))
+            expect(cells(out)).toEqual(cells(table))
+            expect(parseComments(out)[0].entries.map(e => e.text)).toEqual(['p|q \\| $|r|$', 'yes|no', 'or|and'])
+            expect(applyChange(out, resolveChange(out, n))).toBe(table)
+            expect(stripComments(out)).toBe(table)
+        }
+    })
+    test('a spot outside the cells lands in the nearest one, and one on the rule line is on the table', () => {
+        for (let at = 0; at < table.length; at++) {
+            const rule = at >= table.indexOf('|---') && at <= table.indexOf('\n| x')
+            const add = () => applyChange(table, addCommentChange(table, { from: at, to: at }, 'c', 'user'))
+            if (rule) expect(add()).toBe(`%%[%%\n\n${table.trim()}\n\n%%]c%%\n`)
+            else {
+                expect(cells(add())).toEqual(cells(table))
+                expect(stripComments(add()).replace(/ +/g, ' ')).toBe(table)
+            }
+        }
+    })
+    test('words over two cells, or that run into the table, take all of it', () => {
+        expect(on(table, 'y | z').c.anchor?.text).toBe(table.trim())
+        expect(on('p\n\n' + table, 'p\n\n| a').c.anchor?.text).toBe('p\n\n' + table.trim())
+    })
+    test('a comment typed over two cells is still one, and words in the same cell are its anchor first', () => {
+        expect(stripComments('| a | b |\n|---|---|\n| 5%% | 2%% |\n')).toBe('| a | b |\n|---|---|\n| 5 |\n')
+        expect(parseComments('| a | b |\n|---|---|\n| 2 == 3 | ==c==%%q%% |\n')[0].anchor?.text).toBe('c')
+    })
+})
+
+test('a comment, a reply and an edit keep their line breaks, and the line they are on', () => {
+    for (const md of ['- [ ] call them\n', '| a | b |\n|---|---|\n| call them | y |\n']) {
+        let { out } = on(md, 'call', 'one\ntwo\n\n- three | four')
+        out = applyChange(out, replyChange(out, 1, 'yes\n[ai] no', 'user'))
+        out = applyChange(out, editEntryChange(out, 1, 1, 'yes\r\nno'))
+        expect(out.split('\n')).toHaveLength(md.split('\n').length)
+        expect(parseComments(out)[0].entries.map(e => e.text)).toEqual(['one\ntwo\n\n- three | four', 'yes\nno'])
+        expect(applyChange(out, resolveChange(out, 1))).toBe(md)
+        expect(formatCommentsForAgent('n.md', parseComments(out))).toContain(': one\n   two')
+    }
+    expect(parseComments('a %%one\n  two [ai] ok%% b')[0].entries.map(e => e.text)).toEqual(['one\ntwo', 'ok'])
 })

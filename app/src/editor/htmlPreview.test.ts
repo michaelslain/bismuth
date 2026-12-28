@@ -5,9 +5,9 @@ import {
     classifyTag,
     groupInlineHtml,
     scanHtmlBlocks,
-    startsHtmlBlock,
     type InlineTag,
 } from './htmlPreview'
+import { startsHtmlBlock } from '../../../core/src/htmlBlockStart'
 
 const doc = (s: string) => Text.of(s.split('\n'))
 

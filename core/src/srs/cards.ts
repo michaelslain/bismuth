@@ -4,7 +4,7 @@ import { parseFrontmatter } from '../frontmatter'
 import { extractTags } from '../tags'
 import { createError } from '../error'
 import { holdNote } from '../noteWriteLock'
-import { commentsInBlocks, editAroundComments } from '../noteComments'
+import { editAroundComments, tokensInBlocks } from '../noteComments'
 import { parseCards, deckPathsFromTags, CLOZE_RE } from './parser'
 import {
     schedule,
@@ -245,11 +245,11 @@ function rewriteCardSchedule(
     const lines = body.split('\n')
     // A comment can put the end of a card's line on a later line of the note, and may quote a schedule
     // of its own, which is not the card's.
-    const comments = commentsInBlocks(body)
+    const tokens = tokensInBlocks(body)
     const offset = (line: number) => lines.slice(0, line).reduce((n, l) => n + l.length + 1, 0)
     const rewrite = (first: number, last: number, edit: (text: string) => string) => {
         const range = { from: offset(first), to: offset(last) + lines[last].length }
-        lines.splice(first, last - first + 1, editAroundComments(body, edit, { range, comments }))
+        lines.splice(first, last - first + 1, editAroundComments(body, edit, { range, tokens }))
     }
     if (pc.inlineSchedule) {
         rewrite(pc.startLine, pc.endLine, text => `${stripScheduling(text)} ${srComment}`)
@@ -261,9 +261,9 @@ function rewriteCardSchedule(
     } else if (pc.scheduleLine >= 0) {
         // the whole of a comment that ends or starts on the schedule's line, so nothing lands inside it
         let first = pc.scheduleLine
-        while (comments.some(c => c.from < offset(first) && c.to > offset(first))) first--
+        while (tokens.some(c => c.from < offset(first) && c.to > offset(first))) first--
         let last = pc.scheduleLine
-        while (comments.some(c => c.from < offset(last + 1) && c.to >= offset(last + 1))) last++
+        while (tokens.some(c => c.from < offset(last + 1) && c.to >= offset(last + 1))) last++
         rewrite(first, last, text => `${srComment} ${stripScheduling(text).trim()}`.trimEnd())
     } else {
         lines.splice(pc.endLine + 1, 0, srComment)

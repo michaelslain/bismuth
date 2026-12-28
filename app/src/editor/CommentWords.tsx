@@ -11,7 +11,7 @@ import styles from './CommentWords.module.css'
 
 export type CommentWordsProps = {
     author: CommentAuthor
-    /** Markdown, one line (a comment's text never holds a line break). */
+    /** Markdown. */
     text: string
     /** A stable name for the text, for NoteProse's fold store. */
     foldKey: string

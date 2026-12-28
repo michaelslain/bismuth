@@ -1,10 +1,10 @@
 // app/src/editor/comments.ts
-// Comments in the note editor. A comment is plain text in the note (`%%why?%%` at a spot, or
-// `==the words==%%why?%%` attached to words; core/src/noteComments.ts owns the syntax), and this
-// extension draws it: off the caret an inline comment is its typed `[n]` marker, an attached one is
-// its words on the accent wash plus the marker; with the caret inside the raw span the raw text
-// shows, as other live-preview syntax does. Comments in code or math are never parsed, so they
-// stay raw.
+// Comments in the note editor. A comment is plain text in the note (`%%why?%%` at a spot,
+// `==the words==%%why?%%` attached to words, `%%[%%the lines%%]why?%%` around more than `==` holds;
+// core/src/noteComments.ts owns the syntax), and this extension draws it: off the caret an inline comment
+// is its typed `[n]` marker, an attached one is its words on the accent wash plus the marker; with the
+// caret inside the raw span the raw text shows, as other live-preview syntax does. Comments in code or
+// math are never parsed, so they stay raw. A table and a callout draw their own (drawnComments.ts).
 //
 // The cards (CommentMargin.tsx + CommentCard.tsx) are Solid; this module stays plain TypeScript so
 // its decoration logic tests without a mount. The host hands in `mountLayer`, which renders the
@@ -25,13 +25,16 @@ import {
     BlockType,
     Decoration,
     EditorView,
+    RectangleMarker,
     ViewPlugin,
     WidgetType,
+    layer,
     type DecorationSet,
     type ViewUpdate,
 } from '@codemirror/view'
 import {
-    addCommentChange,
+    addComment,
+    commentSpan,
     editEntryChange,
     parseComments,
     replyChange,
@@ -67,6 +70,8 @@ import {
 } from './commentMemory'
 import { CARD_GAP, MARGIN_RESERVE, marginFits } from './commentStack'
 import { isShown } from './showPart'
+import { commentDecorationSpecs, inWashedCode, smallEdits, washedWords, wordEndFrom } from './commentSpecs'
+import { commentHost, drawnPlace, numberDrawnComments, type CommentHost } from './drawnComments'
 
 // A side by side column (columnsBlock.ts) draws the comments in its own text. Their numbers, the
 // cards and which card is open are the note's: a column asks the note's editor to open one, and the
@@ -119,13 +124,27 @@ const memoryKey = StateField.define<string>({
     update: key => key,
 })
 
-/** How many of the note's comments come before this editor's text: none, outside a column. */
+/** The table cell an editor is the edit face of (tableWidget.ts). Its comments are the note's, which has
+ *  their cards. */
+export type CommentCell = {
+    /** How many of the note's comments come before the cell. */
+    before: number
+    /** Open the card of one of the cell's comments. */
+    open: (cell: EditorState, n: number, quiet: boolean) => void
+    /** Start a comment on what is selected in the cell. */
+    add: (cell: EditorState) => void
+}
+const commentCell = Facet.define<CommentCell, CommentCell | null>({ combine: v => v[0] ?? null })
+
+/** How many of the note's comments come before this editor's text: none, outside a column or a cell. */
 export const commentsBefore = StateField.define<number>({
     create: countBefore,
     update: (n, tr) => (tr.effects.some(e => e.is(setColumnPlace)) ? countBefore(tr.state) : n),
 })
 
 function countBefore(state: EditorState): number {
+    const cell = state.facet(commentCell)
+    if (cell) return cell.before
     const host = state.facet(columnHostFacet)
     const place = state.field(columnPlace, false)
     if (!host || place === undefined) return 0
@@ -176,7 +195,7 @@ function draftAfter(tr: Transaction, draft: Span): Span {
 }
 
 const uiField = StateField.define<UiState>({
-    // a column's cards are the note's
+    // a column's and a cell's cards are the note's
     create: state => (state.field(memoryKey, false) ? leftOpen(state) : { openId: null, draft: null, tick: 0 }),
     update(value, tr) {
         let next = value
@@ -213,56 +232,32 @@ function openTarget(state: EditorState): CommentTarget | null {
 
 // ── decorations ─────────────────────────────────────────────────────────────────────────────────
 
-export type CommentDecoSpec =
-    /** Raw syntax hidden with nothing in its place (an anchor's opening `==`). */
-    | { kind: 'hide'; from: number; to: number }
-    /** The attached words: the accent wash. */
-    | { kind: 'anchor'; from: number; to: number; n: number }
-    /** Raw syntax replaced by the comment's `[n]` marker (the whole inline comment, or `==%%…%%`). */
-    | { kind: 'glyph'; from: number; to: number; n: number }
-
-/** True when a caret sits inside the comment's hidden syntax. For an attached comment the words
- *  themselves are prose, so a caret in them keeps the comment drawn. A selection that reaches past the
- *  marks keeps it drawn too, or they would come up inside the words being picked and move them; one made
- *  inside the raw text leaves it raw. */
-export function commentRevealed(c: NoteComment, ranges: readonly Span[]): boolean {
-    const inside = (from: number, to: number) =>
-        ranges.some(r => r.from > from && r.to < to)
-    if (!c.anchor) return inside(c.from, c.to)
-    return inside(c.from, c.anchor.from) || inside(c.anchor.to, c.to)
-}
-
-/** What to draw for each comment, given the selection: nothing for a revealed comment. */
-export function commentDecorationSpecs(
-    comments: readonly NoteComment[],
-    ranges: readonly Span[],
-): CommentDecoSpec[] {
-    const out: CommentDecoSpec[] = []
-    for (const c of comments) {
-        if (commentRevealed(c, ranges)) continue
-        if (!c.anchor) {
-            out.push({ kind: 'glyph', from: c.from, to: c.to, n: c.n })
-            continue
-        }
-        out.push({ kind: 'hide', from: c.from, to: c.anchor.from })
-        out.push({ kind: 'anchor', from: c.anchor.from, to: c.anchor.to, n: c.n })
-        out.push({ kind: 'glyph', from: c.anchor.to, to: c.to, n: c.n })
-    }
-    return out
-}
-
 class CommentGlyph extends WidgetType {
     constructor(
         readonly n: number,
         readonly replies: number,
         readonly active = false,
+        /** It has a line of its own, under a block. */
+        readonly line = false,
     ) {
         super()
     }
     eq(other: CommentGlyph): boolean {
-        return other.n === this.n && other.replies === this.replies && other.active === this.active
+        return (
+            other.n === this.n &&
+            other.replies === this.replies &&
+            other.active === this.active &&
+            other.line === this.line
+        )
     }
     toDOM(): HTMLElement {
+        if (!this.line) return this.glyph()
+        const line = document.createElement('div')
+        line.className = 'cm-comment-line'
+        line.append(this.glyph())
+        return line
+    }
+    glyph(): HTMLElement {
         const el = document.createElement('span')
         el.className = 'cm-comment-glyph'
         el.dataset.commentGlyph = String(this.n)
@@ -300,43 +295,38 @@ class DraftMark extends WidgetType {
 }
 
 const hideDeco = Decoration.replace({})
+const hideLines = Decoration.replace({ block: true })
 
 function buildDecorations(state: EditorState): DecorationSet {
     const comments = state.field(commentsField)
     const before = state.field(commentsBefore)
-    const specs = commentDecorationSpecs(comments, state.selection.ranges)
+    const specs = commentDecorationSpecs(comments, state.selection.ranges, state.doc)
     const ranges: Range<Decoration>[] = []
     const open = openTarget(state)
+    const wash = (at: Span, attributes: Record<string, string>) =>
+        washedWords(state.doc, at).map(w =>
+            // inclusive, so that a formula at either end is in it
+            Decoration.mark({ inclusive: true, class: 'cm-comment-anchor', attributes }).range(w.from, w.to),
+        )
     for (const s of specs) {
         if (s.to <= s.from) continue
-        if (s.kind === 'hide') ranges.push(hideDeco.range(s.from, s.to))
+        if (s.kind === 'hide') ranges.push((s.lines ? hideLines : hideDeco).range(s.from, s.to))
         else if (s.kind === 'anchor')
             ranges.push(
-                Decoration.mark({
-                    class: 'cm-comment-anchor',
-                    attributes: {
-                        'data-comment-anchor': String(before + s.n),
-                        ...(open === s.n ? { 'data-active': '' } : {}),
-                    },
-                }).range(s.from, s.to),
+                ...wash(s, { 'data-comment-anchor': String(before + s.n), ...(open === s.n ? { 'data-active': '' } : {}) }),
             )
         else
             ranges.push(
                 Decoration.replace({
-                    widget: new CommentGlyph(before + s.n, comments[s.n - 1].entries.length, open === s.n),
+                    widget: new CommentGlyph(before + s.n, comments[s.n - 1].entries.length, open === s.n, s.lines),
+                    block: s.lines,
                 }).range(s.from, s.to),
             )
     }
     const { draft, shut } = state.field(uiField)
     if (draft && shut && draft.to === draft.from)
         ranges.push(Decoration.widget({ widget: new DraftMark(), side: 1 }).range(draft.to))
-    if (draft && draft.to > draft.from)
-        ranges.push(
-            Decoration.mark({
-                class: 'cm-comment-anchor',
-                attributes: { 'data-comment-draft': '', 'data-active': '' },
-            }).range(draft.from, draft.to),
-        )
+    if (draft && draft.to > draft.from) ranges.push(...wash(draft, { 'data-comment-draft': '', 'data-active': '' }))
     return Decoration.set(ranges, true)
 }
 
@@ -352,6 +342,77 @@ const decorationsField = StateField.define<DecorationSet>({
     provide: f => EditorView.decorations.from(f),
 })
 
+/** The wash over the blocks a comment is on: a table, a formula, an embed is drawn by a widget, which the
+ *  mark on the text around it does not reach, and a code block is a box of its own. */
+const blockWash = layer({
+    above: true,
+    class: 'cm-comment-blocks',
+    update: u =>
+        u.docChanged ||
+        u.viewportChanged ||
+        u.geometryChanged ||
+        u.startState.field(uiField) !== u.state.field(uiField),
+    markers(view) {
+        const { state } = view
+        const open = openTarget(state)
+        const { draft } = state.field(uiField)
+        const spans = state.field(commentsField).flatMap(c => (c.anchor ? [{ from: c.anchor.from, to: c.anchor.to, active: open === c.n }] : []))
+        if (draft && draft.to > draft.from) spans.push({ ...draft, active: true })
+        if (!spans.length) return []
+        const page = view.scrollDOM.getBoundingClientRect()
+        const text = view.contentDOM.getBoundingClientRect()
+        const style = getComputedStyle(view.contentDOM)
+        const left = text.left + (parseFloat(style.paddingLeft) || 0)
+        const width = text.right - (parseFloat(style.paddingRight) || 0) - left
+        const top = view.documentTop - page.top + view.scrollDOM.scrollTop
+        return view.viewportLineBlocks
+            .flatMap(b => (Array.isArray(b.type) ? b.type : [b]))
+            .filter(b => b.height > 0 && (b.type === BlockType.WidgetRange || b.type === BlockType.Text))
+            .flatMap(b => {
+                const on = spans.filter(s =>
+                    b.type === BlockType.Text
+                        ? inWashedCode(state.doc, s, state.doc.lineAt(b.from).number)
+                        : s.from <= b.from && s.to >= b.to,
+                )
+                return on.length
+                    ? [
+                          new RectangleMarker(
+                              on.some(s => s.active) ? 'cm-comment-block cm-comment-block-open' : 'cm-comment-block',
+                              left - page.left + view.scrollDOM.scrollLeft,
+                              top + b.top,
+                              width,
+                              b.height,
+                          ),
+                      ]
+                    : []
+            })
+    },
+})
+
+/** Numbers the comments the editor's tables and callouts draw. */
+const drawnNumbers = ViewPlugin.fromClass(
+    class {
+        constructor(view: EditorView) {
+            this.number(view)
+        }
+        update(u: ViewUpdate) {
+            const changed = (f: StateField<unknown>) => u.startState.field(f) !== u.state.field(f)
+            if (u.docChanged || u.viewportChanged || u.geometryChanged || u.selectionSet || changed(uiField) || changed(commentsBefore))
+                this.number(u.view)
+        }
+        number(view: EditorView) {
+            numberDrawn(view)
+        }
+    },
+)
+
+const numberDrawn = (view: EditorView) =>
+    numberDrawnComments(view, () => ({
+        before: view.state.field(commentsBefore),
+        open: openTarget(view.state),
+        draft: view.state.field(uiField).draft,
+    }))
+
 const commentTheme = EditorView.baseTheme({
     // The thread's number, typed after its words: faint at rest, the accent while it is open.
     '.cm-comment-glyph': {
@@ -362,6 +423,8 @@ const commentTheme = EditorView.baseTheme({
         cursor: 'pointer',
         whiteSpace: 'nowrap',
     },
+    // Under a block, the number stands where a line's words do.
+    '.cm-comment-line': { paddingLeft: '6px' },
     '.cm-comment-glyph:hover': { color: 'var(--text-muted)' },
     '.cm-comment-glyph[data-active]': { color: 'var(--accent)' },
     // The commented words: the selected-row wash; the open thread's words firm with an underline.
@@ -372,6 +435,9 @@ const commentTheme = EditorView.baseTheme({
     '.cm-comment-anchor[data-active]': {
         boxShadow: 'inset 0 -1px 0 var(--accent)',
     },
+    '.cm-comment-blocks': { pointerEvents: 'none' },
+    '.cm-comment-block': { backgroundColor: 'var(--accent-soft)' },
+    '.cm-comment-block-open': { backgroundColor: 'var(--accent-soft)' },
 })
 
 // ── commands ────────────────────────────────────────────────────────────────────────────────────
@@ -381,19 +447,6 @@ let lastView: EditorView | null = null
 
 function errorText(e: unknown): string {
     return e instanceof Error ? e.message : String(e)
-}
-
-/** Where an inline comment lands when nothing is selected: the end of the word under the caret
- *  (letters, digits and `_`, any script), so a caret mid-word never splits it. A caret at a word's
- *  end, or in whitespace or punctuation, stays put. */
-export function wordEndFrom(doc: string, pos: number): number {
-    let i = pos
-    while (i < doc.length) {
-        const cp = String.fromCodePoint(doc.codePointAt(i)!)
-        if (!/[\p{L}\p{N}\p{M}_]/u.test(cp)) break
-        i += cp.length
-    }
-    return i
 }
 
 /** Whether a comment is being written that has words by now. */
@@ -409,30 +462,45 @@ function writtenAt(view: EditorView): Span | null {
     return draftAt(doc, placeKept(doc, fresh))
 }
 
+/** Start a comment on `at`, a range of `from`'s own text. Writes nothing until the card saves it. */
+function startComment(from: EditorView, at: Span): void {
+    const view = noteViewOf(from)
+    if (writingNew(view)) {
+        pushToast('finish or cancel the comment you are writing first')
+        view.dispatch({ effects: setUi.of({ openPos: null, draft: writtenAt(view), shut: false }) })
+        return
+    }
+    const place = from === view ? 0 : (from.state.field(columnPlace, false) ?? 0)
+    const doc = view.state.doc.toString()
+    let draft: Span
+    try {
+        // The words it goes on: a formula or a table that is cut through is taken whole, and shown so.
+        draft = commentSpan(doc, { from: at.from + place, to: at.to + place })
+        // A dry run: a spot where no comment can go says so now, not after the person has typed one.
+        addComment(doc, draft, 'x', 'user')
+    } catch (e) {
+        pushToast(errorText(e))
+        return
+    }
+    view.dispatch({ effects: setUi.of({ openPos: null, draft, shut: false }) })
+}
+
 /** Open a card: a comment by number, or `new` to start a comment on the selection (inline at the
- *  caret when nothing is selected). Starting one writes nothing until the card saves it. A column's
- *  card is the note's, whose selection is the column's own. A `quiet` one leaves the focus where it
- *  is. */
+ *  caret when nothing is selected). A column's card is the note's, whose selection is the column's own;
+ *  a table cell's selection is only the cell's. A `quiet` one leaves the focus where it is. */
 function openCommentCard(from: EditorView, target: CommentTarget, quiet = false): boolean {
+    const cell = from.state.facet(commentCell)
+    if (cell) {
+        if (target === 'new') cell.add(from.state)
+        else cell.open(from.state, target, quiet)
+        return true
+    }
     const view = noteViewOf(from)
     if (!view.state.field(commentsField, false)) return false
     if (target === 'new') {
-        if (writingNew(view)) {
-            pushToast('finish or cancel the comment you are writing first')
-            view.dispatch({ effects: setUi.of({ openPos: null, draft: writtenAt(view), shut: false }) })
-            return true
-        }
         let { from, to } = view.state.selection.main
         if (from === to) from = to = wordEndFrom(view.state.doc.toString(), from)
-        try {
-            // A dry run: a spot where no comment can go (inside code or math) says so now, not
-            // after the person has typed one.
-            addCommentChange(view.state.doc.toString(), { from, to }, 'x', 'user')
-        } catch (e) {
-            pushToast(errorText(e))
-            return true
-        }
-        view.dispatch({ effects: setUi.of({ openPos: null, draft: { from, to }, shut: false }) })
+        startComment(view, { from, to })
         return true
     }
     const c = view.state.field(commentsField)[target - 1]
@@ -454,6 +522,9 @@ export const addCommentCommand = (view: EditorView): boolean =>
 
 /** The palette's `Add comment`: the last focused note editor, or nothing. */
 export function addCommentInLastEditor(): void {
+    // a table cell's editor is gone once the palette has the focus; what was selected in it is not
+    const cell = lastView?.state.facet(commentCell)
+    if (cell) return cell.add(lastView!.state)
     const view = lastView && stillThere(lastView)
     if (!view || !view.dom.isConnected) return
     view.focus()
@@ -511,7 +582,7 @@ export type MountCommentLayer = (
 
 function applyWrite(view: EditorView, change: TextChange, extra?: StateEffect<unknown>[]) {
     view.dispatch({
-        changes: change,
+        changes: smallEdits(view.state.doc.toString(), change),
         effects: extra,
         annotations: [
             Transaction.userEvent.of('input.comment'),
@@ -677,28 +748,27 @@ function layerPlugin(mount: MountCommentLayer) {
                         const draft = view.state.field(uiField).draft
                         if (!draft || !text.trim()) return false
                         let change: TextChange
+                        let n: number
                         try {
-                            change = addCommentChange(
+                            ;({ change, n } = addComment(
                                 view.state.doc.toString(),
                                 draft,
                                 text,
                                 'user',
-                            )
+                            ))
                         } catch (e) {
                             pushToast(errorText(e))
                             return false
                         }
                         applyWrite(view, change, [setUi.of({ openPos: null, draft: null })])
                         // The card stays open on the comment it just wrote.
-                        const end = change.from + change.insert.length
-                        const made = view.state
-                            .field(commentsField)
-                            .find(c => c.from >= change.from && c.from < end)
+                        const made = view.state.field(commentsField).at(n - 1)
                         if (made) {
                             // The words are not left selected, where the next key would replace them.
                             const { main } = view.state.selection
                             const at = made.anchor?.to
-                            const free = at != null && placeInNote(view, at).view === view
+                            const drawn = at != null && placeInNote(view, at)
+                            const free = drawn && drawn.view === view && !drawnPlace(view, at, made.n)
                             view.dispatch({
                                 selection: free && main.from < made.to && main.to > made.from ? { anchor: at } : undefined,
                                 effects: setUi.of({ openPos: made.from, draft: null }),
@@ -766,8 +836,10 @@ function layerPlugin(mount: MountCommentLayer) {
                 const docTop = toLayerY(view.documentTop)
                 // The top of the line holding `pos`. A block widget above the line (the note title
                 // over line 1) joins its block, so take the text line inside it.
-                const lineTop = (at: number) => {
+                const lineTop = (at: number, n?: number) => {
                     const { view: drawn, pos } = placeInNote(view, at)
+                    const own = drawnPlace(drawn, pos, n)
+                    if (own) return toLayerY(own.top)
                     if (drawn !== view) return toLayerY(measured(drawn).documentTop + drawn.lineBlockAt(pos).top)
                     const block = view.lineBlockAt(pos)
                     const line = Array.isArray(block.type)
@@ -788,7 +860,7 @@ function layerPlugin(mount: MountCommentLayer) {
                           : null
                 if (anchorPos != null) {
                     const at = placeInNote(view, anchorPos)
-                    const r = at.view.coordsAtPos(at.pos, -1)
+                    const r = drawnPlace(at.view, at.pos, typeof open === 'number' ? open : undefined) ?? at.view.coordsAtPos(at.pos, -1)
                     if (r)
                         anchor = {
                             top: toLayerY(r.top),
@@ -813,7 +885,7 @@ function layerPlugin(mount: MountCommentLayer) {
                         toLayerX(cr.left) + column + CARD_GAP,
                         scroller.clientWidth - MARGIN_RESERVE + CARD_GAP + scroller.scrollLeft,
                     ),
-                    tops: comments.map(c => lineTop(c.from)),
+                    tops: comments.map(c => lineTop(c.from, c.n)),
                     draftTop: ui.draft ? lineTop(ui.draft.from) : null,
                     open,
                     anchor,
@@ -864,15 +936,26 @@ const clicks = EditorView.domEventHandlers({
     },
 })
 
+const drawnHost: CommentHost = {
+    comments: state => state.field(commentsField),
+    before: state => state.field(commentsBefore),
+    open: openCommentCard,
+    start: startComment,
+    number: numberDrawn,
+}
+
 /** Comments in a note editor: the parsed field, the glyph/underline decorations, the click
- *  handlers and, given `mountLayer`, the cards. A column gets no `mountLayer`: the note has its
- *  cards. `path` is the note whose cards and unsent words are remembered. */
+ *  handlers and, given `mountLayer`, the cards. A column and a table cell get no `mountLayer`: the note
+ *  has their cards. `path` is the note whose cards and unsent words are remembered. */
 export function noteComments(
-    opts: { mountLayer?: MountCommentLayer; path?: string | null } = {},
+    opts: { mountLayer?: MountCommentLayer; path?: string | null; cell?: CommentCell } = {},
 ): Extension {
     return [
         commentsField,
         idsField,
+        ...(opts.cell
+            ? [commentCell.of(opts.cell)]
+            : [commentHost.of(drawnHost), blockWash, drawnNumbers]),
         ...(opts.mountLayer ? [memoryPath.of(opts.path ?? null), memoryKey] : []),
         commentsBefore,
         uiField,

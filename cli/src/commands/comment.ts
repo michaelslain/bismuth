@@ -26,7 +26,8 @@ import {
 } from '../../../core/src/visibilityFilter'
 import {
     parseComments,
-    addCommentChange,
+    addComment,
+    commentSpan,
     replyChange,
     resolveChange,
     applyChange,
@@ -84,6 +85,9 @@ function blockIdStart(md: string, pos: number): number {
     return id === -1 ? Infinity : start + id
 }
 
+/** Where a comment was asked for, the change that writes it and the number it then has. */
+type Placed = { at: Range; change: TextChange; n: number }
+
 /** Whether `at` starts or ends in the middle of a word. */
 function cutsWord(md: string, at: Range): boolean {
     const joined = (i: number) => i > 0 && /[\p{L}\p{N}]{2}/u.test(md.slice(i - 1, i + 1))
@@ -91,23 +95,28 @@ function cutsWord(md: string, at: Range): boolean {
 }
 
 /** The first occurrence of `words` inside `within` that can be an anchor, one that is whole words
- *  before one inside a longer word. */
+ *  before one inside a longer word. Words that are only in code or math are commented on with all of it. */
 function findWords(
     md: string,
     words: string,
     within: Range,
     text: string,
     author: CommentAuthor,
-): { at: Range; change: TextChange } | null {
+): Placed | null {
     return (
         findAnchor(md, words, within, text, author, true) ??
-        findAnchor(md, words, within, text, author, false)
+        findAnchor(md, words, within, text, author, false) ??
+        findAnchor(md, words, within, text, author, true, true) ??
+        findAnchor(md, words, within, text, author, false, true)
     )
 }
 
-/** The first occurrence noteComments accepts as an anchor: the change must not throw and the result
- *  must parse with exactly one more comment whose anchor text is the words. Occurrences in code, math
- *  or an existing comment fail that test and are skipped, and so is one inside a link's target. */
+/** What starts a line, which a comment on all of the line leaves outside. */
+const LINE_MARKS = /^[\s>]*(?:(?:[-*+]|\d+[.)])\s+(?:\[.\]\s+)?)*(?:#{1,6}\s+)?$/
+
+/** The first occurrence noteComments accepts as an anchor: the comment goes on the words and nothing
+ *  else, or with `around` on what holds them. Occurrences in an existing comment are skipped, and so is
+ *  one inside a link's target. */
 function findAnchor(
     md: string,
     words: string,
@@ -115,9 +124,9 @@ function findAnchor(
     text: string,
     author: CommentAuthor,
     wholeWords: boolean,
-): { at: Range; change: TextChange } | null {
+    around = false,
+): Placed | null {
     const links = linkTargets(md)
-    const before = parseComments(md).length
     for (
         let i = md.indexOf(words, within.from);
         i !== -1 && i + words.length <= within.to;
@@ -129,13 +138,11 @@ function findAnchor(
         if (links.some(l => at.from < l.to && at.to > l.from && !(at.from <= l.from && at.to >= l.to)))
             continue
         try {
-            const change = addCommentChange(md, at, text, author)
-            const after = parseComments(applyChange(md, change))
-            if (
-                after.length === before + 1 &&
-                after.some(c => c.from === i && c.anchor?.text === words)
-            )
-                return { at, change }
+            const span = commentSpan(md, at)
+            if (span.from === span.to) continue
+            const from = !around && span.from > at.from && LINE_MARKS.test(md.slice(at.from, span.from)) ? at.from : span.from
+            if (around ? from <= at.from && span.to >= at.to : from === at.from && span.to === at.to)
+                return { at, ...addComment(md, at, text, author) }
         } catch (err) {
             if (!(err instanceof AppError)) throw err
         }
@@ -307,6 +314,7 @@ export const commands: CommandMap = {
                         : parseN(aboutRaw, 'comment add --about <n> (a positive integer)')
                 let at: Range
                 let change: TextChange
+                let n: number
                 if (on !== undefined) {
                     if (on === '')
                         throw createError('EINVAL', '--on needs the words to attach to')
@@ -318,9 +326,9 @@ export const commands: CommandMap = {
                     if (!hit)
                         throw createError(
                             'EINVAL',
-                            `comment add: "${on}" not found${line ? ` on line ${line}` : ''} outside code, math and comments`,
+                            `comment add: "${on}" not found${line ? ` on line ${line}` : ''} outside comments and the note's properties`,
                         )
-                    ;({ at, change } = hit)
+                    ;({ at, change, n } = hit)
                 } else {
                     const end =
                         line === undefined
@@ -328,7 +336,7 @@ export const commands: CommandMap = {
                             : lineRange(md, line)
                     const pos = endOfWords(md, end.to)
                     at = { from: pos, to: pos }
-                    change = addCommentChange(md, at, text, author)
+                    ;({ change, n } = addComment(md, at, text, author))
                 }
                 // a block id straight after a link still needs something it can follow
                 if (blockIdStart(md, change.to) === change.to) change.insert += ' '
@@ -339,13 +347,10 @@ export const commands: CommandMap = {
                               job,
                               path,
                               md,
-                              about ?? md.slice(0, change.from).split('\n').length,
+                              about ?? md.slice(0, at.from).split('\n').length,
                           )
                 await writeNote(vault, path, applyChange(md, change))
                 if (seen) await rememberCommentedLine(vault, seen)
-                const n = parseComments(applyChange(md, change)).find(
-                    c => c.from >= change.from && c.from < change.from + change.insert.length,
-                )?.n
                 return n
             })
             out({ ok: true, path, n, author }, args)

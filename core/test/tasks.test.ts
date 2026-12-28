@@ -810,6 +810,17 @@ test('a task shows its words without their comments, and reads no field inside o
     expect(t.raw).toBe(COMMENTED)
 })
 
+test('one comment on two tasks: each is read, ticked, dated and reworded with its mark kept', () => {
+    const [a, b] = ['- [ ] %%[%%do it [due 2026-09-14]', '- [ ] and more%%]both [high]%%']
+    expect([a, b].map(l => parseTaskLine(l, 'a.md', 0)!.description)).toEqual(['do it', 'and more'])
+    expect(parseTaskLine(b, 'a.md', 0)!.priority).toBe('none')
+    expect(toggleTaskLine(b, '2026-01-01')).toBe('- [x] and more%%]both [high]%% [done 2026-01-01]')
+    expect(setTaskLineDate(a, 'due', '2026-10-01')).toBe('- [ ] %%[%%do it [due 2026-10-01]')
+    expect(updateTaskLineFields(a, { description: 'do it now' })).toBe('- [ ] %%[%%do it now [due 2026-09-14]')
+    expect(updateTaskLineFields(a, { description: 'other words' })).toBe('- [ ] %%[%%other words [due 2026-09-14]')
+    expect(updateTaskLineFields(b, { description: 'other words' })).toBe('- [ ] other words %%]both [high]%%')
+})
+
 test('writing a task keeps its comments as they are', () => {
     const moved = '- [ ] call ==the bank==%%which one? [high] [due 2026-01-01]%% #home %%[ai] ok [done 2026-01-01]%% [due 2026-10-01]'
     expect(setTaskLineDate(COMMENTED, 'due', '2026-10-01')).toBe(moved)

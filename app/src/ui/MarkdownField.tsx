@@ -89,7 +89,7 @@ export type MarkdownFieldProps = {
     /** One row at rest instead of three, growing as the text does: a reply line that sits in a
      *  run of text rows (a comment thread), not a notes box. */
     oneRow?: boolean
-    /** `false` for text that cannot hold side by side columns: a comment is one line, and properties
+    /** `false` for text that cannot hold side by side columns: a comment has no room for them, and properties
      *  are not markdown. */
     columns?: false
     /** `false` for text that is not prose, such as a file's properties: no spell check. */

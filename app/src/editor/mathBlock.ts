@@ -590,11 +590,12 @@ const mathTheme = EditorView.theme({
     '.cm-math-block': {
         display: 'block',
         'text-align': 'left',
-        margin: '0.25em 0',
+        margin: '0',
         'max-width': '100%',
         'box-sizing': 'border-box',
-        // 0.15em above and below holds KaTeX's tallest glyphs inside the clipped height.
-        padding: '0.15em 0 0.15em 6px',
+        // Padding and no margin, which CodeMirror does not count in the block's height: 0.15em of it
+        // holds KaTeX's tallest glyphs inside the clipped height, the rest is the space around.
+        padding: '0.4em 0 0.4em 6px',
         'overflow-x': 'auto',
         'overflow-y': 'hidden',
         'overscroll-behavior-y': 'auto',

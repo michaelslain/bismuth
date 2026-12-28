@@ -41,18 +41,20 @@ import {
     setTableMergesEffect,
     reshapeVisual,
     hasActiveCellEdit,
-    suppressRightClickWordSelect,
     cellLinkHref,
     tableCellDropTargetAtPoint,
     insertEmbedsInTableCell,
     TABLE_FIND_MATCH_CLASS,
     TABLE_FIND_ACTIVE_CLASS,
 } from './tableWidget'
+import { suppressRightClickWordSelect } from './rightClickSelect'
 import { readOnlyCell } from './tableWidget/readOnlyCell'
 import { tableWidgetField } from './livePreview/tables'
 import { takesEdits } from './columnHost'
 import { activeTableField } from './tableState'
 import { findExtension } from './findPanel'
+import { noteComments } from './comments'
+import { parseComments } from '../../../core/src/noteComments'
 import { history, undo, redo } from '@codemirror/commands'
 import { externalReconcileSpec } from './reconcileDispatch'
 import { setGalleryOpen } from '../ui/gallery/galleryState'
@@ -1804,5 +1806,57 @@ describe('a table in a view that takes no edits', () => {
         expect(insertEmbedsInTableCell(view, 0, 1, 0, ['![[cat.png]]'])).toBe(true)
         expect(view.state.doc.toString()).toBe(DOC)
         view.destroy()
+    })
+})
+
+describe('comments in cells across a table edit', () => {
+    const DOC = '| a | b |\n| --- | --- |\n| ==one two==%%why \\| how%% | 2 |\n| 3 | %%spot%% |'
+    const menuOf = (view: EditorView, r: number, c: number) => {
+        let items: { label: string; onSelect: () => void }[] = []
+        const take = (e: Event): void => {
+            items = (e as CustomEvent).detail.items
+        }
+        window.addEventListener('bismuth-context-menu', take)
+        view.dom
+            .querySelector<HTMLElement>(`[data-cell][data-r="${r}"][data-c="${c}"]`)!
+            .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+        window.removeEventListener('bismuth-context-menu', take)
+        return items
+    }
+    for (const label of ['Insert row above', 'Insert row below', 'Insert column left', 'Insert column right'])
+        test(`${label} keeps each comment in its cell`, () => {
+            const view = mount(DOC, [noteComments()])
+            menuOf(view, 1, 0).find(i => i.label === label)!.onSelect()
+            const doc = view.state.doc.toString()
+            expect(doc).not.toBe(DOC)
+            const comments = parseComments(doc)
+            expect(comments.map(c => [c.anchor?.text, c.entries[0].text])).toEqual([
+                ['one two', 'why | how'],
+                [undefined, 'spot'],
+            ])
+            const { blocks } = groupTableBlocks(view.state.doc)
+            expect(blocks[0].cells.flat().filter(c => c.includes('%%'))).toEqual(['==one two==%%why | how%%', '%%spot%%'])
+            view.destroy()
+        })
+    test('a dragged column takes its comments along', () => {
+        const view = mount(DOC, [noteComments()])
+        view.dom
+            .querySelector<HTMLElement>('.cm-col-drag')!
+            .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+        window.dispatchEvent(new MouseEvent('mousemove', { clientX: 100 }))
+        window.dispatchEvent(new MouseEvent('mouseup'))
+        expect(view.state.doc.toString()).toMatch(/\| 2 +\| ==one two==%%why \\\| how%% \|/)
+        view.destroy()
+    })
+    test('a drawn cell shows the words and no marks, and offers Add comment', () => {
+        const view = mount(DOC, [noteComments()])
+        const cell = view.dom.querySelector<HTMLElement>('[data-cell][data-r="1"][data-c="0"]')!
+        expect(cell.textContent).toContain('one two')
+        expect(cell.textContent).not.toMatch(/%%|==|why/)
+        expect(menuOf(view, 1, 1).map(i => i.label)).toContain('Add comment')
+        view.destroy()
+        const plain = mount(DOC)
+        expect(menuOf(plain, 1, 1).map(i => i.label)).not.toContain('Add comment')
+        plain.destroy()
     })
 })

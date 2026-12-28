@@ -1,11 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import { EditorState, EditorSelection } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
+import { commentDecorationSpecs, commentRevealed, wordEndFrom } from './commentSpecs'
 import {
-    commentDecorationSpecs,
-    commentRevealed,
     commentsField,
-    wordEndFrom,
     noteComments,
     shownComments,
 } from './comments'
@@ -45,7 +43,7 @@ describe('commentsField', () => {
 describe('commentDecorationSpecs', () => {
     test('caret elsewhere: inline is one glyph; attached hides ==, underlines words, glyph after', () => {
         const comments = stateWith().field(commentsField)
-        const specs = commentDecorationSpecs(comments, [{ from: 0, to: 0 }])
+        const specs = commentDecorationSpecs(comments, [{ from: 0, to: 0 }], stateWith().doc)
         const inlineFrom = at('%%check')
         const inlineTo = at(' here.')
         const anchorOpen = at('==these')
@@ -63,38 +61,38 @@ describe('commentDecorationSpecs', () => {
     test('nothing is drawn inside code or math', () => {
         const comments = stateWith().field(commentsField)
         const codeStart = at('```bash')
-        for (const s of commentDecorationSpecs(comments, []))
+        for (const s of commentDecorationSpecs(comments, [], stateWith().doc))
             expect(s.to).toBeLessThanOrEqual(codeStart)
     })
 
     test('caret inside an inline comment reveals it; at its edges it stays drawn', () => {
         const c = stateWith().field(commentsField)[0]
-        expect(commentRevealed(c, [{ from: c.from + 3, to: c.from + 3 }])).toBe(true)
-        expect(commentRevealed(c, [{ from: c.from, to: c.from }])).toBe(false)
-        expect(commentRevealed(c, [{ from: c.to, to: c.to }])).toBe(false)
-        const specs = commentDecorationSpecs([c], [{ from: c.from + 3, to: c.from + 3 }])
+        expect(commentRevealed(c, [{ from: c.from + 3, to: c.from + 3 }], stateWith().doc)).toBe(true)
+        expect(commentRevealed(c, [{ from: c.from, to: c.from }], stateWith().doc)).toBe(false)
+        expect(commentRevealed(c, [{ from: c.to, to: c.to }], stateWith().doc)).toBe(false)
+        const specs = commentDecorationSpecs([c], [{ from: c.from + 3, to: c.from + 3 }], stateWith().doc)
         expect(specs).toEqual([])
     })
 
     test('attached: caret in the words keeps it drawn; caret in the body reveals it', () => {
         const c = stateWith().field(commentsField)[1]
         const inWords = c.anchor!.from + 2
-        expect(commentRevealed(c, [{ from: inWords, to: inWords }])).toBe(false)
-        expect(commentRevealed(c, [{ from: c.body.from + 1, to: c.body.from + 1 }])).toBe(
+        expect(commentRevealed(c, [{ from: inWords, to: inWords }], stateWith().doc)).toBe(false)
+        expect(commentRevealed(c, [{ from: c.body.from + 1, to: c.body.from + 1 }], stateWith().doc)).toBe(
             true,
         )
-        expect(commentRevealed(c, [{ from: c.from + 1, to: c.from + 1 }])).toBe(true)
+        expect(commentRevealed(c, [{ from: c.from + 1, to: c.from + 1 }], stateWith().doc)).toBe(true)
     })
 
     test('a selection made inside the raw text leaves it raw', () => {
         const c = stateWith().field(commentsField)[1]
-        expect(commentRevealed(c, [{ from: c.body.from + 1, to: c.body.to - 1 }])).toBe(true)
+        expect(commentRevealed(c, [{ from: c.body.from + 1, to: c.body.to - 1 }], stateWith().doc)).toBe(true)
     })
 
     test('a selection never brings the marks up, whatever it covers', () => {
         for (const c of stateWith().field(commentsField))
             for (const to of [c.from + 1, c.body.from + 2, c.to, DOC.length])
-                expect(commentRevealed(c, [{ from: 0, to }])).toBe(false)
+                expect(commentRevealed(c, [{ from: 0, to }], stateWith().doc)).toBe(false)
     })
 })
 

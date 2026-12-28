@@ -11,7 +11,7 @@ import { createError } from './error'
 import { TASK_LINE, readFields } from './taskParse'
 import { parseFields, formatDateField, DATE_KEYS } from './taskFields'
 import { collectBlock, leadingWidth } from './taskReorder'
-import { carryComments, editAroundComments, parseComments } from './noteComments'
+import { COMMENT_TOKEN, carryComments, commentTokens, editAroundComments } from './noteComments'
 
 export type TaskPatch = {
     description?: string
@@ -55,12 +55,12 @@ export function updateTaskLineFields(line: string, patch: TaskPatch): string {
     if (description !== undefined) {
         // A lone %% or an open code span in the new words takes the marks of a comment after it: the
         // comments then go first.
-        const left = parseComments(newBody).map(c => newBody.slice(c.body.from, c.body.to))
-        const kept = parseComments(body).every(c => {
-            const i = left.indexOf(body.slice(c.body.from, c.body.to))
+        const left = commentTokens(newBody).map(t => newBody.slice(t.from, t.to))
+        const kept = commentTokens(body).every(c => {
+            const i = left.indexOf(body.slice(c.from, c.to))
             return i !== -1 && left.splice(i, 1)
         })
-        if (!kept) newBody = update((old, next) => [...(old.match(/\uE000\d+\uE001/g) ?? []), next].join(' '))
+        if (!kept) newBody = update((old, next) => [...(old.match(COMMENT_TOKEN) ?? []), next].join(' '))
     }
     return `${indent}- [${statusChar}] ${newBody}${cr}`
 }

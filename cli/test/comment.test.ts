@@ -102,13 +102,15 @@ describe('comment add', () => {
         expect(r.stderr).toContain('not found')
         expect(read(v, 'talk.md')).toContain('second %%check this%%')
     })
-    test('--on words only inside code are not found', async () => {
+    test('--on words only inside code goes on all of the code', async () => {
         const v = vaultWith()
-        const before = read(v, 'proof.md')
         const r = await runCli(['comment', 'add', 'proof.md', 'x', '--on', 'not a comment'], OWNER)
-        expect(r.code).not.toBe(0)
-        expect(r.stderr).toContain('"not a comment" not found')
-        expect(read(v, 'proof.md')).toBe(before)
+        expect(r.code).toBe(0)
+        expect(read(v, 'proof.md')).toContain(
+            '%%[%%\n```sh\necho "the proof order" %%not a comment%%\n```\n%%]x%%\n\nlast line',
+        )
+        const none = await runCli(['comment', 'add', 'proof.md', 'x', '--on', 'nowhere'], OWNER)
+        expect(none.stderr).toContain('"nowhere" not found')
     })
     test('errors: empty text, bad --as, bad line, missing note', async () => {
         vaultWith()
@@ -214,13 +216,39 @@ describe('visibility', () => {
 })
 
 describe('comment add leaves the rest of the note as it was', () => {
-    const add = async (md: string, args: string[]) => {
+    const add = async (md: string, args: string[], text = 'c') => {
         const { vault } = makeLeakVault()
         writeFileSync(join(vault, 'n.md'), md)
-        const r = await runCli(['comment', 'add', 'n.md', 'c', ...args], OWNER)
+        const r = await runCli(['comment', 'add', 'n.md', text, ...args], OWNER)
         expect(r.code).toBe(0)
         return { vault, md: read(vault, 'n.md') }
     }
+    test('--on inside commented words prints the number of the new comment', async () => {
+        const { vault } = makeLeakVault()
+        writeFileSync(join(vault, 'n.md'), 'a ==one two three==%%old%% z\n')
+        const r = await runCli(['comment', 'add', 'n.md', 'c', '--on', 'two three', '--json'], OWNER)
+        expect(JSON.parse(r.stdout).n).toBe(2)
+    })
+    test('--on takes the marks that start a line, and leaves them where they are', async () => {
+        expect((await add('- item one\n', ['--on', '- item one'])).md).toBe('- ==item one==%%c%%\n')
+        expect((await add('# Head\n', ['--on', '# Head'])).md).toBe('# ==Head==%%c%%\n')
+    })
+    test('--on only the marks of a line is not found', async () => {
+        const v = vaultWith()
+        expect((await runCli(['comment', 'add', 'proof.md', 'x', '--on', '# '], OWNER)).stderr).toContain('not found')
+        expect(read(v, 'proof.md')).not.toContain('%%x%%')
+    })
+    test('--on over several lines, a table cell and a comment of several lines', async () => {
+        expect((await add('so $a + b$ is\n', ['--on', 'a + b'])).md).toBe('so ==$a + b$==%%c%% is\n')
+        expect((await add('one two\n\nthree four\n', ['--on', 'two\n\nthree'])).md).toBe(
+            'one %%[%%two\n\nthree%%]c%% four\n',
+        )
+        const table = '| a | b |\n| --- | --- |\n| c d | e |\n'
+        const { md } = await add(table, ['--on', 'c d'], 'this | that\nand more')
+        expect(md).toContain('| ==c d==%%this \\| that<br>and more%% | e |')
+        const listed = await runCli(['comment', 'list', 'n.md', '--json'], OWNER)
+        expect(listed.stdout).toContain('this | that\\nand more')
+    })
     test('a highlight of your own at the end of the line outlives the comment', async () => {
         const { vault, md } = await add('ends with ==mine==\nnext\n', ['--line', '1'])
         expect(md).toBe('ends with ==mine== %%c%%\nnext\n')
@@ -229,7 +257,7 @@ describe('comment add leaves the rest of the note as it was', () => {
     })
     test('a comment on a blank line leaves the paragraphs apart once resolved', async () => {
         const { vault, md } = await add('one\n\ntwo\n', ['--line', '2'])
-        expect(md).toBe('one\n%%c%%\ntwo\n')
+        expect(md).toBe('one\n%%c%%\n\ntwo\n')
         await runCli(['comment', 'resolve', 'n.md', '1'], OWNER)
         expect(read(vault, 'n.md')).toBe('one\n\ntwo\n')
     })
@@ -306,6 +334,13 @@ describe('comment seen', () => {
         writeFileSync(join(vault, 'n.md'), md)
         return vault
     }
+    test('a comment on code is remembered by the line of its words', async () => {
+        vaultOf('one\n\n```\nlet a\nlet b\n```\n')
+        await add('n.md', '--on', 'let b', ...JOB)
+        const lines = await seen()
+        expect(lines).toHaveLength(1)
+        expect(lines).not.toContain(3)
+    })
     test('a settled comment still counts, a rewritten line does not, and a moved note keeps its lines', async () => {
         const v = vaultOf('# they is\n\nI has it\n\nhe go home\n')
         expect(await seen()).toEqual([])

@@ -14,6 +14,7 @@ import { fakeTransport } from '../ui/_fakeTransport'
 import CodeBlock from '../ui/CodeBlock'
 import Label from '../ui/Label'
 import TextButton from '../ui/TextButton'
+import MenuHost from '../ui/_MenuHost'
 
 const meta = {
     title: 'Editor/NoteComments',
@@ -39,33 +40,35 @@ const TEXT = [
     '',
 ].join('\n')
 
-function CommentsStory(p: { width: string; text?: string }) {
+function CommentsStory(p: { width: string; text?: string; height?: string }) {
     const text = p.text ?? TEXT
-    setTransport(fakeTransport({ files: { [PATH]: text } }))
+    setTransport(fakeTransport({ files: { [PATH]: text, 'Sources.md': 'Two books and a paper.\n' } }))
     const [raw, setRaw] = createSignal(text)
     // A pane of 972px or more (the prose column, its left padding and the margin strip) shows
     // threads in the margin; a narrower one opens them as popovers. The wide story fills the
     // canvas, so it never clips: on a narrower canvas it shows the popover, as the app would.
     return (
-        <div>
-            <div style={{ width: p.width, height: '520px' }}>
-                <Editor
-                    path={PATH}
-                    initialText={text}
-                    onSaved={() => void api.read(PATH).then(setRaw)}
-                    noteNames={() => []}
-                    memoryNames={() => []}
-                    tagNames={() => []}
-                />
+        <MenuHost>
+            <div>
+                <div style={{ width: p.width, height: p.height ?? '520px' }}>
+                    <Editor
+                        path={PATH}
+                        initialText={text}
+                        onSaved={() => void api.read(PATH).then(setRaw)}
+                        noteNames={() => []}
+                        memoryNames={() => []}
+                        tagNames={() => []}
+                    />
+                </div>
+                <div
+                    style={{ width: p.width, display: 'flex', 'flex-direction': 'column', gap: '6px' }}
+                    data-raw-markdown
+                >
+                    <Label tone="muted">the note file, as saved</Label>
+                    <CodeBlock>{raw()}</CodeBlock>
+                </div>
             </div>
-            <div
-                style={{ width: p.width, display: 'flex', 'flex-direction': 'column', gap: '6px' }}
-                data-raw-markdown
-            >
-                <Label tone="muted">the note file, as saved</Label>
-                <CodeBlock>{raw()}</CodeBlock>
-            </div>
-        </div>
+        </MenuHost>
     )
 }
 
@@ -312,5 +315,132 @@ export const FirstCommentCancelled: Story = {
         await waitFor(() => expect(view.coordsAtPos(at, 1)!.left).toBe(start))
         view.focus()
         await waitFor(() => expect(offset()).toBeLessThan(2))
+    },
+}
+
+const TABLE = ['| step | what it needs |', '| --- | --- |', '| lemma one | the **first** bound |', '| lemma two |  |']
+const EVERYWHERE = [
+    '## A ==heading==%%shorter?%%',
+    '',
+    'With ==$x^2 + y$==%%which y?%% and ==`run()`==%%not start()?%% and %%[%%words that go on',
+    '',
+    'into the next paragraph%%]two paragraphs%%, then a blank line.',
+    '%%on a blank line%%',
+    '',
+    '%%[%%',
+    '$$',
+    'E = mc^2',
+    '$$',
+    '%%]the whole formula%%',
+    '',
+    '%%[%%',
+    '```js',
+    'const bound = 2',
+    '```',
+    '%%]why 2?%%',
+    '',
+    '%%[%%',
+    '',
+    ...TABLE,
+    '',
+    '%%]the whole table%%',
+    '',
+    '- %%[%%one row',
+    '- and the next%%]both rows%%',
+    '',
+    '> [!note] A callout',
+    '> with ==some words==%%which ones?<br>say it twice%% in it',
+    '',
+    '%%[%%',
+    '',
+    '![[Sources]]',
+    '',
+    '%%]the note shown here%%',
+    '',
+].join('\n')
+
+/** Comments on everything a note holds: a heading, a formula, code, two paragraphs, a blank line, a whole
+ *  table, list rows, words in a callout, an embedded note. The words show as they do without one. */
+export const Everywhere: Story = {
+    render: () => <CommentsStory width="100%" height="1180px" text={EVERYWHERE} />,
+    play: async ({ canvasElement }) => {
+        const all = (query: string) => [...canvasElement.querySelectorAll<HTMLElement>(query)]
+        await waitFor(() => expect(all('.cm-content [data-comment-glyph]').map(g => g.textContent)).toHaveLength(11))
+        await waitFor(() => expect(all('.cm-callout-wrap [data-comment-glyph]')[0].textContent).toBe('[10]'))
+        // a block drawn by a widget has the wash laid over it
+        await waitFor(() => expect(all('.cm-comment-block').length).toBeGreaterThanOrEqual(3))
+        expect(canvasElement.querySelector('.cm-content')!.textContent).not.toContain('%%')
+        expect(all('.cm-callout-wrap .cm-comment-anchor').map(a => a.textContent)).toEqual(['some words'])
+    },
+}
+
+const cellOf = (root: HTMLElement, r: number, c: number) =>
+    root.querySelector<HTMLElement>(`[data-cell][data-r="${r}"][data-c="${c}"]`)!
+
+/** Comments in table cells. Right-click a cell and pick `Add comment`, or press the shortcut in one. The
+ *  play does both, with a `|` in the words, and the table keeps its cells. */
+export const InATable: Story = {
+    render: () => <CommentsStory width="100%" text={['The plan:', '', ...TABLE, '', 'More.', ''].join('\n')} />,
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(cellOf(canvasElement, 1, 0)).not.toBeNull())
+        const text = () => editorView(canvasElement).state.doc.toString()
+        const say = async (words: string) => {
+            const field = await within(document.body).findByLabelText('new comment')
+            EditorView.findFromDOM(field)!.dispatch({ changes: { from: 0, insert: words } })
+            field.focus()
+            await userEvent.keyboard('{Enter}')
+        }
+        const empty = cellOf(canvasElement, 2, 1)
+        const { left, top } = empty.getBoundingClientRect()
+        empty.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: left + 4, clientY: top + 4 }))
+        await userEvent.click(await within(document.body).findByText('Add comment'))
+        await say('left | right')
+        await waitFor(() => expect(text()).toContain('| lemma two | %%left \\| right%% |'))
+
+        // the cell's editor loads with the first table of the page
+        await waitFor(
+            () => {
+                const cell = cellOf(canvasElement, 1, 0)
+                if (!cell.querySelector('.cm-content'))
+                    cell.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
+                expect(cell.querySelector('.cm-content')).not.toBeNull()
+            },
+            { timeout: 5000 },
+        )
+        const cell = EditorView.findFromDOM(cellOf(canvasElement, 1, 0).querySelector<HTMLElement>('.cm-editor')!)!
+        cell.dispatch({ selection: { anchor: 0, head: cell.state.doc.length } })
+        addCommentCommand(cell)
+        await waitFor(() => expect(cellOf(canvasElement, 1, 0).querySelector('[data-comment-draft]')?.textContent).toBe('lemma one'))
+        await say('which one?')
+        await waitFor(() => expect(text()).toContain('| ==lemma one==%%which one?%% | the **first** bound |'))
+        await waitFor(() =>
+            expect(
+                [...canvasElement.querySelectorAll('.cm-table-wrap [data-comment-glyph]')].map(g => g.textContent),
+            ).toEqual(['[1]', '[2]']),
+        )
+    },
+}
+
+/** A comment of two lines on a selection of two paragraphs, written with Shift+Enter. */
+export const LineBreaks: Story = {
+    render: () => <CommentsStory width="100%" text={PLAIN} />,
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelector('.cm-content')).not.toBeNull())
+        const view = editorView(canvasElement)
+        await writeOn(view, 'the first.\n\nThe order', 'one')
+        const field = await within(document.body).findByLabelText('new comment')
+        const typed = EditorView.findFromDOM(field)!
+        typed.focus()
+        typed.dispatch({ selection: { anchor: 3 } })
+        await userEvent.keyboard('{Shift>}{Enter}{/Shift}')
+        expect(typed.state.doc.toString()).toBe('one\n')
+        typed.dispatch({ changes: { from: 4, insert: 'two' } })
+        await userEvent.keyboard('{Enter}')
+        await waitFor(() =>
+            expect(view.state.doc.toString()).toContain('%%[%%the first.\n\nThe order%%]one<br>two%%'),
+        )
+        await waitFor(() =>
+            expect(canvasElement.querySelectorAll('[data-comment-entry="0"] .cm-line')).toHaveLength(2),
+        )
     },
 }

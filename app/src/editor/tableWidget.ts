@@ -77,6 +77,7 @@ import { minimalChange } from './normalizeFrontmatter'
 import { fitTable, watchFitTable } from '../ui/table/fitTable'
 import { watchScrollFade } from '../ui/table/scrollFade'
 import { api } from '../api'
+import type { MenuItem } from '../ui/ContextMenu'
 import {
     isFolderTarget,
     parseWikilink,
@@ -92,6 +93,9 @@ import { isGalleryOpen } from '../ui/gallery/galleryState'
 import { openNote, revealFolder } from '../ui/openNote'
 import { isExternalHref } from '../externalLinks'
 import { chipTarget, readOnlyCell } from './tableWidget/readOnlyCell'
+import { cellComments } from './tableWidget/cellComments'
+import { suppressRightClickWordSelect } from './rightClickSelect'
+import { commentHost, drawComments, markCell, type DrawnCell } from './drawnComments'
 import { emojiQuickAction, type QuickActionSpec } from './emojiQuickAction'
 import { blockHeightKey, estimateBlockHeight } from './blockHeights'
 // The nested in-cell CodeMirror editor (#15/#49) is imported DYNAMICALLY (see loadCellEditor below):
@@ -289,54 +293,12 @@ const storedMerges = (path: string | null, cells: string[][]): MergeRegion[] =>
         cells[0]?.length ?? 0,
     )
 
-/** WebKit-safe suppression of the right-click word-select (#43). Chromium selects the word under
- *  the pointer as the DEFAULT ACTION of a right mousedown, cancelable with `preventDefault()` on
- *  that mousedown — which is what the prior fix did. WebKit/Safari does NOT honor that: its
- *  select-word-on-right-click fires regardless of the mousedown default, driven by the `selectstart`
- *  step of the gesture. So in the packaged app (Tauri WKWebView = Safari) a right-click still
- *  highlighted a word AND opened the menu.
- *
- *  This closes the gap two ways for the duration of the right-button press:
- *    1. a CAPTURE-phase `selectstart` guard that `preventDefault()`s — cancels WebKit's NEW
- *       word-selection before it starts (the primary, engine-agnostic mechanism);
- *    2. belt-and-suspenders for any engine/version that selects without a cancelable `selectstart`:
- *       SAVE the selection present at press time and RESTORE it when the gesture ends.
- *  An EXISTING selection is preserved; a right-click with no prior selection ends with none (any new
- *  word-select is undone). Returns a `finalize()` the caller runs on `contextmenu` / `mouseup` to
- *  remove the guard and restore. Touches only the document + Selection (no widget state), so it's
- *  unit-testable headlessly — a dispatched `selectstart` proves the WebKit path even where the DOM
- *  engine (happy-dom) never word-selects on its own. */
-export function suppressRightClickWordSelect(cell: HTMLElement): () => void {
-    const doc = cell.ownerDocument
-    const win =
-        doc.defaultView ?? (typeof window !== 'undefined' ? window : null)
-    const sel = win?.getSelection?.() ?? null
-    const saved =
-        sel && sel.rangeCount > 0 ? sel.getRangeAt(0).cloneRange() : null
-    const onSelectStart = (ev: Event): void => {
-        ev.preventDefault()
-    }
-    doc.addEventListener('selectstart', onSelectStart, true)
-    let done = false
-    return (): void => {
-        if (done) return
-        done = true
-        doc.removeEventListener('selectstart', onSelectStart, true)
-        const s = win?.getSelection?.() ?? null
-        if (!s) return
-        // Restore the pre-press selection (an existing one survives), or clear a new word-select.
-        if (saved) {
-            s.removeAllRanges()
-            s.addRange(saved)
-        } else s.removeAllRanges()
-    }
-}
-
 // Item shape understood by App's shared `bismuth-context-menu` handler (mirrors EditorMenuItem).
 type TableMenuItem = {
     label: string
     onSelect: () => void
     icon?: string
+    keybinding?: MenuItem['keybinding']
     disabled?: boolean
     separatorBefore?: boolean
 }
@@ -1016,12 +978,24 @@ export class TableWidget extends WidgetType {
         // markdown per-token exactly like the note editor (#15) and pops the same emoji/wikilink/tag
         // autocomplete (#49). We swap between them on focus so the user reads formatted prose but edits
         // through the identical editor code.
+        const comments = cellComments({
+            view,
+            range: () => currentRange(view, root),
+            commit: () => this.commit(view, root),
+        })
         const renderDisplay = (cell: HTMLElement): void => {
+            drawFace(cell, null)
+            if (comments) view.state.facet(commentHost)?.number(view)
+        }
+        // `draft`: the words of the cell a new comment is being written on.
+        const drawFace = (cell: DrawnCell, draft: { from: number; to: number } | null): void => {
             // Block render (bases/markdown.ts renderNoteBody over the <br>→newline source), then swap
             // the sanitize-surviving embed slots for real media from GET /asset (#30) — see
             // cellBlockRender.ts. Math placeholders self-upgrade when KaTeX lands (the reader's own
             // scheduleMathUpgrade), so no per-cell onMathReady wiring is needed here.
-            cell.innerHTML = renderCellBlockHtml(cell.dataset.src ?? '')
+            cell.innerHTML = renderCellBlockHtml(markCell(view.state, cell.dataset.src ?? '', draft))
+            drawComments(cell)
+            cell._draw = words => drawFace(cell, words)
             upgradeCellEmbeds(cell, api.assetUrl)
             // A cell whose DISPLAY face is visually empty (a freshly-added row, or a cleared cell)
             // block-renders to no line box and collapses to a sliver, so its row would be shorter than
@@ -1037,7 +1011,7 @@ export class TableWidget extends WidgetType {
             // `data-src`, never the cell's DOM text, so the source stays empty and the next `renderDisplay`
             // overwrites it. Skipped when the cell holds real media (img/iframe/…).
             const hasMedia = !!cell.querySelector(
-                'img, iframe, video, audio, svg, .cm-embed',
+                'img, iframe, video, audio, svg, .cm-embed, .cm-comment-glyph',
             )
             const isEmpty = !hasMedia && (cell.textContent ?? '').trim() === ''
             cell.classList.toggle('cm-td-empty', isEmpty)
@@ -1116,6 +1090,7 @@ export class TableWidget extends WidgetType {
                         )
                     },
                     atCoords,
+                    comments: comments?.editor(r, c),
                 })
             }
             // MOUNT SYNCHRONOUSLY when the editor module is already loaded (#62). Routing EVERY mount
@@ -1310,6 +1285,11 @@ export class TableWidget extends WidgetType {
                     }
                     // Already editing → let the nested editor handle its own clicks (drag-select, caret).
                     if (cell.dataset.editing === '1') return
+                    if (comments?.press(cell, me)) {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        return
+                    }
                     // A left-click on a RENDERED wikilink chip in the display face OPENS the target (#33)
                     // instead of entering edit mode. Two chip shapes exist: the reader engine's
                     // `a.bismuth-wikilink[data-href]` (the block display face, #15) and the embed fallback's
@@ -1546,12 +1526,15 @@ export class TableWidget extends WidgetType {
         // merge + selection state. "Merge cells" acts on the current shift-selection (body rows only —
         // a merged header cell would desync the column-resize layout, which measures header cells);
         // "Unmerge cells" splits whatever merge contains the right-clicked cell.
+        const severalCells = (): boolean => {
+            const sel = selection.rect()
+            return !!sel && (sel.rowSpan > 1 || sel.colSpan > 1)
+        }
         const mergeMenuItems = (r: number, c: number): TableMenuItem[] => {
             const out: TableMenuItem[] = []
             const cur = (root as WrapWithMerges)._merges ?? merges
             const sel = selection.rect()
-            const canMerge =
-                !!sel && (sel.rowSpan > 1 || sel.colSpan > 1) && sel.r >= 1
+            const canMerge = !!sel && severalCells() && sel.r >= 1
             // Merge / unmerge dispatch a no-doc-change transaction carrying the region delta so the
             // change joins the editor's undo history (Cmd+Z reverts a merge, Cmd+Shift+Z redoes it, #71);
             // the `tableMergeUndo` updateListener persists it + restyles the DOM (see setTableMergesEffect).
@@ -1638,7 +1621,20 @@ export class TableWidget extends WidgetType {
                 e as MouseEvent,
                 r,
                 c,
-                mergeMenuItems(r, c),
+                [
+                    ...mergeMenuItems(r, c),
+                    ...(comments
+                        ? [
+                              {
+                                  label: 'Add comment',
+                                  icon: 'MessageSquare',
+                                  keybinding: 'add-comment' as const,
+                                  separatorBefore: true,
+                                  onSelect: comments.menu(td, r, c, e as MouseEvent, severalCells()),
+                              },
+                          ]
+                        : []),
+                ],
                 [cellEmojiAction(td, r, c)],
             )
         })
@@ -2054,8 +2050,8 @@ function highlightCellFind(
     const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT)
     const textNodes: Text[] = []
     for (let n = walker.nextNode(); n; n = walker.nextNode())
-        // a list's drawn marker (`•`, `[x]`) is not text the note holds
-        if (!n.parentElement?.closest('[aria-hidden]')) textNodes.push(n as Text)
+        // a list's drawn marker (`•`, `[x]`) and a comment's `[n]` are not text the note holds
+        if (!n.parentElement?.closest('[aria-hidden], [data-comment-glyph]')) textNodes.push(n as Text)
     for (const tn of textNodes) {
         const src = tn.nodeValue ?? ''
         const hay = caseSensitive ? src : src.toLowerCase()
