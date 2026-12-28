@@ -5,6 +5,7 @@
 // to nothing is refused outright.
 import { realpathSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { foldCase } from './diskNames'
 import { resolveInVault } from './files'
 import { toPosix } from './posixPath'
 import { isDeniedPath, isNoteEntry, isWorktreeEntry, type DenyEntry } from './visibility'
@@ -32,9 +33,8 @@ export function readDeniedPath(
 /** Is a denied vault file inside folder `rel`? Case and Unicode form are ignored on every disk: the
  *  safe side. */
 function holdsDenied(denied: DenyEntry[], rel: string): boolean {
-    const fold = (p: string) => p.normalize('NFC').toLowerCase()
-    const folder = `${fold(rel)}/`
-    return denied.some(d => (isNoteEntry(d) || isWorktreeEntry(d)) && fold(d.rel).startsWith(folder))
+    const folder = `${foldCase(rel)}/`
+    return denied.some(d => (isNoteEntry(d) || isWorktreeEntry(d)) && foldCase(d.rel).startsWith(folder))
 }
 
 /** Whether a write to `rel` would change a file hidden from the caller, or a folder that holds one, as

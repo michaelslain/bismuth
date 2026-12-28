@@ -88,7 +88,7 @@ export function writeReach(
         vaultRoot,
         sources,
         open: [vaultRoot, tmpdir(), '/tmp', ...sandboxAllowWrite(), ...more].flatMap(bothSpellings),
-        closed: [...readOnly, ...gitHistoryPaths(vaultRoot, entries), ...runFolders(vaultRoot)].map(looseKey),
+        closed: [...readOnly, ...gitHistoryPaths(vaultRoot, entries), ...runFolders(vaultRoot)].map(p => normalizeForCompare(p)),
     }
 }
 
@@ -120,8 +120,8 @@ export function chatWriteReach(vaultRoot: string, entries: DenyEntry[] = [], sou
  *  are closed without being hidden, stay the person's to allow. */
 export function holdHidden(reach: WriteReach, entries: DenyEntry[]): WriteReach {
     const { vaultRoot } = reach
-    const unhidden = new Set([...AGENT_PROTECTED_PATHS.flatMap(p => bothSpellings(join(vaultRoot, p))), ...gitHistoryPaths(vaultRoot, entries)].map(looseKey))
-    return { ...reach, hidden: closedPlaces(entries, vaultRoot).map(looseKey).filter(p => !unhidden.has(p)) }
+    const unhidden = new Set([...AGENT_PROTECTED_PATHS.flatMap(p => bothSpellings(join(vaultRoot, p))), ...gitHistoryPaths(vaultRoot, entries)].map(p => normalizeForCompare(p)))
+    return { ...reach, hidden: closedPlaces(entries, vaultRoot).map(p => normalizeForCompare(p)).filter(p => !unhidden.has(p)) }
 }
 
 /** Why a file tool may not write where a hidden note is or would be, in any permission mode, or undefined. */
@@ -129,19 +129,13 @@ export function hiddenRefusal(tool: string, input: unknown, cwd: string, { hidde
     const path = ((input ?? {}) as Record<string, unknown>)[FILE_KEY[tool] ?? '']
     if (hidden === undefined || typeof path !== 'string') return undefined
     const places = spellings(path).map(p => landing(p, cwd || vaultRoot))
-    if (places.every(at => at !== null && !hidden.some(p => isWithin(looseKey(at), p)))) return undefined
+    if (places.every(at => at !== null && !hidden.some(p => isWithin(normalizeForCompare(at), p)))) return undefined
     return 'This file is off-limits to AI sessions by the visibility settings of this vault. Do not try to reach it another way.'
 }
 
-/** {@link CLAUDE_PROJECT_CODE} in any folder, as {@link looseKey} writes it. Claude Code runs what a skill in a
+/** {@link CLAUDE_PROJECT_CODE} in any folder, as {@link normalizeForCompare} writes it. Claude Code runs what a skill in a
  *  subfolder names, and the rest once it is started there. */
-const NESTED_CODE = new RegExp(`/(${CLAUDE_PROJECT_CODE.map(p => looseKey(p).replaceAll('.', '\\.')).join('|')})(/|$)`)
-
-/** One key for every spelling the disk may take for one name: it folds case further than
- *  {@link normalizeForCompare}, so that `ſ` is `s`. */
-function looseKey(path: string): string {
-    return normalizeForCompare(normalizeForCompare(path).toUpperCase())
-}
+const NESTED_CODE = new RegExp(`/(${CLAUDE_PROJECT_CODE.map(p => normalizeForCompare(p).replaceAll('.', '\\.')).join('|')})(/|$)`)
 
 /** `path` as a tool is given it, and without the spaces around it, which Claude Code may leave out. */
 const spellings = (path: string): string[] => Array.from(new Set([path, path.trim()]))
@@ -168,8 +162,8 @@ function refusalAt(place: string | null, { open, closed }: WriteReach): string |
             'This vault hides notes from AI, so files can be written only in the vault, in temp folders and in ~/Downloads. ' +
             'A link in the vault does not open the place it leads to. Do not try another way: say what you wanted to write and where.'
         )
-    const at = looseKey(place)
-    if (closed.some(p => isWithin(at, p)) || NESTED_CODE.test(looseKey(place.slice(folder.length).replace(/^\/*/, '/'))))
+    const at = normalizeForCompare(place)
+    if (closed.some(p => isWithin(at, p)) || NESTED_CODE.test(normalizeForCompare(place.slice(folder.length).replace(/^\/*/, '/'))))
         return (
             'This vault hides notes from AI, so an agent cannot change its settings, its background processes, ' +
             'its git history, the records of its runs or another file that sets what runs in it. ' +

@@ -32,6 +32,8 @@ describe('writeGate', () => {
             '.Settings',
             '.daemon/crons/x.md',
             'a/../.DAEMON/x',
+            '.\u017fettings',
+            '.mod\u017f/m/mod.json',
             '.mods/m/mod.json',
         ])
             expect(isOwnerWriteArea(p)).toBe(true)
@@ -106,6 +108,7 @@ describe('PUT /file by channel', () => {
     for (const [label, path] of [
         ['.settings', '.settings'],
         ['.settings spelled in another case', '.SETTINGS'],
+        ['.settings spelled with a long s', '.\u017fettings'],
         ['a daemon cron', '.daemon/crons/evil.md'],
         ['a daemon path through ..', 'notes/../.daemon/crons/evil.md'],
         ['a mod', '.mods/evil/mod.json'],

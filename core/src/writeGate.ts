@@ -4,6 +4,7 @@
 // `.settings` holds the visibility rules), so a write straight to the file must not reach them
 // from an agent channel either. Pure: no fs, no framework.
 import { posix } from 'node:path'
+import { foldCase } from './diskNames'
 import { winSegment } from './winSegment'
 
 /** The top-level vault entries an agent channel may never write through the file route. */
@@ -28,8 +29,8 @@ export function normalizeVaultRel(rel: string, platform: NodeJS.Platform = proce
 }
 
 /** Whether `rel` sits in an area only the owner may write. Compared without case, because a
- *  case-insensitive volume (the macOS default) opens `.Settings` as `.settings`. */
+ *  case-insensitive volume (the macOS default) opens `.Settings` and `.ſettings` as `.settings`. */
 export function isOwnerWriteArea(rel: string, platform: NodeJS.Platform = process.platform): boolean {
-    const first = normalizeVaultRel(rel, platform).split('/')[0]!.toLowerCase()
+    const first = foldCase(normalizeVaultRel(rel, platform).split('/')[0]!)
     return OWNER_WRITE_AREAS.includes(first)
 }
