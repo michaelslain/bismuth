@@ -16,7 +16,8 @@
 // newline keeps the previous line untouched and never indents a line that isn't in a
 // list. This keymap must precede `defaultKeymap` so its Enter wins.
 //
-// It also carries Backspace → `deleteMarkupBackward` (deletes a list marker). Every editor
+// It also carries Backspace → `deleteMarkupBackward` (deletes a list marker) and `listNumbers`, which
+// keeps a numbered list counting on after any edit. Every editor
 // that mounts it builds `markdown({ addKeymap: false })`: markdown()'s own keymap binds the
 // stock Enter at the same Prec.high, and sitting earlier in the extension tree it would win
 // and the bindings below would never run.
@@ -35,6 +36,7 @@ import {
     type Extension,
 } from '@codemirror/state'
 import { isInMathBlock } from './mathBlock'
+import { listNumbers } from './listNumbers'
 import { closeMathBlock, stepOntoMathCloser } from './mathBlockTyping'
 
 // An ordered-list line: indent, number, delimiter (`.` or `)`), gap, content.
@@ -131,7 +133,12 @@ export const continueOrderedList: Command = ({ state, dispatch }) => {
 // through to a plain newline (there is never list markup to continue inside math anyway).
 export const continueMarkupOutsideMath: Command = view => {
     if (isInMathBlock(view.state, view.state.selection.main.head)) return false
-    return continueMarkupTight(view)
+    try {
+        return continueMarkupTight(view)
+    } catch {
+        // It looks for an item's number in its first 10 characters, and throws on one indented further.
+        return false
+    }
 }
 
 // CodeMirror's command never ends a list on an empty SECOND item: it pushes that item down a
@@ -190,6 +197,7 @@ const continueMarkupTight: StateCommand = ({ state, dispatch }) =>
     })
 
 export const enterKeymap: Extension = [
+    listNumbers,
     Prec.high(stepOntoMathCloser),
     Prec.high(
         keymap.of([

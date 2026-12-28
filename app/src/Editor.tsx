@@ -19,8 +19,6 @@ import {
     defaultKeymap,
     history,
     historyKeymap,
-    indentMore,
-    indentLess,
 } from '@codemirror/commands'
 import {
     startCompletion,
@@ -209,6 +207,7 @@ import {
 } from './editor/noteProseTheme'
 import { autoCloseBrackets } from './editor/autoCloseBrackets'
 import { MATH_FIELD_KEYBINDINGS } from './editor/mathFields'
+import { indentLines, outdentLines } from './editor/listIndent'
 import { cursor } from './editor/cursorTheme'
 import { noteEditorAt, noteViewOf, stillThere, takesEdits, takesParts } from './editor/columnHost'
 import { moveText } from './editor/moveText'
@@ -766,8 +765,8 @@ const EDITOR_KEYBINDINGS: SettingsBinding[] = [
     { id: 'open-completion', run: startCompletion },
     { id: 'accept-completion', run: acceptCompletion },
     ...MATH_FIELD_KEYBINDINGS,
-    { id: 'indent', run: indentMore },
-    { id: 'outdent', run: indentLess },
+    { id: 'indent', run: indentLines },
+    { id: 'outdent', run: outdentLines },
     // Config buffers carry no comments extension; the command returns false there.
     { id: 'add-comment', run: addCommentCommand },
     // Before the editor's own Escape, which would spend the key on dropping a selection. A completion

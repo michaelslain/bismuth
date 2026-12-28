@@ -32,6 +32,7 @@ import {
 import { history, historyKeymap, defaultKeymap } from '@codemirror/commands'
 import { indentUnit } from '@codemirror/language'
 import {
+    acceptCompletion,
     startCompletion,
     closeBracketsKeymap,
     completionStatus,
@@ -44,6 +45,7 @@ import type { NoteCandidate } from '../editor/wikilink'
 import type { MemoryCandidate } from '../../../core/src/memoryRef'
 import type { FileCandidate } from '../editor/atMention'
 import { autoCloseBrackets } from '../editor/autoCloseBrackets'
+import { canOutdentList, indentListItem, outdentListItem } from '../editor/listIndent'
 import { MATH_FIELD_KEYBINDINGS } from '../editor/mathFields'
 import { cursor, cursorRoom } from '../editor/cursorTheme'
 import { editorContextMenu, emojiAtSelection } from '../editor/contextMenu'
@@ -213,10 +215,11 @@ export interface ChatComposerProps {
      *  open (those go straight to CodeMirror). `boundary` reports whether the caret sits on the
      *  composer's first/last VISUAL line (computed here via CodeMirror's own line-wrap-aware
      *  `moveVertically`, since ChatView has no view instance to ask) — only meaningful for the
-     *  corresponding Arrow key; see `classifyComposerKey`. */
+     *  corresponding Arrow key; see `classifyComposerKey`. `canOutdent`: the caret is on a nested list
+     *  item, which Shift+Tab moves out before it switches agents. */
     onKeyDown: (
         e: KeyboardEvent,
-        boundary: { atTop: boolean; atBottom: boolean },
+        boundary: { atTop: boolean; atBottom: boolean; canOutdent: boolean },
     ) => boolean
     /** Receives the imperative handle once the view is mounted. */
     onReady: (handle: ComposerHandle) => void
@@ -233,9 +236,13 @@ export function ChatComposer(props: ChatComposerProps) {
     // input-source switcher whenever more than one input source is enabled; all must keep working
     // after a rebind, which `settingsKeymapCompartment` gives for free (one CM binding per
     // comma-separated alternative, reconfigured in place — no view rebuild — on every settings change).
-    const openCompletionKeymap = settingsKeymapCompartment([
+    const composerKeymap = settingsKeymapCompartment([
         { id: 'open-completion', run: startCompletion },
+        { id: 'accept-completion', run: acceptCompletion },
         ...MATH_FIELD_KEYBINDINGS,
+        // Only on a list item: elsewhere Tab does nothing here.
+        { id: 'indent', run: indentListItem },
+        { id: 'outdent', run: outdentListItem },
     ])
 
     onMount(() => {
@@ -307,7 +314,11 @@ export function ChatComposer(props: ChatComposerProps) {
                                             v.moveVertically(sel, true).head ===
                                             sel.head
                                 }
-                                return props.onKeyDown(e, { atTop, atBottom })
+                                return props.onKeyDown(e, {
+                                    atTop,
+                                    atBottom,
+                                    canOutdent: canOutdentList(v.state),
+                                })
                             },
                             paste: e => {
                                 props.onPaste(e)
@@ -345,8 +356,8 @@ export function ChatComposer(props: ChatComposerProps) {
                         ...defaultKeymap,
                         ...historyKeymap,
                     ]),
-                    // open-completion, settings-driven (see the compartment built above).
-                    openCompletionKeymap.extension,
+                    // open- and accept-completion, the math fields and list indent, settings-driven (see the compartment built above).
+                    composerKeymap.extension,
                     EditorView.lineWrapping,
                     // Where Tab lands from outside the pane (tabRouter.ts).
                     EditorView.contentAttributes.of({ 'data-tab-home': '' }),
@@ -373,7 +384,7 @@ export function ChatComposer(props: ChatComposerProps) {
                 ],
             }),
         })
-        openCompletionKeymap.attach(view)
+        composerKeymap.attach(view)
         props.onCaret?.(view.state.selection.main.head)
         props.onReady({
             focus: () => view?.contentDOM.focus(),

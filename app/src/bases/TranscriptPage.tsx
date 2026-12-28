@@ -1,9 +1,10 @@
 import { Show, createEffect, createSignal, onCleanup, onMount, type Component, type JSX } from 'solid-js'
 import { Compartment, EditorState, Transaction } from '@codemirror/state'
 import { EditorView, keymap, placeholder } from '@codemirror/view'
-import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { closeBracketsKeymap } from '@codemirror/autocomplete'
 import { indentUnit } from '@codemirror/language'
+import { indentLines, outdentLines } from '../editor/listIndent'
 import { registerLastSave } from '../editorRegistry'
 import { markdownEditingExtensions } from '../editor/cellEditorExtensions'
 import { settingsKeymapCompartment } from '../editor/settingsKeymap'
@@ -146,8 +147,8 @@ const TranscriptPage: Component<TranscriptPageProps> = props => {
 
     const fieldKeymap = settingsKeymapCompartment([
         ...MATH_FIELD_KEYBINDINGS,
-        { id: 'indent', run: indentMore },
-        { id: 'outdent', run: indentLess },
+        { id: 'indent', run: indentLines },
+        { id: 'outdent', run: outdentLines },
     ])
     const lock = (ro: boolean | undefined) => [EditorState.readOnly.of(!!ro), EditorView.editable.of(!ro)]
 

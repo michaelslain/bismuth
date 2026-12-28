@@ -5,12 +5,14 @@
 // composer: identical box, a local draft, disabled send.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal } from 'solid-js'
+import { EditorView } from '@codemirror/view'
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
 import ChatComposerBar from './ChatComposerBar'
 import { makeStubChatSession, type StubChatSession } from './_stubChatSession'
 import type { ChatSession } from './chatSession'
 import { settings, setSettings } from '../settings'
 import Text from '../ui/Text'
+import TextButton from '../ui/TextButton'
 import styles from './ChatComposerBar.module.css'
 
 const meta = {
@@ -930,5 +932,175 @@ export const SlashRanksByUse: Story = {
                 '/clear',
             ]),
         )
+    },
+}
+
+const LIST_DRAFT = '1. book the train\n2. pack\n    1. charger\n    2. passport\n3. leave'
+
+/** Tab moves a numbered item in and Shift+Tab moves it back out a level, and the numbers around it
+ *  follow. On a nested item Shift+Tab does that before it would switch agents (this is opencode,
+ *  which has them). The draft below the box is the text that is sent. */
+export const NumberedListInTheDraft: Story = {
+    render: () => {
+        const session = makeStubChatSession({
+            provider: 'opencode',
+            agents: AGENTS,
+            agentValue: 'build',
+            draft: LIST_DRAFT,
+        })
+        return (
+            <>
+                <ChatComposerBar
+                    session={session}
+                    placeholder="Message opencode"
+                    noteNames={noNames}
+                    memoryNames={noNames}
+                    tagNames={noNames}
+                />
+                <pre data-testid="draft">{session.draft()}</pre>
+                <Text as="div" size="ui" tone="faint" data-testid="agent-probe">
+                    agent: {session.agentValue()}
+                </Text>
+            </>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const content = cmContent(canvasElement)
+        const view = EditorView.findFromDOM(content)!
+        const sent = () => within(canvasElement).getByTestId('draft').textContent
+        const caretAfter = (words: string) =>
+            view.dispatch({
+                selection: { anchor: view.state.doc.toString().indexOf(words) + words.length },
+            })
+        const tab = (shiftKey: boolean) =>
+            fireEvent.keyDown(content, { key: 'Tab', code: 'Tab', shiftKey })
+        await userEvent.click(content)
+        caretAfter('charger')
+        tab(true)
+        await waitFor(() =>
+            expect(sent()).toBe(
+                '1. book the train\n2. pack\n3. charger\n    1. passport\n4. leave',
+            ),
+        )
+        expect(within(canvasElement).getByTestId('agent-probe').textContent).toBe('agent: build')
+        tab(false)
+        await waitFor(() => expect(sent()).toBe(LIST_DRAFT))
+        // The whole second item goes: the last one counts on from the first.
+        const from = LIST_DRAFT.indexOf('2. pack')
+        view.dispatch({
+            changes: { from, to: LIST_DRAFT.indexOf('3. leave') },
+            userEvent: 'delete.selection',
+        })
+        await waitFor(() => expect(sent()).toBe('1. book the train\n2. leave'))
+        view.dispatch({
+            changes: { from: 0, to: view.state.doc.length, insert: LIST_DRAFT },
+        })
+    },
+}
+
+const FULL_NAME = {
+    slashCommands: ['compact-notes', 'autocompact', 'compact', 'clear'],
+    slashCommandDetails: {
+        'compact-notes': 'Shorten the open note',
+        autocompact: 'Configure the auto-compact window size',
+        compact: 'Free up context by summarizing the conversation so far',
+        clear: 'Start a new chat',
+    },
+    // The longer names are used more, and still rank under the one typed in full.
+    slashCommandUses: { 'compact-notes': 9, autocompact: 5 },
+}
+
+const highlighted = (root: HTMLElement) =>
+    root.querySelector('.bismuth-popover-row--selected .bismuth-popover-label')
+        ?.textContent
+
+/** A command typed in full is the first row and the highlighted one, above longer names that hold
+ *  it, and Enter takes it. */
+export const SlashFullNameFirst: Story = {
+    decorators: [
+        Story => (
+            <div style={{ 'padding-top': '90px' }}>
+                <Story />
+            </div>
+        ),
+    ],
+    render: () => {
+        const session = makeStubChatSession(FULL_NAME)
+        return (
+            <ChatComposerBar
+                session={session}
+                placeholder="Message agent"
+                noteNames={noNames}
+                memoryNames={noNames}
+                tagNames={noNames}
+            />
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const content = cmContent(canvasElement)
+        await userEvent.click(content)
+        await userEvent.keyboard('/compact')
+        await waitFor(() =>
+            expect(labels(canvasElement)).toEqual([
+                '/compact',
+                '/compact-notes',
+                '/autocompact',
+            ]),
+        )
+        expect(highlighted(canvasElement)).toBe('/compact')
+        await userEvent.keyboard('{Enter}')
+        await waitFor(() => expect(content.textContent).toBe('/compact '))
+    },
+}
+
+/** The command list grows and is sorted again while the menu is open: the highlight stays on the
+ *  command it was on, and Enter takes that one. */
+export const SlashListArrivesLate: Story = {
+    decorators: SlashFullNameFirst.decorators,
+    render: () => {
+        const [commands, setCommands] = createSignal(['clear', 'compact'])
+        const session = {
+            ...makeStubChatSession(FULL_NAME),
+            slashCommands: commands,
+        }
+        return (
+            <>
+                <ChatComposerBar
+                    session={session}
+                    placeholder="Message agent"
+                    noteNames={noNames}
+                    memoryNames={noNames}
+                    tagNames={noNames}
+                />
+                <TextButton
+                    data-testid="arrive"
+                    onClick={() => setCommands(FULL_NAME.slashCommands)}
+                >
+                    more commands arrive
+                </TextButton>
+            </>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const content = cmContent(canvasElement)
+        await userEvent.click(content)
+        await userEvent.keyboard('/c')
+        await waitFor(() =>
+            expect(labels(canvasElement)).toEqual(['/clear', '/compact']),
+        )
+        await userEvent.keyboard('{ArrowDown}')
+        expect(highlighted(canvasElement)).toBe('/compact')
+        within(canvasElement).getByTestId('arrive').click()
+        await waitFor(() =>
+            expect(labels(canvasElement)).toEqual([
+                '/compact-notes',
+                '/compact',
+                '/clear',
+                '/autocompact',
+            ]),
+        )
+        expect(highlighted(canvasElement)).toBe('/compact')
+        await userEvent.keyboard('{Enter}')
+        await waitFor(() => expect(content.textContent).toBe('/compact '))
     },
 }

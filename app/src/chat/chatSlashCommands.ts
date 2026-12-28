@@ -69,7 +69,7 @@ export function withClientSlashCommands(commands: string[]): string[] {
 }
 
 /** The commands the "/" popover offers for `query` (the draft after its `/`, lowercased), best
- *  first. Relevance leads: a name that starts with it, then a name whose later part does (`brain`
+ *  first. Relevance leads: the name typed in full, then a name that starts with it, then a name whose later part does (`brain`
  *  finds `superpowers:brainstorming`, `review` finds `code-review`), then a name that contains it.
  *  Use breaks ties inside each group: `useOf(name)` is how much the command has been used lately
  *  (higher first; 0 when never), and list order is kept between equal uses. An empty query offers
@@ -88,15 +88,29 @@ export function matchSlashCommands(
             .sort((a, b) => b.use - a.use || a.i - b.i)
             .map(x => x.c)
     if (!q) return byUse(unique).slice(0, limit)
-    const groups: string[][] = [[], [], []]
+    const groups: string[][] = [[], [], [], []]
     for (const c of unique) {
         const name = c.toLowerCase()
-        if (name.startsWith(q)) groups[0].push(c)
+        if (name === q) groups[0].push(c)
+        else if (name.startsWith(q)) groups[1].push(c)
         else if (name.split(/[:\-_./]/).some(part => part.startsWith(q)))
-            groups[1].push(c)
-        else if (name.includes(q)) groups[2].push(c)
+            groups[2].push(c)
+        else if (name.includes(q)) groups[3].push(c)
     }
     return groups.flatMap(byUse).slice(0, limit)
+}
+
+/** Where the highlight goes when the menu's list changes and the typed `query` does not (the backend's
+ *  commands arrive, or are sorted again): it stays on the command it was on. The one exception is the
+ *  command typed in full arriving while the first row is highlighted: that is the one meant. Pure. */
+export function keptHighlight(
+    was: string[],
+    now: string[],
+    active: number,
+    query: string,
+): number {
+    if (active <= 0 && now[0]?.toLowerCase() === query && !was.includes(now[0])) return 0
+    return Math.max(0, now.indexOf(was[active] ?? ''))
 }
 
 /** The command name a sent draft leads with (`/bust deep x` → `bust`), or null for prose. Used to

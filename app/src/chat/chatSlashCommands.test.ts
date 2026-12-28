@@ -6,6 +6,7 @@ import {
     CLIENT_SLASH_COMMANDS,
     withClientSlashCommands,
     matchSlashCommands,
+    keptHighlight,
     slashArgHint,
     slashTokenAt,
     leadingSlashCommand,
@@ -132,6 +133,20 @@ describe('CLIENT_SLASH_COMMANDS / withClientSlashCommands (BUG #87 autocomplete 
     })
 })
 
+describe('keptHighlight', () => {
+    it('stays on its command when the list grows or is sorted again', () => {
+        expect(keptHighlight(['a', 'b'], ['c', 'b', 'a'], 1, '')).toBe(1)
+        expect(keptHighlight(['a', 'b'], ['c', 'b', 'a'], 0, '')).toBe(2)
+    })
+    it('goes to the first row when its command is gone', () => {
+        expect(keptHighlight(['a', 'b'], ['c'], 1, '')).toBe(0)
+    })
+    it('takes the command typed in full when it arrives, unless the person moved', () => {
+        expect(keptHighlight(['autocompact'], ['compact', 'autocompact'], 0, 'compact')).toBe(0)
+        expect(keptHighlight(['x', 'autocompact'], ['compact', 'x', 'autocompact'], 1, 'compact')).toBe(2)
+    })
+})
+
 describe('matchSlashCommands', () => {
     const cmds = [
         'compact',
@@ -165,6 +180,15 @@ describe('matchSlashCommands', () => {
         expect(matchSlashCommands(cmds, 'st')).toEqual([
             'superpowers:brainstorming',
             'bust',
+        ])
+    })
+    it('puts a name typed in full above longer ones, however much those are used', () => {
+        const names = ['compact-notes', 'autocompact', 'compact']
+        const use = (n: string) => (n === 'compact' ? 0 : 9)
+        expect(matchSlashCommands(names, 'compact', 50, use)).toEqual([
+            'compact',
+            'compact-notes',
+            'autocompact',
         ])
     })
     it('matches case-insensitively and caps the list', () => {

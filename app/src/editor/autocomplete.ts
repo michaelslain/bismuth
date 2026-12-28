@@ -234,8 +234,15 @@ export function wikilinkHeadingSource(
         const from = line.from + m.from
         const q = m.heading.trim().toLowerCase()
         return headingsFor(notePath).then(headings => {
+            // The heading typed in full first, then those that start with it, then the rest, each in
+            // the note's own order.
+            const rank = (text: string) => {
+                const t = text.toLowerCase()
+                return t === q ? 0 : t.startsWith(q) ? 1 : 2
+            }
             const options: Completion[] = headings
                 .filter(h => h.text.toLowerCase().includes(q))
+                .sort((a, b) => rank(a.text) - rank(b.text))
                 .map(h => ({
                     label: h.text,
                     detail: '#'.repeat(h.level),

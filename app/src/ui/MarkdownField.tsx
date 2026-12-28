@@ -14,10 +14,9 @@ import {
     defaultKeymap,
     history,
     historyKeymap,
-    indentMore,
-    indentLess,
 } from '@codemirror/commands'
 import { indentUnit } from '@codemirror/language'
+import { indentLines, outdentLines } from '../editor/listIndent'
 import { notePathFacet } from '../editor/tableState'
 import { markdownEditingExtensions } from '../editor/cellEditorExtensions'
 import { followingSettingsKeymap, type SettingsBinding } from '../editor/settingsKeymap'
@@ -72,8 +71,8 @@ const FIELD_KEYBINDINGS: SettingsBinding[] = [
     { id: 'open-completion', run: startCompletion },
     { id: 'accept-completion', run: acceptCompletion },
     ...MATH_FIELD_KEYBINDINGS,
-    { id: 'indent', run: indentMore },
-    { id: 'outdent', run: indentLess },
+    { id: 'indent', run: indentLines },
+    { id: 'outdent', run: outdentLines },
 ]
 
 export type MarkdownFieldProps = {

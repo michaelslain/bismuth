@@ -48,7 +48,8 @@ function MenuRow(props: {
     /** Appended to the detail span's class — e.g. a caller that wants the detail text mono. */
     detailClass?: string
     onClick?: (e: MouseEvent) => void
-    onMouseEnter?: () => void
+    onMouseEnter?: (e: MouseEvent) => void
+    onMouseMove?: (e: MouseEvent) => void
 }): JSX.Element {
     return (
         <div
@@ -59,7 +60,8 @@ function MenuRow(props: {
                 'bismuth-popover-row--danger': props.danger,
                 'bismuth-popover-row--disabled': props.disabled,
             }}
-            onMouseEnter={() => props.onMouseEnter?.()}
+            onMouseEnter={e => props.onMouseEnter?.(e)}
+            onMouseMove={e => props.onMouseMove?.(e)}
             onClick={e => !props.disabled && props.onClick?.(e)}
         >
             <Show when={!props.columns && props.prefix}>

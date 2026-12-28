@@ -74,6 +74,8 @@ export interface ComposerKeyState {
     /** The backend has selectable agents and at least two of them: chat-cycle-agent then means
      *  "next agent"; otherwise the key falls through to the editor, which keeps Tab and Shift+Tab. */
     canCycleAgent?: boolean
+    /** The selection holds a nested list item: the outdent key moves it out, and does nothing else. */
+    canOutdent?: boolean
 }
 
 /** The resolved `.settings.keybindings` combos this module matches against. Every field is
@@ -87,6 +89,7 @@ export interface ComposerKeyCombos {
     'chat-history-prev'?: string
     'chat-history-next'?: string
     'chat-cycle-agent'?: string
+    outdent?: string
 }
 
 /** The catalog defaults (core/src/keybindings.ts). Used when a caller doesn't (yet) pass live
@@ -98,6 +101,7 @@ export const DEFAULT_COMPOSER_KEY_COMBOS: ComposerKeyCombos = {
     'chat-history-prev': 'ArrowUp',
     'chat-history-next': 'ArrowDown',
     'chat-cycle-agent': 'Shift+Tab',
+    outdent: 'Shift+Tab',
 }
 
 // matchesKeybinding reads a real KeyboardEvent's modifier flags; ComposerKeyEvent only requires
@@ -136,11 +140,12 @@ export function classifyComposerKey(
     if (matchesKeybinding(evt, combos['chat-stop']) && state.streaming)
         return 'stop'
     // chat-cycle-agent (opencode's build/plan) — only when there is another agent to move to.
-    // The open slash popover owns Tab, shifted or not.
+    // The open slash popover owns Tab, shifted or not, and a nested list item moves out on it.
     if (
         matchesKeybinding(evt, combos['chat-cycle-agent']) &&
         state.canCycleAgent &&
-        !state.slashOpen
+        !state.slashOpen &&
+        !(state.canOutdent && matchesKeybinding(evt, combos.outdent))
     )
         return 'cycle-agent'
     // chat-send sends/stages. Whatever key ISN'T chat-send (the default Shift+Enter, or anything

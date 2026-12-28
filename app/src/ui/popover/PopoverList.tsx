@@ -9,6 +9,7 @@ import { For, type JSX } from 'solid-js'
 import Popover from '../Popover'
 import DashRule from '../DashRule'
 import MenuRow from './MenuRow'
+import { createHoverGuard } from './hoverGuard'
 
 export type PopoverRow = {
     label: string
@@ -35,6 +36,8 @@ function PopoverList(props: {
     /** Index of the highlighted row (from createMenuNav). */
     active?: number
     onActivate: (index: number) => void
+    /** The pointer moved onto a row. A list that opens or changes under a still pointer reports
+     *  nothing until it moves. */
     onHover?: (index: number) => void
     /** Inline style for the container (ContextMenu passes fixed x/y/z-index). */
     style?: JSX.CSSProperties
@@ -47,6 +50,7 @@ function PopoverList(props: {
      *  list whose descriptions are long. Rows draw no icon, prefix, shortcut or chevron. */
     columns?: boolean
 }) {
+    const hover = createHoverGuard(i => props.onHover?.(i))
     return (
         <Popover
             tone="menu"
@@ -73,9 +77,11 @@ function PopoverList(props: {
                             disabled={item.disabled}
                             hasSubmenu={item.hasSubmenu}
                             selected={props.active === i()}
-                            onMouseEnter={() =>
-                                !item.disabled && props.onHover?.(i())
-                            }
+                            onMouseEnter={e => {
+                                if (item.disabled) hover.leave()
+                                else hover.enter(i(), e)
+                            }}
+                            onMouseMove={hover.move}
                             onClick={() => props.onActivate(i())}
                         />
                     </>

@@ -306,6 +306,17 @@ describe('chat-cycle-agent', () => {
         ).toBe('pass')
     })
 
+    it('a nested list item moves out before the agent changes', () => {
+        const nested = { ...idle, canCycleAgent: true, canOutdent: true }
+        expect(classifyComposerKey(shiftTab, nested)).toBe('pass')
+        expect(
+            classifyComposerKey(shiftTab, nested, {
+                'chat-cycle-agent': 'Shift+Tab',
+                outdent: 'Mod+[',
+            }),
+        ).toBe('cycle-agent')
+    })
+
     it('a plain Tab never cycles', () => {
         expect(
             classifyComposerKey(

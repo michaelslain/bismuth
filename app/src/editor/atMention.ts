@@ -37,7 +37,7 @@ export function matchAtMentionPrefix(
 }
 
 /** Rank file candidates for a `@query`: case-insensitive substring on the label OR the path, with
- *  label-prefix hits first, then other label hits, then path-only hits — so the closest name floats
+ *  the name (or path) typed in full first, then label-prefix hits, then other label hits, then path-only hits — so the closest name floats
  *  to the top. An empty query returns the list unranked (offer everything). Pure so it's unit-tested
  *  without a browser; the completion source just slices the top N and maps them to popup options. */
 export function rankFileCandidates(
@@ -46,14 +46,16 @@ export function rankFileCandidates(
 ): FileCandidate[] {
     const q = query.trim().toLowerCase()
     if (!q) return files
+    const exact: FileCandidate[] = []
     const prefix: FileCandidate[] = []
     const label: FileCandidate[] = []
     const path: FileCandidate[] = []
     for (const f of files) {
         const l = f.label.toLowerCase()
-        if (l.startsWith(q)) prefix.push(f)
+        if (l === q || f.path.toLowerCase() === q) exact.push(f)
+        else if (l.startsWith(q)) prefix.push(f)
         else if (l.includes(q)) label.push(f)
         else if (f.path.toLowerCase().includes(q)) path.push(f)
     }
-    return [...prefix, ...label, ...path]
+    return [...exact, ...prefix, ...label, ...path]
 }

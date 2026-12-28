@@ -20,3 +20,14 @@ test('heading completion lists the headings the target has now', async () => {
     body = '# One\n## Two'
     expect(await labels()).toEqual(['One', 'Two'])
 })
+
+test('a heading typed in full comes above longer ones that hold it', async () => {
+    const source = wikilinkHeadingSource(
+        () => [{ label: 'Target', path: 'Target' }],
+        async () => '# More plans\n## Plans for May\n## Plans',
+    )
+    const doc = '[[Target#plans'
+    const state = EditorState.create({ doc, extensions: markdown() })
+    const result = await source(new CompletionContext(state, doc.length, false))
+    expect(result?.options.map(o => o.label)).toEqual(['Plans', 'Plans for May', 'More plans'])
+})

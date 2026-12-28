@@ -16,6 +16,7 @@ import {
     createSignal,
     For,
     Show,
+    untrack,
     type Component,
     type JSX,
 } from 'solid-js'
@@ -33,6 +34,7 @@ import { classifyComposerKey } from './chatComposerKeys'
 import { providerCan } from './chatProvider'
 import {
     CLIENT_SLASH_COMMANDS,
+    keptHighlight,
     matchSlashCommands,
     slashArgHint,
     slashTokenAt,
@@ -152,7 +154,12 @@ const ChatComposerBar: Component<ChatComposerBarProps> = props => {
             draftValue().slice(caret()),
         )
     }
-    const closeSlash = () => setSlashOpen(false)
+    // What the menu last showed, so a list that changes under the same `/word` keeps its highlight.
+    let shown: { token: string; names: string[] } | undefined
+    const closeSlash = () => {
+        shown = undefined
+        setSlashOpen(false)
+    }
     const chooseSlash = (i: number) => {
         const cmd = slashMatches()[i]
         const token = slashToken()
@@ -172,9 +179,17 @@ const ChatComposerBar: Component<ChatComposerBarProps> = props => {
         onEscape: () => closeSlash(),
     })
     createEffect(() => {
-        const open = slashToken() !== null && slashMatches().length > 0
-        setSlashOpen(open)
-        if (open) slashNav.setActive(0)
+        const token = slashToken()
+        const names = slashMatches()
+        if (!token || !names.length) return closeSlash()
+        const was = shown
+        shown = { token: `${token.from} ${token.query}`, names }
+        setSlashOpen(true)
+        slashNav.setActive(
+            was?.token === shown.token
+                ? keptHighlight(was.names, names, untrack(slashNav.active), token.query)
+                : 0,
+        )
     })
 
     // ── Prompt-history recall ──────────────────────────────────────────────────────────────
@@ -188,7 +203,7 @@ const ChatComposerBar: Component<ChatComposerBarProps> = props => {
 
     const onComposerKey = (
         e: KeyboardEvent,
-        boundary: { atTop: boolean; atBottom: boolean },
+        boundary: { atTop: boolean; atBottom: boolean; canOutdent: boolean },
     ): boolean => {
         switch (
             classifyComposerKey(
@@ -210,6 +225,7 @@ const ChatComposerBar: Component<ChatComposerBarProps> = props => {
                     'chat-history-next':
                         settings.keybindings['chat-history-next'],
                     'chat-cycle-agent': settings.keybindings['chat-cycle-agent'],
+                    outdent: settings.keybindings.outdent,
                 },
             )
         ) {

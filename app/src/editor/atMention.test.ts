@@ -62,6 +62,10 @@ describe('rankFileCandidates', () => {
         // (path-only via budget-notes/). "Zebra" doesn't match at all.
         expect(ranked).toEqual(['Budget', 'Reading Budget', 'Notes'])
     })
+    it('puts the name typed in full above longer ones that start with it', () => {
+        const longer = { label: 'Budget 2026', path: 'Budget 2026.md' }
+        expect(rankFileCandidates([longer, ...files], 'budget')[0]!.label).toBe('Budget')
+    })
     it('is case-insensitive on label and path', () => {
         expect(rankFileCandidates(files, 'ZEBRA').map(f => f.label)).toEqual([
             'Zebra',

@@ -13,8 +13,6 @@ import {
     defaultKeymap,
     history,
     historyKeymap,
-    indentMore,
-    indentLess,
 } from '@codemirror/commands'
 import { startCompletion, acceptCompletion } from '@codemirror/autocomplete'
 import { markdown } from '@codemirror/lang-markdown'
@@ -22,6 +20,7 @@ import { syntaxHighlighting, indentUnit } from '@codemirror/language'
 import { codeLanguages } from '../editor/codeLanguages'
 import { taskCompletion } from '../editor/autocomplete'
 import { enterKeymap } from '../editor/enterKeymap'
+import { indentLines, outdentLines } from '../editor/listIndent'
 import { api } from '../api'
 import { onServerChange } from '../serverVersion'
 import { readNoteCached, primeNoteCache, peekNoteCache } from '../noteCache'
@@ -99,8 +98,8 @@ export function CardEditor(props: {
         { id: 'toggle-italic', run: toggleItalic },
         { id: 'open-completion', run: startCompletion },
         { id: 'accept-completion', run: acceptCompletion },
-        { id: 'indent', run: indentMore },
-        { id: 'outdent', run: indentLess },
+        { id: 'indent', run: indentLines },
+        { id: 'outdent', run: outdentLines },
     ])
 
     const save = async () => {
