@@ -8,11 +8,16 @@ import { createSignal, Show, type Component } from 'solid-js'
 import styles from './ChatModelMenu.module.css'
 import type { ChatControlsView } from './ChatControls'
 import ChatModelPicker from './ChatModelPicker'
+import ProviderUpdateNotice from './ProviderUpdateNotice'
 import PlainButton from '../ui/PlainButton'
 import { modelLabelFor } from './chatModelResolution'
 import { modelWord } from './modelWord'
 
-export type ChatModelMenuProps = { session: ChatControlsView }
+export type ChatModelMenuProps = {
+    session: ChatControlsView
+    /** Say beside the word when the connector's tool is outdated. */
+    updateNotice?: boolean
+}
 
 /** ONE control folding connector/model/effort behind the model word. Reads `props.session` at each use rather than binding it
  *  to a local: a `const session = props.session` alias would read the prop once at setup and keep
@@ -29,27 +34,36 @@ const ChatModelMenu: Component<ChatModelMenuProps> = props => {
     }
 
     return (
-        <div
-            class={styles['model-menu']}
-            data-chat-model
-            data-testid="chat-model"
-        >
-            <PlainButton
-                class={styles.word}
-                title="Connector, model and effort"
-                aria-haspopup="dialog"
-                aria-expanded={open()}
-                onClick={() => setOpen(true)}
+        <>
+            <div
+                class={styles['model-menu']}
+                data-chat-model
+                data-testid="chat-model"
             >
-                {word()}
-            </PlainButton>
-            <Show when={open()}>
-                <ChatModelPicker
-                    session={props.session}
-                    onClose={() => setOpen(false)}
+                <PlainButton
+                    class={styles.word}
+                    title="Connector, model and effort"
+                    aria-haspopup="dialog"
+                    aria-expanded={open()}
+                    onClick={() => setOpen(true)}
+                >
+                    {word()}
+                </PlainButton>
+                <Show when={open()}>
+                    <ChatModelPicker
+                        session={props.session}
+                        onClose={() => setOpen(false)}
+                    />
+                </Show>
+            </div>
+            {/* A word of the row in its own right, so it takes the row's `//`. */}
+            <Show when={props.updateNotice}>
+                <ProviderUpdateNotice
+                    provider={props.session.provider()}
+                    onOpen={() => setOpen(true)}
                 />
             </Show>
-        </div>
+        </>
     )
 }
 

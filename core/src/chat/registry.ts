@@ -146,6 +146,9 @@ export interface ChatSession {
      *  ALSO persisted per SDK session_id (chatModelStore.ts) so a conversation resumed later — into
      *  any tab, after any restart — comes back on the model it was last set to. */
     model?: string
+    /** A new object each time `model` changes, by a pick or a typed `/model`, so an answer about the
+     *  model asked for before the change is told from a newer one. */
+    modelChange?: object
     /** LIVE chat-visibility deny set (both path forms), read by canUseTool at call time so a
      *  mid-session visibility change takes effect without a stale captured copy. Rebuilt on respawn. */
     /** LIVE restricted entries for this session's channel, checked via isDeniedPath (which

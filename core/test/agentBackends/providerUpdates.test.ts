@@ -76,10 +76,11 @@ test('an update runs what installed the binary', () => {
     expect(plan('opencode', '', {}, '/home/me/.bismuth/agents/bin/opencode')).toEqual({ managed: true })
     expect(plan('codex', '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex')).toEqual({
         fixed: 'comes with the ChatGPT app, which updates it',
+        byApp: true,
     })
     expect(
         plan('claude', '/Users/me/Library/Application Support/Claude/claude-code/2/a/claude.app/Contents/MacOS/claude'),
-    ).toEqual({ fixed: 'comes with the Claude app, which updates it' })
+    ).toEqual({ fixed: 'comes with the Claude app, which updates it', byApp: true })
     expect(plan('gemini', '/usr/local/bin/gemini')).toHaveProperty('fixed')
 })
 

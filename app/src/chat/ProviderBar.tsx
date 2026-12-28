@@ -17,6 +17,7 @@ import Text from '../ui/Text'
 import TextButton from '../ui/TextButton'
 import { pushToast } from '../ui/toastStore'
 import ProviderConfigEditor from './ProviderConfigEditor'
+import { noteProviderStatus } from './providerNotice'
 import { versionNote, versionText } from './providerVersion'
 
 export type ProviderBarProps = {
@@ -39,6 +40,7 @@ const ProviderBar: Component<ProviderBarProps> = props => {
 
     const show = (s: ProviderStatus) => {
         // A running update does not always know the version it replaces.
+        noteProviderStatus(s)
         setStatus(was => (s.updating && !s.version && was?.id === s.id ? { ...s, version: was.version } : s))
         if (s.updating) poll(s.id)
     }

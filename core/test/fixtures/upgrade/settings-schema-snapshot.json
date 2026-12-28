@@ -2372,6 +2372,13 @@
     "max": null,
     "required": false
   },
+  "chat.updateNotice": {
+    "type": "boolean",
+    "default": true,
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "chatVisibility": {
     "type": {
       "kind": "object"

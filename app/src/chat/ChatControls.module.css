@@ -47,6 +47,7 @@
    left edge and takes the width the icons leave, which is what puts them on the right edge. */
 .lead {
     display: flex;
+    container-type: inline-size;
     align-items: center;
     flex: 1 1 auto;
     min-width: 0;
@@ -65,6 +66,22 @@
     min-width: 3ch;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+/* The outdated-tool word gives up its width before the model word does: down to `update…`, which
+   still says what to do. The 4ch are its `//`. Where even that has no room beside the longest mode
+   (`accept edits`), it is not drawn, so the row's own controls never run into each other. */
+.lead > [data-chat-update] {
+    flex-shrink: 1000;
+    min-width: calc(4ch + 8ch);
+    overflow: hidden;
+}
+.lead > [data-chat-update]::before {
+    flex: none;
+}
+@container (max-width: 31ch) {
+    .lead > [data-chat-update] {
+        display: none;
+    }
 }
 .actions {
     flex: none;

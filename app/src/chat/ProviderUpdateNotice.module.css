@@ -1,0 +1,24 @@
+/* app/src/chat/ProviderUpdateNotice.module.css — the controls row's outdated-tool word. The row
+   (ChatControls.module.css) places it, puts the `//` before it and lets it shorten first. */
+
+.root {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+}
+
+/* Full ink among the row's muted words: the one a person has not seen before. */
+.root .word {
+    display: inline-block;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: inherit;
+    font-size: inherit;
+    color: var(--fg);
+}
+.root .word:hover {
+    text-decoration: underline;
+}

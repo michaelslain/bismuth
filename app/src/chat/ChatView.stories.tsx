@@ -33,6 +33,9 @@ import { forgetChatSession } from './chatSessionStore'
 import { chatSession, retainChatSessions } from './chatSessions'
 import { setTransport } from '../api'
 import { fakeTransport } from '../ui/_fakeTransport'
+import { resetFakeProviders } from '../ui/_fakeProviders'
+import { resetProviderNotice } from './providerNotice'
+import { markSettingsHydrated } from '../settings'
 import { chatHistoryFixture } from './_chatHistoryFixtures'
 import { providerStorageKey } from './chatProvider'
 import { CHAT_COLOR_SWATCHES, setChatColor } from './chatColors'
@@ -188,6 +191,34 @@ export const Default: Story = {
         await findLabel(canvasElement, 'you')
         await expect(canvasElement.querySelector('.cm-content')).not.toBeNull()
         await expect(canvasElement.querySelector('[data-chat-host]')).toBeNull()
+    },
+}
+
+/** The chat runs on an outdated Claude Code: `update claude code` stands beside the model word. A click
+ *  opens the model dialog at its `[update]`; once that is done the word is gone. */
+export const OutdatedTool: Story = {
+    ...Default,
+    beforeEach: () => {
+        resetFakeProviders()
+        resetProviderNotice()
+        markSettingsHydrated()
+    },
+    play: async ({ canvasElement }) => {
+        await findText(canvasElement, 'Ship the chat refactor')
+        const row = within(canvasElement)
+        await row.findByText('update claude code')
+    },
+}
+
+/** One click on the word: the model dialog, open at the tool's versions and `[update]`. */
+export const OutdatedToolDialog: Story = {
+    ...OutdatedTool,
+    play: async ({ canvasElement }) => {
+        const word = await within(canvasElement).findByText('update claude code')
+        word.click()
+        const page = within(canvasElement.ownerDocument.body)
+        await page.findByText('2.1.290 → 2.1.316')
+        await page.findByText('update')
     },
 }
 

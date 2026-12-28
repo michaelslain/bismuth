@@ -33,11 +33,12 @@ The default for new chats is the `chat.provider` key in `.settings`: `auto` (the
 
 ## What does the controls row do?
 
-The controls row sits under the composer as one line: the model and mode as words on the left, the commands as icons on the right. Hover an icon for its name. In a narrow pane the model word shortens and everything else stays.
+The controls row sits under the composer as one line: the model and mode as words on the left, the commands as icons on the right. Hover an icon for its name. In a narrow pane the update word shortens first, then the model word; everything else stays.
 
 | Control | What it does |
 |---------|--------------|
 | Model word | A lowercase word for what is answering, such as `opus (1m)`, or `default model`. Click it to open the model dialog |
+| Update word | `update claude code`, shown only when the AI tool this chat runs on is outdated. Click it to open the model dialog at its `[update]`. Turn it off with `chat.updateNotice` in `.settings` |
 | Permission mode | Default, Plan, Accept edits or Bypass. Shown only for backends with a mode picker |
 | Agent word | opencode only: the primary agent the conversation runs under, such as `build`, `plan` or one of your own, in the slot the permission mode takes. Click it to pick one from opencode's list, or press `Shift+Tab` in the composer |
 | History icon | Opens past conversations. Shown only for backends that can list sessions |
@@ -290,7 +291,7 @@ The server answers with `ChatFrame` messages, defined in `core/src/chat/frames.t
 
 | Frame | Meaning |
 |-------|---------|
-| `manifest` | Per-turn `{model, permissionMode, slashCommands, tools, mcpServers, commandDetails?, commandHints?}` from each SDK `init`; drives `/` autocomplete and the MCP-down readout. `commandDetails` and `commandHints` map a command name to its description and argument hint |
+| `manifest` | Per-turn `{model, permissionMode, slashCommands, tools, mcpServers, commandDetails?, commandHints?}` from each SDK `init`, and again after a typed `/model` that switched; drives `/` autocomplete and the MCP-down readout. `commandDetails` and `commandHints` map a command name to its description and argument hint |
 | `assistant-text`, `thinking` | Streamed deltas; an `assistant-text` with `start: true` opens a new text block, which the transcript renders as its own bubble |
 | `user-message` | A past user turn, sent only inside a `history` frame or a session replay; carries persisted images as `data:` URLs, and in a Claude chat the `id` the message was sent under |
 | `tool-use` | `{id, name, kind?, input}`; `name` labels the chip and the optional `kind` (`read`, `edit`, `search`, `execute`, from ACP) picks its icon |
@@ -428,6 +429,7 @@ Two namespaces matter. `Query.supportedModels()` returns short aliases (`default
 
 A conversation owns its model. `chatSetModel()` stores the choice under the SDK `session_id` in `core/src/chatModelStore.ts` (`~/.bismuth/chat/models.json`, `BISMUTH_CHAT_DIR` overrides the directory, written atomically and capped), so it survives the packaged app's webview storage.
 On resume, `createSession` preloads that model and the spawn-time manifest reports it, so the header is right before any turn.
+A typed `/model` runs inside the CLI after that turn's `init`, so when the command ends core reads the CLI's answer. A model it accepted is stored the same way, under the name typed (`keepTypedModel` in `core/src/chat.ts`), and core asks the CLI which model that is (`getContextUsage`) and sends it in a fresh manifest. A refused one changes nothing.
 On the client, a resumed session adopts its manifest's model; a fresh one enforces your last choice over the spawn default; a later genuine change, such as `/model`, is adopted per tab.
 The `bismuth.chat.model.<id>` and `bismuth.chat.lastModel` localStorage keys are the instant warm-up and the default for new chats.
 
@@ -457,6 +459,7 @@ The chat's rules sit in pure modules under `app/src/chat/`, each unit-tested, wi
 
 | Module | Rule it owns |
 |--------|--------------|
+| `providerNotice.ts` | which AI tools are known to be outdated, one store for every chat: `ProviderUpdateNotice.tsx` asks and draws the update word, `ProviderBar.tsx` passes on what the model dialog learns |
 | `chatProvider.ts` | `CHAT_PROVIDER_OPTIONS`, `resolveChatProvider`, `providerCan`, per-backend model-key namespacing (a Claude model id must never seed an opencode `-m` flag) |
 | `chatComposerKeys.ts` | `classifyComposerKey`: slash popover first (`ui-dismiss` closes it, `ui-confirm` or Tab picks), then `chat-stop`, then agent cycling, send and history recall, else pass to CodeMirror |
 | `chatHistory.ts` | Prompt-history cursor that stashes the draft on the first Up |

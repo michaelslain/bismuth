@@ -834,6 +834,13 @@ export const SETTINGS_SCHEMA: Schema = {
             default: [],
             doc: "MCP server names the chat's `N mcp servers down` warning ignores. The warning panel's `never show again` adds every server that is down at the time; a server not listed here still raises the warning when it goes down. Remove a name to be warned about it again.",
         },
+        // The notice at the model word (app/src/chat/ProviderUpdateNotice.tsx) and its check
+        // (app/src/chat/providerNotice.ts).
+        updateNotice: {
+            type: 'boolean',
+            default: true,
+            doc: "Say beside the chat's model word when the ai tool the chat runs on (Claude Code, Codex, opencode…) is outdated. To know, a chat asks the npm registry, or GitHub for Goose and Hermes, for the newest version when it opens, at most every six hours, sending only the tool's name. Off = only the model dialog asks, while it is open.",
+        },
         opencodeServers: {
             type: {
                 kind: 'list',

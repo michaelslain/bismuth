@@ -12,6 +12,7 @@ export type FakeProvider = {
     path: string
     text: string | null
     fixed?: string
+    byApp?: boolean
     /** What its update ends with, in place of the new version. */
     fails?: string
 }
@@ -19,7 +20,7 @@ export type FakeProvider = {
 export const FAKE_PROVIDERS: Record<string, FakeProvider> = {
     claude: { label: 'Claude Code', version: '2.1.290', latest: '2.1.316', path: '/Users/me/.claude/settings.json', text: '{\n    "model": "opus",\n    "permissions": {\n        "allow": ["Bash(bun test:*)"]\n    }\n}\n' },
     opencode: { label: 'opencode', version: '1.19.6', latest: '1.19.6', path: '/Users/me/.config/opencode/opencode.json', text: '{\n    "$schema": "https://opencode.ai/config.json"\n}\n' },
-    codex: { label: 'OpenAI Codex', version: '0.151.0', latest: '0.158.0', path: '/Users/me/.codex/config.toml', text: 'model = "gpt-5-codex"\nmodel_reasoning_effort = "high"\n', fixed: 'comes with the ChatGPT app, which updates it' },
+    codex: { label: 'OpenAI Codex', version: '0.151.0', latest: '0.158.0', path: '/Users/me/.codex/config.toml', text: 'model = "gpt-5-codex"\nmodel_reasoning_effort = "high"\n', fixed: 'comes with the ChatGPT app, which updates it', byApp: true },
     goose: { label: 'Goose', version: '1.24.0', latest: '1.25.0', path: '/Users/me/.config/goose/config.yaml', text: null, fails: 'error: EACCES: permission denied, rename /usr/local/bin/goose' },
 }
 
@@ -93,7 +94,7 @@ export function fakeProviders(seed: Record<string, FakeProvider> = FAKE_PROVIDER
             latest: latest ? p.latest : null,
             newer: latest && p.version !== p.latest,
             config: p.path,
-            ...(p.fixed ? { fixed: p.fixed } : {}),
+            ...(p.fixed ? { fixed: p.fixed, byApp: p.byApp } : {}),
             ...(problems.has(id) ? { problem: problems.get(id) } : {}),
         }
     }
