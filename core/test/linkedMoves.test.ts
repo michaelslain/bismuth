@@ -1172,33 +1172,84 @@ describe.skipIf(isWindows)('a folder led to the definitions in the moment someth
         expect(definitions(vault)).toEqual(['mail.md'])
     })
 
-    test('has another vault, and the `.daemon` of this one, whole at its place again', () => {
+    /** A vault, one beside it with a note, and a `.daemon` kept elsewhere. */
+    const withOthers = () => {
         const vault = made()
         const beside = realpathSync(tempDir('linked-moves-beside-'))
-        for (const [at, text] of Object.entries({ 'work/.settings': 'a: 2\n', 'work/note.md': 'words of the person' })) {
-            mkdirSync(dirname(join(beside, at)), { recursive: true })
-            writeFileSync(join(beside, at), text)
-        }
+        const away = realpathSync(tempDir('linked-moves-away-'))
+        mkdirSync(join(beside, 'work'))
+        writeFileSync(join(beside, 'work/.settings'), 'a: 2\n')
+        writeFileSync(join(beside, 'work/note.md'), 'words of the person')
         writeFileSync(join(process.env.BISMUTH_DAEMON_DIR!, 'vaults.json'), JSON.stringify([vault, join(beside, 'work')]))
-        mkdirSync(join(vault, '.daemon/memory'))
-        writeFileSync(join(vault, '.daemon/memory/m.md'), 'words of the daemon')
-        for (const [name, to, kept] of [
-            ['work', beside, join(beside, 'work/note.md')],
-            ['.daemon', vault, join(vault, '.daemon/memory/m.md')],
-        ] as const) {
-            const text = readFileSync(kept, 'utf8')
-            mkdirSync(join(vault, 'src', name))
-            const more = {
-                freeName: (rel: string) => rel,
-                trashName: (called: string) => `.trash/1-${called}`,
-                trashRefusal: () => 'the trash',
-                beforeRename: () => swap(vault, 'src', to),
+        writeFileSync(join(vault, '.daemon/m.md'), 'words of the daemon')
+        renameSync(join(vault, '.daemon'), join(away, 'dot'))
+        symlinkSync(join(away, 'dot'), join(vault, '.daemon'))
+        return { vault, beside, away }
+    }
+    const plain = { freeName: (rel: string) => rel, trashName: (called: string) => `.trash/1-${called}`, trashRefusal: () => 'the trash' }
+
+    for (const to of ['dst/', '']) {
+        test(`has another vault, and a linked .daemon, whole at its place when it was taken to ${to || 'the top'}`, () => {
+            const { vault, beside, away } = withOthers()
+            for (const [name, folder, kept] of [['work', beside, 'note.md'], ['dot', away, 'm.md']] as const) {
+                mkdirSync(join(vault, 'src', name))
+                const beforeRename = () => swap(vault, 'src', folder)
+                expect(() => renameGuarded(vault, `src/${name}`, `${to}${name}`, { ...plain, beforeRename })).toThrow('nothing was moved')
+                swapBack(vault, 'src')
+                expect(readFileSync(join(folder, name, kept), 'utf8')).toStartWith('words of the')
+                expect(existsSync(join(vault, `${to}${name}`))).toBe(false)
             }
-            expect(() => renameGuarded(vault, `src/${name}`, `dst/${name}`, more)).toThrow('nothing was moved')
+        })
+    }
+
+    test('leaves alone what was there before the folder was led to it', () => {
+        const { vault, beside, away } = withOthers()
+        for (const [name, folder] of [['work', beside], ['dot', away]] as const) {
+            mkdirSync(join(vault, 'src/x'), { recursive: true })
+            const inside = readdirSync(join(folder, name)).sort()
+            const beforeRename = () => () => swap(vault, 'src', folder)
+            expect(() => renameGuarded(vault, 'src/x', `src/${name}`, { ...plain, beforeRename })).toThrow(`it is now src-aside/${name}`)
+            expect(readdirSync(folder)).toEqual([name])
+            expect(readdirSync(join(folder, name)).sort()).toEqual(inside)
             swapBack(vault, 'src')
-            expect(readFileSync(kept, 'utf8')).toBe(text)
-            expect(existsSync(join(vault, 'dst', name))).toBe(false)
         }
+    })
+
+    test('puts back what was taken: a vault nobody registered, a folder that holds one, and a file taken for a definition', () => {
+        const { vault, beside } = withOthers()
+        mkdirSync(join(beside, 'plain/new'), { recursive: true })
+        writeFileSync(join(beside, 'plain/new/.settings'), 'a: 3\n')
+        writeFileSync(join(beside, 'plain/a.md'), 'words of a script')
+        const above = basename(beside)
+        for (const [name, folder, to, kept] of [
+            ['new', join(beside, 'plain'), 'dst/new', 'new/.settings'],
+            [above, dirname(beside), 'dst/above', `${above}/work/note.md`],
+            ['a.md', join(beside, 'plain'), '.daemon/processes/a.md', 'a.md'],
+        ] as const) {
+            if (name === 'a.md') writeFileSync(join(vault, 'src/a.md'), PROCESS)
+            else mkdirSync(join(vault, 'src', name))
+            const beforeRename = () => swap(vault, 'src', folder)
+            expect(() => renameGuarded(vault, `src/${name}`, to, { ...plain, beforeRename })).toThrow('nothing was moved')
+            swapBack(vault, 'src')
+            expect([existsSync(join(folder, kept)), existsSync(join(vault, to))]).toEqual([true, false])
+        }
+        expect(definitions(vault)).toEqual(['mail.md'])
+    })
+
+    test('puts nothing into a folder among the definitions', () => {
+        const vault = made()
+        mkdirSync(join(vault, '.daemon/processes/.pids'))
+        mkdirSync(join(vault, 'src-of-script'))
+        for (const at of ['src', 'src-of-script']) writeFileSync(join(vault, at, 'mail.pid'), at)
+        const beforeRename = () => {
+            swap(vault, 'src', 'src-of-script')
+            return () => {
+                swapBack(vault, 'src')
+                swap(vault, 'src', '.daemon/processes/.pids')
+            }
+        }
+        expect(() => renameGuarded(vault, 'src/mail.pid', 'dst/mail.pid', { ...plain, beforeRename })).toThrow('another file of that name is now .trash/1-mail.pid')
+        expect(readdirSync(join(vault, '.daemon/processes/.pids'))).toEqual([])
     })
 
     test('takes no file that goes to the trash', () => {
