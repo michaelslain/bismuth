@@ -1,15 +1,16 @@
 /* Sole importer: SettingReset.tsx. */
-/* no width, and no taller than the line, so no text moves when it comes or goes */
+/* a point on the text's baseline with no size, so no text moves when it comes or goes */
 .anchor {
     display: inline-block;
     position: relative;
     width: 0;
-    height: 1lh;
-    vertical-align: top;
+    height: 0;
+    vertical-align: baseline;
 }
 .hang {
     position: absolute;
-    top: 0.15em; /* level with the digits, not with the middle of the line */
+    top: -0.5cap; /* level with the digits at any line height */
+    transform: translateY(-50%);
     display: flex;
     align-items: center;
     height: 1lh;

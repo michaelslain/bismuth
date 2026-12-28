@@ -63,6 +63,8 @@ const theme = EditorView.theme({
         whiteSpace: 'break-spaces',
     },
     '.cm-setting-rest': { opacity: '0.6' },
+    // the empty image CodeMirror sets beside a widget is 1em tall, which makes a tight line taller
+    '.cm-widgetBuffer': { height: '0.5em' },
 })
 
 /** A Solid component inside a line, or as lines of its own. */
