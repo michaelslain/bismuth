@@ -47,15 +47,15 @@ export function ToastHost() {
     // The stack centres on the shell's main column (`[data-shell-cell="main"]`, the pane area
     // between the sidebar and the tab rail), not the window: with a sidebar on one side the
     // window's middle sits well to one side of the pane the eye reads as "the middle". The centre is
-    // followed through sidebar resizes, hides and side swaps. No shell (a story, a bare host) →
-    // the stylesheet's own 50%.
-    const [centreX, setCentreX] = createSignal<number | undefined>()
+    // followed through sidebar resizes, hides and side swaps, and a toast is never wider than that
+    // column. No shell (a story, a bare host) → the stylesheet's own 50% and the window's width.
+    const [pane, setPane] = createSignal<{ centre: number; width: number } | undefined>()
     onMount(() => {
         const cell = document.querySelector('[data-shell-cell="main"]')
         if (!cell) return
         const measure = () => {
             const r = cell.getBoundingClientRect()
-            setCentreX(r.left + r.width / 2)
+            setPane({ centre: r.left + r.width / 2, width: r.width })
         }
         const ro = new ResizeObserver(measure)
         ro.observe(cell)
@@ -69,7 +69,7 @@ export function ToastHost() {
     return (
         <div
             class={styles['toast-host']}
-            style={centreX() === undefined ? undefined : { left: `${centreX()}px` }}
+            style={pane() && { left: `${pane()!.centre}px`, '--toast-room': `${pane()!.width}px` }}
             aria-live="polite"
             aria-atomic="false"
         >

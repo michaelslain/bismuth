@@ -70,10 +70,10 @@ export const undoTarget = (u: TreeUndo & { kind: 'move' }) =>
 /** What a move or rename says of the links in other notes, to end its message with; "" when there is
  *  nothing to say. */
 export function linksSaid({ notes, left }: MovedLinks): string {
-    const followed = notes.length ? `, and links in ${plural(notes.length, 'note')} followed` : ''
-    if (!left.length) return followed
+    const updated = notes.length ? `, updated links in ${plural(notes.length, 'note')}` : ''
+    if (!left.length) return updated
     const more = left.length > 1 ? ` and ${left.length - 1} more` : ''
-    return `${followed}; the links in ${baseName(left[0])}${more} could not be changed`
+    return `${updated}; the links in ${baseName(left[0])}${more} could not be changed`
 }
 
 /** What the toast says of a rename that changed, or could not change, links in other notes. */
@@ -90,8 +90,10 @@ export function moveMessage(
 ): string {
     const name = from.split('/').pop()!
     const files = entries.filter(e => e.kind === 'file' && isUnder(e.path, from) && e.path !== from).length
-    const held = isFolder(entries, from) ? ` (${plural(files, 'file')})` : ''
-    return `Moved ${name}${held} ${targetDir ? `into ${targetDir}` : 'to the top level'}${linksSaid(links)}`
+    const said = linksSaid(links)
+    // one count is enough for one line
+    const held = isFolder(entries, from) && !said ? ` (${plural(files, 'file')})` : ''
+    return `Moved ${name}${held} ${targetDir ? `into ${targetDir}` : 'to the top level'}${said}`
 }
 
 /** Whether `path` is a folder in `entries`; one may be listed only through what it holds. */

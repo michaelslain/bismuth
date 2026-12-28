@@ -15,6 +15,9 @@
   position: fixed;
   top: calc((var(--h-band) - var(--h-control) - 2px) / 2);
   left: 50%;
+  /* Its own width, or the browser would wrap a toast at half the window: `left` starts it at the centre. */
+  width: max-content;
+  max-width: calc(var(--toast-room, 100vw) - 2 * var(--sp-4));
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
@@ -31,6 +34,7 @@
      so the min-height is the row and the hairline sits outside it. */
   box-sizing: content-box;
   min-height: var(--h-control);
+  max-width: 90ch;
   padding: 0 var(--sp-4);
   box-shadow: var(--lift);
   font-size: var(--fs-ui);
@@ -44,6 +48,12 @@
    of touching it (the pill has no vertical padding, so its buttons do not add a second inset). */
 .toast-message {
   padding-block: calc((var(--h-control) - var(--row-h)) / 2);
+  /* a message too long for one line leaves no single word on its last */
+  text-wrap: pretty;
+}
+/* The words end before the actions begin. */
+.toast-message:not(:last-child) {
+  margin-inline-end: var(--sp-4);
 }
 /* A failure: the danger ink on a danger hairline. `data-tone` is a runtime hook the host sets, so
    the rule cannot drift from a hashed class literal. The message inherits the pill's colour. */

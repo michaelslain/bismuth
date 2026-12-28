@@ -89,14 +89,16 @@ test('a refused move of the folder an undo goes back to is forgotten too', () =>
 
 test('a message says how many notes had links followed, and names those left', () => {
     expect(moveMessage(TREE, 'selfie.md', 'tasks', { notes: ['a.md'], left: [] })).toBe(
-        'Moved selfie.md into tasks, and links in 1 note followed',
+        'Moved selfie.md into tasks, updated links in 1 note',
     )
+    // the files a folder holds are left out then, so that the message fits on one line
+    expect(moveMessage(TREE, 'self', 'tasks', { notes: ['a.md'], left: [] })).toBe('Moved self into tasks, updated links in 1 note')
     expect(renameMessage('x/Alpha.md', 'x/Beta.md', { notes: ['a.md', 'b.md', 'c.md'], left: [] })).toBe(
-        'Renamed Alpha.md to Beta.md, and links in 3 notes followed',
+        'Renamed Alpha.md to Beta.md, updated links in 3 notes',
     )
     expect(linksSaid({ notes: [], left: ['x/Gamma.md'] })).toBe('; the links in Gamma.md could not be changed')
     expect(linksSaid({ notes: ['a.md'], left: ['Gamma.md', 'd.md', 'e.md'] })).toBe(
-        ', and links in 1 note followed; the links in Gamma.md and 2 more could not be changed',
+        ', updated links in 1 note; the links in Gamma.md and 2 more could not be changed',
     )
     expect(linksSaid({ notes: [], left: [] })).toBe('')
 })

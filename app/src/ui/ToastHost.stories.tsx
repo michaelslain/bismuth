@@ -189,3 +189,33 @@ export const InShell: Story = {
         })
     },
 }
+
+/** A longer message with its undo stays on one line in the top strip, clear of the note below it; one that is wider than
+ *  the pane area wraps inside it. */
+export const LongInShell: Story = {
+    render: () => {
+        reset()
+        for (const message of [
+            'Moved research into archive, updated links in 2 notes',
+            'Update failed: the Bismuth clone has 3 commits origin/main lacks — reset saves them on a backup branch and moves to origin/main',
+        ])
+            pushToast(message, { ttl: 0, action: { label: 'undo', onClick: () => {} } })
+        const shell = (AppFrameStories.Default.render as () => unknown)()
+        return (
+            <>
+                {shell as never}
+                <ToastHost />
+            </>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const main = canvasElement.querySelector('[data-shell-cell="main"]')!.getBoundingClientRect()
+        const host = canvasElement.querySelector('[aria-live="polite"]')!
+        await waitFor(() => {
+            const [short, long] = Array.from(host.children).map(pill => pill.getBoundingClientRect())
+            for (const r of [short!, long!]) expect(r.left >= main.left && r.right <= main.right).toBe(true)
+            // one line where the pane has the room for it
+            if (main.width > 540) expect(short!.height).toBeLessThan(40)
+        })
+    },
+}

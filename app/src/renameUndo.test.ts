@@ -55,7 +55,7 @@ test('a tree that takes the rename is the only one to say it', () => {
 test('with no tree, the toast undo renames back to the old name, once', async () => {
     announceRename(renamed(), { notes: ['a.md'], left: [] })
     const [toast] = toasts()
-    expect(toast.message).toBe('Renamed Alpha.md to Beta.md, and links in 1 note followed')
+    expect(toast.message).toBe('Renamed Alpha.md to Beta.md, updated links in 1 note')
     toast.action!.onClick()
     toast.action!.onClick()
     await answered()

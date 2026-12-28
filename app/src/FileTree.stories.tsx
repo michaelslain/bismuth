@@ -1010,7 +1010,7 @@ export const MoveTo: Story = {
     },
 }
 
-/** A move that other notes' links followed: the toast says how many, with the undo that moves it back. */
+/** A move that updated links in other notes: the toast says in how many, with the undo that moves it back. */
 export const MovedWithLinksFollowed: Story = {
     render: () => {
         toasts().forEach(t => dismissToast(t.id))
@@ -1033,6 +1033,6 @@ export const MovedWithLinksFollowed: Story = {
         const body = within(document.body)
         await userEvent.click(await body.findByText('Move to…'))
         await userEvent.click(await body.findByRole('option', { name: /reading/ }))
-        await waitFor(() => body.getByText('Moved Budget.sheet into reading, and links in 3 notes followed'))
+        await waitFor(() => body.getByText('Moved Budget.sheet into reading, updated links in 3 notes'))
     },
 }
