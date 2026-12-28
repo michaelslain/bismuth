@@ -1,0 +1,65 @@
+// `POST /move` and `bismuth move`: the links in other notes follow, and an agent learns nothing of hidden ones.
+import { afterAll, expect, test } from 'bun:test'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { createServer } from '../src/server'
+import { makeVault, tempDir } from './helpers'
+import { agentFetch, ownerFetch } from './support/ownerFetch'
+import { sweepTempDirs } from './tempDirs'
+
+process.env.BISMUTH_RUN_DIR = tempDir('move-links-run-')
+process.env.BISMUTH_GCAL_DIR = tempDir('move-links-gcal-')
+afterAll(sweepTempDirs)
+
+const SECRET = '---\nvisibility: hidden\n---\nTOKEN [[research/Plan]]\n'
+const vaultOf = () => makeVault({ 'research/Plan.md': 'plan', 'n.md': 'see [[research/Plan]]\n', 'secret.md': SECRET })
+const read = (vault: string, path: string) => readFileSync(join(vault, path), 'utf8')
+
+async function on(vault: string, run: (move: (as: typeof ownerFetch, from: string, to: string) => Promise<Response>) => Promise<void>) {
+    const server = createServer({ vault, port: 0 })
+    try {
+        await run((as, from, to) =>
+            as(`http://localhost:${server.port}/move`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ from, to }),
+            }),
+        )
+    } finally {
+        server.stop(true)
+    }
+}
+
+test('a move by the person rewrites every link, and moving back puts every byte back', async () => {
+    const vault = vaultOf()
+    await on(vault, async move => {
+        const r = await move(ownerFetch, 'research', 'lab')
+        expect(await r.json()).toEqual({ links: { notes: ['n.md', 'secret.md'], left: [] } })
+        expect(read(vault, 'n.md')).toBe('see [[lab/Plan]]\n')
+        expect(read(vault, 'secret.md')).toBe(SECRET.replace('research', 'lab'))
+        expect((await move(ownerFetch, 'lab', 'research')).status).toBe(200)
+        expect([read(vault, 'n.md'), read(vault, 'secret.md')]).toEqual(['see [[research/Plan]]\n', SECRET])
+    })
+})
+
+test('a move by an agent leaves a hidden note as it is and does not name it', async () => {
+    const vault = vaultOf()
+    await on(vault, async move => {
+        const r = await move(agentFetch as typeof ownerFetch, 'research/Plan.md', 'research/Scheme.md')
+        expect(r.status).toBe(200)
+        const text = await r.text()
+        expect(JSON.parse(text)).toEqual({ links: { notes: ['n.md'], left: [] } })
+        expect(text).not.toContain('secret')
+        expect(read(vault, 'n.md')).toBe('see [[research/Scheme]]\n')
+        expect(read(vault, 'secret.md')).toBe(SECRET)
+    })
+})
+
+test('a refused move answers its error and changes no link', async () => {
+    const vault = vaultOf()
+    await on(vault, async move => {
+        expect((await move(ownerFetch, 'research/Plan.md', 'n.md')).status).toBe(409)
+        expect(read(vault, 'n.md')).toBe('see [[research/Plan]]\n')
+        expect(existsSync(join(vault, 'research/Plan.md'))).toBe(true)
+    })
+})

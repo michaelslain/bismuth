@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test'
 import { createSignal } from 'solid-js'
 import type {
     BaseConfig,
@@ -14,6 +14,7 @@ import { todayISO } from '../../../core/src/dates'
 import { rowId } from './rowIdentity'
 import { apiBase, httpTransport, setTransport, type Transport } from '../api'
 import { toasts } from '../ui/toastStore'
+import { refreshVaultTree } from '../treeStore'
 import {
     createKanbanActions,
     type PendingAdd,
@@ -29,13 +30,22 @@ if (!globalThis.requestAnimationFrame)
 const originalBase = apiBase()
 afterEach(() => setTransport(httpTransport(originalBase)))
 
+// a rename tells the open tabs and the tree
+const realWindow = globalThis.window
+beforeAll(() => void (globalThis.window = new EventTarget() as unknown as Window & typeof globalThis))
+afterAll(() => void (globalThis.window = realWindow))
+
 type Call = { path: string; body: unknown }
+
+/** What the vault's own list answers. */
+let tree: { path: string; kind: 'file' }[] = []
+const treeIs = (paths: string[]) => void (tree = paths.map(path => ({ path, kind: 'file' })))
 
 /** A Transport that records every write and answers `/delete` with a trash path. */
 function install(calls: Call[], failPath?: string, failPut?: string): void {
     const nope = () => Promise.reject(new Error('not stubbed'))
     setTransport({
-        getJson: nope,
+        getJson: path => (path.startsWith('/tree') ? Promise.resolve(tree as never) : nope()),
         getText: nope,
         post: (path, body) => {
             calls.push({ path, body })
@@ -206,6 +216,20 @@ test('renameCard to a taken name moves to the suffixed path instead of colliding
         from: 'board/b.md',
         to: 'board/a 2.md',
     })
+})
+
+test('renameCard still takes the next free name when the vault list holds the taken one', async () => {
+    const calls: Call[] = []
+    install(calls)
+    treeIs(['board/a.md', 'board/b.md'])
+    await refreshVaultTree()
+    try {
+        expect(await harness().actions.renameCard(row('b', 'Todo'), 'a')).toBe('board/a 2.md')
+        expect(calls.filter(c => c.path === '/move')).toHaveLength(1)
+    } finally {
+        treeIs([])
+        await refreshVaultTree()
+    }
 })
 
 test('setColColor(null) clears the override, a value writes it', async () => {

@@ -271,6 +271,7 @@ export function CardEditor(props: {
             return
         }
         if (onDisk === lastSavedFull) return // our own write echoed back — no-op
+        lastSavedFull = onDisk // what was saved here before is past: read again, it is a change taken back, not our echo
         const split = splitCard(onDisk, props.title, props.mode)
         // Always refresh the (invisible) prefix/suffix from disk, even mid-edit: that text isn't shown
         // in the card, so an external change to it would otherwise be silently overwritten by our next

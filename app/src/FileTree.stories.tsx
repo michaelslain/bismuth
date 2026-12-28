@@ -986,3 +986,53 @@ export const HideFromGraphMenu: Story = {
         }
     },
 }
+
+/** `Move to…` from a row's menu: the picker lists `top level` and every folder but the one the file is in.
+ *  It is left open to be tried: type to filter, Enter moves, and the toast's undo moves back. */
+export const MoveTo: Story = {
+    render: () => {
+        setTransport(fakeTransport({ tree: TREE }))
+        return (
+            <Sidebar>
+                <FileTree onOpen={noop} startItemDrag={noop} dropHighlight={noDrop} />
+                <ToastHost />
+            </Sidebar>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        fireEvent.contextMenu(await canvas.findByText(/Housing/), { clientX: 150, clientY: 120 })
+        const body = within(document.body)
+        await userEvent.click(await body.findByText('Move to…'))
+        await waitFor(() => body.getByRole('option', { name: /reading/ }))
+        // the file is in the root already
+        await expect(body.queryByRole('option', { name: /top level/ })).toBeNull()
+    },
+}
+
+/** A move that updated links in other notes: the toast says in how many, with the undo that moves it back. */
+export const MovedWithLinksFollowed: Story = {
+    render: () => {
+        toasts().forEach(t => dismissToast(t.id))
+        setTransport(
+            fakeTransport({
+                tree: TREE,
+                movedLinks: () => ({ notes: ['reading/Essay.md', 'reading/Reading List.md', 'Housing.md'], left: [] }),
+            }),
+        )
+        return (
+            <Sidebar>
+                <FileTree onOpen={noop} startItemDrag={noop} dropHighlight={noDrop} />
+                <ToastHost />
+            </Sidebar>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        fireEvent.contextMenu(await canvas.findByText(/Budget/), { clientX: 150, clientY: 120 })
+        const body = within(document.body)
+        await userEvent.click(await body.findByText('Move to…'))
+        await userEvent.click(await body.findByRole('option', { name: /reading/ }))
+        await waitFor(() => body.getByText('Moved Budget.sheet into reading, updated links in 3 notes'))
+    },
+}

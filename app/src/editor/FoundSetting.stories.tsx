@@ -43,3 +43,19 @@ export const Size: Story = {
 
 /** Free text has no arrows. */
 export const FreeText: Story = { args: args('clip.folder'), render: () => <Line id="clip.folder" /> }
+
+/** A setting the file holds offers its default after the other controls. */
+export const WayBack: Story = {
+    args: args('appearance.editorFontSize'),
+    render: () => (
+        <FoundSetting
+            setting={storySetting('appearance.editorFontSize')}
+            side="after"
+            actions={{
+                ...storyActions('appearance.editorFontSize', 'appearance:\n  editorFontSize: 16\n'),
+                resetLabel: () => 'back to the default, 14',
+                reset: () => {},
+            }}
+        />
+    ),
+}

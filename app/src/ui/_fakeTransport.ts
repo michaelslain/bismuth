@@ -19,6 +19,7 @@
 // An unmapped GET throws
 // instead of guessing a shape, since a silently-wrong response is worse than a loud "add a case
 // here" error.
+import type { MovedLinks } from '../../../core/src/linkFollow'
 import type { AnkiImportResult } from '../../../core/src/ankiImport/run'
 import type { ModListEntry } from '../../../core/src/mods/types'
 import { MODS_FIXTURE } from './_modsFixtures'
@@ -165,6 +166,8 @@ export interface FakeTransportSeed {
      *  return something else. Omitting it keeps the previous behaviour (throws), so every
      *  existing caller is unaffected. */
     onUpload?: (targetPath: string, bytes: ArrayBuffer) => string | void
+    /** The other notes a POST /move says it rewrote (`notes`) and could not (`left`). Unseeded: none. */
+    movedLinks?: (from: string, to: string) => MovedLinks
     /** Behave like the real server's `mutatingHandler`: every mutating POST bumps the server
      *  version (driving `serverVersion` through its `StartDeps` seam, see
      *  `armFakeServerVersion`) AFTER the write lands, and `/rows` hands back a fresh copy of the
@@ -706,7 +709,7 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
                 rowIndex.delete(from)
                 indexRow(rowIndex, row)
             }
-            return new Response('ok')
+            return Response.json({ ok: true, links: seed.movedLinks?.(from, to) ?? { notes: [], left: [] } })
         }
         // Batch property writes (kanban multi-card reorder, a map pin's lat+lng in one
         // request): each write targets a NOTE row by its file path.

@@ -158,7 +158,7 @@ These routes read, write and organise notes. Paths are vault-relative.
 | `GET /terminal/info` | none | `{vault}`, the absolute vault path used as the terminal's working directory. | open; none |
 | `GET /abs-path` | `?path=` required, resolved filename-first | `{path}` as an absolute machine path. `404 not found` when unresolvable. | path-gated on the resolved path; none |
 | `POST /create` | `{path, kind: "file"\|"dir"}` | `ok`. `409` when the path exists. | invalidates `path` |
-| `POST /move` | `{from, to}` | `ok`. | invalidates both paths |
+| `POST /move` | `{from, to}` | `{links: {notes, left}}`: the files whose links to the entry changed, and those with a link that could not. | invalidates both paths and `notes` |
 | `POST /delete` | `{path}` | `{trashPath}` under `.trash/`. `409` while a Google Calendar sync holds the lock and a synced base is under `path`. | invalidates `path` |
 | `POST /restore` | `{trashPath, to}` | `ok`. `409` while a Google Calendar sync holds the lock and a synced base is under `trashPath`. | invalidates `to` |
 | `POST /replace` | `{query, replacement, opts, scope}` | `{replaced, files}`. `400` with the message for an invalid regex or a [snapshot that fails or misses a note](#frontmatter-and-rename-side-effects). | invalidates `scope` for one note, full for the vault |
@@ -194,7 +194,7 @@ Deleting a note's last key removes the whole frontmatter block.
 A property write to a base that lists more than one layout in `views:` fails with `BASE_VIEWS_FORMAT_ERROR` (`400`) and writes nothing.
 A write to the `visibility` key also re-gates open chat sessions.
 
-`POST /move` of a folder also moves the `folderVisibility`, `folderIcons` and `folderSchemas` entries of it and of the folders under it to the new path, as does `POST /restore`; when a visibility rule cannot be written it answers `409` and the folder stays. `POST /move` remaps the cached graph layout positions of the moved note or folder, so a rename does not cold-start the layout.
+`POST /move` of a folder also moves the `folderVisibility`, `folderIcons` and `folderSchemas` entries of it and of the folders under it to the new path, as does `POST /restore`; when a visibility rule cannot be written it answers `409` and the folder stays. `POST /move` remaps the cached graph layout positions of the moved note or folder, so a rename does not cold-start the layout. It also rewrites the [links to what moved](../vault/wikilinks-tags.md#what-happens-to-links-when-a-note-moves-or-is-renamed); a file the channel may not write is left as it is and not named in the answer.
 
 `POST /replace` commits a git snapshot of the vault before it rewrites any file, so the change can be undone.
 With `vault.backupOnSave` on (the default), it changes nothing and answers `400`, naming the files, when a note it would rewrite is not in that snapshot.

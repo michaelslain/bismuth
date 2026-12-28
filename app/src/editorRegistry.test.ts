@@ -6,7 +6,14 @@
 // non-CodeMirror half added here. Every test registers under its own unique path so module-level
 // state (the registry is a module singleton) never leaks between tests.
 import { describe, it, expect } from 'bun:test'
-import { registerSidecarFlush, flushSidecarsAtOrUnder } from './editorRegistry'
+import type { EditorView } from '@codemirror/view'
+import {
+    registerSidecarFlush,
+    flushSidecarsAtOrUnder,
+    flushBeforeMove,
+    setEditorFlush,
+    unregisterEditor,
+} from './editorRegistry'
 
 describe('registerSidecarFlush / flushSidecarsAtOrUnder', () => {
     it('calls a flusher registered under an exact path match', async () => {
@@ -101,5 +108,35 @@ describe('registerSidecarFlush / flushSidecarsAtOrUnder', () => {
         await expect(
             flushSidecarsAtOrUnder('i/nothing-here.png'),
         ).resolves.toBeUndefined()
+    })
+})
+
+describe('flushBeforeMove', () => {
+    const editor = (path: string, run: () => Promise<void>) => {
+        const view = { state: { facet: () => path } } as unknown as EditorView
+        setEditorFlush(view, run)
+        return () => unregisterEditor(view)
+    }
+
+    it('flushes every open editor, and another note failing does not block', async () => {
+        const saved: string[] = []
+        const closes = [
+            editor('m/moved.md', async () => void saved.push('moved')),
+            editor('m-other.md', async () => {
+                saved.push('other')
+                throw new Error('disk full')
+            }),
+        ]
+        await expect(flushBeforeMove('m')).resolves.toBeUndefined()
+        expect(saved).toEqual(['moved', 'other'])
+        closes.forEach(close => close())
+    })
+
+    it('throws when what moves cannot be saved', async () => {
+        const close = editor('n/a.md', async () => {
+            throw new Error('disk full')
+        })
+        await expect(flushBeforeMove('n')).rejects.toThrow('disk full')
+        close()
     })
 })

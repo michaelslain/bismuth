@@ -1,0 +1,30 @@
+/* Sole importer: SettingReset.tsx. */
+/* a point on the text's baseline with no size, so no text moves when it comes or goes */
+.anchor {
+    display: inline-block;
+    position: relative;
+    width: 0;
+    height: 0;
+    vertical-align: baseline;
+}
+.hang {
+    position: absolute;
+    top: -0.5cap; /* level with the digits at any line height */
+    transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    height: 1lh;
+    padding: 0 var(--sp-1);
+    white-space: nowrap;
+}
+.hang button { height: 1lh; }
+/* over the end of a line that reaches the edge: the text dissolves into the note's ground under the button */
+.over { background: var(--editor); }
+.over::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    right: 100%;
+    width: var(--sp-6);
+    background: linear-gradient(to right, transparent, var(--editor));
+}

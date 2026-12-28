@@ -4,7 +4,7 @@ import { constants, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, re
 import { join } from 'node:path'
 import { createFileAtomic, replaceFileAtomic, writeFileAtomic, writeFileAtomicSync } from '../src/atomicWrite'
 import { atChecked, openAt, writeChecked } from '../src/checkedWrite'
-import { appendBinary, createBinary, writeNote } from '../src/files'
+import { appendBinary, changeBinary, createBinary, writeNote } from '../src/files'
 import { appendJot } from '../src/jot'
 import { holdNote } from '../src/noteWriteLock'
 import { blockedWrite, guardOutsideWrites, namesInVaults, unguardOutsideWrites } from '../src/outsideWrite'
@@ -320,5 +320,70 @@ describe('what a write for an agent keeps', () => {
         expect(readFileSync(join(vault, 'in/a.md'), 'utf8')).toBe('a\n')
         await replaceFileAtomic(join(vault, 'in/a.md'), 'b\n')
         expect(readFileSync(join(vault, 'in/a.md'), 'utf8')).toBe('b\n')
+    })
+})
+
+describe('a note rewritten from what it held, by a process that works for an agent', () => {
+    const upper = (b: Uint8Array) => new TextEncoder().encode(new TextDecoder().decode(b).toUpperCase())
+    const guarded = () => {
+        const vault = realpathSync(makeVault({ 'in/a.md': 'a\n', 'other/a.md': 'kept\n' }))
+        guardOutsideWrites({ vaults: [vault] })
+        return vault
+    }
+    const read = (vault: string, rel: string) => readFileSync(join(vault, rel), 'utf8')
+    /** Runs `during` between the read and the write. */
+    const change = (vault: string, during: () => void) =>
+        changeBinary(vault, 'in/a.md', b => {
+            during()
+            return upper(b)
+        })
+    const code = (p: Promise<unknown>) => p.then(() => 'written', e => (e as { code?: string }).code)
+
+    test('gets its new contents, also one with a second name', async () => {
+        const vault = guarded()
+        await change(vault, () => {})
+        expect(read(vault, 'in/a.md')).toBe('A\n')
+        linkSync(join(vault, 'in/a.md'), join(vault, 'in/b.md'))
+        await changeBinary(vault, 'in/a.md', () => new TextEncoder().encode('both\n'))
+        expect(read(vault, 'in/b.md')).toBe('both\n')
+        expect(readdirSync(join(vault, 'in')).sort()).toEqual(['a.md', 'b.md'])
+    })
+
+    test.skipIf(isWindows)('one that a script has made a named pipe is refused, and not waited for', async () => {
+        const vault = guarded()
+        rmSync(join(vault, 'in/a.md'))
+        expect(Bun.spawnSync(['mkfifo', join(vault, 'in/a.md')]).exitCode).toBe(0)
+        expect(await code(change(vault, () => {}))).toBe('ENOTAFILE')
+    }, 5000)
+
+    test('one saved, replaced or led elsewhere in between keeps what it holds', async () => {
+        const cases: [(vault: string) => void, string, string][] = [
+            [v => writeFileSync(join(v, 'in/a.md'), 'newer words\n'), 'in/a.md', 'newer words\n'],
+            [v => renameSync(join(v, 'other/a.md'), join(v, 'in/a.md')), 'in/a.md', 'kept\n'],
+            [
+                v => {
+                    renameSync(join(v, 'in'), join(v, 'was'))
+                    symlinkSync('other', join(v, 'in'))
+                },
+                'other/a.md',
+                'kept\n',
+            ],
+            [
+                v => {
+                    renameSync(join(v, 'in'), join(v, 'was'))
+                    renameSync(join(v, 'other'), join(v, 'in'))
+                },
+                'in/a.md',
+                'kept\n',
+            ],
+        ]
+        for (const second of [false, true])
+            for (const [during, at, text] of cases) {
+                const vault = guarded()
+                if (second) linkSync(join(vault, 'in/a.md'), join(vault, 'second.md'))
+                expect(await code(change(vault, () => during(vault)))).toBe('ESTALE')
+                expect(read(vault, at)).toBe(text)
+                if (second && text === 'kept\n') expect(read(vault, 'second.md')).toBe('a\n')
+            }
     })
 })

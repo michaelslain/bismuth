@@ -2,18 +2,22 @@
 // Find in `.settings` finds settings, set or not. The find bar (findPanel.ts) asks this guide first; what
 // it finds shows in the file where it belongs, with arrows or a dropdown that change it, and the rest fades.
 // A query no setting answers falls through to the bar's plain text search.
-import { createSignal } from 'solid-js'
+// Outside a search, the line under the caret or the pointer that sets a setting offers its default.
+import { createSignal, untrack } from 'solid-js'
+import { isolateHistory } from '@codemirror/commands'
 import { closeSearchPanel, searchPanelOpen } from '@codemirror/search'
-import { StateEffect, StateField, type EditorState, type Extension, type Range } from '@codemirror/state'
+import { EditorState, StateEffect, StateField, type Extension, type Range } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet } from '@codemirror/view'
 import type { JSX } from 'solid-js'
 import FoundSetting from './FoundSetting'
 import SettingChoice from './SettingChoice'
+import SettingReset from './SettingReset'
 import UnsetSettings from './UnsetSettings'
 import type { FindGuide } from './findPanel'
 import { disposeSolid, mountSolid } from './solidWidget'
 import { planFind, type FindPlan } from './settingsFindPlan'
 import { themeTokenValue } from './themeTokenValue'
+import { lineReset, settingReset } from './settingsReset'
 import { chooseEdit, isChoice, isLinked, isOwn, nudgeEdit, settingValue, toggleLinkEdit, writeEdit } from './settingsNudge'
 import { findSettings, isToken, settingsIndex, TEXT_SIZE_ID, type Setting } from '../../../core/src/schema/settingsIndex'
 import { locateSetting, parseSettingsText, type TextEdit } from '../../../core/src/schema/settingsText'
@@ -32,6 +36,9 @@ export type SettingActions = {
     choosing: () => string | null
     setChoosing: (s: Setting, open: boolean) => void
     toggleLink: (s: Setting) => void
+    /** What the way back to `s`'s default is called; null when there is none to offer. */
+    resetLabel?: (s: Setting) => string | null
+    reset?: (s: Setting) => void
     /** Close the bar and go to the setting's value in the file. */
     open: (s: Setting) => void
 }
@@ -56,6 +63,8 @@ const theme = EditorView.theme({
         whiteSpace: 'break-spaces',
     },
     '.cm-setting-rest': { opacity: '0.6' },
+    // the empty image CodeMirror sets beside a widget is 1em tall, which makes a tight line taller
+    '.cm-widgetBuffer': { height: '0.5em' },
 })
 
 /** A Solid component inside a line, or as lines of its own. */
@@ -82,6 +91,47 @@ class SettingWidget extends WidgetType {
         return true
     }
 }
+
+const locked = (state: EditorState) => state.readOnly || !state.facet(EditorView.editable)
+
+/** Take the lines of `s` out of the file, as one step of its own to undo. */
+function resetSetting(view: EditorView, s: Setting): void {
+    if (locked(view.state)) return
+    const reset = settingReset(view.state.doc.toString(), s)
+    if (!reset) return
+    view.dispatch({ changes: reset.edit, userEvent: 'delete.setting', annotations: isolateHistory.of('full') })
+}
+
+/** Where the line under the pointer starts; null when the pointer is on none. */
+const setPointed = StateEffect.define<number | null>()
+const pointed = StateField.define<number | null>({
+    create: () => null,
+    update(v, tr) {
+        for (const e of tr.effects) if (e.is(setPointed)) return e.value
+        return tr.docChanged ? null : v
+    },
+})
+
+// its own listeners: the editor's handlers do not hear a pointer over a widget
+const followPointer = ViewPlugin.define(view => {
+    const point = (at: number | null) => {
+        if (view.state.field(pointed) !== at) view.dispatch({ effects: setPointed.of(at) })
+    }
+    const move = (e: MouseEvent) => {
+        const y = e.clientY - view.documentTop
+        const block = view.lineBlockAtHeight(y)
+        point(y >= block.top && y <= block.bottom ? view.state.doc.lineAt(block.from).from : null)
+    }
+    const leave = () => point(null)
+    view.dom.addEventListener('mousemove', move)
+    view.dom.addEventListener('mouseleave', leave)
+    return {
+        destroy: () => {
+            view.dom.removeEventListener('mousemove', move)
+            view.dom.removeEventListener('mouseleave', leave)
+        },
+    }
+})
 
 /** The find guide for one editor on `.settings`, the extension that draws what it finds, and whether the
  *  bar is open (reactive). */
@@ -139,6 +189,12 @@ export function settingsFind(getSchema: () => Schema): {
             toggleLink: s => {
                 goTo(view, s.id)
                 edit((t, shown) => toggleLinkEdit(t, s, shown))
+            },
+            resetLabel: s =>
+                locked(view.state) ? null : (settingReset(text(), s, themeTokenValue)?.label ?? null),
+            reset: s => {
+                goTo(view, s.id)
+                resetSetting(view, s)
             },
             open: s => open(view, s),
         }
@@ -303,5 +359,37 @@ export function settingsFind(getSchema: () => Schema): {
         setSearching(searchPanelOpen(view.state))
         return { update: u => setSearching(searchPanelOpen(u.state)), destroy: () => setSearching(false) }
     })
-    return { extension: [field, follow, watch, theme], guide, searching }
+    let known: { schema: Schema; byId: Map<string, Setting> } | undefined
+    const byId = () => {
+        const schema = getSchema()
+        if (known?.schema !== schema) known = { schema, byId: new Map(settingsIndex(schema).map(s => [s.id, s])) }
+        return known.byId
+    }
+    /** The button at the end of the caret's line and of the pointed one. A found line has it among its
+     *  controls already. */
+    const resets = EditorView.decorations.compute(
+        ['doc', 'selection', pointed, field, EditorView.editable, EditorState.readOnly],
+        state => {
+            if (locked(state)) return Decoration.none
+            const doc = state.doc
+            const lines = new Set([doc.lineAt(state.selection.main.head).number])
+            const at = state.field(pointed)
+            if (at !== null) lines.add(doc.lineAt(at).number)
+            for (const f of state.field(field).plan.found) lines.delete(f.line + 1)
+            const marks: Range<Decoration>[] = []
+            for (const n of lines) {
+                // untracked: this is read while the editor is built, which would be built again at every changed setting
+                const reset = untrack(() => lineReset(doc.toString(), n - 1, byId(), themeTokenValue))
+                if (!reset) continue
+                const { setting, label } = reset
+                const widget = new SettingWidget(`reset:${setting.id}:${label}`, false, view => (
+                    <SettingReset label={label} within={view.scrollDOM} onReset={() => resetSetting(view, setting)} />
+                ))
+                // after whatever else ends the line
+                marks.push(Decoration.widget({ widget, side: 2 }).range(doc.line(n).to))
+            }
+            return Decoration.set(marks, true)
+        },
+    )
+    return { extension: [field, follow, watch, theme, pointed, followPointer, resets], guide, searching }
 }

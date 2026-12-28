@@ -34,7 +34,7 @@ Matches show in the file where they belong. A setting the file has no line for s
 | Enter | closes the search and goes to the value, writing its line if the file has none |
 | Esc | closes the search |
 
-The arrows around a number do the same with the mouse, and go on while held. A setting that takes one of a list of words, or `true` or `false`, is a dropdown: click its value to open the list, which names the default. Changing a value writes only that setting's line. A file written in a way that leaves no safe edit, such as a value other settings point at with a yaml alias, stays as it is.
+The arrows around a number do the same with the mouse, and go on while held. A setting that takes one of a list of words, or `true` or `false`, is a dropdown: click its value to open the list, which names the default. Changing a value writes only that setting's line. A setting the file has a line for also shows the back arrow that [restores its default](#how-defaults-work). A file written in a way that leaves no safe edit, such as a value other settings point at with a yaml alias, stays as it is.
 
 `editorFontSize` and `uiFontSize` carry a link icon. While the link is on, the size follows `textSize`: changing any linked size changes `textSize`, so all of them move together. Clicking the link writes the size on a line of its own, which it then keeps; clicking it again removes that line.
 
@@ -48,7 +48,7 @@ After the colon, the list holds the values the setting takes, with the default m
 
 ## How defaults work
 
-An absent key is its default. Writing a key at its default value is allowed and is kept. To restore a default, delete the key.
+An absent key is its default. Writing a key at its default value is allowed and is kept. To restore a default, press the back arrow at the end of the setting's line, which shows on the line of the caret or the pointer and names the default. It takes the line out, and its section when nothing is left in it; undo puts both back. Deleting the key by hand does the same.
 
 The file is per vault: there is no global settings file, and two vaults can differ. A value you set applies only to the vault that holds the file.
 

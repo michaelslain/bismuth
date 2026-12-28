@@ -235,6 +235,9 @@ export function wikilinkOpenPath(
         if (base && base.split('/').length <= resolved.split('/').length) return base
         return `${resolved}.md`
     }
+    // A file the graph has no note for: a sheet, a drawing, a note by its name with `.md`, one just made.
+    const file = treeFile(target)
+    if (file) return file
     if (target.toLowerCase().endsWith('.md')) return target // already explicit — never double it
     if (isBasePath(target)) return target
     // A JSONL base is not a graph node, so it never reaches `resolved`: look the target up among
@@ -264,6 +267,12 @@ export function registerBasePaths(get: () => readonly string[]): void {
 }
 export function knownBasePaths(): readonly string[] {
     return basePathsGetter()
+}
+
+// The file of the vault's tree that a target names, from the same owner (missingLink.ts holds the lookup).
+let treeFile: (target: string) => string | null = () => null
+export function registerTreeFile(get: (target: string) => string | null): void {
+    treeFile = get
 }
 
 // Text to insert when a note is chosen. Append the closing `]]` only when it isn't

@@ -4,7 +4,9 @@ import InlineTextInput from './InlineTextInput'
 import { api } from '../api'
 import { pushFailureToast } from './toastStore'
 import { NOTE_EXT_RE } from '../../../core/src/pathUtils'
-import { flushEditorsAtOrUnder, flushSidecarsAtOrUnder } from '../editorRegistry'
+import { flushBeforeMove } from '../editorRegistry'
+import { moveUndo, newUndoId } from '../treeUndo'
+import { announceRename } from '../renameUndo'
 import type { TreeNode } from '../fileTreeModel'
 import { parentOf, joinPath } from '../fileTreeOps'
 import { moveOpen } from '../pendingMoves'
@@ -23,9 +25,12 @@ export function EditableLabel(props: {
     onSettled: (createPath: string, finalPath: string) => void
     /** Whether something has this path already. */
     taken: (path: string) => boolean
+    /** The row was just made: naming it for the first time is nothing to undo. */
+    fresh?: boolean
 }) {
     const initial = props.node.name
     const startPath = props.node.path
+    const fresh = props.fresh
     // The input shows the extension-STRIPPED stem (like Obsidian hides `.md`), so the
     // user never sees or has to preserve the `.md`/`.yaml`/`.yml`. The extension is
     // re-applied on commit. Dirs (and any name without a hidden ext) have ext="" and
@@ -81,21 +86,22 @@ export function EditableLabel(props: {
         // image/PDF row, which reaches this same commit() via F2/Rename (chunk-1 re-review).
         // An edit that cannot be saved stops the rename here, before anything has changed.
         try {
-            await Promise.all([
-                flushEditorsAtOrUnder(from),
-                flushSidecarsAtOrUnder(from),
-            ])
+            await flushBeforeMove(from)
+            // made before the move is asked for, which it then follows like any other
+            const undo = moveUndo(newUndoId(), from, true)
+            let links = { notes: [] as string[], left: [] as string[] }
             props.optimisticRename(from, to) // instant; reverted via refresh() on failure
             // Keeps any open tab pointing at the renamed path.
             await moveOpen(from, to, async () => {
                 // If this row was just created, its `api.create` may still be in flight —
                 // wait for it so the move never races ahead of the file's existence on disk.
                 await props.awaitCreate(from)
-                await props.trackPending(() => api.move(from, to))
+                links = await props.trackPending(() => api.move(from, to))
             })
             // Only NOW is the file actually at `to` on disk, so anything waiting to write to it
             // (the new-note template) can go ahead without racing the move.
             settle(to)
+            if (!fresh) announceRename(undo, links)
         } catch (e) {
             props.refresh()
             pushFailureToast(`Rename failed: ${(e as Error).message}`, e)

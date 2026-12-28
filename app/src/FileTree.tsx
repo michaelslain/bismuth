@@ -15,7 +15,22 @@ import { refreshVaultTree } from './treeStore'
 import { ContextMenu, type MenuItem } from './ui/ContextMenu'
 import { plural } from './plural'
 import { pushToast, pushFailureToast, dismissToast } from './ui/ToastHost'
-import { deleteUndo, isFolder, moveMessage, moveUndo, undoTarget, type TreeUndo } from './treeUndo'
+import {
+    deleteUndo,
+    isFolder,
+    linksSaid,
+    moveMessage,
+    moveUndo,
+    newUndoId,
+    renameMessage,
+    undoTarget,
+    type TreeUndo,
+} from './treeUndo'
+import { RENAMED, type Renamed } from './renameUndo'
+import { moveTargets } from './moveTargets'
+import { mountModal } from './ui/mountModal'
+import { PaletteModal } from './palette/PaletteModal'
+import type { MovedLinks } from '../../core/src/linkFollow'
 import {
     renameEntries,
     removeEntries,
@@ -43,7 +58,7 @@ import {
 } from '../../core/src/graphExclude'
 import { isCompanionable } from '../../core/src/fileKinds'
 import { setPendingCursor } from './pendingCursor'
-import { flushEditorsAtOrUnder, flushSidecarsAtOrUnder } from './editorRegistry'
+import { flushBeforeMove, flushEditorsAtOrUnder, flushSidecarsAtOrUnder } from './editorRegistry'
 import { moveOpen } from './pendingMoves'
 import { createRenameSettleRegistry } from './renameSettle'
 import { isTypingTarget } from './editableTarget'
@@ -218,6 +233,8 @@ export function FileTree(props: {
     // a waiter here keyed by the CREATE path; EditableLabel reports the settled path once its
     // rename is over. Per-instance, not module-global, so two windows never share waiters.
     const renameSettle = createRenameSettleRegistry()
+    // Rows just made and not named yet: that first naming is nothing to undo.
+    const unnamed = new Set<string>()
     // Persist the last good tree so the sidebar paints instantly next launch. Skip while an
     // optimistic op is in flight (pendingOps > 0) so we never cache un-confirmed state; the
     // effect re-runs and writes the settled tree once pendingOps drops back to 0.
@@ -358,7 +375,7 @@ export function FileTree(props: {
                 deleteMany(targets, p => api.del(p)),
             )
             if (entries.length > 0) {
-                const undos = entries.map(en => deleteUndo(nextUndoId++, en.name, en.trashPath, en.to))
+                const undos = entries.map(en => deleteUndo(newUndoId(), en.name, en.trashPath, en.to))
                 pushUndo(...undos)
                 pushToast(`Deleted ${entries.length} item${entries.length === 1 ? '' : 's'}`, {
                     action: {
@@ -478,11 +495,10 @@ export function FileTree(props: {
 
     // LIFO stack of undoable deletes and moves (most-recent first).
     const [undoStack, setUndoStack] = createSignal<TreeUndo[]>([])
-    let nextUndoId = 1
     // A move's toast can stay up until it is dismissed, so taking the move back takes it down.
     const moveToasts = new Map<number, number>()
     // Moves still on their way to the disk: taking one back waits for it to land.
-    const landings = new Map<number, Promise<boolean>>()
+    const landings = new Map<number, Promise<MovedLinks | false>>()
     // Undos that were refused, and whether the tree shows what is in the way: the key goes past them
     // while it is there, and for good when only the disk knows why. The toast can always try again.
     const blocked = new Map<number, boolean>()
@@ -514,8 +530,12 @@ export function FileTree(props: {
             const back = undoTarget(entry)
             if (back === entry.to) return // it is back where it was already
             const name = back.split('/').pop()!
-            if (await movePath(entry.to, back)) {
-                pushToast(`Moved ${name} back`)
+            const current = entry.to.split('/').pop()!
+            const landed = await movePath(entry.to, back)
+            if (landed) {
+                // the links that went back are not news; those that could not are
+                const said = linksSaid({ notes: [], left: landed.left })
+                pushToast(entry.rename ? `Renamed ${current} back to ${name}${said}` : `Moved ${name} back${said}`)
                 return
             }
             // Still undoable once what is in the way is cleared, unless the item is gone for good.
@@ -524,7 +544,10 @@ export function FileTree(props: {
             setUndoStack(s => [...s.slice(0, at), entry, ...s.slice(at)])
             blocked.set(id, !!findNode(back))
             const folder = parentOf(entry.to)
-            announceMove(id, `${name} is still in ${folder || 'the top level'}`, true)
+            const stayed = entry.rename
+                ? `${current} keeps its name`
+                : `${name} is still in ${folder || 'the top level'}`
+            announceMove(id, stayed, true)
             return
         }
         try {
@@ -624,7 +647,7 @@ export function FileTree(props: {
                 new CustomEvent('bismuth-deleted', { detail: node.path }),
             )
             const { trashPath } = await trackPending(() => api.del(node.path))
-            const undo = nextUndoId++
+            const undo = newUndoId()
             pushUndo(deleteUndo(undo, node.name, trashPath, node.path))
             pushToast(`Deleted ${node.name}`, {
                 action: { label: 'Undo', onClick: () => void undoEntry(undo) },
@@ -699,6 +722,7 @@ export function FileTree(props: {
         // deciding on its name.
         const templatePath = settings.templates.newNote
         const createdAt = new Date()
+        unnamed.add(path)
         setEditing(path)
         // Seed the cache with the (empty) body BEFORE the round-trip so an immediate open
         // is a guaranteed instant cache hit instead of a GET /file that could race the
@@ -715,6 +739,7 @@ export function FileTree(props: {
             // Only tear down THIS create's own inline-rename box — a concurrent fast create now yields a
             // distinct row that may be mid-edit, and an unconditional setEditing(null) would blur-commit it.
             if (editing() === path) setEditing(null)
+            unnamed.delete(path)
             renameSettle.cancel(path) // nothing to template — the note never made it to disk
             await refetch()
             pushFailureToast(`Create failed: ${(e as Error).message}`, e)
@@ -850,6 +875,11 @@ export function FileTree(props: {
                       ]
                     : []),
                 {
+                    label: 'Move to…',
+                    icon: 'FolderInput',
+                    onSelect: () => openMovePicker(pruneNested(paths)),
+                },
+                {
                     label: `Delete ${paths.length} items`,
                     keybinding: 'delete-selection',
                     icon: 'Trash2',
@@ -924,6 +954,11 @@ export function FileTree(props: {
                     setEditing(node.path)
                 },
             })
+            items.push({
+                label: 'Move to…',
+                icon: 'FolderInput',
+                onSelect: () => openMovePicker([node.path]),
+            })
             if (!isDir) items.push(...(props.fileActions?.(node.path) ?? []))
             items.push({
                 label: 'Delete',
@@ -944,6 +979,7 @@ export function FileTree(props: {
         // A row with no actions (the `.settings` file) opens no menu rather than an empty box.
         const items = buildMenuItems(node)
         if (items.length === 0) return
+        beforeMenu = document.activeElement as HTMLElement | null
         // Native OS menu in the Tauri build; HTML ContextMenu fallback in the browser.
         setMenu({ x: e.clientX, y: e.clientY, items })
     }
@@ -961,6 +997,7 @@ export function FileTree(props: {
         const node = findNode(path)
         if (!node) return
         ev.preventDefault()
+        beforeMenu = document.activeElement as HTMLElement | null
         const items = buildMenuItems(node)
         const tail = extra.map((it, i) =>
             i === 0 && items.length ? { ...it, separatorBefore: true } : it,
@@ -1012,7 +1049,7 @@ export function FileTree(props: {
         const to = joinPath(targetDir, name)
         const before = files() ?? []
         // Made before the move is asked for, which it then follows like any other.
-        const undo = nextUndoId++
+        const undo = newUndoId()
         pushUndo(moveUndo(undo, from))
         const landing = movePath(from, to)
         landings.set(undo, landing)
@@ -1025,29 +1062,82 @@ export function FileTree(props: {
         if (!undoStack().some(u => u.id === undo)) return // already taken back
         // A top-level folder carries the most and is the easiest to miss once it is gone from its
         // place, so its line stays until it is dismissed.
-        announceMove(undo, moveMessage(before, from, targetDir), isFolder(before, from) && !parentOf(from))
+        const stays = isFolder(before, from) && !parentOf(from)
+        announceMove(undo, moveMessage(before, from, targetDir, landed), stays)
     }
 
-    /** Move `from` to `to` on disk, in the tree and in every open tab. False when it failed, with the
-     *  tree and the tabs back as they were and a toast saying why. */
-    async function movePath(from: string, to: string): Promise<boolean> {
+    // A rename from a tree row or a note's title (renameUndo.ts). Taking the event tells them the tree has
+    // it: the undo goes on this stack, so the toast's undo and the undo key are one and the same.
+    const onRenamed = (e: Event) => {
+        const { undo, links } = (e as CustomEvent<Renamed>).detail
+        e.preventDefault()
+        pushUndo(undo)
+        if (linksSaid(links)) announceMove(undo.id, renameMessage(undo.from, undo.to, links), false)
+    }
+    window.addEventListener(RENAMED, onRenamed)
+    onCleanup(() => window.removeEventListener(RENAMED, onRenamed))
+
+    // ── Move to… ──────────────────────────────────────────────────────────────────────────────
+    // What had focus when the menu was asked for, which closing the picker goes back to.
+    let beforeMenu: HTMLElement | null = null
+    let closePicker: (() => void) | undefined
+    onCleanup(() => closePicker?.())
+
+    function openMovePicker(paths: string[]) {
+        const targets = moveTargets(files() ?? [], paths)
+        const what = paths.length === 1 ? paths[0].split('/').pop()!.replace(NOTE_EXT_RE, '') : `${paths.length} items`
+        const items = targets.map(t => ({ id: t.path, label: t.label, icon: 'Folder' }))
+        const back = beforeMenu
+        const inTree = !!back && !!rootEl?.contains(back)
+        const focusBack = (path: string) => {
+            if (back?.isConnected && back !== document.body) back.focus()
+            else if (inTree) focusRow(rows().find(el => el.dataset.ftPath === path) ?? entryRow())
+        }
+        const move = async (targetDir: string) => {
+            setSelected(new Set<string>())
+            focusBack(paths[0])
+            // one at a time: each has its own line and its own undo
+            for (const from of paths) await moveIntoFrom(from, targetDir)
+            // the row is a new one in its new folder, or its folder is shut
+            const landed = joinPath(targetDir, paths[0].split('/').pop()!)
+            if (inTree && !rootEl?.contains(document.activeElement))
+                requestAnimationFrame(() => focusBack(landed))
+        }
+        closePicker?.()
+        closePicker = mountModal(close => (
+            <PaletteModal
+                placeholder={`move ${what} to…`}
+                emptyText="no folder of that name"
+                items={items}
+                onSelect={item => {
+                    close()
+                    void move(item.id)
+                }}
+                onClose={() => {
+                    close()
+                    focusBack(paths[0])
+                }}
+            />
+        ))
+    }
+
+    /** Move `from` to `to` on disk, in the tree and in every open tab. Answers what became of the links in
+     *  other notes, or false when it failed, with the tree and the tabs back as they were and a toast saying
+     *  why. */
+    async function movePath(from: string, to: string): Promise<MovedLinks | false> {
         // Refused before anything is retargeted: a tab open on the item already there stays on it.
         if (findNode(to)) {
             pushFailureToast(`Move failed: ${to} already exists`)
             return false
         }
-        // Persist any unsaved edits to the OLD path(s) and AWAIT it BEFORE moving — a folder drag
-        // can carry many open notes underneath `from`, so this flushes every one of them, not just
-        // an exact match — or the editor's path-change cleanup stray-writes to the old path AFTER
+        // Persist any unsaved edits and AWAIT it BEFORE moving: those of every open note, since the
+        // move rewrites links in other notes too, and first of all those under `from` — or the editor's path-change cleanup stray-writes to the old path AFTER
         // the move, re-creating it as an orphan (B6). Must land before the dispatch below: that
         // event is what retargets the tab and triggers the Editor's path-change cleanup. ALSO
         // flush non-CodeMirror sidecar writers registered under `from` (chunk-1 review) — same
         // hazard, for PageInk's ink and CompanionFrontmatter's tags.
         try {
-            await Promise.all([
-                flushEditorsAtOrUnder(from),
-                flushSidecarsAtOrUnder(from),
-            ])
+            await flushBeforeMove(from)
         } catch (e) {
             pushFailureToast(`Move failed: ${(e as Error).message}`, e)
             return false
@@ -1056,8 +1146,9 @@ export function FileTree(props: {
         if (parentOf(to)) setOpen(prev => new Set(prev).add(parentOf(to)))
         try {
             // Keeps any open tab pointing at the moved path (incl. files under a moved folder).
-            await moveOpen(from, to, () => trackPending(() => api.move(from, to)))
-            return true
+            let links: MovedLinks = { notes: [], left: [] }
+            await moveOpen(from, to, async () => (links = await trackPending(() => api.move(from, to))))
+            return links
         } catch (e) {
             await refetch()
             pushFailureToast(`Move failed: ${(e as Error).message}`, e)
@@ -1405,7 +1496,11 @@ export function FileTree(props: {
                 optimisticRename={optimisticRename}
                 trackPending={trackPending}
                 awaitCreate={awaitCreate}
-                onSettled={renameSettle.report}
+                onSettled={(createPath, finalPath) => {
+                    unnamed.delete(createPath)
+                    renameSettle.report(createPath, finalPath)
+                }}
+                fresh={path => unnamed.has(path)}
                 taken={path => !!findNode(path)}
                 selected={selected()}
                 onRowClick={onRowClick}
@@ -1461,6 +1556,7 @@ function Level(props: {
     awaitCreate: (path: string) => Promise<void>
     onSettled: (createPath: string, finalPath: string) => void
     taken: (path: string) => boolean
+    fresh: (path: string) => boolean
     selected: Set<string>
     onRowClick: (node: TreeNode, e: MouseEvent) => boolean
     startItemDrag: (
@@ -1585,6 +1681,7 @@ function Level(props: {
                                     awaitCreate={props.awaitCreate}
                                     onSettled={props.onSettled}
                                     taken={props.taken}
+                                    fresh={props.fresh(child.path)}
                                 />
                             </Show>
                         </div>
@@ -1609,6 +1706,7 @@ function Level(props: {
                                 awaitCreate={props.awaitCreate}
                                 onSettled={props.onSettled}
                                 taken={props.taken}
+                                fresh={props.fresh}
                                 selected={props.selected}
                                 onRowClick={props.onRowClick}
                                 startItemDrag={props.startItemDrag}
@@ -1686,6 +1784,7 @@ function Level(props: {
                                 awaitCreate={props.awaitCreate}
                                 onSettled={props.onSettled}
                                 taken={props.taken}
+                                fresh={props.fresh(child.path)}
                             />
                         </Show>
                     </div>

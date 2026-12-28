@@ -122,7 +122,14 @@ test('rowWrites: rename, property edit and delete write nothing for a problem ro
 test('rowWrites: the same calls DO write for a note row (the guard is the difference)', async () => {
     const calls: string[] = []
     install(calls)
-    await commitRename(note('a'), view, 'Other')
+    // a rename tells the open tabs and the tree. Only here: a module first loaded beside a window reads its address
+    const realWindow = globalThis.window
+    globalThis.window = new EventTarget() as unknown as Window & typeof globalThis
+    try {
+        await commitRename(note('a'), view, 'Other')
+    } finally {
+        globalThis.window = realWindow
+    }
     await commitDelete(note('a'))
     expect(calls).toContain('/move')
     expect(calls).toContain('/delete')

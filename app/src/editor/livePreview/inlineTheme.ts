@@ -64,6 +64,11 @@ export const inlineTheme: ThemeSpec = {
         'text-decoration': 'none',
         'border-bottom': '1px solid var(--accent-soft)',
     },
+    // A link to nothing (missingLink.ts): muted ink over a dashed line, still a pointer.
+    '.cm-wikilink[data-missing-link]': {
+        color: 'var(--text-muted)',
+        'border-bottom': '1px dashed var(--faint)',
+    },
     // Body #hashtags read --accent, in the editor's mono face at the editor size — the same pair
     // ui/Tag, the chat transcript, the Milkdown chip and the in-table chip use (global.css's
     // `.bismuth-tag`), so a #tag reads identically on every surface and in every theme (the

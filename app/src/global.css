@@ -2024,6 +2024,16 @@ html[data-highlight-hover], html[data-highlight-hover] * {
   color: var(--violet);
   border-bottom-color: color-mix(in srgb, var(--violet) 14%, transparent);
 }
+/* A link to nothing (editor/missingLink.ts) in rendered markdown: a table cell, a card, a preview.
+   The editor's own marks take the same look from livePreview/inlineTheme.ts. */
+.bismuth-wikilink[data-missing-link],
+.cm-editor .cm-td a.bismuth-wikilink[data-missing-link],
+.cm-wikilink[data-wikilink][data-missing-link] {
+  color: var(--text-muted);
+  cursor: pointer;
+  text-decoration: none;
+  border-bottom: 1px dashed var(--faint);
+}
 /* A #tag inside a rendered table cell. TABLES ARE PROSE (see the family-list note above) and this
    is the standing exception to that — it already was one, declaring a mono family while the cell
    around it stays serif. A #tag reads one var(--accent) at all three drawing sites — this rule,

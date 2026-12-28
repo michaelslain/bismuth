@@ -117,7 +117,8 @@ export function keptFolders(vault: string): string[] {
     const folders = [resolve(vault), ...knownVaults()].flatMap(root => {
         const top = leadsTo(root)
         const places = [top, join(top, '.daemon'), ...protectedPlaces(root)]
-        return [...places.map(p => dirname(p)), leadsTo(join(root, '.daemon')), leadsTo(join(root, '.daemon/processes'))]
+        const daemon = leadsTo(join(root, '.daemon'))
+        return [...places.map(p => dirname(p)), dirname(daemon), daemon, leadsTo(join(root, '.daemon/processes'))]
     })
     return [...new Set(folders)]
 }

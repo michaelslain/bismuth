@@ -12,9 +12,11 @@ import { createMemo, createSignal, createEffect } from 'solid-js'
 import { api } from './api'
 import { pushFailureToast } from './ui/ToastHost'
 import { deriveTitle, renamedPath } from './noteTitleOps'
-import { flushEditorByPath } from './editorRegistry'
+import { flushBeforeMove } from './editorRegistry'
+import { moveUndo, newUndoId } from './treeUndo'
+import { announceRename, isPlaceholderName } from './renameUndo'
 import { moveOpen } from './pendingMoves'
-import { refreshVaultTree, vaultTree } from './treeStore'
+import { isTaken } from './treeStore'
 import { isDismissKey, isConfirmKey } from './ui/widgetKeys'
 import Text from './ui/Text'
 import TextInput from './ui/TextInput'
@@ -128,10 +130,14 @@ export function NoteTitle(props: {
         // the error like the tree.
         try {
             // A taken name is refused before the tabs are told: one open on the item that has it stays on it.
-            const taken = (tree: { path: string }[]) => tree.some(e => e.path === to)
-            if (taken(vaultTree()) && taken(await refreshVaultTree())) throw new Error(`${to} already exists`)
-            await flushEditorByPath(from)
-            await moveOpen(from, to, () => api.move(from, to))
+            if (await isTaken(to)) throw new Error(`${to} already exists`)
+            await flushBeforeMove(from)
+            // made before the move is asked for, which it then follows like any other
+            const undo = moveUndo(newUndoId(), from, true)
+            let links = { notes: [] as string[], left: [] as string[] }
+            await moveOpen(from, to, async () => (links = await api.move(from, to)))
+            // naming a new note for the first time is nothing to undo
+            if (!isPlaceholderName(from) || links.notes.length || links.left.length) announceRename(undo, links)
         } catch (e) {
             revert()
             pushFailureToast(`Rename failed: ${(e as Error).message}`, e)

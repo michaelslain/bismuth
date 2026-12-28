@@ -91,7 +91,7 @@ test('a half-typed title renames nothing', async () => {
     let moves = 0
     api.move = async () => {
         moves++
-        return new Response('{}')
+        return { notes: [], left: [] }
     }
     await h.until(() => !!document.querySelector('textarea'), 'the title')
     const title = document.querySelector('textarea')!

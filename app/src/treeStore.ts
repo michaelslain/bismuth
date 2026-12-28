@@ -65,6 +65,12 @@ export function refreshVaultTree(): Promise<TreeEntry[]> {
     return promise
 }
 
+/** Whether an entry has the name `path`, asked again of the vault when the list here says so. */
+export async function isTaken(path: string): Promise<boolean> {
+    const has = (entries: TreeEntry[]) => entries.some(e => e.path === path)
+    return has(vaultTree()) && has(await refreshVaultTree())
+}
+
 // Pre-warm on module load + stay in sync with the vault. Guarded for non-browser
 // (Bun test) contexts where there's no live backend to talk to.
 if (typeof window !== 'undefined') {

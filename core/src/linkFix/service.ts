@@ -7,7 +7,6 @@
 import { AppError } from '../error'
 import { getFileAccess, type FileAccess } from '../fileAccess'
 import { holdNote } from '../noteWriteLock'
-import { FRONTMATTER_REGEX, parseFrontmatterData } from '../frontmatter'
 import { getParsedNotes } from '../parsedNotes'
 import { mapWithConcurrency } from '../concurrency'
 import { linkTargetFor } from '../linkTarget'
@@ -17,6 +16,7 @@ import { BASE_EXT } from '../bases/basePath'
 import type { LinkFix, LinkProblem, LinkUndo } from './types'
 import { findLinkProblems, linkProblemId, type LinkNote } from './problems'
 import { relateNote, retargetLinks, unlinkLinks } from './rewrite'
+import { frontmatterOf, isRecord } from './values'
 import { LINKS_BASE_CONFIG } from './linksBaseConfig'
 
 const conflict = (message: string) => new AppError('LINK_FIX_CONFLICT', message, 409)
@@ -31,7 +31,7 @@ const writable = (path: string) =>
 
 // Writers of one vault queue behind each other, so two accepts never interleave a read and a write.
 const chains = new Map<string, Promise<unknown>>()
-function serial<T>(root: string, run: () => Promise<T>): Promise<T> {
+export function serial<T>(root: string, run: () => Promise<T>): Promise<T> {
     const next = (chains.get(root) ?? Promise.resolve()).then(run, run)
     chains.set(root, next)
     const done = () => chains.get(root) === next && chains.delete(root)
@@ -45,9 +45,13 @@ const NOT_UTF8 = 'the note is not plain UTF-8 text, so it was left alone'
  *  is not plain UTF-8 (Latin-1, UTF-16, or anything that does not encode back to the same bytes, or
  *  that holds NUL characters, as BOM-less UTF-16 of ASCII text does) is a 409: saving it back would
  *  change bytes the fix never meant to touch. */
-async function readText(fa: FileAccess, root: string, path: string): Promise<string> {
+export async function readText(fa: FileAccess, root: string, path: string): Promise<string> {
     if ((await fa.statNote(root, path)) === null) throw new AppError('ENOENT', 'note not found', 404)
-    const bytes = await fa.readBinary(root, path)
+    return decodeText(await fa.readBinary(root, path))
+}
+
+/** `bytes` as {@link readText} reads them. */
+export function decodeText(bytes: Uint8Array): string {
     let text: string
     try {
         text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
@@ -101,8 +105,6 @@ function linkNameFor(to: string, allPaths: string[]): string {
     return allPaths.some(p => p !== to && p.slice(p.lastIndexOf('/') + 1) === name) ? to : name
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
-
 /** Whether `after` is `before` with `leaf` applied to every string: same shape, same other values. */
 function sameExcept(before: unknown, after: unknown, leaf: (s: string) => string): boolean {
     if (typeof before === 'string') return typeof after === 'string' && after === leaf(before)
@@ -114,11 +116,6 @@ function sameExcept(before: unknown, after: unknown, leaf: (s: string) => string
         return keys.length === Object.keys(after).length && keys.every(k => k in after && sameExcept(before[k], after[k], leaf))
     }
     return Object.is(before, after)
-}
-
-const frontmatterOf = (text: string): { block: string; data: Record<string, unknown> | null } => {
-    const m = (text.startsWith('\uFEFF') ? text.slice(1) : text).match(FRONTMATTER_REGEX)
-    return m ? { block: m[0], data: parseFrontmatterData(m[1] ?? '') } : { block: '', data: {} }
 }
 
 /** The frontmatter of `after` holds the values of `before`, but for the links this fix changed. */

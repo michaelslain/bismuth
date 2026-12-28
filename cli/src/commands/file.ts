@@ -9,7 +9,8 @@ import {
     listTree,
     checkMove,
 } from '../../../core/src/files'
-import { holdNote } from '../../../core/src/noteWriteLock'
+import { holdNote, vaultRelative } from '../../../core/src/noteWriteLock'
+import { moveWithLinks } from '../../../core/src/linkFix/moveLinks'
 import { moveEntrySynced } from '../../../core/src/gcal/moveSynced'
 import { tellAppMoved } from '../tellAppMoved'
 import { normaliseBasePath } from '../../../core/src/gcal/manifest'
@@ -21,6 +22,7 @@ import {
     agentDenyEntries,
     filterTree,
     folderRestricted,
+    hiddenBy,
 } from '../../../core/src/visibilityFilter'
 
 // Google sync state is keyed by base path, so a move carries it (the bare legacy key is claimed
@@ -73,7 +75,7 @@ export const commands: CommandMap = {
     },
 
     move: {
-        summary: 'Move/rename a vault entry',
+        summary: 'Move/rename a vault entry, and the links to it with it',
         usage: '<from> <to> [--vault <dir>]',
         run: async args => {
             const vault = requireVault(args)
@@ -81,14 +83,22 @@ export const commands: CommandMap = {
             if (!from || !to) fail('move: <from> <to> required')
             // A move that cannot happen fails here, before the app hears of it.
             const { fromAbs } = checkMove(vault, normaliseBasePath(from), normaliseBasePath(to))
+            const hidden = hiddenBy(await agentDenyEntries(vault))
             // A running app saves and repoints its open tabs first; a move that then fails before
             // the file left `from` points them back.
             if (!(await tellAppMoved(vault, from, to)))
                 process.stderr.write(`warning: the app did not confirm it saved ${from}; check it for unsaved edits\n`)
-            await moveSynced(vault, from, to, async () => {
-                if (existsSync(fromAbs)) await tellAppMoved(vault, to, from)
-            })
-            out({ ok: true }, args)
+            const { links } = await moveWithLinks(
+                vault,
+                normaliseBasePath(vaultRelative(vault, from)),
+                normaliseBasePath(vaultRelative(vault, to)),
+                () =>
+                    moveSynced(vault, from, to, async () => {
+                        if (existsSync(fromAbs)) await tellAppMoved(vault, to, from)
+                    }),
+                { skip: hidden },
+            )
+            out({ ok: true, links }, args)
         },
     },
 
