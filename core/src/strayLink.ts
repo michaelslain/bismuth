@@ -1,7 +1,7 @@
 // A link inside the vault that an agent's script left where the app keeps something of its own. The app writes there
 // for the person, whom no visibility rule holds back, so following the link would write over a hidden note, over
 // `.settings`, or into `.daemon/processes`, whose definitions the daemon runs.
-import { existsSync, lstatSync, readlinkSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readlinkSync } from 'node:fs'
 import { basename, dirname, join, parse, relative, resolve, sep } from 'node:path'
 import { registeredVaultRoots } from './vaultRegistry'
 import { AGENT_PROTECTED_PATHS, leadsTo, normalizeForCompare } from './visibility'
@@ -110,9 +110,16 @@ export function isLinkToProtected(vault: string, rel: string): boolean {
     return leadsToProtected(join(root, rel), root) || AGENT_PROTECTED_PATHS.some(p => isWithin(real, at(join(root, p))))
 }
 
-/** Where the daemon reads the process definitions of the vault, and those of the other vaults this machine knows. */
-export const ownDefinitions = (vault: string): string => leadsTo(join(resolve(vault), '.daemon/processes'))
-export const knownDefinitions = (): string[] => knownVaults().map(ownDefinitions)
+/** The real folders that hold a protected file, or a link that one needs, of `vault` and of the other vaults this
+ *  machine knows, and those that hold such a vault or its `.daemon`. An entry of theirs is no script's to have moved. */
+export function keptFolders(vault: string): string[] {
+    const folders = [resolve(vault), ...knownVaults()].flatMap(root => {
+        const top = leadsTo(root)
+        const places = [top, join(top, '.daemon'), ...protectedPlaces(root)]
+        return [...places.map(p => dirname(p)), leadsTo(join(root, '.daemon')), leadsTo(join(root, '.daemon/processes'))]
+    })
+    return [...new Set(folders)]
+}
 
 /** Whether `rel` in the vault goes through a link to another place of the same vault, or to a protected file of any.
  *  Any other link that leads outside is the person's own arrangement, and so is a `.daemon` kept elsewhere. */
@@ -142,15 +149,43 @@ function isVault(path: string): boolean {
  *  itself may be a link: it is what is moved. The protected files by their own path are not meant, since those are the
  *  person's to change, and neither is a folder of the vault that one of them is a link to. */
 export function isThroughLinkToProtected(vault: string, rel: string): boolean {
-    if (AGENT_PROTECTED_PATHS.some(p => rel === p || rel.startsWith(`${p}/`))) return false
+    if (isProtectedPath(rel)) return false
     const root = resolve(vault)
     const landing = join(leadsTo(join(root, dirname(rel))), basename(rel))
     // letter for letter: where the disk tells case apart, `.Daemon` may be a link to `.daemon`
     if (landing === join(leadsTo(root), rel)) return false
-    if (isLinkToProtected(vault, dirname(rel)) || isVault(landing)) return true
+    return isLinkToProtected(vault, dirname(rel)) || landsOnProtected(vault, landing)
+}
+
+/** Whether `rel` is a protected path by its own name, or in one. */
+export const isProtectedPath = (rel: string): boolean => AGENT_PROTECTED_PATHS.some(p => rel === p || rel.startsWith(`${p}/`))
+
+/** The protected files of every vault this machine knows, `vault` included, by their real places, and the folders that
+ *  hold the process definitions among them. */
+export function protectedFiles(vault: string): { files: string[]; folders: string[] } {
+    const roots = [resolve(vault), ...knownVaults()]
+    const folders = [...new Set(roots.map(r => leadsTo(join(r, '.daemon/processes'))))]
+    const definitions = folders.flatMap(f => {
+        try {
+            return readdirSync(f).map(n => join(f, n))
+        } catch {
+            return []
+        }
+    })
+    const settings = roots.flatMap(r => ['.settings', 'settings.yaml'].map(p => join(leadsTo(r), p)))
+    return { files: [...new Set([...settings, ...definitions])], folders }
+}
+
+/** The places that the protected files of `vault` and of every vault this machine knows need. */
+export const allProtectedPlaces = (vault: string): string[] =>
+    [resolve(vault), ...knownVaults()].flatMap(protectedPlaces).map(p => normalizeForCompare(p))
+
+/** Whether an entry at `landing`, a real place, is a protected file of any vault, in one, a link that one needs, or a
+ *  folder that holds one. Who asks about many places at once reads {@link allProtectedPlaces} once and gives them. */
+export function landsOnProtected(vault: string, landing: string, places: () => string[] = () => allProtectedPlaces(vault)): boolean {
+    if (isVault(landing)) return true
     const lands = normalizeForCompare(landing)
-    const kept = [root, ...knownVaults()].flatMap(protectedPlaces).map(p => normalizeForCompare(p))
-    if (kept.some(p => isWithin(lands, p) || isWithin(p, lands))) return true
+    if (places().some(p => isWithin(lands, p) || isWithin(p, lands))) return true
     // of another vault; a `settings.yaml` outside is any program's
     return /\/(\.settings|\.daemon(\/processes)?)$/.test(lands)
 }

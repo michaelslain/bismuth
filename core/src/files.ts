@@ -12,12 +12,11 @@ import {
     utimesSync,
     linkSync,
     readFileSync,
+    readdirSync,
     openSync,
     readSync,
     closeSync,
     constants,
-    readlinkSync,
-    symlinkSync,
 } from 'node:fs'
 import { access, open, readdir, rm, stat } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
@@ -38,8 +37,8 @@ import {
     pagesSaveFor,
     binaryForCompanion,
 } from './fileKinds'
-import { isThroughLinkToProtected, isLinkToProtected, isStrayLink, knownDefinitions, leadsToProtected, ownDefinitions } from './strayLink'
-import { leadsTo } from './visibility'
+import { isThroughLinkToProtected, isLinkToProtected, isStrayLink } from './strayLink'
+import { RefusedMove, renameGuarded, type BeforeRename } from './guardedRename'
 
 /** Resolve a vault-relative path to an absolute path, throwing if it escapes the vault root. */
 export function resolveInVault(root: string, rel: string): string {
@@ -502,8 +501,9 @@ export async function writeBinaryAtomic(
 }
 
 const LOCK_STALE_MS = 10_000
-const LOCK_WAIT_MS = 15_000
-const LOCK_POLL_MS = 20
+/** How long one that wants a lock waits for it. */
+export const LOCK_WAIT_MS = 15_000
+export const LOCK_POLL_MS = 20
 
 /** Whether a refused create of the lock file means it is busy. Besides an existing lock (EEXIST),
  *  Windows refuses a create with EPERM or EACCES while a released lock is still being deleted or a
@@ -660,6 +660,27 @@ export async function withFileLock<T>(
     }
 }
 
+/** The files in the folder `dir` that a living holder has locked right now ({@link withFileLock}), by name. */
+export function lockedIn(root: string, dir: string): string[] {
+    const abs = resolveInVault(root, dir)
+    let names: string[]
+    try {
+        names = readdirSync(abs)
+    } catch {
+        return [] // no lock was ever made
+    }
+    return names
+        .filter(n => n.startsWith('.') && n.endsWith('.lock'))
+        .filter(n => {
+            try {
+                return !lockIsStale(join(abs, n))
+            } catch {
+                return false // released meanwhile
+            }
+        })
+        .map(n => n.slice(1, -'.lock'.length))
+}
+
 /** Create a vault-relative file, whole or not at all; false when there is one already. */
 export async function createBinary(root: string, rel: string, bytes: Uint8Array): Promise<boolean> {
     const full = resolveInVault(root, rel)
@@ -723,7 +744,8 @@ export function uniqueAssetPath(root: string, rel: string): string {
     const slash = rel.lastIndexOf('/')
     const dir = slash === -1 ? '' : rel.slice(0, slash + 1)
     const name = slash === -1 ? rel : rel.slice(slash + 1)
-    const dot = name.lastIndexOf('.')
+    // a base is one by both parts of its ending
+    const dot = name.endsWith(BASE_EXT) ? name.length - BASE_EXT.length : name.lastIndexOf('.')
     // dot <= 0 → no extension, or a leading-dot name: treat the whole name as the stem.
     const stem = dot <= 0 ? name : name.slice(0, dot)
     const ext = dot <= 0 ? '' : name.slice(dot)
@@ -764,12 +786,13 @@ function stampedTrashPath(base: string): string {
     return `.trash/${lastTrashStamp}-${base}`
 }
 
-const trashIsLink = (moved?: string) =>
-    createError('EINVAL', `the trash of this vault is a link to files that decide what the daemon runs; remove the link first${moved ? `; ${moved}` : ''}`, 409)
+const trashIsLink = (moved?: string): string =>
+    `the trash of this vault is a link to files that decide what the daemon runs; remove the link first${moved ? `; ${moved}` : ''}`
+
 
 /** Throws when `.trash` is a link to process definitions: a note sent there would become one that the daemon runs. */
 function checkTrash(root: string): void {
-    if (isLinkToProtected(root, '.trash')) throw trashIsLink()
+    if (isLinkToProtected(root, '.trash')) throw createError('EINVAL', trashIsLink(), 409)
 }
 
 /** Throws when `path` goes through a link to the process definitions: a note moved there, or put back from the trash,
@@ -888,15 +911,14 @@ function carrySidecars(
     from: string,
     to: string,
     wasDir: boolean,
+    beforeRename?: BeforeRename,
 ): void {
     const pairs = wasDir ? [] : sidecarPairs(from, to)
     // A page LEAVING `.daemon/pages/` (trash or move-out) can't be triggered anymore — drop any
     // pending trigger for its slug so the daemon never fires an action for a page that's gone.
     if (!wasDir && PAGE_MD_RE.test(from) && !PAGE_MD_RE.test(to)) {
         try {
-            rmSync(join(root, `.daemon/pages/.triggers/${pageSlugOf(from)}`), {
-                force: true,
-            })
+            removeState(root, `.daemon/pages/.triggers/${pageSlugOf(from)}`, beforeRename)
         } catch {
             /* best-effort */
         }
@@ -919,12 +941,11 @@ function carrySidecars(
                     checkTrash(root)
                     const trashPath = stampedTrashPath(t.split('/').pop()!)
                     mkdirSync(dirname(join(root, trashPath)), { recursive: true })
-                    renameToTrash(root, t, trashPath)
-                } else rmSync(tAbs, { force: true })
+                    renameInVault(root, t, trashPath, beforeRename)
+                } else removeState(root, t, beforeRename)
             }
             mkdirSync(dirname(tAbs), { recursive: true })
-            if (t.startsWith('.trash/')) renameToTrash(root, f, t)
-            else renameWithRetrySync(fAbs, tAbs)
+            renameInVault(root, f, t, beforeRename)
         } catch (e) {
             // best-effort: the note/file operation itself already succeeded
             console.error(`[files] could not carry ${f} along`, e)
@@ -935,137 +956,29 @@ function carrySidecars(
     for (const p of [{ from, to }, ...pairs]) noteMoved(resolve(root, p.from), resolve(root, p.to))
 }
 
-/** The rename of a note or folder. In the sandbox of an agent's shell on Linux, a folder that holds a hidden
- *  note is a mount of its own (`sessionAllowWrite`), and nothing can be renamed out of it or into it. */
-function renameEntry(fromAbs: string, toAbs: string): void {
+/** Every rename of an entry of the vault, by plain names that the caller has checked: {@link renameGuarded}. */
+export function renameInVault(root: string, from: string, to: string, beforeRename?: BeforeRename): void {
     try {
-        renameWithRetrySync(fromAbs, toAbs)
+        renameGuarded(root, from, to, { freeName: rel => uniqueAssetPath(root, rel), trashRefusal: trashIsLink, beforeRename })
     } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'EXDEV' || !process.env.SANDBOX_RUNTIME) throw e
-        throw createError(
-            'EXDEV',
-            'this shell is sandboxed because the vault hides notes, so it cannot move files between these folders; call the bismuth_cli MCP tool with the same arguments',
-            409,
-        )
+        if (e instanceof RefusedMove && e.nowAt !== undefined) noteMoved(resolve(root, from), resolve(root, e.nowAt))
+        throw e
     }
 }
 
-/** How often an entry is put back before it is left aside: each time a script has to swap its folder in the same instant. */
-const PUT_BACK_TRIES = 5
-
-/** {@link renameEntry} from `from` in the vault to `trashPath`, and a look at where the entry is then. A script an
- *  agent runs can put a link in place of `.trash` between the check of it and the rename, and the entry would become a
- *  process definition that the daemon runs: it goes back to where it was, and this throws. */
-function renameToTrash(root: string, from: string, trashPath: string, beforeRename?: (to: string) => void): void {
-    const fromAbs = join(root, from)
-    const trashAbs = join(root, trashPath)
-    const stamped = basename(trashPath)
-    const entry = lstatSync(fromAbs, { bigint: true })
-    // a link is put back as a new one that leads to the same place
-    const link = entry.isSymbolicLink() ? linkText(fromAbs) : undefined
-    const isAt = (path: string): boolean => {
-        try {
-            const there = lstatSync(path, { bigint: true })
-            if (link !== undefined && there.isSymbolicLink()) return linkText(path).equals(link)
-            return there.dev === entry.dev && there.ino === entry.ino
-        } catch {
-            return false
-        }
-    }
-    const top = leadsTo(resolve(root))
-    const definitions = [ownDefinitions(root), ...knownDefinitions()]
-    /** The places among `folders`, and the protected one that `folder` leads to, that hold the entry as `name`. The
-     *  trash itself is none. */
-    const holding = (name: string, folders: string[], folder: string): string[] =>
-        [...folders, ...protectedPlace(root, folder)].filter(at => at !== join(top, '.trash') && isAt(join(at, name)))
-    /** The first of them that the entry is in once `rename` has run. A second name of the same file that was there
-     *  before, in `had`, is none. Whether the trash is a link then tells nothing: it may be a folder again already. */
-    const landsIn = (name: string, folders: string[], folder: string, had: string[], rename: () => void): string | undefined => {
-        const look = () => holding(name, folders, folder).find(at => !had.includes(at))
-        try {
-            rename()
-        } catch (e) {
-            // it may have failed halfway
-            const at = look()
-            if (at === undefined) throw e
-            return at
-        }
-        return look()
-    }
-    beforeRename?.(trashPath)
-    const before = holding(stamped, definitions, dirname(trashAbs))
-    let landed = landsIn(stamped, definitions, dirname(trashAbs), before, () => renameEntry(fromAbs, trashAbs))
-    // a script can put the name there first, as a second one of the same file, and then only the trash tells
-    if (!landed && before.length > 0 && !(isAt(trashAbs) && protectedPlace(root, dirname(trashAbs)).length === 0)) {
-        // two names of one file: the rename did nothing
-        if (isAt(fromAbs)) throw trashIsLink()
-        landed = before.at(-1)
-    }
-    if (!landed) return
-
-    // the daemon runs no file by this name, whatever happens to the folder that the entry goes back to; of a long name
-    // only the start is kept, or the disk would not take it
-    const asideName = `${crypto.randomUUID().slice(0, 8)}-${[...stamped].slice(0, 50).join('')}.refused`
-    const setAside = (path: string): string => {
-        const aside = join(dirname(path), asideName)
-        renameWithRetrySync(path, aside)
-        return aside
-    }
-    let aside = setAside(join(landed, stamped))
-    // a definition that the person deletes goes back among them
-    const isPersons = (folder: string) => from.startsWith('.daemon/processes/') || folder === join(top, dirname(from))
-    for (let i = 0; i < PUT_BACK_TRIES; i++) {
-        const back = uniqueAssetPath(root, from)
-        const backAbs = join(root, back)
-        beforeRename?.(back)
-        let astray: string | undefined
-        const places = [landed, ...definitions].filter(at => !isPersons(at))
-        const had = holding(basename(back), places, dirname(backAbs))
-        try {
-            astray = landsIn(basename(back), places, dirname(backAbs), had, () => putBack(aside, backAbs, entry.isFile(), link))
-        } catch (e) {
-            if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue
-            break // its folder is gone
-        }
-        if (astray && isPersons(astray)) astray = undefined
-        if (!astray) throw trashIsLink(back === from ? undefined : `${from} is now ${back}`)
-        aside = setAside(join(astray, basename(back)))
-    }
-    throw createError('EINVAL', `the trash of this vault was a link to files that decide what the daemon runs; ${from} is now ${aside}`, 409)
-}
-
-/** What the link at `path` holds, byte for byte: a name on the disk need not be text. */
-const linkText = (path: string): Buffer => readlinkSync(path, { encoding: 'buffer' })
-
-/** Renames `from` to `to`, where nothing is. A file that got there meanwhile stays: a rename would replace it. */
-function putBack(from: string, to: string, isFile: boolean, link: Buffer | undefined): void {
-    if (isFile || link !== undefined) {
-        try {
-            // some systems give a second name to what a link leads to, not to the link
-            if (link !== undefined) symlinkSync(link, to)
-            else linkSync(from, to)
-            unlinkSync(from)
-            return
-        } catch (e) {
-            if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw e
-            // a disk without hard links, or a system that lets this process make none
-        }
-    }
-    renameWithRetrySync(from, to)
-}
-
-/** The place `folder` leads to, when that is a protected one of any vault. */
-function protectedPlace(root: string, folder: string): string[] {
-    try {
-        return leadsToProtected(folder, root) ? [leadsTo(folder)] : []
-    } catch {
-        return []
-    }
+/** Removes a file of the app's own bookkeeping. It gets another name first, which tells whether it is the one meant: a
+ *  script can lead its folder to files that decide what the daemon runs. */
+function removeState(root: string, rel: string, beforeRename?: BeforeRename): void {
+    const there = lstatSync(join(root, rel), { throwIfNoEntry: false })
+    if (!there || there.isDirectory()) return
+    const gone = `${dirname(rel)}/.${crypto.randomUUID()}.gone`
+    renameInVault(root, rel, gone, beforeRename)
+    rmSync(join(root, gone), { force: true })
 }
 
 /** Sends to `.trash` what a person made that stands at a sidecar name of `to`, when the sidecar of `from` is
  *  about to take that name. Throws when it cannot. */
-function trashOrphans(root: string, from: string, to: string): void {
+function trashOrphans(root: string, from: string, to: string, beforeRename?: BeforeRename): void {
     for (const { from: f, to: t, kind } of sidecarPairs(from, to)) {
         const [fAbs, tAbs] = [join(root, f), join(root, t)]
         if (kind !== 'content' || !existsSync(tAbs) || sameFile(fAbs, tAbs)) continue
@@ -1074,7 +987,7 @@ function trashOrphans(root: string, from: string, to: string): void {
         checkTrash(root)
         const trashPath = stampedTrashPath(basename(t))
         mkdirSync(dirname(join(root, trashPath)), { recursive: true })
-        renameToTrash(root, t, trashPath)
+        renameInVault(root, t, trashPath, beforeRename)
     }
 }
 
@@ -1082,7 +995,7 @@ export function deleteEntry(
     root: string,
     path: string,
     asked?: string,
-    beforeRename?: (to: string) => void, // test seam: runs between the checks and each rename of the entry
+    beforeRename?: BeforeRename,
 ): { trashPath: string } {
     path = plainPath(root, path)
     const fromAbs = resolveInVault(root, path)
@@ -1104,10 +1017,10 @@ export function deleteEntry(
     mkdirSync(dirname(join(root, trashPath)), { recursive: true })
     // asked before it moves: a relative link leads nowhere from the trash
     const wasDir = statSync(fromAbs).isDirectory()
-    renameToTrash(root, path, trashPath, beforeRename)
+    renameInVault(root, path, trashPath, beforeRename)
     // Sidecars ride into the trash under the SAME stamped name, so a later restore
     // (moveEntry(trashPath, to)) carries them back to the restored path automatically.
-    carrySidecars(root, path, trashPath, wasDir)
+    carrySidecars(root, path, trashPath, wasDir, beforeRename)
     return { trashPath }
 }
 
@@ -1177,10 +1090,11 @@ export function checkMove(root: string, from: string, to: string): { fromAbs: st
         // case-only rename because toAbs IS fromAbs. Compare filesystem identity
         // (dev+ino), not the string, so that case is allowed while a genuine
         // collision (a distinct file already at the destination) still throws.
+        // A link is not the file it leads to: renamed over it, only the link would be left.
         let sameFile = false
         try {
-            const fromStat = statSync(fromAbs)
-            const toStat = statSync(toAbs)
+            const fromStat = lstatSync(fromAbs)
+            const toStat = lstatSync(toAbs)
             sameFile =
                 fromStat.dev === toStat.dev && fromStat.ino === toStat.ino
         } catch {
@@ -1197,23 +1111,23 @@ export function checkMove(root: string, from: string, to: string): { fromAbs: st
     return { fromAbs, toAbs }
 }
 
-export function moveEntry(root: string, from: string, to: string): void {
+export function moveEntry(root: string, from: string, to: string, beforeRename?: BeforeRename): void {
     ;[from, to] = [plainPath(root, from), plainPath(root, to)]
-    const { toAbs, fromAbs } = checkMove(root, from, to)
+    const { toAbs } = checkMove(root, from, to)
     checkFolder(root, from)
     checkFolder(root, to)
     checkPageFolders(root, from, to)
     mkdirSync(dirname(toAbs), { recursive: true })
-    renameEntry(fromAbs, toAbs)
+    renameInVault(root, from, to, beforeRename)
     // Ink that a file gone earlier left at the new name must not become this one's: where it cannot go to
     // the trash, the move is put back.
     try {
-        if (!statSync(toAbs).isDirectory()) trashOrphans(root, from, to)
+        if (!statSync(toAbs).isDirectory()) trashOrphans(root, from, to, beforeRename)
     } catch (e) {
-        renameWithRetrySync(toAbs, fromAbs)
+        renameInVault(root, to, from, beforeRename)
         throw e
     }
     // Image-markup sidecars follow their file (and restores carry them back — see
     // carrySidecars). Co-located .draw sidecars inside a moved directory moved with it already.
-    carrySidecars(root, from, to, statSync(toAbs).isDirectory())
+    carrySidecars(root, from, to, statSync(toAbs).isDirectory(), beforeRename)
 }

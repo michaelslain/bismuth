@@ -1,7 +1,9 @@
-import { describe, expect, test } from 'bun:test'
-import { readFileSync, readdirSync, statSync, rmSync } from 'node:fs'
+import { describe, expect, spyOn, test } from 'bun:test'
+import { chmodSync, lstatSync, readFileSync, readdirSync, statSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { open } from 'node:fs/promises'
 import { join } from 'node:path'
-import { writeFileAtomic, writeFileAtomicSync } from '../src/atomicWrite'
+import { replaceFileAtomic, tmpPath, writeFileAtomic, writeFileAtomicSync } from '../src/atomicWrite'
+import { writtenCovers } from '../src/daemonRuns/userWrites'
 import { tempDir } from './tempDirs'
 
 function scratch(): string {
@@ -59,5 +61,59 @@ describe('writeFileAtomic', () => {
         expect(readFileSync(f, 'utf8')).toMatch(/^v\d+$/)
         expect(readdirSync(dir)).toEqual(['c'])
         rmSync(dir, { recursive: true })
+    })
+})
+
+describe('the temp file of a save', () => {
+    test('has a name that tells nothing about the next one, in the form its readers know', () => {
+        const ends = Array.from({ length: 50 }, () => tmpPath('/v/a.md').split('.').at(-2)!)
+        expect(new Set(ends).size).toBe(50)
+        expect(ends.filter(n => /^\d+$/.test(n) && n.length < 8)).toEqual([])
+        expect(writtenCovers(new Set(['v/a.md']), tmpPath('v/a.md'))).toBe(true)
+    })
+
+    test.skipIf(process.platform === 'win32')('is not written through a link that was planted at the names a counter would give', async () => {
+        const dir = scratch()
+        const kept = join(scratch(), 'kept')
+        writeFileSync(kept, 'kept')
+        const key = tmpPath(join(dir, 'a.md')).split('/').at(-1)!.split('.')[1]
+        for (let i = 0; i < 300; i++) symlinkSync(kept, join(dir, `.${key}.${process.pid}.${i}.tmp`))
+        const f = join(dir, 'a.md')
+        writeFileAtomicSync(f, 'one')
+        await writeFileAtomic(f, 'two')
+        await replaceFileAtomic(f, 'three')
+        expect(readFileSync(kept, 'utf8')).toBe('kept')
+        expect(lstatSync(f).isSymbolicLink()).toBe(false)
+        expect(readFileSync(f, 'utf8')).toBe('three')
+    })
+
+    test.skipIf(process.platform === 'win32')('keeps the mode of a file, a read-only one included', async () => {
+        const f = join(scratch(), 'a.md')
+        for (const mode of [0o644, 0o600, 0o444]) {
+            writeFileSync(f, 'old')
+            chmodSync(f, mode)
+            await replaceFileAtomic(f, 'new')
+            expect(statSync(f).mode & 0o777).toBe(mode)
+            expect(readFileSync(f, 'utf8')).toBe('new')
+            rmSync(f)
+        }
+    })
+
+    test.skipIf(process.platform === 'win32')('is left out on a disk that refuses a mode, and the save still lands', async () => {
+        const f = join(scratch(), 'a.md')
+        writeFileSync(f, 'old')
+        const fh = await open(f)
+        const handle = Object.getPrototypeOf(fh)
+        await fh.close()
+        const refused = spyOn(handle, 'chmod').mockImplementation(async () => {
+            throw Object.assign(new Error('EPERM'), { code: 'EPERM' })
+        })
+        try {
+            await replaceFileAtomic(f, 'new')
+            expect(refused).toHaveBeenCalled()
+        } finally {
+            refused.mockRestore()
+        }
+        expect(readFileSync(f, 'utf8')).toBe('new')
     })
 })

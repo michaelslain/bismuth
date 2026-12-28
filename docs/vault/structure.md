@@ -174,7 +174,7 @@ Every function in `files.ts` that takes a relative path first runs it through `r
 | `readNote`, `writeNote` | Read or write UTF-8 text; `writeNote` creates parent folders |
 | `createEntry(root, path, kind)` | Create an empty file or folder; `EEXIST` (409) if it exists |
 | `deleteEntry(root, path)` | Move to `.trash/<ms>-<basename>` and return `{ trashPath }`; `ENOENT` (404) if missing |
-| `moveEntry(root, from, to)` | Rename atomically, creating the destination's parents; `EINVAL` for a move into itself, `ENOENT`, `EEXIST` |
+| `moveEntry(root, from, to)` | Rename atomically, creating the destination's parents; `EINVAL` for a move into itself, `ENOENT`, `EEXIST`, `RefusedMove` when a script swaps a folder meanwhile |
 | `resolveAsset(root, target)` | Resolve an embed target to an absolute path, or `null` |
 | `writeBinary`, `uniqueAssetPath` | Write bytes; pick a free ` 1`, ` 2`, ... suffixed path |
 | `listTemplates(root, folder)` | List `.md` files under a folder, sorted by path |

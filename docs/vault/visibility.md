@@ -338,7 +338,7 @@ These apply to the CLI's own dispatch and to the MCP `bismuth_cli` tool alike. T
   - The end of a cron run [puts definitions back](../daemon/crons-and-processes.md#what-a-cron-session-cannot-change) without following a link the run left.
 
   The settings and definitions of another vault are known by the paths `.settings` and `.daemon/processes`. Those of a vault listed in `vaults.json` are also known where a link of that vault keeps them under another name, and anywhere below a folder that is moved.
-  A delete is refused when a script swaps `.trash` for a link to process definitions during it. The file returns to its folder; if the script swaps that folder too, it stays under a name that ends in `.refused`, which the daemon does not run, and the message says where. For the companion note or ink of a deleted file, Bismuth's log says it.
+  A move, restore or delete is refused when a script swaps the folder of either end, `.trash` included, for a link while it runs. A definition or a settings file that was taken goes back, one that would be replaced stays, and your file returns to its folder. If the script swaps that folder too, the file stays under a name that ends in `.refused`, which the daemon does not run, and the message says where. For the companion note or ink of a moved or deleted file, Bismuth's log says it.
 - Folder arguments are checked.
   A folder that is an ancestor of a hidden note, an ancestor of a restricting `folderVisibility` key, or itself restricted is refused by path-scoped commands.
   `move "Vault Hidden" Pub` and `delete "Vault Hidden"` are refused.

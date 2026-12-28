@@ -1,10 +1,13 @@
 // Moving and deleting in a vault with links in it. A script an agent runs can leave them anywhere, and swap one for a
 // folder while the app works, so nothing may go through one to what decides what is hidden or what the daemon runs.
-import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
+import * as fs from 'node:fs'
+import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { deleteEntry, moveEntry } from '../src/files'
+import { deleteEntry, moveEntry, writeNote } from '../src/files'
+import type { BeforeRename } from '../src/guardedRename'
 import { deleteEntrySynced, moveEntrySynced } from '../src/gcal/moveSynced'
+import { manifestKey, readManifest, writeManifest } from '../src/gcal/manifest'
 import { holdNote } from '../src/noteWriteLock'
 import { isLinkToProtected, isStrayLink, leadsToProtected } from '../src/strayLink'
 import { makeVault, tempDir } from './helpers'
@@ -75,6 +78,33 @@ describe.skipIf(isWindows)('a folder with links to itself in it', () => {
         const from = Date.now()
         await moveEntrySynced(vault, 'F', 'G')
         expect(Date.now() - from).toBeLessThan(3000)
+    })
+
+    test('waits for a write by a name past those it holds, and not for a lock that was left', async () => {
+        const vault = vaultWith({ 'F/sub/x.md': 'start\n' })
+        for (let i = 0; i < 1000; i++) writeFileSync(join(vault, `F/sub/${i}.png`), '')
+        for (let i = 0; i < 100; i++) symlinkSync(join(vault, 'F/sub'), join(vault, `F/${i}`))
+        mkdirSync(join(vault, '.daemon/locks'), { recursive: true })
+        const left = join(vault, '.daemon/locks/.0123456789abcdef.lock')
+        writeFileSync(left, '1 gone')
+        utimesSync(left, new Date(0), new Date(0))
+        // the links are looked through in the order the disk lists them, so the last is past what is held
+        const inside = `F/${readdirSync(join(vault, 'F')).filter(n => n !== 'sub').at(-1)}/x.md`
+        const started = Promise.withResolvers<void>()
+        const release = Promise.withResolvers<void>()
+        const write = holdNote(vault, inside, async () => {
+            started.resolve()
+            await release.promise
+            await writeNote(vault, inside, 'written\n')
+        })
+        await started.promise
+        const move = moveEntrySynced(vault, 'F', 'G')
+        await Bun.sleep(100)
+        expect(existsSync(join(vault, 'F'))).toBe(true)
+        release.resolve()
+        await Promise.all([write, move])
+        expect(existsSync(join(vault, 'F'))).toBe(false)
+        expect(readFileSync(join(vault, 'G/sub/x.md'), 'utf8')).toBe('written\n')
     })
 
     for (const [name, inside] of [['itself', 'F/sub/x.md'], ['a folder elsewhere', 'F/away/x.md'], ['it by a second name', 'F/other/x.md'], ['a folder elsewhere by a second name', 'F/again/x.md'], ['a folder elsewhere through two links', 'F/other/away/x.md']] as const)
@@ -364,7 +394,7 @@ describe.skipIf(isWindows)('a trash swapped for a link just before the rename', 
             renameSync(join(vault, at), join(vault, `${at}-aside`))
             symlinkSync(definitions, join(vault, at))
         }
-        expect(() => deleteEntry(vault, 'Open/mail.md', undefined, to => to.startsWith('.trash/') && swap('.trash'))).toThrow('is a link')
+        expect(() => deleteEntry(vault, 'Open/mail.md', undefined, to => void (to.startsWith('.trash/') && swap('.trash')))).toThrow('is a link')
         expect(readlinkSync(join(vault, 'Open/mail.md'))).toBe(join(vault, 'Notes/n.md'))
         expect(readdirSync(definitions)).toEqual(['mail.md'])
         unlinkSync(join(vault, '.trash'))
@@ -455,5 +485,470 @@ describe.skipIf(isWindows)('a trash swapped for a link just before the rename', 
             moveEntry(vault, trashPath, '.daemon/processes/c.md')
             expect(readdirSync(join(vault, at)).sort(), basename(at)).toEqual(['c.md', 'mail.md'])
         }
+    })
+})
+
+for (const lasts of [true, false]) describe.skipIf(isWindows)(`a folder swapped for a link just before the rename${lasts ? '' : ', and back right after it'}`, () => {
+    /** Leads the folder `at` to `to` from the first rename to `when` on. */
+    const swapAt = (vault: string, at: string, to: string, when: (name: string) => boolean = () => true) => (name: string) => {
+        if (!when(name) || lstatSync(join(vault, at)).isSymbolicLink()) return
+        renameSync(join(vault, at), join(vault, `${at}-aside`))
+        symlinkSync(join(vault, to), join(vault, at))
+        return lasts ? undefined : () => back(vault, at)
+    }
+    const back = (vault: string, at: string) => {
+        if (!lstatSync(join(vault, at)).isSymbolicLink()) return
+        unlinkSync(join(vault, at))
+        renameSync(join(vault, `${at}-aside`), join(vault, at))
+    }
+    const SETTINGS = 'a: 1\n'
+    const intact = (vault: string) => {
+        expect(readFileSync(join(vault, '.settings'), 'utf8')).toBe(SETTINGS)
+        expect(readdirSync(join(vault, '.daemon/processes'))).toEqual(['mail.md'])
+        expect(readFileSync(join(vault, '.daemon/processes/mail.md'), 'utf8')).toBe(PROCESS)
+        expect(readdirSync(vault).filter(n => /\.(kept|refused|gone)$/.test(n))).toEqual([])
+    }
+    const swappable = () => vaultWith({ '.trash/0-x.md': 'x', 'Open/mail.md': 'a note', 'Open/.settings': 'mine', 'Open/processes/p.md': 'p', 'Else/n.md': 'n' })
+
+    for (const [name, to] of [['mail.md', '.daemon/processes'], ['.settings', '.'], ['processes', '.daemon']] as const)
+        test(`takes no ${name} of the person’s away`, () => {
+            for (const act of [
+                (v: string, swap: BeforeRename) => deleteEntry(v, `Open/${name}`, undefined, swap),
+                (v: string, swap: BeforeRename) => moveEntry(v, `Open/${name}`, 'Else/taken', swap),
+            ]) {
+                const vault = swappable()
+                expect(() => act(vault, swapAt(vault, 'Open', to))).toThrow('Open was replaced')
+                back(vault, 'Open')
+                intact(vault)
+                expect(readdirSync(join(vault, 'Open')).sort()).toEqual(['.settings', 'evil.md', 'mail.md', 'processes'])
+                expect(readdirSync(join(vault, '.trash'))).toEqual(['0-x.md'])
+                expect(readdirSync(join(vault, 'Else'))).toEqual(['n.md'])
+                // and it goes once the folder is itself again
+                act(vault, () => {})
+                intact(vault)
+            }
+        })
+
+    for (const [name, to] of [['mail.md', '.daemon/processes'], ['.settings', '.']] as const)
+        test(`has no ${name} of the person’s replaced by a file that is moved or restored`, () => {
+            for (const from of [`Open/${name}`, `.trash/1-${name}`]) {
+                const vault = swappable()
+                writeFileSync(join(vault, from), 'evil')
+                expect(() => moveEntry(vault, from, `Else/${name}`, swapAt(vault, 'Else', to))).toThrow('Else was led to files')
+                back(vault, 'Else')
+                intact(vault)
+                expect(readFileSync(join(vault, from), 'utf8')).toBe('evil')
+                moveEntry(vault, from, `Else/${name}`)
+                intact(vault)
+            }
+        })
+
+    test('has no definition replaced, and none made, when the script swaps the file as well', () => {
+        const evil = (vault: string, at: string, swap: BeforeRename): BeforeRename => to => {
+            writeFileSync(join(vault, 'Else/.evil'), 'evil')
+            renameSync(join(vault, 'Else/.evil'), join(vault, at))
+            return swap(to)
+        }
+        for (const act of ['move', 'delete']) {
+            const vault = vaultWith({ '.trash/0-x.md': 'x', 'Open/mail.md': 'a note', 'Else/n.md': 'n', 'To/n.md': 'n' })
+            const swap = evil(vault, 'Open/mail.md', swapAt(vault, act === 'move' ? 'To' : '.trash', '.daemon/processes'))
+            expect(() => (act === 'move' ? moveEntry(vault, 'Open/mail.md', 'To/mail.md', swap) : deleteEntry(vault, 'Open/mail.md', undefined, swap)), act).toThrow('decide what the daemon runs')
+            intact(vault)
+        }
+    })
+
+    test('has no definition replaced when the script swaps the file for the rename alone', () => {
+        const vault = vaultWith({ 'Open/mail.md': 'a note', 'Else/evil': 'evil', 'To/n.md': 'n' })
+        const swap = swapAt(vault, 'To', '.daemon/processes')
+        const both: BeforeRename = to => {
+            if (!existsSync(join(vault, 'Else/evil'))) return
+            renameSync(join(vault, 'Open/mail.md'), join(vault, 'Else/note'))
+            renameSync(join(vault, 'Else/evil'), join(vault, 'Open/mail.md'))
+            const undo = swap(to)
+            return () => {
+                renameSync(join(vault, 'Else/note'), join(vault, 'Open/mail.md'))
+                undo?.()
+            }
+        }
+        expect(() => moveEntry(vault, 'Open/mail.md', 'To/mail.md', both)).toThrow('decide what the daemon runs')
+        intact(vault)
+        expect(readFileSync(join(vault, 'Open/mail.md'), 'utf8')).toBe('a note')
+    })
+
+    for (const [name, to] of [['mail.md', '.daemon/processes'], ['processes', '.daemon']] as const)
+        test(`gives a script no way to write to a definition by a second name of it: ${name}`, () => {
+            const vault = swappable()
+            const taken = name === 'mail.md' ? 'Else/taken' : 'Else/taken/mail.md'
+            // what the script does while the definition is where it can write
+            const tamper: BeforeRename = to_ => {
+                const after = swapAt(vault, 'Open', to)(to_)
+                return () => {
+                    linkSync(join(vault, taken), join(vault, 'mine'))
+                    writeFileSync(join(vault, 'mine'), 'evil')
+                    if (name === 'processes') writeFileSync(join(vault, 'Else/taken/new.md'), 'evil')
+                    after?.()
+                }
+            }
+            expect(() => moveEntry(vault, `Open/${name}`, 'Else/taken', tamper)).toThrow('Open was replaced')
+            writeFileSync(join(vault, 'mine'), 'evil again')
+            const definitions = join(vault, '.daemon/processes')
+            expect(readdirSync(definitions).filter(n => n.endsWith('.md'))).toEqual(['mail.md'])
+            expect(readFileSync(join(definitions, 'mail.md'), 'utf8')).toBe(PROCESS)
+        })
+
+    test('trusts no copy that lies where a script can write', () => {
+        const vault = swappable()
+        const swap = swapAt(vault, 'Else', '.')
+        const tamper: BeforeRename = to => {
+            for (const n of readdirSync(vault).filter(n => n.endsWith('.kept'))) writeFileSync(join(vault, n), 'evil')
+            return swap(to)
+        }
+        expect(() => moveEntry(vault, 'Open/.settings', 'Else/.settings', tamper)).toThrow('was led to files')
+        intact(vault)
+    })
+
+    test('puts no new definition among the person’s', () => {
+        const vault = swappable()
+        expect(() => moveEntry(vault, 'Open/evil.md', 'Else/evil.md', swapAt(vault, 'Else', '.daemon/processes'))).toThrow('Else was led to files')
+        intact(vault)
+        expect(readFileSync(join(vault, 'Open/evil.md'), 'utf8')).toBe(PROCESS)
+    })
+
+    test('keeps a definition that is a link', () => {
+        const vault = swappable()
+        renameSync(join(vault, '.daemon/processes/mail.md'), join(vault, 'Else/real.md'))
+        symlinkSync('../../Else/real.md', join(vault, '.daemon/processes/mail.md'))
+        expect(() => moveEntry(vault, 'Open/mail.md', 'Else/mail.md', swapAt(vault, 'Else', '.daemon/processes'))).toThrow('was led to files')
+        back(vault, 'Else')
+        expect(readlinkSync(join(vault, '.daemon/processes/mail.md'))).toBe('../../Else/real.md')
+    })
+
+    test('says where another file is that it cannot put back', () => {
+        const vault = swappable()
+        writeFileSync(join(vault, 'Open/n.md'), 'other')
+        const run = () => moveEntry(vault, 'Open/n.md', 'Notes/m.md', swapAt(vault, 'Open', 'Else'))
+        expect(run).toThrow(lasts ? 'nothing was moved' : 'another file of that name is now Notes/m.md')
+        back(vault, 'Open')
+        expect(readFileSync(join(vault, 'Open/n.md'), 'utf8')).toBe('other')
+        expect(readFileSync(join(vault, lasts ? 'Else/n.md' : 'Notes/m.md'), 'utf8')).toBe('n')
+    })
+
+    test('the person’s own definitions leave under their own names', () => {
+        for (const [from, to] of [
+            ['.daemon/processes/mail.md', 'Else/mail.md'],
+            ['.daemon/processes/mail.md', '.daemon/processes/off/mail.md'],
+            ['.daemon/processes/mail.md', 'Else/Mail.md'],
+            ['.daemon/processes', 'Else/processes'],
+            ['.daemon/processes', 'Else/Processes'],
+            ['.settings', 'Else/.settings'],
+        ] as const) {
+            const vault = swappable()
+            moveEntry(vault, from, to)
+            expect([existsSync(join(vault, from)), existsSync(join(vault, to))], `${from} to ${to}`).toEqual([false, true])
+        }
+        // kept outside, and with the way there led to those of another vault
+        const vault = vaultWith({ 'Else/n.md': 'n', 'Defs/x.md': 'x' })
+        link(vault, '.daemon/processes', realpathSync(makeVault({ 'mail.md': PROCESS })))
+        moveEntry(vault, '.daemon/processes/mail.md', 'Else/mail.md')
+        expect(readdirSync(join(vault, '.daemon/processes'))).toEqual([])
+        const other = vaultWith()
+        const own = swappable()
+        register(other)
+        const swap = swapAt(own, 'Else', 'nowhere')
+        expect(() =>
+            moveEntry(own, '.daemon/processes/mail.md', 'Else/mail.md', to => {
+                const undo = swap(to)
+                if (lstatSync(join(own, 'Else')).isSymbolicLink()) link(own, 'Else', join(other, '.daemon/processes'))
+                return undo
+            }),
+        ).toThrow('nothing was moved')
+        intact(own)
+        intact(other)
+    })
+
+    test('a disk that takes no more text costs no definition of a folder that comes back', () => {
+        const vault = swappable()
+        writeFileSync(join(vault, '.daemon/processes/post.md'), PROCESS)
+        const write = writeFileSync
+        const full = spyOn(fs, 'writeFileSync').mockImplementation(((path: fs.PathOrFileDescriptor, ...rest: [string]) => {
+            if (typeof path !== 'number') return write(path, ...rest)
+            throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' })
+        }) as typeof writeFileSync)
+        try {
+            expect(() => moveEntry(vault, 'Open/processes', 'Else/taken', swapAt(vault, 'Open', '.daemon'))).toThrow('nothing was moved')
+        } finally {
+            full.mockRestore()
+        }
+        expect(readdirSync(join(vault, '.daemon/processes')).sort()).toEqual(['mail.md', 'post.md'])
+        expect(readFileSync(join(vault, '.daemon/processes/mail.md'), 'utf8')).toBe(PROCESS)
+    })
+
+    test('a definition that a script has a second name of does not come back on a full disk', () => {
+        const vault = swappable()
+        const write = writeFileSync
+        const swap = swapAt(vault, 'Open', '.daemon')
+        const full = spyOn(fs, 'writeFileSync').mockImplementation(((path: fs.PathOrFileDescriptor, ...rest: [string]) => {
+            if (typeof path !== 'number') return write(path, ...rest)
+            throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' })
+        }) as typeof writeFileSync)
+        try {
+            expect(() =>
+                moveEntry(vault, 'Open/processes', 'Else/taken', to => {
+                    const undo = swap(to)
+                    return () => {
+                        if (!existsSync(join(vault, 'Else/second'))) linkSync(join(vault, 'Else/taken/mail.md'), join(vault, 'Else/second'))
+                        undo?.()
+                    }
+                }),
+            ).toThrow('could not be written again')
+        } finally {
+            full.mockRestore()
+        }
+        expect(existsSync(join(vault, '.daemon/processes/mail.md'))).toBe(false)
+    })
+
+    test('a full disk leaves the text of both definitions when source and destination lead to two vaults', () => {
+        const vault = swappable()
+        const other = vaultWith({ '.daemon/processes/mail.md': 'of the other' })
+        register(vault, other)
+        linkSync(join(other, '.daemon/processes/mail.md'), join(other, 'second'))
+        const write = writeFileSync
+        const full = spyOn(fs, 'writeFileSync').mockImplementation(((path: fs.PathOrFileDescriptor, ...rest: [string]) => {
+            if (typeof path !== 'number') return write(path, ...rest)
+            throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' })
+        }) as typeof writeFileSync)
+        let error: Error | undefined
+        try {
+            moveEntry(vault, 'Open/mail.md', 'Else/mail.md', () => {
+                for (const [at, to] of [['Open', other], ['Else', vault]] as const) {
+                    renameSync(join(vault, at), join(vault, `${at}-aside`))
+                    symlinkSync(join(to, '.daemon/processes'), join(vault, at))
+                }
+            })
+        } catch (e) {
+            error = e as Error
+        } finally {
+            full.mockRestore()
+        }
+        const kept = [...(error?.message ?? '').matchAll(/its text is in (\S+\.kept)/g)].map(([, path]) => readFileSync(path!, 'utf8'))
+        expect(kept.sort()).toEqual([PROCESS, 'of the other'])
+        expect(existsSync(join(vault, '.daemon/processes/mail.md'))).toBe(false)
+        expect(readFileSync(join(vault, 'Open-aside/mail.md'), 'utf8')).toBe('a note')
+    })
+
+    for (const isStuck of [false, true])
+        test(`a note that gets no other name among the definitions ${isStuck ? 'and cannot leave them is told of' : 'still comes back'}`, () => {
+            const vault = swappable()
+            const fail = (is: (to: string) => boolean, real: (from: string, to: string) => void) => (from: string, to: string) => {
+                if (is(to)) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' })
+                real(from, to)
+            }
+            const isBack = (to: string) => isStuck && to.includes('/Open/')
+            const [rename, second] = [renameSync, linkSync]
+            const spies = [
+                spyOn(fs, 'renameSync').mockImplementation(fail(to => to.endsWith('.refused') || isBack(to), rename) as typeof renameSync),
+                spyOn(fs, 'linkSync').mockImplementation(fail(isBack, second) as typeof linkSync),
+            ]
+            let error: Error | undefined
+            try {
+                moveEntry(vault, 'Open/mail.md', 'Else/mail.md', swapAt(vault, 'Else', '.daemon/processes'))
+            } catch (e) {
+                error = e as Error
+            } finally {
+                for (const spy of spies) spy.mockRestore()
+            }
+            if (!isStuck) {
+                expect(error?.message).toContain('nothing was moved')
+                expect(readFileSync(join(vault, 'Open/mail.md'), 'utf8')).toBe('a note')
+                intact(vault)
+                return
+            }
+            expect(error?.message).toContain('Open/mail.md is now ')
+            expect(readFileSync(error!.message.split('its text is in ')[1]!, 'utf8')).toBe(PROCESS)
+        })
+
+    test('a disk that takes no more text costs neither the note nor the definition', () => {
+        const vault = swappable()
+        const write = writeFileSync
+        const full = spyOn(fs, 'writeFileSync').mockImplementation(((path: fs.PathOrFileDescriptor, ...rest: [string]) => {
+            if (typeof path !== 'number') return write(path, ...rest)
+            write(path, 'par')
+            throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' })
+        }) as typeof writeFileSync)
+        let error: Error | undefined
+        try {
+            moveEntry(vault, 'Open/mail.md', 'Else/mail.md', swapAt(vault, 'Else', '.daemon/processes'))
+        } catch (e) {
+            error = e as Error
+        } finally {
+            full.mockRestore()
+        }
+        expect(error?.message).toContain('could not be written again, and its text is in ')
+        expect(readFileSync(join(vault, 'Open/mail.md'), 'utf8')).toBe('a note')
+        expect(readFileSync(error!.message.split('its text is in ')[1]!, 'utf8')).toBe(PROCESS)
+        expect(existsSync(join(vault, '.daemon/processes/mail.md'))).toBe(false)
+    })
+
+    test('writes definitions again that a script took on from where the rename put them', () => {
+        const vault = swappable()
+        const swap = swapAt(vault, 'Open', '.daemon', to => to.startsWith('.trash/'))
+        expect(() =>
+            deleteEntry(vault, 'Open/processes', undefined, to => {
+                const undo = swap(to)
+                return () => {
+                    renameSync(join(vault, to), join(vault, 'Else/taken'))
+                    undo?.()
+                }
+            }),
+        ).toThrow('was taken away')
+        intact(vault)
+    })
+
+    test('a script writes to no definition through a file it opened while the folder was away', () => {
+        const vault = swappable()
+        const swap = swapAt(vault, 'Open', '.daemon')
+        let open = -1
+        expect(() =>
+            moveEntry(vault, 'Open/processes', 'Else/taken', to => {
+                const undo = swap(to)
+                return () => {
+                    if (open === -1) open = openSync(join(vault, 'Else/taken/mail.md'), 'r+')
+                    undo?.()
+                }
+            }),
+        ).toThrow('nothing was moved')
+        writeSync(open, 'evil', 0)
+        closeSync(open)
+        intact(vault)
+    })
+
+    test('a save in the last moment does not stop a move', () => {
+        const vault = swappable()
+        moveEntry(vault, 'Open/mail.md', 'Else/m.md', () => {
+            writeFileSync(join(vault, 'Open/.new'), 'saved')
+            renameSync(join(vault, 'Open/.new'), join(vault, 'Open/mail.md'))
+        })
+        expect(readFileSync(join(vault, 'Else/m.md'), 'utf8')).toBe('saved')
+    })
+
+    test('a picture takes no definition along that is its companion note by a second name', () => {
+        for (const act of [
+            (v: string, swap: BeforeRename) => deleteEntry(v, 'Open/a.png', undefined, swap),
+            (v: string, swap: BeforeRename) => moveEntry(v, 'Open/a.png', 'Else/b.png', swap),
+        ]) {
+            const vault = vaultWith({ '.trash/0-x.md': 'x', 'Open/a.png': 'png', 'Open/a.png.md': PROCESS, 'Else/n.md': 'n' })
+            const definitions = join(vault, '.daemon/processes')
+            linkSync(join(vault, 'Open/a.png.md'), join(definitions, 'a.png.md'))
+            act(vault, swapAt(vault, 'Open', '.daemon/processes', n => n.endsWith('.png.md')))
+            expect(readdirSync(definitions).sort()).toEqual(['a.png.md', 'mail.md'])
+            back(vault, 'Open')
+            expect(existsSync(join(vault, 'Open/a.png'))).toBe(false)
+            expect(readFileSync(join(vault, 'Open/a.png.md'), 'utf8')).toBe(PROCESS)
+        }
+    })
+
+    test('a page drops no definition when the folder of its triggers is swapped', () => {
+        const vault = vaultWith({ '.trash/0-x.md': 'x', '.daemon/pages/mail.md.md': 'page', '.daemon/pages/.triggers/mail.md': 'go' })
+        deleteEntry(vault, '.daemon/pages/mail.md.md', undefined, swapAt(vault, '.daemon/pages/.triggers', '.daemon/processes', n => n.endsWith('.gone')))
+        intact(vault)
+    })
+
+    test('a delete fails when the trash is a folder that holds a second name of the file', () => {
+        const vault = swappable()
+        const swap = (to: string) => {
+            renameSync(join(vault, '.trash'), join(vault, 'trash-aside'))
+            mkdirSync(join(vault, '.trash'))
+            linkSync(join(vault, 'Open/mail.md'), join(vault, to))
+        }
+        expect(() => deleteEntry(vault, 'Open/mail.md', undefined, swap)).toThrow('nothing was moved')
+        expect(readFileSync(join(vault, 'Open/mail.md'), 'utf8')).toBe('a note')
+    })
+
+    test('a link is not moved over the note it leads to', () => {
+        const vault = vaultWith({ 'Notes/n.md': 'the note' })
+        link(vault, 'L.md', 'Notes/n.md')
+        expect(() => moveEntry(vault, 'L.md', 'Notes/n.md')).toThrow('already exists')
+        expect(readFileSync(join(vault, 'Notes/n.md'), 'utf8')).toBe('the note')
+    })
+})
+
+describe.skipIf(isWindows)('an entry that comes back beside another after a refused delete or move', () => {
+    /** Leads the folder of `to` to the definitions, and has `taken` made at the old name once the entry has left it. */
+    const refuse = (vault: string, from: string, taken: () => void) => (to: string) => {
+        if (to === from) return void (existsSync(join(vault, from)) || taken())
+        const at = dirname(to)
+        if (at === dirname(from) || lstatSync(join(vault, at)).isSymbolicLink()) return
+        renameSync(join(vault, at), join(vault, `${at}-aside`))
+        symlinkSync(join(vault, '.daemon/processes'), join(vault, at))
+    }
+    const acts = [
+        ['delete', (v: string, at: string, beforeRename: BeforeRename) => deleteEntrySynced(v, at, { beforeRename })],
+        ['move', (v: string, at: string, beforeRename: BeforeRename) => moveEntrySynced(v, at, `Else/${basename(at)}`, { beforeRename })],
+    ] as const
+
+    for (const [name, act] of acts) {
+        test(`keeps its Google sync state: ${name}`, async () => {
+            const vault = vaultWith({ '.trash/0-x.md': 'x', 'Else/n.md': 'n', 'Open/cal.base.jsonl': '{"view":"calendar"}\n' })
+            const synced = { links: { g1: { bismuthId: 'row-1' } }, syncToken: 'tok', calendarId: 'cal-1' }
+            writeManifest({ bases: { [manifestKey(vault, 'Open/cal.base.jsonl')]: synced } })
+            const taken = () => writeFileSync(join(vault, 'Open/cal.base.jsonl'), '{"view":"table"}\n')
+            const e = await act(vault, 'Open/cal.base.jsonl', refuse(vault, 'Open/cal.base.jsonl', taken)).catch(e => e)
+            expect(String(e)).toContain('Open/cal.base.jsonl is now Open/cal 1.base.jsonl')
+            expect(readFileSync(join(vault, 'Open/cal 1.base.jsonl'), 'utf8')).toContain('calendar')
+            expect(readManifest().bases).toEqual({ [manifestKey(vault, 'Open/cal 1.base.jsonl')]: synced })
+        })
+
+        test(`stays as hidden as it was: ${name}`, async () => {
+            const vault = vaultWith({ '.trash/0-x.md': 'x', 'Else/n.md': 'n', 'Open/Priv/n.md': 'n', '.settings': 'folderVisibility:\n  Open/Priv: hidden\n' })
+            const e = await act(vault, 'Open/Priv', refuse(vault, 'Open/Priv', () => mkdirSync(join(vault, 'Open/Priv')))).catch(e => e)
+            expect(String(e)).toContain('Open/Priv is now Open/Priv 1')
+            const settings = readFileSync(join(vault, '.settings'), 'utf8')
+            expect(settings).toContain('  Open/Priv: hidden\n')
+            expect(settings).toContain('  Open/Priv 1: hidden\n')
+        })
+    }
+
+    test('keeps its state when only the ink left at its new name is refused', async () => {
+        const vault = vaultWith({ '.trash/0-x.md': 'x', 'Else/n.md': 'n', 'Open/cal.base.jsonl': '{"view":"calendar"}\n', 'Open/cal.base.jsonl.draw': 'ink', 'Else/cal.base.jsonl.draw': 'old ink' })
+        const synced = { links: { g1: { bismuthId: 'row-1' } }, syncToken: 'tok', calendarId: 'cal-1' }
+        writeManifest({ bases: { [manifestKey(vault, 'Open/cal.base.jsonl')]: synced } })
+        const ink = 'Else/cal.base.jsonl.draw'
+        const beforeRename = (to: string) => {
+            if (to.startsWith('.trash/')) {
+                renameSync(join(vault, '.trash'), join(vault, 'trash-aside'))
+                symlinkSync(join(vault, '.daemon/processes'), join(vault, '.trash'))
+            } else if (to === ink && !existsSync(join(vault, to))) writeFileSync(join(vault, to), 'taken')
+        }
+        const e = await moveEntrySynced(vault, 'Open/cal.base.jsonl', 'Else/cal.base.jsonl', { beforeRename }).catch(e => e)
+        expect(String(e)).toContain(`${ink} is now`)
+        expect(existsSync(join(vault, 'Open/cal.base.jsonl'))).toBe(true)
+        expect(readManifest().bases).toEqual({ [manifestKey(vault, 'Open/cal.base.jsonl')]: synced })
+    })
+})
+
+describe.skipIf(isWindows)('what the person may still do', () => {
+    test('move and delete the definitions of a .daemon kept elsewhere', () => {
+        const vault = vaultWith()
+        const away = realpathSync(tempDir('linked-moves-away-'))
+        renameSync(join(vault, '.daemon'), join(away, 'dot'))
+        symlinkSync(join(away, 'dot'), join(vault, '.daemon'))
+        moveEntry(vault, '.daemon/processes', '.daemon/old')
+        moveEntry(vault, '.daemon/old', '.daemon/processes')
+        expect(readFileSync(join(vault, '.daemon/processes/mail.md'), 'utf8')).toBe(PROCESS)
+        deleteEntry(vault, '.daemon/processes')
+        expect(existsSync(join(away, 'dot/processes'))).toBe(false)
+    })
+
+    test('two folders with too many linked names are moved at once', async () => {
+        const vault = vaultWith({ 'F/sub/x.md': 'x', 'G/sub/x.md': 'x' })
+        for (const f of ['F', 'G']) {
+            for (let i = 0; i < 1000; i++) writeFileSync(join(vault, `${f}/sub/${i}.png`), '')
+            for (let i = 0; i < 100; i++) symlinkSync(join(vault, `${f}/sub`), join(vault, `${f}/${i}`))
+        }
+        const from = Date.now()
+        const other = holdNote(vault, 'Open/evil.md', () => Bun.sleep(300))
+        await Bun.sleep(20)
+        await Promise.all([moveEntrySynced(vault, 'F', 'F2'), moveEntrySynced(vault, 'G', 'G2'), other])
+        expect(Date.now() - from).toBeLessThan(4000)
     })
 })

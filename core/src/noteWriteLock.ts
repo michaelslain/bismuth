@@ -14,7 +14,7 @@
 import { getFileAccess } from './fileAccess'
 
 /** Where the lock files live, vault-relative. `.daemon/*` is outside the backup and the watcher. */
-const NOTE_LOCK_DIR = '.daemon/locks'
+export const NOTE_LOCK_DIR = '.daemon/locks'
 
 /** How often a running holder renews its lock file, well inside the 10 s after which another
  *  process takes a lock over as its holder's. A machine asleep renews nothing, which is the case
@@ -52,7 +52,7 @@ export function vaultRelative(root: string, rel: string): string {
 
 /** Two 32-bit FNV-1a hashes of `s` (different seeds) as 16 hex digits: a lock file name with no
  *  path in it, the same in every process. A collision only has two notes share a lock. */
-function lockFileName(s: string): string {
+export function lockFileName(s: string): string {
     let a = 0x811c9dc5
     let b = 0x01000193 ^ 0x5bd1e995
     for (let i = 0; i < s.length; i++) {

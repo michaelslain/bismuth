@@ -48,7 +48,7 @@ import { AppError } from '../error'
 import { holdNote } from '../noteWriteLock'
 import { DAEMON_PAGE_RE } from '../daemonPages'
 import { binaryForCompanion } from '../fileKinds'
-import { sidecarPairs } from '../files'
+import { renameInVault, sidecarPairs } from '../files'
 import { checkOutsideWrite } from '../outsideWrite'
 import { manifestKey, movedSyncPairs, readManifest } from '../gcal/manifest'
 import { deleteEntrySynced, deleteHeldEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
@@ -748,13 +748,18 @@ async function moveItem(job: Job, it: Item, to: Item): Promise<'ok' | LeftReason
     try {
         for (const p of pairs) {
             await mkdir(dirname(join(vault, p.to)), { recursive: true })
-            await rename(join(vault, p.from), join(vault, p.to))
+            renameInVault(vault, p.from, p.to)
             moved.push(p)
         }
         await moveEntrySynced(vault, it.disk, to.rel)
     } catch (e) {
         for (const p of moved.reverse())
-            if (!(await present(vault, p.from))) await rename(join(vault, p.to), join(vault, p.from)).catch(() => {})
+            if (!(await present(vault, p.from)))
+                try {
+                    renameInVault(vault, p.to, p.from)
+                } catch (err) {
+                    console.error(`[undo] ${p.from} stays at ${p.to}`, err)
+                }
         throw e
     }
     it.carried = pairs.filter(p => !p.from.startsWith('.daemon/pages/.')).flatMap(p => [p.from, p.to])

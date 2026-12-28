@@ -6,7 +6,7 @@ import { constants, existsSync, realpathSync, writeFileSync, renameSync, unlinkS
 import { chmod, copyFile, link, lstat, open, rename as fsRename, stat, unlink } from 'node:fs/promises'
 import { createError } from './error'
 import { basename, dirname, join } from 'node:path'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { checkOutsideWrite } from './outsideWrite'
 
 export type AtomicWriteOptions = {
@@ -17,8 +17,6 @@ export type AtomicWriteOptions = {
      *  follow each other also survive a power cut in that order. */
     sync?: boolean
 }
-
-let seq = 0
 
 // Windows refuses a rename over a file another process holds open, for a moment: a virus scanner,
 // the search indexer, a reader mid-read. It reports EPERM (sometimes EACCES or EBUSY). The hold is
@@ -82,11 +80,12 @@ export function tmpKey(name: string): string {
     return createHash('sha1').update(name.normalize('NFC').toUpperCase()).digest('hex').slice(0, 16)
 }
 
-/** Unique per pid + call, so concurrent writes to one file in one process never share a tmp. Dot-prefixed in
- *  the destination's directory, so the vault tree walk (which skips dot-entries) never lists a tmp file. Short
- *  whatever the file is called, so a name as long as the disk allows can still be saved. */
+/** Random, so concurrent writes to one file never share a tmp and no script can put a link at the name first.
+ *  Dot-prefixed in the destination's directory, so the vault tree walk (which skips dot-entries) never lists a tmp
+ *  file. Short whatever the file is called, so a name as long as the disk allows can still be saved. In digits:
+ *  `daemonRuns/userWrites.ts` and the doctor know a tmp file by its form. */
 export function tmpPath(file: string): string {
-    return join(dirname(file), `.${tmpKey(basename(file))}.${process.pid}.${seq++}.tmp`)
+    return join(dirname(file), `.${tmpKey(basename(file))}.${process.pid}.${randomBytes(8).readBigUInt64BE()}.tmp`)
 }
 
 export function writeFileAtomicSync(
@@ -97,11 +96,7 @@ export function writeFileAtomicSync(
     checkOutsideWrite(file, { replaces: true, own: true })
     const tmp = tmpPath(file)
     try {
-        writeFileSync(
-            tmp,
-            data,
-            opts.mode === undefined ? undefined : { mode: opts.mode },
-        )
+        writeFileSync(tmp, data, { mode: opts.mode, flag: 'wx' })
         renameWithRetrySync(tmp, file)
     } catch (e) {
         try {
@@ -113,10 +108,26 @@ export function writeFileAtomicSync(
     }
 }
 
-async function writeTmp(tmp: string, data: string | Uint8Array, opts: AtomicWriteOptions): Promise<void> {
-    const fh = await open(tmp, 'w', opts.mode)
+/** Opens a tmp file made here again, and nothing that a script has put in its place: a link is not followed. */
+const TMP_AGAIN = constants.O_WRONLY | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0)
+
+/** Sets the mode of a tmp file made here, no link followed. Windows changes it by name. */
+async function chmodTmp(tmp: string, mode: number): Promise<void> {
+    if (process.platform === 'win32') return chmod(tmp, mode)
+    const fh = await open(tmp, constants.O_RDONLY | constants.O_NOFOLLOW)
+    try {
+        await fh.chmod(mode)
+    } finally {
+        await fh.close()
+    }
+}
+
+/** `again`: the tmp file is there already, and gets this mode once it is written. */
+async function writeTmp(tmp: string, data: string | Uint8Array, opts: AtomicWriteOptions, again?: { mode: number }): Promise<void> {
+    const fh = await open(tmp, again ? TMP_AGAIN : 'wx', opts.mode)
     try {
         await fh.writeFile(data)
+        if (again) await (process.platform === 'win32' ? chmod(tmp, again.mode) : fh.chmod(again.mode))
         if (opts.sync) await fh.sync()
     } finally {
         await fh.close()
@@ -229,15 +240,15 @@ export async function replaceFileAtomic(
     const mode = old.mode & 0o7777
     try {
         try {
-            if (process.platform === 'darwin') await copyFile(real, tmp, constants.COPYFILE_FICLONE_FORCE)
+            if (process.platform === 'darwin') await copyFile(real, tmp, constants.COPYFILE_FICLONE_FORCE | constants.COPYFILE_EXCL)
             else await (await open(tmp, 'wx', mode | 0o200)).close()
-            await chmod(tmp, mode | 0o200) // a copy of a read-only file cannot be written yet
+            // a copy of a read-only file cannot be written yet, and a disk that refuses any mode is told apart here
+            await chmodTmp(tmp, mode | 0o200)
         } catch (e) {
             if ((e as NodeJS.ErrnoException).code === 'ENOSPC') throw e
             return await writeInPlace(real, data, 'r+')
         }
-        await writeTmp(tmp, data, { sync: true })
-        await chmod(tmp, mode)
+        await writeTmp(tmp, data, { sync: true }, { mode })
         // Renamed or deleted since: taking its name now would leave two notes, each with half of the work.
         // Both sync: a hop to another thread between them is long enough for a rename to land there.
         if (!existsSync(real)) throw gone()
