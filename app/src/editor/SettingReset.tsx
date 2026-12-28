@@ -20,13 +20,19 @@ const SettingReset: Component<SettingResetProps> = props => {
         if (!box) return
         const fit = () => {
             const width = anchor.firstElementChild?.getBoundingClientRect().width ?? 0
-            const right = box.getBoundingClientRect().left + box.clientWidth
+            // the room kept for a scroll bar shows text until there is a bar in it
+            const seen = box.scrollHeight > box.clientHeight ? box.clientWidth : box.offsetWidth
+            const right = box.getBoundingClientRect().left + seen
             setShift(Math.min(0, right - anchor.getBoundingClientRect().left - width))
         }
         // runs once it is first laid out too
         const watch = new ResizeObserver(fit)
         watch.observe(box)
-        onCleanup(() => watch.disconnect())
+        box.addEventListener('scroll', fit, { passive: true })
+        onCleanup(() => {
+            watch.disconnect()
+            box.removeEventListener('scroll', fit)
+        })
     })
     const button = () => (
         <IconButton
