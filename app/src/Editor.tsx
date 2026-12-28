@@ -2339,6 +2339,7 @@ export function Editor(props: {
                   }),
                   // Comments (`%%…%%`, `==words==%%…%%`): glyphs, underlines and their cards.
                   noteComments({
+                      path: props.within ? null : path,
                       mountLayer: (host, controller) =>
                           render(() => <CommentMargin {...{ controller }} />, host),
                   }),

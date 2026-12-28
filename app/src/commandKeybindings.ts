@@ -1,7 +1,8 @@
 // app/src/commandKeybindings.ts
 // Command id → the catalog keybinding that runs the SAME action (core/src/keybindings.ts).
-// An id appears here only when App.tsx's global keydown handler calls the same function the
-// command's bound action calls; a command with no such key shows no hint (nothing is fabricated).
+// An id appears here only when a key does what the command's bound action does: App.tsx's global
+// keydown handler calls the same function, or the note editor's keymap does (`add-comment`). A command
+// with no such key shows no hint (nothing is fabricated).
 // The toolbar buttons hand the result to IconButton's `keybinding`, and the command palette
 // renders it as a Kbd, both from the user's live combo.
 import type { KeybindingId } from '../../core/src/keybindings'
@@ -18,6 +19,7 @@ const COMMAND_KEYBINDINGS: Record<string, KeybindingId> = {
     'new-chat': 'new-chat',
     'quick-ask': 'quick-ask',
     dictate: 'dictate',
+    'add-comment': 'add-comment',
     'equalize-panes': 'equalize-panes',
     'split-right': 'split-right',
     'split-down': 'split-down',

@@ -31,7 +31,8 @@ const plugin = ViewPlugin.fromClass(
                 'mousemove',
                 e => {
                     if (e.target instanceof Node && this.line.contains(e.target)) return
-                    if (e.buttons) this.show(null)
+                    const onComment = e.target instanceof Element && e.target.closest('[data-comment-layer]')
+                    if (e.buttons || onComment) this.show(null)
                     else this.at(e.clientX, e.clientY)
                 },
                 { signal },
@@ -70,9 +71,17 @@ const plugin = ViewPlugin.fromClass(
             const beyond =
                 part &&
                 (y < view.documentTop + view.lineBlockAt(part.from).top || y > view.documentTop + view.lineBlockAt(part.to).bottom)
-            this.part = beyond ? null : part
+            this.part = beyond || (part && this.meetsComment(part)) ? null : part
             this.line.hidden = !this.part
             this.place()
+        }
+        /** The open comment's own line runs from this part to its card, over the place of this one. */
+        private meetsComment(part: Range): boolean {
+            const { view } = this
+            const card = view.scrollDOM.querySelector('[data-comment-layer] [data-comment-open]')?.getBoundingClientRect()
+            if (!card) return false
+            const line = view.documentTop + view.lineBlockAt(part.from).top
+            return card.top < view.documentTop + view.lineBlockAt(part.to).bottom && card.bottom > line
         }
         private place() {
             const { view, part, line } = this

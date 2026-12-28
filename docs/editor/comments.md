@@ -30,7 +30,7 @@ Nothing is read as a comment inside frontmatter, a fenced code block, inline cod
 Put the caret in a note, or select the words you want to comment on, then do any one of these:
 
 - Right-click and choose `Add comment`.
-- Press the `add-comment` keybinding, `Mod+Alt+M` by default. Rebind it in `.settings` ([keybindings](../settings/keybindings.md#rebind-a-shortcut)).
+- Press the `add-comment` keybinding, `Mod+Alt+M` by default. The menu row shows the keys. Rebind it in `.settings` ([keybindings](../settings/keybindings.md#rebind-a-shortcut)).
 - Run `Add comment` from the command palette. It acts on the note editor you last had focus in, and does nothing when there is none.
 
 With words selected, the comment attaches to them. With nothing selected, an inline comment lands at the end of the word under the caret, so a caret in the middle of a word never splits it. A right-click with nothing selected first moves the caret to where you clicked. Spaces at either edge of a selection are left out of the anchor.
@@ -43,11 +43,13 @@ If the spot cannot hold a comment, a toast says why and no field opens. The case
 
 ## What do comments look like in the editor?
 
-An inline comment is drawn as its number, `[1]`, in small faint type. Attached words keep their place in the prose on a soft accent fill, followed by the number. Put the caret inside the raw text of a comment to reveal it as source: an inline comment shows its whole `%%…%%`, and an attached one shows the `==` and `%%…%%` around its words. A caret inside the anchor words keeps the comment drawn, because those words are ordinary prose.
+An inline comment is drawn as its number, `[1]`, in small faint type. Attached words keep their place in the prose on a soft accent fill, followed by the number. Put the caret inside the raw text of a comment to reveal it as source: an inline comment shows its whole `%%…%%`, and an attached one shows the `==` and `%%…%%` around its words. Selecting across a comment never reveals it, however much you select. A caret inside the anchor words keeps the comment drawn, because those words are ordinary prose.
 
 Click a number, or click attached words, to open that comment's thread. The open comment's number turns accent and its words gain an accent underline.
 
 Each thread is a sidenote with no box around it, set on the note's own lines so every line of it sits level with a line of prose. It starts with the same `[n]` its words carry. The opening comment follows on that line, its replies hang beneath it on a typed tree (`|--`), and while the thread is open a `- - -` line runs from the prose into its `[n]`. Each entry starts with who wrote it: `>` for you, the daemon's crystal for the AI. A long entry wraps back under that mark. A thread you are not working in folds to its first line and a reply count such as `+2`; click it to open it.
+
+Comments, replies and the fields you type them in are the size of the note's own text, and follow the font size setting with it.
 
 Comment text is markdown, read the way the note reads it: bold, `*italic*`, inline code, `[[links]]`, tags and math. A comment holds one line, so block markdown such as lists and headings does not apply.
 
@@ -58,13 +60,19 @@ Where the thread sits depends on the pane:
 
 ## How do I reply to or resolve a comment?
 
-Open the thread. The reply field is its last branch, and the opening comment's line ends with a reply icon and `[x]`.
+Open the thread and point at it: the reply field shows as its last branch. It goes away when the pointer leaves, unless the cursor is in it or it holds words you have not sent. The opening comment's line ends with a reply icon and `[x]`. On a touch screen the field always shows.
 
-- **Reply.** Type in the `reply` field (or click the reply icon to jump to it) and press Enter. Your reply is stored with a `[user]` tag.
+- **Reply.** Type in the `reply` field (or click the reply icon, or start typing right after opening the thread) and press Enter. Your reply is stored with a `[user]` tag.
 - **Edit an entry.** Click its text, change it, and press Enter. Escape cancels the edit.
 - **Resolve.** Press `[x]`. The comment is removed and, for an attached comment, its words stay as plain text. Everything else in the note stays as you wrote it: the spaces around the comment, and the line it stood alone on, which is left blank. The one space that goes is the one Bismuth puts between a comment and a `%` or `==` right before it, where the marks would otherwise run together.
 
 Adding, replying, editing and resolving are each one undo step.
+
+## What happens when I leave a note and come back?
+
+The thread that was open is open again, and a comment or reply you typed and did not send is still in its field. That holds when you switch tabs or notes, resize the pane, or bring another app to the front. Unsent words also survive a restart, and they follow the note when it is renamed or moved.
+
+Unsent words are kept on this computer, not in the note. In a narrow pane, Escape or a click outside puts an unsent new comment away; click its words, or the `[…]` that marks its spot, to go on with it. If you or the AI removed the words a new comment was on, its field opens at the same spot with nothing attached.
 
 ## How does the AI see and answer comments?
 
@@ -130,8 +138,8 @@ Reviewing a card, ticking a task, or changing its dates keeps the comments on it
 
 `core/src/noteComments.ts` is the pure module that owns the syntax. `parseComments` scans the note once, skipping the frontmatter and fenced-code ranges from `blockRanges` and inline code and math spans, and returns each comment's number, offsets, anchor, entries and line. The change builders (`addCommentChange`, `replyChange`, `editEntryChange`, `resolveChange`) each return one text change, so every caller applies a comment edit the same way. `addCommentChange` reparses its own result and throws when the comment would not come back as one more comment. `resolveChange` takes back only what `addCommentChange` wrote. `stripComments` removes comments and anchor marks for rendering, with the space or the line a comment had to itself; `stripCommentsByLine` also says which lines of the note each line came from, so the card parser (`core/src/srs/parser.ts`) can write a schedule back. `editAroundComments` runs a task line edit (`core/src/tasks.ts`, `core/src/taskEdit.ts`) with the comments out of its reach, and `formatCommentsForAgent` writes the numbered block the AI reads.
 
-`app/src/editor/comments.ts` is the CodeMirror extension: a state field of the parsed comments, the `[n]` marker and accent-fill decorations, the click handlers, `addCommentCommand` and `addCommentInLastEditor`, and a layer that hands the threads their snapshot. Every write is one transaction with its own undo step. `CommentCard.tsx` is one thread (gutter, opening comment, tree of replies, reply field), `CommentWords.tsx` draws one entry's author mark and renders its text through `ui/NoteProse`, and the fields are `ui/MarkdownField` with `oneRow`. The thread's rows run on `--prose-row`, the note's own line, and its stylesheet takes back the note editor's scroller and content padding, which a CodeMirror theme otherwise passes to every editor nested inside it. `CommentMargin.tsx` places margin threads after the prose column and the narrow-pane popover, and `commentStack.ts` stacks overlapping threads and decides whether a pane is wide enough. The context-menu row is in `contextMenu.ts`; the `add-comment` id is in `KEYBINDING_CATALOG` (`core/src/keybindings.ts`) and `COMMAND_CATALOG` (`core/src/commands.ts`).
+`app/src/editor/comments.ts` is the CodeMirror extension: a state field of the parsed comments, the `[n]` marker and accent-fill decorations, the click handlers, `addCommentCommand` and `addCommentInLastEditor`, and a layer that hands the threads their snapshot. Every write is one transaction with its own undo step. `commentIds.ts` gives each comment an id that lasts through every edit, so its card and what is typed in it stay with it; a comment is recognised by what it says, or by both its ends staying in place, never by its position alone. `commentMemory.ts` keeps, by note path, which thread is open and what is typed and not sent, so an editor built anew starts from it; typed words also go to local storage under the vault's key. `CommentCard.tsx` is one thread (gutter, opening comment, tree of replies, reply field), `CommentWords.tsx` draws one entry's author mark and renders its text through `ui/NoteProse`, and the fields are `ui/MarkdownField` with `oneRow`. The thread's rows run on `--prose-row`, the note's own line, and its stylesheet takes back the note editor's scroller and content padding, which a CodeMirror theme otherwise passes to every editor nested inside it. `CommentMargin.tsx` places margin threads after the prose column and the narrow-pane popover, and `commentStack.ts` stacks overlapping threads and decides whether a pane is wide enough. The context-menu row is in `contextMenu.ts`; the `add-comment` id is in `KEYBINDING_CATALOG` (`core/src/keybindings.ts`) and `COMMAND_CATALOG` (`core/src/commands.ts`).
 
 `app/src/chat/chatSession.ts` reads the open note and the selection's note just before each send (`loadCommentSources`) and passes them to `buildEditorContextText` in `chatEditorContext.ts`, which drops hidden paths. `cli/src/commands/comment.ts` is the `bismuth comment` group; it checks each path against the visibility entries before it reads or writes. `core/src/commentedLines.ts` keeps which lines a repeating cron commented on (`comment add --job`, `comment seen`). `app/src/bases/markdown.ts` calls `stripComments` in `renderMarkdown`, `renderNoteBody` and `renderInline`, which is why every rendered surface hides comments.
 
-Source: `core/src/noteComments.ts`, `core/src/commentedLines.ts`, `app/src/editor/comments.ts`, `app/src/editor/CommentCard.tsx`, `app/src/editor/CommentWords.tsx`, `app/src/editor/CommentMargin.tsx`, `app/src/editor/commentStack.ts`, `app/src/editor/contextMenu.ts`, `app/src/chat/chatEditorContext.ts`, `app/src/chat/chatSession.ts`, `cli/src/commands/comment.ts`, `app/src/bases/markdown.ts`, `core/src/keybindings.ts`, `core/src/commands.ts`
+Source: `core/src/noteComments.ts`, `core/src/commentedLines.ts`, `app/src/editor/comments.ts`, `app/src/editor/CommentCard.tsx`, `app/src/editor/CommentWords.tsx`, `app/src/editor/CommentMargin.tsx`, `app/src/editor/commentStack.ts`, `app/src/editor/commentIds.ts`, `app/src/editor/commentMemory.ts`, `app/src/editor/contextMenu.ts`, `app/src/chat/chatEditorContext.ts`, `app/src/chat/chatSession.ts`, `cli/src/commands/comment.ts`, `app/src/bases/markdown.ts`, `core/src/keybindings.ts`, `core/src/commands.ts`

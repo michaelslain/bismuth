@@ -148,6 +148,8 @@ const ChatHistoryPanel: Component<ChatHistoryPanelProps> = props => {
             },
             {
                 label: 'Delete chat',
+                // The key deletes the row the arrow keys are on, which a right-click does not move.
+                keybinding: chat.sessionId === cursorChat() ? 'chat-history-delete' : undefined,
                 icon: 'Trash2',
                 danger: true,
                 separatorBefore: true,
@@ -226,6 +228,9 @@ const ChatHistoryPanel: Component<ChatHistoryPanelProps> = props => {
             nav.setActive(-1),
         ),
     )
+    /** The chat the arrow keys are on. */
+    const cursorChat = () =>
+        (searching() ? props.history.searchHits() : props.history.sessions())[nav.active()]?.sessionId
     // The delete chord deletes the cursor row. The cursor resets whenever the query changes, so a
     // live cursor means the user last used the arrows — Backspace while typing never reaches here.
     const onPromptKeyDown = (e: KeyboardEvent) => {
@@ -235,9 +240,7 @@ const ChatHistoryPanel: Component<ChatHistoryPanelProps> = props => {
                 nav.active(),
             )
         ) {
-            const id = searching()
-                ? props.history.searchHits()[nav.active()]?.sessionId
-                : props.history.sessions()[nav.active()]?.sessionId
+            const id = cursorChat()
             if (id) {
                 e.preventDefault()
                 void removeChats({ sessionIds: [id] })

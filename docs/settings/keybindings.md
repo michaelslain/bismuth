@@ -69,6 +69,10 @@ keybindings:
 
 A comma splits the whole setting before it is parsed, so the comma key cannot be bound: `Mod+,` becomes the combos `Mod+` and an empty one, and neither matches.
 
+## See a shortcut in a right-click menu
+
+A row of a right-click menu that does what a keybinding does shows its keys at the end of the row: `Add comment` shows `⌘⌥M`. The menu reads your current `keybindings:` value, so a rebound shortcut shows its new combo, one with several shows the first, and an unbound one shows none. A row for something the key would not act on, such as a chat the arrow keys are not on, shows none either. `Copy`, `Cut` and `Paste` show the system's own keys.
+
 ## See a button's shortcut by hovering it
 
 Hovering an icon button whose click does the same thing as a keybinding shows that shortcut in the button's hover name, after the label and in a fainter colour: hovering the sidebar chevron shows `hide sidebar ⌥S`.
@@ -296,6 +300,7 @@ Every focusable `ui/` primitive renders `tabindex={props.tabindex ?? useTabStop(
 1. Add `{ id, label, default, doc }` to `KEYBINDING_CATALOG`. The schema field, autocomplete, lint and default follow.
 2. In the handler that should fire it, test `matchesKeybinding(e, settings.keybindings[id])` and act on a match.
 3. If an icon button performs the same action, pass `keybinding="<id>"` to its `IconButton` or `IconTextButton` so its hover name shows the shortcut. A toolbar command button gets it from `keybindingForCommand` in `app/src/commandKeybindings.ts`, which also feeds the command palette's hints.
+4. If a right-click menu has a row for the same action, give the row `keybinding: '<id>'`; `app/src/ui/ContextMenu.tsx` resolves it to the current keys. `app/src/ui/menuKeybindings.test.ts` fails on a row that reads like a keybinding and names none.
 
 ### Shortcut hints in hover names
 

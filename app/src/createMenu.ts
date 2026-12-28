@@ -2,6 +2,7 @@
 // The sidebar [+] menu's rows: what can be made or brought into the vault, then the daily notes.
 // Pure, so the app and its stories show the same menu.
 import { BASE_VIEW_KINDS } from './baseViews'
+import { keybindingForCommand } from './commandKeybindings'
 import type { MenuItem } from './ui/ContextMenu'
 
 type MenuCommand = { label: string; icon: string; action: () => unknown }
@@ -17,7 +18,7 @@ export function createMenuItems(deps: {
 }): MenuItem[] {
     const row = (id: string): MenuItem[] => {
         const c = deps.command(id)
-        return c ? [{ label: c.label, icon: c.icon, onSelect: () => c.action() }] : []
+        return c ? [{ label: c.label, icon: c.icon, keybinding: keybindingForCommand(id), onSelect: () => c.action() }] : []
     }
     const items = [
         ...['new-note', 'new-note-from-template', 'new-folder'].flatMap(row),

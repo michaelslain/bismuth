@@ -4,7 +4,7 @@ import { KEYBINDING_CATALOG } from '../../core/src/keybindings'
 import { COMMAND_IDS } from '../../core/src/commands'
 
 describe('keybindingForCommand', () => {
-    it('pins the exact set of commands that a global key also runs', () => {
+    it('pins the exact set of commands that a key also runs', () => {
         expect([...KEYED_COMMAND_IDS].sort()).toEqual(
             [
                 'close-pane',
@@ -22,6 +22,7 @@ describe('keybindingForCommand', () => {
                 'open-folder',
                 'quick-ask',
                 'dictate',
+                'add-comment',
                 'reopen-tab',
                 'split-down',
                 'split-right',

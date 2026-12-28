@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { EditorState, EditorSelection } from '@codemirror/state'
+import { EditorView } from '@codemirror/view'
 import {
     commentDecorationSpecs,
     commentRevealed,
@@ -8,6 +9,7 @@ import {
     noteComments,
     shownComments,
 } from './comments'
+import { keepComments, keptNew } from './commentMemory'
 import { showPart } from './showPart'
 
 const DOC = [
@@ -84,9 +86,15 @@ describe('commentDecorationSpecs', () => {
         expect(commentRevealed(c, [{ from: c.from + 1, to: c.from + 1 }])).toBe(true)
     })
 
-    test('a selection spanning a comment reveals it', () => {
-        const c = stateWith().field(commentsField)[0]
-        expect(commentRevealed(c, [{ from: 0, to: DOC.length }])).toBe(true)
+    test('a selection made inside the raw text leaves it raw', () => {
+        const c = stateWith().field(commentsField)[1]
+        expect(commentRevealed(c, [{ from: c.body.from + 1, to: c.body.to - 1 }])).toBe(true)
+    })
+
+    test('a selection never brings the marks up, whatever it covers', () => {
+        for (const c of stateWith().field(commentsField))
+            for (const to of [c.from + 1, c.body.from + 2, c.to, DOC.length])
+                expect(commentRevealed(c, [{ from: 0, to }])).toBe(false)
     })
 })
 
@@ -121,4 +129,37 @@ describe('comments in a note that shows one part', () => {
         const state = EditorState.create({ doc: NOTE, extensions: noteComments() })
         expect(shownComments(state).map(c => c.n)).toEqual([1, 2, 3])
     })
+})
+
+describe('a comment being written, as the note changes', () => {
+    const mountLayer = () => () => {}
+    /** The words marked as being commented on, once `edit` has changed `doc`. */
+    const wordsAfter = (doc: string, words: string, edit: { from: number; to: number; insert: string }) => {
+        const from = doc.indexOf(words)
+        const path = `${doc}.md`
+        keepComments(path, { fresh: keptNew(doc, { from, to: from + words.length }, 'why?') })
+        const start = EditorState.create({ doc, extensions: noteComments({ mountLayer, path }) })
+        const { state } = start.update({ changes: edit })
+        for (const set of state.facet(EditorView.decorations)) {
+            if (typeof set === 'function') continue
+            const at = set.iter()
+            for (; at.value; at.next())
+                if (at.value.spec.attributes?.['data-comment-draft'] === '') return state.sliceDoc(at.from, at.to)
+        }
+        return null
+    }
+    test('stays on its words when the text around them is replaced', () => {
+        const doc = 'induction is used here.\n\nLast line.'
+        const now = `A new first line.\n\n${doc.replace('Last', 'The last')}`
+        expect(wordsAfter(doc, 'induction', { from: 0, to: doc.length, insert: now })).toBe('induction')
+        expect(wordsAfter(`x ${doc}`, 'induction', { from: 0, to: doc.length + 2, insert: now })).toBe('induction')
+    })
+    test('ends with a word when its own end is reworded', () =>
+        expect(wordsAfter('the induction step holds', 'induction step', { from: 11, to: 24, insert: 've argument holds' })).toBe(
+            'inductive',
+        ))
+    test('follows an edit of its words', () =>
+        expect(wordsAfter('the inducton step', 'inducton', { from: 10, to: 10, insert: 'i' })).toBe('induction'))
+    test('is on no words once they are gone', () =>
+        expect(wordsAfter('the induction step', 'induction', { from: 4, to: 14, insert: '' })).toBeNull())
 })

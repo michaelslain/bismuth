@@ -1,11 +1,10 @@
 /* app/src/editor/CommentWords.module.css — CommentWords.tsx is the ONLY importer. */
 
-/* The words run on the note's own row (--prose-row), a size step down from the note. */
+/* The words are the note's own type: its size (--prose-font-size) on its row (--prose-row). */
 .words {
     position: relative;
     min-width: 0;
     line-height: var(--prose-row);
-    --prose-font-size: var(--fs-body-lg);
 }
 
 /* NoteProse inks from --fg: a quiet thread reads one ink step down. */
@@ -15,6 +14,7 @@
 
 /* The author's mark sits at the start of the first line, one note row tall. */
 .mark {
+    --speaker-line: var(--prose-row);
     position: absolute;
     top: 0;
     left: 0;

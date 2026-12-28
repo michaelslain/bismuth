@@ -1,7 +1,8 @@
 /* app/src/editor/CommentCard.module.css — CommentCard.tsx is the ONLY importer.
    One thread as a sidenote: no box, every row one note row (--prose-row) tall, so each margin line
    lands on a line of the prose beside it. Chrome (gutter, tree, marks) is the mono face at --fs-ui,
-   so a `ch` here is one mono cell. */
+   so a `ch` here is one mono cell. Every mark takes the thread's own type and line (Text
+   size="inherit"): a line box of another height would set it above or below the marks beside it. */
 .thread {
     display: grid;
     /* Nine cells of gutter: the open thread's `- - - [n]` exactly; `[n]` alone sits at its right. */
@@ -13,6 +14,7 @@
     line-height: var(--prose-row);
     box-sizing: border-box;
     width: 100%;
+    outline: none;
 }
 
 /* A folded thread opens on a click anywhere in it. */
@@ -69,6 +71,15 @@
     min-width: 0;
 }
 
+/* The reply field's branch, out of sight. It keeps its row, so nothing moves as it comes and goes,
+   and it stays focusable, so the keyboard reaches it. */
+.replyRow {
+    transition: opacity var(--dur-fast) var(--ease);
+}
+.away {
+    opacity: 0;
+}
+
 .tree {
     flex: none;
     width: 4ch;
@@ -91,17 +102,20 @@
 .field {
     flex: 1;
     min-width: 0;
-    /* One note row, its underline included, so the field's row lands on the grid. */
+    /* Its words stand on the note's row (below), so the underline is what hangs past it: taken back
+       here, the field's row still lands on the grid. */
     min-height: var(--prose-row);
-    --prose-font-size: var(--fs-body-lg);
+    margin-bottom: calc(-1 * var(--optical-nudge));
 }
 
 /* The thread lives inside the note editor's scroller, and a CodeMirror theme is scoped by a class
    on its editor plus descendant selectors, so the note's own scroller and content padding (its
    side inset and scroll-past-end space) reach every editor nested here: the words (NoteProse) and
-   the fields (MarkdownField). One class more specific than the note's rules takes them back. */
+   the fields (MarkdownField). One class more specific than the note's rules takes them back. A
+   field's own line is shorter than the note's; here it takes the note's, level with its `>`. */
 .thread :global(.cm-editor .cm-scroller) {
     padding: 0;
+    line-height: var(--prose-row);
 }
 .thread :global(.cm-editor .cm-content) {
     padding-top: 0;

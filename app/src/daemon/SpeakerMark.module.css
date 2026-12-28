@@ -6,6 +6,8 @@
     flex: none;
     white-space: nowrap;
 }
-.prompt {
+/* A host with marks typed beside it gives its own line, so they stand level. */
+.speaker-mark .prompt {
     font-family: var(--ui-font-stack);
+    line-height: var(--speaker-line, var(--lh-ui));
 }

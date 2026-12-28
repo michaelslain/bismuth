@@ -1,5 +1,3 @@
-import type { NoteComment } from '../../../core/src/noteComments'
-
 // app/src/editor/commentStack.ts
 // Where comment cards sit in a note editor's right margin. Pure numbers, no DOM: the margin layer
 // (CommentMargin.tsx) measures line tops and card heights and asks this module for each card's top.
@@ -46,9 +44,4 @@ export const MARGIN_RESERVE = CARD_WIDTH + 2 * CARD_GAP
  *  is left, so a pane need not be wide enough for a card on BOTH sides of a centred column. */
 export function marginFits(innerWidth: number, columnWidth: number): boolean {
     return innerWidth >= columnWidth + MARGIN_RESERVE
-}
-
-/** A comment card's identity: its content, not its offset, so edits above it keep a half-typed reply. */
-export function commentCardKey(c: NoteComment): string {
-    return `${c.anchor?.text ?? ''}\u0000${c.entries[0]?.text ?? ''}`
 }

@@ -33,6 +33,7 @@ export function spellingMenuItems(mark: TextMark, host: SpellingMenuHost): Edito
         ...rows,
         {
             label: 'Copy',
+            keybinding: 'copy',
             icon: 'Copy',
             separatorBefore: true,
             disabled: empty,
@@ -43,6 +44,7 @@ export function spellingMenuItems(mark: TextMark, host: SpellingMenuHost): Edito
         },
         {
             label: 'Cut',
+            keybinding: 'cut',
             icon: 'Scissors',
             disabled: empty,
             onSelect: () => {
@@ -53,6 +55,7 @@ export function spellingMenuItems(mark: TextMark, host: SpellingMenuHost): Edito
         },
         {
             label: 'Paste',
+            keybinding: 'paste',
             icon: 'Clipboard',
             onSelect: () => {
                 host.focus()

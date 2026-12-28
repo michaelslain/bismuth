@@ -9,6 +9,7 @@ import Modal from './Modal'
 import IconButton from './IconButton'
 import { ToastHost, pushToast, dismissToast, toasts } from './ToastHost'
 import { ContextMenu, type MenuItem } from './ContextMenu'
+import { settings, setSettings } from '../settings'
 import { whenAsciiGlyphTilesInstalled } from './ascii/asciiGlyphTiles'
 
 const meta = {
@@ -462,6 +463,41 @@ export const OpenedByRightClickAtEdge: Story = {
         rightClick(window.innerWidth - 10, window.innerHeight - 10)
         await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
         await expectOnScreen()
+    },
+}
+
+/** Rows with keys: each names its keybinding and the menu shows the keys the settings hold now, the
+ *  first when there are several, and none once the setting is empty. */
+export const WithKeys: Story = {
+    render: () => (
+        <ContextMenu
+            x={140}
+            y={90}
+            items={[
+                { label: 'Copy', icon: 'Copy', keybinding: 'copy', onSelect: noop },
+                { label: 'Paste', icon: 'Clipboard', keybinding: 'paste', onSelect: noop },
+                { label: 'Note below', icon: 'ArrowDown', separatorBefore: true, onSelect: noop },
+                { label: 'Add comment', icon: 'MessageSquare', keybinding: 'add-comment', onSelect: noop },
+                { label: 'Start dictation', icon: 'Mic', keybinding: 'dictate', onSelect: noop },
+            ]}
+            onClose={noop}
+        />
+    ),
+    play: async () => {
+        const was = settings.keybindings['add-comment']
+        const row = () =>
+            [...document.querySelectorAll('.bismuth-popover *')].find(
+                e => e.textContent?.startsWith('Add comment') && e.textContent.length > 'Add comment'.length,
+            )?.textContent
+        await waitFor(() => expect(row()).toMatch(/M$/i))
+        try {
+            setSettings('keybindings', 'add-comment', 'Mod+Shift+J, Mod+K')
+            await waitFor(() => expect(row()).toMatch(/J$/i))
+            setSettings('keybindings', 'add-comment', '')
+            await waitFor(() => expect(row()).toBeUndefined())
+        } finally {
+            setSettings('keybindings', 'add-comment', was)
+        }
     },
 }
 

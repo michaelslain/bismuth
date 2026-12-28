@@ -23,6 +23,7 @@ import {
 } from './api'
 import { persistPaneScrollFor, remapPaneScroll } from './paneScrollMemory'
 import { persistPreviewViewFor } from './preview/previewViewMemory'
+import { persistCommentsFor } from './editor/commentMemory'
 import {
     GRAPH_CACHE_KEY,
     readArray,
@@ -439,6 +440,7 @@ export default function App() {
     persistPaneScrollFor(cacheScope(), restored.ids)
     // Before any file is opened, so a rename or move made first carries the file's saved view along.
     persistPreviewViewFor(cacheScope())
+    persistCommentsFor(cacheScope())
     // What a new tab, a first launch and closing the last tab open: the `homePage` setting, the graph
     // by default. A home file that is gone reads as the graph, not as a blank note under its name.
     // Deleted paths are held until the next tree lands, since the cached one still lists them.
@@ -849,39 +851,47 @@ export default function App() {
         y: number
         items: MenuItem[]
     } | null>(null)
-    const paneMenuItems = (leafId: string): MenuItem[] => [
-        {
-            label: 'Split right',
-            icon: 'PanelRight',
-            onSelect: () => splitPane(leafId, 'row'),
-        },
-        {
-            label: 'Split down',
-            icon: 'PanelBottom',
-            onSelect: () => splitPane(leafId, 'col'),
-        },
-        // Equalize is only meaningful with ≥2 panes; on a single leaf it's a no-op, so
-        // hide it. This menu (a click) is the reliable trigger — the Mod+Alt+= keybind is
-        // eaten by the browser's zoom shortcut while a note editor is focused, which is
-        // exactly when you want to equalize.
-        ...(activeTab() && leafCount(activeTab()!.root) > 1
-            ? [
-                  {
-                      label: 'Equalize panes',
-                      icon: 'Columns3',
-                      separatorBefore: true,
-                      onSelect: () => equalizePanes(),
-                  } as MenuItem,
-              ]
-            : []),
-        {
-            label: 'Close pane',
-            icon: 'X',
-            danger: true,
-            separatorBefore: true,
-            onSelect: () => closePane(leafId),
-        },
-    ]
+    const paneMenuItems = (leafId: string): MenuItem[] => {
+        // The keys act on the focused pane, and a right-click on a terminal does not focus its own.
+        const focused = activeTab()?.focusId === leafId
+        return [
+            {
+                label: 'Split right',
+                keybinding: focused ? 'split-right' : undefined,
+                icon: 'PanelRight',
+                onSelect: () => splitPane(leafId, 'row'),
+            },
+            {
+                label: 'Split down',
+                keybinding: focused ? 'split-down' : undefined,
+                icon: 'PanelBottom',
+                onSelect: () => splitPane(leafId, 'col'),
+            },
+            // Equalize is only meaningful with ≥2 panes; on a single leaf it's a no-op, so
+            // hide it. This menu (a click) is the reliable trigger — the Mod+Alt+= keybind is
+            // eaten by the browser's zoom shortcut while a note editor is focused, which is
+            // exactly when you want to equalize.
+            ...(activeTab() && leafCount(activeTab()!.root) > 1
+                ? [
+                      {
+                          label: 'Equalize panes',
+                          keybinding: 'equalize-panes',
+                          icon: 'Columns3',
+                          separatorBefore: true,
+                          onSelect: () => equalizePanes(),
+                      } as MenuItem,
+                  ]
+                : []),
+            {
+                label: 'Close pane',
+                keybinding: focused ? 'close-pane' : undefined,
+                icon: 'X',
+                danger: true,
+                separatorBefore: true,
+                onSelect: () => closePane(leafId),
+            },
+        ]
+    }
     // The pane leaf currently showing this content id in the active tab. Lets an always-mounted
     // overlay (terminal) re-trigger its underlying pane's right-click menu — the overlay sits on
     // top of the pane-leaf, so the leaf's own onContextMenu never fires.
@@ -3208,6 +3218,8 @@ export default function App() {
             ? [
                   {
                       label: 'Export…',
+                      // the key exports what the focused pane shows
+                      keybinding: path === focusedContent() ? 'export' : undefined,
                       icon: 'Download',
                       onSelect: () => openExport(path),
                   },

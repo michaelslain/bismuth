@@ -6,13 +6,14 @@
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { EditorView } from '@codemirror/view'
-import { createSignal } from 'solid-js'
+import { createSignal, Show } from 'solid-js'
 import { Editor } from '../Editor'
 import { api, setTransport } from '../api'
 import { addCommentCommand } from './comments'
 import { fakeTransport } from '../ui/_fakeTransport'
 import CodeBlock from '../ui/CodeBlock'
 import Label from '../ui/Label'
+import TextButton from '../ui/TextButton'
 
 const meta = {
     title: 'Editor/NoteComments',
@@ -127,6 +128,128 @@ export const Narrow: Story = {
         const pop = within(document.querySelector<HTMLElement>('[data-comment-popover]')!)
         await waitFor(() =>
             expect(pop.getByText(/yes, by the 2019 argument/)).toBeTruthy(),
+        )
+    },
+}
+
+/** The note is left (another note opens in its place) and come back to: the thread that was open is open
+ *  again with the reply that was not sent. */
+export const LeaveAndComeBack: Story = {
+    render: () => {
+        setTransport(fakeTransport({ files: { [PATH]: TEXT, 'Other.md': 'Another note.\n' } }))
+        const [here, setHere] = createSignal(true)
+        const note = (path: string, text: string) => (
+            <Editor
+                {...{ path }}
+                initialText={text}
+                onSaved={() => {}}
+                noteNames={() => []}
+                memoryNames={() => []}
+                tagNames={() => []}
+            />
+        )
+        return (
+            <div style={{ width: '100%', height: '520px' }}>
+                <TextButton onClick={() => setHere(!here())}>{here() ? 'leave the note' : 'come back'}</TextButton>
+                <Show when={here()} fallback={note('Other.md', 'Another note.\n')}>
+                    {note(PATH, TEXT)}
+                </Show>
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        const slot = () => canvasElement.querySelector<HTMLElement>('[data-comment-slot="2"]')
+        await waitFor(() => expect(slot()).not.toBeNull())
+        await userEvent.click(slot()!.querySelector<HTMLElement>('[data-comment-card]')!)
+        const field = await within(slot()!).findByLabelText('write a reply')
+        const view = EditorView.findFromDOM(field)!
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'half a reply' } })
+        await userEvent.click(await c.findByRole('button', { name: 'leave the note' }))
+        await waitFor(() => expect(slot()).toBeNull())
+        await userEvent.click(await c.findByRole('button', { name: 'come back' }))
+        await waitFor(() => expect(slot()?.textContent).toContain('half a reply'))
+        expect(canvasElement.querySelector('[data-comment-glyph="2"][data-active]')).not.toBeNull()
+        // The whole note selected: the marks stay hidden.
+        const note = editorView(canvasElement)
+        note.dispatch({ selection: { anchor: 0, head: note.state.doc.length } })
+        expect(note.contentDOM.textContent).not.toContain('why this order')
+    },
+}
+
+/** Starts a comment on `words` and types `text` in its field, as the shortcut and the keyboard do. */
+async function writeOn(view: EditorView, words: string, text: string) {
+    const from = view.state.doc.toString().indexOf(words)
+    view.focus()
+    view.dispatch({ selection: { anchor: from, head: from + words.length } })
+    addCommentCommand(view)
+    const field = await within(document.body).findByLabelText('new comment')
+    EditorView.findFromDOM(field)!.dispatch({ changes: { from: 0, insert: text } })
+}
+
+/** A comment is being written while others change: the one above is resolved and the whole note is
+ *  replaced from outside, and it still lands on its own words. */
+export const WritingWhileTheNoteChanges: Story = {
+    render: () => <CommentsStory width="100%" />,
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelectorAll('[data-comment-slot]').length).toBe(3))
+        const view = editorView(canvasElement)
+        await writeOn(view, 'induction', 'on what?')
+        const slot = canvasElement.querySelector<HTMLElement>('[data-comment-slot="1"]')!
+        await userEvent.click(slot.querySelector<HTMLElement>('[data-comment-card]')!)
+        await userEvent.click(await within(slot).findByRole('button', { name: 'resolve' }))
+        await waitFor(() => expect(view.state.doc.toString()).not.toContain('check this number'))
+        const text = view.state.doc.toString()
+        view.dispatch({ changes: { from: 0, to: text.length, insert: `A new first line.\n\n${text}Last.` } })
+        const field = EditorView.findFromDOM(await within(canvasElement).findByLabelText('new comment'))!
+        expect(field.state.doc.toString()).toBe('on what?')
+        field.focus()
+        await userEvent.keyboard('{Enter}')
+        await waitFor(() => expect(view.state.doc.toString()).toContain('==induction==%%on what?%%'))
+    },
+}
+
+/** One note in two panes: opening a comment in the second leaves the one being written in the first, and
+ *  once it is sent nothing of it is left to write. */
+export const TwoPanes: Story = {
+    render: () => (
+        <div style={{ display: 'grid', 'grid-template-columns': '1fr 1fr' }}>
+            <CommentsStory width="100%" />
+            <CommentsStory width="100%" />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        const pane = (i: number) => canvasElement.querySelectorAll<HTMLElement>('.cm-editor:has([data-comment-layer])')[i]
+        const glyph = (i: number, n: number) => pane(i)?.querySelector<HTMLElement>(`[data-comment-glyph="${n}"]`)
+        await waitFor(() => expect(glyph(1, 3)).toBeTruthy())
+        const view = EditorView.findFromDOM(pane(0))!
+        await writeOn(view, 'induction', 'on what?')
+        view.focus()
+        const press = (el: HTMLElement) =>
+            el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+        press(glyph(1, 2)!)
+        press(glyph(0, 1)!)
+        press(pane(0).querySelector<HTMLElement>('[data-comment-draft]')!)
+        await waitFor(() => expect(document.activeElement?.textContent).toBe('on what?'))
+        await userEvent.keyboard('{Enter}')
+        await waitFor(() => expect(view.state.doc.toString()).toContain('==induction==%%on what?%%'))
+        expect(canvasElement.querySelector('[data-comment-draft]')).toBeNull()
+    },
+}
+
+/** Narrow pane: Escape puts an unsent new comment away with its words; its place in the note shows it is
+ *  there, and a click there goes on with it. */
+export const NarrowPutAway: Story = {
+    render: () => <CommentsStory width="620px" text={PLAIN} />,
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelector('.cm-content')).not.toBeNull())
+        await writeOn(editorView(canvasElement), 'lemmas', 'which?')
+        await waitFor(() => expect(document.querySelector('[data-comment-popover]')).not.toBeNull())
+        await userEvent.keyboard('{Escape}')
+        await waitFor(() => expect(document.querySelector('[data-comment-popover]')).toBeNull())
+        await userEvent.click(canvasElement.querySelector<HTMLElement>('[data-comment-draft]')!)
+        await waitFor(() =>
+            expect(document.querySelector('[data-comment-popover]')?.textContent).toContain('which?'),
         )
     },
 }

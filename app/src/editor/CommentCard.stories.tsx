@@ -73,7 +73,8 @@ export const New: Story = {
     },
 }
 
-/** One comment, open: its words, then the reply field on the last branch; Enter sends. */
+/** One comment, open: its words alone until you point at it, then the reply field on the last branch;
+ *  Enter sends. */
 export const OneEntry: Story = {
     args: { entries: [], onReply: () => {} },
     render: () => <Live entries={[{ author: 'user', text: 'check this **number**' }]} />,
@@ -81,6 +82,35 @@ export const OneEntry: Story = {
         const c = within(canvasElement)
         await typeInto(await c.findByLabelText('write a reply'), 'it is `42`')
         await waitFor(() => expect(canvasElement.innerText).toContain('it is 42'))
+    },
+}
+
+/** The reply field shows only while the pointer is over the thread, the cursor is in the field or it
+ *  holds unsent words, and it keeps its place while away, so nothing moves when it comes. */
+export const ReplyOnHover: Story = {
+    args: { entries: [], onReply: () => {} },
+    render: () => <Live entries={[{ author: 'user', text: 'point at me to reply' }]} />,
+    play: async ({ canvasElement }) => {
+        const card = canvasElement.querySelector<HTMLElement>('[data-comment-card]')!
+        const shows = () => canvasElement.querySelector<HTMLElement>('[data-comment-reply]')!.dataset.commentReply
+        // Where nothing can hover, the field always shows.
+        if (window.matchMedia('(hover: none)').matches) {
+            await waitFor(() => expect(shows()).toBe('shown'))
+            return
+        }
+        const height = card.offsetHeight
+        await waitFor(() => expect(shows()).toBe('away'))
+        await userEvent.hover(card)
+        await waitFor(() => expect(shows()).toBe('shown'))
+        expect(card.offsetHeight).toBe(height)
+        await userEvent.unhover(card)
+        await waitFor(() => expect(shows()).toBe('away'))
+        // The first key typed on the open thread starts the reply; unsent words keep the field.
+        const field = EditorView.findFromDOM(within(canvasElement).getByLabelText('write a reply'))!
+        field.dispatch({ changes: { from: 0, insert: 'not sent yet' } })
+        await waitFor(() => expect(shows()).toBe('shown'))
+        field.dispatch({ changes: { from: 0, to: field.state.doc.length } })
+        await waitFor(() => expect(shows()).toBe('away'))
     },
 }
 

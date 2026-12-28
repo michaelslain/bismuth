@@ -11,6 +11,7 @@
 import { forEachDiagnostic, type Action } from '@codemirror/lint'
 import { EditorView } from '@codemirror/view'
 import { Prec, type Extension } from '@codemirror/state'
+import type { MenuItem } from '../ui/ContextMenu'
 import { requestRelint } from './relint'
 import { markFieldMenu } from './fieldMenu'
 import { isMenuKey } from '../ui/menuKeys'
@@ -20,7 +21,6 @@ import { columnMenuItems } from './columnsMenu'
 import { noteMenuItems } from './noteMenu'
 import { partMenuItems } from './partsMenu'
 import { canDictate } from './dictationSpot'
-import { settings } from '../settings'
 import { dictating, toggleDictation } from '../voice/dictation'
 
 export type EditorMenuItem = {
@@ -28,8 +28,8 @@ export type EditorMenuItem = {
     onSelect: () => void
     disabled?: boolean
     icon?: string
-    /** The key that does the same, as its setting spells it. */
-    shortcut?: string
+    /** The keybinding that does the same; the menu shows its current keys. */
+    keybinding?: MenuItem['keybinding']
     separatorBefore?: boolean
     /** Rows of a flyout; the row itself then picks nothing. */
     submenu?: EditorMenuItem[]
@@ -155,6 +155,7 @@ export function editorContextMenu(options: EditorMenuOptions = {}): Extension {
             // 2) Standard clipboard actions, so replacing the native menu loses nothing.
             items.push({
                 label: 'Copy',
+                keybinding: 'copy',
                 icon: 'Copy',
                 separatorBefore: items.length > 0,
                 disabled: !hadSelection,
@@ -167,6 +168,7 @@ export function editorContextMenu(options: EditorMenuOptions = {}): Extension {
             })
             items.push({
                 label: 'Cut',
+                keybinding: 'cut',
                 icon: 'Scissors',
                 disabled: !hadSelection,
                 onSelect: () => {
@@ -184,6 +186,7 @@ export function editorContextMenu(options: EditorMenuOptions = {}): Extension {
             })
             items.push({
                 label: 'Paste',
+                keybinding: 'paste',
                 icon: 'Clipboard',
                 onSelect: () => {
                     view.focus()
@@ -213,6 +216,7 @@ export function editorContextMenu(options: EditorMenuOptions = {}): Extension {
             if (view.state.field(commentsField, false))
                 items.push({
                     label: 'Add comment',
+                    keybinding: 'add-comment',
                     icon: 'MessageSquare',
                     separatorBefore: true,
                     onSelect: () => {
@@ -226,7 +230,7 @@ export function editorContextMenu(options: EditorMenuOptions = {}): Extension {
                 items.push({
                     label: dictating() ? 'Stop dictation' : 'Start dictation',
                     icon: 'Mic',
-                    shortcut: settings.keybindings.dictate,
+                    keybinding: 'dictate',
                     onSelect: () => void toggleDictation(view),
                 })
 

@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test'
 import {
     CARD_GAP,
     CARD_WIDTH,
-    commentCardKey,
     MARGIN_RESERVE,
     marginFits,
     stackCards,
@@ -70,16 +69,5 @@ describe('marginFits', () => {
         expect(marginFits(need, 620)).toBe(true)
         expect(marginFits(need - 1, 620)).toBe(false)
         expect(MARGIN_RESERVE).toBe(CARD_WIDTH + 2 * CARD_GAP)
-    })
-})
-
-describe('commentCardKey', () => {
-    const base: any = { from: 5, to: 40, n: 1, anchor: { from: 7, to: 12, text: 'word' }, entries: [{ text: 'hi' }] }
-    test('survives a shift from edits above', () => {
-        const shifted = { ...base, from: 15, to: 50, anchor: { from: 17, to: 22, text: 'word' } }
-        expect(commentCardKey(shifted)).toBe(commentCardKey(base))
-    })
-    test('differs for a different comment', () => {
-        expect(commentCardKey({ ...base, entries: [{ text: 'other' }] })).not.toBe(commentCardKey(base))
     })
 })

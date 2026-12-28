@@ -16,10 +16,24 @@ import QuickActionRail, { type QuickAction } from './popover/QuickActionRail'
 import { createMenuNav } from './popover/createMenuNav'
 import { placeBelowOrAbove, placeRightOrLeft } from './popover/placeAnchored'
 import { createBoxSize, createViewportSize } from './popover/createBoxSize'
+import type { KeybindingId } from '../../../core/src/keybindings'
 import { registerActiveMenu } from '../activeMenu'
+import { settings } from '../settings'
 import { createOutsidePress } from './outsidePress'
 
-export type MenuItem = PopoverRow & {
+/** The keys the system gives the clipboard rows; they are the same everywhere and no setting changes them. */
+const CLIPBOARD_KEYS = { copy: 'Mod+C', cut: 'Mod+X', paste: 'Mod+V' }
+type ClipboardKey = keyof typeof CLIPBOARD_KEYS
+
+const keysOf = (binding: KeybindingId | ClipboardKey): string | undefined =>
+    binding in CLIPBOARD_KEYS
+        ? CLIPBOARD_KEYS[binding as ClipboardKey]
+        : settings.keybindings[binding as KeybindingId]?.split(',')[0]?.trim()
+
+export type MenuItem = Omit<PopoverRow, 'shortcut'> & {
+    /** The keybinding that does what this row does. The row shows its current keys, read from the
+     *  settings, so a changed one shows here and an unbound one shows nothing. */
+    keybinding?: KeybindingId | ClipboardKey
     /** Run when the row is picked. Optional for rows that only open a `submenu`. */
     onSelect?: () => void
     /** Nested rows; a row with a non-empty submenu opens a flyout instead of selecting. */
@@ -194,11 +208,14 @@ export function ContextMenu(props: {
         document.removeEventListener('pointerdown', onDocPointerDown, true)
     })
 
-    // Mark rows that open a submenu so MenuRow draws the chevron.
-    const parentRows = () =>
-        props.items.map(it =>
-            it.submenu?.length ? { ...it, hasSubmenu: true } : it,
-        )
+    // What MenuRow draws: the chevron of a row that opens a submenu, and the keys of a row that has
+    // some. A binding may list several; a menu shows the first, as the key hints elsewhere do.
+    const rows = (items: MenuItem[]): PopoverRow[] =>
+        items.map(it => ({
+            ...it,
+            hasSubmenu: !!it.submenu?.length || it.hasSubmenu,
+            shortcut: it.keybinding && keysOf(it.keybinding),
+        }))
 
     // The menu's resolved left edge: the rail hangs off it, so it is shared, not recomputed.
     const menuLeft = () => placeX(props.x, menuSize().w)
@@ -224,7 +241,7 @@ export function ContextMenu(props: {
                     measureMenu(el)
                     props.ref?.(el)
                 }}
-                items={parentRows()}
+                items={rows(props.items)}
                 active={nav.active()}
                 onActivate={parentActivate}
                 onHover={parentHover}
@@ -246,7 +263,7 @@ export function ContextMenu(props: {
                             subEl = el
                             measureSub(el)
                         }}
-                        items={subItems()}
+                        items={rows(subItems())}
                         active={subNav.active()}
                         onActivate={subActivate}
                         onHover={j => subNav.setActive(j)}

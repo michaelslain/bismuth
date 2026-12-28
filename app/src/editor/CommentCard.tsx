@@ -2,7 +2,8 @@
 // One comment thread, laid out as a sidenote on the note's own row: a gutter holding the thread's
 // `[n]` (and, while it is open, the `- - -` leader that runs from the prose into it), then the
 // opening comment, then its replies hung beneath on a typed tree, then the reply field as the last
-// branch. A thread nobody is working in folds to its first line and a reply count. Words render as
+// branch, which shows only while the pointer is over the thread, the cursor is in the field or it
+// holds unsent words. A thread nobody is working in folds to its first line and a reply count. Words render as
 // markdown (CommentWords → NoteProse); the fields are MarkdownField. The same thread sits in a
 // note's margin and in the popover a narrow pane opens (CommentMargin.tsx). A new comment is the
 // thread with no entries yet: the field alone.
@@ -15,6 +16,8 @@ import TextButton from '../ui/TextButton'
 import { isConfirmKey } from '../ui/widgetKeys'
 import CommentWords from './CommentWords'
 import type { NoteCandidate } from './wikilink'
+import { matchesKeybinding } from '../keybindings'
+import { settings } from '../settings'
 import styles from './CommentCard.module.css'
 
 export type CommentCardProps = {
@@ -28,10 +31,18 @@ export type CommentCardProps = {
     focused?: boolean
     /** Rendered in the narrow-pane popover: the menu surface, no leader into the prose. */
     popover?: boolean
-    /** Bumped each time the thread is opened; a focused thread focuses its field on every bump. */
+    /** Bumped each time the thread is opened; every bump focuses a new comment's field, or the
+     *  written thread itself, whose next key goes to the reply field. */
     focusTick?: number
+    /** Asked with each `focusTick` before the thread takes the focus: `field` puts it in the reply
+     *  field, false leaves it where it is. Absent = always the thread. */
+    takeFocus?: (tick: number) => boolean | 'field'
     /** Identity of the comment this thread shows; a new key clears the draft and any edit. */
     key?: number | string
+    /** What was typed here and not sent when the thread was last on the page. */
+    draft?: string
+    /** Called with what is typed and not sent, and with '' once it is sent. */
+    onDraft?: (text: string) => void
     /** Start with this entry open for editing. */
     editingEntry?: number
     /** Open this thread (a click on a folded one). */
@@ -48,12 +59,22 @@ export type CommentCardProps = {
     class?: string
 }
 
+/** A touch screen has no hover to bring the reply field in, so there it always shows. */
+const noHover = () => window.matchMedia('(hover: none)').matches
+
 const CommentCard: Component<CommentCardProps> = props => {
-    const [draft, setDraft] = createSignal('')
+    const [draft, setTyped] = createSignal(props.draft ?? '')
+    const setDraft = (text: string) => {
+        setTyped(text)
+        props.onDraft?.(text)
+    }
     const [editing, setEditing] = createSignal<number | null>(props.editingEntry ?? null)
     const [editText, setEditText] = createSignal(
         props.editingEntry != null ? (props.entries[props.editingEntry]?.text ?? '') : '',
     )
+    const [hovered, setHovered] = createSignal(false)
+    const [writing, setWriting] = createSignal(false)
+    let thread!: HTMLDivElement
     let focusField: (() => void) | undefined
     // A new comment that was just saved: the thread is about to be replaced by the written one,
     // and the blur its removal fires must not read as "left empty".
@@ -63,19 +84,39 @@ const CommentCard: Component<CommentCardProps> = props => {
     const replies = () => (open() ? props.entries.slice(1) : [])
     const folded = () => (open() ? 0 : Math.max(0, props.entries.length - 1))
 
-    // Only a real open (or a re-open, via the tick) focuses the field; a snapshot that merely
-    // re-reads `focused` after a scroll or edit must not pull focus out of the note.
+    const showReply = () => hovered() || writing() || !!draft().trim() || noHover()
+
+    // Only a real open (or a re-open, via the tick) takes focus; a snapshot that merely re-reads
+    // `focused` after a scroll or edit must not pull focus out of the note. A written thread takes
+    // it on itself, not in its field, which would show the field before anyone asked for it.
     const focusKey = createMemo(() => (open() ? (props.focusTick ?? 0) : null))
     createEffect(
         on(focusKey, k => {
-            if (k != null && editing() == null) queueMicrotask(() => focusField?.())
+            if (k == null || editing() != null) return
+            const take = props.takeFocus?.(k) ?? true
+            if (!take) return
+            queueMicrotask(() =>
+                props.isNew || take === 'field' ? focusField?.() : thread.focus({ preventScroll: true }),
+            )
         }),
     )
+    /** The first key typed on an open thread starts the reply: the field has focus before the
+     *  browser inserts the character, so the character lands in it. */
+    const startReply = (e: KeyboardEvent) => {
+        if (e.target !== e.currentTarget || !open() || e.metaKey || e.ctrlKey) return
+        // Alt types letters on some keyboards and runs commands on others.
+        if (e.altKey && Object.values(settings.keybindings).some(keys => matchesKeybinding(e, keys))) return
+        const enter = isConfirmKey(e)
+        if (!enter && e.key.length !== 1 && e.key !== 'Dead' && e.key !== 'Process') return
+        if (enter) e.preventDefault()
+        e.stopPropagation()
+        focusField?.()
+    }
     createEffect(
         on(
             () => props.key,
             () => {
-                setDraft('')
+                setTyped(props.draft ?? '')
                 setEditing(null)
             },
             { defer: true },
@@ -94,6 +135,10 @@ const CommentCard: Component<CommentCardProps> = props => {
     }
     const cancelIfEmpty = () => {
         if (props.isNew && !saved && !draft().trim()) props.onCancel?.()
+    }
+    /** The field is left for another place in the app: another app coming to the front is no leaving. */
+    const onLeave = (left: () => void) => () => {
+        if (document.hasFocus()) left()
     }
     const startEdit = (i: number) => {
         if (!props.onEdit || !open()) return
@@ -137,7 +182,7 @@ const CommentCard: Component<CommentCardProps> = props => {
             }
         >
             <div class={styles.fieldRow}>
-                <Text as="span" size="ui" tone="accent" class={styles.prompt}>
+                <Text as="span" size="inherit" tone="accent" class={styles.prompt}>
                     {'>'}
                 </Text>
                 <MarkdownField
@@ -152,7 +197,7 @@ const CommentCard: Component<CommentCardProps> = props => {
                     focusRef={f => queueMicrotask(f)}
                     onEnter={saveEdit}
                     onEscape={() => setEditing(null)}
-                    onBlur={() => setEditing(null)}
+                    onBlur={onLeave(() => setEditing(null))}
                 />
             </div>
         </Show>
@@ -160,6 +205,7 @@ const CommentCard: Component<CommentCardProps> = props => {
 
     return (
         <div
+            ref={thread}
             class={[
                 styles.thread,
                 open() ? styles.open : '',
@@ -169,11 +215,16 @@ const CommentCard: Component<CommentCardProps> = props => {
                 .filter(Boolean)
                 .join(' ')}
             data-comment-card={props.isNew ? 'new' : ''}
+            data-comment-open={open() ? '' : undefined}
+            tabIndex={open() ? -1 : undefined}
+            onKeyDown={startReply}
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
             onClick={() => {
                 if (!open()) props.onOpen?.()
             }}
         >
-            <Text as="span" size="ui" tone={open() ? 'accent' : 'faint'} class={styles.gutter}>
+            <Text as="span" size="inherit" tone={open() ? 'accent' : 'faint'} class={styles.gutter}>
                 {/* A new comment's `>` is the leader's next mark, one column gap on, so the leader
                     brings no space of its own and the four marks stay evenly spaced. */}
                 <Show when={open() && !props.popover}>{props.isNew ? '- - -' : '- - - '}</Show>
@@ -184,7 +235,7 @@ const CommentCard: Component<CommentCardProps> = props => {
                     when={props.entries[0]}
                     fallback={
                         <div class={styles.fieldRow}>
-                            <Text as="span" size="ui" tone="accent" class={styles.prompt}>
+                            <Text as="span" size="inherit" tone="accent" class={styles.prompt}>
                                 {'>'}
                             </Text>
                             <MarkdownField
@@ -200,7 +251,7 @@ const CommentCard: Component<CommentCardProps> = props => {
                                 focusRef={f => (focusField = f)}
                                 onEnter={submit}
                                 onEscape={cancelIfEmpty}
-                                onBlur={cancelIfEmpty}
+                                onBlur={onLeave(cancelIfEmpty)}
                             />
                         </div>
                     }
@@ -212,7 +263,7 @@ const CommentCard: Component<CommentCardProps> = props => {
                     )}
                 </Show>
                 <Show when={folded() > 0}>
-                    <Text as="span" size="ui" tone="faint" class={styles.count}>
+                    <Text as="span" size="inherit" tone="faint" class={styles.count}>
                         +{folded()}
                     </Text>
                 </Show>
@@ -240,8 +291,9 @@ const CommentCard: Component<CommentCardProps> = props => {
                     <>
                         <div aria-hidden="true" />
                         <div class={styles.reply} data-comment-entry={i() + 1}>
-                            <Text as="span" size="ui" tone="faint" class={styles.tree}>
-                                {'|--'}
+                            <Text as="span" size="inherit" tone="faint" class={styles.tree}>
+                                {/* The field, while it shows, is the tree's last branch. */}
+                                {i() < replies().length - 1 || showReply() ? '|--' : '`--'}
                             </Text>
                             {entryBody(entry, i() + 1)}
                         </div>
@@ -250,12 +302,17 @@ const CommentCard: Component<CommentCardProps> = props => {
             </For>
             <Show when={open() && !props.isNew}>
                 <div aria-hidden="true" />
-                <div class={styles.reply}>
-                    <Text as="span" size="ui" tone="faint" class={styles.tree}>
+                <div
+                    class={`${styles.reply} ${styles.replyRow} ${showReply() ? '' : styles.away}`}
+                    data-comment-reply={showReply() ? 'shown' : 'away'}
+                    onFocusIn={() => setWriting(true)}
+                    onFocusOut={onLeave(() => setWriting(false))}
+                >
+                    <Text as="span" size="inherit" tone="faint" class={styles.tree}>
                         `--
                     </Text>
                     <div class={styles.fieldRow}>
-                        <Text as="span" size="ui" tone="accent" class={styles.prompt}>
+                        <Text as="span" size="inherit" tone="accent" class={styles.prompt}>
                             {'>'}
                         </Text>
                         <MarkdownField

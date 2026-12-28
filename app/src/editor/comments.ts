@@ -12,6 +12,8 @@
 // `CommentLayerController`. Every write is one CodeMirror transaction, so one undo step.
 import {
     EditorState,
+    Facet,
+    MapMode,
     StateEffect,
     StateField,
     Transaction,
@@ -49,6 +51,20 @@ import {
     stillThere,
     watchColumns,
 } from './columnHost'
+import { carryIds, newId } from './commentIds'
+import {
+    cardKeys,
+    followReplies,
+    forgetComments,
+    keepComments,
+    keepReply,
+    keptComments,
+    keptNew,
+    openKept,
+    placeKept,
+    refind,
+    UNNAMED,
+} from './commentMemory'
 import { CARD_GAP, MARGIN_RESERVE, marginFits } from './commentStack'
 import { isShown } from './showPart'
 
@@ -63,6 +79,18 @@ export const commentsField = StateField.define<NoteComment[]>({
         tr.docChanged ? parseComments(tr.state.doc.toString()) : value,
 })
 
+/** Each comment's id, in the order of `commentsField`: the same comment has the same one through every
+ *  edit (commentIds.ts). */
+const idsField = StateField.define<string[]>({
+    create: state => state.field(commentsField).map(newId),
+    update: (ids, tr) =>
+        tr.docChanged
+            ? carryIds(ids, tr.startState.field(commentsField), tr.state.field(commentsField), (pos, side) =>
+                  tr.changes.mapPos(pos, side, side > 0 ? MapMode.TrackAfter : MapMode.TrackBefore),
+              )
+            : ids,
+})
+
 // ── which card is open ──────────────────────────────────────────────────────────────────────────
 
 /** A card target: a comment number, or `new` for the draft of a comment not yet written. */
@@ -70,13 +98,26 @@ export type CommentTarget = number | 'new'
 
 type Span = { from: number; to: number }
 type UiState = {
-    /** `from` of the open comment, mapped through edits so it survives a comment added above. */
-    openPos: number | null
+    /** The open comment, by `idsField`. */
+    openId: string | null
     /** The selection a new comment will attach to; nothing is in the note until it is saved. */
     draft: Span | null
-    /** Bumped on every open, so a card focuses its field again even when it was already open. */
+    /** The draft's card is put away with its words kept. A wide pane shows it all the same, in the margin. */
+    shut?: boolean
+    /** Bumped on every open that takes the focus, so a card focuses again even when it was already
+     *  open. 0 for a card that was open when the note was left. */
     tick: number
 }
+
+const memoryPath = Facet.define<string | null, string | null>({ combine: v => v[0] ?? null })
+
+let unnamed = 0
+/** What the note's open card and unsent words are remembered under (commentMemory.ts): its path, or in
+ *  an editor that is not the note's own (an embed) a key of its own that nothing finds again. */
+const memoryKey = StateField.define<string>({
+    create: state => state.facet(memoryPath) ?? `${UNNAMED}${++unnamed}`,
+    update: key => key,
+})
 
 /** How many of the note's comments come before this editor's text: none, outside a column. */
 export const commentsBefore = StateField.define<number>({
@@ -92,36 +133,82 @@ function countBefore(state: EditorState): number {
     return all.filter(c => c.from < place).length
 }
 
-const setUi = StateEffect.define<{ openPos: number | null; draft: Span | null }>()
+/** What a card action changes; what it leaves out stays as it is. */
+const setUi = StateEffect.define<{ openPos?: number | null; draft?: Span | null; shut?: boolean; quiet?: boolean }>()
+
+/** The card that was open when the note was left, and the comment that was being written. */
+function leftOpen(state: EditorState): UiState {
+    const doc = state.doc.toString()
+    const { open, fresh } = openKept(state.field(memoryKey), doc)
+    const at = open === undefined ? -1 : cardKeys(state.field(commentsField)).indexOf(open)
+    return {
+        openId: state.field(idsField)[at] ?? null,
+        draft: fresh ? draftAt(doc, placeKept(doc, fresh)) : null,
+        shut: true,
+        tick: 0,
+    }
+}
+
+/** A comment on no words goes to the end of a word, never inside it. */
+const draftAt = (doc: string, at: Span): Span => {
+    if (at.from < at.to) return at
+    const end = wordEndFrom(doc, at.from)
+    return { from: end, to: end }
+}
+
+/** The words being commented on, after an edit. A new wording of the note can replace the very text they
+ *  are in, or an end of it, which says nothing of where they went, so then they are looked for. */
+function draftAfter(tr: Transaction, draft: Span): Span {
+    const from = tr.changes.mapPos(draft.from, 1)
+    const at = { from, to: Math.max(from, tr.changes.mapPos(draft.to, -1)) }
+    const empty = draft.from === draft.to
+    const lost = empty
+        ? tr.changes.touchesRange(draft.from) === 'cover'
+        : tr.state.sliceDoc(at.from, at.to) !== tr.startState.sliceDoc(draft.from, draft.to)
+    if (!lost) return at
+    const doc = tr.state.doc.toString()
+    const found = refind(doc, keptNew(tr.startState.doc.toString(), draft, ''))
+    if (found) return found
+    // an end that was replaced goes to the end of the word it is in now
+    return at.from < at.to && tr.changes.touchesRange(draft.to)
+        ? { from: at.from, to: wordEndFrom(doc, at.to) }
+        : draftAt(doc, at)
+}
 
 const uiField = StateField.define<UiState>({
-    create: () => ({ openPos: null, draft: null, tick: 0 }),
+    // a column's cards are the note's
+    create: state => (state.field(memoryKey, false) ? leftOpen(state) : { openId: null, draft: null, tick: 0 }),
     update(value, tr) {
         let next = value
-        if (tr.docChanged && (value.openPos != null || value.draft)) {
+        if (tr.docChanged && (value.openId != null || value.draft))
             next = {
                 ...value,
-                openPos:
-                    value.openPos == null ? null : tr.changes.mapPos(value.openPos, 1),
-                draft: value.draft && {
-                    from: tr.changes.mapPos(value.draft.from, 1),
-                    to: tr.changes.mapPos(value.draft.to, -1),
-                },
+                // one that is gone closes its card, and never hands it to the comment beside it
+                openId: value.openId != null && tr.state.field(idsField).includes(value.openId) ? value.openId : null,
+                draft: value.draft && draftAfter(tr, value.draft),
             }
-        }
         for (const e of tr.effects)
-            if (e.is(setUi)) next = { ...e.value, tick: next.tick + 1 }
+            if (e.is(setUi)) {
+                const { quiet, openPos, ...ui } = e.value
+                next = { ...next, ...ui, tick: quiet ? next.tick : next.tick + 1 }
+                if (openPos !== undefined) next.openId = openPos === null ? null : (idAt(tr.state, openPos) ?? null)
+            }
         return next
     },
 })
 
+const idAt = (state: EditorState, pos: number): string | undefined =>
+    state.field(idsField)[state.field(commentsField).findIndex(c => c.from === pos)]
+
+/** The comment whose card is open. */
+function openComment(state: EditorState): NoteComment | undefined {
+    const id = state.field(uiField, false)?.openId
+    return id == null ? undefined : state.field(commentsField)[state.field(idsField).indexOf(id)]
+}
+
 function openTarget(state: EditorState): CommentTarget | null {
     const ui = state.field(uiField, false)
-    if (!ui) return null
-    if (ui.draft) return 'new'
-    if (ui.openPos == null) return null
-    const c = state.field(commentsField).find(x => x.from === ui.openPos)
-    return c ? c.n : null
+    return openComment(state)?.n ?? (ui?.draft && !ui.shut ? 'new' : null)
 }
 
 // ── decorations ─────────────────────────────────────────────────────────────────────────────────
@@ -134,11 +221,13 @@ export type CommentDecoSpec =
     /** Raw syntax replaced by the comment's `[n]` marker (the whole inline comment, or `==%%…%%`). */
     | { kind: 'glyph'; from: number; to: number; n: number }
 
-/** True when a selection range sits inside the comment's hidden syntax. For an attached comment
- *  the words themselves are prose, so a caret in them keeps the comment drawn. */
+/** True when a caret sits inside the comment's hidden syntax. For an attached comment the words
+ *  themselves are prose, so a caret in them keeps the comment drawn. A selection that reaches past the
+ *  marks keeps it drawn too, or they would come up inside the words being picked and move them; one made
+ *  inside the raw text leaves it raw. */
 export function commentRevealed(c: NoteComment, ranges: readonly Span[]): boolean {
     const inside = (from: number, to: number) =>
-        ranges.some(r => r.from < to && r.to > from)
+        ranges.some(r => r.from > from && r.to < to)
     if (!c.anchor) return inside(c.from, c.to)
     return inside(c.from, c.anchor.from) || inside(c.anchor.to, c.to)
 }
@@ -190,6 +279,26 @@ class CommentGlyph extends WidgetType {
     }
 }
 
+/** Where a comment on no words is being written, once its card is put away. */
+class DraftMark extends WidgetType {
+    eq(): boolean {
+        return true
+    }
+    toDOM(): HTMLElement {
+        const el = document.createElement('span')
+        el.className = 'cm-comment-glyph'
+        el.dataset.commentDraft = ''
+        el.dataset.active = ''
+        el.setAttribute('role', 'button')
+        el.setAttribute('aria-label', 'unsent comment')
+        el.textContent = '[…]'
+        return el
+    }
+    ignoreEvent(): boolean {
+        return false
+    }
+}
+
 const hideDeco = Decoration.replace({})
 
 function buildDecorations(state: EditorState): DecorationSet {
@@ -218,6 +327,16 @@ function buildDecorations(state: EditorState): DecorationSet {
                 }).range(s.from, s.to),
             )
     }
+    const { draft, shut } = state.field(uiField)
+    if (draft && shut && draft.to === draft.from)
+        ranges.push(Decoration.widget({ widget: new DraftMark(), side: 1 }).range(draft.to))
+    if (draft && draft.to > draft.from)
+        ranges.push(
+            Decoration.mark({
+                class: 'cm-comment-anchor',
+                attributes: { 'data-comment-draft': '', 'data-active': '' },
+            }).range(draft.from, draft.to),
+        )
     return Decoration.set(ranges, true)
 }
 
@@ -277,13 +396,32 @@ export function wordEndFrom(doc: string, pos: number): number {
     return i
 }
 
+/** Whether a comment is being written that has words by now. */
+const writingNew = (view: EditorView): boolean =>
+    !!keptComments(view.state.field(memoryKey, false) ?? '').fresh?.text.trim()
+
+/** Where it goes: this pane's own, or the place of one begun in another pane that shows the note. */
+function writtenAt(view: EditorView): Span | null {
+    const own = view.state.field(uiField).draft
+    const { fresh } = keptComments(view.state.field(memoryKey))
+    if (own || !fresh) return own
+    const doc = view.state.doc.toString()
+    return draftAt(doc, placeKept(doc, fresh))
+}
+
 /** Open a card: a comment by number, or `new` to start a comment on the selection (inline at the
  *  caret when nothing is selected). Starting one writes nothing until the card saves it. A column's
- *  card is the note's, whose selection is the column's own. */
-function openCommentCard(from: EditorView, target: CommentTarget): boolean {
+ *  card is the note's, whose selection is the column's own. A `quiet` one leaves the focus where it
+ *  is. */
+function openCommentCard(from: EditorView, target: CommentTarget, quiet = false): boolean {
     const view = noteViewOf(from)
     if (!view.state.field(commentsField, false)) return false
     if (target === 'new') {
+        if (writingNew(view)) {
+            pushToast('finish or cancel the comment you are writing first')
+            view.dispatch({ effects: setUi.of({ openPos: null, draft: writtenAt(view), shut: false }) })
+            return true
+        }
         let { from, to } = view.state.selection.main
         if (from === to) from = to = wordEndFrom(view.state.doc.toString(), from)
         try {
@@ -294,13 +432,20 @@ function openCommentCard(from: EditorView, target: CommentTarget): boolean {
             pushToast(errorText(e))
             return true
         }
-        view.dispatch({ effects: setUi.of({ openPos: null, draft: { from, to } }) })
+        view.dispatch({ effects: setUi.of({ openPos: null, draft: { from, to }, shut: false }) })
         return true
     }
     const c = view.state.field(commentsField)[target - 1]
     if (!c) return false
-    view.dispatch({ effects: setUi.of({ openPos: c.from, draft: null }) })
+    // a comment being written stays, with its words, beside the one that opens
+    view.dispatch({ effects: setUi.of({ openPos: c.from, shut: true, quiet, ...(!writingNew(view) && { draft: null }) }) })
     return true
+}
+
+/** Back to the comment that is being written. */
+function reopenDraft(from: EditorView): void {
+    const view = noteViewOf(from)
+    if (view.state.field(uiField, false)?.draft) view.dispatch({ effects: setUi.of({ openPos: null, shut: false }) })
 }
 
 /** The `add-comment` keybinding and the editor's `Add comment` menu row. */
@@ -324,6 +469,8 @@ export const shownComments = (state: EditorState): NoteComment[] =>
 export type CommentLayerSnapshot = {
     /** The comments with a card, each under its number `n` in the note. */
     comments: NoteComment[]
+    /** Each comment's id (commentIds.ts), in the same order. */
+    keys: string[]
     /** True when the pane has room for cards beside the prose column. */
     wide: boolean
     /** Left edge of margin cards, in the layer's coordinates. */
@@ -342,7 +489,11 @@ export type CommentLayerController = {
     /** Calls `fn` now and on every change; returns the unsubscribe. */
     subscribe(fn: (s: CommentLayerSnapshot) => void): () => void
     open(target: CommentTarget): void
-    close(): void
+    /** Close the open comment, or with `cancel` give up the one being written. */
+    close(cancel?: boolean): void
+    /** What is typed and not sent in the card with this id, `new` for a comment being written. */
+    draftOf(id: string): string
+    keepDraft(id: string, text: string): void
     reply(n: number, text: string): void
     edit(n: number, entry: number, text: string): void
     resolve(n: number): void
@@ -369,20 +520,61 @@ function applyWrite(view: EditorView, change: TextChange, extra?: StateEffect<un
     })
 }
 
-/** Tell every drawn column which of its comments has the open card. */
+/** Tell every drawn column which of its comments has the open card, and which of its words are being
+ *  commented on. */
 function showOpen(note: EditorView) {
-    const { openPos } = note.state.field(uiField)
+    const { draft, shut = false } = note.state.field(uiField)
+    const openPos = openComment(note.state)?.from
     for (const view of columnEditors(note)) {
-        const at = openPos == null ? -1 : openPos - (view.state.field(columnPlace, false) ?? 0)
+        const place = view.state.field(columnPlace, false) ?? 0
+        const at = openPos == null ? -1 : openPos - place
         const own = view.state.field(commentsField, false)?.some(c => c.from === at) ? at : null
-        if (view.state.field(uiField, false)?.openPos !== own)
-            view.dispatch({ effects: setUi.of({ openPos: own, draft: null }) })
+        const words = draft && { from: draft.from - place, to: draft.to - place }
+        const held = words && words.from >= 0 && words.to <= view.state.doc.length ? words : null
+        const ui = view.state.field(uiField, false)
+        if (ui && ((openComment(view.state)?.from ?? null) !== own || ui.draft?.from !== held?.from || ui.draft?.to !== held?.to || !!ui.shut !== shut))
+            view.dispatch({ effects: setUi.of({ openPos: own, draft: held, shut }) })
     }
 }
 
 const columnsFollow = EditorView.updateListener.of(u => {
     if (u.docChanged || u.viewportChanged || u.startState.field(uiField) !== u.state.field(uiField)) showOpen(u.view)
 })
+
+/** The panes that show each note, by what it is remembered under. */
+const panes = new Map<string, Set<EditorView>>()
+
+/** Keep how the note's comments are left, for the next editor that shows it. */
+function remember(u: ViewUpdate): void {
+    const { state, startState } = u
+    const name = state.field(memoryKey)
+    const ui = state.field(uiField)
+    const was = startState.field(uiField)
+    if (u.docChanged) {
+        const ids = state.field(idsField)
+        const keys = cardKeys(state.field(commentsField))
+        const now = startState.field(idsField).map(id => keys[ids.indexOf(id)])
+        followReplies(name, cardKeys(startState.field(commentsField)), now, keys)
+    }
+    if (ui.openId !== was.openId || (u.docChanged && ui.openId != null)) {
+        const c = openComment(state)
+        keepComments(name, { open: c && cardKeys(state.field(commentsField))[c.n - 1] })
+    }
+    if (ui.draft === was.draft && !(u.docChanged && ui.draft)) return
+    if (ui.draft) {
+        const text = keptComments(name).fresh?.text ?? ''
+        keepComments(name, { fresh: keptNew(state.doc.toString(), ui.draft, text) })
+    } else {
+        // sent or given up here, so nothing is left to write in another pane
+        keepComments(name, { fresh: undefined })
+        for (const other of panes.get(name) ?? [])
+            if (other !== u.view)
+                queueMicrotask(() => {
+                    if (panes.get(name)?.has(other) && !keptComments(name).fresh && other.state.field(uiField).draft)
+                        other.dispatch({ effects: setUi.of({ draft: null, quiet: true }) })
+                })
+    }
+}
 
 function layerPlugin(mount: MountCommentLayer) {
     return ViewPlugin.fromClass(
@@ -397,7 +589,8 @@ function layerPlugin(mount: MountCommentLayer) {
             caretStale = false
             constructor(readonly view: EditorView) {
                 this.snapshot = {
-                    comments: shownComments(view.state),
+                    comments: [],
+                    keys: [],
                     wide: false,
                     left: 0,
                     tops: [],
@@ -419,12 +612,19 @@ function layerPlugin(mount: MountCommentLayer) {
                 // a stopped event never reaches them. CodeMirror listens on the content element,
                 // which is a sibling of this layer, so the cards' clicks and keys never reach it.
                 view.scrollDOM.appendChild(this.host)
+                const name = view.state.field(memoryKey)
+                panes.set(name, (panes.get(name) ?? new Set()).add(view))
                 this.dispose = mount(this.host, this.controller())
                 this.unwatch = watchColumns(view, () => this.measure())
                 this.measure()
             }
             controller(): CommentLayerController {
                 const view = this.view
+                const name = view.state.field(memoryKey)
+                const kept = () => keptComments(name)
+                /** What the card with this id is kept under. */
+                const keyOf = (id: string) =>
+                    cardKeys(view.state.field(commentsField))[view.state.field(idsField).indexOf(id)]
                 return {
                     noteText: () => noteViewOf(view).state.doc.toString(),
                     subscribe: fn => {
@@ -435,8 +635,20 @@ function layerPlugin(mount: MountCommentLayer) {
                     open: target => {
                         openCommentCard(view, target)
                     },
-                    close: () =>
-                        view.dispatch({ effects: setUi.of({ openPos: null, draft: null }) }),
+                    close: cancel => {
+                        const keep = !cancel && writingNew(view)
+                        view.dispatch({
+                            effects: setUi.of({ openPos: null, shut: true, quiet: true, ...(!keep && { draft: null }) }),
+                        })
+                    },
+                    draftOf: id => (id === 'new' ? (kept().fresh?.text ?? '') : (kept().replies[keyOf(id)] ?? '')),
+                    keepDraft: (id, text) => {
+                        const { draft } = view.state.field(uiField)
+                        const key = id === 'new' ? undefined : keyOf(id)
+                        if (key !== undefined) keepReply(name, key, text)
+                        else if (id === 'new' && draft)
+                            keepComments(name, { fresh: keptNew(view.state.doc.toString(), draft, text) })
+                    },
                     reply: (n, text) => {
                         try {
                             applyWrite(view, replyChange(view.state.doc.toString(), n, text, 'user'))
@@ -446,19 +658,17 @@ function layerPlugin(mount: MountCommentLayer) {
                     },
                     edit: (n, entry, text) => {
                         try {
-                            applyWrite(
-                                view,
-                                editEntryChange(view.state.doc.toString(), n, entry, text),
-                            )
+                            const change = editEntryChange(view.state.doc.toString(), n, entry, text)
+                            applyWrite(view, change)
                         } catch (e) {
                             pushToast(errorText(e))
                         }
                     },
                     resolve: n => {
                         try {
-                            applyWrite(view, resolveChange(view.state.doc.toString(), n), [
-                                setUi.of({ openPos: null, draft: null }),
-                            ])
+                            const change = resolveChange(view.state.doc.toString(), n)
+                            keepReply(name, cardKeys(view.state.field(commentsField))[n - 1], '')
+                            applyWrite(view, change)
                         } catch (e) {
                             pushToast(errorText(e))
                         }
@@ -484,15 +694,22 @@ function layerPlugin(mount: MountCommentLayer) {
                         const made = view.state
                             .field(commentsField)
                             .find(c => c.from >= change.from && c.from < end)
-                        if (made)
+                        if (made) {
+                            // The words are not left selected, where the next key would replace them.
+                            const { main } = view.state.selection
+                            const at = made.anchor?.to
+                            const free = at != null && placeInNote(view, at).view === view
                             view.dispatch({
+                                selection: free && main.from < made.to && main.to > made.from ? { anchor: at } : undefined,
                                 effects: setUi.of({ openPos: made.from, draft: null }),
                             })
+                        }
                         return true
                     },
                 }
             }
             update(u: ViewUpdate) {
+                remember(u)
                 if (
                     u.docChanged ||
                     u.viewportChanged ||
@@ -589,6 +806,7 @@ function layerPlugin(mount: MountCommentLayer) {
                     marginFits(scroller.clientWidth - padLeft, column)
                 return {
                     comments,
+                    keys: state.field(idsField).filter((_, i) => isShown(state, all[i].from)),
                     wide,
                     // A thread sits right after the prose column, never past the reserved strip.
                     left: Math.min(
@@ -604,6 +822,10 @@ function layerPlugin(mount: MountCommentLayer) {
             }
             destroy() {
                 this.gone = true
+                const name = this.view.state.field(memoryKey)
+                panes.get(name)?.delete(this.view)
+                if (!panes.get(name)?.size) panes.delete(name)
+                if (name.startsWith(UNNAMED)) forgetComments(name)
                 this.view.scrollDOM.style.paddingRight = ''
                 this.unwatch()
                 this.dispose()
@@ -627,18 +849,31 @@ const clicks = EditorView.domEventHandlers({
             openCommentCard(view, Number(glyph.dataset.commentGlyph))
             return true
         }
+        // Words whose card is on the page are prose like any other: a click puts the caret in them.
+        const draft = target.closest('[data-comment-draft]')
+        const inView = noteViewOf(view).scrollDOM.querySelector('[data-comment-card="new"]')
+        if (draft && (!inView || draft.matches('.cm-comment-glyph'))) {
+            event.preventDefault()
+            reopenDraft(view)
+            return true
+        }
         const anchor = target.closest<HTMLElement>('[data-comment-anchor]')
         // The caret still lands in the words (they are prose); the card opens beside them.
-        if (anchor) openCommentCard(view, Number(anchor.dataset.commentAnchor))
+        if (anchor) openCommentCard(view, Number(anchor.dataset.commentAnchor), true)
         return false
     },
 })
 
 /** Comments in a note editor: the parsed field, the glyph/underline decorations, the click
- *  handlers and, given `mountLayer`, the cards. A column gets no `mountLayer`: the note has its cards. */
-export function noteComments(opts: { mountLayer?: MountCommentLayer } = {}): Extension {
+ *  handlers and, given `mountLayer`, the cards. A column gets no `mountLayer`: the note has its
+ *  cards. `path` is the note whose cards and unsent words are remembered. */
+export function noteComments(
+    opts: { mountLayer?: MountCommentLayer; path?: string | null } = {},
+): Extension {
     return [
         commentsField,
+        idsField,
+        ...(opts.mountLayer ? [memoryPath.of(opts.path ?? null), memoryKey] : []),
         commentsBefore,
         uiField,
         decorationsField,

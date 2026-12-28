@@ -851,6 +851,7 @@ export function FileTree(props: {
                     : []),
                 {
                     label: `Delete ${paths.length} items`,
+                    keybinding: 'delete-selection',
                     icon: 'Trash2',
                     danger: true,
                     onSelect: () => doDeleteMany(paths),
@@ -926,6 +927,8 @@ export function FileTree(props: {
             if (!isDir) items.push(...(props.fileActions?.(node.path) ?? []))
             items.push({
                 label: 'Delete',
+                // the key deletes what is selected, which need not be the row under the pointer
+                keybinding: sel.has(node.path) ? 'delete-selection' : undefined,
                 icon: 'Trash2',
                 danger: true,
                 separatorBefore: true,
