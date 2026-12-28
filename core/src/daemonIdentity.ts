@@ -4,7 +4,8 @@
 // renames it from the first-run intro. Both create it exclusively, so whichever lands second edits
 // the other's file instead of replacing it. Plain Node, no daemon import: core must not depend on
 // the separately bundled @bismuth/daemon, so the daemon imports this module instead.
-import { readFileSync, mkdirSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
+import { readPlainSync } from '@bismuth/memory'
 import { dirname } from 'node:path'
 import { setFrontmatterKey } from './frontmatter'
 import { writeChecked } from './checkedWrite'
@@ -57,7 +58,7 @@ export function setDaemonIdentityName(file: string, name: string): string {
     }
     writeChecked(
         file,
-        setFrontmatterKey(readFileSync(file, 'utf8'), 'name', clean),
+        setFrontmatterKey(readPlainSync(file), 'name', clean),
     )
     return clean
 }

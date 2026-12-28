@@ -63,6 +63,7 @@ Card styling (the note type's CSS and scripts), deck options and daily limits do
 ## Failure modes
 
 - If a base the import would write exists with different content, the import stops before writing anything and names it. Choose another folder (`--into <folder>` in a terminal). This includes importing the same deck a second time after reviewing it here.
+- If the import stops half way, for example because the disk is full, it removes the files it wrote and says why.
 - If the import is interrupted, run the same import again. Files it finished count as done, and nothing is duplicated.
 - If a deck has many cards you have never studied, all of them are due on the first day: Bismuth has no daily limit on new cards.
 - If files are listed as not in the package (`media.missing`), the package holds no copy of them or the copy is damaged; the card shows the file's name. Export again with **Include media** on.

@@ -1,12 +1,12 @@
 // End to end: `bismuth import anki` spawned like a user would, over a package Anki itself wrote
 // (core/test/ankiImport/fixtures/fsrs-latest.apkg) and over small packages the test builds.
-import { expect } from 'bun:test'
+import { expect, test as bunTest } from 'bun:test'
 import { chmodSync, existsSync, symlinkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { unzipSync, zipSync } from '../../core/node_modules/fflate'
 import { buildApkg } from '../../core/test/ankiImport/buildApkg'
-import { isolateCliEnv, spawnCli, test } from './cliHarness'
+import { isolateCliEnv, onSmallDisk, spawnCli, test } from './cliHarness'
 
 isolateCliEnv()
 
@@ -414,4 +414,13 @@ test('a symlink into a hidden folder is refused for an agent', async () => {
     })
     expect(r.code).toBe(1)
     expect(existsSync(join(v, 'Private/a.png'))).toBe(false)
+})
+
+;(process.platform === 'win32' ? bunTest.skip : test)('a full disk leaves nothing behind and says so plainly', async () => {
+    const v = vault()
+    const pkg = tiny([['a<img src="1.png"><img src="2.png">', 'b']], { '1.png': new Uint8Array(9), '2.png': new Uint8Array(3 << 20) })
+    const r = await onSmallDisk(1024, ['anki', pkg, '--vault', v])
+    expect(r.code).toBe(1)
+    expect(r.stderr).toBe('error: tiny.apkg: import stopped (a file is larger than this disk or this shell allows); the 1 files it had written were removed and nothing else changed\n')
+    expect(readdirSync(v)).toEqual(['.settings'])
 })

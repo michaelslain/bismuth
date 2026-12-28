@@ -145,6 +145,8 @@ They override framework habits, and most violations compile, render and pass tes
 - **Every route sits behind one gate** (`core/src/server/access.ts`): a request without a credential
   derived from the owner token is refused. An address a browser requests without headers goes in
   `SIGNED_PATHS` and is signed in the app (`app/src/signedUrl.ts`).
+- **A file in a vault may be a named pipe**, and a plain read of one never ends. Read vault files with `readNote`,
+  `readBinary` or `readPlain`/`readPlainSync` (`memory/src/plainFile.ts`), never a bare `readFileSync`.
 - **A mutation marks the paths it writes** (`core/src/selfWriteMarks.ts`) so the watcher drops its
   own echo.
 - **A route that writes vault files for the person goes through `mutatingHandler` or `ownerWrite`**

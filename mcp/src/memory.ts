@@ -3,7 +3,9 @@
 // @bismuth/memory graph, so these tools, the daemon writer, and the relay collect-hook all
 // read/write ONE note format against <vault>/.daemon/memory.
 import { mkdir, realpath } from 'node:fs/promises'
-import { join, relative, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
+import { replaceFileAtomic } from '../../core/src/atomicWrite'
+import { removeChecked } from '../../core/src/checkedWrite'
 import { findVaultRoot } from '../../core/src/findVaultRoot'
 import { readDaemonEnabledSync } from '../../core/src/settings'
 import { holdNote } from '../../core/src/noteWriteLock'
@@ -21,6 +23,7 @@ import {
     memoryNotePath,
     parseNoteRef,
     todayISO,
+    type NoteDisk,
     type NoteType,
     type MemoryNote,
     type NoteLoader,
@@ -108,7 +111,7 @@ const modeNeeded = (name: string) =>
 async function holdMemoryNote<T>(dir: string, path: string, work: () => Promise<T>, removes = false): Promise<T> {
     const given = resolve(dir)
     // before the folder and its locks are made, and by the vault's own path: the holds below go by the real one
-    checkOutsideWrite(resolve(path), { replaces: removes, ahead: true, own: true })
+    checkOutsideWrite(resolve(path), { replaces: removes, ahead: true, own: true, notes: true })
     // A folder that is not there yet has no real path, and would lock under two names at once.
     await mkdir(given, { recursive: true })
     const real = await realpath(given).catch(() => given)
@@ -120,6 +123,15 @@ async function holdMemoryNote<T>(dir: string, path: string, work: () => Promise<
     if (!vault) return own()
     const realVault = await realpath(vault).catch(() => vault)
     return vaultOfMemory(real) === realVault ? own() : hold(realVault, join(realVault, '.daemon', 'memory'), own)
+}
+
+/** Writes a note where its place was checked, whatever a script does to the folder meanwhile. */
+const CHECKED_DISK: NoteDisk = {
+    replace: async (path, text) => {
+        await mkdir(dirname(path), { recursive: true })
+        await replaceFileAtomic(path, text, { check: { own: true, notes: true } })
+    },
+    remove: async path => removeChecked(path, { own: true, notes: true }),
 }
 
 type RememberArgs = {
@@ -188,7 +200,7 @@ async function save(
         args.content,
         dir,
         folder,
-        { append },
+        { append, disk: CHECKED_DISK },
     )
     return { ok: true, name }
 }
@@ -252,7 +264,7 @@ export async function forget(
     return holdMemoryNote(dir, memoryNotePath(ref.name, dir, ref.folder), async () => {
         const existing = await readNote(ref.name, dir, ref.folder)
         assertNoteVisible(existing?.frontmatter.visibility, opts?.channel)
-        const deleted = await deleteNote(ref.name, dir, ref.folder)
+        const deleted = await deleteNote(ref.name, dir, ref.folder, CHECKED_DISK)
         return { ok: deleted, name: args.name }
     }, true)
 }

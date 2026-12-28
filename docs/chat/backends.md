@@ -52,7 +52,9 @@ Bismuth asks for the list when you open the config, and keeps the answer for a d
 
 An update runs what installed the provider: Homebrew, npm or bun for a copy they manage, the provider's own update command for the rest, and a fresh download for the opencode that Bismuth itself installed. A copy inside a desktop app has no `[update]`; the line names the app that updates it.
 
-Bismuth asks which version is newest only while the dialog shows that provider, or when you run `bismuth backends --latest` or `bismuth backends update`. The question goes to the npm registry, or to GitHub for Goose and Hermes, and carries nothing but the package name. Offline, the line shows the installed version alone.
+A chat on an outdated provider says so by itself: `update claude code` (or whichever provider it runs on) stands beside the model word under the message box, and a click opens the dialog. Nothing shows when the provider is up to date, could not be checked, or comes with another app that updates it.
+
+Bismuth asks which version is newest when a chat opens or the window comes back to the front (an answer holds for six hours, or half a minute while the provider is outdated), while the dialog shows that provider, and when you run `bismuth backends --latest` or `bismuth backends update`. The question goes to the npm registry, or to GitHub for Goose and Hermes, and carries nothing but the package name. Offline, the line shows the installed version alone. With `chat.updateNotice: false` in `.settings`, opening a chat asks nothing.
 
 From a shell:
 

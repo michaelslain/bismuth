@@ -1,10 +1,12 @@
 import { join } from 'node:path'
-import { readdir, readFile } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { sendMessage, composeBackendRefusalNote } from './session'
 import { beginRun, runFields } from './runHooks'
-import { guardDefinitions } from './definitionGuard'
+import { guardDefinitions, restoreInterrupted } from './definitionGuard'
+import { dropOldCopies } from './oldCopies'
+import { parseJsonObj } from '../../../core/src/daemonState.ts'
 import { startRunRecorder } from '../../../core/src/daemonRuns/recorder.ts'
 import {
     BRAIN_REPORT_PLACEHOLDER,
@@ -301,6 +303,8 @@ export function shouldFire(cron: CronExpression, now: Date): boolean {
 }
 
 export async function loadCronJobs(ctx: VaultContext): Promise<CronJob[]> {
+    // the scheduler can come to a vault before its brain has started
+    restoreInterrupted(ctx.root)
     let files: string[]
     try {
         files = await readdir(ctx.cronsDir)
@@ -497,13 +501,30 @@ export function normalizeLastFired(
 export async function loadLastFired(
     ctx: VaultContext,
 ): Promise<Record<string, LastFiredEntry>> {
+    let savedAt: Date
     try {
-        return normalizeLastFired(
-            JSON.parse(await readFile(ctx.lastFiredFile, 'utf-8')),
-        )
+        savedAt = (await stat(ctx.lastFiredFile)).mtime
     } catch {
         return {}
     }
+    const parsed = parseJsonObj(await readFile(ctx.lastFiredFile, 'utf-8').catch(() => ''))
+    return parsed ? normalizeLastFired(parsed) : lastFiredUnread(ctx, savedAt)
+}
+
+/**
+ * What stands in for a `.last-fired.json` that holds no table of runs. With no entry a cron counts as never run, so
+ * all of them would start at once. The file was last saved when a run was noted, so each cron is taken to have
+ * run then: one that missed a time since catches up, the others wait for their next. The next save makes the file whole.
+ */
+async function lastFiredUnread(
+    ctx: VaultContext,
+    savedAt: Date,
+): Promise<Record<string, LastFiredEntry>> {
+    const timestamp = new Date(Math.min(savedAt.getTime(), Date.now())).toISOString()
+    const jobs = await loadCronJobs(ctx)
+    return Object.fromEntries(
+        jobs.map(j => [j.name, { timestamp, result: 'unknown' as const }]),
+    )
 }
 
 /**
@@ -685,7 +706,8 @@ export async function loadRunning(
 ): Promise<Record<string, RunningEntry>> {
     try {
         const raw = await readFile(ctx.runningFile, 'utf-8')
-        return JSON.parse(raw)
+        // Each entry is looked at with care where it is used: one that is not an object names no start.
+        return (parseJsonObj(raw) ?? {}) as Record<string, RunningEntry>
     } catch {
         return {}
     }
@@ -1280,6 +1302,8 @@ async function startJob(
             void refreshSummaries(ctx.root).catch(e => console.error(`${tag} summaries: ${e instanceof Error ? e.message : String(e)}`))
     }
 
+    // before the run is recorded, so that none of them is listed as its doing
+    dropOldCopies(ctx)
     const ac = new AbortController()
     jobAbortControllers.set(key, ac)
     const startedAt = Date.now()

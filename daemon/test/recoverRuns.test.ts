@@ -12,7 +12,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { recoverInterruptedButtons } from '../src/daemon/buttons'
-import { recoverInterruptedCrons } from '../src/daemon/cron'
+import { cronSeams, fireFileChangeCron, loadCronJobs, loadLastFired, loadRunning, recoverInterruptedCrons, shouldFireOnTick } from '../src/daemon/cron'
 import { recoverInterruptedPages } from '../src/daemon/pages'
 import { vaultPaths, type VaultContext } from '../src/lib/config'
 
@@ -106,4 +106,81 @@ test('on a vault enabled later, interrupted crons are cleared but not re-fired, 
         refire: false,
     })
     expect(JSON.parse(readFileSync(ctx.runningFile, 'utf-8'))).toEqual({ live })
+})
+
+/** A cron that ran at 8:00 today, at 8:30, with its state file damaged by `damage`. */
+async function atHalfPast(damage: (text: string) => string) {
+    const ctx = setup()
+    mkdirSync(ctx.cronsDir, { recursive: true })
+    for (const [name, schedule] of [['daily', '0 8 * * *'], ['hourly', '0 * * * *'], ['never', '0 9 * * *']])
+        writeFileSync(join(ctx.cronsDir, `${name}.md`), `---\nname: ${name}\nschedule: ${schedule}\n---\ngo`)
+    const at = (h: number, m: number) => new Date(2026, 9, 20, h, m)
+    const ran = { timestamp: at(8, 0).toISOString(), result: 'success' }
+    writeFileSync(ctx.lastFiredFile, damage(JSON.stringify({ daily: ran, hourly: ran, never: ran })))
+    utimesSync(ctx.lastFiredFile, at(8, 1), at(8, 1))
+    const [jobs, lastFired] = [await loadCronJobs(ctx), await loadLastFired(ctx)]
+    const due = (h: number, m: number) => jobs.filter(j => shouldFireOnTick(j, lastFired, at(h, m))).map(j => j.name).sort()
+    return { ctx, due }
+}
+
+test('crons run on time, and none at once, with a damaged table of last runs', async () => {
+    const damages: [string, (t: string) => string][] = [
+        ['whole', t => t],
+        ['a byte order mark', t => `\uFEFF${t}`],
+        ['cut short', t => t.slice(0, 40)],
+        ['empty', () => ''],
+        ['null', () => 'null'],
+        ['a list', () => '[]'],
+    ]
+    for (const [what, damage] of damages) {
+        const { due } = await atHalfPast(damage)
+        expect(due(8, 30), what).toEqual([])
+        expect(due(9, 0), what).toEqual(['hourly', 'never'])
+        // one that was missed is caught up
+        expect(due(9, 30), what).toEqual(['hourly', 'never'])
+    }
+    // one that cannot be opened as a file
+    const { ctx } = await atHalfPast(t => t)
+    rmSync(ctx.lastFiredFile)
+    mkdirSync(ctx.lastFiredFile)
+    expect(Object.keys(await loadLastFired(ctx)).sort()).toEqual(['daily', 'hourly', 'never'])
+})
+
+test('a damaged table of running crons stops neither the recovery nor a run', async () => {
+    const { send, startRecorder, owner: isOwner } = cronSeams
+    let sent = 0
+    Object.assign(cronSeams, {
+        owner,
+        startRecorder: async () => {
+            throw new Error('no recorder')
+        },
+        send: async () => {
+            sent++
+            return { result: '[CRON_RESULT:SUCCESS]' }
+        },
+    })
+    try {
+        for (const text of ['null', '[]', '', '7', '{"a": null}']) {
+            const ctx = setup()
+            mkdirSync(ctx.cronsDir, { recursive: true })
+            writeFileSync(join(ctx.cronsDir, 'triage.md'), '---\nname: triage\non: file-change\nwatch: inbox.md\n---\ngo')
+            writeFileSync(ctx.runningFile, text)
+            await recoverInterruptedCrons(ctx)
+            const [job] = await loadCronJobs(ctx)
+            if (job?.on !== 'file-change') throw new Error('expected a file-change job')
+            sent = 0
+            await fireFileChangeCron(ctx, job, ['inbox.md'])
+            for (let i = 0; i < 100 && (await loadLastFired(ctx)).triage?.result !== 'success'; i++) await Bun.sleep(20)
+            expect(sent, text).toBe(1)
+            for (let i = 0; i < 100 && 'triage' in (await loadRunning(ctx)); i++) await Bun.sleep(20)
+            expect(await loadRunning(ctx), text).toEqual({})
+        }
+        // what it says before the mark still counts
+        const ctx = setup()
+        mkdirSync(ctx.cronsDir, { recursive: true })
+        writeFileSync(ctx.runningFile, `\uFEFF${JSON.stringify({ a: { startedAt: '2026-10-20T00:00:00.000Z' } })}`)
+        expect(Object.keys(await loadRunning(ctx))).toEqual(['a'])
+    } finally {
+        Object.assign(cronSeams, { send, startRecorder, owner: isOwner })
+    }
 })

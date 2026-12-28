@@ -79,7 +79,9 @@ test("the opened folder's backend serves the folder's own memory", async () => {
 
 test("a memory saved in the opened folder is committed there, and the opener's memory is left alone", async () => {
     // With the opener stopped and its last autosave done, a commit in A could only come from B or C.
+    // Changes its watcher reported just before the stop are still saved, a short timer later.
     await stopOpener()
+    await Bun.sleep(1000)
     await backupSettled(memoryOf(A))
     const before = head(memoryOf(A))
     writeFileSync(join(memoryOf(A), 'later-a.md'), 'later a\n')

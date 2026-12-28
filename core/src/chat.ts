@@ -279,6 +279,20 @@ function pushTurn(
     session.input.push(text, images, id)
 }
 
+/** How the CLI opens its answer to a `/model` it accepted. */
+const MODEL_ACCEPTED_RE = /^Set model to /
+
+/** Keep the model a typed `/model` named, as a pick is kept: the name as typed, so `opusplan` stays
+ *  `opusplan` and `default` stays the default. Otherwise the next respawn or resume would put back
+ *  the model picked before. */
+function keepTypedModel(session: ChatSession, typed: string): void {
+    if (session.local && !session.local.models.includes(typed)) return
+    session.model = typed
+    session.modelChange = {}
+    if (session.sessionId && !session.local)
+        saveSessionModel(session.sessionId, typed)
+}
+
 const UUID_RE =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -837,6 +851,9 @@ async function drain(session: ChatSession): Promise<void> {
     // tool-loop turn accounts per message.
     let streamedTextLen = 0
     let streamedThinkingLen = 0
+    // This turn's `/model`, if it is one, and the last text the CLI answered with.
+    let typedModel: string | null = null
+    let answer = ''
     // Whether the next text delta opens a new text block (see streamEventFrame).
     const textBlock = { starting: false }
     // The last session_id we told the client about, so we emit a `session` frame only when it's first
@@ -885,6 +902,8 @@ async function drain(session: ChatSession): Promise<void> {
                     }
                     deliverPending(session)
                 }
+                typedModel = null
+                answer = ''
                 // "none" => the user is on a Claude subscription login (no API key), so the reported cost
                 // is notional and we hide it. Read from Claude Code's own init — the app doesn't decide this.
                 session.apiKeySource =
@@ -959,6 +978,9 @@ async function drain(session: ChatSession): Promise<void> {
                 continue
             }
 
+            if (msg.type === 'user')
+                typedModel = sessionModelFromMessages([msg]) ?? typedModel
+
             if (msg.type === 'user' && 'isReplay' in msg && msg.isReplay) {
                 // The echo of a message the client pushed: delivered. Its bubble came from the client.
                 deliverPending(session, msg.uuid ? [msg.uuid] : [])
@@ -972,6 +994,8 @@ async function drain(session: ChatSession): Promise<void> {
                 // be silently dropped. When nothing streamed for THIS assistant message, emit its text /
                 // thinking blocks here so the command's result is actually shown.
                 if (msg.type === 'assistant') {
+                    const [block] = msg.message.content
+                    answer = block?.type === 'text' ? block.text : ''
                     for (const frame of unstreamedAssistantFrames(
                         msg,
                         streamedTextLen,
@@ -1038,9 +1062,32 @@ async function drain(session: ChatSession): Promise<void> {
                 // Turn-end refreshes: the tab title (retries until a summary exists) and the
                 // context-window usage pill. Both fire-and-forget; a failed fetch just waits a turn.
                 maybeEmitTitle(session)
+                // A typed `/model` ran after this turn's `init` named the model before it. The CLI's
+                // answer says whether it took, and the question below which model that made.
+                const typed = msg.num_turns === 0 ? typedModel : null
+                if (typed && MODEL_ACCEPTED_RE.test(answer))
+                    keepTypedModel(session, typed)
+                const change = session.modelChange
                 session.q
                     .getContextUsage()
                     .then(u => {
+                        const last = session.lastManifest
+                        // A pick or a newer `/model` since the question went out: this answer is old.
+                        if (
+                            typed &&
+                            u.model &&
+                            last &&
+                            u.model !== last.model &&
+                            session.modelChange === change &&
+                            session.q === q
+                        )
+                            emitManifest(session, {
+                                ...last,
+                                model: u.model,
+                                permissionMode:
+                                    session.permissionMode ??
+                                    last.permissionMode,
+                            })
                         emit(session, {
                             type: 'context',
                             percentage: u.percentage,
@@ -1247,6 +1294,7 @@ export function setModel(chatId: string, model: string): void {
         return
     }
     s.model = model
+    s.modelChange = {}
     // Persist the choice under the conversation's durable id (Bug #89) so resuming it — in any tab,
     // after any restart — comes back on this model. If the session_id isn't known yet (a pre-turn
     // pick on a fresh session), the drain loop saves it the moment the id is learned.

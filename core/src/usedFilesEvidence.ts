@@ -1,7 +1,8 @@
 // The events behind the brain's most-used files (core/src/usedFiles.ts): the vault files agents opened in the
 // vault's chat logs, and the files the vault's backup history shows changing. Desktop only: it reads the agent
 // CLI's logs and runs git, so core/src/brain.ts loads it by dynamic import and mobile never reaches it.
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { readdir, stat } from 'node:fs/promises'
+import { readPlain } from '@bismuth/memory'
 import { realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { $ } from 'bun'
@@ -67,7 +68,7 @@ const logCache = new Map<string, { size: number; mtime: number; vault: string; f
 async function logCandidates(file: string, vault: string, size: number, mtime: number): Promise<Candidate[]> {
     const hit = logCache.get(file)
     if (hit && hit.size === size && hit.mtime === mtime && hit.vault === vault) return hit.found
-    const found = candidatesInLog(await readFile(file, 'utf8'), vault)
+    const found = candidatesInLog(await readPlain(file), vault)
     logCache.set(file, { size, mtime, vault, found })
     return found
 }

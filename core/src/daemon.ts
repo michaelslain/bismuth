@@ -30,7 +30,7 @@ import {
     unlinkSync,
 } from 'node:fs'
 import { parse } from 'yaml'
-import { isLink } from '@bismuth/memory'
+import { isLink, readPlainSync } from '@bismuth/memory'
 import { parseFrontmatter, setFrontmatterKey } from './frontmatter'
 import { isDaemonAlive, readFrontmatter, readJsonObj, VAULT_REGISTRY_TTL_MS } from './daemonState'
 import { isTempPath } from './tempPath'
@@ -134,7 +134,7 @@ export function readDaemonSessionIds(vault: string): Set<string> {
         vaultLegacySessionIdsFile(vault),
     ]) {
         try {
-            for (const id of parseSessionIds(readFileSync(file, 'utf-8')))
+            for (const id of parseSessionIds(readPlainSync(file)))
                 ids.add(id)
         } catch {
             // Absent/unreadable half → contributes nothing. Never throws: an unreadable file must
@@ -263,7 +263,7 @@ function logVaultRegistryChange(home: string, message: string): void {
 export function daemonOptIn(vault: string): 'enabled' | 'disabled' | 'unknown' {
     let raw: string
     try {
-        raw = readFileSync(join(vault, SETTINGS_FILE), 'utf8')
+        raw = readPlainSync(join(vault, SETTINGS_FILE))
     } catch (err) {
         // Never opened / never configured → no opt-in exists, so the schema default (false) applies.
         // Anything else (EACCES, EIO, a directory) is a read we could not perform, not a "no".
@@ -405,7 +405,7 @@ function readVaultList(
 ): { onDisk: unknown[]; known: VaultRegistryEntry[]; damaged: boolean } | null {
     let parsed: unknown
     try {
-        parsed = JSON.parse(readFileSync(file, 'utf8'))
+        parsed = JSON.parse(readPlainSync(file))
     } catch (e) {
         if ((e as NodeJS.ErrnoException).code === 'ENOENT' && !isLink(file)) return { onDisk: [], known: [], damaged: false }
     }
@@ -794,7 +794,7 @@ function resolveDaemonFile(dir: string, name: string): string | null {
     for (const f of entries) {
         try {
             const data = parseFrontmatter(
-                readFileSync(join(dir, f), 'utf8'),
+                readPlainSync(join(dir, f)),
             ).data
             if (typeof data.name === 'string' && data.name === name)
                 return f.slice(0, -3)
@@ -829,7 +829,7 @@ function setEnabled(
     if (subdir === 'crons' && isStrayLink(dirname(home), `.daemon/crons/${base}.md`))
         throw new AppError('EINVAL', `the file of cron "${name}" is a link to another file in the vault`, 409)
     checkOutsideWrite(file, KEEPS)
-    const md = readFileSync(file, 'utf8')
+    const md = readPlainSync(file)
     // A cron's line is edited textually so a seeded cron (dream) still hashes as stock afterwards.
     writeChecked(
         file,

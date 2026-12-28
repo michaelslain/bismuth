@@ -4,9 +4,15 @@
 // small pin commit per run (a ref under refs/bismuth), so `git gc` never drops a before or after.
 
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm } from 'node:fs/promises'
 import { cpus } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
+import { replaceHere } from '../atomicWrite'
+import { atChecked } from '../checkedWrite'
+import { movedMeanwhile } from '../outsideWrite'
+import { standIn } from '../standIn'
+import { isInLinkedDaemon } from '../strayLink'
+import { leadsTo, normalizeForCompare } from '../visibility'
 import { gitEnv, gitSetup, snapshotsLeaveFolder } from '../backup'
 import { recordingActive } from './userWrites'
 import type { RunArea, RunRecord } from './types'
@@ -42,15 +48,21 @@ export async function writeRun(daemonDir: string, r: RunRecord): Promise<void> {
     if (!ID_RE.test(r.id)) throw new Error(`invalid run id: ${r.id}`)
     const dir = runsDir(daemonDir)
     await mkdir(dir, { recursive: true })
-    const final = join(dir, `${r.id}.json`)
-    const tmp = join(dir, `.${r.id}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`)
-    try {
-        await writeFile(tmp, JSON.stringify(r))
-        await rename(tmp, final)
-    } catch (e) {
-        await rm(tmp, { force: true })
-        throw e
+    inRuns(daemonDir, `${r.id}.json`, at => replaceHere(at, JSON.stringify(r)))
+}
+
+/** Has `work`, which must not wait for anything, change the file `name` in the folder of the records. In a process that
+ *  works for an agent that is done where the write was checked to land. A `.daemon` that the person keeps elsewhere as a
+ *  whole needs no yes. */
+export function inRuns<T>(daemonDir: string, name: string, work: (at: string) => T): T {
+    const file = join(runsDir(daemonDir), name)
+    if (isInLinkedDaemon(dirname(daemonDir), file)) {
+        const folder = join(leadsTo(daemonDir), relative(daemonDir, dirname(file)))
+        const done = standIn(folder, real => (normalizeForCompare(real) === normalizeForCompare(folder) ? { result: work(name) } : undefined))
+        if (!done) throw movedMeanwhile(file)
+        return done.result
     }
+    return atChecked(file, { replaces: true, own: true }, work)
 }
 
 const isBlobId = (v: unknown): boolean => v === null || (typeof v === 'string' && SHA_RE.test(v))

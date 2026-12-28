@@ -3,6 +3,8 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { reconcileSeeds } from './seeds.ts'
+import { restoreInterrupted } from './definitionGuard.ts'
+import { dropOldCopies } from './oldCopies.ts'
 import { makeKeptFolder } from '../../../core/src/keptFolder.ts'
 import { PAGES } from '../../../core/src/daemonPages.ts'
 import {
@@ -195,6 +197,8 @@ async function startVault(
     opts: { boot: boolean },
 ): Promise<void> {
     const recover = !recoveredVaults.has(ctx.root)
+    // Before anything reads a cron or a process file: a run that the previous daemon died in may have left them changed.
+    restoreInterrupted(ctx.root)
     await ensureVaultDirs(ctx)
 
     // A recording marker left by a daemon that died would keep the app noting its saves. At boot no
@@ -213,6 +217,7 @@ async function startVault(
     // opportunistic shape as the daemon inbox's own GC. `daemon.keepLogs` keeps every day file.
     const pruned = await retainActivityLogs(ctx)
     if (pruned > 0) log(`Pruned ${pruned} expired activity log(s) for ${ctx.name}`)
+    dropOldCopies(ctx)
 
     // Runs the previous daemon died in get a closing row (with their run and files), before an
     // interrupted cron is re-fired below. A run started since boot is this process's own and stays.

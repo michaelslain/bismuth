@@ -195,7 +195,7 @@ test('loadCronJobs keys a display-named cron by its file slug, not its display n
 // The test goes through the incremental "no changes" skip (a root that is not a git repo has
 // nothing to diff), which needs no Agent SDK session.
 test('two overlapping fires claim the job once + the skip releases its claim', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'bismuth-claim-'))
+    const root = cronsDir
     try {
         const c = {
             root,

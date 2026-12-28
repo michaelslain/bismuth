@@ -32,7 +32,7 @@ import {
     readLastModel,
     readProviderChoice,
 } from './chatSessionPrefs'
-import { settings } from '../settings'
+import { settings, settingsHydrated } from '../settings'
 
 /** The members the controls row reads off a session — ChatModelMenu, Config and Actions take this
  *  rather than the whole `ChatSession`, so the no-session row builds only what it renders. */
@@ -310,7 +310,10 @@ const ChatControls: Component<ChatControlsProps> = props => {
                 {session => (
                     <>
                         <div class={styles.lead}>
-                            <ChatModelMenu session={session()} />
+                            <ChatModelMenu
+                                session={session()}
+                                updateNotice={settingsHydrated() && settings.chat.updateNotice}
+                            />
                             <Config session={session()} />
                         </div>
                         <Actions session={session()} />

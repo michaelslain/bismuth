@@ -18,7 +18,8 @@
  * runtime, so a daemon that adds a field is forward-compatible and one that drops a required
  * field degrades to skipping those lines.
  */
-import { appendFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readdirSync } from 'node:fs'
+import { readPlainSync } from '@bismuth/memory'
 import { writeFileAtomicSync } from './atomicWrite'
 import { mayWriteAt } from './outsideWrite'
 import { join } from 'node:path'
@@ -96,7 +97,7 @@ export function readActivity(
     for (const file of files) {
         let text: string
         try {
-            text = readFileSync(join(logsDir, file), 'utf-8')
+            text = readPlainSync(join(logsDir, file))
         } catch {
             continue
         }
@@ -198,7 +199,7 @@ export function deleteActivityEntry(
     for (let attempt = 0; attempt < 5; attempt++) {
         let text: string
         try {
-            text = readFileSync(path, 'utf-8')
+            text = readPlainSync(path)
         } catch {
             return null
         }
@@ -217,7 +218,7 @@ export function deleteActivityEntry(
         })
         if (at === -1) return null
         const [removed] = lines.splice(at, 1)
-        if (readFileSync(path, 'utf-8') !== text) continue
+        if (readPlainSync(path) !== text) continue
         writeFileAtomicSync(path, lines.join('\n'))
         return removed!
     }
@@ -248,7 +249,7 @@ export function restoreActivityEntry(
     for (let attempt = 0; attempt < 5; attempt++) {
         let text = ''
         try {
-            text = readFileSync(path, 'utf-8')
+            text = readPlainSync(path)
         } catch {
             // the day file went with its last entry; the restore recreates it
         }
@@ -267,7 +268,7 @@ export function restoreActivityEntry(
         } else lines.splice(at, 0, line)
         let now = ''
         try {
-            now = readFileSync(path, 'utf-8')
+            now = readPlainSync(path)
         } catch {}
         if (now !== text) continue
         // Always newline-terminated: the daemon appends whole lines, and an unterminated last line

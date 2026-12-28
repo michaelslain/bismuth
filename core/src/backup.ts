@@ -11,10 +11,11 @@ import {
     utimesSync,
 } from 'node:fs'
 import { basename, isAbsolute, join, dirname, parse, resolve } from 'node:path'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { realpathSync } from 'node:fs'
 import { $ } from 'bun'
+import { mapWithConcurrency } from './concurrency'
 import { createError } from './error'
 import { mayWriteAt } from './outsideWrite'
 import { isUnderPath, samePathText } from './posixPath'
@@ -450,6 +451,38 @@ export async function snapshotsLeaveFolder(dir: string): Promise<string | null> 
     return top === null || sameFolder(top, dir) ? null : `its git settings name ${shown(top)} as its folder`
 }
 
+/** The files git opens by name on its way through a folder. It waits for ever on one that is a named pipe. */
+const GIT_READS = new Set(['.gitignore', '.gitattributes'])
+const GIT_KEEPS = ['HEAD', 'config', 'index', 'packed-refs', 'info/exclude', 'info/attributes']
+
+/** The first of {@link GIT_READS} in `dir` or below it that is a named pipe, among those `skip` does not say to pass over. */
+async function pipedRules(dir: string, skip: (path: string) => Promise<boolean>): Promise<string | undefined> {
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+    for (const e of entries) if (GIT_READS.has(e.name) && e.isFIFO() && !(await skip(dir))) return join(dir, e.name)
+    const below = await mapWithConcurrency(entries.filter(e => e.isDirectory() && e.name !== '.git'), 8, e => pipedRules(join(dir, e.name), skip))
+    return below.find(path => path !== undefined)
+}
+
+/** How long git gets to say whether it ignores a folder. It answers at once unless a pipe above it holds it up. */
+const IGNORED_MS = 3_000
+
+/** Refuses the repo of `dir` when a file that git reads is a named pipe, which it would wait on for ever: one of its
+ *  own (`keeps`), or a rule file of the folders in it (`rules`, which need the repo to say what it ignores). */
+async function assertGitCanRead(dir: string, which: 'keeps' | 'rules'): Promise<void> {
+    const isPipe = (path: string) => {
+        try {
+            return statSync(path).isFIFO()
+        } catch {
+            return false
+        }
+    }
+    // git never opens a file in a folder that it ignores
+    const isIgnored = async (folder: string) => folder !== dir && (await runGit(dir, ['check-ignore', '-q', '--', folder], gitEnv(), IGNORED_MS)).code === 0
+    const stuck = which === 'keeps' ? GIT_KEEPS.map(name => join(dir, '.git', name)).find(isPipe) : await pipedRules(dir, isIgnored)
+    if (stuck !== undefined)
+        throw createError('BACKUP_FAILED', `no snapshot: "${stuck}" is a named pipe, not a file, and git would wait on it for ever. Remove it`)
+}
+
 async function assertStaysInside(dir: string): Promise<void> {
     const outside = await memoryOutsideVault(dir)
     if (outside !== null)
@@ -686,6 +719,7 @@ function ensureExclude(dir: string): void {
 /** git init if needed + set a local identity so commits never block. Never adds a remote. */
 export async function ensureRepo(dir: string): Promise<void> {
     await assertStaysInside(dir)
+    await assertGitCanRead(dir, 'keeps')
     // Whether WE created this repo. The identity below is only for repos Bismuth made, so a user's
     // own git repo used as a vault keeps their name on its commits.
     const created = !existsSync(join(dir, '.git'))
@@ -705,6 +739,7 @@ export async function ensureRepo(dir: string): Promise<void> {
     // info/exclude exists after init; ensureExclude runs every time
     // (idempotent) so existing vaults pick up the rule on their next backup.
     ensureExclude(dir)
+    await assertGitCanRead(dir, 'rules')
 }
 
 // One commit at a time per vault: two would fight over `.git/index.lock` and one would fail.
@@ -1264,6 +1299,8 @@ export function openTreeSnapshots(
             if (again || timedOut) return again
             await drop() // an index that stopped working (its objects were pruned): start over
         }
+        await assertGitCanRead(dir, 'keeps')
+        await assertGitCanRead(dir, 'rules')
         const head = await git(['rev-parse', '--verify', '--quiet', 'HEAD'])
         if (head.code !== 0 || head.out.trim() === '') return null
         tmp = await mkdtemp(join(tmpdir(), 'bismuth-snap-'))

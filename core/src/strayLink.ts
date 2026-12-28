@@ -2,7 +2,7 @@
 // for the person, whom no visibility rule holds back, so following the link would write over a hidden note, over
 // `.settings`, or into `.daemon/processes`, whose definitions the daemon runs.
 import { existsSync, lstatSync, readdirSync, readlinkSync, statSync, type Dirent } from 'node:fs'
-import { basename, dirname, join, parse, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import { readFolderVisibilitySync } from './folderVisibility'
 import { readRegisteredVaultRoots, registeredVaultRoots } from './vaultRegistry'
 import { AGENT_PROTECTED_PATHS, leadsTo, normalizeForCompare, type Visibility } from './visibility'
@@ -412,4 +412,12 @@ export function landsOnProtected(vault: string, landing: string, places: () => s
     if (places().some(p => isWithin(lands, p) || isWithin(p, lands))) return true
     // of another vault; a `settings.yaml` outside is any program's
     return /\/(\.settings|\.daemon(\/processes)?)$/.test(lands)
+}
+
+/** Whether `path` is in a `.daemon` that the person keeps elsewhere as a whole, with no other link on the way. */
+export function isInLinkedDaemon(root: string, path: string): boolean {
+    const daemon = join(root, '.daemon')
+    const rel = relative(daemon, path)
+    if (rel.startsWith('..') || isAbsolute(rel) || !lstatSync(daemon, { throwIfNoEntry: false })?.isSymbolicLink()) return false
+    return leadsTo(dirname(path)) === join(leadsTo(daemon), dirname(rel))
 }

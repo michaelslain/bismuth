@@ -658,3 +658,34 @@ test('restore ends well when the notes on what is recorded cannot be tidied', as
     await held.restore()
     expect(v.read('.daemon/processes/p.md')).toBe(PROCESS)
 })
+
+test('a text kept before is kept as long as a new copy', async () => {
+    const old = Date.now() - 29 * 86400_000
+    const v = vaultWith({ [`.daemon/processes/p.md.replaced-${old}`]: 'mine\n' })
+    const g = await guard(v.root)
+    writeFileSync(v.at('.daemon/processes/p.md'), 'mine\n')
+    await g.restore()
+    expect(keptIn(v.at('.daemon/processes'))).toEqual(['mine\n'])
+    expect(existsSync(v.at(`.daemon/processes/p.md.replaced-${old}`))).toBe(false)
+})
+
+test('a copy that the person gave another name stays theirs', async () => {
+    const v = vaultWith({ '.daemon/processes/p.md.replaced-good version': 'mine\n' })
+    const g = await guard(v.root)
+    writeFileSync(v.at('.daemon/processes/p.md'), 'mine\n')
+    await g.restore()
+    expect(v.read('.daemon/processes/p.md.replaced-good version')).toBe('mine\n')
+})
+
+test('a definition that two runs deleted, one after the other, is kept in a copy', async () => {
+    const v = vaultWith()
+    const p = v.at('.daemon/processes/p.md')
+    const a = await guard(v.root)
+    rmSync(p)
+    const b = await guard(v.root)
+    await a.restore()
+    expect(v.read('.daemon/processes/p.md')).toBe(PROCESS)
+    rmSync(p)
+    await b.restore()
+    expect(keptIn(v.at('.daemon/processes'))).toEqual([PROCESS])
+})

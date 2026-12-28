@@ -4,18 +4,18 @@
 // re-implements a migration, it only decides whether one is pending.
 import {
     existsSync,
-    readFileSync,
     readdirSync,
     rmSync,
     statSync,
     unlinkSync,
 } from 'node:fs'
 import { join } from 'node:path'
-import { lostSettingsLink } from '@bismuth/memory'
+import { lostSettingsLink, readPlainSync } from '@bismuth/memory'
 import { baseFormatOf, readBaseConfigRaw } from '../../bases/baseFile'
 import { writeChecked } from '../../checkedWrite'
 import { checkOutsideWrite, mayWriteAt } from '../../outsideWrite'
 import { flattenBaseViews } from '../../bases/flattenViews'
+import { allowCommand, foldersLedOut, stopsWithout } from '../../daemonFolders'
 import { listBases, listMarkdown } from '../../files'
 import { readPageFiles, unjudgedPages } from '../../daemonPages'
 import { isKeptUnknown } from '../../keptFolder'
@@ -129,6 +129,15 @@ function checkPagesFolder(vault: string): Finding[] {
     ]
 }
 
+function checkDaemonFolders(vault: string): Finding[] {
+    return foldersLedOut(vault).map(rel => ({
+        id: 'vault.daemon-folder-link',
+        severity: 'warn' as const,
+        title: `${rel} is a link that leads out of the vault, so the daemon waits. To allow it, run in the vault: ${allowCommand(rel)}`,
+        detail: `${stopsWithout(rel)} If the link is not yours, delete it`,
+    }))
+}
+
 function checkRetiredKeys(vault: string): Finding[] {
     const keys = retiredKeysPresent(vault)
     if (keys.length === 0) return []
@@ -167,7 +176,7 @@ async function readNotes(vault: string): Promise<Array<{ rel: string; text: stri
         // yield to the event loop so a big vault never stalls core's request handling
         if (++n % 200 === 0) await new Promise(r => setImmediate(r))
         try {
-            out.push({ rel, text: readFileSync(join(vault, rel), 'utf8') })
+            out.push({ rel, text: readPlainSync(join(vault, rel)) })
         } catch {
             /* unreadable note — not this section's problem */
         }
@@ -274,7 +283,7 @@ function checkBaseViews(
                             const abs = join(vault, rel)
                             // Read and written under the note's hold, so a jot appended meanwhile is kept.
                             await holdNote(vault, rel, async () => {
-                                const current = readFileSync(abs, 'utf8')
+                                const current = readPlainSync(abs)
                                 const next = flattenBaseViews(current)
                                 if (next === current) return
                                 writeChecked(abs, next)
@@ -444,7 +453,7 @@ async function checkJsonlBases(vault: string): Promise<Finding[]> {
     const broken: string[] = []
     for (const rel of rels.sort()) {
         try {
-            const text = readFileSync(join(vault, rel), 'utf8')
+            const text = readPlainSync(join(vault, rel))
             if (readBaseConfigRaw(text) === null) broken.push(rel)
         } catch {
             /* unreadable base — not this check's problem */
@@ -474,6 +483,7 @@ export const vaultSection: DoctorSection = {
             ...checkSettingsLocation(vault),
             ...checkRetiredKeys(vault),
             ...checkPagesFolder(vault),
+            ...checkDaemonFolders(vault),
             ...checkTaskSyntax(vault, notes),
             ...checkBaseViews(vault, notes),
             ...(await checkJsonlBases(vault)),

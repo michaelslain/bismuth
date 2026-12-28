@@ -410,6 +410,8 @@ A link in your vault can lead to a folder you keep elsewhere, or to a file such 
 
 A yes is for the place, not for the link: a link that leads somewhere else later is asked about again. Your home folder as a whole, and the folder Bismuth keeps its own files in, can be allowed only one command at a time.
 
+A file outside the vault can also have a second name in it (a hard link), which is no link that shows. An agent's write to such a name changes only the vault: the file there gets a copy of its own first, and the one outside keeps its text.
+
 What you do yourself, in the app or with `bismuth` in your own terminal, is never asked about. To see, add or take back the places agents may write to:
 
 ```bash
@@ -421,7 +423,7 @@ bismuth link-writes forget ~/Documents/Archive
 
 This covers `bismuth` commands and the memory tools. An agent's other tools, such as its shell, are held by its own permission mode and [sandbox](#how-it-works). A temp folder and `~/Downloads` count as outside too. A session that belongs to no vault works in the vault it names with `--vault`: a folder with a `.settings` file, or one that Bismuth lists or has open. Anywhere else there is nobody to ask, so the write is refused. An output name that is a link to a vault's `.settings` or `.daemon/processes` is refused in every case, and so is a process file that is itself a link, by whichever name the command gives it, and moving or deleting a folder where a vault keeps one of them through a link. A setting that names a process file, such as `jot.note`, gives an agent no way to write it. While Bismuth's list of your vaults cannot be read, an agent's command writes nothing, in the vault or outside it. To bring a damaged list back, open each of your vaults in Bismuth.
 
-`bismuth import obsidian` copies a folder from anywhere on the disk. For an agent it copies only one whose files the agent may read: by the rules of its own vault, of every vault around or inside that folder and every other vault Bismuth knows, and of the notes there. In a copy of a vault that git made on the same computer, a worktree or a clone, a file is closed when the file at the same path in the vault is. Git knows such a copy by its remotes and shared objects, so one without them is an ordinary folder, and a note at another path in the copy is judged by that path only. It copies nothing from Bismuth's own folder on this computer (`~/.bismuth`), nor from the chats Claude Code keeps (`~/.claude/projects`).
+`bismuth import obsidian` copies a folder from anywhere on the disk. For an agent it copies only one whose files the agent may read: by the rules of its own vault, of every vault around or inside that folder and every other vault Bismuth knows, and of the notes there. In a copy of a vault that git made on the same computer, a worktree or a clone, a file is closed when the file at the same path in the vault is. Git knows such a copy by its remotes and shared objects, so one without them is an ordinary folder, and a note at another path in the copy is judged by that path only. A file or folder there that a script swaps for a link while the import runs stops it, with nothing copied. It copies nothing from Bismuth's own folder on this computer (`~/.bismuth`), nor from the chats Claude Code keeps (`~/.claude/projects`).
 
 ## How it works
 
@@ -561,7 +563,7 @@ A process that works for an agent calls `guardOutsideWrites` with the vaults it 
 
 A script can lead a link elsewhere between the check and the write. So a process that works for an agent writes standing in the very folder that was checked, by a bare name, and follows no link at that name (`atChecked` in `core/src/checkedWrite.ts`). The atomic writers, the jot, the import and the exports all go through it. The lock files under `.daemon/locks` are checked like any other write; a `.daemon` that is a link as a whole is the person's own arrangement, and locks are made there. Such a write opens nothing but a plain file, never a pipe. Other writes look the path up a second time, such as a move between two folders and an empty folder that a command makes on the way to its file.
 
-The daemon process writes outside every sandbox, so its own files have a check too (`daemon/src/lib/ownFolder.ts`): the state of crons, pages and buttons, what the email bridge keeps, the crons it adds, the activity log, the run records, the kept transcripts and the session ids. Where a link leads one of those folders out of the vault, the daemon leaves these out and files an inbox page that says how to allow it with `link-writes allow`. A `.daemon` that is a link as a whole counts as your own arrangement.
+The daemon process writes outside every sandbox, so its own files have a check too (`daemon/src/lib/ownFolder.ts`, on `core/src/daemonFolders.ts`): the state of crons, pages and buttons, what the email bridge keeps, the crons it adds, the pid files and output of background processes, the activity log, the run records, the kept transcripts and the session ids. Where a link leads one of those folders out of the vault, the daemon leaves these out and files an inbox page that says how to allow it with `link-writes allow`. A `.daemon` that is a link as a whole counts as your own arrangement.
 
 ### Claude Code enforcement
 

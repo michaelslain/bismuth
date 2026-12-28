@@ -2,6 +2,7 @@
 // say which ones cannot be drawn and why, in the words the note itself would show. A plot drawn from
 // a base reads that base's rows here, as `bismuth base rows` does, and an agent never gets a row or
 // a name it may not see.
+import { readPlainSync } from '../../../memory/src'
 import { readFileSync } from 'node:fs'
 import type { CommandMap } from '../types'
 import { BOOLEAN_FLAGS, fail, optionalVault, out, positionals } from '../args'
@@ -68,7 +69,8 @@ export const commands: CommandMap = {
             if (!file) fail(`usage: plot check ${commands['plot check'].usage}`)
             let text: string
             try {
-                text = file === '-' ? await stdinText() : readFileSync(file, 'utf8')
+                // a shell's own `<(…)`, or its input, is a pipe that something writes to
+                text = file === '-' ? await stdinText() : /^\/(dev\/(fd\/|stdin$)|proc\/self\/fd\/)/.test(file) ? readFileSync(file, 'utf8') : readPlainSync(file)
             } catch {
                 return fail(`plot check: cannot read ${file}`)
             }

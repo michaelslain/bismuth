@@ -1,7 +1,7 @@
-import { existsSync, lstatSync, readFileSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { existsSync, lstatSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from 'yaml'
+import { readPlain, readPlainSync } from './plainFile'
 
 /** The shapes a vault's settings can be in, first readable wins. The daemon is a separate process
  *  that may read a vault BEFORE core migrates it, so it falls back from the single `.settings`
@@ -39,7 +39,7 @@ export function lostSettingsLink(root: string): LostSettings | undefined {
     for (const rel of SETTINGS_SHAPES) {
         const path = join(root, rel)
         try {
-            const raw = readFileSync(path, 'utf-8')
+            const raw = readPlainSync(path)
             const lost = lostText(root, rel, raw)
             if (lost) return lost
             if (docOf(rel, raw) !== null) return undefined
@@ -105,7 +105,7 @@ export async function readVaultSettingsDoc(
     for (const rel of SETTINGS_SHAPES) {
         let raw: string
         try {
-            raw = await readFile(join(root, rel), 'utf-8')
+            raw = await readPlain(join(root, rel))
         } catch (e) {
             skipShape(root, rel, e, opts.strict)
             continue
@@ -122,7 +122,7 @@ export function readVaultSettingsDocSync(root: string, opts: { strict?: boolean 
     for (const rel of SETTINGS_SHAPES) {
         let raw: string
         try {
-            raw = readFileSync(join(root, rel), 'utf-8')
+            raw = readPlainSync(join(root, rel))
         } catch (e) {
             skipShape(root, rel, e, opts.strict)
             continue

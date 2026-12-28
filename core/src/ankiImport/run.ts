@@ -7,11 +7,8 @@ import { createHash } from 'node:crypto'
 import {
     existsSync,
     lstatSync,
-    mkdirSync,
     readFileSync,
     realpathSync,
-    rmdirSync,
-    rmSync,
     statSync,
 } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -19,9 +16,11 @@ import { attachmentTarget } from '../../../app/src/attachmentPath'
 import { writeFileAtomicSync } from '../atomicWrite'
 import { checkOutsideWrite } from '../outsideWrite'
 import { todayISO } from '../dates'
+import { whyStopped } from '../diskError'
 import { AppError } from '../error'
 import { resolveInVault } from '../files'
 import { readSettings } from '../settings'
+import { WrittenFiles } from '../writtenFiles'
 import { agentChannel, agentDenyEntries, folderRestricted, isDeniedPath } from '../visibilityFilter'
 
 export type AnkiImportResult = {
@@ -285,25 +284,19 @@ export async function importAnki(
 
     // Write: media first, then bases. Each file lands whole or not at all; a failure removes
     // what this run created.
-    const createdFiles: string[] = []
-    const createdDirs: string[] = []
-    const ensureDir = (dir: string) => {
-        const missing: string[] = []
-        for (let d = dir; !existsSync(d); d = dirname(d)) missing.push(d)
-        for (const d of missing.reverse()) {
-            mkdirSync(d)
-            createdDirs.push(d)
-        }
-    }
+    const written = new WrittenFiles()
+    let count = 0
     const put = (rel: string, data: string | Uint8Array) => {
         const abs = resolveInVault(vault, rel)
         // lstat, not exists: a dangling symlink or a file that appeared since the plan is not ours to replace
         if (lstatSync(abs, { throwIfNoEntry: false }) !== undefined)
             throw new Error(`${rel} appeared since the import was planned and was left alone`)
         checkOutsideWrite(abs)
-        ensureDir(dirname(abs))
+        written.makeDir(dirname(abs))
+        const done = written.start(abs)
         writeFileAtomicSync(abs, data, { check: { replaces: true } })
-        createdFiles.push(abs)
+        done()
+        count++
     }
     try {
         for (const m of planned.values()) {
@@ -312,17 +305,11 @@ export async function importAnki(
         }
         for (const f of files) if (!done.has(f.rel)) put(f.rel, f.text)
     } catch (e) {
-        for (const abs of createdFiles) rmSync(abs, { force: true })
-        for (const d of createdDirs.reverse()) {
-            try {
-                rmdirSync(d)
-            } catch {
-                /* not empty: something else is in it */
-            }
-        }
+        const left = written.undo().map(p => relative(vault, p))
+        const rest = left.length === 0 ? 'and nothing else changed' : `except for ${left.join(', ')}`
         throw new AppError(
             'ANKI_IMPORT_STOPPED',
-            `${name}: import stopped (${(e as Error).message}); the ${createdFiles.length} files it had written were removed and nothing else changed`,
+            `${name}: import stopped (${whyStopped(e)}); the ${count} files it had written were removed ${rest}`,
             500,
         )
     }

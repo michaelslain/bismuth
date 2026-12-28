@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { writeFileAtomicSync } from './atomicWrite'
 import { bismuthHome } from './bismuthHome'
 
@@ -158,7 +158,8 @@ const read = (vault: string): Entry => entryOf(readTable(), realForm(vault), Dat
 
 const isWithin = (path: string, folder: string): boolean => {
     const rel = relative(folder, path)
-    return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && resolve(folder, rel) === path)
+    // absolute: the two are on different drives of a Windows computer
+    return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel) && resolve(folder, rel) === path)
 }
 
 /** Whether every write in `place` may be allowed at once. Not in the home folder as a whole, which holds what runs

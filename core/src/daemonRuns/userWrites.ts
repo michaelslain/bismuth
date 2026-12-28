@@ -17,10 +17,15 @@
 // A file can be spelled several ways (letter case, composed or decomposed accents, through a
 // symlink), and git reports only one of them. Notes therefore hold every spelling of a path, and
 // covering is compared without case: covering too much only means a change is not put back.
+//
+// A script that a run starts can leave a link in place of these folders and files. Nothing is written or deleted in a
+// folder that leads out of the vault (daemonFolders.ts), nor through a link in place of the notes.
 
 import {
-    appendFileSync,
+    closeSync,
+    constants,
     existsSync,
+    lstatSync,
     mkdirSync,
     readFileSync,
     readdirSync,
@@ -29,11 +34,14 @@ import {
     rmSync,
     rmdirSync,
     statSync,
+    unlinkSync,
     writeFileSync,
 } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { pidAlive } from '../daemonState'
 import { tmpKey } from '../atomicWrite'
+import { openAt } from '../checkedWrite'
+import { inDaemonFolder, isDaemonFolder } from '../daemonFolders'
 
 /** A marker that names no process stops counting as recording after this long. */
 const STALE_MS = 12 * 3_600_000
@@ -46,9 +54,11 @@ export const sidecarsOf = (path: string): string[] => [`${path}.draw`, `${path}.
 /** How often a write that is still going checks whether a run has started recording. */
 const WATCH_MS = 250
 
+const RECORDING = 'recording'
+const WRITES = 'user-writes.jsonl'
 const stateDir = (vault: string) => join(vault, '.daemon', 'state')
-const recDir = (vault: string) => join(stateDir(vault), 'recording')
-const writesFile = (vault: string) => join(stateDir(vault), 'user-writes.jsonl')
+const recDir = (vault: string) => join(stateDir(vault), RECORDING)
+const writesFile = (vault: string) => join(stateDir(vault), WRITES)
 
 /** `a//b/`, `./a`, `x/../a` and `/a` all read as `a`; `''` and `.` are the vault root. Accents are
  *  composed, the form git reports. */
@@ -153,15 +163,23 @@ export function writtenCovers(written: ReadonlySet<string>, path: string): boole
     return coverer(written)(path)
 }
 
-/** A run starts recording: from now the server notes the paths it saves. */
+/** A run starts recording: from now the server notes the paths it saves. Throws where it cannot. */
 export function recordingStarted(vault: string, id: string): void {
-    const dir = recDir(vault)
-    // Old notes go before the marker does: once it exists, a write may be noted at any moment.
-    if (!hasMarkers(dir)) rmSync(writesFile(vault), { force: true })
+    const refuse = (dir: string) => new Error(`${dir} leads out of the vault`)
+    if (!isDaemonFolder(vault, stateDir(vault))) throw refuse(stateDir(vault))
     for (let attempt = 0; attempt < 2; attempt++) {
         try {
-            mkdirSync(dir, { recursive: true })
-            writeFileSync(join(dir, id), `${Date.now()} ${process.pid}`)
+            mkdirSync(stateDir(vault), { recursive: true })
+            const made = inDaemonFolder(vault, stateDir(vault), () => {
+                // Old notes go before the marker does: once it exists, a write may be noted at any moment.
+                if (!hasMarkers(RECORDING)) rmSync(WRITES, { force: true })
+                mkdirSync(RECORDING, { recursive: true })
+                return inDaemonFolder(vault, RECORDING, () => {
+                    rmSync(id, { force: true })
+                    writeFileSync(id, `${Date.now()} ${process.pid}`, { flag: 'wx' })
+                })
+            })
+            if (!made?.result) throw refuse(recDir(vault))
             break
         } catch (e) {
             // a run ending at the same moment can remove the folder between the two calls
@@ -172,21 +190,43 @@ export function recordingStarted(vault: string, id: string): void {
 
 /** A run stopped recording. The last one out clears the notes. */
 export function recordingEnded(vault: string, id: string): void {
-    const dir = recDir(vault)
-    rmSync(join(dir, id), { force: true })
-    try {
-        rmdirSync(dir) // fails while another run is still recording
-        rmSync(writesFile(vault), { force: true })
-    } catch {
-        /* another run is recording, or the folder is already gone */
-    }
+    inDaemonFolder(vault, recDir(vault), () => rmSync(id, { force: true }))
+    inDaemonFolder(vault, stateDir(vault), () => {
+        try {
+            rmdirSync(RECORDING) // fails while another run is still recording
+            rmSync(WRITES, { force: true })
+        } catch {
+            /* another run is recording, or the folder is already gone */
+        }
+    })
 }
 
 /** Forget every recording and every note: the daemon calls it when it starts, since a run that was
  *  killed never ended its own. */
 export function clearRecordings(vault: string): void {
-    rmSync(recDir(vault), { recursive: true, force: true })
-    rmSync(writesFile(vault), { force: true })
+    inDaemonFolder(vault, stateDir(vault), () => {
+        try {
+            if (lstatSync(RECORDING).isSymbolicLink()) unlinkSync(RECORDING)
+            else {
+                // `.daemon/state` may be a link to a folder that holds something else
+                for (const name of readdirSync(RECORDING)) if (isMarker(join(RECORDING, name))) rmSync(join(RECORDING, name), { force: true })
+                rmdirSync(RECORDING)
+            }
+        } catch {
+            /* it is not there, or holds something else */
+        }
+        rmSync(WRITES, { force: true })
+    })
+}
+
+/** Whether the file at `path` holds what {@link recordingStarted} writes, or nothing, as one that was cut off does. */
+function isMarker(path: string): boolean {
+    try {
+        const at = lstatSync(path)
+        return at.isFile() && at.size < 64 && (at.size === 0 ? /^[0-9a-z]{9}-[0-9a-z]{10}$/.test(basename(path)) : /^\d{13}( \d+)?$/.test(readFileSync(path, 'utf8')))
+    } catch {
+        return false
+    }
 }
 
 function hasMarkers(dir: string): boolean {
@@ -221,6 +261,7 @@ function anyRecording(vault: string): boolean {
     }
     let live = false
     for (const name of names) {
+        if (!isMarker(join(dir, name))) continue
         if (recordingActive(vault, name)) live = true
         else recordingEnded(vault, name)
     }
@@ -232,7 +273,15 @@ const noteId = () => `${process.pid}-${(counter += 1)}-${Math.random().toString(
 
 function append(vault: string, o: object): void {
     try {
-        appendFileSync(writesFile(vault), `${JSON.stringify(o)}\n`)
+        inDaemonFolder(vault, stateDir(vault), () => {
+            if (lstatSync(WRITES, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(WRITES)
+            const fd = openAt(WRITES, true, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND)
+            try {
+                writeFileSync(fd, `${JSON.stringify(o)}\n`)
+            } finally {
+                closeSync(fd)
+            }
+        })
     } catch {
         /* the state folder vanished with the last recording: nothing is listening */
     }
@@ -344,6 +393,8 @@ type Note = { b: number; e: number; p: string[]; r?: string }
 
 /** The notes whose range meets `fromMs`..`toMs` (inclusive). One still open counts until it ends. */
 function notesBetween(vault: string, fromMs: number, toMs: number): Note[] {
+    // led out since the run began, so no save was noted: any change may be the person's
+    if (!isDaemonFolder(vault, stateDir(vault))) return [{ b: fromMs, e: toMs, p: [''] }]
     let raw: string
     try {
         raw = readFileSync(writesFile(vault), 'utf8')

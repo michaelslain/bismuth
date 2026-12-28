@@ -156,6 +156,7 @@ export const SETTING_ABOUT: Record<string, string> = {
     'chat.quickAskPlacement': 'where the quick ask box opens',
     'chat.mutedMcpServers':
         'tool servers that never warn you when they are down',
+    'chat.updateNotice': 'say in the chat when its ai tool is outdated',
     'chat.opencodeServers': 'your saved local model servers for opencode chats',
 
     'localModel.enabled': 'run ai on a model server of your own',
@@ -265,6 +266,7 @@ export const SETTING_ALSO: Record<string, string> = {
 
     'chat.provider': 'claude codex agent backend default',
     'chat.quickAskPlacement': 'position',
+    'chat.updateNotice': 'upgrade version claude code cli check newest',
 
     'localModel.enabled': 'ollama lmstudio offline llm',
     'localModel.url': 'ollama lmstudio endpoint',

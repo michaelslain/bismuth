@@ -2,7 +2,8 @@
 // run HEADLESSLY against the vault's files, like `page`: `list` reads the note and the state
 // sidecars, `press` calls pressButton directly (the HTTP route's owner token does not apply). Only
 // a prompt button can be pressed here; send and command buttons need the running app.
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
+import { readPlainSync } from '../../../memory/src'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { CommandMap } from '../types'
 import { requireVault, positionals, fail, out } from '../args'
@@ -42,7 +43,7 @@ function entriesOf(
         fail(`no note at ${note} in the vault — run \`bismuth tree\` to list notes`)
     const notePath = rel.split(sep).join('/')
     const host: ButtonHost = { kind: 'note', path: notePath }
-    const fences = scanButtonFences(readFileSync(full, 'utf8'))
+    const fences = scanButtonFences(readPlainSync(full))
     const entries: Entry[] = []
     fences.forEach((f, fence) => {
         const block = parseButtonBlock(f.body)

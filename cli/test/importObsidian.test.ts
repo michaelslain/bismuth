@@ -1,6 +1,6 @@
 // End to end: `bismuth import obsidian` over cli/test/fixtures/obsidian-vault, spawned like a user
 // would, then the written vault read back through Bismuth's own base pipeline.
-import { expect, onTestFinished } from 'bun:test'
+import { expect, onTestFinished, test as bunTest } from 'bun:test'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url'
 import { bismuthHome } from '../../core/src/bismuthHome'
 import { writeRunRecord } from '../../core/src/runRegistry'
 import { outsideWritesFile } from '../../core/src/outsideWriteStore'
-import { isolateCliEnv, runCli, spawnCli, test } from './cliHarness'
+import { isolateCliEnv, onSmallDisk, runCli, spawnCli, test } from './cliHarness'
 import { runCli as runAs } from './visibilityLeak'
 
 isolateCliEnv()
@@ -459,4 +459,39 @@ test('an agent imports nothing while the list of vaults cannot be read, and the 
         expect(existsSync(join(vault, 'a'))).toBe(false)
     }
     expect((await go('owner', 'b')).code).toBe(0)
+}, 30_000)
+
+for (const channel of [undefined, 'daemon'])
+    (process.platform === 'win32' ? bunTest.skip : test)(`a full disk leaves nothing of the copy behind and says so plainly, ${channel ? 'for an agent' : 'for the person'}`, async () => {
+        const tmp = scratch()
+        const vault = join(tmp, 'vault')
+        await Bun.write(join(vault, '.settings'), '# mine\ndaemon:\n  enabled: true\n')
+        await Bun.write(join(tmp, 'src/a/n.md'), 'x')
+        await Bun.write(join(tmp, 'src/a/1.png'), 'small')
+        await Bun.write(join(tmp, 'src/b/2.png'), Buffer.alloc(3 << 20, 1))
+        const before = tree(tmp)
+        const r = await onSmallDisk(1024, ['obsidian', join(tmp, 'src'), '--out', vault, '--vault', vault], channel)
+        expect(r.code).toBe(1)
+        expect(r.stderr).toBe('error: import stopped: a file is larger than this disk or this shell allows. All it had written was removed again, and nothing else changed\n')
+        expect(tree(tmp)).toEqual(before)
+        expect(readdirSync(vault)).toEqual(['.settings'])
+        const fresh = await onSmallDisk(1024, ['obsidian', join(tmp, 'src'), '--out', join(channel ? vault : tmp, 'made/copy'), '--vault', vault], channel)
+        expect(fresh.stderr).toContain('nothing else changed')
+        expect(tree(tmp)).toEqual(before)
+        expect(existsSync(join(channel ? vault : tmp, 'made'))).toBe(false)
+    }, 30_000)
+
+test('an import that fails at its last step gives the settings back as they were', async () => {
+    const tmp = scratch()
+    const vault = join(tmp, 'vault')
+    const settings = '# mine\ndaemon:\n  enabled: true\n'
+    await Bun.write(join(vault, '.settings'), settings)
+    await Bun.write(join(tmp, 'src/n.md'), 'x')
+    await Bun.write(join(tmp, 'src/.obsidian/app.json'), '{"attachmentFolderPath":"img"}')
+    mkdirSync(`${vault}.conversion-report.md`)
+    const r = await run(join(tmp, 'src'), '--out', vault)
+    expect(r.code).toBe(1)
+    expect(r.err).toContain('nothing else changed')
+    expect(readFileSync(join(vault, '.settings'), 'utf8')).toBe(settings)
+    expect(readdirSync(vault)).toEqual(['.settings'])
 }, 30_000)

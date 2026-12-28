@@ -175,6 +175,7 @@ export interface Settings {
         provider: string // default provider for NEW chats: "claude" | "opencode"
         presets: ChatPreset[] // saved provider + model + effort combos (chat/chatPresets.ts)
         mutedMcpServers: string[] // MCP servers the header's down warning ignores (chat/mcpWarning.ts)
+        updateNotice: boolean // say at the model word when the chat's ai tool is outdated (chat/providerNotice.ts)
         quickAskPlacement: 'corner' | 'center' | 'caret' // where Mod+K's quick ask opens (quickAsk/quickAskLogic.ts)
         opencodeServers: { id: string; name: string; url: string; apiKey: string }[] // local model servers saved from the provider manager
     }
@@ -457,6 +458,8 @@ let hydrated = false
 // synchronous DEFAULTS/localStorage seed.
 const [hydratedSignal, setHydratedSignal] = createSignal(false)
 export const settingsHydrated: Accessor<boolean> = hydratedSignal
+/** Stories only: they have no server to load settings from, so they say the defaults are the settings. */
+export const markSettingsHydrated = (): void => void setHydratedSignal(true)
 
 async function hydrateFromServer(): Promise<void> {
     let data: Record<string, unknown>

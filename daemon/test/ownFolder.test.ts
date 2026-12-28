@@ -10,6 +10,7 @@ import { cronSeams, fireFileChangeCron, loadCronJobs, recoverInterruptedCrons } 
 import { beginRun } from '../src/daemon/runHooks'
 import { reconcileSeeds } from '../src/daemon/seeds'
 import { processPageTriggers } from '../src/daemon/pages'
+import { listProcesses, processProcessTriggers, reapOrphans, startProcesses, stopProcessesForVault } from '../src/daemon/process'
 import { recordDaemonSessionId, sessionIdsFile } from '../src/daemon/sessionIds'
 import { activityFileName, logActivity, retainActivityLogs } from '../src/lib/activityLog'
 import { vaultPaths, type VaultContext } from '../src/lib/config'
@@ -148,7 +149,7 @@ test('no run is recorded, no cron is seeded and no transcript kept in a folder t
     expect(existsSync(ctx.identityFile)).toBe(true)
 })
 
-test('a pipe in place of the activity log is refused at once, and does not stop the daemon', async () => {
+test.skipIf(process.platform === 'win32')('a pipe in place of the activity log is refused at once, and does not stop the daemon', async () => {
     mkdirSync(ctx.logsDir, { recursive: true })
     const file = join(ctx.logsDir, activityFileName(new Date()))
     expect(Bun.spawnSync(['mkfifo', file]).exitCode).toBe(0)
@@ -204,4 +205,109 @@ test('a vault whose whole .daemon is kept elsewhere, or that is reached by a lin
     expect(readdirSync(join(ctx.root, 'Crons'))).toEqual(['.last-fired.json'])
     await noticesSettled()
     expect(notices).toEqual([])
+})
+
+const service = (name = 'svc') => {
+    mkdirSync(ctx.processesDir, { recursive: true })
+    writeFileSync(join(ctx.processesDir, `${name}.md`), `---\nname: ${name}\ncommand: sh\nargs: ["-c", "echo hello; exec sleep 60"]\n---\n`)
+}
+const until = async (what: string, is: () => boolean | Promise<boolean>) => {
+    for (let i = 0; i < 150; i++) {
+        if (await is()) return
+        await Bun.sleep(20)
+    }
+    throw new Error(`timed out: ${what}`)
+}
+const statusOf = async () => (await listProcesses(ctx)).processes.map(p => p.status)
+
+test.skipIf(process.platform === 'win32')('a background process waits while the folder of its pid leads out, and starts by itself after a yes', async () => {
+    for (const dir of [join(ctx.processesDir, '.pids'), ctx.processesDir]) {
+        rmSync(ctx.processesDir, { recursive: true, force: true })
+        service()
+        // what an outside program keeps there under the same name
+        writeFileSync(join(out, 'svc.pid'), '1')
+        if (dir === ctx.processesDir) {
+            renameSync(join(ctx.processesDir, 'svc.md'), join(out, 'svc.md'))
+            mkdirSync(join(out, '.pids'))
+            writeFileSync(join(out, '.pids/svc.pid'), '1')
+        }
+        lead(dir)
+        try {
+            await reapOrphans(ctx)
+            await startProcesses(ctx)
+            expect(await statusOf(), dir).toEqual(['failed'])
+            await processProcessTriggers(ctx)
+            expect(await statusOf()).toEqual(['failed'])
+            expect(readFileSync(join(out, 'svc.pid'), 'utf8')).toBe('1')
+            if (dir === ctx.processesDir) expect(readFileSync(join(out, '.pids/svc.pid'), 'utf8')).toBe('1')
+
+            allowAlways(ctx.root, out, true)
+            await processProcessTriggers(ctx)
+            expect(await statusOf()).toEqual(['running'])
+        } finally {
+            await stopProcessesForVault(ctx)
+        }
+        rmSync(outsideWritesFile(), { force: true })
+    }
+    expect(pagesOf(ctx)).toContainEqual(expect.stringContaining('No background process of this vault starts.'))
+})
+
+test('a process turned off or deleted while it waits does not start after the yes', async () => {
+    service('off')
+    service('gone')
+    lead(join(ctx.processesDir, '.pids'))
+    try {
+        await startProcesses(ctx)
+        const off = join(ctx.processesDir, 'off.md')
+        writeFileSync(off, readFileSync(off, 'utf8').replace('command:', 'enabled: false\ncommand:'))
+        rmSync(join(ctx.processesDir, 'gone.md'))
+        allowAlways(ctx.root, out, true)
+        await processProcessTriggers(ctx)
+        expect(readdirSync(out)).toEqual([])
+    } finally {
+        await stopProcessesForVault(ctx)
+        rmSync(outsideWritesFile(), { force: true })
+    }
+})
+
+test.skipIf(process.platform === 'win32')('a pipe in place of a pid file is passed over', async () => {
+    service()
+    mkdirSync(join(ctx.processesDir, '.pids'))
+    expect(Bun.spawnSync(['mkfifo', join(ctx.processesDir, '.pids/svc.pid')]).exitCode).toBe(0)
+    await reapOrphans(ctx)
+    expect(readdirSync(join(ctx.processesDir, '.pids'))).toEqual([])
+})
+
+test.skipIf(process.platform === 'win32')('a background process runs without its output being kept where the logs lead out, or one of them is a link', async () => {
+    writeFileSync(join(out, 'rc'), 'kept\n')
+    service()
+    lead(ctx.logsDir)
+    try {
+        await startProcesses(ctx)
+        expect(await statusOf()).toEqual(['running'])
+        await until('the pid file', () => existsSync(join(ctx.processesDir, '.pids/svc.pid')))
+        expect(readdirSync(out)).toEqual(['rc'])
+        await stopProcessesForVault(ctx)
+        expect(readdirSync(join(ctx.processesDir, '.pids'))).toEqual([])
+
+        rmSync(ctx.logsDir)
+        mkdirSync(ctx.logsDir)
+        symlinkSync(join(out, 'rc'), join(ctx.logsDir, 'svc.stderr.log'))
+        await startProcesses(ctx)
+        await until('the output', () => existsSync(join(ctx.logsDir, 'svc.stdout.log')) && readFileSync(join(ctx.logsDir, 'svc.stdout.log'), 'utf8') === 'hello\n')
+        expect(readFileSync(join(out, 'rc'), 'utf8')).toBe('kept\n')
+    } finally {
+        await stopProcessesForVault(ctx)
+    }
+})
+
+test('a run is not recorded while the notes of what the person saves lead out', async () => {
+    for (const rel of ['state', 'state/recording']) {
+        rmSync(join(ctx.daemonDir, 'state'), { recursive: true, force: true })
+        lead(join(ctx.daemonDir, rel))
+        const run = await beginRun(ctx, { kind: 'cron', name: 'a' })
+        expect(run.recorder, rel).toBeUndefined()
+    }
+    expect(readdirSync(out)).toEqual([])
+    expect(pagesOf(ctx)).toContainEqual(expect.stringContaining('cannot be undone'))
 })

@@ -3,6 +3,7 @@ import {
     existsSync,
     mkdirSync,
     readFileSync,
+    realpathSync,
     rmSync,
     symlinkSync,
     utimesSync,
@@ -12,6 +13,7 @@ import { join } from 'node:path'
 import { vaultSection } from '../../src/doctor/sections/vault'
 import { parseFrontmatter } from '../../src/frontmatter'
 import type { Finding } from '../../src/doctor/types'
+import { allowAlways, outsideWritesFile } from '../../src/outsideWriteStore'
 import { tempDir } from '../helpers'
 import { fakeCtx } from './fakeCtx'
 
@@ -78,6 +80,27 @@ describe('vaultSection', () => {
         expect(find(await run(vault), 'vault.pages-link')).toBeUndefined()
         writeFileSync(join(vault, '.settings'), 'folderVisibility: [')
         expect(find(await run(vault), 'vault.pages-link')?.detail).toContain('Keep the link')
+    })
+
+    test('a daemon folder that a link leads out: warn with the command that allows it, until it is allowed', async () => {
+        const vault = vaultWith({ '.daemon/processes/p.md': '', '.daemon/logs/x': '' })
+        const out = realpathSync(tempDir('doctor-crons-'))
+        const linked = async () => (await run(vault)).filter(f => f.id === 'vault.daemon-folder-link')
+        expect(await linked()).toEqual([])
+        symlinkSync(out, join(vault, '.daemon/crons'))
+        symlinkSync(out, join(vault, '.daemon/processes/.pids'))
+        const found = await linked()
+        expect(found.map(f => f.severity)).toEqual(['warn', 'warn'])
+        expect(found[0]!.title).toContain('.daemon/crons is a link')
+        expect(found[0]!.title).toContain('bismuth link-writes allow .daemon/crons')
+        expect(found[1]!.detail).toContain('No background process')
+        allowAlways(vault, out, true)
+        expect(await linked()).toEqual([])
+        rmSync(outsideWritesFile(), { force: true })
+        // one in the vault, and a .daemon kept elsewhere as a whole, are no matter
+        rmSync(join(vault, '.daemon'), { recursive: true })
+        symlinkSync(out, join(vault, '.daemon'))
+        expect(await linked()).toEqual([])
     })
 
     test('retired daemon.home: info, apply removes it and keeps comments, twice', async () => {

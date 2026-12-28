@@ -25,7 +25,7 @@
 // what THIS walk found, so a file it misses is unprotected everywhere. See listVisibilityFiles
 // and buildDenyPaths' doc comments for the extension/frontmatter/stem-inheritance fixes.
 import { spawnSync } from 'node:child_process'
-import { closeSync, existsSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs'
+import { closeSync, constants, existsSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs'
 import { open, readdir, realpath, stat } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
@@ -40,7 +40,7 @@ import { otherVaultsCheck } from './strayLink'
 import { ownerTokenDenyPaths } from './ownerToken'
 import { mapWithConcurrency } from './concurrency'
 import { foldCase, nameFoldFor, type NameFold } from './diskNames'
-import { readChatVisibility, restrictedChatFiles } from '@bismuth/memory'
+import { isNoFile, NO_WAIT, NOT_A_FILE, readChatVisibility, restrictedChatFiles } from '@bismuth/memory'
 
 export type Visibility = 'all' | 'chat-only' | 'hidden'
 /** A file's own explicit frontmatter value; `undefined` = absent = inherit. */
@@ -373,10 +373,13 @@ async function readHeadBytes(
     absPath: string,
     maxBytes: number,
 ): Promise<{ text: string; truncated: boolean }> {
-    const fh = await open(absPath, 'r')
+    const fh = await open(absPath, constants.O_RDONLY | NO_WAIT)
     try {
         const buf = Buffer.alloc(maxBytes)
-        const { bytesRead } = await fh.read(buf, 0, maxBytes, 0)
+        const { bytesRead } = await fh.read(buf, 0, maxBytes, 0).catch(async (e: unknown) => {
+            // a named pipe cannot be read from a place; asked here alone, as this runs for every note
+            throw isNoFile(await fh.stat()) ? Object.assign(new Error('not a file'), { code: NOT_A_FILE }) : e
+        })
         return {
             text: buf.toString('utf-8', 0, bytesRead),
             truncated: bytesRead === maxBytes,
@@ -388,10 +391,10 @@ async function readHeadBytes(
 
 /** What a failed read of a file means: a file that is not there carries no value, and one that cannot
  *  be read (mode 000, a device error) reads as hidden, since an agent running as the same user could
- *  make it readable again. */
+ *  make it readable again. A named pipe holds nothing to hide. */
 function unreadableVisibility(e: unknown): FileVisibility {
     const code = (e as NodeJS.ErrnoException | undefined)?.code
-    return code === 'ENOENT' || code === 'ENOTDIR' ? undefined : 'hidden'
+    return code === 'ENOENT' || code === 'ENOTDIR' || code === NOT_A_FILE ? undefined : 'hidden'
 }
 
 /** A `.base.jsonl` base carries its config (incl. `visibility`) as JSON on line 1. Fails CLOSED
@@ -2374,7 +2377,8 @@ export function claudeSandboxDenyRead(
  * hidden since. It lies outside every vault, so the walk finds none of it. In order: the run records,
  * the note summaries, the PDF page texts, the meaning-search vectors of notes, chats and memory (keyed
  * by path or name), the ai cluster names (written from note titles), the graph layouts (their node ids
- * name tags), the calendar sync state (event titles and descriptions), the doctor's backups of the
+ * name tags), the calendar sync state (event titles and descriptions), the cron and process
+ * definitions that a running cron found, the doctor's backups of the
  * files it rewrites, the error log (an error can quote the line it failed on) and the places outside a vault the
  * person let agents write to. The app reads them; no
  * command in the sandboxed shell needs one.
@@ -2388,6 +2392,7 @@ export function machineDenyPaths(): string[] {
             ...['vault-vectors', 'chat-vectors', 'recall', 'cluster-names'].map(dir => bismuthHome('cache', dir)),
             process.env.BISMUTH_LAYOUT_CACHE_DIR || bismuthHome('layout-cache'),
             process.env.BISMUTH_GCAL_DIR || bismuthHome('gcal'),
+            join(process.env.BISMUTH_DAEMON_DIR || bismuthHome('daemon'), 'held-definitions'),
             bismuthHome('doctor-backups'),
             bismuthHome('logs', 'app-errors.jsonl'),
             outsideWritesFile(),

@@ -2,7 +2,8 @@
 // Page transcription with one headless turn per page image on an agent backend chosen like chat's
 // provider. The turn runs in an empty temp dir with only the page image attached, so the backend
 // reads nothing else. Reached only through a dynamic import() from the book route.
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { readPlainBytesSync } from '@bismuth/memory'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { aiEngine, turnOn, type AiDeps } from './aiTurn'
@@ -53,7 +54,7 @@ export async function aiTranscribe(
         const out: PageText[] = []
         for (const img of images) {
             const media_type = MEDIA_TYPES[extname(img.path).toLowerCase()] ?? 'image/png'
-            const data = (await readFile(img.path)).toString('base64')
+            const data = readPlainBytesSync(img.path).toString('base64')
             const text = await run({
                 ...turnOn(engine, target.vault),
                 cwd: dir,

@@ -36,6 +36,8 @@ export interface ProviderStatus {
     problem?: string
     /** Why this copy cannot be updated from here. */
     fixed?: string
+    /** `fixed` because the copy comes with a desktop app, which updates it. */
+    byApp?: boolean
     /** Its config file. */
     config: string
 }
@@ -123,7 +125,7 @@ export function isNewer(latest: string | null, version: string | null): boolean 
     return b.pre && !a.pre
 }
 
-export type UpdatePlan = { run: string[] } | { managed: true } | { fixed: string }
+export type UpdatePlan = { run: string[] } | { managed: true } | { fixed: string; byApp?: true }
 
 /** How the copy of `id` at `path` is updated. `tag` is the npm release channel it follows. */
 export function planUpdate(id: BackendId, path: string, io: UpdatesIO = realIO, tag = 'latest'): UpdatePlan {
@@ -132,8 +134,8 @@ export function planUpdate(id: BackendId, path: string, io: UpdatesIO = realIO, 
     const real = io.realpath(path).replaceAll('\\', '/')
     const app = /\/([^/]+)\.app\/Contents\//.exec(real)
     // the Claude app keeps its copy in a claude.app of its own, under its Application Support folder
-    if (real.includes('/Application Support/Claude/')) return { fixed: 'comes with the Claude app, which updates it' }
-    if (app && !real.includes('/Caskroom/')) return { fixed: `comes with the ${app[1]} app, which updates it` }
+    if (real.includes('/Application Support/Claude/')) return { fixed: 'comes with the Claude app, which updates it', byApp: true }
+    if (app && !real.includes('/Caskroom/')) return { fixed: `comes with the ${app[1]} app, which updates it`, byApp: true }
 
     const brew = /^(.*)\/(Cellar|Caskroom)\/([^/]+)\//.exec(real)
     if (brew) {
@@ -253,7 +255,7 @@ export async function providerStatus(
         newer: isNewer(latest, version),
         updating: false,
         ...(problem ? { problem } : {}),
-        ...('fixed' in plan ? { fixed: plan.fixed } : {}),
+        ...('fixed' in plan ? plan : {}),
     }
 }
 

@@ -558,3 +558,32 @@ test('the owner writes through the same links, unasked', async () => {
     expect(existsSync(join(out, 'new.md'))).toBe(true)
     expect(pages()).toEqual([])
 })
+
+describe('a run of a cron asked for', () => {
+    const PLAIN = '---\nname: nightly\nschedule: 0 9 * * *\n---\nx\n'
+
+    test('says that it waits and how to allow it, while a link leads the crons out of the vault', async () => {
+        const vault = makeVault({ '.settings': 'daemon:\n  enabled: true\n', '.daemon/identity.md': '' })
+        const out = realpathSync(tempDir('outside-crons-'))
+        writeFileSync(join(out, 'nightly.md'), PLAIN)
+        symlinkSync(out, join(vault, '.daemon/crons'))
+        const ask = () => runCli(['daemon', 'cron', 'run', 'nightly', '--vault', vault], { channel: 'owner' })
+        const waits = await ask()
+        expect(waits.code).toBe(0)
+        expect(waits.stdout).toContain('waiting: .daemon/crons is a link that leads out of the vault')
+        expect(waits.stdout).toContain('bismuth link-writes allow .daemon/crons')
+        // the request is there for the daemon to take after the yes
+        expect(readdirSync(join(out, '.triggers'))).toEqual(['nightly'])
+        const doctor = await runCli(['doctor', '--vault', vault], { channel: 'owner' })
+        expect(doctor.stdout).toContain('bismuth link-writes allow .daemon/crons')
+
+        await runCli(['link-writes', 'allow', '.daemon/crons', '--vault', vault], { channel: 'owner' })
+        expect((await ask()).stdout.trim()).toBe('ok')
+    }, 30_000)
+
+    test('says ok with the crons in the vault', async () => {
+        const vault = makeVault({ '.settings': '', '.daemon/crons/nightly.md': PLAIN })
+        const r = await runCli(['daemon', 'cron', 'run', 'nightly', '--vault', vault], { channel: 'owner' })
+        expect(r.stdout.trim()).toBe('ok')
+    }, 30_000)
+})
