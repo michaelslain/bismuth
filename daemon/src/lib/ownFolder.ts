@@ -26,6 +26,12 @@ export function mayWriteIn(ctx: VaultContext, real: string): boolean {
     return [ctx.root, ctx.daemonDir].some(top => isWithin(at, normalizeForCompare(leadsTo(top)))) || isAlwaysAllowed(ctx.root, real)
 }
 
+/** The notices {@link tell} has started and not sent yet. */
+let sending: Promise<unknown> = Promise.resolve()
+
+/** Once every notice started so far is sent, or left out. */
+export const noticesSettled = (): Promise<unknown> => sending
+
 /** The folders the person was told of since the daemon started. */
 const told = new Set<string>()
 
@@ -39,12 +45,13 @@ function tell(ctx: VaultContext, dir: string): void {
     console.error(`[${ctx.name}] ${what}. Remove the link, or run in the vault: bismuth link-writes allow ${rel}`)
     if (filePage(ctx, rel)) return
     // the inbox leads out as well
-    void readVaultSettingsDoc(ctx.root)
+    const sent = readVaultSettingsDoc(ctx.root)
         .then(doc => {
             if ((doc as { daemon?: { notifications?: unknown } } | null)?.daemon?.notifications !== true) return
             ownFolderSeams.notify(`${ctx.name}: a folder leads out of the vault`, `${what}. To allow it: bismuth link-writes allow ${rel}`)
         })
         .catch(() => {})
+    sending = Promise.all([sending, sent])
 }
 
 /** Files the page of {@link tell}, which is announced like any other. False when it cannot be written. */

@@ -14,7 +14,7 @@ import { recordDaemonSessionId, sessionIdsFile } from '../src/daemon/sessionIds'
 import { activityFileName, logActivity, retainActivityLogs } from '../src/lib/activityLog'
 import { vaultPaths, type VaultContext } from '../src/lib/config'
 import { archiveSessionTranscript } from '../src/lib/sessionArchive'
-import { isOwnFolder, ownFolderSeams, writeOwn } from '../src/lib/ownFolder'
+import { isOwnFolder, noticesSettled, ownFolderSeams, writeOwn } from '../src/lib/ownFolder'
 
 const { notify } = ownFolderSeams
 const { send, startRecorder, owner } = cronSeams
@@ -38,7 +38,9 @@ beforeEach(() => {
     }) as never
 })
 
-afterEach(() => {
+afterEach(async () => {
+    // one that is still on its way would go to the real notifier
+    await noticesSettled()
     ownFolderSeams.notify = notify
     Object.assign(cronSeams, { send, startRecorder, owner })
     rmSync(outsideWritesFile(), { force: true })
@@ -76,6 +78,7 @@ test('a cron starts nothing while its folder leads out of the vault, the person 
     expect(readdirSync(out)).toEqual(['triage.md'])
     // on a page of the inbox, whatever the setting for desktop notices is
     expect(pagesOf(ctx)).toEqual([expect.stringContaining('bismuth link-writes allow .daemon/crons')])
+    await noticesSettled()
     expect(notices).toEqual([])
 
     allowAlways(ctx.root, out, true)
@@ -125,7 +128,7 @@ test('where the inbox leads out as well, a desktop notice says so', async () => 
     lead(ctx.pagesDir)
     expect(isOwnFolder(ctx, ctx.pagesDir)).toBe(false)
     expect(isOwnFolder(ctx, ctx.pagesDir)).toBe(false)
-    for (let i = 0; i < 50 && notices.length === 0; i++) await Bun.sleep(10)
+    await noticesSettled()
     expect(notices).toEqual([expect.stringContaining('bismuth link-writes allow .daemon/pages')])
     expect(readdirSync(out)).toEqual([])
 })
@@ -199,5 +202,6 @@ test('a vault whose whole .daemon is kept elsewhere, or that is reached by a lin
     lead(ctx.cronsDir, join(ctx.root, 'Crons'))
     writeOwn(ctx, ctx.cronsDir, ctx.lastFiredFile, '{}')
     expect(readdirSync(join(ctx.root, 'Crons'))).toEqual(['.last-fired.json'])
+    await noticesSettled()
     expect(notices).toEqual([])
 })
