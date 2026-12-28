@@ -607,3 +607,29 @@ describe('visibility gate', () => {
         expect(open.stdout).toContain('OPEN')
     })
 })
+
+describe('row edits touch only what they name', () => {
+    test('row update on a markdown base, row set and a first row on JSON Lines, and a filter in words', async () => {
+        const md = '---\ntype: base\nview: table\n---\n\n- id: 007 # first\n  price: 1.50\n- id: 2\n  t: 0\n'
+        const vault = makeVault({
+            'M.md': md,
+            'J.base.jsonl': '{"type":"base","view":"table"}\n{"id":"x","order":9007199254740993}\n',
+            'Z.base.jsonl': '',
+            'F.base.jsonl': '{"type":"base","view":"table","filters":{"and":"a == 1"}}\n{"a":1}\n',
+        })
+        const [m, j, z, f] = await Promise.all([
+            cli(vault, 'row', 'update', 'M.md', '1', '--json', '{"id":2,"t":1}'),
+            cli(vault, 'row', 'set', 'J.base.jsonl', '--match', 'id=x', '--json', '{"t":1}'),
+            cli(vault, 'row', 'add', 'Z.base.jsonl', '--json', '{"a":1}'),
+            cli(vault, 'base', 'render', 'F.base.jsonl'),
+        ])
+        expect([m.code, j.code, z.code]).toEqual([0, 0, 0])
+        expect(read(vault, 'M.md')).toBe(md.replace('t: 0', 't: 1'))
+        expect(read(vault, 'J.base.jsonl')).toContain('{"id":"x","order":9007199254740993,"t":1}')
+        expect(read(vault, 'Z.base.jsonl')).toBe('{"type":"base","view":"table"}\n{"a":1}\n')
+        expect(f.code).toBe(1)
+        expect(f.stderr.trim()).toBe(
+            'error: filters: {"and":"a == 1"} is not a filter: write an expression, or `and`, `or` or `not` over a list of them',
+        )
+    })
+})

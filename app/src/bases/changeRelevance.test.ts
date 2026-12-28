@@ -5,6 +5,7 @@ import {
     changeAffectsView,
     type ViewDeps,
 } from './changeRelevance'
+import type { FilterNode } from '../../../core/src/bases/types'
 import type { ServerChange } from '../serverVersion'
 
 describe('leafIsFileStructuralOnly', () => {
@@ -42,6 +43,11 @@ describe('hasPropertyFilters', () => {
             }),
         ).toBe(false)
     })
+    test('a filter that cannot be run → true, so its fix is seen', () => {
+        const bad = [{ and: 'a == 1' }, { or: [{ not: 'x' }] }, 5] as unknown as FilterNode[]
+        for (const f of bad) expect(hasPropertyFilters(f)).toBe(true)
+    })
+
     test('a property leaf anywhere in the tree → true', () => {
         expect(
             hasPropertyFilters({

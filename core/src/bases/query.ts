@@ -12,7 +12,8 @@ import type { Expr } from './ast'
 import { viewMode } from './types'
 import { parseExpr } from './parser'
 import { evaluate } from './evaluate'
-import { passesFilter } from './filters'
+import { filterProblem, passesFilter } from './filters'
+import { createError } from '../error'
 import { compare, toNumber } from './values'
 import { declaredFormulas } from './properties'
 import { fileLookup } from './fileLinks'
@@ -307,6 +308,8 @@ export function runView(
     hostThis?: Record<string, unknown>,
 ): ViewResult {
     const view = base.view
+    const problem = filterProblem(base.filters)
+    if (problem) throw createError('EINVAL', problem)
 
     // 1. Compute formulas for all rows (needed for filtering/sorting on formula.*).
     //    `hostThis` (the embedding note's frontmatter, when this base is being

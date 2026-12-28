@@ -1,5 +1,6 @@
 import { test, expect } from 'bun:test'
-import { passesFilter, combineFilters } from '../../src/bases/filters'
+import { passesFilter, combineFilters, filterProblem } from '../../src/bases/filters'
+import { runView } from '../../src/bases/query'
 import type { EvalContext, FilterNode } from '../../src/bases/types'
 
 const ctx: EvalContext = {
@@ -52,4 +53,22 @@ test('combineFilters ANDs two nodes', () => {
     expect(combineFilters(undefined, 'price > 5')).toBe('price > 5')
     expect(combineFilters('price > 5', undefined)).toBe('price > 5')
     expect(combineFilters(undefined, undefined)).toBeUndefined()
+})
+
+test('a filter of the wrong shape is refused in words, one that only fails to parse is not', () => {
+    const bad: [unknown, string][] = [
+        [{ and: 'a == 1' }, 'filters: {"and":"a == 1"} is not a filter: write an expression'],
+        [{ or: null }, 'filters: {"or":null} is not a filter'],
+        [{ and: ['a == 1', { not: 'b' }] }, 'filters.and[1]: {"not":"b"} is not a filter'],
+        [5, 'filters: 5 is not a filter'],
+    ]
+    for (const [node, words] of bad) {
+        const filters = node as FilterNode
+        expect(filterProblem(node)).toStartWith(words)
+        // said for a base with no rows too
+        expect(() => runView({ view: { type: 'table' }, filters }, [])).toThrow(words)
+        if (!words.includes('[1]')) expect(() => passesFilter(filters, ctx)).toThrow(words)
+    }
+    for (const node of [undefined, null, '', 'a &&', {}, { and: [] }, { and: ['a == 1', { or: ['b'] }] }, { status: 'done' }])
+        expect(filterProblem(node)).toBeNull()
 })

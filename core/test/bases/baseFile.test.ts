@@ -232,6 +232,7 @@ describe('reassembleBaseJsonl reuse', () => {
 
 describe('md -> jsonl conversion of a body that does not read in full', () => {
     for (const [label, body] of [
+        ['only comments', '# Books\n'],
         ['prose around a table', 'Some prose.\n\n| a |\n|---|\n| 1 |\n'],
         ['an entry that is not a row', '- a: 1\n- loose words\n'],
         ['a YAML error', '- a: 1\n- a: b: c\n'],

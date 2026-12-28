@@ -191,13 +191,13 @@ Reads, validates and edits Bases, and resolves a source to rows. A base is a `<n
 |---|---|---|---|
 | `base create` | `<path> --view <layout> [--source <spec>] [--group-by <property>] [--lat <property>] [--lng <property>] [--x <property>]` | Creates a base with one layout. A path with no `.md` or `.base.jsonl` extension gets `.base.jsonl` appended; an explicit `.md` path writes a markdown base. Fails if the path exists. | no |
 | `base read` | `<path>` | Prints the parsed config and the table rows. | no |
-| `base validate` | `<path>` | Checks the layout, property defaults, sources, filters, formulas and stat expressions. Prints `{ok, errors}` and exits `1` when `ok` is false. | no |
+| `base validate` | `<path>` | Checks that every row and the config can be read, then the layout, property defaults, sources, filters, formulas and stat expressions. Prints `{ok, errors}` and exits `1` when `ok` is false. | no |
 | `base render` | `<path>` | Resolves the rows and runs the layout's grouping, sorting and summaries. The charts (`bar`, `line`, `stat`, `heatmap`) return a computed series. | no |
 | `base migrate` | `<basePath> \| --all [--dry-run]` | Converts a markdown base to `<name>.base.jsonl` and moves the `.md` to the vault trash. `--all` converts every markdown base in the vault. `--dry-run` prints the plan and writes nothing. | no |
 | `base migrate-queries` | `[--dry-run]` | Rewrites `query` blocks whose `tasks:` holds Tasks-query text into `tasks:` plus `where:` and `sort:`. | no |
 | `rows` | `[--of '[[Base]]' \| --where EXPR \| --files [EXPR] \| --tasks EXPR \| --links [--where EXPR]]` | Resolves one source to rows. `--files` lists every file the sidebar lists (images and PDFs too), filtered by an optional expression. `--links` returns one row per broken link or lonely note, and `--where` filters those rows. Without a selector it returns every note. | no |
 | `row add` | `<basePath> --json '{...}'` | Appends a row to a collection. | no |
-| `row update` | `<basePath> <index> --json '{...}'` | Replaces the row at a 0-based index. | no |
+| `row update` | `<basePath> <index> --json '{...}'` | Replaces the row at a 0-based index. Fields given the value they had keep their text. | no |
 | `row set` | `<basePath> --match <field>=<value> --json '{...}'` | Merges the fields into the one row of a collection whose `<field>` equals `<value>` and keeps the fields it does not name. A `null` value removes that field. Exits `1` when no row or several rows match, or when the base is a view. | no |
 | `row delete` | `<basePath> <index>` | Removes the row at an index. | no |
 | `row reorder` | `<basePath> <from> <to>` | Moves a row between indices. | no |

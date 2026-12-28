@@ -116,6 +116,12 @@ describe('evaluateStatusBar', () => {
         const [e] = await ev([{ run: 'x' }], mk({ run: async () => ({ error: 'bad' }) }))
         expect(e).toMatchObject({ text: '', error: 'bad' })
     })
+    test('a base whose filter cannot be run gives an error without its text', async () => {
+        const root = tempDir('bismuth-status-')
+        writeFileSync(join(root, 'Shelf.md'), '---\ntype: base\nview: table\nfilters: { and: "pay == 41" }\n---\n- pay: 41\n')
+        const [s] = await ev([{ query: { source: 'base', ref: 'Shelf' } }], { ...mk(), root })
+        expect(s.error).toBe('the filter of Shelf cannot be run')
+    })
     test('throwing countFiles only errors segments that need it', async () => {
         const d = mk({
             countFiles: async () => {

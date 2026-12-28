@@ -78,6 +78,22 @@ export function parseMarkdownTable(
     return rows
 }
 
+/** The text of each cell of the first table in `body`, by header, row by row as `parseMarkdownTable`
+ *  reads them. */
+export function tableCellTexts(body: string): Record<string, string>[] {
+    const lines = body.split('\n')
+    const i = headerIndex(lines)
+    if (i < 0) return []
+    const headers = splitRow(lines[i])
+    const out: Record<string, string>[] = []
+    for (let j = i + 2; j < lines.length && lines[j].includes('|'); j++) {
+        const cells = splitRow(lines[j])
+        // A header used twice: the last cell with something in it is the one that is read.
+        out.push(Object.fromEntries(headers.flatMap((h, k) => (cells[k] ? [[h, cells[k]]] : []))))
+    }
+    return out
+}
+
 /** The 0-based lines of `body` that `parseMarkdownTable` does not read in full: text outside the
  *  first table, and rows with more cells than the header. */
 export function unreadTableLines(body: string): number[] {

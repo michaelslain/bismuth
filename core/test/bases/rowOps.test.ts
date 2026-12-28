@@ -466,3 +466,36 @@ test('no row write drops a JSON Lines line that does not parse', () => {
     ])
         expect(out.split('\n')).toContain('{broken')
 })
+
+test('the first row of an empty .base.jsonl file makes it a JSON Lines base', () => {
+    for (const empty of ['', '\n', ' \n\n'])
+        for (const out of [
+            upsertRow(empty, JSONL_META, null, { a: 1 }),
+            upsertRows(empty, JSONL_META, [{ index: null, note: { a: 1 } }]),
+        ])
+            expect(out).toBe('{"type":"base","view":"table"}\n{"a":1}\n')
+    // a markdown base is still started by its path
+    expect(rows(upsertRow('', META, null, { a: 1 })).map(r => r.note)).toEqual([{ a: 1 }])
+})
+
+test('a .base.jsonl file whose text is no base is refused, not taken for markdown', () => {
+    for (const text of ['- a: 1\n', 'type: base\n', '"type":"base"}\n{"a":1}\n'])
+        expect(() => upsertRow(text, JSONL_META, null, { a: 2 })).toThrow(/^R\.base\.jsonl: line 1 is not a JSON config object/)
+})
+
+test('editing a JSON Lines row keeps the digits of every number it does not name', () => {
+    const line = '{"id":"x","order":9007199254740993,"price":1.50,"at": {"n": [1.0, "a,}\\""]},"big":1e400,"t":0}'
+    const text = `{"type":"base","view":"table","order":["t"]}\n${line}\n{"id":"y","n":1.0}\n`
+    const edited = '{"t":1,"id":"x","order":9007199254740993,"price":1.50,"at":{"n": [1.0, "a,}\\""]},"big":1e400}'
+    const want = text.replace(line, edited)
+    expect(patchRowWhere(text, JSONL_META, 'id', 'x', { t: 1 })).toBe(want)
+    // the app sends the whole row back, as JSON
+    const note = JSON.parse(JSON.stringify({ ...rows(text)[0].note, t: 1 }))
+    expect(upsertRow(text, JSONL_META, 0, note)).toBe(want)
+    expect(upsertRows(text, JSONL_META, [{ index: 0, note }, { index: null, note: { id: 'z' } }])).toBe(`${want}{"id":"z"}\n`)
+    // the config line too
+    const config = '{"type":"base","seed":9007199254740993}\n{"a":1.0}\n'
+    expect(setBaseConfigKey('R.base.jsonl', config, 'view', 'list')).toBe(
+        '{"type":"base","seed":9007199254740993,"view":"list"}\n{"a":1.0}\n',
+    )
+})

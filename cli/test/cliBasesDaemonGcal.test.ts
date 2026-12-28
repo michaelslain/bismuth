@@ -212,6 +212,47 @@ test('`base validate` on a well-formed base returns ok: true, exit 0', async () 
     expect(result.json).toEqual({ ok: true, errors: [] })
 })
 
+test('`base validate` passes prose under a base that draws notes', async () => {
+    const vault = makeVault({
+        'Tagged.md': '---\ntype: base\nview: table\nfilters: file.hasTag("book")\n---\n\nBooks I read.\n\n- the good ones\n',
+        'Home.md': '---\ntype: base\nview: table\n---\n\n[[Home]] lists these.\n',
+        'Old.md': '---\ntype: base\nviews: [{ type: table, source: notes }]\n---\n\nBooks: a list\nof them.\n',
+    })
+    for (const path of ['Tagged.md', 'Home.md', 'Old.md'])
+        expect(await runCli(vault, 'base', 'validate', path)).toMatchObject({ code: 0 })
+})
+
+test('`base validate` names the rows and the config it cannot read, and exits 1', async () => {
+    const files: Record<string, [string, string]> = {
+        'Rows.base.jsonl': [
+            '{"type":"base","view":"table"}\n{"a":1}\n{"a":2\n\nnot json\n',
+            'rows: lines 3, 5 are not JSON objects, so those rows are not read',
+        ],
+        'Cut.base.jsonl': [
+            '{"type":"base","vi\n{"a":1}\n',
+            'config: line 1 is not a JSON object, so the config is not read',
+        ],
+        'NoDash.md': ['---\ntype: base\nview: table\n---\nid: 1\n  title: one\n- id: 2\n', 'rows: the row list has an error on line 5'],
+        'OneRow.md': ['---\ntype: base\nview: table\n---\nid: 1\ntitle: one\n', 'rows: the row list has an error on line 5'],
+        'Stuck.md': ['---\ntype: base\nview: table\n---\n-id: 1\n title: one\n', 'rows: the row list has an error on line 5'],
+        'List.md': ['---\ntype: base\nview: table\n---\n\n- a: 1\n- a: b: c\n', 'rows: the row list has an error on line 7'],
+        'Yaml.base.jsonl': ['- a: 1\n', 'config: line 1 is not a JSON object, so the config is not read'],
+        'Empty.base.jsonl': ['', 'config: the file is empty, line 1 must be the JSON config object'],
+        'Front.md': ['---\ntype: base\nview: [table\n---\n', 'config: the frontmatter is not valid YAML, so it is not read'],
+    }
+    const vault = makeVault(Object.fromEntries(Object.entries(files).map(([p, [text]]) => [p, text])))
+    const runs = await Promise.all(Object.keys(files).map(p => runCli(vault, 'base', 'validate', p)))
+    Object.values(files).forEach(([, words], i) => {
+        expect(runs[i].json).toEqual({ ok: false, errors: [words] })
+        expect(runs[i].code).toBe(1)
+    })
+})
+
+test('`base validate` takes the text under a base with a source for a note, not for rows', async () => {
+    const vault = makeVault({ 'V.md': '---\ntype: base\nview: table\nsource: notes\n---\n\nWhat I read.\n' })
+    expect((await runCli(vault, 'base', 'validate', 'V.md')).json).toEqual({ ok: true, errors: [] })
+})
+
 test('`base validate` flags a declared property default that fails its own type', async () => {
     const vault = makeVault({
         'Typed.md':

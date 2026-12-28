@@ -16,7 +16,7 @@ bismuth prop set Books.base.jsonl groupBy status
 bismuth row add Library --json '{"title":"Capital","rating":4}'
 ```
 
-`base create <name>` writes `<name>.base.jsonl`; give an explicit `.md` path to get a markdown base. `prop set` and `prop delete` change only line 1 and leave every row byte-identical, and on a JSONL base `row add`, `row update`, `row set`, `row delete` and `row reorder` change only the row lines they touch; on a markdown base every row write reserializes the whole body as a YAML list. The `base` and `row` subcommands accept a base name without an extension and use `<name>.base.jsonl` when it exists, otherwise `<name>.md`.
+`base create <name>` writes `<name>.base.jsonl`; give an explicit `.md` path to get a markdown base. `prop set` and `prop delete` change only line 1 and leave every row byte-identical, and on a JSONL base `row add`, `row update`, `row set`, `row delete` and `row reorder` change only the row lines they touch; on a markdown base they change only the fields they touch and keep every other row and comment ([how](./overview.md#a-markdown-base)). The `base` and `row` subcommands accept a base name without an extension and use `<name>.base.jsonl` when it exists, otherwise `<name>.md`.
 
 If you write the file yourself, keep to these rules:
 
@@ -111,6 +111,7 @@ A `views:` list in an existing file is read through its first entry only and is 
    ```
    It writes `<path>.base.jsonl` (an explicit `.md` path makes a markdown base) with `source: notes` unless `--source` is given, so delete that key with `bismuth prop delete` for a collection (calendar, book, stored table rows). Its result lists any `missing` key the layout still needs: kanban `groupBy`, map `lat` and `lng`, chart `x`.
 4. Validate with `bismuth base validate <path>`. It prints `{"ok":true,"errors":[]}` and exits 0 when the base is sound; otherwise it lists each problem and exits 1. It catches:
+   - rows and config that cannot be read: a line that is not a JSON object, a row list or frontmatter with a YAML error
    - an invalid `view:` value, which the app would render as `table`
    - a `views:` list with more than one entry
    - an expression truncated by a YAML comment (a space then `#` inside an unquoted value, such as `filters: tags.contains(" #book")`); quote the whole value
@@ -141,6 +142,7 @@ A `views:` list in an existing file is read through its first entry only and is 
 | symptom | likely cause | confirm |
 |---|---|---|
 | zero rows | a filter that fails to parse counts as false; `where: "#book"` is a parse error; `source: base` with no `ref:`; a composition cycle | `bismuth base validate <path>` |
+| fewer rows than the file has | a row line that is not a JSON object, or a row list with a YAML error | `bismuth base validate <path>` |
 | zero rows from a tag filter | `file.hasTag("book")` matches the exact tag only, not `book/x` | list the subtags: `file.hasTag("book", "book/x")` |
 | the whole vault shows | an unquoted `#tag` is a YAML comment (`source: notes where #book` is every note); `notes where "#book"` is a non-empty string, true for every note; a mistyped `source` falls back to `notes` or the collection's rows | `bismuth base read <path>` and look at `source` |
 | a composed base ignores the other base's filters | `source: base` with `ref:` takes the referenced base's rows only | restate the filters in the composing base |

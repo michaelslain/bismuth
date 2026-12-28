@@ -191,13 +191,17 @@ Line 1 is the config object, with the same flat keys as markdown frontmatter (`t
 {"title":"Flight","date":"2026-06-10"}
 ```
 
-One row per line means `grep` returns whole rows, and editing a row changes one line of the file. A row edit leaves the config line and every other row line byte-for-byte as written; a config edit rewrites only line 1.
+One row per line means `grep` returns whole rows, and editing a row changes one line of the file. A row edit leaves the config line and every other row line byte-for-byte as written, and in the edited row a field you did not change keeps its value as written, so a number too large for JavaScript keeps its digits. A config edit rewrites only line 1.
 
 | Situation | Result |
 |---|---|
 | A blank line | Ignored. |
 | A row line that is not a JSON object | Skipped when the base is read. A rewrite keeps the line verbatim, after the rows. |
 | A line 1 that is not a JSON object | The config reads as an empty table base. Config edits fail with a `PARSE_ERROR` until you fix the line. |
+| An empty file | The first row added writes a config line (`{"type":"base","view":"table"}`) above it. |
+| A line 1 that does not start with `{` | Row writes are refused with `PARSE_ERROR`. |
+
+`bismuth base validate` names the lines of a base that cannot be read.
 
 A base's name drops `.base.jsonl`, so `Trips.base.jsonl` is the base `Trips`, and `[[Trips]]` finds it. When `Trips.md` and `Trips.base.jsonl` both exist, a `ref: "[[Trips]]"` picks the `.base.jsonl` file.
 
@@ -216,7 +220,20 @@ schema: { title: text, date: date }
   date: 2026-06-03
 ```
 
-A GFM pipe table body (a header row followed by a `| --- | --- |` line) is read too, with numeric cells read as numbers. A table inside a value of the YAML list is that value's text. Row writes serialize the body as the YAML list.
+A GFM pipe table body (a header row followed by a `| --- | --- |` line) is read too, with numeric cells read as numbers. A table inside a value of the YAML list is that value's text.
+
+Editing a row changes only the fields you change. Every other row, every comment and the spelling of every other value (`007`, `1.50`, `0x1F`) stay as you wrote them. What a row write does to the text around the rows:
+
+| Write | Result |
+|---|---|
+| Delete a row | The comments inside and indented under it go with it. A comment on its own line above it stays. |
+| Move a row | The comments between it and the row above move with it. Text above the first row stays on top. |
+| Remove a field | The comments inside it go with it. |
+| Give a field a longer or shorter value | A comment after a one-line value stays there. One inside a longer value moves above the field. |
+| Edit a row written in braces (`- {id: 1, title: One}`) | That row is written one field per line, and its comments move above it. |
+| Edit any row of a pipe table | The table becomes the YAML list, with each number as its cell had it. |
+
+A write that cannot be made without changing another row is refused with `PARSE_ERROR` and changes nothing, for example when the edited value holds a YAML anchor another row uses.
 
 A row's `file.name` is empty in both formats because stored rows are not separate notes. Row commands such as `bismuth row update` address a row by its zero-based position, and `bismuth row set --match <field>=<value>` addresses it by a field's value; see [the CLI reference](../cli/reference.md).
 
@@ -242,14 +259,15 @@ Several mistakes fall back silently instead of raising an error.
 | Body rows and no `source` | The base is a collection and renders its stored rows, not vault notes. |
 | Unquoted `from: [[X]]` | Read as a nested list, then rebuilt to `"[[X]]"`. Quote it anyway. |
 | Frontmatter that is not valid YAML, or a `.base.jsonl` line 1 that is not a JSON object | The config reads as an empty table base. |
-| A markdown body that does not read in full (a YAML error, a list entry that is not a row, text outside a table) | The base shows what reads. Row writes are refused with `PARSE_ERROR`; config edits work. |
+| A `filters` tree where a list is missing, such as `and: "a == 1"` | The base shows which part is not a filter in place of its rows. `bismuth base render` exits `1` with the same words. |
+| A markdown body that does not read in full (a YAML error, a list entry that is not a row, text outside a table) | The base shows what reads. `bismuth base validate` names the line. Row writes are refused with `PARSE_ERROR`; config edits work. |
 | Mistyped layout key | Read as a layout key and ignored. Validate does not flag it. |
 | `properties.<x>.hidden` with an explicit `order` | The column shows; `order` wins. |
 | `sort`, `groupBy` or `summaries` on flashcards, or on a calendar outside tasks mode | Ignored: these are full-pane layouts with their own field bindings. |
 
 ## How it works
 
-`baseFormatOf` in `core/src/bases/baseFile.ts` decides a base's format from its text. `parseBaseJsonl` reads a JSON Lines base into a config object and rows. `reassembleBaseJsonl` rewrites it, reusing the original bytes of every unchanged row, and `mutateBaseConfig` edits line 1 only. A markdown base goes through the frontmatter and body parsers in `parse.ts` and `rows.ts`. `rowOps.ts` dispatches each row write on the format. `pickRefPath` in `sourceSpec.ts` resolves a `[[ref]]` to `<name>.base.jsonl` first, then an exact path, then a basename match across both formats.
+`baseFormatOf` in `core/src/bases/baseFile.ts` decides a base's format from its text. `parseBaseJsonl` reads a JSON Lines base into a config object and rows. `reassembleBaseJsonl` rewrites it, reusing the original bytes of every unchanged row and field, and `mutateBaseConfig` edits line 1 only. A markdown base goes through the frontmatter and body parsers in `parse.ts` and `rows.ts`. `rowOps.ts` dispatches each row write on the format. For markdown, `rewriteRowList` in `rowListEdit.ts` splices the edited fields into the text at the positions the YAML parser reports, reads the result back, and throws when it does not hold exactly the rows asked for. `pickRefPath` in `sourceSpec.ts` resolves a `[[ref]]` to `<name>.base.jsonl` first, then an exact path, then a basename match across both formats.
 
 `FileView` (`app/src/FileView.tsx`) reads a file through the note-body cache and routes a `.base.jsonl` path, or a note whose frontmatter `type` is `base`, to `BaseView` (`app/src/bases/BaseView.tsx`). It passes the already-read body only when `bodyForPath` proves the text belongs to that path; otherwise `BaseView` reads the file itself.
 

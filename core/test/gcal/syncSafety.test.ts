@@ -540,3 +540,76 @@ for (const [what, patch] of Object.entries({
         expect(await sync()).toMatchObject({ pushedUpdate: 0 })
         expect(g.events.get(id)).toEqual(held)
     })
+
+// ── a markdown calendar ──────────────────────────────────────────────────────
+
+const mdSync = () =>
+    syncEvents({
+        vault,
+        basePath: 'cal.md',
+        calendarId: 'primary',
+        accessToken: 'tok',
+        policy: 'lastWriteWins',
+        timeZone: 'America/New_York',
+        manifestHome: home,
+    })
+const mdPath = () => join(vault, 'cal.md')
+
+test('rows behind a # stop the sync instead of deleting their events on Google', async () => {
+    writeFileSync(mdPath(), '---\ntype: base\nview: calendar\n---\n# my plans\n')
+    g.seed('g-a', { summary: 'Alpha' })
+    g.seed('g-b', { summary: 'Beta' })
+    await mdSync()
+    const good = readFileSync(mdPath(), 'utf8')
+    expect(good).toContain('# my plans')
+    const [head, list] = [good.slice(0, good.indexOf('- ')), good.slice(good.indexOf('- '))]
+    const one = list.slice(0, list.indexOf('\n- ') + 1)
+    const id = /id: (.*)/.exec(one)![1]
+    const requests = g.requests
+    for (const hidden of [
+        list.replace(/^(?=.)/gm, '# '),
+        list.replace(/^(?=.)/gm, '## '),
+        one.replace(/^(?=.)/gm, '#') + list.slice(one.length),
+        `# {id: ${id}, title: a}\n` + list.slice(one.length),
+    ]) {
+        writeFileSync(mdPath(), head + hidden)
+        await expect(mdSync()).rejects.toThrow(/commented out/)
+    }
+    expect(g.requests).toBe(requests)
+    expect(g.live()).toHaveLength(2)
+    writeFileSync(mdPath(), `${head}# - id: an example, title: x\n`) // deleted for real, other notes left
+    expect((await mdSync()).deletedRemote).toBe(2)
+})
+
+for (const [row, hidden] of [
+    ['- id: 007\n  title: a\n  date: 2026-06-24\n', '# - id: 007\n#   title: a\n'],
+    ['- { title: "Call id: 5", date: 2026-06-24, id: bbb }\n', '# - { title: "Call id: 5", date: 2026-06-24, id: bbb }\n'],
+    ['- { title: "call id: &co", id: abc, date: 2026-06-24 }\n', '# - { title: "call id: &co", id: abc, date: 2026-06-24 }\n'],
+    ['- id: long-enough\n  title: a\n  date: 2026-06-24\n', '# - id:\n#     long-enough\n#   title: a\n'],
+    ['- id: gym:1\n  title: a\n  date: 2026-06-24\n', '# - id: gym:1\n#   title: a\n'],
+    ['- id: "a b"\n  title: a\n  date: 2026-06-24\n', '# - id: "a b"\n#   title: a\n'],
+    ['- id: &k abc\n  title: a\n  date: 2026-06-24\n', '# - id: &k abc\n#   title: a\n'],
+])
+    test(`a commented-out row is found however its id is written: ${hidden.split('\n')[0]}`, async () => {
+        const head = '---\ntype: base\nview: calendar\n---\n'
+        writeFileSync(mdPath(), head + row)
+        await mdSync()
+        expect(g.live()).toHaveLength(1)
+        writeFileSync(mdPath(), head + hidden)
+        await expect(mdSync()).rejects.toThrow(/commented out/)
+        expect(g.live()).toHaveLength(1)
+    })
+
+test('an event cancelled on Google goes, also when another row uses an anchor in it', async () => {
+    const row = (id: string, category: string) =>
+        `- id: ${id}\n  title: ${id}\n  date: 2026-06-24\n  category: ${category} # about ${id}\n`
+    writeFileSync(mdPath(), `---\ntype: base\nview: calendar\n---\n${row('a', '&c Work')}${row('b', '*c')}`)
+    await mdSync()
+    const gone = g.live().find(e => e.summary === 'a')!
+    g.change(gone.id, { status: 'cancelled' })
+    expect((await mdSync()).deletedLocal).toBe(1)
+    const text = readFileSync(mdPath(), 'utf8')
+    expect(text).toContain('category: Work')
+    expect(text).toContain('# about b')
+    expect(text).not.toContain('title: a')
+})

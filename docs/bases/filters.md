@@ -104,7 +104,7 @@ A date without a time is the start of that day where you are, so `due < today()`
 
 ## What happens to a filter that is wrong?
 
-A filter that fails never raises an error. It drops the row, so you see fewer rows, not a message.
+An expression that fails never raises an error. It drops the row, so you see fewer rows, not a message. A tree of the wrong shape is the exception: `and: "a == 1"`, where a list belongs, shows `filters: {"and":"a == 1"} is not a filter` in place of the rows.
 
 - A leaf that fails to parse or throws counts as false for every row, so the base shows no rows. `bismuth base validate` reports unparseable filters and formulas.
 - An ordered comparison (`>`, `<`, `>=`, `<=`) with a missing value is false, so rows without that property drop out.

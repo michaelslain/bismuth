@@ -722,6 +722,46 @@ describe('a calendar write never loses a column, an event or the config', () => 
         expect(same.split('---')[1]).toBe(md.split('---')[1]) // an unchanged config keeps its bytes
     })
 
+    test('markdown and jsonl: an edit keeps every other event, and the fields it does not name, byte for byte', () => {
+        const list = `---
+type: base
+view: calendar
+---
+
+# spring
+- id: a
+  title: One # with Ana
+  date: 2026-03-02
+  room: 007
+# later
+- {id: b, title: Two, date: 2026-03-03, fee: 1.50}
+`
+        const c = parseCalendarFile(list)
+        const moved = moveEvent(c.events, 'a', { title: 'Moved' })
+        const written = serializeCalendarFile(c.frontmatter, moved, c.format, list)
+        expect(written.replace(/^  localUpdated: .*\n/m, '')).toBe(list.replace('One #', 'Moved #'))
+        expect(serializeCalendarFile(c.frontmatter, c.events, c.format, list)).toBe(list)
+
+        const lines = '{"type":"base","view":"calendar"}\n{"id":"a","title":"One","date":"2026-03-02","ref":9007199254740993}\n'
+        const j = parseCalendarFile(lines)
+        const out = serializeCalendarFile(j.frontmatter, moveEvent(j.events, 'a', { title: 'Moved' }), j.format, lines)
+        expect(out).toContain('"title":"Moved"')
+        expect(out).toContain('"ref":9007199254740993')
+    })
+
+    test('an edit under an id used twice keeps digits, comments and the other row', () => {
+        const row = (title: string) => `- id: a # ${title}\n  title: ${title}\n  date: 2026-03-02\n  big: 12345678901234567890\n`
+        const list = `---\ntype: base\nview: calendar\n---\n${row('One')}${row('Two')}`
+        const c = parseCalendarFile(list)
+        const next = c.events.map((e, i) => (i === 0 ? { ...e, title: 'New' } : e))
+        expect(serializeCalendarFile(c.frontmatter, next, c.format, list)).toBe(list.replace('title: One', 'title: New'))
+        const single = `---\ntype: base\nview: calendar\n---\n${row('One')}`
+        const more = [parseCalendarFile(single).events[0], { ...c.events[1], extra: { color: 'blue' } }]
+        expect(serializeCalendarFile(c.frontmatter, more, c.format, single)).toBe(`${single}- color: blue\n  id: a\n  title: Two\n  date: 2026-03-02\n`)
+        const alike = c.events.map(e => ({ ...e, title: 'One' }))
+        expect(serializeCalendarFile(c.frontmatter, alike, c.format, list)).toBe(list.replace('title: Two', 'title: One'))
+    })
+
     test('splitting a series carries its columns to every piece', () => {
         const events = parseCalendarFile(
             '{"type":"base","view":"calendar"}\n{"id":"s","title":"S","date":"2026-03-02","room":"B2","recurrence":{"type":"weekly","daysOfWeek":[1],"startDate":"2026-03-02","seriesId":"x"}}\n',

@@ -22,7 +22,7 @@
 // about where it went. Seeding the new task to match the filter instead (inverting `priority is
 // high` into `[high]`) works for a useful subset and silently fails outside it, which is worse
 // than not trying — deliberately not done.
-import { passesFilter, combineFilters } from '../../../core/src/bases/filters'
+import { passesFilter, combineFilters, filterProblem } from '../../../core/src/bases/filters'
 import { parseExpr } from '../../../core/src/bases/parser'
 import { toContext } from '../../../core/src/bases/query'
 import {
@@ -121,7 +121,7 @@ function referencesFormula(node: FilterNode): boolean {
  * toasts only on false, so every uncertainty must resolve to true: `passesFilter` also
  * returns false for a filter it cannot PARSE, and toasting "your task will not appear" on
  * every base with a typo in it is a different problem with a different owner (`bismuth base
- * validate`). So an unparseable filter is treated as no filter.
+ * validate`). So an unparseable filter, or one of the wrong shape, is treated as no filter.
  *
  * The same fail-toward-silence rule covers a `formula.*` reference, and for the same reason,
  * not by accident. Production computes formulas BEFORE filtering (`core/src/bases/query.ts`'s
@@ -139,7 +139,7 @@ function referencesFormula(node: FilterNode): boolean {
 export function newTaskVisible(config: BaseConfig, row: Row): boolean {
     const filter = activeFilters(config)
     if (!filter) return true
-    if (!filterParses(filter)) return true
+    if (filterProblem(filter) || !filterParses(filter)) return true
     if (referencesFormula(filter)) return true
     return passesFilter(filter, toContext(row))
 }

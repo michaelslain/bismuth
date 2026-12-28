@@ -14,6 +14,7 @@ import {
 import { flattenBaseViews } from './flattenViews'
 import { createError } from '../error'
 import { isRecord } from '../isRecord'
+import { rowKey } from './rowKey'
 
 import { BASE_EXT, isBasePath } from './basePath'
 
@@ -134,6 +135,14 @@ export function unreadMarkdownBody(text: string): UnreadRows | null {
     return unreadBody(body, text.slice(0, text.length - body.length).split('\n').length)
 }
 
+/** The lines of a JSON Lines base that are not a JSON object, line 1 included, numbered from 1. */
+export function unreadableLines(text: string): number[] {
+    const first = text.slice(0, configLineSpan(text).start).split('\n').length
+    return text
+        .split('\n')
+        .flatMap((line, i) => (i + 1 >= first && line.trim() !== '' && !parseObjectLine(line.trim()) ? [i + 1] : []))
+}
+
 /** How much of a base file's rows did not parse: 0 means every row was read. JSON Lines: the
  *  lines that are not a JSON object, line 1 included. Markdown: see `unreadBody`; a body that
  *  does not parse counts at least 1. Anything that rebuilds a file from its rows asks this first. */
@@ -143,18 +152,51 @@ export function unreadableRows(text: string): number {
     return unreadMarkdownBody(text)?.count ?? 0
 }
 
-/** One row as a compact JSON line: keys in `columnOrder` first, then the rest in stored
- *  order; undefined values dropped (JSON.stringify drops them). */
-function rowLine(
-    note: Record<string, unknown>,
-    columnOrder?: string[],
-): string {
-    if (!columnOrder || columnOrder.length === 0) return JSON.stringify(note)
-    const out: Record<string, unknown> = {}
-    for (const k of columnOrder) if (note[k] !== undefined) out[k] = note[k]
-    for (const k of Object.keys(note))
-        if (!(k in out) && note[k] !== undefined) out[k] = note[k]
-    return JSON.stringify(out)
+/** The text of each field's value in a line that holds one JSON object. */
+function fieldTexts(line: string): Map<string, string> {
+    const out = new Map<string, string>()
+    const stringEnd = (at: number) => {
+        let i = at + 1
+        while (line[i] !== '"') i += line[i] === '\\' ? 2 : 1
+        return i + 1
+    }
+    let i = line.indexOf('{') + 1
+    while (i < line.length) {
+        const from = line.indexOf('"', i)
+        if (from === -1) break
+        const to = stringEnd(from)
+        const start = line.indexOf(':', to) + 1
+        let depth = 0
+        for (i = start; i < line.length; ) {
+            const c = line[i]
+            if (c === '"') {
+                i = stringEnd(i)
+                continue
+            }
+            if (depth === 0 && (c === ',' || c === '}')) break
+            if (c === '{' || c === '[') depth++
+            else if (c === '}' || c === ']') depth--
+            i++
+        }
+        out.set(JSON.parse(line.slice(from, to)), line.slice(start, i).trim())
+        i++
+    }
+    return out
+}
+
+/** One object as a compact JSON line: keys in `columnOrder` first, then the rest in stored order;
+ *  undefined values dropped. A field that `was` (the line it is written over) holds with the same
+ *  value keeps its text there, so a number JSON.parse rounds keeps its digits. */
+function rowLine(note: Raw, columnOrder: string[] = [], was?: string): string {
+    const old = (was !== undefined && parseObjectLine(was)) || {}
+    const texts = was !== undefined ? fieldTexts(was) : undefined
+    const keys = new Set([...columnOrder.filter(k => Object.hasOwn(note, k)), ...Object.keys(note)])
+    const fields = [...keys].flatMap(k => {
+        const kept = Object.hasOwn(old, k) && rowKey(old[k]) === rowKey(note[k]) ? texts?.get(k) : undefined
+        const text = note[k] === undefined ? undefined : (kept ?? JSON.stringify(note[k]))
+        return text === undefined ? [] : [`${JSON.stringify(k)}:${text}`]
+    })
+    return `{${fields.join(',')}}`
 }
 
 export function serializeBaseJsonl(
@@ -169,28 +211,17 @@ export function serializeBaseJsonl(
     return lines.join('\n') + '\n'
 }
 
-/** Key-order-independent identity of a row, used to find a row's original line again. */
-function stableKey(note: Record<string, unknown>): string {
-    return JSON.stringify(note, (_k, v) =>
-        isRecord(v)
-            ? Object.fromEntries(
-                  Object.entries(v).sort(([a], [b]) =>
-                      a < b ? -1 : a > b ? 1 : 0,
-                  ),
-              )
-            : v,
-    )
-}
-
 /**
  * Rewrite a JSONL base with new rows. Line 1 and every row whose content is unchanged keep
  * their ORIGINAL bytes, so a one-row edit is a one-line diff. Only new or changed rows are
- * serialized fresh (in `columnOrder`). Unparseable lines are kept verbatim after the rows.
+ * serialized (in `columnOrder`). `from[i]` is the row `notes[i]` was read as; a changed row keeps
+ * the text of the fields it did not change. Unparseable lines are kept verbatim after the rows.
  */
 export function reassembleBaseJsonl(
     text: string,
     notes: Record<string, unknown>[],
     columnOrder?: string[],
+    from: (number | undefined)[] = [],
 ): string {
     const { start, end } = configLineSpan(text)
     const head = text.slice(start, end).replace(/\r$/, '')
@@ -204,13 +235,13 @@ export function reassembleBaseJsonl(
             unparsed.push(t)
             continue
         }
-        const key = stableKey(note)
+        const key = rowKey(note)
         ordinal.push({ key, line: t, used: false })
     }
     const lines = [head]
-    const keys = notes.map(stableKey)
+    const keys = notes.map(rowKey)
     const picked: (string | undefined)[] = keys.map((key, i) => {
-        const same = ordinal[i]
+        const same = ordinal[from[i] ?? i]
         if (!same || same.key !== key) return undefined
         same.used = true
         return same.line
@@ -232,7 +263,7 @@ export function reassembleBaseJsonl(
         picked[i] = line
     })
     notes.forEach((note, i) => {
-        lines.push(picked[i] ?? rowLine(note, columnOrder))
+        lines.push(picked[i] ?? rowLine(note, columnOrder, ordinal[from[i] ?? -1]?.line))
     })
     lines.push(...unparsed)
     return lines.join('\n') + '\n'
@@ -257,7 +288,7 @@ export function mutateBaseConfig(
                 'base config (line 1) is not a JSON object; fix it before editing',
             )
         mutate(raw)
-        return text.slice(0, start) + JSON.stringify(raw) + text.slice(end)
+        return text.slice(0, start) + rowLine(raw, [], text.slice(start, end).trim()) + text.slice(end)
     }
     const fm = text.match(FRONTMATTER_RE)
     if (fm && fm[2].trim() !== '' && !safeYamlObject(fm[2]))
@@ -283,7 +314,9 @@ export function convertMdBaseToJsonl(mdText: string, path = 'this base'): string
     const raw = (m ? safeYamlObject(m[2]) : null) ?? {}
     const body = m ? m[3] : mdText
     const rows = parseRows(body, { name: '', path: '' })
-    const unread = unreadMarkdownBody(mdText)
+    const unread =
+        unreadMarkdownBody(mdText) ??
+        (rows.length === 0 && body.trim().startsWith('#') ? { what: 'only comments' } : null)
     if (unread)
         throw createError(
             'PARSE_ERROR',

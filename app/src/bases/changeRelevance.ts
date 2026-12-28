@@ -3,9 +3,10 @@
 // a busy vault (e.g. the daemon rewriting DAEMON.md every ~2s) re-resolves every
 // open base continuously and pegs CPU.
 //
-// Pure + dependency-free (only types) so it's unit-tested in isolation. BaseView calls
+// Pure so it's unit-tested in isolation. BaseView calls
 // changeAffectsView() with the current resolution's deps.
 import type { FilterNode, SourceSpec } from '../../../core/src/bases/types'
+import { filterProblem } from '../../../core/src/bases/filters'
 import type { ServerChange } from '../serverVersion'
 
 // A filter leaf (a Bases expression) is "file-structural only" when every identifier it
@@ -32,6 +33,7 @@ export function leafIsFileStructuralOnly(leaf: string): boolean {
 export function hasPropertyFilters(node: FilterNode | undefined): boolean {
     if (!node) return false
     if (typeof node === 'string') return !leafIsFileStructuralOnly(node)
+    if (filterProblem(node)) return true // the view shows the fault until the base changes
     const kids = 'and' in node ? node.and : 'or' in node ? node.or : node.not
     return (kids ?? []).some(hasPropertyFilters)
 }

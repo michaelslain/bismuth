@@ -12,6 +12,7 @@ import { passesFilter } from './bases/filters'
 import type { SourceSpec } from './bases/types'
 import type { DenyEntry } from './visibility'
 import { todayISO } from './dates'
+import { createError } from './error'
 import { renderStatusTemplate, templateTokens, type StatusVars } from './statusBarTemplate'
 import type { StatusBarItem, StatusBuiltin, StatusTone } from './statusBarItems'
 
@@ -84,7 +85,14 @@ async function queryCount(
         const path = await resolveRefPath(deps.root, q.ref)
         const text = await (await getFileAccess()).readNote(deps.root, path)
         const { config } = parseBaseFile(text, { name: fileBasename(path), path })
-        const shown = runView(config, await resolveBaseRows(path, ctx)).groups.flatMap(g => g.rows)
+        const rows = await resolveBaseRows(path, ctx)
+        let shown: Row[]
+        try {
+            shown = runView(config, rows).groups.flatMap(g => g.rows)
+        } catch {
+            // Without the filter's text: the base may be hidden from the agent who reads this.
+            throw createError('EINVAL', `the filter of ${q.ref} cannot be run`)
+        }
         const where = q.where
         return where ? shown.filter(r => passesFilter(where, toContext(r))).length : shown.length
     }

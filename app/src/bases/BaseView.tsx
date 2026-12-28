@@ -24,7 +24,7 @@ import { BaseSkeleton } from './BaseSkeleton'
 import { configLayoutGiven, parseBase, parseBaseFile } from '../../../core/src/bases/parse'
 import { runView } from '../../../core/src/bases/query'
 import { resolveQueryBasePath } from './queryBasePath'
-import { combineFilters } from '../../../core/src/bases/filters'
+import { combineFilters, filterProblem } from '../../../core/src/bases/filters'
 import { mergeQueryConfig, mergeQueryView } from '../../../core/src/bases/queryView'
 import { refreshVaultTree, vaultTree } from '../treeStore'
 import { fileBasename as noteLabel } from '../../../core/src/pathUtils'
@@ -633,6 +633,18 @@ export function BaseView(props: {
     })
     const isSlice = createMemo(() => !!slice())
 
+    // A filter of the wrong shape (`and: "a == 1"`, where a list belongs) cannot be run, so the pane
+    // says which part is wrong. A full-pane layout runs no filter.
+    const viewProblem = createMemo<string | null>(() => {
+        const d = data()
+        if (!d || fullPane()) return null
+        for (const config of [d.config, ...(isSlice() ? (doc()?.others ?? []).map(o => o.config) : [])]) {
+            const problem = filterProblem(config?.filters)
+            if (problem) return problem
+        }
+        return null
+    })
+
     // Reconcile each freshly-computed result against the PREVIOUS one (createMemo hands us its
     // prior return value) so groups/rows that didn't change keep their object identity. Solid's
     // `<For>` keys by identity, so this is what stops a revalidation (e.g. the SSE bump after a
@@ -640,7 +652,7 @@ export function BaseView(props: {
     // only the row that actually changed repaints. See reconcileRows.ts.
     const result = createMemo<ViewResult | null>(prev => {
         const d = data()
-        if (!d || fullPane()) return null
+        if (!d || fullPane() || viewProblem()) return null
         // In tasks mode every row IS a task by declaration, so a row STORED in the base's own
         // body is given the fields a SCANNED row gets free from the parser (statusChar,
         // resolved, placed, recurring, plus the shape defaults) BEFORE anything sorts, groups
@@ -1121,14 +1133,14 @@ export function BaseView(props: {
               the view kind isn't known until the config parses) so the pane shows
               structure immediately instead of a bare spinner. */}
                     <Show
-                        when={data()}
+                        when={data() && !viewProblem()}
                         fallback={
                             <Show
-                                when={loadError()}
+                                when={viewProblem() ?? loadError()}
                                 fallback={<BaseSkeleton type="table" />}
                             >
                                 {message => (
-                                    <EmptyState title="couldn't load this base">
+                                    <EmptyState fill title="couldn't load this base">
                                         {message()}
                                     </EmptyState>
                                 )}

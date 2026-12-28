@@ -9,6 +9,7 @@
 // config and every column of every row, and a file that does not read in full is refused.
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import { parseRows, serializeRows } from './bases/rows'
+import { rewriteRowList } from './bases/rowListEdit'
 import { isRecord } from './isRecord'
 import type { Row } from './bases/types'
 import { isValidType } from './bases/types'
@@ -267,17 +268,20 @@ export function emptyCalendarFile(
 const same = (a: unknown, b: unknown): boolean =>
     JSON.stringify(a) === JSON.stringify(b)
 
-/** The rows of a prior copy of the file, by event id (more than one only in a hand-edited file). */
-function priorNotes(prior: string): Map<string, Record<string, unknown>[]> {
+type PriorRow = { note: Record<string, unknown>; from: number }
+
+/** The rows of a prior copy of the file and their positions, by event id (more than one only in a
+ *  hand-edited file). */
+function priorNotes(prior: string): Map<string, PriorRow[]> {
     const meta = { name: '', path: '' }
     const rows =
         baseFormatOf(prior) === 'jsonl'
             ? parseBaseJsonl(prior, meta).rows
             : parseRows(prior.match(FRONTMATTER_RE)?.[3] ?? prior, meta)
-    const out = new Map<string, Record<string, unknown>[]>()
+    const out = new Map<string, PriorRow[]>()
     rows.forEach((r, i) => {
         const id = str(r.note.id) ?? `row-${i}`
-        out.set(id, [...(out.get(id) ?? []), r.note])
+        out.set(id, [...(out.get(id) ?? []), { note: r.note, from: i }])
     })
     return out
 }
@@ -296,7 +300,7 @@ function withConfig(text: string, next: Record<string, unknown>): string {
  *
  * `prior` is the file as it is on disk now. Columns an event does not model (`color`, `x-custom`)
  * are carried over from it by event id, a markdown file keeps its frontmatter's comments and
- * layout, and in a JSON Lines file every unchanged event keeps its original line byte for byte.
+ * layout, and every unchanged event keeps its text byte for byte.
  */
 export function serializeCalendarFile(
     frontmatter: Record<string, unknown>,
@@ -305,26 +309,45 @@ export function serializeCalendarFile(
     prior?: string,
 ): string {
     const old = prior ? priorNotes(prior) : undefined
-    const notes = events.map(e => {
-        const note = eventToNote(e)
-        const rows = old?.get(e.id) ?? []
-        // unchanged: the original row as it was
-        const kept = rows.find(p =>
+    // Under one id used twice, each event takes a row of its own, one with its other columns first.
+    const taken = new Set<number>()
+    const take = (rows: PriorRow[], e: CalendarEvent): PriorRow | undefined => {
+        const free = rows.filter(p => !taken.has(p.from))
+        const row = free.find(p => same(extraOf(p.note), e.extra ?? {})) ?? free[0]
+        if (row) taken.add(row.from)
+        return row
+    }
+    // unchanged: the original row as it was
+    const unchangedRows = events.map(e =>
+        take((old?.get(e.id) ?? []).filter(p =>
             same(
-                { ...rowToEvent(rowOf(p), 0), id: e.id, extra: undefined },
+                { ...rowToEvent(rowOf(p.note), 0), id: e.id, extra: undefined },
                 { ...e, extra: undefined },
             ),
-        )
+        ), e),
+    )
+    const written = events.map((e, i): { note: Record<string, unknown>; from?: number } => {
+        const note = eventToNote(e)
+        const rows = old?.get(e.id) ?? []
+        const kept = unchangedRows[i]
         if (kept) return kept
-        // two rows under one id: which was this one is unknown, so its own `extra` stands
-        if (rows.length !== 1) return note
-        const extras = extraOf(rows[0])
-        return { ...extras, ...note, ...extras } // the file's own value of a column wins
+        const row = take(rows, e)
+        // no row of its own, or two under one id and which was this one is unknown: its own `extra` stands
+        if (!row || rows.length !== 1) return { note, from: row?.from }
+        const extras = extraOf(row.note)
+        // the file's own value of a column wins
+        return { note: { ...extras, ...note, ...extras }, from: row.from }
     })
+    const notes = written.map(w => w.note)
     const keeps = prior !== undefined && baseFormatOf(prior) === format
     if (format === 'jsonl') {
         if (!keeps) return serializeBaseJsonl(frontmatter, notes)
-        const lines = reassembleBaseJsonl(prior, notes).split('\n')
+        const lines = reassembleBaseJsonl(
+            prior,
+            notes,
+            undefined,
+            written.map(w => w.from),
+        ).split('\n')
         let unchanged = false
         try {
             unchanged = same(JSON.parse(lines[0]), frontmatter)
@@ -342,6 +365,7 @@ export function serializeCalendarFile(
               ? was[1]
               : (withConfig(prior!, frontmatter).match(FRONTMATTER_RE)?.[1] ?? '')
           ).replace(/\n*$/, '\n')
+    if (keeps) return head + rewriteRowList(was ? was[3] : prior, written, undefined, { path: 'calendar' })
     const body = serializeRows(notes.map(rowOf))
     return body ? `${head}\n${body}\n` : head
 }

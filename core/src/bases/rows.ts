@@ -1,4 +1,4 @@
-import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
+import { parse as parseYaml, parseDocument, stringify as stringifyYaml, type Document } from 'yaml'
 import type { Row } from './types'
 import { syntheticBaseFile } from './types'
 import { parseMarkdownTable, unreadTableLines } from './table'
@@ -11,15 +11,15 @@ const TABLE_RE = /^([^\n]*\|[^\n]*)\n\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|
 
 /** Whether the body (trimmed) is a markdown table. In a YAML list, a table inside a value is that
  *  value's text: it is indented, or its first line opens the entry or the `|` block value. */
-function looksLikeTable(body: string): boolean {
+export function looksLikeTable(body: string): boolean {
     const header = TABLE_RE.exec(body)?.[1]
     if (header === undefined) return false
     const inEntry = /^(?:\s|-\s)/.test(header) || /:\s*\|[-+\d]*\s*$/.test(header)
     return !(inEntry && isRowList(body))
 }
 
-/** Whether the body is a YAML list of rows, one with a mistake in it included. */
-function isRowList(body: string): boolean {
+/** Whether the body (trimmed) is a YAML list of rows, one with a mistake in it included. */
+export function isRowList(body: string): boolean {
     if (!/^(?:#[^\n]*\n\s*)*-(?:\s|$)/.test(body)) return false
     try {
         const doc: unknown = parseYaml(body)
@@ -37,13 +37,31 @@ export type UnreadRows = {
     what: string
 }
 
+/** A body parsed as YAML: `body` is `before`, the text `doc` was parsed from, and `after`. */
+export type ListSource = { doc: Document.Parsed; src: string; before: string; after: string }
+
+/** Parse a body. Its last line break and first indent are part of it (a `|+` value, an indented
+ *  list), so the trimmed text is only read when the whole does not parse. `forEdit` keeps the source
+ *  tokens an edit in place needs. Throws the YAML error. */
+export function parseListSource(body: string, forEdit = false): ListSource {
+    const options = { keepSourceTokens: forEdit }
+    const whole = parseDocument(body, options)
+    if (!whole.errors.length) return { doc: whole, src: body, before: '', after: '' }
+    const src = body.trim()
+    const doc = parseDocument(src, options)
+    if (doc.errors.length) throw doc.errors[0]
+    const at = body.indexOf(src)
+    return { doc, src, before: body.slice(0, at), after: body.slice(at + src.length) }
+}
+
 /** The rows of a body, and what of it they leave out. `firstLine` is the line of the file the
- *  body starts on. */
-function readBody(
+ *  body starts on; `list` is the parsed body of a YAML list. */
+export function readBody(
     body: string,
     meta: { name: string; path: string },
     firstLine: number,
-): { rows: Row[]; unread: UnreadRows | null } {
+    forEdit = false,
+): { rows: Row[]; unread: UnreadRows | null; list?: ListSource } {
     const trimmed = body.trim()
     if (trimmed === '') return { rows: [], unread: null }
 
@@ -64,13 +82,17 @@ function readBody(
         rows: [],
         unread: { count: 1, what: `the row list has an error on line ${line}` },
     })
+    let list: ListSource
     let doc: unknown
     try {
-        doc = parseYaml(trimmed)
+        list = parseListSource(body, forEdit)
+        doc = list.doc.toJS()
     } catch (e) {
         const at = (e as { linePos?: { line: number }[] }).linePos?.[0]?.line ?? 1
         return unreadList(trimmedAt + at - 1)
     }
+    // Only comments: no rows, and nothing unread, since a rewrite keeps them.
+    if (doc === null && trimmed.startsWith('#')) return { rows: [], unread: null, list }
     if (!Array.isArray(doc)) return unreadList(trimmedAt)
     // A null entry holds nothing, so dropping it loses nothing.
     const bad = doc.flatMap((r, i) => (r !== null && typeof r !== 'object' ? [i] : []))
@@ -89,6 +111,7 @@ function readBody(
         unread: bad.length
             ? { count: bad.length, what: `entry ${bad[0] + 1} of the row list is not a row` }
             : null,
+        list,
     }
 }
 
@@ -109,39 +132,23 @@ export function unreadBody(body: string, firstLine = 1): UnreadRows | null {
     return readBody(body, { name: '', path: '' }, firstLine).unread
 }
 
-/**
- * Serialize rows to the canonical YAML-list body.
- * If `columnOrder` is provided, properties are serialized in that order,
- * with any additional properties appended alphabetically at the end.
- * This preserves user-configured column order across edits.
- */
+/** A row's fields in the order a new row is written: `columnOrder` first, then the rest by name; as
+ *  stored without one. Undefined values are dropped, so an empty cell is not written as null. */
+export function orderedNote(note: Record<string, unknown>, columnOrder?: string[]): Record<string, unknown> {
+    if (Array.isArray(note)) return note
+    const own = Object.keys(note)
+    const keys = columnOrder?.length
+        ? [
+              ...columnOrder.filter(k => Object.hasOwn(note, k)),
+              ...own.filter(k => !columnOrder.includes(k)).sort(),
+          ]
+        : own
+    return Object.fromEntries(keys.filter(k => note[k] !== undefined).map(k => [k, note[k]]))
+}
+
+/** New rows as the canonical YAML-list body. Rows a file already holds are written by
+ *  `rewriteRowList`, which keeps their text. */
 export function serializeRows(rows: Row[], columnOrder?: string[]): string {
     if (rows.length === 0) return ''
-    // Drop undefined values so empty cells don't serialize as `key: null`.
-    const clean = rows.map(r => {
-        const out: Record<string, unknown> = {}
-
-        if (columnOrder && columnOrder.length > 0) {
-            // First add keys in the specified order
-            for (const key of columnOrder) {
-                const v = r.note[key]
-                if (v !== undefined) out[key] = v
-            }
-            // Then add any additional keys not in columnOrder, in alphabetical order
-            const additionalKeys = Object.keys(r.note)
-                .filter(k => !columnOrder.includes(k))
-                .sort()
-            for (const key of additionalKeys) {
-                const v = r.note[key]
-                if (v !== undefined) out[key] = v
-            }
-        } else {
-            // No column order specified: use the original order (YAML preserves insertion order)
-            for (const [k, v] of Object.entries(r.note))
-                if (v !== undefined) out[k] = v
-        }
-
-        return out
-    })
-    return stringifyYaml(clean).trimEnd()
+    return stringifyYaml(rows.map(r => orderedNote(r.note, columnOrder))).trimEnd()
 }

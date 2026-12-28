@@ -1,7 +1,10 @@
 import { parseBaseFile, FRONTMATTER_RE } from './parse'
-import { serializeRows } from './rows'
+import { rewriteRowList } from './rowListEdit'
+import { readBody, type ListSource } from './rows'
 import {
     baseFormatOf,
+    isBasePath,
+    isBaseText,
     readBaseConfigRaw,
     reassembleBaseJsonl,
     unreadMarkdownBody,
@@ -13,58 +16,69 @@ import { createError } from '../error'
 
 type Meta = { name: string; path: string }
 
-/** Refuse to rewrite a markdown body the rows do not hold all of. A JSON Lines file needs no
- *  such check: `reassembleBaseJsonl` keeps a line it cannot read. */
-function assertRowsReadable(text: string, path = 'this base'): void {
-    if (baseFormatOf(text) === 'jsonl') return
-    const unread = unreadMarkdownBody(text)
-    if (unread)
-        throw createError(
-            'PARSE_ERROR',
-            `${path}: ${unread.what}, so no row was changed; fix it first`,
-        )
+const refuseUnread = (what: string, path = 'this base'): never => {
+    throw createError('PARSE_ERROR', `${path}: ${what}, so no row was changed; fix it first`)
 }
 
-/** Parse a base for a row write. */
-function parseForWrite(text: string, meta: Meta) {
-    assertRowsReadable(text, meta.path)
-    return parseBaseFile(text, meta)
+/** An empty `.base.jsonl` file gets a config line before its first row: without one the text is
+ *  taken for markdown. Any other text there that is no base is refused. */
+function withConfigLine(text: string, path: string): string {
+    if (!isBasePath(path) || baseFormatOf(text) === 'jsonl' || isBaseText(text)) return text
+    if (text.trim() === '') return '{"type":"base","view":"table"}\n'
+    throw createError('PARSE_ERROR', `${path}: line 1 is not a JSON config object, so no row was changed; fix it first`)
+}
+
+type ForWrite = { text: string; rows: Row[]; config: BaseConfig; list?: ListSource; path?: string }
+
+/** Parse a base for a row write. `text` is what the write starts from. */
+function parseForWrite(given: string, meta: Meta): ForWrite {
+    const text = withConfigLine(given, meta.path)
+    // A JSON Lines line that does not read is kept by `reassembleBaseJsonl`, so nothing is refused.
+    if (baseFormatOf(text) === 'jsonl') return { text, ...parseBaseFile(text, meta) }
+    const head = text.match(FRONTMATTER_RE)?.[1] ?? ''
+    const { rows, unread, list } = readBody(text.slice(head.length), meta, head.split('\n').length, true)
+    if (unread) refuseUnread(unread.what, meta.path)
+    return { text, config: parseBaseFile(head, meta).config, rows, list, path: meta.path }
 }
 
 /**
- * Rebuild the file in the format `text` is in. Markdown: keep the frontmatter block verbatim,
- * replace the body with the YAML rows. JSONL: keep line 1 and every unchanged row line verbatim.
- * Preserves the column order defined in the base config's first view (or the original data).
- * Throws PARSE_ERROR on a markdown body that does not parse in full.
+ * Rebuild the file in the format `text` is in, with `rows` for its rows. A row read from `text`
+ * carries its position there (`Row.index`), and keeps its text where its content is unchanged; a row
+ * with no index is new and is written in the order of the base's `order:`. Markdown keeps its
+ * frontmatter block and comments, JSON Lines its line 1.
+ * Throws PARSE_ERROR on a markdown body that does not parse in full, or that cannot be edited
+ * without changing another row; with `mayRespell` the anchor's value is written out there instead.
  */
 export function reassemble(
     text: string,
     rows: Row[],
     config?: BaseConfig,
+    { path, mayRespell }: { path?: string; mayRespell?: boolean } = {},
 ): string {
-    assertRowsReadable(text)
-    return rebuild(text, rows, config)
+    const unread = baseFormatOf(text) === 'md' && unreadMarkdownBody(text)
+    if (unread) refuseUnread(unread.what, path)
+    return rebuild({ text, rows, config: config ?? { view: { type: 'table' } }, path }, mayRespell)
 }
 
-function rebuild(text: string, rows: Row[], config?: BaseConfig): string {
+function rebuild({ text, rows, config, list, path }: ForWrite, mayRespell = false): string {
+    // Only the view's own `order` lists columns; `groupOrder` lists group keys.
+    const columnOrder = config.view.order
     if (baseFormatOf(text) === 'jsonl')
         return reassembleBaseJsonl(
             text,
             rows.map(r => r.note),
-            config?.view.order,
+            columnOrder,
+            rows.map(r => r.index),
         )
     const m = text.match(FRONTMATTER_RE)
-    const fm = m ? m[1].replace(/\n*$/, '\n') : ''
-
-    // Extract column order from the base config's first view (if present).
-    // Only the view's explicit display `order` is a list of property ids; serializeRows
-    // handles `undefined` by falling back to natural row key order. (We must NOT fall back
-    // to `groupOrder` — that's a list of GROUP keys for a grouped view, not column ids,
-    // and using it as columns would emit empty rows.)
-    const columnOrder = config?.view.order
-
-    const body = serializeRows(rows, columnOrder)
-    return body ? `${fm}\n${body}\n` : fm
+    const body = rewriteRowList(
+        m ? m[3] : text,
+        rows.map(r => ({ note: r.note, from: r.index })),
+        columnOrder,
+        { path, list, mayRespell },
+    )
+    const head = m ? m[1] : ''
+    return head && body && !head.endsWith('\n') ? `${head}\n${body}` : head + body
 }
 
 /**
@@ -91,7 +105,8 @@ export function upsertRow(
 ): string {
     if (!meta.name || !meta.path)
         throw createError('EINVAL', 'meta.name and meta.path are required')
-    const { rows, config } = parseForWrite(text, meta)
+    const base = parseForWrite(text, meta)
+    const { rows } = base
     const newRow: Row = {
         file: rows[0]?.file ?? placeholderFile(meta.name, meta.path),
         note,
@@ -101,9 +116,9 @@ export function upsertRow(
     else {
         if (!Number.isInteger(index) || index < 0 || index >= rows.length)
             throw createError('EINVAL', `row index out of range: ${index}`)
-        rows[index] = newRow
+        rows[index] = { ...newRow, index }
     }
-    return rebuild(text, rows, config)
+    return rebuild(base)
 }
 
 /**
@@ -134,7 +149,8 @@ export function upsertRows(
 ): string {
     if (!meta.name || !meta.path)
         throw createError('EINVAL', 'meta.name and meta.path are required')
-    const { rows, config } = parseForWrite(text, meta)
+    const base = parseForWrite(text, meta)
+    const { rows } = base
     const blank = rows[0]?.file ?? placeholderFile(meta.name, meta.path)
 
     // Validate the whole batch first — nothing is mutated until every index is known good.
@@ -147,9 +163,9 @@ export function upsertRows(
     for (const u of updates) {
         const row: Row = { file: blank, note: u.note, formula: {} }
         if (u.index === null) rows.push(row)
-        else rows[u.index] = row
+        else rows[u.index] = { ...row, index: u.index }
     }
-    return rebuild(text, rows, config)
+    return rebuild(base)
 }
 
 /**
@@ -179,7 +195,8 @@ export function patchRowWhere(
             'EINVAL',
             `${meta.path} is a view: its rows are notes, so set the field on the note with bismuth prop set`,
         )
-    const { rows, config } = parseForWrite(text, meta)
+    const base = parseForWrite(text, meta)
+    const { rows } = base
     const hits = rows.filter(r => {
         const v = r.note[field]
         const scalar =
@@ -208,12 +225,13 @@ export function patchRowWhere(
             })
     }
     rows[rows.indexOf(hits[0])] = { ...hits[0], note }
-    return rebuild(text, rows, config)
+    return rebuild(base)
 }
 
 /** Remove the row at `index` from a base file. */
 export function deleteRow(text: string, meta: Meta, index: number): string {
-    const { rows, config } = parseForWrite(text, meta)
+    const base = parseForWrite(text, meta)
+    const { rows } = base
     // `Number.isInteger` first, matching upsertRow and reorderRow: every comparison with NaN
     // is false, so the range check alone let `NaN` through to `splice(NaN, 1)` → `splice(0, 1)`
     // (row 0 deleted), and `2.5` through to `splice(2.5, 1)` (row 2 deleted). Neither is
@@ -222,7 +240,7 @@ export function deleteRow(text: string, meta: Meta, index: number): string {
     if (!Number.isInteger(index) || index < 0 || index >= rows.length)
         throw createError('EINVAL', `row index out of range: ${index}`)
     rows.splice(index, 1)
-    return rebuild(text, rows, config)
+    return rebuild(base)
 }
 
 /** Move the row at `from` to position `to` (drag-reorder), rewriting the row order. */
@@ -232,7 +250,8 @@ export function reorderRow(
     from: number,
     to: number,
 ): string {
-    const { rows, config } = parseForWrite(text, meta)
+    const base = parseForWrite(text, meta)
+    const { rows } = base
     // `Number.isInteger` first: every comparison with NaN is false, so a non-number `from`
     // sailed straight through the two range checks below and `rows.splice(undefined, 1)`
     // coerced to `splice(0, 1)` — moving row 0 whichever row the caller meant. Same shape as
@@ -244,5 +263,5 @@ export function reorderRow(
     if (from === to) return text
     const [moved] = rows.splice(from, 1)
     rows.splice(to, 0, moved)
-    return rebuild(text, rows, config)
+    return rebuild(base)
 }

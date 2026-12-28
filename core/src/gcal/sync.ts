@@ -9,10 +9,12 @@
 // `localUpdated` stamp against the remote `updated`. Recurring + cancelled-with-no-link events
 // are skipped (recurrence is Phase 3). The base file stays clean; all sync state is external.
 import { randomUUID } from 'node:crypto'
+import { parse as parseYaml } from 'yaml'
 import { readNote, writeNote } from '../files'
 import { holdNote } from '../noteWriteLock'
-import { parseBaseFile } from '../bases/parse'
+import { FRONTMATTER_RE, parseBaseFile } from '../bases/parse'
 import {
+    baseFormatOf,
     readBaseConfigRaw,
     unreadableRows,
     unreadMarkdownBody,
@@ -215,6 +217,36 @@ function assertSyncable(text: string, path: string): void {
     )
 }
 
+/** An id as a row's reader gives it: `007` is 7. */
+function asRead(id: string): string {
+    try {
+        return String(parseYaml(id))
+    } catch {
+        return id
+    }
+}
+
+/** Refuse a markdown base whose comments hold the row of a synced event: put behind a `#`, it looks
+ *  like an event deleted here. */
+function refuseCommentedOut(text: string, path: string, rows: Row[], links: BaseSync['links']): void {
+    if (baseFormatOf(text) !== 'md') return
+    const shown = new Set(rows.map(r => String(r.note.id ?? '')))
+    const gone = new Set(Object.values(links).map(l => l.bismuthId).filter(id => id && !shown.has(id)))
+    if (!gone.size) return
+    const distinct = [...gone].filter(id => id.length >= 8 || /[\s,:{}[\]"'#]/.test(id))
+    for (const line of (text.match(FRONTMATTER_RE)?.[3] ?? text).split(/\r?\n/)) {
+        if (!/^\s*#/.test(line)) continue
+        // Any word beside an `id`, whatever the layout; a long id, or one that is no single word, counts wherever it stands.
+        const words = /\bid\b/.test(line) ? line.split(/[\s,:{}[\]"'#]+/).flatMap(w => [w, asRead(w)]) : []
+        const id = words.find(w => gone.has(w)) ?? distinct.find(g => line.includes(g))
+        if (id !== undefined)
+            throw createError(
+                'PARSE_ERROR',
+                `${path}: the event ${id} is commented out, so nothing was synced; take the # away to keep it, or delete those lines to delete the event`,
+            )
+    }
+}
+
 /** The base as it is now, with each remote event this sync pulled applied again to its row. A row
  *  the app edited meanwhile keeps the fields Google did not change, and the next sync pushes them;
  *  where both changed one field, Google's value is kept, as the sync decided. */
@@ -282,6 +314,7 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
         delete bs.syncToken
     }
     bs.calendarId = calendarId
+    refuseCommentedOut(text, basePath, rows, bs.links) // before anything is sent to Google
     const linksBefore = structuredClone(bs.links)
     // Google ids whose pulled change is only in memory until the base is written
     const unwritten = new Set<string>()
@@ -746,7 +779,10 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
             const finalRows = merged.rows
                 .filter(r => !deleteBids.has(String(r.note.id ?? '')))
                 .concat(newRows.filter(r => !merged.rows.some(m => String(m.note.id ?? '') === String(r.note.id))))
-            await writeNote(vault, basePath, reassemble(merged.text, finalRows, merged.config))
+            await writeNote(vault, basePath, reassemble(merged.text, finalRows, merged.config, {
+                path: basePath,
+                mayRespell: true, // Google has its half already: refusing here would repeat on every sync
+            }))
             return true
         })
     let written = false

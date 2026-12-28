@@ -7,7 +7,16 @@ import {
     findCommentTruncations,
     type TruncatedScalar,
 } from '../../core/src/bases/yamlComment'
-import { baseNameOf, readBaseConfigRaw } from '../../core/src/bases/baseFile'
+import {
+    baseFormatOf,
+    baseNameOf,
+    isBasePath,
+    isBaseText,
+    readBaseConfigRaw,
+    unreadableLines,
+    unreadMarkdownBody,
+} from '../../core/src/bases/baseFile'
+import { isRowList, looksLikeTable } from '../../core/src/bases/rows'
 import {
     agentDenyEntries,
     hiddenBy,
@@ -19,6 +28,7 @@ import {
     type FilterNode,
 } from '../../core/src/bases/types'
 import { parseExpr } from '../../core/src/bases/parser'
+import { notAFilter } from '../../core/src/bases/filters'
 import { partOptionErrors } from '../../core/src/bases/partOptions'
 import {
     validatePropertyValue,
@@ -55,9 +65,7 @@ function collectExprErrors(
     if (Array.isArray(list))
         list.forEach((n, i) => collectExprErrors(n, `${label}.${key}[${i}]`, errors))
     else
-        errors.push(
-            `${label}: ${JSON.stringify(node)} is not a filter: write an expression, or \`and\`, \`or\` or \`not\` over a list of them`,
-        )
+        errors.push(`${label}: ${notAFilter(node)}`)
 }
 
 /** The raw frontmatter BODY between the `---` delimiters, unparsed. Needed for
@@ -127,6 +135,42 @@ function sourceRefTarget(spec: SourceSpec): string | undefined {
 /** What an agent sees in place of a path it may not know exists. */
 const NOT_VISIBLE = '<not visible>'
 
+/** The config and the rows a reader leaves out because they do not parse, by line number: a base with
+ *  one draws fewer rows, or none, without a word. */
+function unreadParts(path: string, text: string): string[] {
+    if (baseFormatOf(text) === 'jsonl') {
+        const [config, ...rest] = unreadableLines(text)
+        const first = text.slice(0, text.search(/\S/)).split('\n').length
+        const rows = config === first ? rest : config === undefined ? [] : [config, ...rest]
+        const errors = config === first ? [`config: line ${first} is not a JSON object, so the config is not read`] : []
+        if (rows.length) {
+            const shown = rows.slice(0, 5).join(', ') + (rows.length > 5 ? ` and ${rows.length - 5} more` : '')
+            errors.push(
+                rows.length === 1
+                    ? `rows: line ${shown} is not a JSON object, so that row is not read`
+                    : `rows: lines ${shown} are not JSON objects, so those rows are not read`,
+            )
+        }
+        return errors
+    }
+    if (isBasePath(path) && !isBaseText(text))
+        return [text.trim() === '' ? 'config: the file is empty, line 1 must be the JSON config object' : 'config: line 1 is not a JSON object, so the config is not read']
+    const errors: string[] = []
+    if (frontmatterText(text).trim() !== '' && !readBaseConfigRaw(text))
+        errors.push('config: the frontmatter is not valid YAML, so it is not read')
+    // Prose under a base that draws notes is only a note's text.
+    const body = (text.match(FRONTMATTER_RE)?.[3] ?? text).trim()
+    const meantAsRows =
+        isRowList(body) ||
+        looksLikeTable(body) ||
+        /^(?:\[\s*[{\]\n]|\{[^}\n]*:)/.test(body) || // `[{id: 1}`
+        /^\s*-\s*[\w-]+:(?:\s|$)/m.test(body) || // `-id: 1`, or a list whose first dash is missing
+        body.split('\n').every(l => /^\s*(?:$|#|[\w-]+:(?:\s|$))/.test(l))
+    const unread = parseBaseFile(text, { name: '', path }).config.source ? null : unreadMarkdownBody(text)
+    if (unread && meantAsRows) errors.push(`rows: ${unread.what}`)
+    return errors
+}
+
 /** Every structural problem in a base file's text, as the error strings `bismuth base
  *  validate` prints (empty = valid). `path` is the vault-relative path the text lives at
  *  (or will live at); its name feeds `parseBaseFile` and the extra-views advice. Hidden
@@ -139,7 +183,7 @@ export async function validateBaseText(
     // Throws when visibility cannot be determined: fail closed, never caught.
     const hidden = hiddenBy(await agentDenyEntries(vault))
     const name = baseNameOf(path)
-    const errors: string[] = []
+    const errors = unreadParts(path, text)
 
     // 1. The view. `parseBaseFile`'s normalizer is malformed-YAML-tolerant — an
     // invalid `view:` kind (or a legacy `views[0].type`) silently downgrades to

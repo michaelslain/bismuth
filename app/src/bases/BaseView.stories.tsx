@@ -1848,6 +1848,30 @@ export const Loading: Story = {
     },
 }
 
+/** A filter written `and: "<expression>"`, where a list belongs: the pane names the part that is
+ *  wrong, and the bar stays, so its source can be opened and fixed. */
+export const FilterProblem: Story = {
+    render: () => {
+        const text =
+            '{"type":"base","view":"table","filters":{"and":"status == \\"todo\\""}}\n{"title":"Write docs","status":"todo"}\n'
+        setTransport(fakeTransport({ files: { 'boards/todo.base.jsonl': text } }))
+        // A pane has a height; the message centres itself in it.
+        return (
+            <div style={{ height: '100vh' }}>
+                <BaseView path="boards/todo.base.jsonl" body={text} />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        await waitFor(() => {
+            expect(c.getByText("couldn't load this base")).toBeInTheDocument()
+            expect(c.getByText(/^filters: .* is not a filter: write an expression/)).toBeInTheDocument()
+        })
+        expect(c.queryByText('Write docs')).toBeNull()
+    },
+}
+
 /** A `/rows` that rejects, with nothing cached: a legible error, never the skeleton forever. */
 export const LoadError: Story = {
     render: () => {
