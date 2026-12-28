@@ -43,6 +43,8 @@ test('every documented cron key is known and a valid cron lints clean', () => {
             notify: 'false',
             enabled: false,
             waitFor: 'node server',
+            reactTo: 'tasks, events',
+            settle: 180,
             on: 'schedule',
         }),
     ).toEqual([])

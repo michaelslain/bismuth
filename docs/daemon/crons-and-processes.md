@@ -1,6 +1,6 @@
 # Crons and background processes
 
-A cron is a markdown file that runs its body as a prompt in a fresh Claude session, on a schedule or when a vault file changes. A background process is a markdown file that keeps a long-lived command running and restarts it when it exits. Both live under `<vault>/.daemon/`, and the app calls processes "services". Read this page to write one, to schedule it, or to find out why it did not run.
+A cron is a markdown file that runs its body as a prompt in a fresh Claude session, on a schedule, when a vault file changes, or a while after you change a task or an event. A background process is a markdown file that keeps a long-lived command running and restarts it when it exits. Both live under `<vault>/.daemon/`, and the app calls processes "services". Read this page to write one, to schedule it, or to find out why it did not run.
 
 A cron that summarizes the journal each weekday at 8:00:
 
@@ -43,8 +43,9 @@ bismuth daemon cron create --template weekly-review --vault ~/vault
 
 | Template id | Runs | What it does |
 |---|---|---|
-| `weekly-review` | Sundays at 18:00 | What your week of notes and tasks adds up to |
+| `plan-my-tasks` | Every morning at 07:00, and when a task or event changes | Puts tasks with a due date into the free time of your calendar |
 | `overdue-tasks` | Weekdays at 17:00 | Finds tasks past due and proposes new dates |
+| `weekly-review` | Sundays at 18:00 | What your week of notes and tasks adds up to |
 | `link-notes` | Every night at 21:00 | Links notes you touched to related notes |
 | `flashcards` | Every evening at 20:00 | Adds flashcards to notes tagged `flashcards` |
 | `exam-prep` | Every day at 16:00 | Writes a study plan when an exam is coming up |
@@ -54,6 +55,27 @@ bismuth daemon cron create --template weekly-review --vault ~/vault
 | `month-review` | The 1st at 18:00 | Sums up the month that just ended in one page |
 
 An added template is an ordinary cron file, `crons/<id>.md`: edit its schedule or prompt like any other. Adding one whose file or name exists is refused. What each run changed can be [read and put back](run-changes.md).
+
+### Plan your tasks into your calendar
+
+The `plan-my-tasks` template gives each open checkbox task with a `[due …]` date a time in your calendar, before it is due. Adding it changes nothing at first. It runs about 3 minutes after you stop changing a task or an event, and each morning at 07:00.
+
+- Your own events are never moved, changed or covered. Neither is any event in your other calendars.
+- A planned time is an ordinary event with the category `planned`. Move it, or change its title, times or description, and it is yours: later runs leave it there and plan around it.
+- Delete a planned time and its task stays off the calendar until you change the task's text or due date. Renaming a calendar after you deleted every planned time in it forgets this too. `bismuth calendar plan --again` lets the deleted ones be planned again.
+- One page a day in your inbox says what is planned, what moved, and what did not fit before its due date.
+- To take a whole run back, [put it back](run-changes.md) from the log. The times it added count as deleted then, and those it moved count as yours.
+
+The hours, the days, the longest day and the calendar are plain lines at the top of the cron's instructions: edit `.daemon/crons/plan-my-tasks.md`. Without a calendar named there, it plans into the one that already holds planned times, or else the one with the most events.
+
+Four limits:
+
+- Tasks stored as rows of a base are not planned, and neither are tasks past their due date.
+- An event in a calendar you [hide from the daemon](../vault/visibility.md) is not seen, so a planned time can land on it. A calendar that draws notes by their dates is not seen either.
+- A task in a note hidden from the daemon can still get a time from your chat. It is then named `private task`, and the daemon leaves it where it is. A task planned before you hid its note keeps its name in the calendar.
+- In a calendar that [syncs with Google](../gcal/overview.md), planned times go to Google like any event, with the task's text as their title.
+
+Each run uses your ai. Set `settle` higher for fewer runs a day, or delete the `reactTo` line to keep only the morning run.
 
 ### Mark a note for the grammar check
 
@@ -83,6 +105,8 @@ The [lines under misspelled words](../editor/spell-check.md) are a separate chec
 | `schedule` | five-field cron expression | none | Required unless `on: file-change`. A missing or malformed value makes the daemon skip the file |
 | `on` | `file-change` or `schedule` | `schedule` | `file-change` fires when a watched file changes instead |
 | `watch` | path or glob, relative to the vault | none | Required with `on: file-change` |
+| `reactTo` | `tasks`, `events`, or both comma-separated | none | Also run after a task or a calendar event changed. Schedule crons only. See [below](#run-a-cron-when-a-task-or-an-event-changes) |
+| `settle` | seconds | 180 | With `reactTo`: how long nothing may change before the run starts |
 | `enabled` | `false` to disable | on | Only the exact text `false` disables; `False` does not |
 | `catchup` | `false` to turn off | on | Whether a missed schedule fires late. Schedule crons only |
 | `added` | ISO time | none | Set by a template: a cron that has never run first fires at its next scheduled time after this, not at once |
@@ -150,6 +174,29 @@ project note, or ask a question with a `> [!question]` callout below it.
 The daemon appends `Triggered by change to: <paths>` to the prompt. It waits 2 seconds after the last change before firing, so a burst of autosaves fires once. A change while the cron is already running is dropped, not queued. A change made while the daemon was off does not fire anything: file-change crons have no catch-up.
 
 Changes under `.daemon/` never trigger a cron, so the daemon's own writes cannot loop. A cron whose prompt edits a file that matches its own `watch` fires itself again on its own edit. Watch a different file than the one the cron writes, or make the edit idempotent.
+
+## Run a cron when a task or an event changes
+
+A schedule cron with `reactTo` also runs a while after you change a task or a calendar event:
+
+```markdown
+---
+name: plan my tasks
+schedule: 0 7 * * *
+reactTo: tasks, events
+settle: 180
+---
+```
+
+- `tasks` means open checkbox tasks with a `[due]`, `[scheduled]` or `[start]` date: one added, ticked, deleted or given other words or fields. `events` means the title, date, times and repetition of the events in a calendar.
+- The run starts `settle` seconds after the last such change. Editing the rest of a note starts nothing and does not put the run off. Neither does renaming or moving a file, nor taking the change back before the run starts.
+- What the run itself writes does not start it again. When the daemon cannot tell who wrote something, such as in a vault without snapshots, one more run looks at it, and no third.
+- A change you make while it runs starts another run once it has ended. During that one more run in a vault without snapshots it waits for the next change or the schedule.
+- A run that fails is not repeated at once. The next change or the schedule looks at the same change again.
+- A change made while the daemon was off is found when the daemon starts. The schedule still holds too.
+- A task or an event in a note hidden from the daemon starts nothing.
+
+A word in `reactTo` other than `tasks` and `events` is ignored, and with none left the cron runs on its schedule alone. Neither says anything; the editor marks the word.
 
 ## Skip runs when nothing changed
 
@@ -287,10 +334,21 @@ In-memory state is keyed `<vault root>::<file slug>`, so two vaults can each hav
 
 ### The file watcher
 
-Each vault has one recursive `fs.watch` (`daemon/src/daemon/fileWatch.ts`), never one per cron. It debounces raw events for 2 seconds, drops any path under `.daemon/`, re-reads the cron files, and fires each enabled file-change cron whose `watch` matches a path in the batch.
+Each vault has one recursive `fs.watch` (`daemon/src/daemon/fileWatch.ts`), never one per cron. It debounces raw events for 2 seconds, drops any path under `.daemon/`, re-reads the cron files, and fires each enabled file-change cron whose `watch` matches a path in the batch. It then shows the batch to the `reactTo` crons.
+
+### Task and event changes
+
+`daemon/src/daemon/reactCron.ts` decides when a `reactTo` cron runs, by comparing two sets of prints and never by the watcher's events alone:
+
+- `planFacts` (`core/src/planFacts.ts`) gives each file a print: a hash of its dated open tasks and of its events. Files denied to the daemon are not read. A block of `bismuth calendar plan` that stands where the plan put it is left out, and one the calendar lacks is named.
+- `.daemon/state/cron-seen.json` holds, per cron file, the prints its last run started from. `factsDiffer` compares the prints without their paths, so a rename is no difference.
+- `noteChanges` prints the files of a batch again and starts the `settle` timer over when a print changed. A batch with a folder, or with `.settings`, prints the whole vault. The first look at a cron only saves the prints.
+- When the timer ends, `fireReactingCron` prints the vault once more and fires with the reason `change`, unless nothing differs or the cron is running.
+- `beforeRun` saves the prints right before the session. `afterRun` takes over the files that the [run's record](run-changes.md#how-it-works) lists as its own, and starts the timer when anything else differs (`settleAfterRun`). After a failed run it puts the earlier prints back, but for what the run itself wrote, and starts the timer only for what changed during it.
+- The same comparison runs when the watcher starts and when a cron file is added or edited. `forgetRemoved` drops the saved prints of a cron that has no file, and `withoutHidden` those of a note that is hidden from the daemon.
 
 ### Changing a default cron
 
 The upgrade rule depends on `PRIOR_SEED_HASHES` in `daemon/src/daemon/seeds.ts`, an append-only list of the SHA-256 of every earlier stock body of each default cron. A hash missing from the list does not raise an error: the daemon treats that stock file as customized and never upgrades it. To change `dream`, append the SHA-256 of the outgoing body to `PRIOR_SEED_HASHES.dream`, then edit `defaultCrons.ts`. Never list the current body. The hash is taken without the frontmatter `enabled:` line (`stripEnabled` in `core/src/seededCronSwitch.ts`), so a cron switched on or off still matches its stock version, and core edits that line as text (`withEnabled`) rather than through a YAML round-trip. `bun test daemon` walks the git history of `defaultCrons.ts` and fails, naming the hash to add, if any shipped body is neither current nor listed.
 
-Source: `daemon/src/daemon/{cron,definitionGuard,heldDefinitions,oldCopies,cronPrompt,triggers,awakeTimeout,fileWatch,incrementalCron,brainReport,nowFacts,process,defaultCrons,seeds,pages}.ts`, `daemon/src/lib/{frontmatter,config,drainTriggers,activityLog}.ts`, `core/src/backup.ts`, `core/src/daemon.ts` (`createCronFromTemplate`), `core/src/cronTemplates.ts`, `app/src/daemon/CronTemplates.tsx`, `app/src/templates/`, `core/src/seededCronSwitch.ts`, `core/src/schema/cronSchema.ts`
+Source: `daemon/src/daemon/{cron,definitionGuard,heldDefinitions,oldCopies,cronPrompt,triggers,awakeTimeout,fileWatch,reactCron,incrementalCron,brainReport,nowFacts,process,defaultCrons,seeds,pages}.ts`, `daemon/src/lib/{frontmatter,config,drainTriggers,activityLog}.ts`, `core/src/backup.ts`, `core/src/daemon.ts` (`createCronFromTemplate`), `core/src/cronTemplates.ts`, `core/src/planFacts.ts`, `core/src/planFactsText.ts`, `app/src/daemon/CronTemplates.tsx`, `app/src/templates/`, `core/src/seededCronSwitch.ts`, `core/src/schema/cronSchema.ts`

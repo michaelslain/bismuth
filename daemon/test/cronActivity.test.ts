@@ -183,6 +183,9 @@ test('a started event says why the run began and the model the cron asked for', 
     expect(cronStartDetail('recovery', {})).toBe(
         'resumed after a daemon restart',
     )
+    expect(cronStartDetail('change', { tier: 'balanced' })).toBe(
+        'a task or an event changed // tier balanced',
+    )
     expect(cronStartDetail('file-change', {}, ['a.md', 'b/c.md'])).toBe(
         'file changed: a.md, b/c.md',
     )

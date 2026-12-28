@@ -252,6 +252,7 @@ Edits a calendar base (`type: base`, `view: calendar`) without hand-editing YAML
 | `calendar get` | `<basePath> <id>` | Prints one event as stored. | no |
 | `calendar search` | `<basePath> <text> [--from … --to …]` | Searches title, description, location and category. With both dates it searches expanded instances. | no |
 | `calendar overlaps` | `<basePath> <date>` | Finds overlapping timed events on a day. | no |
+| `calendar plan` | `[<basePath>] [--days N] [--hours …] [--weekdays …] [--set '[…]'] [--again]` | Prints the free time, the tasks to plan and the planned blocks; `--set` writes the blocks. See [below](#calendar-plan). | no |
 | `calendar add` | `<basePath> --date YYYY-MM-DD --title '...' [--start HH:MM --end HH:MM] [--location] [--link] [--description] [--category] [--recurrence '{...}'] [--rrule '...'] [--json '{...}']` | Adds an event. Flags override `--json` fields. | no |
 | `calendar move` | `<basePath> <id> [--date …] [--start …] [--end …] [other event flags]` | Edits an event's fields. Fails when nothing is given. | no |
 | `calendar delete` | `<basePath> <id>` | Deletes an event. | no |
@@ -262,9 +263,24 @@ Edits a calendar base (`type: base`, `view: calendar`) without hand-editing YAML
 | `calendar category update` | `<basePath> <name> [--rename <new>] [--color <c>]` | Renames (updating events) and recolours. | no |
 | `calendar category remove` | `<basePath> <name> [--reassign <other>]` | Removes a category, clearing it from events or moving them to `--reassign`. | no |
 
-Every command but `calendar bases` and `calendar create` needs the calendar file first. A date in its place, as in `bismuth calendar day 2026-11-02`, fails and points to `calendar bases`, unless a calendar has that name.
+Every command but `calendar bases`, `calendar create` and `calendar plan` needs the calendar file first. A date in its place, as in `bismuth calendar day 2026-11-02`, fails and points to `calendar bases`, unless a calendar has that name.
 
 `calendar add` requires `--date`.
+
+### calendar plan
+
+`calendar plan` [puts open tasks into the free time of a calendar](../calendar/overview.md#plan-tasks-into-the-free-time-of-a-calendar). These are its flags:
+
+| Flag | Default | Effect |
+|---|---|---|
+| `<basePath>` | the calendar with planned blocks, else the one with the most events | The calendar that takes the blocks |
+| `--days <n>` | `14` | How many days to plan, today included; at most 90 |
+| `--hours <spans>` | `09:00-18:00` | The hours to plan in; several with a comma: `09:00-12:00,13:00-18:00` |
+| `--weekdays <days>` | `mon-fri` | The days to plan, like `mon-fri` or `mon,wed,sat` |
+| `--set '<json>'` | none | Writes the blocks: a JSON list of `{"task","date","start","end"}` |
+| `--again` | off | Lets tasks whose block you deleted be planned again |
+
+An unknown flag is refused.
 `--rrule` takes an iCal RRULE such as `FREQ=WEEKLY;BYDAY=MO`; `--recurrence` (a JSON object) wins when both are given.
 When the date falls on a weekday the rule excludes, the event's date moves to the first matching day.
 A recurrence without a `seriesId` gets a generated one.

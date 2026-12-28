@@ -16,12 +16,13 @@ import { loadCronJobs, parseCronExpression } from '../../daemon/src/daemon/cron.
 import type { VaultContext } from '../../daemon/src/lib/config.ts'
 
 const IDS = [
+    'plan-my-tasks',
+    'overdue-tasks',
     'weekly-review',
     'month-review',
     'flashcards',
     'exam-prep',
     'pdf-summary',
-    'overdue-tasks',
     'link-notes',
     'sort-notes',
     'grammar-check',
@@ -88,6 +89,7 @@ const WHEN: Record<string, [string, string, string, string]> = {
     'every day at 16:00': ['0', '16', '*', '*'],
     'saturdays at 10:00': ['0', '10', '*', '6'],
     'the 1st at 18:00': ['0', '18', '1', '*'],
+    'every morning at 07:00, and when a task or event changes': ['0', '7', '*', '*'],
 }
 
 test('each `when` agrees with the schedule, and the pdf one is a file-change watch', () => {
@@ -109,6 +111,7 @@ test('each `when` agrees with the schedule, and the pdf one is a file-change wat
         const cron = parseCronExpression(t.frontmatter.schedule!)!
         expect([cron.minute, cron.hour, cron.dayOfMonth, cron.dayOfWeek]).toEqual(want!)
         expect(cron.month).toBe('*')
+        expect(t.when.includes('when a task or event changes'), t.id).toBe(t.frontmatter.reactTo === 'tasks, events')
     }
 })
 
@@ -181,6 +184,15 @@ test('the grammar check reads marked notes only, and points mistakes out without
     expect(t.body).toContain('flashcards or flashcards/<deck>')
     // the escaped apostrophe reaches the agent as the shell needs it
     expect(t.body).toContain("inside them as '\\''.")
+})
+
+test('the planner writes only through the checked command, and leaves alone what is the person\'s', () => {
+    const t = byId('plan-my-tasks')
+    expect(t.does).toContain('Your own events stay where they are.')
+    expect(t.body).toContain('never move, change or delete one')
+    expect(t.body).toContain('Write to the calendar with bismuth calendar plan --set only')
+    expect(t.body).not.toMatch(/calendar (add|move|delete)\b/)
+    expect(t.body).toContain('Move or delete a block in your calendar and it stays that way.')
 })
 
 test('every body that files a page says to keep the shell from changing its text', () => {

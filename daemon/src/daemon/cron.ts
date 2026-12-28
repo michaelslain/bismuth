@@ -17,6 +17,16 @@ import {
 import { refreshSummaries } from './summaryRefresh'
 import { isOwnFolder, writeOwn } from '../lib/ownFolder.ts'
 import { startAwakeTimeout } from './awakeTimeout.ts'
+import {
+    afterRun,
+    beforeRun,
+    DEFAULT_SETTLE_SECS,
+    forgetRemoved,
+    hasChanges,
+    noteChanges,
+    type ReactJob,
+} from './reactCron.ts'
+import { REACT_KINDS, type AgendaKind } from '../lib/corePlanFacts.js'
 import { processAllTriggers } from './triggers'
 import {
     buildCronPrompt,
@@ -118,6 +128,11 @@ export interface ScheduleCronJob extends CronJobBase {
      *  A cron with no last run waits for its first scheduled time after this instead of firing at
      *  once. Absent or unreadable: a never-run cron is overdue. */
     added?: number
+    /** From frontmatter `reactTo: tasks, events`: the cron also runs once the person has left the
+     *  vault's dated tasks or calendar events alone for `settle` seconds after changing one
+     *  (reactCron.ts). Absent: the schedule alone starts it. */
+    reactTo?: AgendaKind[]
+    settle: number
 }
 
 /**
@@ -175,6 +190,22 @@ function parseCheckpointDirs(
     return [frontmatter.checkpointDir?.trim() === 'memory' ? 'memory' : 'vault']
 }
 
+function parseReactTo(raw: string | undefined): AgendaKind[] {
+    const listed = (raw ?? '').split(/[\s,[\]]+/)
+    return REACT_KINDS.filter(k => listed.includes(k))
+}
+
+function parseSettleSecs(raw: string | undefined): number {
+    const n = parseInt(raw ?? '', 10)
+    return Number.isFinite(n) && n > 0 ? n : DEFAULT_SETTLE_SECS
+}
+
+/** The cron as reactCron.ts takes it, or undefined when it does not react to changes. */
+const reacting = (job: CronJob): ReactJob | undefined =>
+    job.on === 'schedule' && job.reactTo
+        ? { file: job.file, reactTo: job.reactTo, settle: job.settle }
+        : undefined
+
 function parseCronFrontmatter(
     name: string,
     frontmatter: Record<string, string>,
@@ -209,6 +240,7 @@ function parseCronFrontmatter(
     const cron = parseCronExpression(schedule)
     if (!cron) return null
     const added = Date.parse(frontmatter.added?.trim() ?? '')
+    const reactTo = parseReactTo(frontmatter.reactTo)
     return {
         ...base,
         on: 'schedule',
@@ -216,6 +248,8 @@ function parseCronFrontmatter(
         cron,
         catchup: frontmatter.catchup !== 'false',
         ...(Number.isFinite(added) ? { added } : {}),
+        ...(reactTo.length > 0 ? { reactTo } : {}),
+        settle: parseSettleSecs(frontmatter.settle),
     }
 }
 
@@ -1043,6 +1077,7 @@ export type FireReason =
     | 'catch-up'
     | 'trigger'
     | 'file-change'
+    | 'change'
     | 'recovery'
 
 /** The `started` event's detail: why the run began, then the model it asked for (when the cron
@@ -1061,7 +1096,9 @@ export function cronStartDetail(
                 ? 'run on request'
                 : reason === 'recovery'
                   ? 'resumed after a daemon restart'
-                  : `file changed: ${(changedPaths ?? []).join(', ')}`
+                  : reason === 'change'
+                    ? 'a task or an event changed'
+                    : `file changed: ${(changedPaths ?? []).join(', ')}`
     const parts = [why]
     if (job.model) parts.push(job.model)
     else if (job.tier) parts.push(`tier ${job.tier}`)
@@ -1363,7 +1400,11 @@ async function startJob(
             await restoreGuards()
             return run.finish()
         })())
+    // Read right before the session, so a change from here on is one the run may have missed.
+    const react = reacting(job)
+    const factsAtStart = react ? await beforeRun(ctx, react) : undefined
     // Run the actual session in the background (not awaited by caller)
+    let failed = true
     const sessionPromise = (async () => {
         // The cron's `timeout` as the wait for its launched process spends it: from here, through the
         // session, in awake time like the session's own limit. `timeout: 0` never runs out.
@@ -1406,6 +1447,7 @@ async function startJob(
             const closed = await closeRun()
             const parsed = parseCronResult(response.result)
             const result = parsed.result
+            failed = result === 'failed'
             const detail = cronResultDetail(parsed)
             const endedAt = Date.now()
             lastFired[job.name] = await updateLastFired(ctx, job.name, prev =>
@@ -1526,6 +1568,11 @@ async function startJob(
             // Normally already done by the path above; this covers a throw before it got there.
             await closeRun()
             await releaseJob(ctx, job, key, listedAt)
+            // Once the claim is let go, so a run that this finds due can start.
+            if (react)
+                await afterRun(ctx, react, factsAtStart, run.id, failed).catch(err =>
+                    console.error(`${tag} changes made during the run not looked at:`, err),
+                )
         }
     })()
 
@@ -1563,6 +1610,30 @@ export async function fireFileChangeCron(
         reason: 'file-change',
         changedPaths,
     })
+}
+
+/** Let every enabled `reactTo` cron of the vault look at a burst of changed paths, or at the whole vault. */
+export async function noteCronChanges(ctx: VaultContext, paths?: string[]): Promise<void> {
+    if (!paths) await forgetRemoved(ctx).catch(() => {})
+    for (const job of await loadCronJobs(ctx)) {
+        const react = reacting(job)
+        if (!job.enabled || !react) continue
+        await noteChanges(ctx, react, paths).catch(err =>
+            console.error(`[cron:${ctx.name}] "${job.name}" changes not read:`, err),
+        )
+    }
+}
+
+/**
+ * Fire a `reactTo` cron whose wait after a change has ended, when a task or an event is still other than when it last
+ * started. One that is running is left alone: the end of a run looks for what changed during it (afterRun).
+ */
+export async function fireReactingCron(ctx: VaultContext, file: string): Promise<void> {
+    const job = await loadCronJob(file, ctx)
+    const react = job && reacting(job)
+    if (!react || !job.enabled || !(await cronSeams.owner())) return
+    if (runningJobs.has(jobKey(ctx, job.file)) || !(await hasChanges(ctx, react))) return
+    await fireJob(ctx, job, await loadLastFired(ctx), { reason: 'change' })
 }
 
 /**

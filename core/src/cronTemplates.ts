@@ -3,7 +3,7 @@
 // becomes; no node imports, because the app bundles it to show the list.
 
 /** The headings the templates are listed under, in order. */
-export const CRON_TEMPLATE_GROUPS = ['look back', 'study', 'tidy up'] as const
+export const CRON_TEMPLATE_GROUPS = ['plan ahead', 'look back', 'study', 'tidy up'] as const
 export type CronTemplateGroup = (typeof CRON_TEMPLATE_GROUPS)[number]
 
 export type CronTemplate = {
@@ -31,6 +31,95 @@ export type CronTemplate = {
 }
 
 export const CRON_TEMPLATES: readonly CronTemplate[] = [
+    {
+        id: 'plan-my-tasks',
+        name: 'plan my tasks',
+        when: 'every morning at 07:00, and when a task or event changes',
+        group: 'plan ahead',
+        does: 'Puts tasks with a due date into the free time of your calendar, and moves them when your plans change. Your own events stay where they are.',
+        uses: [
+            'see when each deadline will get done',
+            'have your day replanned when a meeting moves',
+            'find out early that a week is too full',
+        ],
+        makesNote: true,
+        example: 'Three tasks have a time now.\n\n- thu 10:00 to 11:30: *essay outline*, due friday\n- thu 14:00 to 14:30: *call the bank*, due today\n- fri 09:00 to 10:00: *essay outline*, the rest\n\nNo room before its due date: *tax form*, due today.',
+        frontmatter: {
+            schedule: '0 7 * * *',
+            timeout: '900',
+            catchup: 'true',
+            reactTo: 'tasks, events',
+            settle: '180',
+            tier: 'balanced',
+        },
+        body: `
+Plan the user's open tasks into the free time of their calendar. Their own events are theirs: never move, change or delete one.
+
+How to plan. The user may edit these lines:
+- Hours: 09:00-18:00
+- Days: mon-fri
+- Calendar: the one the command picks
+- At most 4 hours of planned tasks a day
+- Blocks of 30 minutes to 2 hours, with 15 minutes free before and after an event
+
+1. Read the calendar: bismuth calendar plan --hours <the hours> --weekdays <the days>. When a calendar is named above, put its path right after plan. When the command says there is no calendar to plan into, file one page: bismuth page create no-calendar-yet --title "No calendar to plan into" --source "cron:plan-my-tasks" --actions '[{"id":"ok","label":"got it","kind":"primary"}]' --body "Make a calendar and your tasks with a due date are planned into it." Then stop. When it says that page already exists, just stop.
+   It prints free (the free time of each day), tasks (what to plan, each with a key in "task"), blocks (what is planned already), overdue (how many tasks are past their due date), takenOff (tasks whose block the user deleted: leave them off) and allDay.
+2. Decide the plan:
+   - A block with "movable": false stays as it is. Its time counts for its task.
+   - Keep every movable block where it is, unless its task is not in tasks any more, it no longer fits in the free time, or it is after the due date.
+   - For a task without enough time, estimate from its text, and from its note when the text does not say, how long it takes. When you cannot tell, take 30 minutes. Split long work over several days.
+   - The soonest due date goes first, then the higher priority. Put a task on its scheduled day when it has one. Finish a day before the due date when there is room.
+   - An allDay event such as a trip or a day off: plan nothing on that day.
+   - When a task does not fit before its due date, leave it out and say so on the page. Never squeeze it in.
+3. When the blocks already stand as you decided, print one line saying the plan still fits, file no page, and stop.
+4. Write the plan with the same options as in step 1: bismuth calendar plan --hours <the hours> --weekdays <the days> --set '[{"task":"<key>","date":"YYYY-MM-DD","start":"HH:MM","end":"HH:MM"}]'. The list is every movable block, the kept ones too: one that is left out is removed. The command checks the list and writes nothing when a block breaks a rule; fix what it names and try again, at most 3 times. If it still fails, end with one line that says why.
+5. Say what you planned, on one page a day. Run bismuth page list. When day-plan-<today's date> is there and still pending, open .daemon/pages/day-plan-<today's date>.md and replace the text under its frontmatter with the new text. Otherwise file it: bismuth page create day-plan-<today's date> --title "Your plan for the next days" --source "cron:plan-my-tasks" --actions '[{"id":"ok","label":"got it","kind":"primary"}]' --body "<the text>". When a page of today was already answered, add -2 or the next free number to its name.
+
+The page is under 200 words, in short plain bullets:
+- What is planned today and tomorrow: day, time, task, due date, each with a [[link]] to the task's note.
+- What moved and why, in a few words each.
+- What did not fit before its due date.
+- How many tasks are overdue, when there are any. Do not plan those.
+- One last line: Move or delete a block in your calendar and it stays that way.
+
+Pass the text so the shell changes nothing in it: single quotes, or a quoted heredoc.
+Write to the calendar with bismuth calendar plan --set only, never with another command or by editing the file. Do not change a task or a note.
+`,
+    },
+    {
+        id: 'overdue-tasks',
+        name: 'overdue tasks',
+        when: 'weekdays at 17:00',
+        group: 'plan ahead',
+        does: 'Suggests new dates for late tasks. Nothing moves until you approve.',
+        uses: [
+            'clear a pile of late tasks in one go',
+            'spread late work over the next days',
+            'catch a task you forgot',
+        ],
+        makesNote: false,
+        example: '- call the bank: was monday, now thursday\n- return the book: was 2 december, now friday\n- renew the passport: was 28 november, now tomorrow',
+        frontmatter: {
+            schedule: '0 17 * * 1-5',
+            timeout: '600',
+            catchup: 'false',
+            tier: 'balanced',
+        },
+        body: `
+Find tasks that are past their due date and propose new dates for the user to approve. Use the date command for every date.
+
+1. List them: bismuth task list --query 'not done and due before <today's date>'. Skip a task that has an [every ...] field, because a recurring task moves on by itself. Skip a task in a note that comes back denied.
+2. Run bismuth page list. Drop every task that the body of an earlier page with the source "cron:overdue-tasks" (any status) already names, so nothing is asked twice.
+3. If no task is left, print one line saying nothing is overdue, file no page, and stop.
+4. Take at most 20 tasks, highest priority first, then the oldest due date. Propose a new due date for each: never before tomorrow, a weekday, sooner for higher priority, and no more than 4 tasks on one day.
+5. File ONE page: bismuth page create overdue-<today's date> --title "Overdue tasks" --source "cron:overdue-tasks" --body "<the lines>" --actions '[{"id":"move","label":"move the dates","kind":"primary","model":"sonnet","timeout":600,"prompt":"The user approved the new dates listed below; any change they asked for is already in the list. For each line, open the note named on it and find the task whose text matches. Change only its [due YYYY-MM-DD] field to the new date. Match by text, not by line number. Skip a line whose task is gone, already done, or has no [due] field. Change nothing else."},{"id":"leave","label":"leave them","kind":"default"}]'
+
+The body is one line per task: - <task text> // <note path> // was due <old date>, now <new date>. When tasks were left out for the 20 limit, end with the line: and <n> more next time.
+
+Pass the text so the shell changes nothing in it: single quotes, or a quoted heredoc.
+Change no note and no task yourself. Only the approved action changes due dates, and nothing else.
+`,
+    },
     {
         id: 'weekly-review',
         name: 'weekly review',
@@ -210,40 +299,6 @@ For each PDF:
 4. Save it: bismuth prop set "<pdf path>" summary "<the summary>". That adds the summary to the PDF's note and creates the note when it is missing.
 
 Never change the PDF itself, and never touch the text of its note. When there was nothing to summarize, print one line saying so.
-`,
-    },
-    {
-        id: 'overdue-tasks',
-        name: 'overdue tasks',
-        when: 'weekdays at 17:00',
-        group: 'tidy up',
-        does: 'Suggests new dates for late tasks. Nothing moves until you approve.',
-        uses: [
-            'clear a pile of late tasks in one go',
-            'spread late work over the next days',
-            'catch a task you forgot',
-        ],
-        makesNote: false,
-        example: '- call the bank: was monday, now thursday\n- return the book: was 2 december, now friday\n- renew the passport: was 28 november, now tomorrow',
-        frontmatter: {
-            schedule: '0 17 * * 1-5',
-            timeout: '600',
-            catchup: 'false',
-            tier: 'balanced',
-        },
-        body: `
-Find tasks that are past their due date and propose new dates for the user to approve. Use the date command for every date.
-
-1. List them: bismuth task list --query 'not done and due before <today's date>'. Skip a task that has an [every ...] field, because a recurring task moves on by itself. Skip a task in a note that comes back denied.
-2. Run bismuth page list. Drop every task that the body of an earlier page with the source "cron:overdue-tasks" (any status) already names, so nothing is asked twice.
-3. If no task is left, print one line saying nothing is overdue, file no page, and stop.
-4. Take at most 20 tasks, highest priority first, then the oldest due date. Propose a new due date for each: never before tomorrow, a weekday, sooner for higher priority, and no more than 4 tasks on one day.
-5. File ONE page: bismuth page create overdue-<today's date> --title "Overdue tasks" --source "cron:overdue-tasks" --body "<the lines>" --actions '[{"id":"move","label":"move the dates","kind":"primary","model":"sonnet","timeout":600,"prompt":"The user approved the new dates listed below; any change they asked for is already in the list. For each line, open the note named on it and find the task whose text matches. Change only its [due YYYY-MM-DD] field to the new date. Match by text, not by line number. Skip a line whose task is gone, already done, or has no [due] field. Change nothing else."},{"id":"leave","label":"leave them","kind":"default"}]'
-
-The body is one line per task: - <task text> // <note path> // was due <old date>, now <new date>. When tasks were left out for the 20 limit, end with the line: and <n> more next time.
-
-Pass the text so the shell changes nothing in it: single quotes, or a quoted heredoc.
-Change no note and no task yourself. Only the approved action changes due dates, and nothing else.
 `,
     },
     {

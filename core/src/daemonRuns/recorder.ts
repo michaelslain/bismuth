@@ -20,6 +20,7 @@ import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { openTreeSnapshots, snapshotsLeaveFolder, type TreeSnapshots } from '../backup'
 import { isProbe } from '../liveWatch'
+import { PLAN_STATE_FILE } from '../planStateFile'
 import { areaRoot, gitRaw, newRunId, pinRun, writeRun } from './store'
 import {
     foldPath,
@@ -62,6 +63,7 @@ const log = (what: string, e: unknown) =>
 function isMachinery(vaultRel: string): boolean {
     if (vaultRel === '.daemon/logs' || vaultRel.startsWith('.daemon/logs/')) return true
     if (vaultRel === '.daemon/state' || vaultRel.startsWith('.daemon/state/')) return true
+    if (vaultRel === PLAN_STATE_FILE) return true
     if (vaultRel === '.git' || vaultRel.startsWith('.git/')) return true
     // the app's file watcher drops a probe file in the vault while it starts, even mid-run
     if (isProbe(vaultRel)) return true

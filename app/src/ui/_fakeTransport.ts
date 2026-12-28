@@ -423,6 +423,7 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
             schedule: t.frontmatter.schedule ?? '',
             on: t.frontmatter.on === 'file-change' ? 'file-change' : 'schedule',
             watch: t.frontmatter.watch ?? null,
+            ...(t.frontmatter.reactTo ? { reactTo: t.frontmatter.reactTo.split(', ') } : {}),
             enabled: true,
             lastFired: null,
             running: false,

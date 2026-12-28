@@ -41,6 +41,17 @@ export function cronSchema(frontmatter: Record<string, unknown>): Schema {
             required: onFileChange,
             doc: 'Vault-relative path or glob a file-change cron watches.',
         },
+        reactTo: {
+            type: {
+                kind: 'list',
+                item: { kind: 'enum', values: ['tasks', 'events'] },
+            },
+            doc: 'Also run once a dated task or a calendar event changed: tasks, events, or both comma-separated. Schedule crons only.',
+        },
+        settle: {
+            type: 'number',
+            doc: 'With reactTo: how many seconds after the last change the run starts. Defaults to 180.',
+        },
         enabled: {
             type: FLAG,
             doc: 'Only the exact text `false` disables the cron.',

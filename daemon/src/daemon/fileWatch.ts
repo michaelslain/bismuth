@@ -13,14 +13,21 @@
 // file-change cron. Debouncing (default 2s) also means an editing session firing many rapid
 // autosaves collapses to ONE fire, not one per keystroke.
 //
+// The same batch is shown to the crons with `reactTo:` (reactCron.ts), which read the changed files to tell whether a
+// task or an event changed and start a longer wait of their own. A cron file that was added or edited is a reason to
+// look at the whole vault, so a new cron knows how things stand from the moment it is there.
+//
 // The same burst also feeds the inbox-page announcer (pageNotices.ts): `.daemon/**` paths never
 // fire a cron, but a burst touching `.daemon/pages/` checks for a new page to announce.
 import { watch as fsWatch, type FSWatcher } from 'node:fs'
 import {
     loadCronJobs,
     fireFileChangeCron,
+    fireReactingCron,
+    noteCronChanges,
     announceVaultPages,
 } from './cron.ts'
+import { startReacting, stopReacting } from './reactCron.ts'
 import { isPagesPath } from './pageNotices.ts'
 import type { VaultContext } from '../lib/config.ts'
 import { invalidateBrain } from '../lib/coreBrain.js'
@@ -132,7 +139,10 @@ async function flush(ctx: VaultContext, paths: string[]): Promise<void> {
         if (matches.length === 0) continue
         await fireFileChangeCron(ctx, job, matches)
     }
+    await noteCronChanges(ctx, paths)
 }
+
+const isCronFile = (path: string): boolean => /^\.daemon\/crons\/[^./][^/]*\.md$/.test(path)
 
 /** Start (or no-op if already running) the ONE file watcher for this vault's brain. */
 export function startFileWatch(
@@ -149,12 +159,17 @@ export function startFileWatch(
         onFlush: all => {
             invalidate(ctx.root)
             if (all.some(isPagesPath)) void announce(ctx).catch(() => {})
+            if (all.some(isCronFile)) void noteCronChanges(ctx).catch(() => {})
         },
         onBatch: paths => {
             void flush(ctx, paths)
         },
     })
-    if (fw) watchers.set(ctx.root, fw)
+    if (!fw) return
+    watchers.set(ctx.root, fw)
+    startReacting(ctx, file => fireReactingCron(ctx, file))
+    // what changed while the daemon was off
+    void noteCronChanges(ctx).catch(() => {})
 }
 
 /** Stop one vault's watcher (e.g. that vault's daemon was disabled at runtime). */
@@ -163,10 +178,12 @@ export function stopFileWatch(ctx: VaultContext): void {
     if (!fw) return
     fw.close()
     watchers.delete(ctx.root)
+    stopReacting(ctx)
 }
 
 /** Stop every vault's watcher — full daemon shutdown. Mirror of process.ts's stopProcessTriggers. */
 export function stopAllFileWatches(): void {
     for (const fw of watchers.values()) fw.close()
     watchers.clear()
+    stopReacting()
 }

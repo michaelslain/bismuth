@@ -546,7 +546,7 @@ Concepts are in the [daemon docs](../daemon/setup.md).
 `GET /daemon/status` reports `running` when `daemon.pid` exists and the process is alive. `name` is the display name from the vault's daemon identity.
 
 `GET /daemon/snapshot` returns `daemon: {label, running, home}`, `crons`, `processes` and `identity: {name, blurb}`.
-A cron is `{name, file, schedule, on, watch, enabled, lastFired, running, startedAt}`, where `on` is `schedule` or `file-change` and `lastFired` is `{timestamp, result, detail?}` or `null`.
+A cron is `{name, file, schedule, on, watch, reactTo?, enabled, lastFired, running, startedAt}`, where `on` is `schedule` or `file-change`, `reactTo` lists `tasks` and `events` for a cron that also runs after they change, and `lastFired` is `{timestamp, result, detail?}` or `null`.
 A process is `{name, file, enabled, running}`, and its `running` is always `false` because the daemon exposes no per-process liveness file.
 `name` is the frontmatter name or the file basename and is the key the toggle, run and delete routes take; `file` is the definition's basename without `.md`.
 

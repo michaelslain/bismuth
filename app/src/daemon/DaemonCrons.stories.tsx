@@ -144,7 +144,7 @@ const disabledCron = (name: string) => ({
 })
 
 /** Each row names its day and time the way the cron templates word it: `sundays at 18:00`, never
- *  a bare `weekly`. */
+ *  a bare `weekly`. One that also runs after a change says so. */
 export const DayAndTime: Story = {
     render: () => (
         <div style={{ width: '420px', height: '200px' }}>
@@ -155,13 +155,14 @@ export const DayAndTime: Story = {
                     { ...enabledCron, name: 'month-close', file: 'month-close', schedule: '0 18 1 * *' },
                     { ...enabledCron, name: 'end-of-workday', file: 'end-of-workday', schedule: '0 17 * * 1-5' },
                     { ...enabledCron, name: 'evening-recap', file: 'evening-recap', schedule: '0 20 * * *' },
+                    { ...enabledCron, name: 'plan my tasks', file: 'plan-my-tasks', schedule: '0 7 * * *', reactTo: ['tasks', 'events'] },
                 ]}
             />
         </div>
     ),
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
-        for (const when of ['sundays at 18:00', 'the 1st at 18:00', 'weekdays at 17:00', 'daily at 20:00'])
+        for (const when of ['sundays at 18:00', 'the 1st at 18:00', 'weekdays at 17:00', 'daily at 20:00', 'daily at 07:00, on changes'])
             await expect(canvas.getByText(when)).toBeInTheDocument()
         await expect(canvas.queryByText('weekly')).toBeNull()
     },

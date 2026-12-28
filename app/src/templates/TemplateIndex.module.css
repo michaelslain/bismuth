@@ -13,7 +13,8 @@
 }
 .groups {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 240px));
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 240px);
     gap: var(--sp-6);
 }
 .group {
@@ -35,8 +36,17 @@
 .entry:not([aria-pressed='true']):focus-visible .name {
     color: var(--fg);
 }
+/* Four headings side by side need this much for a name and its `added`; below it they stand two by two. */
+@container (max-width: 860px) {
+    .groups:has(> :nth-child(4)) {
+        grid-auto-flow: row;
+        grid-template-columns: repeat(2, minmax(0, 240px));
+    }
+}
 @container (max-width: 560px) {
-    .groups {
+    .groups,
+    .groups:has(> :nth-child(4)) {
+        grid-auto-flow: row;
         grid-template-columns: minmax(0, 1fr);
     }
 }

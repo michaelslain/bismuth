@@ -145,6 +145,7 @@ Every command keeps the calendar in the format it is in: a `.base.jsonl` calenda
 | `calendar get <basePath> <id>` | prints one event as stored |
 | `calendar search <basePath> <text> [--from D --to D]` | searches title, description, location and category |
 | `calendar overlaps <basePath> <date>` | lists pairs of timed events that overlap that day |
+| `calendar plan [<basePath>] [--set '[…]']` | [plans tasks into the free time](#plan-tasks-into-the-free-time-of-a-calendar) |
 | `calendar add <basePath> --date D --title '...'` | adds an event; refused on a tasks calendar, with a hint on how to add a task there |
 | `calendar move <basePath> <id> [--date D --start T --end T]` | changes an event's date or times |
 | `calendar delete <basePath> <id>` | deletes an event |
@@ -158,6 +159,40 @@ Every command keeps the calendar in the format it is in: a `.base.jsonl` calenda
 `calendar add` takes its fields as `--title`, `--date`, `--start`, `--end`, `--location`, `--link`, `--description`, `--category`, `--recurrence '<json>'`, or all at once as `--json '{...}'`; flags override `--json`. In `--json`, `categories` is a JSON array of names (`{"categories":["Work","Health"]}`) and every other field is a string; `calendar add`, `move` and `override` refuse any other shape with `EINVAL` and write nothing, because a single string would be stored as one category whose name keeps its quotes and matches none. `--rrule 'FREQ=WEEKLY;BYDAY=MO'` takes an iCalendar rule instead of `--recurrence` and moves the event's date to the first matching day. The rule subset is `FREQ=DAILY|WEEKLY|MONTHLY`, `INTERVAL=2` with weekly (biweekly), `BYDAY` (daily or weekly only, no ordinals like `2TU`), `UNTIL`, `WKST`, and a monthly `BYMONTHDAY` naming the start day; anything else, including `COUNT`, `YEARLY` and a biweekly weekday that falls before the start within its week, is refused with `CALENDAR_RRULE_FORMAT_ERROR`.
 
 Use `calendar list` to find an id, because `calendar range` and `calendar day` return occurrences of repeating events rather than the stored master. Changing a repeating master's `--start` or `--end` with `calendar move` changes every occurrence, and a new `--date` moves the whole series so its first occurrence lands on that date. The CLI has no "this and following" command; use `calendar override` and `calendar delete-occurrence` for single days. Every command is listed with its flags in the [CLI reference](../cli/reference.md).
+
+## Plan tasks into the free time of a calendar
+
+`bismuth calendar plan` prints what a plan needs, and writes one when given `--set`. The [`plan-my-tasks` cron](../daemon/crons-and-processes.md#plan-your-tasks-into-your-calendar) works through it, and a script can too.
+
+```bash
+bismuth calendar plan --pretty
+bismuth calendar plan --set '[{"task":"1kx09ab3fz","date":"2026-11-03","start":"10:00","end":"11:30"}]'
+```
+
+Without `--set` it changes nothing. It prints:
+
+| Key | Holds |
+|---|---|
+| `free` | The free slots of each day, inside the hours and days asked for |
+| `tasks` | Open tasks due in the window, each with the key that `--set` takes |
+| `blocks` | What is planned already. `movable` is false for a block that started, that you changed, that is after the window or that is in another calendar |
+| `overdue`, `dueLater` | How many open tasks are past their due date, and how many are due after the window |
+| `takenOff` | Tasks whose block you deleted |
+| `allDay` | Events with no time. They take no free time |
+| `notRead` | Calendars whose events it cannot see, with the reason |
+
+An event with no end time takes an hour, and one that ends before it starts runs past midnight. Free time counts the events of every calendar in the vault.
+
+`--set` takes the whole list of movable blocks: one that is left out is removed. The list is checked first, and one bad entry means nothing is written. An entry is refused when it:
+
+- covers an event, a block you changed, or another entry;
+- is in the past, after the task's due date, or before its `[start]` date;
+- is outside the hours, days or window, or shorter than 15 minutes;
+- names a task you took off the calendar.
+
+A calendar or base file that does not read in full refuses every plan, since a block could cover one of its events. A calendar with column names of its own takes no blocks.
+
+A block is an ordinary event with the category `planned`, a description that links the task's note, and a `plannedFor` column with the task's key. A task in a note that is hidden from an ai that may read the calendar gets the title `private task` and no link. While something in the vault is hidden from an ai, it leaves the block of a task whose note it cannot find where it is. Change its title, times, place, link, description or repetition and it is yours: no plan moves or removes it. A change of its category alone does not make it yours.
 
 ## How do I find one day's events without opening the app?
 
@@ -211,6 +246,14 @@ A `.base.jsonl` calendar is read and written through `parseBaseJsonl` and `seria
 
 `overrideOccurrence` and `deleteOccurrence` implement the same series cut as the app; `tailAfter` in `core/src/bases/recurrence.ts` picks where the second segment starts and which days stay as single events. Category renames cascade into events and re-stamp `localUpdated` on each event they change, because category is part of the Google sync signature. Failures use `createError` with `CALENDAR_EVENT_NOT_FOUND`, `CALENDAR_NOT_RECURRING`, `CALENDAR_CATEGORY_EXISTS`, `CALENDAR_CATEGORY_NOT_FOUND`, `CALENDAR_CATEGORY_FORMAT_ERROR` or `CALENDAR_RRULE_FORMAT_ERROR`.
 
+### Planned blocks
+
+`core/src/calendarPlan.ts` holds the rules of `calendar plan` as pure functions: `planView` for what it prints, `planProblems` for why a list is refused, `applyPlan` for the new events. `cli/src/commands/calendarPlan.ts` reads and writes around them, under the calendar's write lock.
+
+`.daemon/calendar-plan.json` remembers each block by event id with `blockPrint`, a hash of what a person can change on it. A block whose print differs, or that the file does not name, is not movable. A block that the file names and the calendar lacks is one the person deleted.
+
+The file is written before the calendar, with the blocks marked `pending`, and again after it. A write cut short in between leaves blocks that count as the person's. `refreshState` keeps the entries with a calendar that was renamed, and with a task whose note or due date changed. A file that does not read counts as empty.
+
 ### Recurrence engine
 
 `core/src/bases/recurrence.ts` is the one recurrence implementation; the app, the CLI and the HTML export all import it. `expandRecurrence(recurrence, rangeStart, rangeEnd)` walks day by day from the later of `startDate` and `rangeStart` to the earlier of `endDate` (or 2100-01-01) and `rangeEnd`, asking `matchesRecurrence` of each day, so its cost follows the range, not the age of the series. The biweekly test is `floor(daysSinceStart / 7)` being even, and any day before `startDate` never matches. Date arithmetic uses local midnight, never UTC.
@@ -221,4 +264,4 @@ The app's scope dialog (`RecurrenceDialog`) calls `EventStore`'s `editOccurrence
 
 `app/src/calendar/categoryColor.ts` resolves a stored colour: a palette token becomes `var(--<token>)`, anything else passes through, and a missing colour is `var(--accent)`. `eventCategoryNames` prefers the `categories` list over `category`, and `categoryBands` builds the hard-edged frame bands with `MAX_BANDS` (3) and `categoryOverflow` for the `+n`. Category writes go through `app/src/calendar/categoryActions.ts`.
 
-Source: `core/src/calendar.ts`, `core/src/bases/baseFile.ts`, `core/src/bases/recurrence.ts`, `core/src/bases/rows.ts`, `cli/src/baseResolve.ts`, `cli/src/commands/calendar.ts`, `app/src/calendar/EventStore.ts`, `app/src/calendar/categoryColor.ts`, `app/src/calendar/categoryActions.ts`, `app/src/calendar/components/RecurrenceDialog.tsx`, `app/src/calendar/types.ts`, `app/src/bases/calendarBase.ts`, `app/src/bases/calendarSerialize.ts`
+Source: `core/src/calendar.ts`, `core/src/calendarPlan.ts`, `core/src/bases/baseFile.ts`, `core/src/bases/recurrence.ts`, `core/src/bases/rows.ts`, `cli/src/baseResolve.ts`, `cli/src/commands/calendar.ts`, `cli/src/commands/calendarPlan.ts`, `app/src/calendar/EventStore.ts`, `app/src/calendar/categoryColor.ts`, `app/src/calendar/categoryActions.ts`, `app/src/calendar/components/RecurrenceDialog.tsx`, `app/src/calendar/types.ts`, `app/src/bases/calendarBase.ts`, `app/src/bases/calendarSerialize.ts`

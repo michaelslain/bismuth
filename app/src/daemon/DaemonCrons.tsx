@@ -47,7 +47,8 @@ function statusFor(cron: DaemonCron, daemonRunning: boolean): string {
 function metaFor(cron: DaemonCron): string {
     if (cron.on === 'file-change')
         return cron.watch ? `on change: ${cron.watch}` : 'on change'
-    return cron.schedule ? cronFrequency(cron.schedule) : ''
+    const times = cron.schedule ? cronFrequency(cron.schedule) : ''
+    return times && cron.reactTo?.length ? `${times}, on changes` : times
 }
 
 function DaemonCrons(props: DaemonCronsProps) {

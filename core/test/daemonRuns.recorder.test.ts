@@ -398,6 +398,7 @@ test('machinery is never listed, even in a repo that does not ignore it', async 
     await run.toolStarted('t', {})
     put(vault, 'a.md', 'a1')
     put(vault, '.daemon/logs/activity-2026-01-01.jsonl', '{}')
+    put(vault, '.daemon/calendar-plan.json', '{}')
     put(vault, '.daemon/crons/.triggers/weekly', 'now')
     put(vault, '.daemon/state/user-writes.jsonl', '{}')
     await run.toolFinished('t')

@@ -37,6 +37,7 @@ beforeAll(() => {
         'disabled-cron',
         'name: disabled-cron\nschedule: 0 6 * * *\nenabled: false',
     )
+    cronFile('on-both', 'name: on-both\nschedule: 0 7 * * *\nreactTo: events, moods, tasks')
     // #51: a file-change cron — the daemon's on-disk shape the reader must tolerate (no `schedule`
     // key at all).
     cronFile('on-edit', 'name: on-edit\non: file-change\nwatch: inbox.md')
@@ -74,6 +75,7 @@ test('daemonSnapshot reads crons from *.md files only — stale .last-fired entr
     expect(names).toEqual([
         'disabled-cron',
         'failed-cron',
+        'on-both',
         'on-edit',
         'running-cron',
         'success-cron',
@@ -94,6 +96,8 @@ test("#51: daemonSnapshot reads a file-change cron's on/watch, and defaults ever
     // breaks on a file lacking the new frontmatter keys.
     expect(by['success-cron']).toMatchObject({ on: 'schedule', watch: null })
     expect(by['disabled-cron']).toMatchObject({ on: 'schedule', watch: null })
+    expect(by['on-both']).toMatchObject({ on: 'schedule', reactTo: ['tasks', 'events'] })
+    expect(by['success-cron']).not.toHaveProperty('reactTo')
 })
 
 test('daemonSnapshot merges schedule, enabled, last-fired, and running state', () => {
@@ -371,9 +375,9 @@ test('daemonGraph(home) end-to-end: reads the fixture and builds the graph', () 
     expect(ids).toContain('cron:on-edit')
     expect(ids).toContain('process:my-proc')
     expect(ids).not.toContain('cron:ghost-cron') // stale entry stays excluded end-to-end
-    // hub + 5 crons + 1 process = 7 nodes; 6 supervises edges.
-    expect(g.nodes).toHaveLength(7)
-    expect(g.edges).toHaveLength(6)
+    // hub + 6 crons + 1 process = 8 nodes; 7 supervises edges.
+    expect(g.nodes).toHaveLength(8)
+    expect(g.edges).toHaveLength(7)
     expect(
         g.edges.every(
             e => e.from === DAEMON_NODE_ID && e.kind === 'supervises',

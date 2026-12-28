@@ -111,7 +111,7 @@ An unhandled error in `main()` logs `Fatal error: …` and exits 1, and the serv
 2. Delete activity logs and [run records](run-changes.md#records) older than 30 days and old `.replaced-` copies of definitions, on the first start close the runs the previous daemon died in (`closeInterruptedRuns`) and [recover stuck pages and buttons](pages.md#when-a-page-is-stuck-on-working).
 3. On the first start, kill processes left behind by a previous daemon instance (`reapOrphans`).
 4. Start the vault's enabled background processes and its trigger watcher.
-5. Start the vault's single recursive file watcher, which feeds file-change crons.
+5. Start the vault's single recursive file watcher, which feeds file-change crons and the crons with `reactTo`.
 6. At boot, re-fire crons that were running when the previous daemon died; on a later first start, only clear their entries, and the schedule decides what is due (`recoverInterruptedCrons`).
 7. Log `brain-started` to the vault's activity log.
 

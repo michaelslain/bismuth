@@ -11,6 +11,7 @@ import * as task from './commands/task'
 import * as base from './commands/base'
 import * as book from './commands/book'
 import * as calendar from './commands/calendar'
+import * as calendarPlan from './commands/calendarPlan'
 import * as card from './commands/card'
 import * as prop from './commands/prop'
 import * as settings from './commands/settings'
@@ -62,6 +63,7 @@ const GROUPS: { commands: CommandMap }[] = [
     base,
     book,
     calendar,
+    calendarPlan,
     card,
     prop,
     settings,

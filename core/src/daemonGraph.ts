@@ -32,6 +32,7 @@ import {
     isEnabled,
 } from './daemonState'
 import { parseFrontmatter } from './frontmatter'
+import { REACT_KINDS } from './planFactsText'
 import type { GraphData, GraphNode, GraphEdge } from './graph'
 
 export const DAEMON_NODE_ID = '::daemon'
@@ -49,6 +50,8 @@ export interface DaemonCron {
     on: 'schedule' | 'file-change'
     /** Vault-relative path/glob this cron watches, or null (schedule-triggered / absent). */
     watch: string | null
+    /** The cron also runs after a change to what its `reactTo:` names (tasks, events); empty when it does not. */
+    reactTo?: string[]
     enabled: boolean
     lastFired: { timestamp: string; result: string; detail?: string } | null
     running: boolean
@@ -159,6 +162,7 @@ export function daemonSnapshot(
             const on = data.on === 'file-change' ? 'file-change' : 'schedule'
             const watch =
                 typeof data.watch === 'string' && data.watch ? data.watch : null
+            const reactTo = REACT_KINDS.filter(k => String(data.reactTo ?? '').split(/[\s,]+/).includes(k))
             return {
                 name: fm,
                 file: name,
@@ -166,6 +170,7 @@ export function daemonSnapshot(
                     typeof data.schedule === 'string' ? data.schedule : '',
                 on,
                 watch,
+                ...(on === 'schedule' && reactTo.length > 0 ? { reactTo } : {}),
                 enabled: isEnabled(data),
                 lastFired: lastFiredEntry,
                 running: startedAt != null,
