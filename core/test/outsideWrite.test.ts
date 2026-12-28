@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { bismuthHome } from '../src/bismuthHome'
-import { deleteEntry, moveEntry, writeNote } from '../src/files'
+import { appendBinary, deleteEntry, moveEntry, writeNote } from '../src/files'
 import { appendJot } from '../src/jot'
 import { blockedWrite, checkOutsideWrite, fillFolder, guardOutsideWrites, mayWriteAt, outsideWriteAt, settleBlockedWrite, unguardOutsideWrites } from '../src/outsideWrite'
 import { allowAlways, allowedPlaces, allowOnce, canAllowAlways, commandPrint, forgetPlace, isAlwaysAllowed, outsideWritesFile, takeOnce } from '../src/outsideWriteStore'
+import { agentWriteRoots } from '../src/visibilityCliGate'
 import { makeVault, tempDir } from './helpers'
 
 const outsideDir = () => realpathSync(tempDir('outside-'))
@@ -14,6 +15,84 @@ const outsideDir = () => realpathSync(tempDir('outside-'))
 afterEach(() => {
     unguardOutsideWrites()
     rmSync(outsideWritesFile(), { force: true })
+})
+
+describe('the vaults of a command', () => {
+    const before = process.env.BISMUTH_DAEMON_DIR
+    afterEach(() => {
+        if (before === undefined) delete process.env.BISMUTH_DAEMON_DIR
+        else process.env.BISMUTH_DAEMON_DIR = before
+    })
+    /** Two vaults, one in the other, listed in the order that `list` puts them, and a link to each. */
+    function nested(list: (outer: string, inner: string) => string[]) {
+        const top = outsideDir()
+        const [outer, inner] = [join(top, 'o'), join(top, 'o/i')]
+        for (const d of ['o/i/sub', 'o/i/.daemon/memory']) mkdirSync(join(top, d), { recursive: true })
+        symlinkSync(outer, join(top, 'outer'))
+        symlinkSync(inner, join(top, 'inner'))
+        const daemon = join(top, 'daemon')
+        mkdirSync(daemon)
+        writeFileSync(join(daemon, 'vaults.json'), JSON.stringify(list(outer, inner)))
+        process.env.BISMUTH_DAEMON_DIR = daemon
+        const rootsOf = (named: string) => agentWriteRoots(['write', 'x.md', '--vault', named], { BISMUTH_VAULT: undefined })
+        return { top, outer, inner, rootsOf }
+    }
+
+    test('a vault in a vault is found over a link, whatever the order of the list', () => {
+        for (const list of [(o: string, i: string) => [o, i], (o: string, i: string) => [i, o]]) {
+            const { top, inner, rootsOf } = nested(list)
+            const link = join(top, 'inner')
+            for (const named of [link, join(link, 'sub'), join(link, '.daemon/memory')]) expect(rootsOf(named), named).toEqual({ vaults: [{ path: link, real: inner }], others: [] })
+        }
+    })
+
+    test('so is one that only its settings show, in a vault that is listed', () => {
+        const { top, inner, rootsOf } = nested(o => [o])
+        writeFileSync(join(inner, '.settings'), '')
+        const link = join(top, 'inner')
+        expect(rootsOf(join(link, '.daemon/memory'))).toEqual({ vaults: [{ path: link, real: inner }], others: [] })
+    })
+
+    // root may look into every folder, so this shows something only for another user
+    test('a listed vault in a folder that is closed to this process stops no command for another vault', () => {
+        const { top, outer, rootsOf } = nested((o, i) => [join(o, '../shut/v'), o, i])
+        const shut = join(top, 'shut')
+        mkdirSync(join(shut, 'v'), { recursive: true })
+        chmodSync(shut, 0)
+        try {
+            expect(rootsOf(join(top, 'outer')).vaults).toEqual([{ path: join(top, 'outer'), real: outer }])
+        } finally {
+            chmodSync(shut, 0o700)
+        }
+    })
+
+    test("the session's own vault may be a link to a folder that comes later, as on a drive that is mounted late", () => {
+        const { top } = nested(() => [])
+        const [late, link] = [join(top, 'late'), join(top, 'own')]
+        symlinkSync(late, link)
+        const roots = agentWriteRoots([], { BISMUTH_VAULT: link })
+        expect(roots.vaults).toEqual([{ path: link, real: late }])
+        guardOutsideWrites(roots)
+        mkdirSync(late)
+        checkOutsideWrite(join(link, 'x.md'))
+    })
+
+    test('a link that is led out of the vault once the vaults are known lets nothing out', () => {
+        for (const settings of [false, true]) {
+            const { top, outer, rootsOf } = nested(o => (settings ? [] : [o]))
+            if (settings) writeFileSync(join(outer, '.settings'), '')
+            const out = join(top, 'out')
+            mkdirSync(out)
+            const link = join(top, 'outer')
+            const roots = rootsOf(link)
+            expect(roots.vaults).toEqual([{ path: link, real: outer }])
+            rmSync(link)
+            symlinkSync(out, link)
+            guardOutsideWrites(roots)
+            expect(() => checkOutsideWrite(join(link, 'x.md'))).toThrow('refused')
+            unguardOutsideWrites()
+        }
+    })
 })
 
 describe('outsideWriteAt', () => {
@@ -93,6 +172,19 @@ describe('another vault this machine knows', () => {
         // moved or deleted with the folder it is in; a vault in the vault may go as a whole
         expect(() => checkOutsideWrite(join(vault, 'shared'), { replaces: true })).toThrow('off-limits')
         expect(() => checkOutsideWrite(join(vault, 'sub'), { replaces: true })).not.toThrow()
+    })
+
+    test('a definition that is a link out of an ordinary folder is off-limits by its own name', () => {
+        const vault = realpathSync(makeVault({ 'Defs/b.md': '', 'n.md': '' }))
+        const out = outsideDir()
+        writeFileSync(join(out, 'a.md'), 'kept')
+        mkdirSync(join(vault, '.daemon'))
+        symlinkSync('../Defs', join(vault, '.daemon/processes'))
+        symlinkSync(join(out, 'a.md'), join(vault, 'Defs/a.md'))
+        allowAlways(vault, out, true)
+        guardOutsideWrites({ vaults: [vault] })
+        for (const p of ['Defs/a.md', 'Defs/b.md', '.daemon/processes/a.md']) expect(() => checkOutsideWrite(join(vault, p)), p).toThrow('off-limits')
+        expect(() => checkOutsideWrite(join(vault, 'n.md'))).not.toThrow()
     })
 
     test('a folder that holds what the vault of the agent goes by is neither moved nor deleted, at any link of a chain', () => {
@@ -249,6 +341,16 @@ describe('a process that works for an agent', () => {
         expect(mayWriteAt(join(vault, 'Away/log'))).toBe(false)
         expect(mayWriteAt(join(vault, 'log'))).toBe(true)
         expect(blockedWrite()).toBeUndefined()
+    })
+
+    test('a place allowed in the second vault of a session takes what is added to a file there', async () => {
+        const [a, b, out] = [realpathSync(makeVault({ 'a.md': '' })), realpathSync(makeVault({ 'b.md': '' })), outsideDir()]
+        writeFileSync(join(out, 'x.pdf'), 'one')
+        symlinkSync(out, join(b, 'L'))
+        allowAlways(b, out, true)
+        guardOutsideWrites({ vaults: [a, b] })
+        await appendBinary(b, 'L/x.pdf', new TextEncoder().encode('two'), 3)
+        expect(readFileSync(join(out, 'x.pdf'), 'utf8')).toBe('onetwo')
     })
 
     test('a vault named by its link and by its real path is the same vault', () => {

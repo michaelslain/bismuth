@@ -1,9 +1,8 @@
 // Work in a folder that cannot be exchanged for another meanwhile. A path is looked up anew by every call, so a script
 // that swaps a folder for a link between a check and what follows it has the two reach different places. A process
 // that stands in a folder keeps that very folder, whatever its path leads to by then, and the system says where it is.
-import { closeSync, constants, fstatSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, unlinkSync, writeFileSync, type BigIntStats } from 'node:fs'
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync, type BigIntStats } from 'node:fs'
 import { parse, resolve } from 'node:path'
-import { renameWithRetrySync, tmpPath } from './atomicWrite'
 
 /** Run `work` with this process standing in `dir`, so that a bare file name there is one in that folder. It is given
  *  the folder's real place. A bare folder name is one in the folder already stood in, whatever its path leads to by
@@ -79,48 +78,4 @@ export function openHere(name: string): OpenedHere {
         }
     }
     throw new Error(`${name} was replaced at each try`)
-}
-
-/** Make the file `name` in the folder this process stands in, whole or not at all; false when that name is taken, a
- *  link included. On a drive without hard links the name is looked at
- *  first and then taken, since a file written in place would be read half done. */
-export function createHere(name: string, data: string): boolean {
-    const isTaken = (e: unknown) => (e as NodeJS.ErrnoException).code === 'EEXIST'
-    const tmp = tmpPath(name)
-    try {
-        writeFileSync(tmp, data, { flag: 'wx' })
-        try {
-            linkSync(tmp, name)
-        } catch (e) {
-            if (isTaken(e)) return false
-            if (lstatSync(name, { throwIfNoEntry: false })) return false
-            renameWithRetrySync(tmp, name)
-        }
-        return true
-    } catch (e) {
-        if (isTaken(e)) return false
-        throw e
-    } finally {
-        try {
-            unlinkSync(tmp)
-        } catch {
-            /* never created, or renamed */
-        }
-    }
-}
-
-/** Write `name` in the folder this process stands in, whole or not at all. A link there is replaced, not followed. */
-export function replaceHere(name: string, data: string): void {
-    const tmp = tmpPath(name)
-    try {
-        writeFileSync(tmp, data, { flag: 'wx' })
-        renameWithRetrySync(tmp, name)
-    } catch (e) {
-        try {
-            unlinkSync(tmp)
-        } catch {
-            /* never created, or already renamed */
-        }
-        throw e
-    }
 }

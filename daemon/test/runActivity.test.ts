@@ -216,7 +216,12 @@ test('the own-file and processes restore still works, and what it reverted is no
     const fin = cronEvents(ctx).find(e => e.event === 'finished')!
     const r = await rec(ctx, fin.run!)
     expect(paths(r)).toEqual(['vault:notes/b.md'])
-    expect(r!.others).toEqual([])
+    // what the restore wrote over is kept, and listed as no change of the run's, so undoing the run leaves it
+    const kept = readdirSync(ctx.processesDir).filter(f => f.includes('.replaced-')).sort()
+    expect(kept.map(f => [f.split('.replaced-')[0], readFileSync(join(ctx.processesDir, f), 'utf-8')])).toEqual([['new.md', 'created\n'], ['p.md', 'also rewritten\n']])
+    const keptCron = readdirSync(ctx.cronsDir).filter(f => f.startsWith('t.md.replaced-'))
+    expect(keptCron.map(f => readFileSync(join(ctx.cronsDir, f), 'utf-8'))).toEqual(['rewritten by the session\n'])
+    expect(r!.others.map(f => f.path).sort()).toEqual([`.daemon/crons/${keptCron[0]}`, ...kept.map(f => `.daemon/processes/${f}`)])
     expect(fin.files).toBe(1)
 })
 

@@ -3,9 +3,10 @@
 // reads or writes through a link that was not there before the run: what a link leads to may be the settings,
 // a hidden note or another vault's definitions.
 import { randomUUID } from 'node:crypto'
-import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { chmodSync, closeSync, constants, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, relative } from 'node:path'
 import { renameWithRetrySync } from '../../../core/src/atomicWrite.ts'
+import { beginUserWrite } from '../../../core/src/daemonRuns/userWrites.ts'
 import { leadsToProtected } from '../../../core/src/strayLink.ts'
 import { leadsTo, normalizeForCompare } from '../../../core/src/visibility.ts'
 
@@ -21,7 +22,14 @@ type Processes = { folder: Place; definitions?: Map<string, Definition> }
 /** `first` is what the oldest of the overlapping runs found, which no run under way has changed. */
 type Snapshot = Processes & { first: Processes }
 
-export type GuardedRun = { vault: string; cronFile: string; processesDir: string; tag: string }
+export type GuardedRun = {
+    vault: string
+    cronFile: string
+    processesDir: string
+    tag: string
+    /** Test seam: stands in for the system where another user owns a folder, which takes no change of its mode. */
+    chmod?: typeof chmodSync
+}
 
 export type DefinitionGuard = {
     /** Never throws: what cannot be put back is logged. `beforeChange` is awaited once, ahead of the changes, when
@@ -50,11 +58,20 @@ function isAstray({ path, link, real }: Place, vault: string): boolean {
     return leadsToProtected(own, vault) || [vault, join(vault, '.daemon')].map(p => normalizeForCompare(leadsTo(p))).some(top => at === top || at.startsWith(`${top}/`))
 }
 
-/** The text of the file at `path`, no link followed; undefined when it cannot be read. A pipe or a device is not
- *  opened: reading one can wait for ever. */
+/** Follows no link at the last name, and waits for no pipe there, on the systems that can be told so. */
+const PLAIN_READ = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)
+
+/** What the file at `path` holds, one character for each byte, so that it is put back and compared exactly; undefined
+ *  when it cannot be read, or is no plain file. Asked of the opened file: a script can swap what is at a path. */
 function textOf(path: string): string | undefined {
     try {
-        return lstatSync(path).isFile() ? readFileSync(path, 'utf-8') : undefined
+        if (!lstatSync(path).isFile()) return undefined
+        const fd = openSync(path, PLAIN_READ)
+        try {
+            return fstatSync(fd).isFile() ? readFileSync(fd, 'latin1') : undefined
+        } finally {
+            closeSync(fd)
+        }
     } catch {
         return undefined
     }
@@ -87,18 +104,22 @@ const isSamePlace = (a: Place, b: Place) => a.kind === b.kind && a.link === b.li
 const isSameDefinition = (a: Definition | undefined, b: Definition | undefined) =>
     a === undefined || b === undefined ? a === b : isSamePlace(a, b) && a.text === b.text
 
-/** Make a file or a link at `path` in one step, with `make`, under a name no script can have put something at. */
-function replace(path: string, make: (tmp: string) => void): void {
+/** Make a file or a link at `path` in one step, with `make`, under a name no script can have put something at.
+ *  `ahead` runs once that is made and is about to take the place of what is at `path`. */
+function replace(path: string, make: (tmp: string) => void, ahead?: () => void): void {
     const tmp = join(dirname(path), `.${randomUUID()}.tmp`)
     try {
         make(tmp)
+        ahead?.()
         renameWithRetrySync(tmp, path)
     } catch (e) {
         rmSync(tmp, { force: true })
         throw e
     }
 }
-const writeFile = (path: string, text: string, mode?: number) => replace(path, tmp => writeFileSync(tmp, text, { flag: 'wx', mode }))
+/** `text` is of {@link textOf}. */
+const writeFile = (path: string, text: string, mode?: number, ahead?: () => void) =>
+    replace(path, tmp => writeFileSync(tmp, text, { flag: 'wx', mode, encoding: 'latin1' }), ahead)
 
 /** What the names beside `path` start with, short enough to be followed by the rest. */
 const asidePrefix = (path: string) => `${basename(path).slice(0, 60)}.replaced-`
@@ -112,19 +133,60 @@ function asideOf(path: string): string {
     }
 }
 
+/** Whether a file beside `path`, other than `but`, already keeps `text`. */
+function isKeptBeside(path: string, text: string, but?: string): boolean {
+    const dir = dirname(path)
+    return readdirSync(dir).some(f => f.startsWith(asidePrefix(path)) && join(dir, f) !== but && textOf(join(dir, f)) === text)
+}
+
 /** Keep `text`, which was at `path`, in a file beside it, unless one already holds it. */
 function keepBeside(path: string, text: string): void {
-    const dir = dirname(path)
-    const isKept = readdirSync(dir).some(f => f.startsWith(asidePrefix(path)) && textOf(join(dir, f)) === text)
-    if (!isKept) writeFile(asideOf(path), text)
+    if (!isKeptBeside(path, text)) writeFile(asideOf(path), text)
+}
+
+/** Give what is at `file` a name beside `path`, the place it is a definition for, since the person may have edited it
+ *  during the run: the file itself and no copy, which a full disk, or a file that cannot be read, would not leave.
+ *  Returns the name, or undefined with nothing there. Throws when it can have none, so that it is not written over. */
+function nameAside(path: string, file: string): string | undefined {
+    let why: unknown
+    // the place of a definition that the person keeps elsewhere may be on another disk
+    for (const beside of path === file ? [path] : [path, file])
+        for (const give of [linkSync, renameSync]) {
+            if (placeOf(file).kind === 'none') return undefined
+            try {
+                const to = asideOf(beside)
+                give(file, to)
+                return to
+            } catch (e) {
+                why = e
+            }
+        }
+    throw new Error(`what is there now could not be kept beside it, so it stays: ${message(why)}`)
+}
+
+/** Take the name `kept`, of {@link nameAside}, away again where nothing is lost with it: a link, a pipe, a file that has
+ *  another name, which may be a hidden note that a script gave this one, and one whose text is already kept. */
+function dropNeedless(path: string, kept: string): void {
+    const at = lstatSync(kept)
+    const text = at.isFile() && at.nlink === 1 ? textOf(kept) : undefined
+    if (!at.isFile() || at.nlink > 1 || (text !== undefined && [path, kept].some(p => isKeptBeside(join(dirname(p), basename(path)), text, kept)))) unlinkSync(kept)
+}
+
+/** Take the definition at `path` away. What only it holds is kept beside it: the person may have made it. */
+function takeAway(path: string): void {
+    const { kind } = placeOf(path)
+    if (kind === 'link') return unlinkSync(path)
+    const to = setAside(path)
+    if (kind === 'file') dropNeedless(path, to)
 }
 
 /** Move a file or folder that stands where a link or a folder belongs to a name beside it, which nothing loads: it
  *  may hold something the person wants. */
-function setAside(path: string): void {
+function setAside(path: string): string {
     const to = asideOf(path)
     console.warn(`[cron] Guard: ${path} was replaced; what is there now is kept as ${to}`)
     renameSync(path, to)
+    return to
 }
 
 /** Put a link at `path`, in place of what is there. */
@@ -134,19 +196,25 @@ function putLink(path: string, target: string): void {
     replace(path, tmp => symlinkSync(target, tmp))
 }
 
-/** Have the folder at `path` take writes again: a run can close it against them. */
-function openFolder(path: string): void {
+/** Have the folder at `path` take writes again: a run can close it against them. One of another user's keeps its mode,
+ *  and may take a write all the same. */
+function openFolder(path: string, chmod: typeof chmodSync): void {
     const { mode } = lstatSync(path)
-    if ((mode & 0o700) !== 0o700) chmodSync(path, (mode & 0o777) | 0o700)
+    if ((mode & 0o700) === 0o700) return
+    try {
+        chmod(path, (mode & 0o777) | 0o700)
+    } catch {
+        // the write says what is wrong
+    }
 }
 
 const elsewhere = (path: string) => new Error(`${path} leads to another place than before the run`)
 
 /** Have `was`, a folder, at its place again. False when there was none, and none is left. What is there instead stays
  *  and this throws, unless `replaces`: then a link goes, and a file or a folder is set aside. */
-function folderBack(was: Place, parent: string, replaces: boolean): boolean {
+function folderBack(was: Place, parent: string, replaces: boolean, chmod: typeof chmodSync): boolean {
     if (leadsTo(dirname(was.path)) !== parent) throw elsewhere(was.path)
-    if (placeOf(parent).kind === 'folder') openFolder(parent)
+    if (placeOf(parent).kind === 'folder') openFolder(parent, chmod)
     const now = placeOf(was.path)
     if (now.kind !== was.kind || now.link !== was.link) {
         if (was.kind === 'none' && now.kind === 'folder') return true
@@ -177,8 +245,12 @@ function definitionBack(was: Definition, tag: string): void {
     if (textOf(file) === was.text) return
     console.warn(`${tag} Guard: ${was.path} was changed or deleted — putting it back`)
     if (there.kind === 'folder') setAside(file)
+    let kept: string | undefined
     // a rename, so that neither a link at the file nor another name of the same file is written through
-    writeFile(file, was.text, was.mode)
+    writeFile(file, was.text, was.mode, () => {
+        if (there.kind === 'file') kept = nameAside(was.path, file)
+    })
+    if (kept !== undefined) dropNeedless(was.path, kept)
 }
 
 /** What each run under way found in the processes folder, by folder. */
@@ -196,7 +268,7 @@ export async function guardDefinitions(run: GuardedRun): Promise<DefinitionGuard
     }
 }
 
-function hold({ vault, cronFile, processesDir, tag }: GuardedRun): DefinitionGuard {
+function hold({ vault, cronFile, processesDir, tag, chmod = chmodSync }: GuardedRun): DefinitionGuard {
     const crons = placeOf(dirname(cronFile))
     const daemonDirs = { crons: leadsTo(dirname(crons.path)), processes: leadsTo(dirname(processesDir)) }
     const cronNow = (): Definition => (isAstray(crons, vault) ? placeOf(cronFile) : definitionAt(cronFile, vault))
@@ -258,15 +330,15 @@ function hold({ vault, cronFile, processesDir, tag }: GuardedRun): DefinitionGua
     const processesBack = () => {
         const { folder } = folderFound()
         const versions = versionsOf(folder)
-        if (!folderBack(folder, daemonDirs.processes, true) || versions.length === 0) return
-        openFolder(folder.real)
+        if (!folderBack(folder, daemonDirs.processes, true, chmod) || versions.length === 0) return
+        openFolder(folder.real, chmod)
         for (const f of changedIn(folder)) {
             const path = join(processesDir, f)
             const was = versions[0]!.get(f)
             attempt(path, () => {
                 if (was !== undefined) return definitionBack(was, tag)
-                console.warn(`${tag} Guard: ${path} was made by the run — removing it`)
-                unlinkSync(path)
+                console.warn(`${tag} Guard: ${path} was made during the run — taking it away`)
+                takeAway(path)
             })
         }
     }
@@ -281,12 +353,23 @@ function hold({ vault, cronFile, processesDir, tag }: GuardedRun): DefinitionGua
             if (text === undefined) continue
             const stays = isLast || text === before?.get(f)?.text
             if (stays && definitionAt(path, vault).text === text) continue
-            openFolder(found.folder.real)
+            openFolder(found.folder.real, chmod)
             attempt(path, () => keepBeside(path, text))
         }
     }
 
+    /** The paths of what was kept beside a definition, or beside a folder of them. */
+    const asides = () =>
+        [dirname(cronFile), processesDir, dirname(processesDir)].flatMap(dir => {
+            try {
+                return readdirSync(dir).filter(f => f.includes('.replaced-')).map(f => join(dir, f))
+            } catch {
+                return []
+            }
+        })
+
     const restore = async (beforeChange: () => Promise<void> = async () => {}) => {
+        const before = asides()
         try {
             if (asFound()) return attempt(processesDir, keepTheirs)
             await beforeChange().catch(e => console.error(`${tag} Guard: what it puts back may be listed as changed by the run: ${message(e)}`))
@@ -295,8 +378,8 @@ function hold({ vault, cronFile, processesDir, tag }: GuardedRun): DefinitionGua
             attempt(cronFile, () => {
                 if (cron.kind === 'none') return
                 // other crons may be behind a link that is new here, so it stays, and nothing is written through it
-                folderBack(crons, daemonDirs.crons, false)
-                if (!isAstray(crons, vault)) openFolder(crons.real)
+                folderBack(crons, daemonDirs.crons, false, chmod)
+                if (!isAstray(crons, vault)) openFolder(crons.real, chmod)
                 definitionBack(cron, tag)
             })
             attempt(processesDir, processesBack)
@@ -304,6 +387,13 @@ function hold({ vault, cronFile, processesDir, tag }: GuardedRun): DefinitionGua
         } catch (e) {
             console.error(`${tag} Guard: the definitions were not put back: ${message(e)}`)
         } finally {
+            // noted as no write of the run's: putting the run back must not take the copies away
+            try {
+                const kept = asides().filter(p => !before.includes(p))
+                if (kept.length > 0) beginUserWrite(vault, kept.map(p => relative(vault, p)))?.()
+            } catch (e) {
+                console.error(`${tag} Guard: what it kept may be listed as changed by the run: ${message(e)}`)
+            }
             const left = underWay.get(processesDir)
             left?.delete(found)
             if (left?.size === 0) underWay.delete(processesDir)

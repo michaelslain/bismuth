@@ -896,7 +896,7 @@ test('`daemon process create <name> --vault <dir>` creates a display-named proce
 })
 
 test("`daemon cron create` SUCCEEDS under BISMUTH_AGENT_CHANNEL=daemon — the daemon's own chat must be able to supervise its crons, not just read/write vault notes", async () => {
-    const vault = makeVault({})
+    const vault = makeVault({ '.settings': '' })
     const proc = Bun.spawn(
         [
             'bun',

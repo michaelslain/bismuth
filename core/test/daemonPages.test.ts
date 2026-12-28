@@ -17,11 +17,12 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
+import { createHere } from '../src/atomicWrite'
 import { guardOutsideWrites, unguardOutsideWrites } from '../src/outsideWrite'
 import { changeInKept, writeKept } from '../src/keptFolder'
 import { deleteEntry, moveEntry } from '../src/files'
 import { allowAlways } from '../src/outsideWriteStore'
-import { createHere, standIn } from '../src/standIn'
+import { standIn } from '../src/standIn'
 import {
     vaultPagesDir,
     pageStateDir,

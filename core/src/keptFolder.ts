@@ -3,9 +3,10 @@
 // person's, whatever they are called. Each file is reached while standing in the folder, once its place is judged.
 import { lstatSync, mkdirSync, unlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { replaceHere } from './atomicWrite'
 import { AppError } from './error'
 import { checkOutsideWrite } from './outsideWrite'
-import { readHere, replaceHere, standIn } from './standIn'
+import { readHere, standIn } from './standIn'
 import { isOwnPlace, isStrayLink, isStrayPlace, placeKind } from './strayLink'
 import { leadsTo } from './visibility'
 
@@ -128,19 +129,24 @@ export function makeKeptFolder(vault: string, rel: string, file = ''): void {
 export const TRIES = 5
 
 /** Write a file the app keeps in `rel`, whole or not at all: another process may be reading it. Throws, and writes
- *  nothing, where a file of the person's own has that name. */
-export function writeKept(vault: string, rel: string, name: string, data: string, isOurs: IsOurs): void {
+ *  nothing, where a file of the person's own has that name. `may` says whether this writer may write in the real folder
+ *  it is given; without it, any that is not a stray place. */
+export function writeKept(vault: string, rel: string, name: string, data: string, isOurs: IsOurs, may: (real: string) => boolean = () => true): void {
     for (let i = 0; i < TRIES; i++) {
         dropStrayFolder(vault, rel)
         checkOutsideWrite(join(vault, rel, name), { replaces: true })
         // behind a link further up, where a folder would be made in the person's
         if (isStrayLink(vault, rel)) continue
+        if (!may(leadsTo(join(vault, rel)))) break
         makeKeptFolder(vault, rel, name)
         const write = (real: string) => {
+            // led elsewhere since it was asked: once more
+            if (!may(real)) return false
             if (!mayReplace(vault, rel, real, name, isOurs)) throw notOurs(rel, name)
             replaceHere(name, data)
+            return true
         }
-        if (changeInKept(vault, rel, name, write)) return
+        if (changeInKept(vault, rel, name, write)?.done) return
     }
     throw new AppError('EINVAL', `${rel} is behind a link to another folder; remove the link first`, 409)
 }

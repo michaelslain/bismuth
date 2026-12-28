@@ -262,8 +262,16 @@ function serializeDescription(description: string): string {
     return `\ndescription: ${needsQuote ? JSON.stringify(one) : one}`
 }
 
+/** What ends a line for a reader of YAML, or of this file. */
+const LINE_BREAKS = /[\r\n\u0085\u2028\u2029]+/g
+
+/** A plain value on its own line: with a line break in it, the rest would be keys of the note. */
+const oneLine = (value: string): string => String(value).replace(LINE_BREAKS, ' ').trim()
+
 /** A tag is quoted when written plain it would split in two or stop being valid YAML. */
-function serializeTag(tag: string): string {
+function serializeTag(text: string): string {
+    // JSON leaves the rarer line breaks as they are
+    const tag = text.replace(/[\r\u0085\u2028\u2029]+/g, ' ')
     return /^[\[\]{}"'&*!|>%@`#]|^[?:-](\s|$)|[,\[\]{}\n]|:(\s|$)|\s#/.test(tag) ? JSON.stringify(tag) : tag
 }
 
@@ -273,7 +281,7 @@ function serializeFrontmatter(fm: NoteFrontmatter, unknown: string): string {
     const descriptionLine = fm.description
         ? serializeDescription(fm.description)
         : ''
-    return `---\ntype: ${fm.type}\ntags: ${tagsStr}\ncreated: ${fm.created}\nupdated: ${fm.updated}${descriptionLine}${visibilityLine}${unknown ? `\n${unknown}` : ''}\n---`
+    return `---\ntype: ${oneLine(fm.type)}\ntags: ${tagsStr}\ncreated: ${oneLine(fm.created)}\nupdated: ${oneLine(fm.updated)}${descriptionLine}${visibilityLine}${unknown ? `\n${unknown}` : ''}\n---`
 }
 
 const OWN_KEYS = new Set(['type', 'tags', 'created', 'updated', 'description', 'visibility'])

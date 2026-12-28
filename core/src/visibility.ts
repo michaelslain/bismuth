@@ -24,10 +24,12 @@
 // managedSettings/sandbox, the CLI/MCP gate, isDeniedPath's live checks) only ever restricts
 // what THIS walk found, so a file it misses is unprotected everywhere. See listVisibilityFiles
 // and buildDenyPaths' doc comments for the extension/frontmatter/stem-inheritance fixes.
+import { spawnSync } from 'node:child_process'
 import { closeSync, existsSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs'
 import { open, readdir, realpath, stat } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { winSegment } from './winSegment'
 import { FRONTMATTER_REGEX, parseFrontmatterData } from './frontmatter'
 import { isBasePath } from './bases/basePath'
@@ -945,6 +947,87 @@ function mainCheckouts(git: string, above: string[], vaultRoot: string): string[
     const leadsHere = (dir: string) => namedPaths(gitText(join(dir, '.git')), 'gitdir: ').some(p => realOr(stepTo(dir, p)) === real) || realOr(join(dir, '.git')) === real
     const found = Array.from(folders).flatMap(d => (name ? [d, join(d, name)] : [d])).filter(leadsHere)
     return Array.from(new Set([...around, ...named, ...found].map(realOr)))
+}
+
+/** As many repositories as a walk from clone to clone goes through. */
+const MAX_CLONES = 16
+
+export const hasGit = (dir: string): boolean => existsSync(join(dir, '.git'))
+
+/** The checkouts that the folder `dir` is in. */
+export function checkoutsAround(dir: string): string[] {
+    const out: string[] = []
+    for (let d = dir; ; d = dirname(d)) {
+        if (hasGit(d)) out.push(d)
+        if (d === dirname(d)) return out
+    }
+}
+
+/** The repository whose checkout is the folder `top`. `checkouts` are its others on this disk, those of the repositories
+ *  there that it was cloned from included. `names` are the git folders and the addresses it goes by: two checkouts that
+ *  share one are copies of each other. Throws when that cannot be told. */
+export function repositoryOf(top: string): { names: Set<string>; checkouts: Set<string> } {
+    const checkouts = new Set<string>()
+    const names = new Set<string>()
+    const gits = new Set<string>()
+    const above: string[] = []
+    for (let d = realOr(top); ; d = dirname(d)) {
+        above.push(d)
+        if (d === dirname(d)) break
+    }
+    const queue = gitFoldersOf(top)
+    for (let git = queue.shift(); git !== undefined; git = queue.shift()) {
+        const real = realOr(git)
+        if (gits.has(real) || !isGitFolder(real)) continue
+        if (gits.size === MAX_CLONES) throw new Error(`cannot tell which repositories ${top} is a copy of`)
+        gits.add(real)
+        names.add(real)
+        queue.push(...namedPaths(gitText(join(real, 'commondir')), '').map(p => stepTo(real, p)))
+        for (const tree of [...mainCheckouts(real, above, top), ...linkedWorktrees(real, top)]) checkouts.add(realOr(tree))
+        // a clone that shares the objects of another repository names the folder they are in
+        const shared = gitText(join(real, 'objects/info/alternates')).split(/\r?\n/).filter(l => l && !l.startsWith('#')).map(l => dirname(stepTo(join(real, 'objects'), l)))
+        const from = remotesOf(real).map(url => clonedFrom(url, real))
+        for (const at of [...shared, ...from.flatMap(f => f.folder ?? [])]) {
+            names.add(realOr(at))
+            // git also finds `x.git` by the name `x`
+            queue.push(at, `${at}.git`, ...gitFoldersOf(at))
+        }
+        for (const f of from) if (f.address) names.add(f.address)
+    }
+    checkouts.delete(realOr(top))
+    return { names, checkouts }
+}
+
+/** The git folder that the `.git` of the checkout at `top` is, or names. */
+function gitFoldersOf(top: string): string[] {
+    const dot = join(top, '.git')
+    if (!existsSync(dot)) return []
+    return [realOr(dot), ...namedPaths(gitText(dot), 'gitdir: ').map(p => stepTo(top, p))]
+}
+
+/** The addresses of the remotes of the git folder `git`, as git itself reads them, which runs nothing the file names. */
+function remotesOf(git: string): string[] {
+    const config = join(git, 'config')
+    if (!existsSync(config)) return []
+    const r = spawnSync('git', ['config', '--file', config, '--includes', '-z', '--get-regexp', '^remote\\..*\\.url$'], { encoding: 'utf8', timeout: 10_000, maxBuffer: 1 << 26 })
+    // 1: there is none
+    if (r.status !== 0 && r.status !== 1) throw new Error(`cannot tell which repositories ${git} is a copy of`)
+    return r.stdout.split('\0').flatMap(entry => (entry.includes('\n') ? [entry.slice(entry.indexOf('\n') + 1)] : []))
+}
+
+/** What the address `url` of a remote names: a folder on this disk, or a place elsewhere, as one spelling of it. */
+function clonedFrom(url: string, git: string): { folder?: string; address?: string } {
+    const isWindows = process.platform === 'win32'
+    if (/^file:/i.test(url)) {
+        try {
+            return { folder: fileURLToPath(url) }
+        } catch {
+            return { folder: url.replace(/^file:\/\/[^/]*/i, '') }
+        }
+    }
+    if (!/^[^/]*:/.test(url) || (isWindows && /^[A-Za-z]:[\\/]/.test(url))) return { folder: (isWindows ? resolve : stepTo)(basename(git) === '.git' ? dirname(git) : git, url) }
+    const [, host, path] = /^(?:[a-z+.-]+:\/\/)?(?:[^@/]*@)?([^:/]+)(?::\d+(?=\/))?[:/]+(.*)$/i.exec(url) ?? []
+    return { address: host === undefined ? url : `${host}/${path!.replace(/\/+$/, '').replace(/\.git$/i, '')}`.toLowerCase() }
 }
 
 /** The values of `core.worktree` in the text of a git config file. */

@@ -7,10 +7,11 @@
 //    and the daemon's page runtime (pageReply.ts) reads it. Fresh mail to the vault's `address`
 //    becomes a new request page, which runs only once a reply or click approves it.
 // Runs on the owner device only; nothing listens for connections.
-import { basename } from 'node:path'
+import { basename, join } from 'node:path'
 import {
     createDaemonPage,
     listDaemonPages,
+    pageStateDir,
     readPageFiles,
     readPageState,
     replyToPage,
@@ -21,6 +22,7 @@ import { asksByPage } from '../../../core/src/outsideWriteStore.ts'
 import { readKept, writeKept } from '../../../core/src/keptFolder.ts'
 import type { VaultContext } from '../lib/config.ts'
 import { readEmailConfig, type EmailConfig } from '../lib/emailConfig.ts'
+import { isOwnFolder, mayWriteIn } from '../lib/ownFolder.ts'
 import { isOwner } from '../lib/owner.ts'
 import { loadEnabledVaults } from '../lib/registry.ts'
 import { safeTick } from '../lib/safeTick.ts'
@@ -91,7 +93,7 @@ export async function readBridgeState(
 }
 
 async function saveState(ctx: VaultContext, state: BridgeState): Promise<void> {
-    writeKept(ctx.root, EMAIL_STATE, STATE_FILE, JSON.stringify(state, null, 2), isBridgeState)
+    writeKept(ctx.root, EMAIL_STATE, STATE_FILE, JSON.stringify(state, null, 2), isBridgeState, real => mayWriteIn(ctx, real))
 }
 
 function isDue(page: DaemonPage, now: Date): boolean {
@@ -348,6 +350,10 @@ export async function runEmailBridge(
         // where .daemon/pages is a link to the person's notes there is nothing to mail, nor a place for the state
         if (readPageFiles(ctx.root) === null) {
             leaveOut(ctx, '.daemon/pages is a link to a folder of notes, or to one that may be hidden')
+            continue
+        }
+        if (![ctx.pagesDir, pageStateDir(ctx.root), join(ctx.root, EMAIL_STATE)].every(dir => isOwnFolder(ctx, dir))) {
+            leaveOut(ctx, 'a link leads a folder of its inbox out of the vault')
             continue
         }
         const state = await readBridgeState(ctx, now)

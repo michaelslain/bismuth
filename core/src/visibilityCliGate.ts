@@ -79,7 +79,8 @@ import { isEntry } from '@bismuth/memory'
 import { realpathLoose } from './realPath'
 import { bismuthHome } from './bismuthHome'
 import { claudeConfigDir } from './claudeSettings'
-import { canAllowAlways, outsideWritesFile } from './outsideWriteStore'
+import { outsideWritesFile } from './outsideWriteStore'
+import { vaultPlace, type WriteRoot } from './outsideWrite'
 import { readRunRecords } from './runRegistry'
 import { findVaultRoot } from './findVaultRoot'
 import {
@@ -99,17 +100,20 @@ import {
     machineDenyPaths,
     normalizeForCompare,
     otherCheckoutForms,
+    checkoutsAround,
+    hasGit,
+    repositoryOf,
     resolveFolderVisibility,
     unseenForms,
     vaultWriteProtectedPaths,
     type DenyEntry,
     type VisibilityChannel,
 } from './visibility'
-import { leadsToProtected } from './strayLink'
+import { followed, leadsToProtected } from './strayLink'
 import { LEGACY_SETTINGS_FILE, SETTINGS_FILE } from './settings'
 import { readFolderVisibilityResult } from './folderVisibility'
 import { nameFoldFor } from './diskNames'
-import { readRegisteredVaultRoots } from './vaultRegistry'
+import { readRegisteredVaultRoots, registeredVaultRoots } from './vaultRegistry'
 
 /** Which channel this MCP server is serving, from `BISMUTH_MCP_CHANNEL`.
  *
@@ -794,26 +798,40 @@ function namedVaults(args: string[], env: Record<string, string | undefined>): s
 /**
  * Where an agent's command may write (outsideWrite.ts), as spelled. `vaults` are the session's own and any other vault
  * the command names. A folder in one of them is not a vault of its own, or `--vault <vault>/<link>` would make the far
- * end of a link one. `others` are the folders a session of a vault names as one that are none, where it writes nothing.
+ * end of a link one. Each comes with the real place it was judged by, as a script may lead a link on the way elsewhere
+ * later. `others` are the folders the command names as a vault that are none, where it writes nothing.
  */
-export function agentWriteRoots(args: string[], env: Record<string, string | undefined> = process.env): { vaults: string[]; others: string[] } {
+export function agentWriteRoots(args: string[], env: Record<string, string | undefined> = process.env): { vaults: WriteRoot[]; others: string[] } {
     const memory = env.BISMUTH_MEMORY_DIR && resolve(env.BISMUTH_MEMORY_DIR)
     const ofMemory = memory && basename(memory) === 'memory' && basename(dirname(memory)) === '.daemon' ? dirname(dirname(memory)) : undefined
     const own = env.BISMUTH_VAULT || findVaultRoot(process.cwd()) || undefined
-    const running = readRunRecords().map(r => realOrResolved(r.vault))
+    // a vault with no settings yet is known by this machine's list, or by the app that has it open
+    const known = [...registeredVaultRoots(), ...readRunRecords().map(r => r.vault)].map(vaultPlace)
     const named = namedVaults(args, env).map(r => resolve(r))
-    const isVault = (r: string) => hasSettingsFile(r) || running.includes(realOrResolved(r))
-    const vaults = [own, ofMemory].filter((r): r is string => !!r).map(r => resolve(r))
-    const isAgentTied = vaults.length > 0
+    const vaults = [own, ofMemory].filter((r): r is string => !!r).map(r => ({ path: resolve(r), real: vaultPlace(r) }))
     // the outer one of two nested folders comes first
     for (const r of [...named].sort((a, b) => a.length - b.length)) {
-        if (vaults.some(v => isInFolder(r, v))) continue
-        const around = isVault(r) ? r : findVaultRoot(dirname(r))
-        if (around) vaults.push(resolve(around))
-        // a session that belongs to no vault works in the folder it names, but not in the whole home folder
-        else if (!isAgentTied && canAllowAlways(r)) vaults.push(r)
+        if (vaults.some(v => isInFolder(r, v.path))) continue
+        const around = vaultAround(r, known)
+        if (around) vaults.push(around)
     }
-    return { vaults, others: named.filter(r => !vaults.some(v => isInFolder(r, v))) }
+    return { vaults, others: named.filter(r => !vaults.some(v => isInFolder(r, v.path))) }
+}
+
+/** The nearest vault that `r` is, or is in: one of `known`, by their real places, or a folder with settings. As `r`
+ *  spells it, since the command's paths go by that spelling and a vault may be reached over a link. By its real place
+ *  where only a link in `r` leads into it. */
+function vaultAround(r: string, known: string[]): WriteRoot | undefined {
+    for (let at = r; ; at = dirname(at)) {
+        // looked at by its real place, so that what is judged is what is returned
+        const real = vaultPlace(at)
+        // the old settings file marks only a folder that is named itself: other projects have a `settings.yaml` too
+        if (known.includes(real) || (at === r ? hasSettingsFile(real) : isEntry(join(real, SETTINGS_FILE)))) return { path: at, real }
+        if (dirname(at) === at) break
+    }
+    const inside = vaultPlace(r)
+    const [nearest] = known.filter(v => isInFolder(inside, v)).sort((a, b) => b.length - a.length)
+    return nearest === undefined ? undefined : { path: nearest, real: nearest }
 }
 
 const isInFolder = (path: string, folder: string): boolean => {
@@ -973,8 +991,8 @@ export async function closedByLink(...args: Parameters<typeof closedLinks>): Pro
  * Whether a command of an agent on `channel` may take `files`, whole paths found in `folder`, out of it: the CLI's part
  * where a command copies a folder from anywhere on the disk. False when `folder` holds, or lies in, Bismuth's own
  * machine folder, the chats Claude Code keeps or another agent's secrets, and when one of the files is closed by `folder` itself or by a vault that
- * has to do with it: one the command answers for, one around the files, one inside `folder`, or one Bismuth knows,
- * whose git history and past chats lie elsewhere. Throws when that cannot be told.
+ * has to do with it: one the command answers for, one around the files, one inside `folder`, one Bismuth knows,
+ * whose git history and past chats lie elsewhere, or one that `folder` is a copy of by git. Throws when that cannot be told.
  */
 export async function mayCopyFrom(folder: string, files: string[], channel: VisibilityChannel, args: string[] = process.argv.slice(2)): Promise<boolean> {
     const source = realpathSync(folder)
@@ -1000,13 +1018,32 @@ export async function mayCopyFrom(folder: string, files: string[], channel: Visi
             seen.add(dir)
             if (hasSettingsFile(dir)) vaults.add(dir)
         }
+    // a checkout of a vault kept elsewhere may lack its rules: a file there is closed when the same one in the vault is
+    const twins = new Set<string>()
+    const tops = [...seen].filter(hasGit)
+    if (tops.length > 0) {
+        const theirs = [...vaults].flatMap(checkoutsAround).map(top => ({ top, repository: repositoryOf(top) }))
+        for (const top of tops) {
+            const { names, checkouts } = repositoryOf(top)
+            const related = theirs.filter(t => t.top !== top && [...t.repository.names].some(n => names.has(n))).map(t => t.top)
+            for (const checkout of new Set([...checkouts, ...related])) {
+                const inCheckout = (path: string) => join(checkout, relative(top, path))
+                for (const dir of [...seen].filter(d => isInFolder(d, top)).map(inCheckout)) if (hasSettingsFile(dir)) vaults.add(realOrResolved(dir))
+                const around = findVaultRoot(checkout)
+                if (around) vaults.add(realOrResolved(around))
+                for (const real of reals) if (isInFolder(real, top)) twins.add(leadsTo(inCheckout(real)))
+            }
+        }
+    }
+    // one that lies in no vault, such as in a second worktree beside it, tells nothing: a vault closes those as a whole
+    const copied = [...new Set([...reals, ...[...twins].filter(t => [...vaults].some(v => isInFolder(t, v)))])]
     for (const vault of vaults) {
         const entries = await buildDenyPaths(vault, channel).catch((e: unknown) => {
             throw new Error(`cannot tell what the vault ${vault} hides: ${e instanceof Error ? e.message : String(e)}`)
         })
         if (!hidesAnything(entries) && !(await rulesHideAFolder(vault, channel))) continue
         const isShut = await shutBy(entries, vault, channel)
-        if (reals.some(r => findDeniedEntry(entries, r) !== undefined || isShut(r))) return false
+        if (copied.some(r => findDeniedEntry(entries, r) !== undefined || isShut(r))) return false
     }
     return true
 }
@@ -1162,7 +1199,13 @@ async function resolveAndDecide(
             const named = command === 'history' ? [] : pathsIn(args, command)
             const bases = FROM_WORKING_DIR.has(command) ? [root, process.cwd()] : [root]
             const opened = (p: string) => bases.flatMap(b => openedFrom(b, p, command))
-            const linked = named.find(p => opened(p).some(o => leadsToProtected(o, root) || kept.some(k => `${place(o)}/`.startsWith(`${k}/`))))
+            // where a name leads does not show that a definition on the way there is a link itself
+            const placesOf = (o: string) => [place(o), ...followed(resolve(o)).links.map(l => normalizeForCompare(l))]
+            const isKept = (o: string) => {
+                const [at, ...links] = placesOf(o) as [string, ...string[]]
+                return kept.some(k => `${at}/`.startsWith(`${k}/`) || links.some(l => l.startsWith(`${k}/`)))
+            }
+            const linked = named.find(p => opened(p).some(o => leadsToProtected(o, root) || isKept(o)))
             if (linked !== undefined) return { allowed: false, reason: `Refused: "${linked}" leads to files that are off-limits to AI sessions.` }
             if (TRASHES.has(command) && (await closedByLink(root, ['.trash'], channel, async () => restricted)) !== undefined)
                 return { allowed: false, reason: 'Refused: ".trash" leads to files that are off-limits to AI sessions.' }

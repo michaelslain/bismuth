@@ -17,13 +17,14 @@
 import { join, resolve } from 'node:path'
 import { readdirSync, existsSync, lstatSync, unlinkSync } from 'node:fs'
 import { stringify as yamlStringify } from 'yaml'
+import { createHere, replaceHere } from './atomicWrite'
 import { parseFrontmatter } from './frontmatter'
 import { beginUserWrite } from './daemonRuns/userWrites'
 import { checkTrigger, writeKeptTrigger } from './writeTrigger'
 import { checkOutsideWrite, mayWriteAt, outsideWriteAt } from './outsideWrite'
 import { allowAlways, allowOnce, canAllowAlways, asksByPage, commandPrint, pagePrint, readAsk, takeBack, type OutsideAsk } from './outsideWriteStore'
 import { assertKeptKnown, changeInKept, checkKeptFile, deleteKept, inKeptFolder, makeKeptFolder, readAllKept, readKept, writeKept } from './keptFolder'
-import { createHere, openHere, readHere, replaceHere, SETTLED_MS, type OpenedHere } from './standIn'
+import { openHere, readHere, SETTLED_MS, type OpenedHere } from './standIn'
 import { hiddenNameCheck, isOwnPlace, isStrayLink } from './strayLink'
 import { frontmatterVisibility } from './visibility'
 import { AppError } from './error'
@@ -175,8 +176,8 @@ export const isPageState = (data: unknown): boolean =>
     STATUSES.includes((data as PageState | null)?.status as PageStatus) && Object.keys(data as object).every(key => key in STATE_KEYS)
 
 /** Write a page's sidecar, whole or not at all: core and the daemon read each other's. */
-export function writePageState(vault: string, slug: string, state: PageState): void {
-    writeKept(vault, PAGE_STATE, `${slug}.json`, JSON.stringify(state, null, 2), isPageState)
+export function writePageState(vault: string, slug: string, state: PageState, may?: (real: string) => boolean): void {
+    writeKept(vault, PAGE_STATE, `${slug}.json`, JSON.stringify(state, null, 2), isPageState, may)
 }
 
 /** Delete the page's sidecar. The person may keep the folder elsewhere, with files of their own in it, so a file that is
@@ -669,7 +670,7 @@ export function createDaemonPage(
     const made = changeInKept(vault, PAGES, name, () => {
         // a link to nothing holds no page
         if (!existsSync(name) && lstatSync(name, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(name)
-        return createHere(name, md)
+        return createHere(name, md, { whole: true })
     })
     if (!made) {
         assertOwnPages(vault)

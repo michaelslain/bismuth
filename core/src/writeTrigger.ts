@@ -1,18 +1,22 @@
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { lstatSync, mkdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { AppError } from './error'
 import { inKeptFolder, makeKeptFolder, TRIES } from './keptFolder'
-import { checkOutsideWrite } from './outsideWrite'
+import { checkedLanding, checkOutsideWrite, movedMeanwhile, type CheckOptions } from './outsideWrite'
 import { standIn } from './standIn'
+import { normalizeForCompare } from './visibility'
 
 const TRIGGERS = '.triggers'
+
+/** The trigger of a process lies beside its definition, which only the daemon commands reach. */
+const TRIGGER: CheckOptions = { replaces: true, keeps: true }
 
 const isLink = (path: string) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true
 
 /** Throws where {@link writeTrigger} would, before a caller writes what the trigger is for. */
 export function checkTrigger(dir: string, base: string, vault?: string): void {
     const triggerDir = join(dir, TRIGGERS)
-    checkOutsideWrite(isLink(triggerDir) ? triggerDir : join(triggerDir, base), { replaces: true, ahead: true, vault })
+    checkOutsideWrite(isLink(triggerDir) ? triggerDir : join(triggerDir, base), { ...TRIGGER, ahead: true, vault })
 }
 
 const codeOf = (e: unknown) => (e as NodeJS.ErrnoException).code
@@ -88,11 +92,23 @@ function untilDropped(dir: string, attempt: () => boolean | undefined): void {
  *  which the daemon binary imports for the email bridge — stays free of daemon.ts's settings chain. */
 export function writeTrigger(dir: string, base: string): void {
     checkTrigger(dir, base)
+    const triggerDir = join(dir, TRIGGERS)
     // before the check: the trigger does not go where the link leads
-    dropLink(join(dir, TRIGGERS))
-    checkOutsideWrite(join(dir, TRIGGERS, base), { replaces: true })
+    dropLink(triggerDir)
+    const landing = checkedLanding(join(triggerDir, base), TRIGGER)
+    const folder = landing === null ? undefined : dirname(landing)
+    // told by the place itself: a check asked from inside a folder of processes refuses all of them
+    const checkIs = (real: string, place: string | undefined) => {
+        if (place !== undefined && normalizeForCompare(real) !== normalizeForCompare(place)) throw movedMeanwhile(triggerDir)
+    }
     mkdirSync(dir, { recursive: true })
-    untilDropped(dir, () => standIn(dir, () => dropHere(base, () => {})))
+    untilDropped(dir, () =>
+        standIn(dir, above => {
+            // before a folder is made there
+            checkIs(above, folder && dirname(folder))
+            return dropHere(base, real => checkIs(real, folder))
+        }),
+    )
 }
 
 /** {@link writeTrigger} for a press: `rel` is the folder of the vault that the app keeps pages or buttons in, and

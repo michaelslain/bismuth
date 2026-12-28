@@ -29,7 +29,7 @@ Run the command against the Obsidian vault's folder. It copies the folder to `<f
 - `--out` may be a vault that holds only Bismuth's own `.settings`, `.daemon`, `.git` or `.DS_Store`, which is what the app's first-run import creates; the command copies into it and writes settings onto its `.settings`.
 - Notes and bases with CRLF line endings are written with LF, and each is listed under Defaults taken.
 - `--dry-run` computes the same report and writes nothing; `reportPath` is `null` and the report text comes back as `report` in the JSON.
-- The report is written beside the new vault as `<out>.conversion-report.md`, not inside it. An agent that imports into its own vault finds it in that vault; `reportPath` says where.
+- The report is written beside the new vault as `<out>.conversion-report.md`, not inside it. For an agent that fills its own vault or a folder outside it, the report is inside the new vault, so you are asked about one place; `reportPath` says where.
 
 Flags, refusals and the output shape are in the [CLI reference](../cli/reference.md#import). With no shell, call the MCP tool `bismuth_cli` with the same arguments. From a Bismuth checkout, run the CLI as `bun run cli/src/index.ts`; on an installed machine the binary is `~/.bismuth/bin/bismuth` when `bismuth` is not on PATH.
 

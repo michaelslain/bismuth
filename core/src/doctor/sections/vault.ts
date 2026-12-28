@@ -9,11 +9,11 @@ import {
     rmSync,
     statSync,
     unlinkSync,
-    writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
 import { lostSettingsLink } from '@bismuth/memory'
 import { baseFormatOf, readBaseConfigRaw } from '../../bases/baseFile'
+import { writeChecked } from '../../checkedWrite'
 import { checkOutsideWrite, mayWriteAt } from '../../outsideWrite'
 import { flattenBaseViews } from '../../bases/flattenViews'
 import { listBases, listMarkdown } from '../../files'
@@ -277,8 +277,7 @@ function checkBaseViews(
                                 const current = readFileSync(abs, 'utf8')
                                 const next = flattenBaseViews(current)
                                 if (next === current) return
-                                checkOutsideWrite(abs)
-                                writeFileSync(abs, next)
+                                writeChecked(abs, next)
                             })
                         } catch (err) {
                             warnings.push(`${rel}: ${message(err)}`)

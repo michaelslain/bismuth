@@ -2,12 +2,13 @@
 // The ONE temp-then-rename write. A reader (the daemon, the CLI, a second core) racing the writer
 // sees either the old file or the new one, never a torn half. The caller owns `mkdir` of the parent
 // dir and any try/catch — this throws on failure, after removing its tmp file.
-import { constants, existsSync, realpathSync, writeFileSync, renameSync, unlinkSync } from 'node:fs'
+import { closeSync, constants, copyFileSync, existsSync, fchmodSync, fsyncSync, ftruncateSync, linkSync, lstatSync, openSync, realpathSync, writeFileSync, renameSync, unlinkSync } from 'node:fs'
 import { chmod, copyFile, link, lstat, open, rename as fsRename, stat, unlink } from 'node:fs/promises'
 import { createError } from './error'
 import { basename, dirname, join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
-import { checkOutsideWrite } from './outsideWrite'
+import { atChecked, openAt } from './checkedWrite'
+import { worksForAgent, type CheckOptions } from './outsideWrite'
 
 export type AtomicWriteOptions = {
     /** File mode, applied when the tmp file is CREATED. The rename moves that same inode onto the
@@ -16,7 +17,12 @@ export type AtomicWriteOptions = {
     /** Put the bytes on the disk before the rename, and the rename before returning, so writes that
      *  follow each other also survive a power cut in that order. */
     sync?: boolean
+    /** How the write is checked in a process that works for an agent (outsideWrite.ts). */
+    check?: CheckOptions
 }
+
+/** The check of a writer that Bismuth's own files go through too, and whose callers check a path a command names. */
+const OWN: CheckOptions = { replaces: true, own: true }
 
 // Windows refuses a rename over a file another process holds open, for a moment: a virus scanner,
 // the search indexer, a reader mid-read. It reports EPERM (sometimes EACCES or EBUSY). The hold is
@@ -93,18 +99,131 @@ export function writeFileAtomicSync(
     data: string | Uint8Array,
     opts: AtomicWriteOptions = {},
 ): void {
-    checkOutsideWrite(file, { replaces: true, own: true })
-    const tmp = tmpPath(file)
+    atChecked(file, opts.check ?? OWN, at => replaceHere(at, data, opts))
+}
+
+function unlinkTmp(tmp: string): void {
     try {
-        writeFileSync(tmp, data, { mode: opts.mode, flag: 'wx' })
-        renameWithRetrySync(tmp, file)
+        unlinkSync(tmp)
+    } catch {
+        /* never created, or already renamed */
+    }
+}
+
+/** Writes the tmp file `tmp`, which is not there yet. */
+function writeTmpSync(tmp: string, data: string | Uint8Array, { mode, sync }: AtomicWriteOptions): void {
+    const fd = openSync(tmp, 'wx', mode)
+    try {
+        writeFileSync(fd, data)
+        if (sync) fsyncSync(fd)
+    } finally {
+        closeSync(fd)
+    }
+}
+
+/** Write `name` whole or not at all, by its path or by its name in the folder this process stands in. A link there is
+ *  replaced, not followed. */
+export function replaceHere(name: string, data: string | Uint8Array, opts: AtomicWriteOptions = {}): void {
+    const tmp = tmpPath(name)
+    try {
+        writeTmpSync(tmp, data, opts)
+        renameWithRetrySync(tmp, name)
     } catch (e) {
-        try {
-            unlinkSync(tmp)
-        } catch {
-            /* never created, or already renamed */
-        }
+        unlinkTmp(tmp)
         throw e
+    }
+    if (opts.sync) syncDirSync(name)
+}
+
+/** {@link syncDir} without waiting. */
+function syncDirSync(file: string): void {
+    try {
+        const fd = openSync(dirname(file), 'r')
+        try {
+            fsyncSync(fd)
+        } finally {
+            closeSync(fd)
+        }
+    } catch {
+        /* some file systems cannot sync a folder */
+    }
+}
+
+/** {@link createFileAtomic} in the folder this process stands in; a link there counts as taken. `whole`: on a drive
+ *  without hard links the name is looked at first and then taken, for a file that must not be read half done. */
+export function createHere(name: string, data: string | Uint8Array, { mode, whole = false }: { mode?: number; whole?: boolean } = {}): boolean {
+    const tmp = tmpPath(name)
+    try {
+        writeTmpSync(tmp, data, { mode, sync: true })
+        try {
+            linkSync(tmp, name)
+        } catch (e) {
+            if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw e
+            if (whole) {
+                if (lstatSync(name, { throwIfNoEntry: false })) return false
+                renameWithRetrySync(tmp, name)
+                syncDirSync(name)
+                return true
+            }
+            try {
+                writeTmpSync(name, data, { mode, sync: true })
+            } catch (e) {
+                // a full disk leaves part of it, under a name that is there only since this call
+                if ((e as NodeJS.ErrnoException).code !== 'EEXIST') unlinkTmp(name)
+                throw e
+            }
+        }
+        syncDirSync(name)
+        return true
+    } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false
+        throw e
+    } finally {
+        unlinkTmp(tmp)
+    }
+}
+
+/** {@link replaceFileAtomic} in the folder this process stands in, where a write was checked to land. */
+function replaceKeeping(name: string, data: string | Uint8Array, opts: { mustExist?: boolean; mode?: number }): void {
+    const old = lstatSync(name, { throwIfNoEntry: false })
+    if (!old) {
+        if (opts.mustExist) throw gone()
+        return replaceHere(name, data, { sync: true, mode: opts.mode })
+    }
+    const overwrite = (at: string, mode?: number) => {
+        const fd = openAt(at, true, constants.O_RDWR)
+        try {
+            ftruncateSync(fd)
+            writeFileSync(fd, data)
+            if (mode !== undefined) fchmodSync(fd, mode)
+            fsyncSync(fd)
+        } finally {
+            closeSync(fd)
+        }
+    }
+    if (old.nlink > 1 || !old.isFile()) return overwrite(name)
+    const tmp = tmpPath(name)
+    const mode = old.mode & 0o7777
+    try {
+        try {
+            if (process.platform === 'darwin') copyFileSync(name, tmp, constants.COPYFILE_FICLONE_FORCE | constants.COPYFILE_EXCL)
+            else closeSync(openSync(tmp, 'wx', mode | 0o200))
+            const fd = openAt(tmp, true, constants.O_RDONLY)
+            try {
+                fchmodSync(fd, mode | 0o200)
+            } finally {
+                closeSync(fd)
+            }
+        } catch (e) {
+            if ((e as NodeJS.ErrnoException).code === 'ENOSPC') throw e
+            return overwrite(name)
+        }
+        overwrite(tmp, mode)
+        if (!existsSync(name)) throw gone()
+        renameWithRetrySync(tmp, name)
+        syncDirSync(name)
+    } finally {
+        unlinkTmp(tmp)
     }
 }
 
@@ -146,9 +265,9 @@ async function syncDir(file: string): Promise<void> {
 export async function createFileAtomic(
     file: string,
     data: string | Uint8Array,
-    opts: { mode?: number } = {},
+    opts: { mode?: number; check?: CheckOptions } = {},
 ): Promise<boolean> {
-    checkOutsideWrite(file, { replaces: true, own: true })
+    if (worksForAgent()) return atChecked(file, opts.check ?? OWN, at => createHere(at, data, { mode: opts.mode }))
     const tmp = tmpPath(file)
     try {
         await writeTmp(tmp, data, { ...opts, sync: true })
@@ -177,7 +296,7 @@ export async function writeFileAtomic(
     data: string | Uint8Array,
     opts: AtomicWriteOptions = {},
 ): Promise<void> {
-    checkOutsideWrite(file, { replaces: true, own: true })
+    if (worksForAgent()) return writeFileAtomicSync(file, data, opts)
     const tmp = tmpPath(file)
     try {
         await writeTmp(tmp, data, opts)
@@ -221,9 +340,13 @@ const gone = () => createError('ENOENT', 'moved or deleted while it was being sa
 export async function replaceFileAtomic(
     file: string,
     data: string | Uint8Array,
-    opts: { mustExist?: boolean; mode?: number } = {},
+    opts: { mustExist?: boolean; mode?: number; check?: CheckOptions } = {},
 ): Promise<void> {
-    checkOutsideWrite(file, { own: true })
+    if (worksForAgent()) {
+        const stood = atChecked(file, opts.check ?? { own: true }, (at, stands) => stands && (replaceKeeping(at, data, opts), true))
+        // a place outside every vault, which only the person's own setup names
+        if (stood) return
+    }
     const old = await stat(file).catch(e => {
         if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
         throw e

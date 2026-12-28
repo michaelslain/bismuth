@@ -81,7 +81,7 @@ describe('bismuth links', () => {
     })
 
     test('an agent lists and accepts as if hidden notes were not there; the owner\'s list has no such row', async () => {
-        const visible = { 'index.md': '[[Zed]]\n', 'b.md': '[[index]]\n', 'alone.md': 'hello\n' }
+        const visible = { '.settings': '', 'index.md': '[[Zed]]\n', 'b.md': '[[index]]\n', 'alone.md': 'hello\n' }
         const hid = '---\nvisibility: hidden\n---\nsecret [[alone]]\n'
         const id = linkProblemId('index.md', 'Zed')
         const answers: unknown[] = []

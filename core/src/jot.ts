@@ -5,9 +5,10 @@
 // The bullet is appended to the file, never written back as part of the whole note: a jot arrives
 // while the note may be open and being saved elsewhere, and rewriting a copy read a moment earlier
 // would drop whatever landed in between.
-import { closeSync, constants, fstatSync, mkdirSync, openSync, readSync, writeSync } from 'node:fs'
+import { closeSync, constants, fstatSync, mkdirSync, readSync, writeSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { dirname } from 'node:path'
+import { atChecked, openAt } from './checkedWrite'
 import { createError } from './error'
 import { listMarkdown, resolveInVault } from './files'
 import { jotBullet, jotNoteText, jotTitle } from './jotText'
@@ -99,22 +100,28 @@ export async function saveJotNote(root: string, folder: string, text: string, at
 export function appendJot(root: string, rel: string, text: string, at?: Date): void {
     refuseEmpty(text)
     const full = resolveInVault(root, rel)
-    checkOutsideWrite(full)
+    checkOutsideWrite(full, { ahead: true })
     mkdirSync(dirname(full), { recursive: true })
-    const fd = openSync(full, constants.O_RDWR | constants.O_APPEND | constants.O_CREAT, 0o644)
-    try {
-        const { size } = fstatSync(fd)
-        const last = Buffer.alloc(1)
-        const midLine = size > 0 && readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== 0x0a
-        // A note written with CRLF line ends keeps them.
-        const head = Buffer.alloc(Math.min(size, 4096))
-        const crlf = readSync(fd, head, 0, head.length, 0) > 0 && head.includes('\r\n')
-        const bullet = `${midLine ? '\n' : ''}${jotBullet(text, at)}`
-        // One write, so the whole bullet lands together.
-        const bytes = Buffer.from(crlf ? bullet.replace(/\n/g, '\r\n') : bullet)
-        let done = 0
-        while (done < bytes.length) done += writeSync(fd, bytes, done)
-    } finally {
-        closeSync(fd)
-    }
+    atChecked(full, {}, (name, stands) => {
+        const fd = openAt(name, stands, constants.O_RDWR | constants.O_APPEND | constants.O_CREAT, 0o644)
+        try {
+            appendBullet(fd, text, at)
+        } finally {
+            closeSync(fd)
+        }
+    })
+}
+
+function appendBullet(fd: number, text: string, at?: Date): void {
+    const { size } = fstatSync(fd)
+    const last = Buffer.alloc(1)
+    const midLine = size > 0 && readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== 0x0a
+    // A note written with CRLF line ends keeps them.
+    const head = Buffer.alloc(Math.min(size, 4096))
+    const crlf = readSync(fd, head, 0, head.length, 0) > 0 && head.includes('\r\n')
+    const bullet = `${midLine ? '\n' : ''}${jotBullet(text, at)}`
+    // One write, so the whole bullet lands together.
+    const bytes = Buffer.from(crlf ? bullet.replace(/\n/g, '\r\n') : bullet)
+    let done = 0
+    while (done < bytes.length) done += writeSync(fd, bytes, done)
 }

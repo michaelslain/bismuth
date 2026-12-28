@@ -18,6 +18,7 @@ import {
 import { parseFrontmatter } from '../lib/frontmatter'
 import { isOwner } from '../lib/owner'
 import type { VaultContext } from '../lib/config.ts'
+import { mayWriteIn } from '../lib/ownFolder.ts'
 import { isStrayLink } from '../../../core/src/strayLink.ts'
 import { writeKeptTrigger } from '../../../core/src/writeTrigger.ts'
 import {
@@ -59,7 +60,8 @@ export interface PageState {
 
 const runningPages = new Set<string>()
 
-const writePageState = async (ctx: VaultContext, slug: string, state: PageState) => writeState(ctx.root, slug, state)
+const writePageState = async (ctx: VaultContext, slug: string, state: PageState) =>
+    writeState(ctx.root, slug, state, real => mayWriteIn(ctx, real))
 
 /** Trim a session's result down to a short sidecar note — the inbox UI shows this at a glance,
  *  not the full transcript. */
@@ -83,7 +85,7 @@ export async function processPageTriggers(
     if (isKeptUnknown(ctx.root, PAGE_STATE)) return
     await drainSidecarTriggers(
         ctx,
-        ctx.pageTriggerDir,
+        { state: ctx.pageStateDir, triggers: ctx.pageTriggerDir },
         runningPages,
         deps.owner ?? isOwner,
         slug => preparePage(ctx, slug, deps),

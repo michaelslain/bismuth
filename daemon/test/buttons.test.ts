@@ -1,12 +1,14 @@
 import { test, expect, afterEach } from 'bun:test'
-import { lstatSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from 'node:fs'
+import { lstatSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { processButtonTriggers, recoverInterruptedButtons } from '../src/daemon/buttons'
+import { allowAlways, outsideWritesFile } from '../../core/src/outsideWriteStore'
 import { vaultPaths } from '../src/lib/config'
 
 const made: string[] = []
 afterEach(() => {
+    rmSync(outsideWritesFile(), { force: true })
     for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true })
 })
 
@@ -159,7 +161,7 @@ test('a link in place of the state folder: nothing in it is run, recovered or wr
     expect(JSON.parse(readFileSync(theirs, 'utf-8'))).toEqual(state())
 })
 
-test('a press waits while the state folder is a link outside the vault and .settings cannot be read', async () => {
+test('a press waits while the state folder is a link outside the vault, until the person allows it and .settings can be read', async () => {
     const ctx = setup()
     const mine = mkdtempSync(join(tmpdir(), 'bismuth-buttons-'))
     made.push(mine)
@@ -172,6 +174,9 @@ test('a press waits while the state folder is a link outside the vault and .sett
     await run()
     expect(existsSync(join(ctx.buttonTriggerDir, 'k'))).toBe(true)
     writeFileSync(join(ctx.root, '.settings'), '')
+    await run()
+    expect(existsSync(join(ctx.buttonTriggerDir, 'k'))).toBe(true)
+    allowAlways(ctx.root, realpathSync(mine), true)
     await run()
     expect(await settled(ctx, 'k')).toMatchObject({ status: 'done' })
 })

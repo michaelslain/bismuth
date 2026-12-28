@@ -8,7 +8,6 @@
 // HEADING SCALE both track the vault's own editor.lineHeight/appearance.editorFontSize (see
 // buildPaletteOverride below), so a note's typography matches the app; colour and body font
 // still fall back to DEFAULT_PALETTE, since there is no DOM here to resolve the live theme from.
-import { writeFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import type { CommandMap } from '../types'
 import { flag, bool, positionals, requireVault, fail, out } from '../args'
@@ -33,6 +32,7 @@ import {
     chromeScale,
 } from '../../../app/src/export/exportTheme'
 import { readSettings } from '../../../core/src/settings'
+import { writeChecked } from '../../../core/src/checkedWrite'
 import { checkOutsideWrite } from '../../../core/src/outsideWrite'
 import { followTextSize, rowPx, textSizeOf } from '../../../core/src/theme/textSize'
 import {
@@ -221,14 +221,13 @@ async function run(args: string[]): Promise<void> {
     // computed name. Unreachable today for the app-only png/pdf-of-notes paths above (they throw
     // before producing bytes), kept for when a headless PNG rasterizer lands.
     if (res.files && res.files.length > 1) {
-        checkOutsideWrite(res.files.map(f => f.filename))
-        for (const f of res.files) writeFileSync(f.filename, f.bytes)
+        checkOutsideWrite(res.files.map(f => f.filename), { ahead: true })
+        for (const f of res.files) writeChecked(f.filename, f.bytes)
         out(`wrote ${res.files.map(f => f.filename).join(', ')}`, args)
         return
     }
     const outPath = flag(args, 'out') ?? res.filename
-    checkOutsideWrite(outPath)
-    writeFileSync(outPath, res.bytes)
+    writeChecked(outPath, res.bytes)
     out(`wrote ${outPath}`, args)
 }
 

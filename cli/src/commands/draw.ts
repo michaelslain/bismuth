@@ -1,5 +1,5 @@
 import { besidePages } from '../../../core/src/pdfPagesSave'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import type { CommandMap } from '../types'
 import {
     BOOLEAN_FLAGS,
@@ -24,7 +24,7 @@ import {
 } from '../../../core/src/pdfHighlightStore'
 import { agentDenyEntries, isDeniedPath } from '../../../core/src/visibilityFilter'
 import { createError } from '../../../core/src/error'
-import { checkOutsideWrite } from '../../../core/src/outsideWrite'
+import { writeChecked } from '../../../core/src/checkedWrite'
 import { markQuotesOnPage } from '../../../core/src/bookMarks'
 import { readTranscript } from '../../../core/src/transcript'
 
@@ -48,8 +48,7 @@ export async function renderDrawFile(
         ? await renderDocToPdf(doc, theme)
         : await renderDocToPng(doc, theme)
     const outPath = flag(args, 'out') ?? `${file}.${pdf ? 'pdf' : 'png'}`
-    checkOutsideWrite(outPath)
-    writeFileSync(outPath, bytes)
+    writeChecked(outPath, bytes)
     out(`wrote ${outPath}`, args)
 }
 

@@ -42,7 +42,8 @@ import { CRON_TEMPLATES, cronFileText } from './cronTemplates'
 import { writeTrigger } from './writeTrigger'
 import { SETTINGS_FILE } from './settings'
 import { AppError } from './error'
-import { checkOutsideWrite } from './outsideWrite'
+import { atChecked, writeChecked } from './checkedWrite'
+import { checkOutsideWrite, type CheckOptions } from './outsideWrite'
 
 export { daemonMachineDir, registeredVaultRoots } from './vaultRegistry'
 
@@ -804,6 +805,9 @@ function resolveDaemonFile(dir: string, name: string): string | null {
     return null
 }
 
+/** These commands are the ones that keep the definitions of processes, which every other writer of an agent is
+ *  refused (outsideWrite.ts). */
+const KEEPS: CheckOptions = { keeps: true }
 
 /** Flip the `enabled` frontmatter of a cron/process `*.md`, preserving the rest of the
  *  file (comments, key order, body). Returns the resolved file basename. Throws
@@ -824,14 +828,15 @@ function setEnabled(
     // an agent can leave a link among the crons, not among the processes
     if (subdir === 'crons' && isStrayLink(dirname(home), `.daemon/crons/${base}.md`))
         throw new AppError('EINVAL', `the file of cron "${name}" is a link to another file in the vault`, 409)
-    checkOutsideWrite(file)
+    checkOutsideWrite(file, KEEPS)
     const md = readFileSync(file, 'utf8')
     // A cron's line is edited textually so a seeded cron (dream) still hashes as stock afterwards.
-    writeFileSync(
+    writeChecked(
         file,
         subdir === 'crons'
             ? withEnabled(md, enabled)
             : setFrontmatterKey(md, 'enabled', enabled),
+        KEEPS,
     )
     return base
 }
@@ -944,14 +949,14 @@ function createDaemonFile(
     }
     const dir = join(home, subdir)
     const file = join(dir, `${slug}.md`)
-    checkOutsideWrite(file, { replaces: true })
+    checkOutsideWrite(file, { ...KEEPS, replaces: true })
     mkdirSync(dir, { recursive: true })
     const body = placeholderBody(subdir === 'crons' ? 'cron' : 'process', name)
     try {
-        writeFileSync(
+        writeChecked(
             file,
             `---\n${buildFrontmatterLines().join('\n')}\n---\n\n${body}`,
-            { flag: 'wx' },
+            { ...KEEPS, replaces: true, flag: 'wx' },
         )
     } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
@@ -998,7 +1003,7 @@ export function createCronFromTemplate(
     if (resolveDaemonFile(dir, t.name) || resolveDaemonFile(dir, t.id))
         throw new AppError('EEXIST', `Cron "${t.name}" already exists`, 409)
     try {
-        writeFileSync(join(dir, `${t.id}.md`), cronFileText(t, new Date()), { flag: 'wx' })
+        writeChecked(join(dir, `${t.id}.md`), cronFileText(t, new Date()), { replaces: true, flag: 'wx' })
     } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'EEXIST')
             throw new AppError('EEXIST', `Cron "${t.name}" already exists`, 409)
@@ -1035,8 +1040,7 @@ export function deleteCron(name: string, home: string): void {
     const runningMap = readJsonObj(join(dir, '.running.json'))
     if (runningMap[fm])
         throw new AppError('EBUSY', `Cron "${name}" is running`, 409)
-    checkOutsideWrite(join(dir, `${base}.md`), { replaces: true })
-    unlinkSync(join(dir, `${base}.md`))
+    atChecked(join(dir, `${base}.md`), { ...KEEPS, replaces: true }, at => unlinkSync(at))
 }
 
 /**
@@ -1048,7 +1052,6 @@ export function deleteProcess(name: string, home: string): void {
     const dir = join(home, 'processes')
     const base = resolveDaemonFile(dir, name)
     if (!base) throw new AppError('ENOENT', `Process "${name}" not found`, 404)
-    checkOutsideWrite(join(dir, `${base}.md`), { replaces: true })
-    unlinkSync(join(dir, `${base}.md`))
+    atChecked(join(dir, `${base}.md`), { ...KEEPS, replaces: true }, at => unlinkSync(at))
     writeTrigger(dir, base)
 }
