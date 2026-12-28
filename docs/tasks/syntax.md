@@ -153,9 +153,9 @@ Check the box in the editor, click a task row in a tasks view, drag its card to 
 - [x] buy milk [done 2026-05-27]     becomes   - [ ] buy milk
 ```
 
-The box in the note editor writes a recurring task's fresh copy too, and one undo takes the whole edit back. It leaves `[done <date>]` alone: it neither adds one nor removes one, and the bullet stays as typed.
+The box in the note editor writes the same words: `[done <today>]` goes on when a task becomes done and comes off for any other status, and a recurring task gets its fresh copy. One undo takes the whole edit back. Bullets stay as typed, the fresh copy's included.
 
-Everywhere else the bullet is always rewritten to `-`, indentation and CRLF line endings are kept, and an `in-progress` or `cancelled` task counts as not done, so toggling it completes it.
+A task view, the calendar and `bismuth task toggle` rewrite the bullet to `-`. Indentation and CRLF line endings are kept, and an `in-progress` or `cancelled` task counts as not done, so toggling it completes it.
 
 A recurring task spawns its next copy only when it goes from open to done or cancelled, and at least one of `due`, `scheduled` or `start` moves forward. Changing a done task to cancelled, or the reverse, spawns nothing. A recurring task with no such date, or with an unrecognised rule, just completes or cancels. Completing this line on 2026-06-10:
 
@@ -180,7 +180,9 @@ Dragging a task chip to another day in the calendar's tasks register rewrites ex
 
 ### Edit, delete and move a task
 
-Task rows in the app edit through the HTTP task routes, which rewrite only the targeted line or item:
+A tick, a status pick, a drag to another day and the task editor in the app find the task in its note by the words the row holds, so a task whose line has moved is still found. The write is checked against the text it was read from, and is made again on the new text if the note changed in between. A task that reads exactly like others in its note is found by its place among them. When the task is not there any more, or the number of lines that read like it has changed, nothing is written and a message says so.
+
+Scripts edit task lines through the HTTP task routes, which rewrite only the targeted line or item and take a line number. The app uses `/tasks/move` to move a task to another note and `/tasks/create` to add one.
 
 | Route | Effect |
 |---|---|
@@ -248,7 +250,9 @@ The task grammar is split across small pure modules that the backend, the editor
 | `core/src/tasks.ts` | `archiveResolvedTasks` and the vault scans |
 | `core/src/taskEdit.ts`, `core/src/taskCreate.ts` | line edit, item removal, and appending a new task |
 | `app/src/editor/taskBox.ts` | what the box in the note editor writes |
-| `app/src/editor/taskFold.ts` | the `N completed` fold |
+| `app/src/editor/taskFold.ts` | the `N completed` fold and the sink in the editor |
+| `app/src/bases/taskCancel.ts` | finding a row's task line in its note, the checked write, and cancel with undo |
+| `app/src/bases/taskEditSave.ts` | what the task editor writes and deletes |
 | `app/src/bases/taskWrite.ts` | the same toggle and rollover rules for a task stored as a base row |
 
 ### Field matching
@@ -263,9 +267,11 @@ The editor marks each recognised field as a chip over the literal bracket text, 
 
 ### Toggle write-back
 
-`POST /tasks/toggle` runs `applyTaskToggle`: it toggles or sets the target line, then runs `reorderTaskBlocks` over the whole note. The in-process mobile backend and `bismuth task toggle` call the same `applyTaskToggle`. A task line also loses a hand-typed `✅ YYYY-MM-DD` done marker when it is reopened, and completing a line that already carries one does not add a second done date.
+`applyTaskToggle` toggles or sets the target line, then runs `reorderTaskBlocks` over the whole note. `POST /tasks/toggle`, on the server and in the in-process mobile backend, `bismuth task toggle` and the app's task rows all call it. A task line also loses a hand-typed `✅ YYYY-MM-DD` done marker when it is reopened, and completing a line that already carries one does not add a second done date.
 
-The in-editor checkbox edits the buffer rather than calling the route. `setTaskBox` in `taskBox.ts` builds one transaction: the box character, the next occurrence from `nextOccurrenceLine`, and the sink from `reorderAroundLine` in `taskFold.ts` for the block containing the edited line. A page that is only read (an inbox message, a chat reply) ignores a click on its boxes.
+A task row in the app does not call the route. `rewriteNoteTask` (`taskCancel.ts`) reads the note, finds the line with `noteTaskLine` (the row's line when it still reads the same, otherwise the only line that does) and saves through `PUT /file` with `baseText`, trying again on a conflict.
+
+The in-editor checkbox edits the buffer. `setTaskBox` in `taskBox.ts` builds one transaction: the box character, the line's words from `setTaskLineStatus`, the next occurrence under the line's own bullet, and the sink from `reorderAroundLine` in `taskFold.ts` for the block containing the edited line. A page that is only read (an inbox message, a chat reply) ignores a click on its boxes.
 
 ### The Task shape
 
@@ -282,6 +288,7 @@ The in-editor checkbox edits the buffer rather than calling the route. `setTaskB
 | `tags` | string[] | tags without the `#` |
 | `due`, `scheduled`, `start`, `done`, `created`, `cancelled` | string, optional | ISO dates, present only when the field is on the line |
 | `recurrence` | string, optional | the rule, for example `every week` |
+| `twin` | object, optional | `{nth, of, above, below}`: which of the note's `of` lines with exactly this text it is, counted from 0, and the nearest lines with text above and below it; absent when no other line reads the same |
 
 `path` and `line` together identify the line for write-back. `collectVaultTasks` scans every markdown file, and `collectTasksFromPaths` scans a set of paths for a scoped `source: tasks` with `from:`. A scanned checkbox task and a task stored in a base's body both project to the same `Row` shape in `core/src/bases/taskRow.ts`.
 
@@ -289,4 +296,4 @@ The in-editor checkbox edits the buffer rather than calling the route. `setTaskB
 
 `runTaskMigration` in `core/src/taskMigrateRun.ts` runs once after the vault opens in the desktop and dev app. It scans, takes a local git snapshot, then rewrites; if the snapshot fails, nothing is rewritten. The report is served at `GET /tasks/migration`. `BISMUTH_NO_TASK_MIGRATE=1` skips the pass. The conversion itself is `migrateContent` in `core/src/taskMigrate.ts`, the same function `bismuth task migrate` calls.
 
-Source: `core/src/taskParse.ts`, `core/src/taskFields.ts`, `core/src/taskReorder.ts`, `core/src/taskStatus.ts`, `core/src/tasks.ts`, `core/src/taskEdit.ts`, `core/src/taskCreate.ts`, `core/src/taskMigrate.ts`, `core/src/taskMigrateRun.ts`, `core/src/bases/taskRow.ts`, `app/src/editor/taskFold.ts`, `app/src/editor/taskComplete.ts`, `app/src/bases/taskWrite.ts`, `cli/src/commands/task.ts`
+Source: `core/src/taskParse.ts`, `core/src/taskFields.ts`, `core/src/taskReorder.ts`, `core/src/taskStatus.ts`, `core/src/tasks.ts`, `core/src/taskEdit.ts`, `core/src/taskCreate.ts`, `core/src/taskMigrate.ts`, `core/src/taskMigrateRun.ts`, `core/src/bases/taskRow.ts`, `app/src/editor/taskBox.ts`, `app/src/editor/taskFold.ts`, `app/src/editor/taskComplete.ts`, `app/src/bases/taskWrite.ts`, `app/src/bases/taskCancel.ts`, `app/src/bases/taskEditSave.ts`, `cli/src/commands/task.ts`

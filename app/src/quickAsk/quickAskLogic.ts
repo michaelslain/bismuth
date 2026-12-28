@@ -1,5 +1,6 @@
 // app/src/quickAsk/quickAskLogic.ts
 // Pure logic for the quick-ask popover — no framework imports, so it is unit-tested directly.
+import type { ChatSession } from '../chat/chatSession'
 import type { DaemonMood } from '../daemon/daemonCrystalModel'
 import { clamp } from '../math'
 
@@ -261,31 +262,12 @@ export function growKeyframes(delta: number, edge: GrowEdge): Keyframe[] {
     return [{ clipPath: from }, { clipPath: 'inset(0 0 0 0)' }]
 }
 
-export type SendTarget = {
-    setDraft: (v: string) => void
-    send: () => void
-    draft: () => string
-    blocked: () => boolean
-}
+export type ApplyTarget = Pick<ChatSession, 'setPermissionModeLocal' | 'sendText'>
 
-/** Keep trying to send `q` until the session accepts it (its draft clears), it is blocked (setup
- *  error / gate refusal — the popover renders that), or `isLive()` turns false. No retry cap: the
- *  loop is bounded by the popover's lifetime. The first send usually lands while the /chat socket
- *  is still CONNECTING, so `send()` refuses and leaves the draft in place. */
-export function sendWhenOpen(
-    t: SendTarget,
-    q: string,
-    isLive: () => boolean,
-    schedule: (fn: () => void) => void,
-): void {
-    const attempt = (): void => {
-        if (!isLive()) return
-        t.setDraft(q)
-        t.send()
-        if (t.draft().trim() === '' || t.blocked()) return
-        schedule(attempt)
-    }
-    attempt()
+/** Ask the session to make the edit: this turn may write, and what is in its composer stays there. */
+export function sendApply(s: ApplyTarget, notePath: string): void {
+    s.setPermissionModeLocal('acceptEdits')
+    s.sendText(applyMessage(notePath))
 }
 
 /** How far a press may travel and still be a click, px. Past it, it is a drag. */

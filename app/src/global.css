@@ -611,17 +611,15 @@
   --cursor-blink: 1.2s;
   --sheen: calc(8s * var(--motion-scale));          /* wordmark gradient traverse */
 
-  /* Field noise opacity (bismuth-design/ascii/design-system/tokens/ascii.css): the noise
-     layer under a GraphField's rasterized edges. Only consumer is ui/ascii/GraphField.module.css. */
+  /* Field noise opacity (bismuth-design/ascii/design-system/tokens/ascii.css): read by a card
+     cover's noise (bases/CardCover.module.css). The graph canvas draws its own at the same value
+     (NOISE_ALPHA, graph/AsciiGraphRenderer.ts). */
   --field-noise-op: .45;
   /* the largest scale the first-run intro's glyph art is fitted to: a whole number, so the art draws on whole-pixel cells */
   --intro-glyph-scale: 1;
 
-  /* The character grid's cell metrics for the ASCII primitives (Glyph.tsx et al). A shared
-     primitive (Glyph.tsx, consumed well outside the graph) depending on a single feature's
-     stylesheet for its own sizing was the bug this fixed (visual-unification audit §7 wave 0,
-     finding §4.6) — this is the one file every ui/ primitive already side-effect-imported, now
-     folded into the token layer proper. --cell-w/--cell-w-dense stay in global.css's `graph/asciiGraph.css` section: they
+  /* The character grid's cell metrics for the ASCII primitives. Shared geometry, so it sits in the
+     token layer: no primitive takes its sizing from one feature's section. --cell-w/--cell-w-dense stay in global.css's `graph/asciiGraph.css` section: they
      are genuinely graph-specific (the font's own advance width at the graph's --fs-ui), not
      shared geometry. Values unchanged. */
   --cell-h: var(--row-h, 18px);  /* line box = the app's unified row unit */
@@ -1261,7 +1259,7 @@ html[data-highlight-hover], html[data-highlight-hover] * {
    file regardless of how many components actually read it. The ownership map
    (.claude/plans/ui-css-ownership.md) audited all ~80 of them and moved every SINGLE-OWNER class
    into its owning primitive's colocated `<Primitive>.module.css` — Modal, Field, TextInput,
-   Select, EmptyState, Stars, StatusDot, ascii/Glyph, ascii/AsciiTree, ascii/Kbd (partially; see
+   Select, EmptyState, Stars, StatusDot, ascii/AsciiTree, ascii/Kbd (partially; see
    below) all got one. Every class that survives here does so for one of four reasons, not by
    default:
 
@@ -1287,11 +1285,7 @@ html[data-highlight-hover], html[data-highlight-hover] * {
       `--accent-edge`, `--blink`, `--sheen`, `--field-noise-op`, `--cell-h`, `--cell-h-dense`,
       `--bar-icon-gap`, `--bar-icon-size`, `--bar-crumb-gap`) — a token is never chrome regardless
       of its current reader count.
-   3. Classes whose sole real reader is a component OUTSIDE ui.css's 21 declared importers —
-      `.asc-meter`/`.asc-meter-empty` (AsciiMeter.tsx) and `.asc-field`/`.asc-node-label` (+
-      children; GraphField.tsx). Single-owner in shape, exactly like the classes that DID move,
-      but editing those two files was out of this task's declared file scope. Left as a mechanical
-      follow-up, not a design decision.
+   3. `.asc-field`, which graph/AsciiGraphRenderer.ts writes on the graph viewport.
    4. DEAD code, deleted outright rather than moved: `.asc-menurow` (+ its `:hover`/`.active`/
       `.row-kbd` rules) and `.asc-prose`/`.asc-wikilink`/`.asc-tag` — zero consumers anywhere in
       `.tsx`/`.ts`, confirmed by exhaustive grep including comments, stories, `querySelector` and
@@ -1519,36 +1513,9 @@ html[data-highlight-hover], html[data-highlight-hover] * {
    menu/palette recede) DELETED 2026-09-30: the keybinding is now TYPED text owned entirely by
    ui/ascii/Kbd.module.css, and a row asks it to recede with Kbd's `muted` prop. */
 
-/* ── ASCII primitives: tree / meter / field / glyph / node-label ────────────
-   Consumed by AsciiTree / AsciiMeter / GraphField components.
-   .asc-glyph MOVED to ui/ascii/Glyph.module.css and .asc-tree/.asc-tree-row(+:hover/.active)
-   MOVED to ui/ascii/AsciiTree.module.css, both 2026-09-12 (CSS modules migration Task 7) — each
-   was the sole reader of its own rules anywhere in the app.
-   .asc-meter(+.asc-meter-empty) and .asc-field(+pre/.noise/.edges)/.asc-node-label(+.active)
-   STAY here for now: AsciiMeter.tsx and GraphField.tsx are each the sole real reader of their
-   own group (same single-owner shape as the classes that DID move), but neither file is one of
-   ui.css's 21 declared importers, so editing them is out of THIS task's file scope. Mechanical
-   follow-up, not a design decision — see .claude/plans/ui-css-ownership.md. */
-/* font-family is NOT optional here (same as Glyph's own .asc-glyph): the meter is a character
-   grid, and in an inherited proportional font its `.` cells collapse to ~3px while
-   `#` stays wide, so the bar reads as a thin dotted line instead of a meter. */
-.asc-meter { white-space: pre; color: var(--accent); font-family: var(--ui-font-stack); }
-/* Namespaced, not `.empty` — a bare global `.empty` (the empty-pane flex column, since renamed `.empty-pane` in EmptyPane.module.css)
-   would otherwise turn this inline run into a block and break the bar onto 3 lines. */
-.asc-meter .asc-meter-empty { color: var(--faint); }
+/* ── ASCII register: field ──────────────────────────────────────────────────
+   graph/AsciiGraphRenderer.ts writes .asc-field on the graph viewport. */
 .asc-field { position: relative; overflow: hidden; background: var(--graph-bg); }
-.asc-field pre { position: absolute; left: 0; top: 0; margin: 0; white-space: pre; }
-.asc-field .noise { color: var(--faint); opacity: var(--field-noise-op); }
-.asc-field .edges { color: var(--accent); text-shadow: var(--glow-accent); }
-.asc-node-label {
-  position: absolute;
-  font-size: var(--fs-ui);
-  background: var(--bg);
-  padding: 1px var(--sp-2);
-  border: var(--rule);
-  white-space: nowrap;
-}
-.asc-node-label.active { color: var(--accent); border-color: var(--accent); text-shadow: var(--glow-text); }
 
 
 /* ============================================================================
@@ -2307,14 +2274,11 @@ html[data-highlight-hover], html[data-highlight-hover] * {
    (asciiGrid.ts), so uiFontSize moves the CSS grid consumers, not the graph field. An unregistered
    custom property reads back through getPropertyValue as the unresolved calc() string — resolve it
    via an element's measured width, never parseFloat.
-   --cell-h / --cell-h-dense (the line-box height — the app's unified row unit, and Glyph.tsx's
-   own dense cell) MOVED to ui/ui.css 2026-08-27 (visual-unification audit §7 wave 0, finding
-   §4.6): they are shared-primitive geometry (Glyph.tsx is consumed well outside the graph), not
-   something the graph field itself owns, so a shared primitive depending on this feature
-   stylesheet for its sizing was the bug. Values unchanged. */
+   --cell-h / --cell-h-dense (the line-box height, the app's unified row unit) are shared
+   geometry the graph field does not own, so they sit in the token layer. */
 :root {
   --cell-w: calc(var(--fs-ui) * 6.3 / 11.5); /* advance width, scaled from --fs-ui: 6.3px at the 11.5px default */
-  --cell-w-dense: 4.2px;         /* advance width at 7px — Glyph.tsx's own dense cell (unrelated primitive, not used by the graph field) */
+  --cell-w-dense: 4.2px;         /* advance width at 7px (not used by the graph field) */
 }
 
 /* ── The field ───────────────────────────────────────────────────────────── */

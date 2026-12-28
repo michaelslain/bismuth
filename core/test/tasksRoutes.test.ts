@@ -34,6 +34,16 @@ test('/tasks/move appends the block to the destination and removes it from the s
     )
 })
 
+test('/tasks/move and /tasks/delete take a child code block whole', async () => {
+    const task = '- [ ] a\n\t```\n\tx\n\nunindented\n\t```\n'
+    const vault = makeVault({ 'a.md': `${task}- [ ] b\n`, 'b.md': '', 'c.md': `${task}- [ ] b\n` })
+    await post(vault, '/tasks/move', { path: 'a.md', line: 0, to: 'b' })
+    expect(await readNote(vault, 'a.md')).toBe('- [ ] b\n')
+    expect(await readNote(vault, 'b.md')).toBe(task)
+    await post(vault, '/tasks/delete', { path: 'c.md', line: 0 })
+    expect(await readNote(vault, 'c.md')).toBe('- [ ] b\n')
+})
+
 test('two moves running opposite ways both finish', async () => {
     const vault = makeVault({ 'a.md': '- [ ] from a\n', 'b.md': '- [ ] from b\n' })
     await Promise.all([

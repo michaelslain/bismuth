@@ -39,8 +39,8 @@ export const inlineTheme: ThemeSpec = {
     // bases/FlipCard.module.css) —
     // NOT on the all-mono UI chrome. Keep all mono regions (inline code, blocks,
     // frontmatter, tables) on it in case a future theme reintroduces the mismatch.
-    // Inline code + the same inline-code marks rendered inside a table cell (inlineMarkdown.ts
-    // emits a native <code>): byte-identical styling, so they share one rule.
+    // Inline code + the same inline-code marks rendered inside a table cell (which
+    // hold a native <code>): byte-identical styling, so they share one rule.
     // Inline code + code blocks read the user's chosen UI font (var(--ui-font-stack), not the
     // fixed Xenon-only MONO_FONT) on --surface-2, per the ASCII redesign's flat register.
     // SIZE lives in global.css (--fs-rel-code), with every other mono-in-prose size.

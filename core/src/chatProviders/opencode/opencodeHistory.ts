@@ -2,7 +2,7 @@
 // opencode chats in the chat history beside Claude Code's: list a vault's opencode sessions, search
 // their text, and delete them with the same undo window Claude chats get. Reads go through the
 // shared opencode 2 server (`GET /api/session?directory=…`); an opencode 1 install or no opencode
-// lists nothing. A deleted session waits CHAT_TRASH_MS before opencode deletes it, hidden from the
+// lists nothing. A deleted session waits CHAT_TRASH_TTL_MS before opencode deletes it, hidden from the
 // list meanwhile, so `restore` can put it back; a restart inside that window leaves it undeleted.
 import { whichBinary } from '../../claudeWhich'
 import { SearchTexts } from '../../chat/searchTexts'
@@ -11,9 +11,7 @@ import { opencodeServerForVault } from './opencode'
 import { ensureOpencodeServer } from './opencodeServer'
 import type { OpencodeV2Client } from './opencodeV2Client'
 import { translateOpencodeSessionMessages } from './opencodeTranslate'
-
-/** How long a deleted opencode chat can be restored, matching the Claude chat trash. */
-export const OPENCODE_TRASH_MS = 10 * 60 * 1000
+import { undoableTrash } from '../undoableTrash'
 
 /** An opencode session id: what tells a history id apart from a Claude Code session's UUID. */
 export function isOpencodeSessionId(id: string): boolean {
@@ -54,7 +52,9 @@ export function opencodeChatRow(raw: unknown): OpencodeChatRow | null {
     }
 }
 
-const trash = new Map<string, ReturnType<typeof setTimeout>>()
+const deleted = undoableTrash(isOpencodeSessionId, id =>
+    v2Server().then(s => s?.client.deleteSession(id)),
+)
 
 /** The server that lists a vault's chats: confined for that vault when it hides files, since
  *  opencode loads the directory's plugins. A chat id alone names no directory (`cwd` omitted), so
@@ -71,11 +71,11 @@ async function v2Server(cwd?: string) {
 /** The newest `limit` chats started in `cwd` as opencode's own records beside their history rows,
  *  minus those waiting in the trash. */
 async function sessionsWithRows(client: OpencodeV2Client, cwd: string, limit: number) {
-    const raw = await client.sessions(cwd, limit + trash.size)
+    const raw = await client.sessions(cwd, limit + deleted.pending.size)
     return raw
         .flatMap(session => {
             const row = opencodeChatRow(session)
-            return row && !trash.has(row.sessionId) ? [{ session, row }] : []
+            return row && !deleted.pending.has(row.sessionId) ? [{ session, row }] : []
         })
         .slice(0, limit)
 }
@@ -187,28 +187,10 @@ export async function searchOpencodeChats(
 
 /** Delete opencode chats after the trash window; returns the ids taken. */
 export function trashOpencodeChats(ids: string[]): string[] {
-    const taken = ids.filter(isOpencodeSessionId)
-    for (const id of taken) {
-        clearTimeout(trash.get(id))
-        const timer = setTimeout(() => {
-            trash.delete(id)
-            void v2Server()
-                .then(s => s?.client.deleteSession(id))
-                .catch(() => {})
-        }, OPENCODE_TRASH_MS)
-        // A pending delete never keeps a process alive on its own.
-        ;(timer as { unref?: () => void }).unref?.()
-        trash.set(id, timer)
-    }
-    return taken
+    return deleted.trash(ids)
 }
 
 /** Take opencode chats back out of the trash; returns the ids restored. */
 export function restoreOpencodeChats(ids: string[]): string[] {
-    const back = ids.filter(id => trash.has(id))
-    for (const id of back) {
-        clearTimeout(trash.get(id))
-        trash.delete(id)
-    }
-    return back
+    return deleted.restore(ids)
 }

@@ -67,6 +67,7 @@ import {
     setActiveTableEffect,
     notePathFacet,
 } from './tableState'
+import { takesEdits } from './columnHost'
 import {
     renderCellBlockHtml,
     upgradeCellEmbeds,
@@ -756,6 +757,8 @@ export function insertEmbedsInTableCell(
     embeds: string[],
 ): boolean {
     if (embeds.length === 0) return false
+    // Taken, and nothing written: false would have the caller put the embed in the note's body.
+    if (!takesEdits(view.state)) return true
     const doc = view.state.doc
     const { blocks } = groupTableBlocks(doc)
     const block = blocks.find(
@@ -831,11 +834,28 @@ function openCellWikilink(view: EditorView, raw: string): void {
     openNote(wikilinkOpenPath(target, resolved), heading)
 }
 
+type WrapWithEdit = HTMLElement & { _flush?: () => void }
+
+/** Draw mode turns editing off, which rebuilds each table without its cell editors: what was typed in
+ *  one is read before that rebuild, and written once the update is over. */
+export const tableEditFlush = ViewPlugin.fromClass(
+    class {
+        update(u: ViewUpdate): void {
+            if (!takesEdits(u.startState) || takesEdits(u.state)) return
+            for (const wrap of u.view.contentDOM.querySelectorAll<WrapWithEdit>('.cm-table-wrap')) {
+                // a side by side column flushes its own
+                if (wrap.closest('.cm-content') === u.view.contentDOM) wrap._flush?.()
+            }
+        }
+    },
+)
+
 export class TableWidget extends WidgetType {
     constructor(
         private readonly cells: string[][],
         private readonly aligns: Align[],
         private readonly notePath: string | null = null,
+        private readonly readOnly = false,
     ) {
         super()
     }
@@ -859,8 +879,9 @@ export class TableWidget extends WidgetType {
     // cursor move elsewhere) keeps the existing DOM, preserving any in-progress edit.
     eq(other: TableWidget): boolean {
         return (
+            this.readOnly === other.readOnly &&
             serializeTable(this.cells, this.aligns) ===
-            serializeTable(other.cells, other.aligns)
+                serializeTable(other.cells, other.aligns)
         )
     }
 
@@ -871,10 +892,32 @@ export class TableWidget extends WidgetType {
         root: HTMLElement,
         transform?: (g: TableGrid) => TableGrid | void,
     ): void {
+        // The last defence: nothing typed or clicked reaches the text of a page that is only shown.
+        if (!takesEdits(view.state)) return
+        const range = currentRange(view, root)
+        if (range) this.write(view, range, readGrid(root), transform)
+    }
+
+    // Keep what a cell holds when the view stops taking edits under it (tableEditFlush).
+    private flush(view: EditorView, root: HTMLElement): void {
         const range = currentRange(view, root)
         if (!range) return
+        const cells = readGrid(root)
+        const source = view.state.sliceDoc(range.from, range.to)
+        queueMicrotask(() => {
+            if (view.state.sliceDoc(range.from, range.to) === source)
+                this.write(view, range, cells)
+        })
+    }
+
+    private write(
+        view: EditorView,
+        range: { from: number; to: number },
+        cells: string[][],
+        transform?: (g: TableGrid) => TableGrid | void,
+    ): void {
         let grid: TableGrid = {
-            cells: readGrid(root),
+            cells,
             aligns: this.aligns.slice(),
             merges: storedMerges(this.notePath, this.cells),
             widths: storedWidths(this.notePath, this.cells),
@@ -1147,11 +1190,11 @@ export class TableWidget extends WidgetType {
         let infinity = visual?.infinity ?? false
         let merges = normalizeMergeRegions(visual?.merges ?? [], rowCount, cols)
         root.classList.add('cm-table-compact')
-        // A table in a read-only view (a chat message) is text to read: it takes no `+` bars and no
-        // reorder grips, which would edit it. The grips also toggle classes as the pointer crosses a
-        // column or row, and any DOM change inside the view during a drag makes CodeMirror collapse
-        // the selection the browser is drawing.
-        const readOnly = view.state.readOnly
+        // A table in a view that takes no edits (a chat or inbox message, draw mode) is text to read:
+        // it takes no `+` bars and no reorder grips, which would edit it. The grips also toggle
+        // classes as the pointer crosses a column or row, and any DOM change inside the view during a
+        // drag makes CodeMirror collapse the selection the browser is drawing.
+        const readOnly = this.readOnly
         root.classList.toggle('cm-table-readonly', readOnly)
         root.classList.toggle('cm-table-infinity', infinity)
 
@@ -1424,6 +1467,11 @@ export class TableWidget extends WidgetType {
             this.commit(view, root)
         })
 
+        ;(root as WrapWithEdit)._flush = () => {
+            if (root.querySelector('[data-cell][data-editing="1"]'))
+                this.flush(view, root)
+        }
+
         // Add-row / add-column `+` bars along the bottom and right edges (Notion-style),
         // shown on hover. `fit-content` on the wrap keeps them flush against the table.
         if (!readOnly) {
@@ -1464,7 +1512,9 @@ export class TableWidget extends WidgetType {
                 if (!dtHasFiles(de.dataTransfer)) return
                 e.preventDefault()
                 e.stopPropagation()
-                if (de.dataTransfer) de.dataTransfer.dropEffect = 'copy'
+                // Still taken when nothing may change, or the browser opens the file itself.
+                if (de.dataTransfer)
+                    de.dataTransfer.dropEffect = readOnly ? 'none' : 'copy'
             },
             true,
         )
@@ -1476,6 +1526,7 @@ export class TableWidget extends WidgetType {
                     ? Array.from(de.dataTransfer.files)
                     : []
                 if (files.length === 0) return // not a file drop — let text-drop fall through
+                if (readOnly) return e.preventDefault()
                 const target = tableCellDropTarget(view, de.target)
                 if (!target) return // drop wasn't over a cell — leave it to the normal handler
                 e.preventDefault()
@@ -1737,7 +1788,7 @@ export class TableWidget extends WidgetType {
         // still re-focuses. Re-focusing a cell also unfocuses the outer editor, clearing any
         // full-height "big caret" CM parked on the atomic widget range (#62 report 2). One-shot; a fast
         // user click that already entered a cell wins (we skip if any cell is mid-edit).
-        if (pendingCellFocus) {
+        if (pendingCellFocus && !readOnly) {
             const want = pendingCellFocus
             const claim = (): void => {
                 if (!pendingCellFocus) return // already claimed by another rebuilt widget
@@ -1885,7 +1936,8 @@ export class TableWidget extends WidgetType {
                 separatorBefore: true,
                 onSelect: () => {
                     const range = currentRange(view, root)
-                    if (!range) return
+                    // the menu may have outlived the view's edits
+                    if (!range || !takesEdits(view.state)) return
                     // Reclaim focus before dispatching (see commitFocused above) so a Cmd+Z right after
                     // this click reaches CM's history and restores the table in that ONE undo step.
                     view.focus()
@@ -1911,7 +1963,7 @@ export class TableWidget extends WidgetType {
                 separatorBefore: true,
                 onSelect: () => {
                     const range = currentRange(view, root)
-                    if (!range) return
+                    if (!range || !takesEdits(view.state)) return
                     const line = view.state.doc.lineAt(range.from).number
                     view.focus()
                     // Prettify the raw markdown as we reveal it (#25): a hand-authored table may have

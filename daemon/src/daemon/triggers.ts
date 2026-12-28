@@ -1,6 +1,7 @@
 import { processPageTriggers } from './pages'
 import { processButtonTriggers } from './buttons'
 import { loadEnabledVaults } from '../lib/registry.ts'
+import { eachVault } from '../lib/eachVault.ts'
 import type { VaultContext } from '../lib/config.ts'
 
 /**
@@ -12,7 +13,7 @@ import type { VaultContext } from '../lib/config.ts'
 export async function processAllTriggers(
     processCronTriggers: (ctx: VaultContext) => Promise<void>,
 ): Promise<void> {
-    for (const ctx of await loadEnabledVaults()) {
+    await eachVault('cron-triggers', await loadEnabledVaults(), async ctx => {
         await processCronTriggers(ctx)
         // Daemon-inbox pages (core/src/daemonPages.ts) share this same trigger dir contract and
         // 5s cadence, but fire a one-shot isolated session per approved page rather than a
@@ -20,5 +21,5 @@ export async function processAllTriggers(
         await processPageTriggers(ctx)
         // ```button prompt jobs (core/src/buttons): same contract, see buttons.ts.
         await processButtonTriggers(ctx)
-    }
+    })
 }

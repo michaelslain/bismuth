@@ -8,7 +8,7 @@
  * what `lastSeen`/`pendingStructural` become. Extracted from the effect so the
  * gating logic is unit testable without Solid's effect scheduling.
  *
- * Gating (B3): while the user is editing/dragging, OR an optimistic
+ * Gating (B3): while the user is editing, OR an optimistic
  * move/rename/create/delete is still awaiting its server round-trip
  * (`pendingOps > 0`), we DEFER — return `refetch: false` WITHOUT advancing
  * `lastSeen`, so the change is picked up once the guard clears and the tracked
@@ -27,7 +27,6 @@ export function decideTreeRefresh(args: {
     change: { version: number; dirty?: { tree: boolean } }
     lastSeen: number
     editing: boolean
-    dragging: boolean
     pendingOps: number
     pendingStructural: boolean
 }): {
@@ -35,12 +34,11 @@ export function decideTreeRefresh(args: {
     nextLastSeen: number
     nextPendingStructural: boolean
 } {
-    const { change, lastSeen, editing, dragging, pendingOps, pendingStructural } =
-        args
+    const { change, lastSeen, editing, pendingOps, pendingStructural } = args
     if (change.version === lastSeen)
         return { refetch: false, nextLastSeen: lastSeen, nextPendingStructural: pendingStructural }
     const structural = change.dirty?.tree !== false
-    if (editing || dragging || pendingOps > 0)
+    if (editing || pendingOps > 0)
         return {
             refetch: false,
             nextLastSeen: lastSeen,

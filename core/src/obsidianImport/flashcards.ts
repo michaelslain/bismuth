@@ -1,6 +1,7 @@
 // Spaced Repetition plugin conversion: SR comments onto single-line card lines, custom deck
 // tags to `flashcards`, folder decks to tags. Pure; reuses core's own card parser to decide
 // what a single-line card is (docs/guides/converting-obsidian-to-bismuth/flashcards.md).
+import { escapeRegExp } from '../escapeRegExp'
 import { parseCards } from '../srs/parser'
 import { SR_COMMENT_RE } from '../srs/scheduler'
 import { FRONTMATTER_REGEX, parseFrontmatterData, setFrontmatterKey } from '../frontmatter'
@@ -12,7 +13,6 @@ const PLUGIN = 'obsidian-spaced-repetition'
 const BASE = 'flashcards'
 const SINGLE = new Set(['single-basic', 'single-reversed', 'cloze'])
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const isDeckTag = (t: string) => t === BASE || t.startsWith(BASE + '/')
 
 function configuredTags(ctx: ImportContext): string[] {
@@ -77,7 +77,7 @@ function rewriteInline(body: string, custom: string[]): string {
             for (const c of custom) {
                 const code = stripCode(l)
                 l = l.replace(
-                    new RegExp(`(^|[\\s\\[,"(])#${escapeRe(c)}(?=$|[\\s\\],")]|/)`, 'g'),
+                    new RegExp(`(^|[\\s\\[,"(])#${escapeRegExp(c)}(?=$|[\\s\\],")]|/)`, 'g'),
                     (m, pre: string, at: number) => (code[at + pre.length] === '#' ? `${pre}#${BASE}` : m),
                 )
             }

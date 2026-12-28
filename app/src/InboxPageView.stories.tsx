@@ -645,6 +645,73 @@ export const NoFrontmatter: Story = {
     },
 }
 
+const TABLE_TEXT = `---
+type: daemon-page
+title: 3 reply drafts ready
+source: cron:answer-emails
+---
+
+Drafted these. Review before sending.
+
+| to | about | next |
+| --- | --- | --- |
+| [[Sam]] | the invoice | - [ ] send it |
+| Ana | the offsite | [agenda](https://example.com) |
+`
+
+/** A table in a message is text to read: a click opens no cell, the box in a cell stays as written,
+ *  nothing offers to add or move a row or column, and a link opens. */
+export const MessageWithTable: Story = {
+    name: 'Message with table',
+    render: () => {
+        const pages = pagesTransport()
+        const files = fakeTransport({ files: { ...PAGE_FILES, [REPLY_DRAFTS_PATH]: TABLE_TEXT } })
+        setTransport({
+            ...files,
+            getJson: async <T,>(path: string): Promise<T> =>
+                path === '/daemon/pages' ? pages.getJson<T>(path) : files.getJson<T>(path),
+        })
+        void refreshDaemonPages()
+        return (
+            <InboxPageView
+                path={REPLY_DRAFTS_PATH}
+                initialText={TABLE_TEXT}
+                onSaved={noop}
+                noteNames={() => []}
+                memoryNames={() => []}
+                tagNames={() => []}
+            />
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const cells = await waitFor(() => {
+            const found = [...canvasElement.querySelectorAll<HTMLElement>('[data-cell]')]
+            expect(found.length).toBe(9)
+            return found
+        })
+        let menus = 0
+        const opened: string[] = []
+        const onMenu = () => menus++
+        const onOpen = (e: Event) => opened.push((e as CustomEvent<string>).detail)
+        window.addEventListener('bismuth-context-menu', onMenu)
+        window.addEventListener('bismuth-open', onOpen)
+        const box = cells[5].querySelector<HTMLElement>('[data-status="todo"] > span')!
+        for (const target of [cells[4], box, cells[1]]) await userEvent.click(target, { pointerEventsCheck: 0 })
+        await userEvent.pointer({ keys: '[MouseRight]', target: cells[4] })
+        await userEvent.keyboard('typed')
+        await userEvent.click(cells[3].querySelector('a')!)
+        window.removeEventListener('bismuth-context-menu', onMenu)
+        window.removeEventListener('bismuth-open', onOpen)
+        await expect(canvasElement.querySelector('[data-editing="1"]')).toBeNull()
+        await expect(canvasElement.querySelectorAll('.cm-editor').length).toBe(1)
+        await expect(box.textContent).toBe('[ ]')
+        await expect(cells[4].textContent?.trim()).toBe('the invoice')
+        await expect(canvasElement.querySelector('.cm-table-edge, .cm-col-drag, .cm-row-drag')).toBeNull()
+        await expect(menus).toBe(0)
+        await expect(opened).toEqual(['Sam.md'])
+    },
+}
+
 /** The reply could not be sent: a toast says so and the words stay in the field. */
 export const ReplyFailed: Story = {
     render: () => {

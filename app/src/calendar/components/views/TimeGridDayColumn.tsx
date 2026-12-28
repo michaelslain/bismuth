@@ -1,7 +1,7 @@
 import { For, Index, Show, createMemo, type Component } from 'solid-js'
 import type { CalendarEvent, Category } from '../../types'
 import { EventStore } from '../../EventStore'
-import { dragState } from '../../state'
+import { useCalendarState } from '../../state'
 import { eventCategoryColors } from '../../categoryColor'
 import AsciiCellEdges from '../../../ui/ascii/AsciiCellEdges'
 import DragGhost from './DragGhost'
@@ -40,9 +40,10 @@ export type TimeGridDayColumnProps = {
 
 /** One day of the hourly grid, typed as an ASCII grid: each hour block hosts an `AsciiCellEdges`
  *  overlay giving its hour `-` (top) and the day `|` (left); the last column adds its right `|`
- *  and the last hour its bottom `-`. The half-hour cell carries no line. Reads the shared `dragState` for its own ghost and to dim the
+ *  and the last hour its bottom `-`. The half-hour cell carries no line. Reads the pane's `dragState` for its own ghost and to dim the
  *  event being moved; every pointer handler is the grid's. */
 const TimeGridDayColumn: Component<TimeGridDayColumnProps> = props => {
+    const { dragState } = useCalendarState()
     const layout = createMemo(() => layoutDay(timedOn(props.events, props.date)))
     const ghost = () => {
         const state = dragState.value

@@ -28,6 +28,12 @@ describe('sendText', () => {
         expect(b).toContain('setupError()')
         expect(b).toContain('gateRefusal()')
     })
+    test('a repeat while the comment read is pending sends once', () => {
+        const b = body('sendText')
+        expect(b).toContain('sendingTexts.has(t)')
+        expect(b.indexOf('sendingTexts.add(t)')).toBeLessThan(b.indexOf('loadCommentSources()'))
+        expect(b).toContain('.finally(() => sendingTexts.delete(t))')
+    })
     test('delivery carries the editor-context preamble + queueing while streaming', () => {
         const b = body('deliver')
         expect(b).toContain('buildEditorContext(')
@@ -51,7 +57,7 @@ describe('sendText', () => {
         expect(b.indexOf('if (deliver(text, atts))')).toBeLessThan(b.indexOf('setDraft(\'\')', b.indexOf('if (deliver(text, atts))')))
     })
     test('ChatSession exposes sendText', () => {
-        expect(src).toContain('sendText: (text: string) => void')
+        expect(src).toContain('sendText: (text: string) => Promise<boolean>')
         expect(src).toMatch(/\n {8}send,\n {8}sendText,/)
     })
 })

@@ -49,7 +49,7 @@ export const tableTheme: ThemeSpec = {
     '.cm-table-rendered th, .cm-table-rendered td': {
         'min-width': '2.5em',
     },
-    // Inline markdown rendered INSIDE a cell's display face (see inlineMarkdown.ts).
+    // Inline markdown rendered INSIDE a cell's display face (see cellBlockRender.ts).
     // `marked` emits native <code>/<a>/<del>; mirror the prose inline-mark styling so a
     // cell looks the same as the same marks elsewhere in the editor. <strong>/<em> use
     // the browser defaults (bold / italic), and wikilinks reuse the `.cm-wikilink` rule.

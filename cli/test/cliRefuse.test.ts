@@ -1,6 +1,6 @@
 // Commands that must refuse rather than empty, overwrite or misread something.
 import { expect } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { makeVault } from '../../core/test/helpers'
@@ -133,4 +133,53 @@ test('rows --files takes another flag after it, or an expression', async () => {
     }
     const filtered = await cli(['rows', '--files', 'file.name == "n"', '--vault', vault])
     expect(names(filtered.stdout)).toEqual(['n'])
+})
+
+test('calendar occurrence commands refuse a date the series does not have and leave the file', async () => {
+    const series = JSON.stringify({ type: 'weekly', startDate: '2026-01-05', endDate: '2026-01-26', seriesId: 's' })
+    const file =
+        '{"type":"base","view":"calendar"}\n' +
+        `${JSON.stringify({ id: 'w1', title: 'Weekly', date: '2026-01-05', recurrence: series })}\n`
+    const vault = makeVault({ 'Cal.base.jsonl': file })
+    for (const command of ['delete-occurrence', 'override']) {
+        const r = await cli(['calendar', command, 'Cal.base.jsonl', 'w1', '2026-03-02', '--vault', vault])
+        expect(r.code).not.toBe(0)
+        expect(r.stderr).toContain('event w1 does not occur on 2026-03-02')
+        expect(read(vault, 'Cal.base.jsonl')).toBe(file)
+    }
+})
+
+test('export refuses a flag value it cannot take and writes no file', async () => {
+    const vault = makeVault({
+        'n.md': 'text\n',
+        'Sketch.draw': JSON.stringify(emptyDoc()),
+    })
+    const spans = '--cal-span must be "month", "week", "3day" or "day"'
+    const modes = '--mode must be "data" or "visual"'
+    const starts = '--cal-start must be a date, YYYY-MM-DD'
+    const cases: [string[], string][] = [
+        [['n.md', '--cal-span', 'year'], `${spans}: year`],
+        [['n.md', '--cal-span='], `${spans}: `],
+        [['n.md', '--cal-span'], spans],
+        [['Sketch.draw', '--cal-span', 'year'], `${spans}: year`],
+        [['n.md', '--mode', 'table'], `${modes}: table`],
+        [['n.md', '--mode'], modes],
+        [['n.md', '--cal-start', '2026-02-30'], `${starts}: 2026-02-30`],
+        [['n.md', '--cal-start', 'monday'], `${starts}: monday`],
+        [['n.md', '--cal-start'], starts],
+    ]
+    for (const [args, message] of cases) {
+        const cwd = mkdtempSync(join(tmpdir(), 'bismuth-export-'))
+        const r = await cli(['export', ...args, '--vault', vault], { cwd })
+        expect(r.code).not.toBe(0)
+        expect(r.stderr).toContain(message)
+        expect(readdirSync(cwd)).toEqual([])
+    }
+    expect(existsSync(join(vault, 'Sketch.draw.png'))).toBe(false)
+    const last = await cli(['export', 'n.md', '--vault', vault, '--cal-span'], { cwd: vault })
+    expect(last.code).not.toBe(0)
+    expect(last.stderr).toContain(spans)
+    // Refused before a vault is looked for.
+    const bare = await cli(['export', 'n.md', '--cal-span', 'year'], { cwd: mkdtempSync(join(tmpdir(), 'bismuth-export-')) })
+    expect(bare.stderr).toContain(`${spans}: year`)
 })

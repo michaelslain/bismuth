@@ -1,3 +1,4 @@
+import { isRealISODate } from '../dates'
 import { splitWikilinkInner } from '../wikilinkParts'
 
 export interface Link {
@@ -54,9 +55,28 @@ function filePathOf(v: unknown): string | null {
     return null
 }
 
+/** A date as a row holds it: YYYY-MM-DD, with an optional time and zone. */
+const ISO_DATE_TEXT = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/
+
+/** The time ISO date text names, local unless it carries a zone, so a date alone is local midnight.
+ *  NaN for any other value, a day its month lacks included. */
+export function isoTime(v: unknown): number {
+    if (typeof v !== 'string' || !ISO_DATE_TEXT.test(v) || !isRealISODate(v)) return NaN
+    return new Date(v.length === 10 ? `${v}T00:00:00` : v.replace(' ', 'T')).getTime()
+}
+
+/** The two times to compare when one side is a Date and the other ISO date text; null otherwise. */
+function dateTextTimes(a: unknown, b: unknown): [number, number] | null {
+    const x = a instanceof Date ? a.getTime() : b instanceof Date ? isoTime(a) : NaN
+    const y = b instanceof Date ? b.getTime() : a instanceof Date ? isoTime(b) : NaN
+    return Number.isNaN(x) || Number.isNaN(y) ? null : [x, y]
+}
+
 export function looseEquals(a: unknown, b: unknown): boolean {
     if (a instanceof Date && b instanceof Date)
         return a.getTime() === b.getTime()
+    const times = dateTextTimes(a, b)
+    if (times) return times[0] === times[1]
     const fa = filePathOf(a)
     const fb = filePathOf(b)
     if (fa !== null || fb !== null) {
@@ -75,6 +95,8 @@ export function looseEquals(a: unknown, b: unknown): boolean {
 
 export function compare(a: unknown, b: unknown): number {
     if (a instanceof Date && b instanceof Date) return a.getTime() - b.getTime()
+    const times = dateTextTimes(a, b)
+    if (times) return times[0] - times[1]
     if (typeof a === 'number' && typeof b === 'number') return a - b
     if (a === null || a === undefined)
         return b === null || b === undefined ? 0 : -1

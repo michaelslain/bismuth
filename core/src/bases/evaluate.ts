@@ -5,8 +5,9 @@ import {
     callFunction,
     callMethod,
     parseDurationMs,
+    shiftDate,
 } from './functions'
-import { compare, looseEquals, toNumber, truthy } from './values'
+import { compare, isoTime, looseEquals, toNumber, truthy } from './values'
 
 // Regex literals recompile on every evaluation otherwise — a filter/formula
 // evaluated per-row re-compiles the same pattern for every row. Keyed by node
@@ -249,7 +250,7 @@ function evalPlus(l: unknown, r: unknown): unknown {
     const dur = !Number.isNaN(durL) ? durL : durR
     if (!Number.isNaN(dur) && (l instanceof Date || r instanceof Date)) {
         const base = l instanceof Date ? l : (r as Date)
-        return new Date(base.getTime() + dur)
+        return shiftDate(base, !Number.isNaN(durL) ? l : r, 1)
     }
     if (
         !Number.isNaN(dur) &&
@@ -272,7 +273,7 @@ function evalPlus(l: unknown, r: unknown): unknown {
 function evalMinus(l: unknown, r: unknown): unknown {
     const dur = parseDurationMs(r)
     if (!Number.isNaN(dur)) {
-        if (l instanceof Date) return new Date(l.getTime() - dur)
+        if (l instanceof Date) return shiftDate(l, r, -1)
         if (typeof l === 'number') return l - dur
     }
     // Date minus a numeric ms offset (e.g. duration("7d")) → shifted date.
@@ -285,5 +286,17 @@ function evalMinus(l: unknown, r: unknown): unknown {
 // make ordered comparisons (> < >= <=) false.
 function cmpSafe(l: unknown, r: unknown): number {
     if (l == null || r == null) return NaN
+    if (l instanceof Date !== r instanceof Date) return dateInstant(l) - dateInstant(r)
     return compare(l, r)
+}
+
+/** The time a value beside a Date stands for, so text `date()` cannot read (an empty `due:`) is
+ *  incomparable, never "before" it: a date alone is its local midnight, a number its milliseconds,
+ *  other text whatever `date()` reads in it. */
+function dateInstant(v: unknown): number {
+    if (v instanceof Date) return v.getTime()
+    if (typeof v === 'number') return v
+    if (typeof v !== 'string') return NaN
+    const iso = isoTime(v)
+    return Number.isNaN(iso) ? new Date(v).getTime() : iso
 }

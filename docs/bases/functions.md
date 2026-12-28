@@ -4,7 +4,7 @@ Every built-in function and method in the Bases expression language, for use in 
 
 ```yaml
 formulas:
-  overdue: 'date(due) < today()'
+  overdue: 'due < today()'
   label: 'title.lower().replace(" ", "-")'
   total: 'items.reduce("price", 0).round(2)'
 ```
@@ -30,15 +30,21 @@ Nested `if` gives a bucket formula:
 
 ```text
 if(!due, "No date",
-  if(date(due) < today(), "Overdue",
-    if(date(due) <= today() + "7d", "This week", "Later")))
+  if(due < today(), "Overdue",
+    if(due <= today() + "7d", "This week", "Later")))
 ```
 
 `duration("7d")` returns milliseconds, not a date. Add it to a date to shift the date: `today() + duration("7d")` and `today() + "7d"` are the same.
 
+### How do dates compare?
+
+A property holding date text, such as `2026-10-07` or `2026-10-07T14:30`, compares with `today()`, `now()` or any other date value by time. A date alone is local midnight, and text that names a zone (`Z`, `+02:00`) keeps it. So `note.due < today()` is overdue, `note.due == today()` is due today, and `note.due <= today() + "7d"` is overdue or due within seven days.
+
+A row with no `due` fails `<`, `<=`, `>` and `>=`. Text that is not a date (an empty `due:`, `soon`) fails them too. Text in another form (`Oct 7, 2026`) is read as `date()` reads it. A time in milliseconds, such as `file.mtime`, compares by time.
+
 ### Why is my date a day off?
 
-`date("2026-10-07")` parses a date-only string as midnight UTC, while `today()` is local midnight and `format` reads local time. In a time zone behind UTC, `date("2026-10-07") < today()` is true on 7 October itself, and `date("2026-10-07").format("YYYY-MM-DD")` is `2026-10-06`. Add a time to read the string as local: `date(due + "T00:00:00") < today()` is false on the due day.
+`date("2026-10-07")` parses a date-only string as midnight UTC, while `today()` is local midnight and `format` reads local time. In a time zone behind UTC, `date("2026-10-07") < today()` is true on 7 October itself, and `date("2026-10-07").format("YYYY-MM-DD")` is `2026-10-06`. To compare, use the property without `date()`: `due < today()`. To call a date method on it, add a time so the string reads as local: `date(due + "T00:00:00").format("MM/DD")`.
 
 ## Which file methods are there?
 
@@ -166,7 +172,7 @@ In a path string, `_`, `it` and `$` stand for the item, and a prefix such as `_.
 
 | Method | Returns | Behaviour |
 |---|---|---|
-| `d.format(fmt)` | string | Formats with the tokens below. An empty `fmt` gives the UTC date as `YYYY-MM-DD`. |
+| `d.format(fmt)` | string | Formats with the tokens below. An empty `fmt` gives the local date as `YYYY-MM-DD`. |
 | `d.date()` | date | The same day at local midnight. |
 | `d.isEmpty()` | boolean | True for an invalid date. |
 | `d.plus(duration)`, `d.minus(duration)` | date | Shifts by a duration string. An invalid duration shifts by zero. |

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { ButtonState } from '../../../core/src/buttons/buttonTypes'
-import { agoLabel, confirmLine, needsTrust, statusLine, STALE_GRACE_SECS, trustText, trustKey } from './buttonRowLogic'
+import { agoLabel, needsTrust, statusLine, STALE_GRACE_SECS, trustText, trustKey } from './buttonRowLogic'
 
 const NOW = Date.parse('2026-10-20T12:00:00Z')
 const at = (secsAgo: number) => new Date(NOW - secsAgo * 1000).toISOString()
@@ -75,11 +75,6 @@ describe('confirm + trust', () => {
     const command = { type: 'command', id: 'open-inbox' } as const
     const note = { kind: 'note', path: 'a.md' } as const
     const chat = { kind: 'chat', chatId: 'c1' } as const
-    test('confirmLine', () => {
-        expect(confirmLine(prompt)).toBe('run this? do it')
-        expect(confirmLine(send)).toBe('send this? hello')
-        expect(confirmLine(command)).toBe('')
-    })
     test('trustText', () => {
         expect(trustText(prompt)).toBe('do it')
         expect(trustText(send)).toBe('hello')

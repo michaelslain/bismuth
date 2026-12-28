@@ -44,19 +44,6 @@ export function effortLabel(level: string): string {
 }
 
 /**
- * Coerce a persisted / loaded effort value to one the given model allows, else "" (unset). Guards
- * the localStorage read so a stale level (or one the current model doesn't support) can never seed
- * the picker with something the session would reject. `allowed` is the selected model's live
- * supportedEffortLevels — the single source of truth, never a hardcoded set.
- */
-export function sanitizeEffort(
-    raw: string | null | undefined,
-    allowed: readonly string[],
-): string {
-    return raw != null && allowed.includes(raw) ? raw : ''
-}
-
-/**
  * The Effort picker's options for the currently-selected model: exactly that model's
  * supportedEffortLevels (from the `models` frame), mapped to {value,label}. Returns [] when the
  * model is unknown or exposes no effort levels (an older CLI / a model without effort) — the header

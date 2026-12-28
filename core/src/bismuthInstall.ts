@@ -11,8 +11,12 @@
 // ~/.bismuth/.version; if it matches AND the symlink + MCP registration are present, the
 // ensure is a no-op. Any change to the bundled binaries (a new build) flips the hash and
 // triggers a reinstall. Side effects + detection are injectable (InstallIO) for tests.
+//
+// The machine folder is bismuthHome(). When BISMUTH_HOME puts it somewhere other than ~/.bismuth,
+// install and uninstall write and delete only inside it: no PATH link, no agent registration, no
+// service.
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
     existsSync,
     mkdirSync,
@@ -25,6 +29,7 @@ import {
     writeFileSync,
     lstatSync,
     readlinkSync,
+    realpathSync,
     unlinkSync,
     symlinkSync,
     accessSync,
@@ -33,7 +38,7 @@ import {
 } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { agentSpawn, whichClaude } from './claudeWhich'
-import { installedBinaryName } from './bismuthHome'
+import { bismuthHome, installedBinaryName } from './bismuthHome'
 
 export { installedBinaryName }
 import {
@@ -50,13 +55,7 @@ import {
 } from './serviceUnit'
 
 const HOME = homedir()
-export const BISMUTH_HOME = join(HOME, '.bismuth')
-const BIN_DIR = join(BISMUTH_HOME, 'bin')
-const DOCS_DIR = join(BISMUTH_HOME, 'docs')
-const MARKER = join(BISMUTH_HOME, '.version')
 const IS_WIN = process.platform === 'win32'
-const CLI_DEST = join(BIN_DIR, installedBinaryName('bismuth'))
-const MCP_DEST = join(BIN_DIR, installedBinaryName('bismuth-mcp'))
 // Candidate PATH dirs for the CLI symlink, preferred first (machine-wide before per-user).
 export const LINK_DIRS: string[] = [
     '/usr/local/bin',
@@ -71,6 +70,90 @@ export const LEGACY_SKILL_IDS = [
     'converting-bismuth-to-obsidian',
     'converting-obsidian-to-bismuth',
 ] as const
+
+/** The machine folder and what install keeps in it. Called when used, never at load:
+ *  bismuthHome() throws under test without BISMUTH_HOME. */
+function machinePaths() {
+    const home = bismuthHome()
+    const bin = join(home, 'bin')
+    return {
+        home,
+        bin,
+        docs: join(home, 'docs'),
+        marker: join(home, '.version'),
+        /** In a folder shared with other files: the installed files, one path a line. Any other file there
+         *  is not Bismuth's. Uninstall keeps it for the docs it leaves. */
+        sharedMark: join(home, '.bismuth-installed'),
+        cli: join(bin, installedBinaryName('bismuth')),
+        mcp: join(bin, installedBinaryName('bismuth-mcp')),
+    }
+}
+
+/** `p` with symlinks followed, as far as it exists. */
+function realPath(p: string): string {
+    const full = resolve(p)
+    try {
+        return realpathSync.native(full)
+    } catch {
+        const up = dirname(full)
+        return up === full ? full : join(realPath(up), basename(full))
+    }
+}
+
+/** True when the machine folder is somewhere other than ~/.bismuth. */
+function isMoved(): boolean {
+    const dir = bismuthHome()
+    return !isAbsolute(dir) || realPath(dir) !== realPath(join(homedir(), '.bismuth'))
+}
+
+/** Why install and uninstall leave a moved machine folder alone, or null when they may write and
+ *  delete inside it. Refused: a relative path, the home folder, and any folder that holds it. */
+export function refusedHomeReason(dir: string, userHome: string = homedir()): string | null {
+    if (!isAbsolute(dir)) return `BISMUTH_HOME (${dir}) is not an absolute path, so nothing is changed`
+    const folder = realPath(dir)
+    const own = realPath(userHome)
+    if (own === folder || own.startsWith(folder.endsWith(sep) ? folder : folder + sep))
+        return `BISMUTH_HOME (${dir}) is or holds your home folder, so nothing is changed`
+    return null
+}
+
+/** The refusal for this process's machine folder, or null. */
+const homeRefusal = () => (isMoved() ? refusedHomeReason(bismuthHome()) : null)
+
+/** Whether whole folders in the machine folder may be deleted: a moved one must be named `.bismuth`,
+ *  where a link leads too, any other may hold files that are not Bismuth's. */
+const ownsWholeFolder = () =>
+    !isMoved() || [resolve, realPath].every(at => basename(at(bismuthHome())) === '.bismuth')
+
+/** The files install put in a shared folder, or null when it never wrote there. */
+function sharedFiles(): string[] | null {
+    const { sharedMark } = machinePaths()
+    return existsSync(sharedMark) ? readFileSync(sharedMark, 'utf8').split('\n').filter(Boolean) : null
+}
+
+const writeSharedFiles = (files: Iterable<string>) =>
+    writeFileSync(machinePaths().sharedMark, [...new Set(files)].sort().join('\n') + '\n')
+
+/** Every file an install from `src` writes in the machine folder, as paths from it. */
+function installedFiles(src: string): string[] {
+    const { home, marker } = machinePaths()
+    return ['bin', 'docs']
+        .filter(dir => existsSync(join(src, dir)))
+        .flatMap(dir => readdirSync(join(src, dir), { recursive: true, withFileTypes: true }))
+        .filter(e => !e.isDirectory())
+        .map(e => relative(src, join(e.parentPath, e.name)))
+        .concat(relative(home, marker))
+}
+
+/** Why uninstall leaves a shared folder alone: install never wrote there, so what looks like
+ *  Bismuth's is not. Null otherwise. */
+const notInstalledReason = () =>
+    ownsWholeFolder() || sharedFiles()
+        ? null
+        : `Bismuth is not installed in BISMUTH_HOME (${bismuthHome()}), so nothing is changed`
+
+const movedNote = () =>
+    `BISMUTH_HOME is ${bismuthHome()}, so only that folder is written: no PATH link and no agent registration`
 
 /** Windows has no symlink onto a shared PATH dir (a symlink there needs a privilege most accounts
  *  lack), so the CLI stays in `binDir` and the user adds that folder to PATH. Null when `binDir`
@@ -157,6 +240,7 @@ export type InstallAction =
     | 'would-install'
     | 'would-update'
     | 'skipped-no-src'
+    | 'refused'
 
 export interface InstallResult {
     action: InstallAction
@@ -166,6 +250,10 @@ export interface InstallResult {
 
 /** Effectful + detection operations, injected so the decision logic is unit-testable. */
 export interface InstallIO {
+    /** Why nothing may be installed here, or null. Absent means null. */
+    refusal?(): string | null
+    /** Why installing `src` would write over a file that is not Bismuth's, or null. Absent means null. */
+    foreignFile?(src: string): string | null
     /** Content hash of the source binaries, or null if the source is missing/incomplete. */
     hashSrc(src: string): Promise<string | null>
     readMarker(): string | null
@@ -175,7 +263,7 @@ export interface InstallIO {
     mcpRegistered(): Promise<boolean>
     /** Is `claude` on this machine? Absent means yes. */
     claudeAvailable?(): boolean
-    /** Copy bin/ + docs/ from src into ~/.bismuth and chmod the binaries. */
+    /** Copy bin/ + docs/ from src into the machine folder and chmod the binaries. */
     installFiles(src: string): void
     /** Symlink ~/.bismuth/bin/bismuth onto PATH (never clobbering a foreign file). */
     linkCli(): { ok: boolean; path: string | null; warning?: string }
@@ -286,9 +374,10 @@ export function findOurLinks(
 
 /** The ours-link that resolves to the CURRENT install's binary, or null. */
 function findCurrentLink(): string | null {
-    for (const link of findOurLinks(LINK_DIRS, BISMUTH_HOME)) {
+    const { home, cli } = machinePaths()
+    for (const link of findOurLinks(LINK_DIRS, home)) {
         try {
-            if (resolve(dirname(link), readlinkSync(link)) === CLI_DEST)
+            if (resolve(dirname(link), readlinkSync(link)) === cli)
                 return link
         } catch {
             // unreadable — skip
@@ -347,6 +436,7 @@ export function removeLegacySkills(
  * real `claude` binary.
  */
 export function claudeMcpAddArgs(): string[] {
+    const { docs, cli, mcp } = machinePaths()
     return [
         'mcp',
         'add',
@@ -354,11 +444,11 @@ export function claudeMcpAddArgs(): string[] {
         'user',
         'bismuth',
         '-e',
-        `BISMUTH_DOCS_DIR=${DOCS_DIR}`,
+        `BISMUTH_DOCS_DIR=${docs}`,
         '-e',
-        `BISMUTH_CLI=${CLI_DEST}`,
+        `BISMUTH_CLI=${cli}`,
         '--',
-        MCP_DEST,
+        mcp,
     ]
 }
 
@@ -368,10 +458,11 @@ export function installedMcpLaunch(): {
     command: string[]
     environment: Record<string, string>
 } | null {
-    if (!existsSync(MCP_DEST)) return null
+    const { docs, cli, mcp } = machinePaths()
+    if (!existsSync(mcp)) return null
     return {
-        command: [MCP_DEST],
-        environment: { BISMUTH_DOCS_DIR: DOCS_DIR, BISMUTH_CLI: CLI_DEST },
+        command: [mcp],
+        environment: { BISMUTH_DOCS_DIR: docs, BISMUTH_CLI: cli },
     }
 }
 
@@ -383,27 +474,31 @@ export const defaultIO: InstallIO = {
         if (!existsSync(cli) || !existsSync(mcp)) return null
         return `${await sha256File(cli)}:${await sha256File(mcp)}`
     },
+    refusal: homeRefusal,
     readMarker() {
         try {
-            return existsSync(MARKER)
-                ? readFileSync(MARKER, 'utf8').trim() || null
+            const { marker } = machinePaths()
+            return existsSync(marker)
+                ? readFileSync(marker, 'utf8').trim() || null
                 : null
         } catch {
             return null
         }
     },
     writeMarker(hash) {
-        mkdirSync(BISMUTH_HOME, { recursive: true })
-        writeFileSync(MARKER, hash)
+        const { home, marker } = machinePaths()
+        mkdirSync(home, { recursive: true })
+        writeFileSync(marker, hash)
     },
     cliLinked() {
-        // Windows has no link: the CLI is installed when its .exe is in the bin dir.
-        if (IS_WIN) return { linked: existsSync(CLI_DEST), path: CLI_DEST }
+        // No link on Windows or for a moved folder: the CLI is installed when it is in the bin dir.
+        const { cli } = machinePaths()
+        if (IS_WIN || isMoved()) return { linked: existsSync(cli), path: cli }
         const path = findCurrentLink()
-        return { linked: path != null && existsSync(CLI_DEST), path }
+        return { linked: path != null && existsSync(cli), path }
     },
     claudeAvailable() {
-        return whichClaude() != null
+        return !isMoved() && whichClaude() != null
     },
     async mcpRegistered() {
         const claude = whichClaude()
@@ -411,19 +506,35 @@ export const defaultIO: InstallIO = {
         const r = await runClaude(claude, ['mcp', 'get', 'bismuth'])
         return r.code === 0
     },
+    foreignFile(src) {
+        if (ownsWholeFolder()) return null
+        const { home } = machinePaths()
+        const ours = new Set(sharedFiles())
+        const taken = installedFiles(src).find(rel => !ours.has(rel) && existsSync(join(home, rel)))
+        return taken
+            ? `BISMUTH_HOME (${home}) already has ${taken}, which is not Bismuth's, so nothing is changed`
+            : null
+    },
     installFiles(src) {
-        installBinFiles(join(src, 'bin'), BIN_DIR)
+        const { home, bin, docs, cli, mcp } = machinePaths()
+        if (!ownsWholeFolder()) {
+            mkdirSync(home, { recursive: true })
+            writeSharedFiles([...(sharedFiles() ?? []), ...installedFiles(src)])
+        }
+        installBinFiles(join(src, 'bin'), bin)
         if (!IS_WIN)
-            for (const f of [CLI_DEST, MCP_DEST])
+            for (const f of [cli, mcp])
                 if (existsSync(f)) chmodSync(f, 0o755)
-        rmSync(DOCS_DIR, { recursive: true, force: true })
+        if (ownsWholeFolder()) rmSync(docs, { recursive: true, force: true })
         const docsSrc = join(src, 'docs')
-        if (existsSync(docsSrc)) cpSync(docsSrc, DOCS_DIR, { recursive: true })
+        if (existsSync(docsSrc)) cpSync(docsSrc, docs, { recursive: true })
     },
     linkCli() {
+        if (isMoved()) return { ok: false, path: null, warning: movedNote() }
+        const { home, bin, cli } = machinePaths()
         if (IS_WIN) {
-            const warning = windowsPathNote(BIN_DIR, process.env.PATH ?? process.env.Path)
-            return warning ? { ok: true, path: CLI_DEST, warning } : { ok: true, path: CLI_DEST }
+            const warning = windowsPathNote(bin, process.env.PATH ?? process.env.Path)
+            return warning ? { ok: true, path: cli, warning } : { ok: true, path: cli }
         }
         for (const dir of LINK_DIRS) {
             if (!isWritableDir(dir)) continue
@@ -433,10 +544,10 @@ export const defaultIO: InstallIO = {
                 if (st) {
                     // Ours by prefix or by shape (an old-home link) is replaced in place; a
                     // foreign file/symlink is never clobbered — try the next dir.
-                    if (!isOurCliLink(target, BISMUTH_HOME)) continue
+                    if (!isOurCliLink(target, home)) continue
                     unlinkSync(target)
                 }
-                symlinkSync(CLI_DEST, target)
+                symlinkSync(cli, target)
                 return { ok: true, path: target }
             } catch {
                 // not writable / race — try next dir
@@ -449,9 +560,10 @@ export const defaultIO: InstallIO = {
         }
     },
     removeLegacySkills() {
-        return removeLegacySkills(BISMUTH_HOME, CLAUDE_SKILLS_DIR)
+        return isMoved() ? [] : removeLegacySkills(bismuthHome(), CLAUDE_SKILLS_DIR)
     },
     async registerMcp() {
+        if (isMoved()) return { ok: false }
         const claude = whichClaude()
         if (!claude)
             return {
@@ -468,16 +580,15 @@ export const defaultIO: InstallIO = {
         return { ok: true }
     },
     async registerAdditionalMcp(ids) {
-        const spec: BismuthMcpSpec = {
-            mcpBin: MCP_DEST,
-            docsDir: DOCS_DIR,
-            cliBin: CLI_DEST,
-        }
+        const { docs, cli, mcp } = machinePaths()
+        const spec: BismuthMcpSpec = { mcpBin: mcp, docsDir: docs, cliBin: cli }
         const wantAll = ids.includes('all')
         const out: Record<string, { ok: boolean; warning?: string }> = {}
         for (const registrar of MCP_REGISTRARS) {
             if (!wantAll && !ids.includes(registrar.id)) continue
-            out[registrar.id] = await registrar.register(spec)
+            out[registrar.id] = isMoved()
+                ? { ok: false, warning: movedNote() }
+                : await registrar.register(spec)
         }
         return out
     },
@@ -568,6 +679,9 @@ export async function ensureBismuthInstalled(
     if (!hash)
         return { action: 'skipped-no-src', status: status0, warnings: [] }
 
+    const refused = io.refusal?.() ?? io.foreignFile?.(src)
+    if (refused) return { action: 'refused', status: status0, warnings: [refused] }
+
     const wasInstalled = status0.version != null
     // Only the files decide a reinstall: MCP registration is its own step, so a machine without
     // `claude` is still up to date.
@@ -610,11 +724,46 @@ export async function ensureBismuthInstalled(
     return { action: wasInstalled ? 'updated' : 'installed', status, warnings }
 }
 
-/** Remove the daemon service, every CLI symlink that is ours, the global MCP registration, and ~/.bismuth. Never throws. */
+/** Delete the machine folder. One that may hold other files keeps everything but the installed
+ *  binaries and the version marker. */
+function removeMachineFolder(): string[] {
+    const { home, cli, mcp, marker } = machinePaths()
+    const whole = ownsWholeFolder()
+    const warnings: string[] = []
+    const installed = sharedFiles() ?? []
+    const ours = [cli, mcp, marker].filter(p => installed.includes(relative(home, p)))
+    for (const path of whole ? [isMoved() ? resolve(home) : join(homedir(), '.bismuth')] : ours) {
+        try {
+            rmSync(path, { recursive: whole, force: true })
+        } catch (e) {
+            warnings.push(
+                `failed to remove ${path}: ${e instanceof Error ? e.message : String(e)}`,
+            )
+        }
+    }
+    if (!whole) {
+        writeSharedFiles(installed.filter(rel => existsSync(join(home, rel))))
+        warnings.push(`${home} is not named .bismuth, so the folder and its other files are left in place`)
+    }
+    return warnings
+}
+
+/** Remove the daemon service, every CLI symlink that is ours, the global MCP registration, and
+ *  ~/.bismuth. A moved machine folder is all that is removed. Never throws. */
 export async function uninstallBismuth(): Promise<{
     removed: boolean
     warnings: string[]
 }> {
+    const refused = homeRefusal() ?? notInstalledReason()
+    if (refused) return { removed: false, warnings: [refused] }
+    const warnings = isMoved() ? [] : await removeOutsideFolder()
+    warnings.push(...removeMachineFolder())
+    return { removed: true, warnings }
+}
+
+/** What install puts outside the machine folder, and the daemon service that runs from it. */
+async function removeOutsideFolder(): Promise<string[]> {
+    const { home } = machinePaths()
     const warnings: string[] = []
     // First, unload the daemon service: it is KeepAlive, so deleting ~/.bismuth/bin/bismuth-daemon
     // out from under it would leave it crash-looping on a missing binary.
@@ -632,11 +781,11 @@ export async function uninstallBismuth(): Promise<{
             exec: defaultExec,
             helper: appServiceHelper(
                 process.env.BISMUTH_APP_PATH,
-                join(BISMUTH_HOME, 'bin', 'bismuth-daemon'),
+                join(home, 'bin', 'bismuth-daemon'),
             ),
         })),
     )
-    for (const link of findOurLinks(LINK_DIRS, BISMUTH_HOME)) {
+    for (const link of findOurLinks(LINK_DIRS, home)) {
         try {
             unlinkSync(link)
         } catch (e) {
@@ -648,7 +797,7 @@ export async function uninstallBismuth(): Promise<{
     // Same reasoning as the "other CLI" registrars below: don't leave dangling
     // ~/.claude/skills/<id> symlinks (from older builds) pointing into ~/.bismuth/skills, which is
     // about to be deleted. Only removes OUR symlinks — a foreign entry stays untouched.
-    warnings.push(...removeLegacySkills(BISMUTH_HOME, CLAUDE_SKILLS_DIR))
+    warnings.push(...removeLegacySkills(home, CLAUDE_SKILLS_DIR))
     try {
         const claude = whichClaude()
         if (claude)
@@ -668,12 +817,5 @@ export async function uninstallBismuth(): Promise<{
             // best-effort
         }
     }
-    try {
-        rmSync(BISMUTH_HOME, { recursive: true, force: true })
-    } catch (e) {
-        warnings.push(
-            `failed to remove ${BISMUTH_HOME}: ${e instanceof Error ? e.message : String(e)}`,
-        )
-    }
-    return { removed: true, warnings }
+    return warnings
 }

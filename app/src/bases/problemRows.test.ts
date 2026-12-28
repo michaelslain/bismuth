@@ -214,6 +214,6 @@ test('task writes on a problem row make zero api calls; a line row beside it doe
     // control: a plain task line does write
     const ok: Row = { ...note('a'), note: { description: 'd', line: 3 } }
     expect(isEditableTask(ok)).toBe(true)
-    await deleteTask(ok)
+    await moveTask(ok, 'b')
     expect(calls.length).toBeGreaterThan(0)
 })

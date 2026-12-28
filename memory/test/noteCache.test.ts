@@ -77,7 +77,6 @@ describe('loadAllNotesCached', () => {
         await writeNote('y', fm, 'see [[x]]', dir)
         const notes = await loadAllNotesCached(dir)
         expect(notes.find(n => n.name === 'y')!.backlinks).toEqual(['x'])
-        expect(await graph.findBacklinks('x', dir)).toEqual(['y'])
         await sameAsUncached(dir)
     })
 

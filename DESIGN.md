@@ -725,8 +725,9 @@ the accent. An outline appears only when it means something.
   a faint `or`. Keys are the glyphs `⌘ ⌥ ↵ ↑ ↓` or lowercase words (`shift`, `ctrl`, `esc`, `tab`).
 
 ### ASCII primitives (signature)
-`Glyph`, `AsciiTree`, `AsciiMeter`, `AsciiCellEdges`, `GraphField` and `GlyphArt` (in `app/src/ui/ascii/`) draw
-structure as text on the cell grid (`--cell-h` = the row unit). Graph node weight *is* degree: `.` leaf, `o`
+`AsciiTree`, `AsciiMeter`, `AsciiChart`, `AsciiCellEdges`, `GlyphArt` and `Kbd` (in `app/src/ui/ascii/`) draw
+structure as text on the cell grid (`--cell-h` = the row unit). The knowledge graph
+(`app/src/graph/AsciiGraphRenderer.ts`) types its own: node weight *is* degree, `.` leaf, `o`
 linked, `@` hub, coloured by cluster from the ramp, over a noise field at 45% opacity that clears
 under every edge and label.
 

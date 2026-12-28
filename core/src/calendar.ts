@@ -582,7 +582,8 @@ export function deleteEvent(
  * master's recurrence.endDate to dayBefore(occurrenceDate); then re-add a tail segment
  * from `tailAfter`, which resumes on a date that keeps the series on its days, plus a one-off
  * event for each occurrence before that date. Shared by overrideOccurrence (which then appends the edited single
- * event) and deleteOccurrence (which does not).
+ * event) and deleteOccurrence (which does not). Throws on a date the series does not fall on:
+ * splitting there adds events.
  */
 function splitSeriesAt(
     events: CalendarEvent[],
@@ -591,6 +592,12 @@ function splitSeriesAt(
     masterId: string,
     occurrenceDate: string,
 ): CalendarEvent[] {
+    // includes, not length: a day its month lacks (02-30) expands to a later one
+    if (!expandRecurrence(recurrence, occurrenceDate, occurrenceDate).includes(occurrenceDate))
+        throw createError(
+            'CALENDAR_NOT_AN_OCCURRENCE',
+            `event ${masterId} does not occur on ${occurrenceDate}`,
+        )
     let list = events.slice()
     const { seriesId, endDate: originalEndDate } = recurrence
     if (occurrenceDate === recurrence.startDate) {

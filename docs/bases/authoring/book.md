@@ -1,6 +1,6 @@
 # book
 
-A page-turning view over a base's rows: each row names one image or PDF page file. Read this before writing a base with `view: book`.
+A page-turning view over a base's rows: each row names one image, PDF or epub file. Read this before writing a base with `view: book`.
 
 ## Working example
 
@@ -22,7 +22,7 @@ Transcribe a page with `bismuth transcribe scans/notebook-01.jpg --book Notebook
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `view` | `string` | `table` | Must be `book`. |
-| `page` | `string` | `"page"` | Column holding each row's image or PDF: a vault path, `[[wikilink]]` or `![[embed]]`. `note.scan` names a column called `scan`. |
+| `page` | `string` | `"page"` | Column holding each row's image, PDF or epub: a vault path, `[[wikilink]]` or `![[embed]]`. `note.scan` names a column called `scan`. |
 | `bookLayout` | `string` | `"spread"` | `spread` (two pages when the pane fits them) or `single` (always one page). Any other value reads as `spread`. |
 | `bookMode` | `string` | `"pages"` | `pages`, `text` or `side` (each page beside its text); `scroll` reads as `pages` with `bookFlow: scroll`. Any other value reads as `pages`. |
 | `bookFlow` | `string` | `"flip"` for `pages` and `text`, `"scroll"` for `side` and `scroll` | `scroll` (one long column) or `flip` (a page at a time). Any other value reads as the default. |
@@ -32,6 +32,6 @@ Transcribe a page with `bismuth transcribe scans/notebook-01.jpg --book Notebook
 
 - If a row's `page` value is a note, empty or misspelled as another column, the row is skipped silently and the book has fewer pages than the file has rows. Check which rows became pages with `bismuth book pages <path>`; a row missing from its output was skipped.
 - If the base sets `source:`, the rows come from that source instead of the base file's own rows. Delete the key with `bismuth prop delete <path> source`.
-- A PDF row is one page per PDF page, so the book can be longer than the row count.
+- A PDF row is one page per PDF page and an epub row one page per chapter, so the book can be longer than the row count.
 
 Full reference: [docs/bases/views/book.md](../views/book.md)

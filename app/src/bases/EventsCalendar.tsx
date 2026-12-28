@@ -1,12 +1,7 @@
 import { onMount, createEffect, Show, Switch, Match, type Component } from 'solid-js'
 import { lastChange } from '../serverVersion'
 import { EventStore, MemoryBackend } from '../calendar/EventStore'
-import {
-    useCalendarNav,
-    settings,
-    showEventModal,
-    showCalendarSettings,
-} from '../calendar/state'
+import { useCalendarNav, useCalendarState, settings } from '../calendar/state'
 import { refreshEvents } from '../calendar/refresh'
 import { MonthView } from '../calendar/components/views/MonthView'
 import { WeekView } from '../calendar/components/views/WeekView'
@@ -34,17 +29,18 @@ export type EventsCalendarProps = {
  * frozen at whatever they were when the component first mounted.
  *
  * Its period and date come from the calendar's own nav (`useCalendarNav`), which BaseView
- * keys by base path.
+ * keys by base path. Its rows and open dialogs are the pane's own (`useCalendarState`).
  */
 const EventsCalendar: Component<EventsCalendarProps> = props => {
     const backend = props.basePath ? new BaseBackend(props.basePath) : null
     const store = new EventStore(backend ?? new MemoryBackend())
     const nav = useCalendarNav()
+    const state = useCalendarState()
 
     onMount(async () => {
         if (backend) await backend.init()
         await store.load()
-        await refreshEvents(store, nav)
+        await refreshEvents(store, nav, state)
     })
 
     createEffect(() => {
@@ -52,7 +48,7 @@ const EventsCalendar: Component<EventsCalendarProps> = props => {
         nav.view.value
         nav.date.value
         settings.value.weekStartsOnMonday
-        void refreshEvents(store, nav)
+        void refreshEvents(store, nav, state)
     })
 
     // Re-read the base file when it changes on disk underneath us (e.g. a background Google
@@ -72,7 +68,7 @@ const EventsCalendar: Component<EventsCalendarProps> = props => {
         void b.reloadIfChanged().then(async changed => {
             if (!changed) return
             await store.load()
-            await refreshEvents(store, nav)
+            await refreshEvents(store, nav, state)
         })
     })
 
@@ -95,12 +91,12 @@ const EventsCalendar: Component<EventsCalendarProps> = props => {
                     <DayView store={store} />
                 </Match>
             </Switch>
-            <Show when={showEventModal.value} keyed>
+            <Show when={state.showEventModal.value} keyed>
                 <EventModal store={store} />
             </Show>
             <RecurrenceDialog store={store} />
             <CategoryPanel store={store} />
-            <Show when={showCalendarSettings.value && props.basePath} keyed>
+            <Show when={state.showCalendarSettings.value && props.basePath} keyed>
                 <CalendarSettings
                     basePath={props.basePath!}
                     onChange={props.onChange}

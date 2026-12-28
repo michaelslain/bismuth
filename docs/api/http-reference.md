@@ -47,10 +47,13 @@ One gate decides every HTTP request and every WebSocket upgrade, and it refuses 
 |---|---|---|
 | The token | The `X-Bismuth-Token` header | Every route and upgrade |
 | A signature | The `sig` query parameter | `GET /asset`, `GET /epub/resource`, `GET /events`, and the `/terminal`, `/chat` and `/ui` upgrades |
-| The chat key | The `X-Bismuth-Agent-Key` header | `GET /ui/windows`, `POST /ui/command` and `POST /render/pdf`, answered on the chat channel |
+| The chat key | The `X-Bismuth-Agent-Key` header | `GET /ui/windows`, `POST /ui/command`, `POST /render/pdf`, `POST /search/hybrid`, `POST /ask` and `POST /find-ai`, answered on the chat channel |
+| The ask key | The `X-Bismuth-Agent-Key` header | `POST /ask` and `POST /find-ai`, answered on the chat channel |
 
 A signature is the hex HMAC-SHA256 of the request's path and query, keyed by the token, so it opens exactly one address. It exists for what a browser requests without headers: an image, a PDF, an event stream and a WebSocket.
-The chat key is the hex HMAC-SHA256 of `agent-app`, keyed by the token. The app hands it to a chat's sandboxed shell, which cannot read the token, so the shell can drive the windows, render PDFs and run `POST /search/hybrid` (as the chat, with its deny list) and nothing else; on any other route it is `401`.
+The chat key is the hex HMAC-SHA256 of `agent-app`, keyed by the token. The app hands it to a chat's sandboxed shell, which cannot read the token, so the shell can drive the windows, render PDFs, search and ask, as the chat and with its deny list.
+The ask key is the hex HMAC-SHA256 of `agent-ask`, keyed by the token. An agent that runs whole inside Bismuth's sandbox (opencode, Goose) gets it, so its `bismuth ask` and `bismuth find` reach an AI turn.
+Either key is `401` on any route its row does not name.
 
 Two requests need no credential: `OPTIONS`, and `GET /gcal/callback`, where Google redirects the browser.
 
@@ -241,8 +244,9 @@ Uploads cap at 100 MB and return `413` above it. `POST /asset` and `POST /asset/
 
 `POST /asset/fetch` downloads a remote image into the vault.
 It accepts `http:` and `https:` URLs, follows up to 5 redirects, checks every hop's resolved address and refuses private, loopback and link-local ranges (`400 blocked address`), and requires an `image/*` content type (`415 not an image`).
-A fetch failure or too many redirects is `502`.
-If the extension in `path` disagrees with the content type, the extension is corrected.
+A URL that is not `http:` or `https:` is `400 invalid url`, and an image over 100 MB is `413 remote asset too large`.
+An error status from the site, too many redirects, a download over 20 seconds or any other fetch failure is `502`.
+For a known image type, an extension in `path` that disagrees with it is replaced, and a missing one is added.
 
 `POST /tmp-file` stages bytes in `~/.bismuth/tmp` (override `BISMUTH_TMP_DIR`) under a sanitised name, so a pasted file gets a path without becoming a vault file. Files older than 24 hours are removed at boot.
 
@@ -370,7 +374,7 @@ These routes act on the broken links and lonely notes of the [`links` source](..
 | `POST /tasks/reschedule` | `{path, line, field: "due"\|"scheduled"\|"start", date}` | `ok` | invalidates `path` |
 | `POST /tasks/update` | `{path, line, patch}` | `ok` | invalidates `path` |
 | `POST /tasks/delete` | `{path, line}` | `ok` | invalidates `path` |
-| `POST /tasks/move` | `{path, line, to}` | `{path}` where the task now lives | full |
+| `POST /tasks/move` | `{path, line, to, raw?}` | `{path}` where the task now lives | full |
 | `POST /tasks/archive` | `{path?}` | `{removed, files}` | invalidates `path`, or full without it |
 | `POST /tasks/create` | `{file, body}` | `{path}` written | full |
 
@@ -380,7 +384,7 @@ A task line outside the file is `400 line out of range`; a line that is not a ch
 
 `patch` in `/tasks/update` is `{description?, due?, scheduled?, start?, priority?}`. A key set to `null` clears that field and an absent key is untouched. `priority` is `highest`, `high`, `medium`, `low` or `lowest`. Edited lines re-emit their fields in canonical order.
 
-`/tasks/delete` removes the task line and its deeper-indented continuation lines. `/tasks/move` appends that block to the destination note first, creating it if needed, then removes it from the source; `to` is a note reference (a wikilink, a bare name or a path). Moving a task into its own note is a no-op that succeeds.
+`/tasks/delete` removes the task line and its deeper-indented continuation lines. A code block that a child line opens goes whole, through its closing fence at any indent. `/tasks/move` appends that block to the destination note first, creating it if needed, then removes it from the source; `to` is a note reference (a wikilink, a bare name or a path). With `raw`, the text of the line without its line ending, a line that reads something else gets 409 `ECONFLICT` and nothing moves. Moving a task into its own note is a no-op that succeeds.
 
 `/tasks/create` takes `file` as a note reference, never a literal path, and appends `- [ ] <body>`; `body` is the text after the checkbox. `/tasks/archive` takes a git snapshot first, then permanently removes done and cancelled tasks, from one note or the whole vault. A snapshot that fails, or no git installed, is `409` with the reason, whether or not `vault.backupOnSave` is on. With `vault.backupOnSave` on, a snapshot that does not hold a note it would change is `409`. Either way nothing is removed.
 
@@ -558,7 +562,7 @@ The cron and process routes return `400` for a missing field and `404` for an un
 ### GET /daemon/logs
 
 `GET /daemon/logs` reads `<vault>/.daemon/logs/activity-YYYY-MM-DD.jsonl` and returns events newest first as `{ts, kind, name, event, outcome?, cause?, durationMs?, detail?, summary?, file}`, where `file` is the day file the event was read from.
-All four query parameters are optional: `limit` defaults to 100 and is capped at 1000, `kind` is `cron`, `process`, `daemon`, `session` or `doctor`, `name` is a cron or process name, and `since` is an ISO instant.
+All four query parameters are optional: `limit` defaults to 100 and is capped at 1000, `kind` is `cron`, `process`, `daemon`, `session`, `doctor`, `page` or `button`, `name` is a cron or process name, and `since` is an ISO instant.
 The route never fails; it returns `[]` when the daemon has never run in this vault.
 The event vocabulary and retention are in [daemon storage](../daemon/storage.md).
 
@@ -776,7 +780,8 @@ It reports `available: false` with a `reason` when this is not a source build (`
 `auto` says whether this build applies updates by itself, and `busy` that an agent session is open in an app terminal or a chat is answering, which [holds an automatic update](../overview/self-update.md#automatic-updates). `notice` in `POST /update/apply` is a countdown in seconds, at most 60, before the app quits to relaunch.
 
 `POST /update/apply` starts the update in the background and returns at once; poll `GET /update/progress`, whose `phase` is `idle`, `pulling`, `building`, `downloading`, `installing`, `ready`, `error` or `cancelled`. A source build pulls and rebuilds; a downloaded copy downloads, verifies and installs the release, and `percent` is a whole 0 to 100 while it downloads with a known size.
-It answers with an error phase for a dev run, a dirty working tree or a copy that cannot update itself (`this copy can't update itself`), and `idle` when already up to date.
+It answers with an error phase for a dev run, an update that would overwrite a dirty working tree, or a copy that cannot update itself (`this copy can't update itself`), and `idle` when already up to date.
+A check that could not run, such as an unreadable source repository or, for a downloaded copy, an unreachable GitHub, is an error phase whose `message` gives the reason.
 When the clone and `origin/main` have diverged, the run ends in an error phase carrying `diverged: {ahead, behind}`; `POST /update/apply` with `{reset: true}` then saves the clone's HEAD on a `backup/pre-update-<stamp>` branch, resets to `origin/main` and rebuilds, and `backupBranch` names that branch in later progress.
 `POST /update/apply` with `{toRelease: true}` turns a build from source into a downloaded copy: it checks that the newest release's tag holds the build's commit, then downloads, verifies and installs that release like a release update. A copy that is already a release build, or a build newer than the release, ends in an error phase.
 `POST /update/cancel` kills a running install, build or download, lets a git step finish, and answers once the run has stopped, with phase `cancelled`; `progress` reports `cancelling: true` meanwhile. With nothing running, or once the phase is `installing` or `ready`, it answers with the current state unchanged.

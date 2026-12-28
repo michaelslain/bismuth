@@ -13,14 +13,13 @@ import { fakeTransport } from '../ui/_fakeTransport'
 import { taskRow } from '../ui/_calendarAssertions'
 import { addDays } from '../calendar/dates'
 import { todayISO, addDaysISO } from '../../../core/src/dates'
-import { applyTaskToggle } from '../../../core/src/taskStatus'
 import { extractTasks } from '../../../core/src/taskParse'
 import { taskToRow } from '../../../core/src/bases/taskRow'
 import { runView } from '../../../core/src/bases/query'
 import { reconcileViewResult } from './reconcileRows'
 import { ToastHost } from '../ui/ToastHost'
 import { dismissToast, toasts } from '../ui/toastStore'
-import type { ViewConfig, ViewResult, BaseConfig, Row } from '../../../core/src/bases/types'
+import type { ViewConfig, ViewResult, BaseConfig } from '../../../core/src/bases/types'
 
 const meta = {
     title: 'Bases/TasksCalendar',
@@ -75,49 +74,27 @@ export const WeekWithTasks: Story = {
     },
 }
 
-const fromNote = (name: string, row: ReturnType<typeof taskRow>) => ({
-    ...row,
-    file: { ...row.file, name, basename: name, path: `${name}.md` },
+const noteOf = (tasks: string[]) => `${tasks.join('\n')}\n`
+const multiSourceNotes = () => ({
+    'work.md': noteOf([
+        `- [ ] ship the release [scheduled ${today}]`,
+        `- [x] review the pr [scheduled ${today}]`,
+        `- [ ] book the venue [scheduled ${today}]`,
+    ]),
+    'home.md': noteOf([`- [ ] water the plants [scheduled ${today}]`, `- [x] call the bank [scheduled ${today}]`]),
 })
 
-const multiSourceRows = () => [
-    fromNote('work', taskRow('ship the release', { line: 1, scheduled: today })),
-    fromNote('work', taskRow('review the pr', { line: 2, scheduled: today, resolved: true })),
-    fromNote('home', taskRow('water the plants', { line: 1, scheduled: today })),
-    fromNote('home', taskRow('call the bank', { line: 2, scheduled: today, resolved: true })),
-    fromNote('work', taskRow('book the venue', { line: 3, scheduled: today })),
-]
-
-/** `POST /tasks/toggle` flips (or sets) the matching row for real, the way the server rewrites
- *  the line, so a checkbox click in the story re-sorts the day exactly as it does in the app. */
-const toggleRow = (row: Row, status?: string): Row => {
-    const char = status ?? (row.note.resolved ? ' ' : 'x')
-    const resolved = char === 'x' || char === '-'
-    return {
-        ...row,
-        note: {
-            ...row.note,
-            statusChar: char,
-            status: char === '-' ? 'cancelled' : char === 'x' ? 'done' : char === '/' ? 'in-progress' : 'todo',
-            resolved,
-        },
-    }
-}
-
-const MultiSource = (props: { rows?: Row[] }) => {
-    const [rows, setRows] = createSignal(props.rows ?? multiSourceRows())
-    const fake = fakeTransport({ files: { 'work.md': '', 'home.md': '' } })
+/** Two real notes: a tick rewrites its note with the app's own edit, and the rows are read back. */
+const MultiSource = () => {
+    const [notes, setNotes] = createSignal<Record<string, string>>(multiSourceNotes())
+    const fake = fakeTransport({})
     setTransport({
         ...fake,
-        post: (path, body) => {
-            if (path === '/tasks/toggle') {
-                const b = body as { path: string; line: number; status?: string }
-                setRows(rs =>
-                    rs.map(r => (r.file.path === b.path && r.note.line === b.line ? toggleRow(r, b.status) : r)),
-                )
-                return Promise.resolve(new Response('ok'))
-            }
-            return fake.post(path, body)
+        getText: path => Promise.resolve(notes()[new URLSearchParams(path.slice('/file?'.length)).get('path')!] ?? ''),
+        writeFileChecked: async (path, contents, base) => {
+            if (notes()[path] !== base) return { conflict: true, current: notes()[path] }
+            setNotes(n => ({ ...n, [path]: contents }))
+            return { conflict: false }
         },
     })
     currentView.value = 'day'
@@ -125,7 +102,7 @@ const MultiSource = (props: { rows?: Row[] }) => {
     const result = (): ViewResult => ({
         view: VIEW,
         columns: [],
-        groups: [{ key: '', rows: rows() }],
+        groups: [{ key: '', rows: Object.entries(notes()).flatMap(([path, text]) => extractTasks(text, path).map(taskToRow)) }],
         summaries: {},
     })
     return (
@@ -158,7 +135,12 @@ export const DoneSinksAcrossSources: Story = {
             ]),
         )
         fireEvent.click(box('ship the release'))
-        await waitFor(() => expect(dayOrder(canvasElement, ALL)).toEqual(ALL))
+        // Back among its source's open tasks, on the line the note now has it: under the other one.
+        await waitFor(() =>
+            expect(dayOrder(canvasElement, ALL)).toEqual([
+                'water the plants', 'book the venue', 'ship the release', 'call the bank', 'review the pr',
+            ]),
+        )
         ;(document.activeElement as HTMLElement | null)?.blur()
     },
 }
@@ -173,27 +155,27 @@ const HOME = [
     '',
 ].join('\n')
 
-/** A calendar over one real note: a tick, a cancel and an undo rewrite its text with the server's own
+/** A calendar over one real note: a tick, a cancel and an undo rewrite its text with the app's own
  *  edit, and the rows are read back out of it. `home` is that text. */
 let home: () => string
+/** Writes a line above the note's tasks without the rows being read again. */
+let grow: (line: string) => void
 const NoteVault = (props: { view: 'day' | '3day' | 'week' | 'month' }) => {
     for (const t of toasts()) dismissToast(t.id)
     const [text, setText] = createSignal(HOME)
-    home = text
+    // lines written by someone else, which the rows on screen were not read from
+    let above = ''
+    home = () => above + text()
+    grow = line => (above = `${line}\n${above}`)
     const fake = fakeTransport({})
     setTransport({
         ...fake,
-        getText: path => (path.includes('home.md') ? Promise.resolve(text()) : fake.getText(path)),
+        getText: path => (path.includes('home.md') ? Promise.resolve(home()) : fake.getText(path)),
         writeFileChecked: async (_path, contents, base) => {
-            if (text() !== base) return { conflict: true, current: text() }
+            if (home() !== base) return { conflict: true, current: home() }
+            above = ''
             setText(contents)
             return { conflict: false }
-        },
-        post: (path, body) => {
-            if (path !== '/tasks/toggle') return fake.post(path, body)
-            const b = body as { line: number; status?: string }
-            setText(t => applyTaskToggle(t, b.line, b.status, today))
-            return Promise.resolve(new Response('ok'))
         },
     })
     currentView.value = props.view
@@ -293,6 +275,26 @@ export const CancelMovesFocusToNeighbour: Story = {
         await waitFor(() => expect(chip(/^call the bank/)).toBeInTheDocument())
         expect(chip(/^order the cake/)).toHaveFocus()
         ;(document.activeElement as HTMLElement | null)?.blur()
+    },
+}
+
+/** A line written above the tasks after the calendar drew them: a tick and Alt+arrow still land on
+ *  the task whose chip was used. */
+export const TickAndMoveAfterTheNoteGrew: Story = {
+    render: () => <NoteVault view="3day" />,
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        const box = await c.findByRole('checkbox', { name: 'sell the old desk' })
+        grow('- [ ] a new first task')
+        fireEvent.click(box)
+        await waitFor(() => expect(home()).toContain(`- [x] sell the old desk [scheduled ${today}] [done ${today}]`))
+        expect(home()).toContain(`- [ ] water the plants [every 3 days] [scheduled ${today}]`)
+        const chip = (await c.findByText('book the band')).closest<HTMLElement>('[role="button"]')!
+        grow('- [ ] another one')
+        chip.focus()
+        fireEvent.keyDown(chip, { key: 'ArrowRight', altKey: true })
+        await waitFor(() => expect(home()).toContain(`- [ ] book the band [due ${addDaysISO(today, 1)}]`))
+        expect(home()).toContain('- [ ] a new first task')
     },
 }
 

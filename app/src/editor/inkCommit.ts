@@ -718,16 +718,6 @@ export function planCommitStrokes(
     return out
 }
 
-/** One stroke's worth of {@link planCommitStrokes}. */
-export function planCommit(
-    text: string,
-    stroke: Stroke,
-    seams: Seam[],
-    pad: number = DEFAULT_STANDALONE_PAD,
-): string {
-    return planCommitStrokes(text, [stroke], seams, pad)
-}
-
 /**
  * Remove one stroke from a ```draw fence, returning the new document text.
  *

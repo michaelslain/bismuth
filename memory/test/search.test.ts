@@ -3,7 +3,7 @@ import { join } from 'path'
 import { tmpdir } from 'os'
 import { randomBytes } from 'crypto'
 import { writeNote, type NoteFrontmatter } from '../src/graph.ts'
-import { extractKeywords, searchMemory } from '../src/search.ts'
+import { searchMemory } from '../src/search.ts'
 
 function makeTempDir(): string {
     return join(
@@ -11,61 +11,6 @@ function makeTempDir(): string {
         `claude-bot-search-test-${randomBytes(8).toString('hex')}`,
     )
 }
-
-describe('extractKeywords', () => {
-    test('extracts words from simple text', () => {
-        const kws = extractKeywords('fix the authentication bug')
-        expect(kws).toContain('fix')
-        expect(kws).toContain('authentication')
-        expect(kws).toContain('bug')
-    })
-
-    test('removes stop words', () => {
-        const kws = extractKeywords('what is the best way to do this')
-        expect(kws).not.toContain('what')
-        expect(kws).not.toContain('is')
-        expect(kws).not.toContain('the')
-        expect(kws).not.toContain('to')
-        expect(kws).not.toContain('do')
-        expect(kws).not.toContain('this')
-        expect(kws).toContain('best')
-        expect(kws).toContain('way')
-    })
-
-    test('removes short tokens (< 3 chars)', () => {
-        const kws = extractKeywords('go to db and fix it')
-        expect(kws).not.toContain('go')
-        expect(kws).not.toContain('to')
-        expect(kws).not.toContain('db')
-        expect(kws).toContain('fix')
-    })
-
-    test('lowercases all keywords', () => {
-        const kws = extractKeywords('Fix Authentication Bug')
-        expect(kws).toContain('fix')
-        expect(kws).toContain('authentication')
-        expect(kws).toContain('bug')
-    })
-
-    test('splits on punctuation', () => {
-        const kws = extractKeywords('auth-module, deploy/process')
-        expect(kws).toContain('auth')
-        expect(kws).toContain('module')
-        expect(kws).toContain('deploy')
-        expect(kws).toContain('process')
-    })
-
-    test('deduplicates keywords', () => {
-        const kws = extractKeywords('auth auth auth module')
-        const authCount = kws.filter(k => k === 'auth').length
-        expect(authCount).toBe(1)
-    })
-
-    test('returns empty array for stop-words-only input', () => {
-        const kws = extractKeywords('the is a an')
-        expect(kws).toEqual([])
-    })
-})
 
 describe('searchMemory', () => {
     let tempDir: string

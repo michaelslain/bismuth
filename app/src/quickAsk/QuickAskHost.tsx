@@ -20,8 +20,8 @@ import { basename } from '../fileIntake'
 import { pushFailureToast } from '../ui/ToastHost'
 import QuickAsk from './QuickAsk'
 import {
-    applyMessage,
     QUICK_ASK_INSTRUCTION,
+    sendApply,
     type QuickAskPlacement,
 } from './quickAskLogic'
 import {
@@ -122,13 +122,8 @@ const QuickAskHost: Component<QuickAskHostProps> = props => {
             return
         }
         if (quickAskChatId() !== id) return
-        s.setPermissionModeLocal('acceptEdits')
         applying = true
-        // The session sends its draft: lend it the apply message, then give back what was typed.
-        const typed = s.draft()
-        s.setDraft(applyMessage(anchor.notePath))
-        s.send()
-        if (s.draft() === '') s.setDraft(typed)
+        sendApply(s, anchor.notePath)
     }
 
     function refocus(anchor: QuickAskAnchor): void {

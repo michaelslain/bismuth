@@ -56,7 +56,7 @@ describe('drawBlockGeometry', () => {
     })
 
     test('a NORMALIZED drawing reserves exactly what it always did', () => {
-        // minY === pad is the shape planCommit still normalizes to when there is no boundary
+        // minY === pad is the shape planCommitStrokes still normalizes to when there is no boundary
         // above to anchor against, and its height must not change: span + pad above + pad below.
         const normalized: Stroke[] = [
             { t: 'pen', c: 'fg', w: 5, pts: [10, 8, 180, 110, 208, 180] },

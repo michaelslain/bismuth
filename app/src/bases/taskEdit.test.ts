@@ -16,11 +16,6 @@ const ROUTES: Record<
     string,
     (b: Record<string, unknown>) => { name: string; args: unknown[] }
 > = {
-    '/tasks/update': b => ({
-        name: 'updateTaskLine',
-        args: [b.path, b.line, b.patch],
-    }),
-    '/tasks/delete': b => ({ name: 'deleteTaskLine', args: [b.path, b.line] }),
     '/tasks/move': b => ({
         name: 'moveTaskLine',
         args: [b.path, b.line, b.to],
@@ -97,29 +92,6 @@ test('isEditableTask: false for a row with no line and no index', () => {
     expect(isEditableTask(row)).toBe(false)
 })
 
-test('updateTask on a line task calls updateTaskLine with the patch', async () => {
-    calls.length = 0
-    await updateTask(lineRow(), {
-        description: 'buy oat milk',
-        due: '2026-09-14',
-    })
-    expect(calls).toEqual([
-        {
-            name: 'updateTaskLine',
-            args: [
-                'notes/a.md',
-                3,
-                {
-                    description: 'buy oat milk',
-                    due: '2026-09-14',
-                    scheduled: undefined,
-                    priority: undefined,
-                },
-            ],
-        },
-    ])
-})
-
 test('updateTask on a stored row calls rowUpdate with storedNote merged with the patch', async () => {
     calls.length = 0
     await updateTask(storedRow(2), {
@@ -153,12 +125,6 @@ test('updateTask clears a field with null', async () => {
     await updateTask(storedRow(2, { due: '2026-01-01' }), { due: null })
     const note = calls[0].args[2] as Record<string, unknown>
     expect('due' in note).toBe(false)
-})
-
-test('deleteTask on a line task calls deleteTaskLine', async () => {
-    calls.length = 0
-    await deleteTask(lineRow())
-    expect(calls).toEqual([{ name: 'deleteTaskLine', args: ['notes/a.md', 3] }])
 })
 
 test('deleteTask on a stored row calls rowDelete', async () => {

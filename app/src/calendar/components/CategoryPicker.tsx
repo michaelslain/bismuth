@@ -1,7 +1,7 @@
 // The event form's category chips: `none` plus one toggle per calendar category, tinted with the
 // category's own colour when picked. An event can hold several; the parent owns the list.
 import { For, type Component } from 'solid-js'
-import { categories } from '../state'
+import { useCalendarState } from '../state'
 import { resolveCategoryColor } from '../categoryColor'
 import ChipToggle from '../../ui/ChipToggle'
 import StatusDot from '../../ui/StatusDot'
@@ -15,6 +15,7 @@ export type CategoryPickerProps = {
 }
 
 const CategoryPicker: Component<CategoryPickerProps> = props => {
+    const state = useCalendarState()
     const toggle = (name: string) =>
         props.onChange(
             props.selected.includes(name)
@@ -29,7 +30,7 @@ const CategoryPicker: Component<CategoryPickerProps> = props => {
             >
                 <StatusDot color="var(--faint)" /> none
             </ChipToggle>
-            <For each={categories.value}>
+            <For each={state.categories.value}>
                 {c => {
                     const color = () => resolveCategoryColor(c.color)
                     return (

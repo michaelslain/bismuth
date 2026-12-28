@@ -10,6 +10,7 @@ import type { Priority } from './tasks'
 import { createError } from './error'
 import { TASK_LINE, readFields } from './taskParse'
 import { parseFields, formatDateField, DATE_KEYS } from './taskFields'
+import { collectBlock, leadingWidth } from './taskReorder'
 import { carryComments, editAroundComments, parseComments } from './noteComments'
 
 export type TaskPatch = {
@@ -98,23 +99,20 @@ function updateBody(body: string, patch: TaskPatch, carry: Carry): string {
         .trim()
 }
 
-export function leadingWidth(line: string): number {
-    const m = /^[ \t]*/.exec(line)
-    return m ? m[0].length : 0
-}
+export { leadingWidth }
 
 /**
- * The line range `[start, end)` of the task ITEM at `lines[start]` — the head line plus every
- * following line that is deeper-indented and non-blank (a sub-task or a wrapped continuation),
- * stopping at a blank line, a line at or above the head's own indent, or end of file. Mirrors
- * the per-item rule `collectBlock` (taskReorder.ts) applies while walking a whole block, but
- * answers it for exactly ONE item rather than every sibling in the block — what delete/move
- * need, since a sibling task below it must NOT be swept up.
+ * The line range `[start, end)` of the task ITEM at `lines[start]`: the head line plus what
+ * `collectBlock` (taskReorder.ts) keeps under it, never a sibling: the deeper-indented non-blank
+ * lines, and a child's code block whole. A line that is not a task takes only those
+ * deeper-indented lines.
  */
 export function taskItemRange(
     lines: string[],
     start: number,
 ): { start: number; end: number } {
+    const item = collectBlock(lines, start).items[0]
+    if (item) return { start, end: start + item.lines.length }
     const baseIndent = leadingWidth(lines[start])
     let end = start + 1
     while (

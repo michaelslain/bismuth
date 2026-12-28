@@ -2,7 +2,6 @@
 // manifest.ts and the release workflow all read it, so a name is spelled once.
 
 export const REPO = 'michaelslain/bismuth'
-export const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`
 
 export type PlatformKey =
     | 'darwin-aarch64'

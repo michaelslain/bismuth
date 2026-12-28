@@ -10,7 +10,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import TaskChip from './TaskChip'
 import type { PlacedTask } from '../taskPlacement'
 import { EMPTY_FILE } from '../../../../core/src/bases/types'
-import { requestTaskFocus } from '../state'
+import { fallbackCalendarState, requestTaskFocus } from '../state'
 import { taskKey } from '../taskChipKeys'
 
 const meta = {
@@ -912,7 +912,7 @@ export const FocusFollowsRemount: Story = {
         ).__remount
         const oldChip = canvasElement.querySelector<HTMLElement>('[role="button"]')!
 
-        requestTaskFocus(taskKey(initial.row))
+        requestTaskFocus(fallbackCalendarState, taskKey(initial.row))
         oldChip.focus()
         expect(document.activeElement).toBe(oldChip)
 
@@ -996,7 +996,7 @@ async function remountFromBottom(
     scroller.scrollTop = scroller.scrollHeight
     const before = scroller.scrollTop
     expect(before).toBeGreaterThan(300)
-    requestTaskFocus(taskKey(initial.row), { scroll })
+    requestTaskFocus(fallbackCalendarState, taskKey(initial.row), { scroll })
     moveUp()
     await new Promise(r => setTimeout(r, 0))
     const newChip = canvasElement.querySelector<HTMLElement>('[role="button"]')!

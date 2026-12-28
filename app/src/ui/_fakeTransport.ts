@@ -115,8 +115,8 @@ export interface FakeTransportSeed {
     /** GET /feedback/errors — the device's saved errors a feedback report can attach. Defaults to
      *  `SAVED_ERRORS`; `[]` poses a device with none. */
     feedbackErrors?: FeedbackError[]
-    /** GET /chat/sessions, GET /chat/session-messages, POST /chat/search — the chat history panel's
-     *  past conversations, each with the frames a resume replays into the transcript. Unseeded: no
+    /** GET /chat/sessions and POST /chat/search — the chat history panel's past conversations,
+     *  each with the frames a search reads. Unseeded: no
      *  past conversations, an empty list rather than a throw, because "nothing yet" is exactly what
      *  the real server answers for a fresh vault. */
     chatHistory?: { session: ChatSessionInfo; frames: ChatFrame[] }[]
@@ -253,7 +253,7 @@ export function disarmFakeServerVersion(): void {
 /** What `mutatingHandler` does after a write: advance the version and deliver it. Always past
  *  the current `serverVersion()` — the poll only fires a change for a HIGHER version, and
  *  another story may have left it anywhere. */
-async function bumpFakeServerVersion(): Promise<void> {
+export async function bumpFakeServerVersion(): Promise<void> {
     fakeVersion = Math.max(fakeVersion, serverVersion()) + 1
     await fakePoll?.()
 }
@@ -818,13 +818,6 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
             }
             if (pathname === '/chat/visibility')
                 return { default: chatDefault } as unknown as T
-            if (pathname === '/chat/session-messages') {
-                const id = params.get('id')
-                const frames =
-                    chatRows.find(h => h.session.sessionId === id)?.frames ??
-                    []
-                return { frames } as unknown as T
-            }
             if (pathname === '/update/progress')
                 return { phase: 'idle' } as unknown as T
             if (pathname === '/update/status') {

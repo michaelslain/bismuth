@@ -180,9 +180,3 @@ export async function renamedTo(root: string, rel: string, holds: boolean, from?
     if (found === null && here) rememberNote(abs)
     return found
 }
-
-/** Tests only. */
-export function forgetNotes(): void {
-    known.clear()
-    rewritten.clear()
-}

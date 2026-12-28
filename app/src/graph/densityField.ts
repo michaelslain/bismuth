@@ -384,12 +384,6 @@ export function cloudGrid(
     }
 }
 
-/** Total samples `pushCloud` spends on a cloud of this spread. */
-export const cloudSampleCount = (sdx: number, sdy: number): number => {
-    const g = cloudGrid(sdx, sdy)
-    return g.rings * g.perRing
-}
-
 /**
  * Append `weight` of light spread over an axis-aligned elliptical cloud centred at (`x`, `y`) whose
  * per-axis STANDARD DEVIATION is (`sdx`, `sdy`) — every argument in 0..1 screen fractions.

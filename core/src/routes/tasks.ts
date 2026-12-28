@@ -69,6 +69,18 @@ export function tasksMutatingRoutes(
     ctx: RouteContext,
 ): Record<string, Handler> {
     const { mutatingHandler, cfg, writeRefusedFor } = ctx
+    /** Rewrite one line of a note, read and written under the note's hold. */
+    const editTaskLine = (path: string, line: number, transform: (text: string) => string) =>
+        holdNote(cfg.vault, path, async () => {
+            const content = await readNote(cfg.vault, path)
+            const eol = content.includes('\r\n') ? '\r\n' : '\n'
+            const lines = content.split(/\r?\n/)
+            if (line < 0 || line >= lines.length) {
+                throw new AppError('EINVAL', 'line out of range', 400)
+            }
+            lines[line] = transform(lines[line])
+            await writeNote(cfg.vault, path, lines.join(eol))
+        })
     return {
         'POST /tasks/toggle': mutatingHandler(
             async req => {
@@ -105,16 +117,7 @@ export function tasksMutatingRoutes(
                     field: 'due' | 'scheduled' | 'start'
                     date: string
                 }
-                await holdNote(cfg.vault, path, async () => {
-                    const content = await readNote(cfg.vault, path)
-                    const eol = content.includes('\r\n') ? '\r\n' : '\n'
-                    const lines = content.split(/\r?\n/)
-                    if (line < 0 || line >= lines.length) {
-                        throw new AppError('EINVAL', 'line out of range', 400)
-                    }
-                    lines[line] = setTaskLineDate(lines[line], field, date)
-                    await writeNote(cfg.vault, path, lines.join(eol))
-                })
+                await editTaskLine(path, line, text => setTaskLineDate(text, field, date))
                 return ok()
             },
             b => b.path,
@@ -130,16 +133,7 @@ export function tasksMutatingRoutes(
                     line: number
                     patch: TaskPatch
                 }
-                await holdNote(cfg.vault, path, async () => {
-                    const content = await readNote(cfg.vault, path)
-                    const eol = content.includes('\r\n') ? '\r\n' : '\n'
-                    const lines = content.split(/\r?\n/)
-                    if (line < 0 || line >= lines.length) {
-                        throw new AppError('EINVAL', 'line out of range', 400)
-                    }
-                    lines[line] = updateTaskLineFields(lines[line], patch)
-                    await writeNote(cfg.vault, path, lines.join(eol))
-                })
+                await editTaskLine(path, line, text => updateTaskLineFields(text, patch))
                 return ok()
             },
             b => b.path,
@@ -170,12 +164,14 @@ export function tasksMutatingRoutes(
 
         // Move a task LINE's whole block to another note, resolving `to` exactly like
         // POST /tasks/create's `file` (a taskFile ref: wikilink, bare name, or path).
-        // Moving onto the note it's already in is a no-op that still reports success.
+        // Moving onto the note it's already in is a no-op that still reports success. With `raw`,
+        // a line that reads something else by now is refused.
         'POST /tasks/move': mutatingHandler(async req => {
-            const { path, line, to } = (await req.json()) as {
+            const { path, line, to, raw } = (await req.json()) as {
                 path: string
                 line: number
                 to: string
+                raw?: string
             }
             const noteIds = (await listMarkdown(cfg.vault)).map(rel =>
                 rel.endsWith('.md') ? rel.slice(0, -3) : rel,
@@ -188,6 +184,8 @@ export function tasksMutatingRoutes(
             const move = async () => {
                 const read = async () =>
                     removeTaskItem(await readNote(cfg.vault, path), line)
+                if (raw !== undefined && (await readNote(cfg.vault, path)).split(/\r?\n/)[line] !== raw)
+                    throw new AppError('ECONFLICT', 'the task was changed since', 409)
                 const { removed } = await read()
                 const destText = fileExists(cfg.vault, destPath)
                     ? await readNote(cfg.vault, destPath)

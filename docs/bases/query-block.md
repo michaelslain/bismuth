@@ -75,6 +75,8 @@ A flat block never iterates the vault. A block with neither `of:` nor `tasks:`, 
 
 If `view:` is missing or not a valid layout, the block renders as a `list` for a tasks query and a `table` for everything else, without an error.
 
+A date property compares with `today()` and `now()` by time, so `where: note.due < today()` keeps what is overdue and `where: note.due == today()` what is due today; see [how dates compare](./functions.md#how-do-dates-compare).
+
 Write conditions with `&&` and `||`. The expression language has no `and` keyword, so `!note.resolved and note.priority == "high"` parses as `!note.resolved`, drops the rest silently, and matches every unresolved task.
 
 `sort: note.priority` ranks by urgency (`highest`, `high`, `medium`, `none`, `low`, `lowest`) when both values are those words; every other property sorts by the plain value order. A row missing the sort property sorts last.
@@ -186,7 +188,7 @@ The builder's source choice decides the form it writes:
 
 A Base block with no `view:` draws the referenced base's own layout, and the builder's **show as** shows that layout. Saving without changing it writes no `view:`, so the block keeps following the base. Picking a layout writes it, `table` included.
 
-Note filters offer operators that follow the property's type (text, number, date, checkbox, tag, list, link) and compile to ordinary expressions such as `file.hasTag("book")` and `date(due) < today()`. The "match all / any" switch joins conditions with `&&` or `||`. An expression the builder cannot model is kept as written in an advanced field, so reopening a hand-edited query never drops it.
+Note filters offer operators that follow the property's type (text, number, date, checkbox, tag, list, link) and compile to ordinary expressions such as `file.hasTag("book")` and `due < today()`. The "match all / any" switch joins conditions with `&&` or `||`. An expression the builder cannot model is kept as written in an advanced field, so reopening a hand-edited query never drops it.
 
 The pencil appears only when the builder can reproduce the block exactly. A flat spec qualifies unless it is a calendar slice (`days:`), which is set from its own toolbar, or it writes a title, frame, chart, gauge or tree key whose value cannot be read. A config block qualifies only if its keys are limited to `source`, `view`, `sort`, `groupBy`, `limit` and those same keys with values that can be read, its source is `notes`, `files`, or either followed by `where <expression>`, and the whole expression maps back to condition rows. A block with `filters:`, `formulas:`, `properties:` or `schema:` has no pencil and is edited as source.
 
@@ -196,16 +198,20 @@ The rendered block hides its fence. Click **Source** in its toolbar to reveal th
 
 ## What does autocomplete offer inside a block?
 
-Completion works inside a `query` fence, for the flat spec only. The config form has no dedicated completer.
+Completion works inside a `query` fence. It is written for the flat spec; of the config form's own keys, only the value of `source:` completes.
 
 | Position | Offered |
 |---|---|
-| A fresh or partial key | `of`, `tasks`, `from`, `where`, `sort`, `view`, `group`, `limit`, `days`, `only`, `look`, and the keys for [titles and frames](#how-do-i-give-a-block-a-title-or-a-frame), gauges and trees. |
+| A fresh or partial key | `of`, `tasks`, `from`, `where`, `sort`, `view`, `group`, `limit`, `days`, `only`, `look`, and the keys for [titles and frames](#how-do-i-give-a-block-a-title-or-a-frame), gauges, trees and charts (`x`, `y`, `aggregate`, `bin`). |
 | After `look:` | `list`, `columns`, `hours`. |
-| After `view:` or `as:` | Every layout, each with a one-line description. |
+| After `view:` or `as:` | Every layout. |
+| After `aggregate:` | `sum`, `avg`, `count`, `min`, `max`. |
+| After `bin:` | `day`, `week`, `month`. |
+| After `source:` | `notes`, `files`, `tasks`, `links`. |
 | After `group:` | `status`, `priority`, `due`, `scheduled`, `file.folder`, `file.name`. |
 | After `where:` | Starter expressions such as `!note.resolved`, `note.due == today()`, `note.priority == "high"` and `file.hasTag("book")`. |
-| An empty `of:` or `from:` | A `[[ ]]` skeleton; typing `[[` hands over to wikilink completion. |
+| An empty `of:` or `from:` | A `[[ ]]` skeleton. |
+| After `of: [[` or `from: [[` | The vault's bases and notes. |
 | After `tasks:` or `sort:` | Nothing. |
 
 ## What can go wrong?

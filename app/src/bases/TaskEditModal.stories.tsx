@@ -15,7 +15,6 @@ import {
 } from '../../../core/src/bases/taskRow'
 import { syntheticBaseFile } from '../../../core/src/bases/types'
 import type { Task } from '../../../core/src/tasks'
-import { removeTaskItem } from '../../../core/src/taskEdit'
 
 const meta = {
     title: 'Bases/TaskEditModal',
@@ -45,7 +44,6 @@ function recording(
     opts: {
         fail?: boolean
         gate?: Promise<void>
-        live?: Record<string, string>
     } = {},
 ): Transport {
     const base = fakeTransport(seed)
@@ -58,27 +56,17 @@ function recording(
         ...base,
         post: async (path, body) => {
             await write(path, body)
-            if (opts.live && path === '/tasks/delete') {
-                const b = body as { path: string; line: number }
-                opts.live[b.path] = removeTaskItem(
-                    opts.live[b.path],
-                    b.line,
-                ).content
-            }
             return base.post(path, body)
         },
-        ...(opts.live
-            ? {
-                  getText: async (path: string) =>
-                      opts.live![decodeURIComponent(path.split('path=')[1])],
-                  put: async (_path: string, body: unknown) => {
-                      const b = body as { path: string; contents: string }
-                      calls.push({ path: '/file', body })
-                      opts.live![b.path] = b.contents
-                      return new Response('ok')
-                  },
-              }
-            : {}),
+        // a line task's edit and delete are a checked write of its note, and undo a plain one
+        put: async (path, body) => {
+            await write(path, body)
+            return base.put(path, body)
+        },
+        writeFileChecked: async (path, contents, baseText) => {
+            await write('/file', { path, contents })
+            return base.writeFileChecked(path, contents, baseText)
+        },
         postJson: async <T,>(path: string, body: unknown) => {
             await write(path, body)
             if (path === '/tasks/move')
@@ -112,14 +100,14 @@ function recurringTask(): ReturnType<typeof normalizeStoredTaskRow> {
 
 /** A task SCANNED out of a note's checkbox line — carries `note.line`, so the modal offers a
  *  "note" destination picker instead of a category field. */
-function lineTask(): ReturnType<typeof taskToRow> {
+function lineTask(statusChar = ' '): ReturnType<typeof taskToRow> {
     return taskToRow({
         path: 'Projects/Website Relaunch.md',
         line: 3,
         indent: '',
-        raw: '- [ ] finish the hero section [high] [due 2026-10-01]',
-        status: 'todo',
-        statusChar: ' ',
+        raw: `- [${statusChar}] finish the hero section [high] [due 2026-10-01]`,
+        status: statusChar === '/' ? 'in-progress' : 'todo',
+        statusChar,
         description: 'finish the hero section',
         priority: 'high',
         due: '2026-10-01',
@@ -151,13 +139,16 @@ function storedTask(): ReturnType<typeof normalizeStoredTaskRow> {
 const TASK_NOTE = 'Projects/Website Relaunch.md'
 const TASK_NOTE_TEXT =
     '# Website Relaunch\n\n- [ ] intro\n- [/] finish the hero section [high] [due 2026-10-01]\n    - [ ] pick a font\n- [ ] outro\n'
-let live: Record<string, string> = {}
 
 const VAULT_FILES = {
     'Projects/Website Relaunch.md': '# Website Relaunch\n',
     'Areas/Health.md': '# Health\n',
     'Inbox.md': '# Inbox\n',
 }
+/** The same vault with the line task still open in its note, as `lineTask()` reads it. */
+const OPEN_VAULT = { ...VAULT_FILES, [TASK_NOTE]: TASK_NOTE_TEXT.replace('[/]', '[ ]') }
+let vault: Transport
+const noteText = () => vault.getText(`/file?path=${encodeURIComponent(TASK_NOTE)}`)
 
 const body = () => within(document.body)
 
@@ -283,7 +274,7 @@ export const Destinations: Story = {
 export const SaveWrites: Story = {
     render: () => {
         reset()
-        setTransport(recording({ files: VAULT_FILES }))
+        setTransport(recording({ files: OPEN_VAULT }))
         return (
             <TaskEditModal
                 row={lineTask()}
@@ -298,12 +289,13 @@ export const SaveWrites: Story = {
         await userEvent.type(input, ' v2')
         await userEvent.click(canvas.getByText('save'))
         await waitFor(() => expect(closes).toBe(1))
-        const writes = calls.filter(c => c.path === '/tasks/update')
-        expect(writes.length).toBe(1)
-        expect(writes[0].body.line).toBe(3)
-        expect(writes[0].body.patch).toEqual({
-            description: 'finish the hero section v2',
-        })
+        expect(calls.map(c => c.path)).toEqual(['/file'])
+        expect(calls[0].body.contents).toBe(
+            OPEN_VAULT[TASK_NOTE].replace(
+                '- [ ] finish the hero section [high] [due 2026-10-01]',
+                '- [ ] finish the hero section v2 [due 2026-10-01] [high]',
+            ),
+        )
         expect(changes).toBe(1)
     },
 }
@@ -312,7 +304,7 @@ export const SaveWrites: Story = {
 export const EnterToSave: Story = {
     render: () => {
         reset()
-        setTransport(recording({ files: VAULT_FILES }))
+        setTransport(recording({ files: OPEN_VAULT }))
         return <TaskEditModal row={lineTask()} onClose={onClose} />
     },
     play: async () => {
@@ -320,9 +312,7 @@ export const EnterToSave: Story = {
         const input = await canvas.findByDisplayValue('finish the hero section')
         await userEvent.type(input, '!{Enter}')
         await waitFor(() => expect(closes).toBe(1))
-        expect(
-            calls.find(c => c.path === '/tasks/update')?.body.patch.description,
-        ).toBe('finish the hero section!')
+        expect(calls.find(c => c.path === '/file')?.body.contents).toContain('finish the hero section!')
     },
 }
 
@@ -336,7 +326,7 @@ export const Busy: Story = {
         const gate = new Promise<void>(r => {
             release = r
         })
-        setTransport(recording({ files: VAULT_FILES }, { gate }))
+        setTransport(recording({ files: OPEN_VAULT }, { gate }))
         return <TaskEditModal row={lineTask()} onClose={onClose} />
     },
     play: async () => {
@@ -347,7 +337,7 @@ export const Busy: Story = {
         const busy = await canvas.findByText('…')
         expect(busy.closest('button')).toBeDisabled()
         await userEvent.type(input, '{Enter}')
-        expect(calls.filter(c => c.path === '/tasks/update').length).toBe(1)
+        expect(calls.filter(c => c.path === '/file').length).toBe(1)
         expect(closes).toBe(0)
         release()
         await waitFor(() => expect(closes).toBe(1))
@@ -358,7 +348,7 @@ export const Busy: Story = {
 export const SaveError: Story = {
     render: () => {
         reset()
-        setTransport(recording({ files: VAULT_FILES }, { fail: true }))
+        setTransport(recording({ files: OPEN_VAULT }, { fail: true }))
         return <TaskEditModal row={lineTask()} onClose={onClose} />
     },
     play: async () => {
@@ -390,12 +380,14 @@ export const StoredStatusRecurrence: Story = {
         await userEvent.click(await canvas.findByText('done'))
         await userEvent.click(canvas.getByText('save'))
         await waitFor(() => expect(closes).toBe(1))
-        const rows = calls.filter(c => c.path === '/row/update')
+        // one write of both rows
+        expect(calls.map(c => c.path)).toEqual(['/rows/update'])
+        const rows = calls[0].body.updates
         expect(rows.length).toBe(2)
-        expect(rows[0].body.index).toBe(1)
-        expect(rows[0].body.note.status).toBe('done')
-        expect(rows[1].body.index).toBeNull()
-        expect(rows[1].body.note.status).toBe('todo')
+        expect(rows[0].index).toBe(1)
+        expect(rows[0].note.status).toBe('done')
+        expect(rows[1].index).toBeNull()
+        expect(rows[1].note.status).toBe('todo')
     },
 }
 
@@ -404,11 +396,11 @@ export const StoredStatusRecurrence: Story = {
 export const DeleteThenUndo: Story = {
     render: () => {
         reset()
-        live = { ...VAULT_FILES, [TASK_NOTE]: TASK_NOTE_TEXT }
-        setTransport(recording({ files: VAULT_FILES }, { live }))
+        vault = recording({ files: { ...VAULT_FILES, [TASK_NOTE]: TASK_NOTE_TEXT } })
+        setTransport(vault)
         return (
             <TaskEditModal
-                row={lineTask()}
+                row={lineTask('/')}
                 onChanged={onChanged}
                 onClose={onClose}
             />
@@ -418,15 +410,15 @@ export const DeleteThenUndo: Story = {
         const canvas = body()
         await userEvent.click(await canvas.findByText('delete'))
         await waitFor(() => expect(closes).toBe(1))
-        expect(calls.map(c => c.path)).toEqual(['/tasks/delete'])
+        expect(calls.map(c => c.path)).toEqual(['/file'])
         expect(canvas.queryByText('confirm delete')).not.toBeInTheDocument()
         const toast = toasts().find(
             t => t.message === 'deleted finish the hero section',
         )
         expect(toast?.action?.label).toBe('undo')
-        expect(live[TASK_NOTE]).not.toContain('finish the hero section')
+        expect(await noteText()).not.toContain('finish the hero section')
         toast!.action!.onClick()
-        await waitFor(() => expect(live[TASK_NOTE]).toBe(TASK_NOTE_TEXT))
-        expect(calls.map(c => c.path)).toEqual(['/tasks/delete', '/file'])
+        await waitFor(async () => expect(await noteText()).toBe(TASK_NOTE_TEXT))
+        expect(calls.map(c => c.path)).toEqual(['/file', '/file'])
     },
 }

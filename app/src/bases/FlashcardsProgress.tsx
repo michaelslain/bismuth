@@ -21,7 +21,7 @@ export type FlashcardsProgressProps = {
  * lives in a pane). Character width comes from a `ch`-unit probe: `ch` is the CSS spec's own measure
  * of the current font's advance width. THE PROBE MUST DECLARE `font-family: var(--ui-font-stack)`
  * ITSELF — `.meter` sets no font-family, so an undeclared probe would inherit the shell's hardcoded
- * font while the glyph run (`.asc-meter`) gets the settings-driven one. Zero-height + absolutely
+ * font while the glyph run (AsciiMeter) gets the settings-driven one. Zero-height + absolutely
  * positioned so it never claims space on the flex line.
  */
 const FlashcardsProgress: Component<FlashcardsProgressProps> = props => {

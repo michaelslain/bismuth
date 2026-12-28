@@ -2,19 +2,12 @@
 // Default export options. Kept out of types.ts so that file stays type-only and the
 // default lives in one place (used by the CLI, the in-app ExportView, and tests).
 import type { ExportOptions, RenderMode } from './types'
-import { clamp } from '../math'
 
 /** Default PDF body font size, in points — a standard document body size. */
 export const DEFAULT_PDF_FONT_SIZE = 12
 
 /** The font sizes (pt) offered in the PDF export UI. */
 export const PDF_FONT_SIZES: readonly number[] = [9, 10, 11, 12, 14, 16, 18]
-
-/** Clamp an arbitrary font-size request into the supported range (guards CLI/headless input). */
-export function clampPdfFontSize(pt: number): number {
-    if (!Number.isFinite(pt)) return DEFAULT_PDF_FONT_SIZE
-    return clamp(pt, 6, 48)
-}
 
 export function defaultExportOptions(): ExportOptions {
     return {
@@ -43,8 +36,4 @@ const VISUAL_KINDS: ReadonlySet<string> = new Set([
 /** The mode a view kind should default to when the export tab first sees it. */
 export function defaultModeForView(kind: string | undefined): RenderMode {
     return kind && VISUAL_KINDS.has(kind) ? 'visual' : 'data'
-}
-
-export function hasVisualRenderer(kind: string | undefined): boolean {
-    return !!kind && VISUAL_KINDS.has(kind)
 }

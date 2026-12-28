@@ -9,7 +9,8 @@ import {
     type TransactionSpec,
 } from '@codemirror/state'
 import { groupTableBlocks } from '../tableModel'
-import { TableWidget } from '../tableWidget'
+import { tableEditFlush, TableWidget } from '../tableWidget'
+import { takesEdits } from '../columnHost'
 import {
     activeTableField,
     notePathFacet,
@@ -60,11 +61,13 @@ function dragIntoTable(tr: Transaction): Transaction | TransactionSpec[] {
 // table block) MUST be provided by a StateField — CodeMirror forbids block decorations
 // from a ViewPlugin. We rebuild this set whenever the doc changes, the selection moves,
 // or the active (raw) table changes (all of which can flip a block between rendered and
-// raw). Each non-active table block is replaced by one TableWidget spanning its source.
+// raw), and when the view starts or stops taking edits. Each non-active table block is
+// replaced by one TableWidget spanning its source.
 function buildTableWidgets(state: EditorState): DecorationSet {
     const doc = state.doc
     const activeOpen = state.field(activeTableField, false) ?? null
     const notePath = state.facet(notePathFacet)
+    const readOnly = !takesEdits(state)
     const { blocks } = groupTableBlocks(doc)
     const deco: Range<Decoration>[] = []
     for (const b of blocks) {
@@ -74,7 +77,7 @@ function buildTableWidgets(state: EditorState): DecorationSet {
         if (tableInSelection(state, from, to)) continue
         deco.push(
             Decoration.replace({
-                widget: new TableWidget(b.cells, b.aligns, notePath),
+                widget: new TableWidget(b.cells, b.aligns, notePath, readOnly),
                 block: true,
             }).range(from, to),
         )
@@ -86,7 +89,8 @@ export const tableWidgetField = StateField.define<DecorationSet>({
     create: state => buildTableWidgets(state),
     update(value, tr) {
         const activeChanged = tr.effects.some(e => e.is(setActiveTableEffect))
-        if (tr.docChanged || tr.selection || activeChanged)
+        const editsChanged = takesEdits(tr.startState) !== takesEdits(tr.state)
+        if (tr.docChanged || tr.selection || activeChanged || editsChanged)
             return buildTableWidgets(tr.state)
         return value.map(tr.changes)
     },
@@ -98,6 +102,7 @@ export const tableWidgetField = StateField.define<DecorationSet>({
     // unit. The active (raw-source) table is excluded from this set, so it stays editable.
     provide: f => [
         EditorView.decorations.from(f),
+        tableEditFlush,
         EditorState.transactionFilter.of(dragIntoTable),
         EditorView.atomicRanges.of(
             view => view.state.field(f, false) ?? Decoration.none,

@@ -404,7 +404,7 @@ test('`card review` honours settings.srs instead of the hardcoded defaults', asy
     const { parseBaseFile } = await import('../../core/src/bases/parse')
     const { applyReviewToRow } = await import('../../core/src/srs/reviewRow')
     const { DEFAULT_SRS } = await import('../../core/src/srs/scheduler')
-    const { today } = await import('../src/args')
+    const { todayISO } = await import('../../core/src/dates')
 
     const deckPath = 'Deck.md'
     const vault = makeVault({
@@ -421,7 +421,7 @@ test('`card review` honours settings.srs instead of the hardcoded defaults', asy
     const expected = applyReviewToRow(
         before.rows[0].note,
         'easy',
-        today(),
+        todayISO(),
         { ...DEFAULT_SRS, desiredRetention: 0.8 },
         undefined,
     )
@@ -446,7 +446,7 @@ test('`card review` honours settings.srs instead of the hardcoded defaults', asy
     expect(after.rows[0].note.interval).toBe(expected.interval)
     // Sanity: the configured value actually diverges from what the hardcoded default would produce.
     expect(expected.interval).not.toBe(
-        applyReviewToRow(before.rows[0].note, 'easy', today(), DEFAULT_SRS, undefined)
+        applyReviewToRow(before.rows[0].note, 'easy', todayISO(), DEFAULT_SRS, undefined)
             .interval,
     )
 })
@@ -455,7 +455,7 @@ test('`card review` (inline note card) honours settings.srs instead of the hardc
     const { noteCards } = await import('../../core/src/srs/cards')
     const { schedule, DEFAULT_SRS } =
         await import('../../core/src/srs/scheduler')
-    const { today } = await import('../src/args')
+    const { todayISO } = await import('../../core/src/dates')
 
     const notePath = 'Card.md'
     const vault = makeVault({
@@ -468,13 +468,13 @@ test('`card review` (inline note card) honours settings.srs instead of the hardc
     // `interval` is asserted below (not `due`) — `due` is derived from "today", and bun's test
     // runner forces its own process clock to UTC while the spawned CLI subprocess uses the real
     // system timezone, so comparing ISO due-dates across that boundary is flaky near midnight UTC.
-    const expected = schedule(null, 'easy', today(), {
+    const expected = schedule(null, 'easy', todayISO(), {
         ...DEFAULT_SRS,
         desiredRetention: 0.8,
     })
     // Sanity: the configured value actually diverges from what the hardcoded default would produce.
     expect(expected.interval).not.toBe(
-        schedule(null, 'easy', today(), DEFAULT_SRS).interval,
+        schedule(null, 'easy', todayISO(), DEFAULT_SRS).interval,
     )
 
     const result = await runCli(vault, 'card', 'review', cardId, 'easy')

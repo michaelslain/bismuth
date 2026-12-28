@@ -8,7 +8,6 @@ import {
     readNote,
     writeNote,
     deleteNote,
-    findBacklinks,
     loadAllNotes,
     parseNoteRef,
     sanitizeFolder,
@@ -197,27 +196,6 @@ describe('MemoryGraph', () => {
         expect(deleted).toBe(false)
     })
 
-    test('findBacklinks finds notes linking to a given note', async () => {
-        const fm: NoteFrontmatter = {
-            type: 'person',
-            tags: [],
-            created: '2026-04-08',
-            updated: '2026-04-08',
-        }
-        await writeNote(
-            'Alice',
-            fm,
-            'Alice knows [[Bob]] and [[Carol]].',
-            tempDir,
-        )
-        await writeNote('Carol', fm, 'Carol is friends with [[Bob]].', tempDir)
-        await writeNote('Bob', fm, 'Bob is a developer.', tempDir)
-
-        const backlinks = await findBacklinks('Bob', tempDir)
-        expect(backlinks.sort()).toEqual(['Alice', 'Carol'])
-        expect(backlinks).not.toContain('Bob')
-    })
-
     test('backlinks are extracted from content', async () => {
         const fm: NoteFrontmatter = {
             type: 'workflow',
@@ -288,18 +266,6 @@ describe('MemoryGraph', () => {
         )
         const note = await readNote('DupLinks', tempDir)
         expect(note!.backlinks).toEqual(['Alpha'])
-    })
-
-    test('findBacklinks returns empty array when no notes link to target', async () => {
-        const fm: NoteFrontmatter = {
-            type: 'fact',
-            tags: [],
-            created: '2026-04-08',
-            updated: '2026-04-08',
-        }
-        await writeNote('Solo', fm, 'This note has no backlinks.', tempDir)
-        const backlinks = await findBacklinks('NonLinkedNote', tempDir)
-        expect(backlinks).toEqual([])
     })
 
     test('backlinks with whitespace are trimmed', async () => {
@@ -727,27 +693,6 @@ describe('MemoryGraph', () => {
             const note = await readNote('foo', tempDir, '../escape')
             expect(note).not.toBeNull()
             expect(note!.content).toContain('sanitized')
-        })
-
-        test('backlinks resolve across folders by bare name', async () => {
-            await writeNote('alice', fm, 'Alice profile.', tempDir, 'people')
-            await writeNote(
-                'intro',
-                fm,
-                'Welcome, see [[alice]] for details.',
-                tempDir,
-                'moltbook',
-            )
-            await writeNote('notes', fm, 'Refer to [[alice]].', tempDir)
-            const backlinks = await findBacklinks('alice', tempDir)
-            expect(backlinks.sort()).toEqual(['moltbook/intro', 'notes'])
-        })
-
-        test('findBacklinks accepts folder-prefixed target', async () => {
-            await writeNote('alice', fm, 'Alice profile.', tempDir, 'people')
-            await writeNote('intro', fm, 'See [[alice]].', tempDir)
-            const backlinks = await findBacklinks('people/alice', tempDir)
-            expect(backlinks).toEqual(['intro'])
         })
 
         test('writing the same name in different folders creates distinct notes', async () => {

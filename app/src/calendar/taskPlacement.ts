@@ -103,7 +103,10 @@ export function taskRowRef(task: PlacedTask): TaskRowRef | null {
     if (task.field === undefined) return null
     const { row, field } = task
     if (isProblemRow(row)) return null
-    if (typeof row.note.line === 'number') return { path: row.file.path, field, line: row.note.line }
+    if (typeof row.note.line === 'number') {
+        const raw = typeof row.note.raw === 'string' ? row.note.raw : undefined
+        return { path: row.file.path, field, line: row.note.line, raw, twin: row.twin }
+    }
     if (canWriteStoredRow(row)) return { path: row.file.path, field, index: row.index! }
     return null
 }

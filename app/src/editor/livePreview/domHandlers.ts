@@ -1,5 +1,6 @@
 // app/src/editor/livePreview/domHandlers.ts
 import { EditorView } from '@codemirror/view'
+import { todayISO } from '../../../../core/src/dates'
 import { takesEdits } from '../columnHost'
 import { repeatsAt, setTaskBox, taskBoxAt } from '../taskBox'
 import { openTaskStatusMenu } from '../../taskStatusMenu'
@@ -58,7 +59,7 @@ export const liveDomHandlers = EditorView.domEventHandlers({
         // Clicking only toggles done ⇄ not-done. In-progress ([/]) and cancelled ([-])
         // are set via the right-click status menu (contextmenu handler below).
         const next = box.char === 'x' || box.char === 'X' ? ' ' : 'x'
-        const spec = setTaskBox(view.state, pos, next)
+        const spec = setTaskBox(view.state, pos, next, todayISO())
         if (spec) view.dispatch(spec)
         return true
     },
@@ -83,7 +84,7 @@ export const liveDomHandlers = EditorView.domEventHandlers({
                 // The note may have changed under the open menu: write only on the task it opened for.
                 const now = mark.isConnected ? view.posAtDOM(mark as HTMLElement) : pos
                 if (now > view.state.doc.length || view.state.doc.lineAt(now).text !== words) return
-                const spec = setTaskBox(view.state, now, char)
+                const spec = setTaskBox(view.state, now, char, todayISO())
                 if (spec) view.dispatch(spec)
             },
         )

@@ -85,7 +85,7 @@ composed from these; a part it needs and cannot find here is added to the folder
 - `SettingsSection`: The `── name ─────` section rule separating groups of fields (was `.set-sect`).
 - `Sheen`: CSS letter-spacing for this run (it lands after each glyph). Omit to inherit the host's.
 - `Stars`: Five-star rating, typed: a run of `*` glyphs, filled --gold up to `value`,
-- `StatusDot`: Colored-dot + word status (no pill): the canonical status renderer. The category
+- `StatusDot`: Colored-dot + word status (no pill): the canonical status renderer. Its palette is
 - `StepSlider`: null = no stop matches; the trailing `custom` slot lights up.
 - `SuggestInput`: The listbox's own spatial key (the same one createMenuNav moves on), named so the first-press
 - `Swatch`: A colour square button — the picker option and the current-colour chip CategoryPanel used to

@@ -26,6 +26,8 @@ The editor hides both fences and paints their strokes instead.
 2. Draw with the pen. The toolbar also offers a highlighter, a stroke eraser, a lasso to select, move and resize ink, and the color, size and smoothing controls the [drawing page](../drawing/overview.md) describes.
 3. Press `Escape` (the `exit-draw-mode` keybinding) or the toggle key to leave draw mode. The ink stays visible while you type. Leaving draw mode with the pen still down cancels that stroke: it is never saved.
 
+While draw mode is on, the note's tables are [read-only](tables.md#edit-cells).
+
 Draw mode gives you endless scroll space below the last line, so there is always fresh page to draw on. That space is not saved in the note.
 
 Draw mode applies to `.md` notes in the note editor only. It is not available in the vault's `.settings` file or in a `.draw` file (which is its own drawing surface).
@@ -115,7 +117,7 @@ Strokes are captured by the same state machine as a `.draw` page: pressure or ve
 
 A stroke is not a document transaction. Strokes and erases accumulate in a session op log and land as one transaction, debounced by `COMMIT_DELAY` (500 ms) and flushed on draw-mode exit, note switch, window blur and unmount. Every ink transaction carries `Transaction.addToHistory.of(false)`, so editor undo never touches ink. The ink undo stack lives inside `InkOverlay.tsx`; it records ink operations, because a whole-document snapshot could restore a state from before your typing. It is cleared on draw-mode exit and on any document change the overlay did not make.
 
-A pending op must survive edits made during the debounce window by the daemon, the CLI, a second window or the autosave normalizer. An erase therefore carries a `StrokeRef`: a line number remapped through every document change (`inkRemap.ts`, applied to the op log by `remapOps` in `ink/inkSession.ts` from the update listener) plus the stroke itself, from which the index is re-derived at flush. `planCommit`, `planErase`, `planStrokeEdit` and `planReorder` return a `Plan`, either `{ ok: true, text }` or `{ ok: false, reason }`. `flushNow` applies the ops against the live document before emptying the log, and an op that cannot be resolved against the document is dropped with a console warning, never applied to a guess.
+A pending op must survive edits made during the debounce window by the daemon, the CLI, a second window or the autosave normalizer. An erase therefore carries a `StrokeRef`: a line number remapped through every document change (`inkRemap.ts`, applied to the op log by `remapOps` in `ink/inkSession.ts` from the update listener) plus the stroke itself, from which the index is re-derived at flush. `planCommitStrokes`, `planErase`, `planStrokeEdit` and `planReorder` return a `Plan`, either `{ ok: true, text }` or `{ ok: false, reason }`. `flushNow` applies the ops against the live document before emptying the log, and an op that cannot be resolved against the document is dropped with a console warning, never applied to a guess.
 
 ### Coordinates
 

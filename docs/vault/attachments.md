@@ -151,7 +151,9 @@ The resize handle is invisible; the pointer changes to a diagonal arrow over the
 New files can come from a paste, a drop onto a note, a drop onto the file tree, or a drag from the tree into a note.
 
 - Paste an image. The image is saved to the attachments folder under the `attachments.naming` template and embedded as `![[name]]`.
-- Drop files onto a note. By default they are copied into the attachments folder and embedded. Hold Option/Alt while dropping, or set `attachments.onDrop` to `reference`, to link the file at its original place instead.
+- Drop files onto a note. By default they are copied into the attachments folder; images, PDFs, audio and video are embedded, and other files are linked.
+  With `attachments.onDrop` set to `reference`, nothing is copied and only the file's name is inserted (`![[photo.png]]`, `[[data.csv]]`), so a file that is not in the vault does not show.
+  In the browser build, holding Option/Alt while dropping does the same for one drop. In the desktop app, a file dropped from Finder carries no modifier key, so the setting alone decides.
 - Drop things from other apps onto a note.
   Images dragged out of a browser, Photos or Messages files, links and selected text are handled by what the drag carries.
   Real file paths win over image bytes, then an image inside dragged HTML, then an image URL, then any other URL, then plain text.
@@ -164,7 +166,7 @@ New files can come from a paste, a drop onto a note, a drop onto the file tree, 
 ### Dropping files onto the file tree
 
 Dropping files from outside the app onto the sidebar creates vault files in the folder under the cursor, or the vault root if you drop on empty tree space.
-Only file types the sidebar lists are accepted (images, PDFs, `.md`, `.draw`, `.sheet`, `.yaml`, `.yml`); the toast names anything skipped and counts what was created.
+Only file types the sidebar lists are accepted (images, PDFs, `.epub`, `.md`, `.base.jsonl`, `.draw`, `.sheet`, `.yaml`, `.yml`); the toast names anything skipped and counts what was created.
 A HEIC or HEIF photo is converted to JPEG first.
 Name collisions get a numeric suffix.
 
@@ -175,11 +177,11 @@ The `attachments:` section of `.settings` holds three keys.
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `attachments.folder` | string | `attachments` | Vault-relative folder for new pasted and dropped files. Created on first use. `""` is the vault root and `.` is the current note's folder. |
-| `attachments.onDrop` | `copy` or `reference` | `copy` | Whether a file dragged in from outside is copied into the vault or referenced in place. Pasted images always copy. |
+| `attachments.onDrop` | `copy` or `reference` | `copy` | Whether a file dropped onto a note is copied into the vault, or only its name is inserted. Pasted files always copy. |
 | `attachments.naming` | string | `Pasted image {timestamp}` | File name for pasted images; the extension is added from the image type. `{timestamp}` is a sortable date-time stamp. |
 
 In the browser build, a file dropped on a terminal is uploaded to `attachments.folder`; a terminal has no note, so `.` means the vault root.
-`reference` is best-effort in the browser build: the file is outside the vault, so the embed only resolves on desktop.
+`reference` does not record where the dropped file is, in the desktop app or the browser: the name is found only among vault files.
 Embeds resolve by file name, so changing `attachments.folder` or moving a file later never breaks existing `![[name]]` embeds.
 Full key list: [Settings reference](../settings/reference.md).
 
@@ -222,7 +224,9 @@ Rules each route applies:
 - `uniqueAssetPath` picks the final name: the requested path if free, else ` 1`, ` 2`, up to ` 9999` appended to the stem, else a timestamp.
 - Uploads are not mutating routes, because attachments never enter the graph or search caches. The note edit that inserts the embed triggers its own invalidation, and the file watcher updates the sidebar.
 
-`POST /asset/fetch` (`core/src/assetFetch.ts`) follows at most five redirects and refuses loopback, private, link-local and carrier-grade-NAT addresses, re-checking each hop.
+`POST /asset/fetch` (`core/src/assetFetch.ts`) downloads through the web clip's request (`core/src/webClip/fetchPage.ts`), which follows at most five redirects and checks each hop.
+An address that is not on the public internet is refused (loopback, private, link-local, carrier-grade NAT, multicast and reserved ranges), and so is a name with any such address; the connection goes to the address that was checked.
+The address must be `http` or `https` with no username or password.
 A response whose content type is not `image/*` fails with `415 not an image`, and the file extension is corrected from the response's content type.
 
 ### Security of HTML embeds
@@ -243,7 +247,7 @@ Raw HTML anywhere else in the app goes through `sanitizeHtml.ts`, which strips s
 
 `app/src/editor/embedBlock.ts` scans the document for `EMBED_RE`, which matches `![[...]]` and `![alt](url "title")`, after `stripCode` has masked code.
 A `StateField` caches the tokens and recomputes them only when the text changes; moving the cursor only re-derives which embeds to reveal.
-`app/src/editor/embedSpec.ts` holds the pure parts: `kindForTarget`, `parseSize`, `altSize`, `specForWikiEmbed`, `specForMarkdownImage`, `pageIndexFromFragment` and `computeSizeEdit`.
+`app/src/editor/embedSpec.ts` holds the pure parts: `kindForTarget`, `parseSize`, `altSize`, `specForWikiEmbed`, `specForMarkdownImage`, `pageIndexFromFragment`, `computeSizeEdit`, `markupFor` (the embed or link written for an attached file) and `intakePaths` (copy or reference for files dropped by path).
 
 Image resize uses a custom 20 by 20 px corner handle (`div.cm-embed-handle`) that sets width and height together on every pointer move, clamped between 40 px and the editor width.
 PDF, video and HTML use native CSS `resize: both`.

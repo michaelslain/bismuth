@@ -33,9 +33,8 @@ export const MEMORY_UNAVAILABLE =
 /**
  * Resolve the active vault root when BISMUTH_MEMORY_DIR isn't already set: BISMUTH_VAULT
  * (set explicitly by, e.g., the daemon's own session wiring) if present, else walk up from
- * the current working directory looking for a `.settings` file. Exported so daemon.ts's
- * daemonVaultRoot() shares the exact same resolution — same gate, same vault (daemonEnabled()
- * is defined as memoryDir() != null).
+ * the current working directory looking for a `.settings` file. Exported so the CLI's memory and
+ * history commands share the exact same resolution.
  */
 export function resolveVaultRoot(): string | null {
     if (process.env.BISMUTH_VAULT) return resolve(process.env.BISMUTH_VAULT)

@@ -55,7 +55,7 @@ export function extractText(message: TranscriptEntry['message']): string {
         .trim()
 }
 
-/** The demarcated 3rd-brain recall envelope produced by formatRecall (recall.ts). Stripped from a
+/** The demarcated 3rd-brain recall envelope (tag in recall.ts). Stripped from a
  *  transcript before collection so the injected memory is never re-collected into memory (no
  *  recall→collect→recall amplification) AND never bleeds into the model's own memory store. */
 const MEMORY_BLOCK_RE = new RegExp(

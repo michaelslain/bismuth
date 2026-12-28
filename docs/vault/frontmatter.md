@@ -53,7 +53,7 @@ If the YAML does not parse (duplicate keys, a stray `:`), Bismuth treats the pro
 | Key | Effect |
 |---|---|
 | `tags` | A list or a comma-separated string. Each tag becomes a graph tag node. See [Wikilinks and tags](wikilinks-tags.md#which-tag-forms-are-supported). |
-| `icon` | The note's sidebar icon: a Lucide icon name or an emoji. |
+| `icon` | The note's sidebar icon: a Phosphor icon name or an emoji. A Lucide name works when Phosphor spells it the same or Bismuth has an alias for it. |
 | `aliases`, `cssclasses` | Declared as string lists, so the editor does not flag them as unknown. |
 | `spellcheck` | `false` hides the note's red spelling squiggles; `true` checks the note even when `editor.spellcheck` is off. See [Turn off spell check in one note](#turn-off-spell-check-in-one-note). |
 | `page-width` | How wide the note's text column is: `wide`, `full` or a number of pixels. See [Set how wide a note is](#set-how-wide-a-note-is). |

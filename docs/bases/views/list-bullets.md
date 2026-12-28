@@ -141,10 +141,10 @@ A task row comes from one of two places, and the task line does not care which:
 
 | Origin | How the row is identified | What ticking the box does |
 |---|---|---|
-| A checkbox line scanned from a note | It carries a line number | Rewrites that line in its note |
+| A checkbox line scanned from a note | It carries a line number | Rewrites that line in its note, or writes nothing and says so when the task is not there any more |
 | A row stored in a collection's body (`mode: tasks` with no `source:`) | It carries a row index | Rewrites that row in the base file |
 
-Left-click on the checkbox flips done and todo. Right-click opens a menu with every status. A row with neither a line number nor a usable index shows a checkbox that does nothing; it never errors. Ticking a box never navigates to the note.
+Left-click on the checkbox flips done and todo. Right-click opens a menu with every status. A scanned line is found by the words the row holds, as [task syntax](../../tasks/syntax.md#edit-delete-and-move-a-task) describes. A row with neither a line number nor a usable index shows a checkbox that does nothing; it never errors. Ticking a box never navigates to the note.
 
 ## Add, edit and delete rows
 
@@ -191,6 +191,6 @@ A `tasks:` block with a missing or unrecognised `view:` renders as `list`. Any o
 
 `TaskRow.tsx` is the shared task line, built from `TaskCheck`, `TaskText` (inline Markdown through `taskInline.ts`) and `TaskFieldChips`. It reads only the `note.*` keys that both row producers emit: `taskToRow` for a scanned line and `normalizeStoredTaskRow` for a stored row, both in `core/src/bases/taskRow.ts`. Overdue uses `note.resolved`, the derived done-or-cancelled flag, falling back to the raw status for rows that never passed through a producer.
 
-`BaseView.tsx` owns the one pair of write handlers, `toggleTaskRow` and `setTaskRowStatus` from `baseTaskWrites.ts`, and passes it to every layout. A scanned line goes through `POST /tasks/toggle`; a stored row goes through `POST /row/update` (`taskWrite.ts`, gated by `canWriteStoredRow`). `toggleTaskRow` stops propagation itself, and `TaskCheck` stops the pointer events, so a press on the checkbox reaches nothing around it.
+`BaseView.tsx` owns the one pair of write handlers, `toggleTaskRow` and `setTaskRowStatus` from `baseTaskWrites.ts`, and passes it to every layout. A scanned line goes through `setNoteTaskStatus` (`taskCancel.ts`), which finds it by its `raw` text and saves the note through `PUT /file` with `baseText`; a stored row goes through `POST /row/update` (`taskWrite.ts`, gated by `canWriteStoredRow`). `toggleTaskRow` stops propagation itself, and `TaskCheck` stops the pointer events, so a press on the checkbox reaches nothing around it.
 
-Source: `app/src/bases/ListView.tsx`, `app/src/bases/BulletsView.tsx`, `app/src/bases/TaskRow.tsx`, `app/src/bases/TaskCheck.tsx`, `app/src/bases/TaskText.tsx`, `app/src/bases/TaskFieldChips.tsx`, `app/src/bases/taskDisplay.ts`, `app/src/bases/taskWrite.ts`, `app/src/bases/baseTaskWrites.ts`, `app/src/bases/columnKinds.ts`, `app/src/bases/renderValue.tsx`, `app/src/bases/useRowEditor.ts`, `app/src/ui/GroupHeader.tsx`, `app/src/ui/StatusDot.tsx`, `core/src/bases/taskRow.ts`, `core/src/bases/queryBlock.ts`
+Source: `app/src/bases/ListView.tsx`, `app/src/bases/BulletsView.tsx`, `app/src/bases/TaskRow.tsx`, `app/src/bases/TaskCheck.tsx`, `app/src/bases/TaskText.tsx`, `app/src/bases/TaskFieldChips.tsx`, `app/src/bases/taskDisplay.ts`, `app/src/bases/taskWrite.ts`, `app/src/bases/baseTaskWrites.ts`, `app/src/bases/taskCancel.ts`, `app/src/bases/columnKinds.ts`, `app/src/bases/renderValue.tsx`, `app/src/bases/useRowEditor.ts`, `app/src/ui/GroupHeader.tsx`, `app/src/ui/StatusDot.tsx`, `core/src/bases/taskRow.ts`, `core/src/bases/queryBlock.ts`

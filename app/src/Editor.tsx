@@ -74,7 +74,13 @@ import { wikilinkOpenPath } from './editor/wikilink'
 import { isBaseText } from '../../core/src/bases/baseFile'
 import type { QueryBlock } from '../../core/src/bases/types'
 import { embedPlaceFacet, type EmbedPlace } from './editor/embedPlace'
-import { embeddedNotePath, embedKey, embedProblem } from './editor/embedSpec'
+import {
+    embeddedNotePath,
+    embedKey,
+    embedProblem,
+    intakePaths,
+    markupFor,
+} from './editor/embedSpec'
 import { createFileGone } from './editor/fileGone'
 import { partGone, sectionAt, shownPart, showPart, showPartInColumn } from './editor/showPart'
 import { openNote } from './ui/openNote'
@@ -199,7 +205,7 @@ import {
 import { autoCloseBrackets } from './editor/autoCloseBrackets'
 import { MATH_FIELD_KEYBINDINGS } from './editor/mathFields'
 import { cursor } from './editor/cursorTheme'
-import { noteEditorAt, noteViewOf, stillThere, takesParts } from './editor/columnHost'
+import { noteEditorAt, noteViewOf, stillThere, takesEdits, takesParts } from './editor/columnHost'
 import { moveText } from './editor/moveText'
 import { dictationSpot } from './editor/dictationSpot'
 import { stopOnDismiss } from './voice/dictationKeys'
@@ -391,47 +397,8 @@ const MIME_EXT: Record<string, string> = {
 const extFromMime = (mime: string): string =>
     MIME_EXT[mime] ?? (mime.split('/')[1] || 'bin')
 
-// Media extensions we accept by NAME when the dropped file has no MIME type. Some platforms
-// hand a dropped file an empty `File.type` (and a clipboard/synthetic blob often has none), so
-// a MIME-only test would silently reject a perfectly droppable image.
-const EMBEDDABLE_EXT = new Set([
-    'png',
-    'jpg',
-    'jpeg',
-    'gif',
-    'webp',
-    'svg',
-    'avif',
-    'bmp',
-    'ico',
-    'pdf',
-    'mp3',
-    'wav',
-    'ogg',
-    'm4a',
-    'mp4',
-    'webm',
-    'mov',
-])
-
-// (There is deliberately no `isEmbeddableFile` acceptance test any more — every dropped file is
-// accepted; see the note below.)
-
-// ── What a note does with an intaken file ──────────────────────────────────────────────────
-// EMBEDDABLE_EXT above is a RENDERING question ("can a widget display this inline?"), and it
-// used to double as an ACCEPTANCE gate — anything outside it was silently discarded, which is
-// why dropping a .txt, .csv or .zip into a note did nothing at all. Acceptance is now total;
-// the set only decides which MARKUP gets inserted:
-//   media → `![[name]]`, the embed widget renders it inline
-//   other → `[[name]]`, a plain clickable link (Obsidian's behaviour for non-media)
-// HEIC sits outside EMBEDDABLE_EXT on purpose: Chromium can't decode it, so it is transcoded to
-// JPEG on the way in rather than embedded as-is and rendering as a broken image off-macOS.
-
-/** The wikilink markup for an in-vault attachment: an embed for media, a plain link otherwise. */
-const markupFor = (name: string): string => {
-    const base = basename(name)
-    return `${isEmbeddablePath(base) ? '!' : ''}[[${base}]]`
-}
+// Every dropped file is accepted; `markupFor` decides which markup it gets. HEIC is a plain link:
+// Chromium can't decode it, so a copy is transcoded to JPEG on the way in.
 
 /** Filename for a pasted clipboard image from the naming template (e.g. "Pasted image 20260603143012.png"). */
 function pastedImageName(ext: string): string {
@@ -550,6 +517,17 @@ async function uploadAndInsert(
     if (embed) insertEmbedStandalone(stillThere(view), embed)
 }
 
+/** Put `embeds` in the table cell a drop landed on, or in the note's body when the table is gone. A
+ *  note that stopped taking edits while the files were saved gets nothing, and is told so. */
+function placeInCell(view: EditorView, target: { from: number; r: number; c: number }, embeds: string[]): void {
+    if (view.dom.isConnected && !takesEdits(view.state)) {
+        pushToast(`Saved, but not put in the table: ${embeds.join(', ')}`)
+        return
+    }
+    if (!view.dom.isConnected || !insertEmbedsInTableCell(view, target.from, target.r, target.c, embeds))
+        for (const embed of embeds) insertEmbedStandalone(stillThere(view), embed)
+}
+
 /** Embed dropped files into a table cell (#30): upload each (unless `reference`, which keeps a
  *  bare `![[name]]`), then place all resulting embeds into the cell the drop landed on. Uploads
  *  are batched into ONE table edit so a multi-file drop never re-shifts the block mid-insert. If
@@ -571,20 +549,7 @@ async function dropFilesIntoCell(
         }
     }
     if (embeds.length === 0) return
-    if (
-        !view.dom.isConnected ||
-        !insertEmbedsInTableCell(view, target.from, target.r, target.c, embeds)
-    ) {
-        for (const embed of embeds) insertEmbedStandalone(stillThere(view), embed)
-    }
-}
-
-/** Embeddable by file extension (a dragged OS path has no MIME). Mirrors isEmbeddableFile's
- *  extension fallback for the native-drop path, where we only have a filesystem path string. */
-const isEmbeddablePath = (path: string): boolean => {
-    const base = path.split('/').pop() ?? path
-    const dot = base.lastIndexOf('.')
-    return dot !== -1 && EMBEDDABLE_EXT.has(base.slice(dot + 1).toLowerCase())
+    placeInCell(view, target, embeds)
 }
 
 /** Native (Tauri) path drop INTO a table cell (#30): read each file's bytes, upload (unless
@@ -613,12 +578,7 @@ async function embedNativePathsIntoCell(
     }
     if (embeds.length === 0) return
     // Same as dropFilesIntoCell: if the table/cell is gone by insert time, don't lose the drop.
-    if (
-        !view.dom.isConnected ||
-        !insertEmbedsInTableCell(view, target.from, target.r, target.c, embeds)
-    ) {
-        for (const embed of embeds) insertEmbedStandalone(stillThere(view), embed)
-    }
+    placeInCell(view, target, embeds)
 }
 
 /** Read each dragged OS file's bytes (Tauri fs plugin — paths are real on-disk paths from the
@@ -651,15 +611,20 @@ async function readNativeFiles(
 }
 
 /** Embed dragged OS files through the SAME copy-into-attachments + insert flow as an HTML5 image
- *  drop. */
+ *  drop; `reference` inserts their markup and copies nothing. */
 async function embedNativePaths(
     view: EditorView,
     paths: string[],
     notePath: string | null,
+    reference: boolean,
 ): Promise<void> {
-    await readNativeFiles(paths, (blob, name) =>
-        uploadAndInsert(view, blob, name, notePath),
-    )
+    await intakePaths(paths, reference, {
+        insert: markup => insertEmbedStandalone(stillThere(view), markup),
+        copy: toCopy =>
+            readNativeFiles(toCopy, (blob, name) =>
+                uploadAndInsert(view, blob, name, notePath),
+            ),
+    })
 }
 
 /** Insert plain text at the current selection (used for a dropped link or dropped text — neither
@@ -689,7 +654,12 @@ async function runDropActions(
     for (const action of actions) {
         switch (action.kind) {
             case 'paths':
-                await embedNativePaths(view, action.paths, notePath)
+                await embedNativePaths(
+                    view,
+                    action.paths,
+                    notePath,
+                    settings.attachments.onDrop === 'reference',
+                )
                 break
             case 'bytes':
                 await uploadAndInsert(
@@ -1384,7 +1354,7 @@ export function Editor(props: {
                 target: { from: number; r: number; c: number }
                 altKey: boolean
             }
-            if (!view || !d?.files?.length || noteViewOf(d.view) !== view) return
+            if (!view || props.readOnly || !d?.files?.length || noteViewOf(d.view) !== view) return
             const reference =
                 d.altKey || settings.attachments.onDrop === 'reference'
             void dropFilesIntoCell(
@@ -1510,7 +1480,8 @@ export function Editor(props: {
             // atomic block widget, so `posAtCoords` below would otherwise map the drop to the block
             // BOUNDARY and land the image beside the table. The native drag carries no modifier keys,
             // so reference-vs-copy comes only from the attachment setting here.
-            const cellTarget = tableCellDropTargetAtPoint(v, x, y)
+            // A table takes no edits in draw mode: the file then goes into the text beside it.
+            const cellTarget = takesEdits(v.state) ? tableCellDropTargetAtPoint(v, x, y) : null
             if (cellTarget) {
                 await embedNativePathsIntoCell(
                     v,
@@ -1523,11 +1494,16 @@ export function Editor(props: {
             }
             const pos = v.posAtCoords({ x, y })
             if (pos != null) v.dispatch({ selection: { anchor: pos } })
-            await embedNativePaths(v, embeddable, activePath)
+            await embedNativePaths(
+                v,
+                embeddable,
+                activePath,
+                settings.attachments.onDrop === 'reference',
+            )
         }
         const onNativeDrag = (e: Event): void => {
             const d = (e as CustomEvent<NativeDragDetail>).detail
-            if (!d || props.draft) return
+            if (!d || props.draft || props.readOnly) return
             // `leave` is a window-level "the drag ended without dropping on us" signal (it carries
             // no position/paths) — reset the in-app-drag tracking here too, in case `dragend` isn't
             // fired under wry for a drag that got reinterpreted as a native one partway through.
@@ -1962,6 +1938,7 @@ export function Editor(props: {
                 // attachment folder and insert an embed. Non-image pastes fall through to
                 // CodeMirror's normal text paste.
                 paste: (e, view) => {
+                    if (props.readOnly) return false
                     const ce = e as ClipboardEvent
                     // A file COPIED IN FINDER arrives as a `text/uri-list` file URL, never as a
                     // `kind:"file"` item — so the items-only loop below found nothing and a
@@ -1975,7 +1952,7 @@ export function Editor(props: {
                         // Same intake as a native drop: read each real path's bytes and copy it into the
                         // attachment folder. A paste always COPIES (unlike a drop, `attachments.onDrop`
                         // /⌥ don't apply — there is no modifier on a paste to express the choice).
-                        void embedNativePaths(view, paths, path)
+                        void embedNativePaths(view, paths, path, false)
                         return true
                     }
                     const items = ce.clipboardData?.items
@@ -2039,6 +2016,11 @@ export function Editor(props: {
                     // side effect, so the browser never navigates to a dropped file we do act on.
                     const de = e as DragEvent
                     const dt = de.dataTransfer
+                    // A page only shown takes nothing, and the browser must not open the file.
+                    if (props.readOnly) {
+                        e.preventDefault()
+                        return true
+                    }
                     // Accept EVERY dropped file, not just the renderable ones. Filtering by
                     // isEmbeddableFile here is what made a .txt/.csv/.zip drop vanish without a trace;
                     // markupFor decides embed-vs-link per file at insert time instead.

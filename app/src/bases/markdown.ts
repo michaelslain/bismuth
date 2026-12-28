@@ -32,7 +32,7 @@ marked.use({ gfm: true, breaks: true })
 
 // ── Math: `$…$` inline + `$$…$$` block ───────────────────────────────────────
 // marked has no math support, so render KaTeX here (via the SAME shared renderMath the
-// editor's livePreview/mathBlock/inlineMarkdown use). This lights up math on EVERY
+// editor's livePreview/mathBlock use). This lights up math on EVERY
 // non-editor surface that funnels through renderMarkdown: card faces, flashcards,
 // calendar descriptions, `.md` transclusion, and html/pdf export — none of which
 // rendered math before.

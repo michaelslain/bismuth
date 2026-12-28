@@ -111,7 +111,7 @@ statusBar:
   - text: '{notes} notes // {tasks.open} open'
     align: right
   # open tasks due today or overdue, in gold
-  - query: {source: tasks, where: 'date(due) <= today() && !resolved'}
+  - query: {source: tasks, where: 'due <= today() && !resolved'}
     text: '{count} due'
     tone: gold
     align: right
@@ -208,7 +208,7 @@ A home note holds live content in ` ```query ` blocks like any note (syntax: [qu
 ## Due today
 ```query
 tasks:
-where: date(due) <= today() && !resolved
+where: due <= today() && !resolved
 view: list
 ```
 

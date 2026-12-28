@@ -96,7 +96,7 @@ A daemon linked into Bismuth.app removes its own service when the app is deleted
 3. Heartbeat this device into `devices.json`, so it can be chosen as owner.
 4. Log whether this device is the owner. A device that is not the owner idles: it heartbeats and supervises processes but runs no sessions.
 5. Tidy the Codex homes of every registered vault (`daemon/src/lib/codexHomes.ts`; [what it deletes](storage.md#codex-homes-codexid)).
-6. Start a brain for each enabled vault (`startVault` with `boot: true`).
+6. Start a brain for each enabled vault (`startVault` with `boot: true`). [A vault that cannot start](#a-vault-that-cannot-start) does not stop the others.
 7. Start the cron scheduler, which re-reads the enabled vaults every tick.
 8. Start the reconcile loop, one pass per scheduler tick.
 9. Bind `SIGTERM` and `SIGINT` to shutdown.
@@ -108,15 +108,22 @@ An unhandled error in `main()` logs `Fatal error: …` and exits 1, and the serv
 `startVault` brings one vault online:
 
 1. Create the vault's `.daemon` directories and run `reconcileSeeds` ([seeding](crons-and-processes.md#seeded-crons-and-files)).
-2. Delete activity logs and [run records](run-changes.md#records) older than 30 days, on the first start close the runs the previous daemon died in (`closeInterruptedRuns`) and [recover stuck pages and buttons](pages.md#when-a-page-is-stuck-on-working), and log `brain-started`.
+2. Delete activity logs and [run records](run-changes.md#records) older than 30 days, on the first start close the runs the previous daemon died in (`closeInterruptedRuns`) and [recover stuck pages and buttons](pages.md#when-a-page-is-stuck-on-working).
 3. On the first start, kill processes left behind by a previous daemon instance (`reapOrphans`).
 4. Start the vault's enabled background processes and its trigger watcher.
 5. Start the vault's single recursive file watcher, which feeds file-change crons.
 6. At boot, re-fire crons that were running when the previous daemon died; on a later first start, only clear their entries, and the schedule decides what is due (`recoverInterruptedCrons`).
+7. Log `brain-started` to the vault's activity log.
 
 Reaping and recovery run once per vault in each daemon process: at boot, or, for a vault that is off at boot, the first time it is turned on. The scheduler may already be ticking then, so recovery touches only runs, pages, buttons and `.running.json` entries from before the daemon booted, and leaves any job a run of this process holds.
 
 `stopVault` stops the vault's trigger loop, processes and file watcher. It never deletes files, so disabling a vault pauses it.
+
+### A vault that cannot start
+
+A vault whose start fails leaves the other vaults running, and the daemon goes on to its cron scheduler and reconcile loop.
+`tryStartVault` logs `Could not start the brain for <name> (<path>): <error>`, then runs `stopVault`, so nothing that start had begun keeps running.
+The [reconcile loop](#the-reconcile-loop) tries the whole start again on each pass. A retry logs the failure only when the error changes (by its error code, where it has one), and logs `Vault brain started` once the start succeeds.
 
 ### The reconcile loop
 

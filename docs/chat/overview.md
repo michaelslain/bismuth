@@ -125,7 +125,7 @@ A section folded while a reply streams stays folded as the reply grows. A code b
 ## How does math show in a reply?
 
 A chat reply typesets LaTeX math with the same syntax a note uses: `$…$` inline, and a `$$…$$` paragraph for display ([math](../editor/markdown.md#math)).
-Claude, Codex and opencode chats are told this in their system text, so they write math as LaTeX and escape a literal dollar as `\$`. An ACP agent has no system-text channel, so it is not told and may write math as plain text.
+Every chat backend tells its agent this, so it writes math as LaTeX and escapes a literal dollar as `\$`.
 A terminal tab renders no math, and its agent is never told.
 
 ```text
@@ -216,7 +216,7 @@ Press the MCP warning to see which servers are down and what each reported (`fai
 ## How does a reply point at lines of a note?
 
 A chat reply links to lines of a note when the editor shows line numbers (`editor.lineNumbers: true` in `.settings`, [settings reference](../settings/reference.md)). The agent writes `[[Proposal#L12]]` for one line or `[[Proposal#L12-L18]]` for a range, the reply shows `Proposal:12` or `Proposal:12–18`, and a click opens the note with those lines selected beside their gutter numbers ([line anchors](../vault/wikilinks-tags.md#which-wikilink-forms-are-supported)).
-With line numbers off the agent is not told about line links, so replies do not cite numbers you cannot see. Claude and Codex read the setting when a chat starts, so a toggle reaches the next chat; opencode reads it on every message. An ACP agent has no system-text channel and is never told.
+With line numbers off the agent is not told about line links, so replies do not cite numbers you cannot see. Claude and ACP agents read the setting when a chat starts, so a toggle reaches the next chat; Codex and opencode read it on every message.
 
 ```text
 The claim to tighten is [[Proposal#L12]]; the evidence sits in [[Proposal#L3-L8]].
@@ -410,8 +410,9 @@ A chat's session outlives its socket: a turn in flight keeps running while the a
 - Otherwise the history comes from the backend's disk history, merged with whatever the resumed session has logged so far. An ACP agent that replays the conversation while loading supplies it through that replay.
 - An ACP agent with no disk history answers from a small cache holding the log of a session the grace closed. The cache is bounded and an entry is deleted once read. A private chat is never cached.
 
-**Reconnect.** On every reconnect while a non-private conversation has had a turn, the app sends `resume` for it. A sleep leaves the old socket half-open, so frames sent into it are lost; the `history` frame rebuilds the reply. A message sent into the dead socket goes out again unless the history holds it (`lostMessages` in `chatReconnect.ts`): by its `id` where the history has one, else by its words. A reconnect before the first turn sends no `resume`, since nothing is stored to resume.
-A message no frame has confirmed is checked against that history (`lostMessages` in `chatReconnect.ts`): if it is missing it is sent once more, and one already sent twice, or stopped since, returns to the composer. With no history to check against (a private chat, or a first turn with no session id), the `received` frame and `session-gone` decide: a message a live session took keeps its bubble and its answer lands under it, and one the server never took, or that went with its session, returns to the composer.
+**Reconnect.** On every reconnect while a non-private conversation has had a turn, the app sends `resume` for it. A sleep leaves the old socket half-open, so frames sent into it are lost; the `history` frame rebuilds the reply. A reconnect before the first turn sends no `resume`, since nothing is stored to resume.
+A message no frame has confirmed is checked against that history (`lostMessages` in `chatReconnect.ts`): by its `id` where the history has one, else by its words.
+A missing one is sent once more, and one already sent twice, or stopped since, returns to the composer. With no history to check against (a private chat, or a first turn with no session id), the `received` frame and `session-gone` decide: a message a live session took keeps its bubble and its answer lands under it, and one the server never took, or that went with its session, returns to the composer.
 
 **`session-gone`.** A reconnect with `rebind=1` to a session already torn down gets `{type: "error", code: "session-gone"}`. The app then resumes its remembered conversation without a visible error, or opens a fresh session when it holds none. A private chat shows `This private chat ended while the app was disconnected, and was erased.` instead, because it was erased with its session.
 

@@ -127,3 +127,26 @@ describe('removeTaskItem', () => {
         )
     })
 })
+
+describe('a task with a code block under it', () => {
+    const blocks = {
+        'a blank line': ['    ```', '    x', '', '    y', '    ```'],
+        // a fence left of the task's text stays open over a column-0 line
+        'unindented text': ['\t```', 'x', '\t```'],
+    }
+    for (const [name, block] of Object.entries(blocks)) {
+        test(`is removed whole when the block holds ${name}`, () => {
+            const task = ['- [ ] a', ...block]
+            const content = [...task, '- [ ] b', 'after', ''].join('\n')
+            expect(taskItemRange(content.split('\n'), 0)).toEqual({ start: 0, end: task.length })
+            const { content: out, removed } = removeTaskItem(content, 0)
+            expect(out).toBe('- [ ] b\nafter\n')
+            expect(removed).toEqual(task)
+        })
+    }
+
+    test('a line that is not a task takes its deeper lines only', () => {
+        const lines = ['- item', '  more', '', '  after']
+        expect(taskItemRange(lines, 0)).toEqual({ start: 0, end: 2 })
+    })
+})

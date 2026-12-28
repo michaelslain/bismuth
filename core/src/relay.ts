@@ -180,17 +180,7 @@ export function stopSubagent(
 }
 
 /**
- * Bound the registry: drop sessions whose terminal tab has closed (terminalId no longer
- * live) along with their subagents, drop orphaned subagents whose parent session is gone,
- * and drop finished subagents past their TTL. Intended to be called with the live pty set
- * (terminal.listSessionIds()) so the registry tracks only currently-open tabs — without
- * this, closed-tab sessions and never-stopped subagents would leak forever (there is no
- * terminal-close hook; cleanup only happens where a caller invokes this explicitly).
- */
-/**
- * Drop subagents that are no longer worth showing. Shared by prune() and snapshot() here, and by
- * chat.ts's own chatSubagents registry — same lifetimes, same two exits, generalized over the
- * Map since both only ever read done/doneAt/startedAt.
+ * Drop subagents that are no longer worth showing. Shared by stopSubagent(), prune() and snapshot().
  *
  * Two exits, because a subagent must never depend on a single signal to leave:
  * - it reported a stop and its brief linger has elapsed (the normal path); or
@@ -211,6 +201,14 @@ function sweepDoneSubagents<
     }
 }
 
+/**
+ * Bound the registry: drop sessions whose terminal tab has closed (terminalId no longer
+ * live) along with their subagents, drop orphaned subagents whose parent session is gone,
+ * and drop finished subagents past their TTL. Intended to be called with the live pty set
+ * (terminal.listSessionIds()) so the registry tracks only currently-open tabs — without
+ * this, closed-tab sessions and never-stopped subagents would leak forever (there is no
+ * terminal-close hook; cleanup only happens where a caller invokes this explicitly).
+ */
 export function prune(liveTerminalIds: Set<string>, now = Date.now()): void {
     for (const [id, s] of sessions) {
         if (!liveTerminalIds.has(s.terminalId)) removeSessionSubtree(id)

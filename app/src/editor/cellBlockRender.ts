@@ -4,13 +4,11 @@
 // mode — real `<ul>/<ol>/<li>` lists, paragraphs, nested lists — via the SAME shared renderer
 // every reading surface uses (bases/markdown.ts `renderNoteBody`: marked with `breaks:true`,
 // KaTeX math with progressive upgrade, `[[wikilink]]` anchors, `#tag` spans, code masking,
-// iridescent bismuth, DOMPurify sanitize). This supersedes the previous inline-tokens +
-// `<br>`-marker convention (cellList/inlineMarkdown) for the DISPLAY face only:
+// iridescent bismuth, DOMPurify sanitize). It draws the DISPLAY face only:
 //
-//   • the EDIT face is now a nested CodeMirror editor (cellEditor.ts) — same live-preview stack as
+//   • the EDIT face is a nested CodeMirror editor (cellEditor.ts) — same live-preview stack as
 //     the note body — loaded via `cellSourceToBlockMarkdown` and committed via `cmDocToCellSource`;
-//   • that DOC ⇄ source round-trip is the `<br>` ↔ newline bridge below (lossless, tested here);
-//   • only what the idle cell SHOWS changes engine.
+//   • that DOC ⇄ source round-trip is the `<br>` ↔ newline bridge below (lossless, tested here).
 //
 // The bridge between the two worlds is one line: the cell's stored `<br>` markers (a GFM cell
 // is a single source line; `<br>` is its break carrier) become real newlines before the block
@@ -45,7 +43,7 @@ export function cmDocToCellSource(doc: string): string {
     return doc.split('\n').join('<br>').trim()
 }
 
-// `![[target]]` wiki embeds + `![alt](url)` markdown images (same shapes tokenizeInline split).
+// `![[target]]` wiki embeds + `![alt](url)` markdown images.
 const WIKI_EMBED_RE = /!\[\[([^\]\n]+?)\]\]/g
 const MD_IMAGE_RE = /!\[([^\]\n]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g
 

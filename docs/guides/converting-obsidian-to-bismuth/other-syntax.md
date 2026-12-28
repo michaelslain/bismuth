@@ -23,7 +23,8 @@ The table orients you; where a linked live page disagrees, follow the live page 
 | ` ```vega-lite ` | drawn by the Vega plugins | drawn as a plot when its data is in the block ([markdown](../../editor/markdown.md#plot-data-or-a-function-with-vega-lite)) | none; by hand, move data loaded from a `url` into `data.values` |
 | ` ```mermaid ` | rendered | rendered, in the theme's colours ([markdown](../../editor/markdown.md#draw-a-diagram-with-mermaid)) | none |
 | `%%comment%%` | built-in | a [comment](../../editor/comments.md): hidden in the reading view and in html, pdf and png exports, drawn as a numbered `[n]` marker in the editor; `==words==%%comment%%` attaches it to the words | none; the text stays as written |
-| footnotes `[^1]`, `==highlight==` outside cards | built-in | unverified: not documented in `docs/editor/markdown.md` | none; rendering is unverified |
+| footnotes `[^1]` | built-in | a small raised label, with the note shown on hover ([markdown](../../editor/markdown.md#write-a-footnote)) | none; the text stays as written |
+| `==highlight==` outside cards | built-in | unverified: not documented in `docs/editor/markdown.md` | none; rendering is unverified |
 | `<!-- pagebreak -->` | invisible HTML comment | the PDF/PNG/HTML export slices a page at it | none |
 | `.yaml`, `.yml` files | not shown | listed in the tree | none |
 | ` ```graph `, ` ```query ` blocks | none | Bismuth-only | none |

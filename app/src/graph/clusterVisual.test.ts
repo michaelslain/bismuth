@@ -13,11 +13,8 @@ import {
     buildColorSlots,
     clusterExtent,
     clusterLabelLift,
-    clusterLabelScale,
-    clusterLabelThreshold,
     CLUSTER_LABEL_LIFT_PX,
     CLUSTER_LABEL_MAX_LIFT_PX,
-    CLUSTER_LABEL_MIN_MEMBERS,
     inViewport,
     LIGHTNESS_CLAMP,
     NODE_SAT_BOOST,
@@ -345,56 +342,6 @@ describe('inViewport', () => {
     })
 })
 
-describe('clusterLabelThreshold — visible-share naming bar', () => {
-    it('floors at CLUSTER_LABEL_MIN_MEMBERS for a small visible field', () => {
-        expect(clusterLabelThreshold(10)).toBe(CLUSTER_LABEL_MIN_MEMBERS)
-    })
-
-    it('rises above the floor once 1.5% of a large visible field exceeds it', () => {
-        // 1.5% of 10,000 = 150, well past the floor of 6.
-        expect(clusterLabelThreshold(10_000)).toBe(150)
-        expect(clusterLabelThreshold(10_000)).toBeGreaterThan(
-            CLUSTER_LABEL_MIN_MEMBERS,
-        )
-    })
-
-    it("is relative to what's VISIBLE, not a fixed constant — grows with the visible total", () => {
-        expect(clusterLabelThreshold(20_000)).toBeGreaterThan(
-            clusterLabelThreshold(10_000),
-        )
-    })
-
-    it('pins CLUSTER_LABEL_MIN_MEMBERS by literal value', () => {
-        // The floor test above compares OUTPUT against the imported constant, which doesn't pin the
-        // constant's own value (a `6 -> 3` edit leaves it green). Pin the literal directly.
-        expect(CLUSTER_LABEL_MIN_MEMBERS).toBe(6)
-    })
-})
-
-describe('clusterLabelScale — sqrt-eased share of the visible field', () => {
-    it('is 0 when nothing is visible (no divide-by-zero NaN)', () => {
-        expect(clusterLabelScale(5, 0)).toBe(0)
-    })
-
-    it('caps at 1 when a community IS essentially the whole visible field', () => {
-        expect(clusterLabelScale(1000, 1000)).toBe(1)
-    })
-
-    it('matches the ported sqrt-ease formula exactly for a partial share', () => {
-        // memberCount/visibleTotal = 0.1 -> sqrt(0.1) * 2.2
-        expect(clusterLabelScale(100, 1000)).toBeCloseTo(
-            Math.sqrt(0.1) * 2.2,
-            10,
-        )
-    })
-
-    it('is monotonic — a bigger community never scores a smaller scale at the same visible total', () => {
-        const small = clusterLabelScale(10, 1000)
-        const big = clusterLabelScale(500, 1000)
-        expect(big).toBeGreaterThan(small)
-    })
-})
-
 describe('clusterLabelLift', () => {
     it('is the bare minimum lift for a zero-extent (single-point) cluster', () => {
         expect(clusterLabelLift(0)).toBe(CLUSTER_LABEL_LIFT_PX)
@@ -411,8 +358,7 @@ describe('clusterLabelLift', () => {
     })
 
     it('pins CLUSTER_LABEL_LIFT_PX and CLUSTER_LABEL_MAX_LIFT_PX by literal value', () => {
-        // Same gap as CLUSTER_LABEL_MIN_MEMBERS above: the tests here compare against the imported
-        // constants, not against fixed numbers (a `10 -> 25` / `46 -> 60` edit leaves them green).
+        // The tests above compare against the imported constants, not against fixed numbers (a `10 -> 25` / `46 -> 60` edit leaves them green).
         expect(CLUSTER_LABEL_LIFT_PX).toBe(10)
         expect(CLUSTER_LABEL_MAX_LIFT_PX).toBe(46)
     })

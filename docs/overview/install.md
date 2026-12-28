@@ -97,6 +97,7 @@ A Finder window may flash open and shut during the build. That is the dmg being 
 To build without the helper script, run `cd app && bun run tauri build`, then open `app/src-tauri/target/release/bundle/dmg/Bismuth_*.dmg`. This leaves both the dmg and the `.app` under `app/src-tauri/target/release/bundle/{dmg,macos}/`; delete the staged `macos/Bismuth.app` afterwards so Spotlight does not list a second copy. Re-running the build and dragging again replaces the installed app in place.
 
 The first launch opens an intro and a folder picker; see [Getting started](getting-started.md). To stay current, see [Self-update](self-update.md). To check an existing machine for leftovers from older builds, run `bismuth doctor` ([Doctor](doctor.md)). `bismuth uninstall` removes the machine-wide CLI symlink, the MCP registrations and `~/.bismuth`, and unloads the daemon's launchd or systemd service first (unregistering the app's own agent on macOS); it leaves your vault alone.
+When `BISMUTH_HOME` names another folder, `bismuth install` and `bismuth uninstall` touch only that folder ([what they do then](storage.md#what-do-install-and-uninstall-do-with-bismuth_home-set)).
 
 ## macOS folder permissions surviving updates
 

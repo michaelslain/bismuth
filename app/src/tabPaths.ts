@@ -2,6 +2,7 @@
 // What a rename, move or delete does to every stored reference to a path: open pane trees, each
 // pane's Back/Forward history and the reopen stack. Pure (no Solid, no DOM).
 import { ANNOTATE_PREFIX, EXPORT_PREFIX } from './tabIds'
+import { isUnder } from './fileTreeOps'
 import { pruneMissing, resolveFocus, type PaneNode } from './panes'
 import type { ClosedEntry } from './closedStack'
 
@@ -18,7 +19,7 @@ const splitContent = (c: string): [string, string] => {
 /** Whether `content` shows `path`, or a file beneath it when it is a folder. */
 export function showsPath(content: string, path: string): boolean {
     const [, file] = splitContent(content)
-    return file === path || file.startsWith(path + '/')
+    return isUnder(file, path)
 }
 
 export function remapContent(content: string, from: string, to: string): string {

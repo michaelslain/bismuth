@@ -339,8 +339,7 @@ describe('calendarHtml — tasks calendar', () => {
         const color = '#123456" onmouseover="alert(1)'
         const o = { ...view, dateField: 'due' }
         const tasks = calendarHtml(cfg, vr(rows, o), spans[3], DARK, [{ name: 'home', color }])
-        expect(tasks.body).toContain('onmouseover=&quot;')
-        expect(tasks.body).not.toContain('onmouseover="')
+        expect(tasks.body).not.toContain('onmouseover')
         expect(tintStyle(color, DARK)).not.toContain('"')
     })
     test('dateField pins the day, and a declared category colours the box', () => {

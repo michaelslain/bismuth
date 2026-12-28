@@ -56,6 +56,6 @@ Attached errors come from `feedbackErrors` in `core/src/appErrors.ts`, served to
 
 The relay address is `DEFAULT_FEEDBACK_ENDPOINT` in core, overridden by the `BISMUTH_FEEDBACK_URL` environment variable.
 
-The interview is a chat session with a fresh id per start (`feedbackInterviewState.ts`), retained by `App` while a feedback tab is open. Its standing instruction rides each turn's editor-context preamble. The page watches the transcript for the newest complete ` ```feedback ` fence (first line `title: …`, then the body) and copies it into the form.
+The interview is a chat session with a fresh id per start (`feedbackInterviewState.ts`), retained by `App` while a feedback tab is open. Pressing `[ start interview ]` owes that chat an opening turn, which `feedbackKickoff.ts` sends once, when the session is connected and idle, even if the page is remounted while it waits. Its standing instruction rides each turn's editor-context preamble. The page watches the transcript for the newest complete ` ```feedback ` fence (first line `title: …`, then the body) and copies it into the form.
 
 Source: `core/src/feedback.ts`, `core/src/feedbackContract.ts`, `core/src/appErrors.ts`, `core/src/appBuild.ts`, `core/src/routes/system.ts`, `cli/src/commands/feedback.ts`, `app/src/feedback/`, `services/feedback/`

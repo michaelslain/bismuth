@@ -150,6 +150,15 @@ describe('routes', () => {
             expect(read(vault, 'b.md')).toBe('- [ ] two\n- [ ] one\n- the jot\n- [ ] three\n')
         }))
 
+    test('POST /tasks/move refuses a line that no longer reads what was picked', () =>
+        withServer({ 'a.md': 'new\n- [ ] a\n- [ ] b\n', 'b.md': '' }, async (vault, post) => {
+            expect((await post('/tasks/move', { path: 'a.md', line: 1, to: 'b', raw: '- [ ] b' })).status).toBe(409)
+            expect(read(vault, 'a.md')).toBe('new\n- [ ] a\n- [ ] b\n')
+            expect(read(vault, 'b.md')).toBe('')
+            await post('/tasks/move', { path: 'a.md', line: 2, to: 'b', raw: '- [ ] b' })
+            expect(read(vault, 'b.md')).toBe('- [ ] b\n')
+        }))
+
     test('POST /daily-note finds the note a jot just made instead of replacing it', () =>
         withServer({ '.settings': 'dailyNotes:\n  - id: d\n    label: D\n    folder: Journal\n    fileName: "{{date}} journal"\n' }, async (vault, post) => {
             const rel = `Journal/${todayISO()} journal.md`

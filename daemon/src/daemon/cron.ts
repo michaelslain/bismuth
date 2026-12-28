@@ -53,6 +53,7 @@ import { enqueueWrite } from '../lib/writeQueue'
 import { consumeTrigger, listTriggers } from '../lib/drainTriggers'
 import { logActivity, type ActivityEvent } from '../lib/activityLog'
 import { heartbeatDevice, isOwner } from '../lib/owner'
+import { eachVault } from '../lib/eachVault'
 import { safeTick } from '../lib/safeTick'
 import { loadEnabledVaults } from '../lib/registry.ts'
 import {
@@ -1585,7 +1586,7 @@ export function startCronScheduler(): void {
         // Heartbeat even on a non-owner device so it stays selectable.
         await heartbeatDevice()
         if (!(await isOwner())) return
-        for (const ctx of await loadEnabledVaults()) {
+        await eachVault('cron-catchup', await loadEnabledVaults(), async ctx => {
             const [jobs, lastFired] = await Promise.all([
                 loadCronJobs(ctx),
                 loadLastFired(ctx),
@@ -1601,7 +1602,7 @@ export function startCronScheduler(): void {
                     }) // await ensures .running.json is written before next iteration
                 }
             }
-        }
+        })
     })
 
     // Check for MCP trigger files every 5 seconds for fast response (all vaults)
@@ -1622,7 +1623,7 @@ export function startCronScheduler(): void {
                 if (!(await isOwner())) return
                 const now = new Date()
                 // One tick fans out across every enabled vault — the multiplex.
-                for (const ctx of await loadEnabledVaults()) {
+                await eachVault('cron', await loadEnabledVaults(), async ctx => {
                     const [jobs, lastFired] = await Promise.all([
                         loadCronJobs(ctx),
                         loadLastFired(ctx),
@@ -1639,7 +1640,7 @@ export function startCronScheduler(): void {
                         const reason = shouldFireOnTick(job, lastFired, now)
                         if (reason) fireJob(ctx, job, lastFired, { reason })
                     }
-                }
+                })
             }),
         CRON_CHECK_INTERVAL_MS,
     )

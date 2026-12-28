@@ -91,6 +91,12 @@ const recoveredVaults = new Set<string>()
  *  halfway finishes it on the next reconcile. (The rest must not repeat: a second reap could kill
  *  this process's own children.) */
 const recoveredCrons = new Set<string>()
+/** The last start error's kind for each vault that cannot start, so each reconcile's retry logs
+ *  only a new one. */
+const startFailures = new Map<string, string>()
+/** Vaults whose start failed at daemon boot: what the last shutdown cut off there is still to be
+ *  run again when they do start. */
+const owedBootPass = new Set<string>()
 let reconcileInterval: ReturnType<typeof setInterval> | null = null
 
 /** A daemon lifecycle line. stampConsole (called first in main) adds the time. */
@@ -214,16 +220,6 @@ async function startVault(
         await recoverInterruptedButtons(ctx, isOwner, bootStartedAt)
     }
 
-    // Deliberately no `detail: ctx.root`: this log lives INSIDE that vault and every reader
-    // already scopes its query to one vault, so the absolute path adds nothing — while
-    // GET /daemon/logs is ungated like its sibling daemon routes, so it would be the one
-    // genuinely new piece of host filesystem layout those callers could read.
-    await logActivity(ctx, {
-        kind: 'daemon',
-        name: ctx.name,
-        event: 'brain-started',
-    })
-
     // Reap orphans from a previous daemon instance BEFORE starting fresh children.
     // Without this, processes that survived the previous daemon's exit end up
     // running alongside the new children — accumulating duplicates per restart.
@@ -245,11 +241,12 @@ async function startVault(
     // Recover crons interrupted by the previous shutdown. At boot this is BEFORE the scheduler
     // runs (recovery populates the in-memory running set so catch-up skips them); on a later
     // first start it only clears the stale entries, and the ticking scheduler decides what is due:
-    // the interruption may be weeks old. Safe before session init: fireJob uses newSession: true.
+    // the interruption may be weeks old. A vault that failed at boot is run again late: the live tick's
+    // own runs are left alone. Safe before session init: fireJob uses newSession: true.
     if (!recoveredCrons.has(ctx.root)) {
         await recoverInterruptedCrons(ctx, {
             before: bootStartedAt,
-            refire: opts.boot,
+            refire: opts.boot || owedBootPass.has(ctx.root),
         })
         recoveredCrons.add(ctx.root)
     }
@@ -260,7 +257,54 @@ async function startVault(
     // caller (fireJob, pages, dream) passes `newSession: true` and mints its own thread on demand.
     // The daemon still runs chats when its crons fire; it just no longer keeps an idle one open.
 
+    // Deliberately no `detail: ctx.root`: this log lives INSIDE that vault and every reader
+    // already scopes its query to one vault, so the absolute path adds nothing — while
+    // GET /daemon/logs is ungated like its sibling daemon routes, so it would be the one
+    // genuinely new piece of host filesystem layout those callers could read.
+    await logActivity(ctx, {
+        kind: 'daemon',
+        name: ctx.name,
+        event: 'brain-started',
+    })
+
     activeVaults.add(ctx.root)
+}
+
+/** startVault, keeping one vault's failure from the others. A failed start is torn down again, so
+ *  nothing of it keeps running and the next reconcile tries the whole of it again. */
+async function tryStartVault(
+    ctx: VaultContext,
+    opts: { boot: boolean },
+): Promise<boolean> {
+    try {
+        await startVault(ctx, opts)
+        startFailures.delete(ctx.root)
+        owedBootPass.delete(ctx.root)
+        return true
+    } catch (err) {
+        // By error code where there is one: the folders are made at once, so the path an error
+        // names differs from try to try.
+        const kind = (err as NodeJS.ErrnoException)?.code ?? String(err)
+        if (startFailures.get(ctx.root) !== kind)
+            log(`Could not start the brain for ${ctx.name} (${ctx.root}): ${err}`)
+        startFailures.set(ctx.root, kind)
+        if (opts.boot) owedBootPass.add(ctx.root)
+        try {
+            await stopVault(ctx)
+        } catch (stopErr) {
+            log(`Could not clean up after ${ctx.name}: ${stopErr}`)
+        }
+        return false
+    }
+}
+
+/** Boot every enabled vault's brain, then the machine-wide loops. */
+export async function bootVaults(startLoops: () => void): Promise<void> {
+    for (const ctx of await loadEnabledVaults()) {
+        if (await tryStartVault(ctx, { boot: true }))
+            log(`Vault brain started: ${ctx.name} (${ctx.root})`)
+    }
+    startLoops()
 }
 
 /** Codex housekeeping over every registered vault, enabled or not (lib/codexHomes.ts). Best-effort:
@@ -301,7 +345,7 @@ async function stopVault(ctx: VaultContext): Promise<void> {
  * The cron scheduler self-multiplexes (it re-reads loadEnabledVaults() each tick),
  * so reconcile only manages the per-vault process supervision + session.
  */
-async function reconcileVaults(): Promise<void> {
+export async function reconcileVaults(): Promise<void> {
     let all: Array<{ ctx: VaultContext; enabled: boolean }>
     try {
         all = await loadAllVaults()
@@ -315,11 +359,18 @@ async function reconcileVaults(): Promise<void> {
     for (const { ctx, enabled } of all) {
         seen.add(ctx.root)
         const active = activeVaults.has(ctx.root)
+        if (!enabled) {
+            startFailures.delete(ctx.root)
+            owedBootPass.delete(ctx.root)
+        }
         if (enabled && !active) {
-            log(
-                `Reconcile: vault enabled, starting brain for ${ctx.name} (${ctx.root})`,
-            )
-            await startVault(ctx, { boot: false })
+            const retry = startFailures.has(ctx.root)
+            if (!retry)
+                log(
+                    `Reconcile: vault enabled, starting brain for ${ctx.name} (${ctx.root})`,
+                )
+            if ((await tryStartVault(ctx, { boot: false })) && retry)
+                log(`Vault brain started: ${ctx.name} (${ctx.root})`)
         } else if (!enabled && active) {
             log(
                 `Reconcile: vault disabled, pausing brain for ${ctx.name} (${ctx.root})`,
@@ -327,6 +378,10 @@ async function reconcileVaults(): Promise<void> {
             await stopVault(ctx)
         }
     }
+
+    for (const root of startFailures.keys())
+        if (!seen.has(root)) startFailures.delete(root)
+    for (const root of owedBootPass) if (!seen.has(root)) owedBootPass.delete(root)
 
     // A vault dropped from the registry entirely (not just disabled) won't appear
     // in loadAllVaults(); pause its brain so its processes don't leak forever.
@@ -358,17 +413,13 @@ async function main(): Promise<void> {
 
     await tidyCodexHomes()
 
-    // Boot every enabled vault's brain.
-    for (const ctx of await loadEnabledVaults()) {
-        await startVault(ctx, { boot: true })
-        log(`Vault brain started: ${ctx.name} (${ctx.root})`)
-    }
-
-    // Start the cron scheduler (one tick loop that fans out across every enabled
+    // Then the cron scheduler (one tick loop that fans out across every enabled
     // vault on each tick — it re-reads loadEnabledVaults(), so newly enabled vaults
     // get their crons fired without a restart).
-    startCronScheduler()
-    startEmailBridge()
+    await bootVaults(() => {
+        startCronScheduler()
+        startEmailBridge()
+    })
     log('Cron scheduler started')
 
     // Reconcile per-vault process supervision + sessions on a timer so the set of
@@ -448,12 +499,8 @@ async function ensureInstalled(): Promise<void> {
     } catch {
         /* absent or unreadable → null */
     }
-    let startedSig: string | null = null
-    try {
-        startedSig = readFileSync(MACHINE_BIN_SIG_FILE, 'utf8').trim()
-    } catch {
-        /* a daemon from before the signature file → treated as changed */
-    }
+    // null: a daemon from before the signature file, treated as changed
+    const startedSig = readTrimmed(MACHINE_BIN_SIG_FILE)
     const plan = planEnsureInstalled({
         existingConfig,
         desiredConfig: config,
@@ -539,19 +586,10 @@ async function ensureAppAgent(
 ): Promise<void> {
     const legacy = daemonConfigPath()
     const pathFile = agentPathFile(MACHINE_DIR)
-    let recordedPath = ''
-    try {
-        recordedPath = readFileSync(pathFile, 'utf8').trim()
-    } catch {
-        /* first install */
-    }
+    const recordedPath = readTrimmed(pathFile) ?? '' // '' on first install
     if (recordedPath !== envPath) writeFileSync(pathFile, `${envPath}\n`)
-    let startedSig: string | null = null
-    try {
-        startedSig = readFileSync(MACHINE_BIN_SIG_FILE, 'utf8').trim()
-    } catch {
-        /* a daemon from before the signature file → treated as changed */
-    }
+    // null: a daemon from before the signature file, treated as changed
+    const startedSig = readTrimmed(MACHINE_BIN_SIG_FILE)
     const status = runServiceHelper(helper, 'status')
     const loaded = launchdLoaded(LAUNCHD_LABEL)
     const plan = planAppAgent({
@@ -730,7 +768,11 @@ function printStatus(): void {
 }
 
 const mode = process.argv[2]
-if (mode === '--ensure-installed') {
+// A test loads this module for the boot and reconcile passes alone. An env seam, because
+// `import.meta.main` is always false inside a compiled binary on Windows.
+if (process.env.BISMUTH_DAEMON_IMPORT_ONLY === '1') {
+    // nothing runs
+} else if (mode === '--ensure-installed') {
     ensureInstalled()
         .then(() => process.exit(0))
         .catch(err => {

@@ -33,6 +33,7 @@ import { join } from 'node:path'
 import { claudeLookupPath } from './claudeWhich'
 import { killProcessTree } from './shell'
 import { WAITING_FOR_IDLE, relaunchNotice } from './updateNotice'
+import { updateReasonMessage } from './updateReason'
 import {
     CANT_UPDATE,
     checkRelease,
@@ -430,7 +431,7 @@ export async function startUpdate(
         return startSwitchToRelease(deps)
     }
     if (releaseOrigin) return startReleaseUpdate(releaseOrigin, deps, opts.notice)
-    const origin = readBuildOrigin()
+    const origin = deps.source !== undefined ? deps.source : readBuildOrigin()
     const appPath = process.env.BISMUTH_APP_PATH
     if (!origin?.repoRoot || !appPath) {
         state = {
@@ -440,12 +441,18 @@ export async function startUpdate(
         return state
     }
     const abort = new AbortController()
-    const checking = getUpdateStatus()
+    const checking = getUpdateStatus({ origin, git: deps.git })
     active = { abort, settled: checking }
     const status = await checking
     if (abort.signal.aborted) {
         active = null
         state = { phase: 'cancelled', message: CANCELLED }
+        return state
+    }
+    // `available: false` with a reason means the check could not run, not that it found nothing.
+    if (status.reason) {
+        active = null
+        state = { phase: 'error', message: updateReasonMessage(status.reason) }
         return state
     }
     if (!status.available) {

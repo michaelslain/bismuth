@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { setCustomThemesFeed, customThemes, customThemeLabels, customThemeOverrides, bootRefresh, changeTouchesThemes, customThemesLoaded } from './customThemes'
+import { setCustomThemesFeed, customThemes, customThemeOverrides, bootRefresh, changeTouchesThemes, customThemesLoaded } from './customThemes'
 import { resolveAppearance, THEMES } from './themes'
 import { settingsToCssVars } from './settingsCssVars'
 import { DEFAULTS } from './settings'
@@ -22,7 +22,6 @@ describe('custom themes', () => {
         setCustomThemesFeed(EXAMPLE_THEMES_FEED)
         const dusk = EXAMPLE_THEMES_FEED.themes[0].colors
         expect(resolveAppearance({ theme: 'dusk' })).toEqual(dusk)
-        expect(customThemeLabels().dusk).toBe('Dusk')
         expect(Object.keys(customThemes())).toEqual(['dusk'])
     })
 

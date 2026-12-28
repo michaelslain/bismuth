@@ -231,50 +231,6 @@ export function pickHubAnchor<T extends string | number>(
     return best?.id
 }
 
-/** Below this many members — or this share of what's actually VISIBLE this frame, whichever is
- *  larger (see `clusterLabelThreshold`) — a community doesn't get a name at all: the long tail of
- *  scraps. Ported from `CLUSTER_LABEL_MIN_MEMBERS`/`CLUSTER_LABEL_MIN_SHARE`
- *  (CanvasGraphRenderer.ts:151-152). */
-export const CLUSTER_LABEL_MIN_MEMBERS = 6
-const CLUSTER_LABEL_MIN_SHARE = 0.015
-
-/**
- * The minimum member count a community needs to earn a name, given how many nodes are actually
- * visible this frame (not the whole graph). Ported from the threshold in `drawClusterNames`
- * (CanvasGraphRenderer.ts:1605-1610): "as the camera closes on a region, the communities inside it
- * grow as a share of the visible field, so smaller ones cross the bar and name themselves — instead
- * of the same handful of global masses being the only things ever labelled."
- */
-export function clusterLabelThreshold(visibleTotal: number): number {
-    return Math.max(
-        CLUSTER_LABEL_MIN_MEMBERS,
-        Math.round(visibleTotal * CLUSTER_LABEL_MIN_SHARE),
-    )
-}
-
-/** The size-ramp's steepness — ported from the literal `2.2` in `drawClusterNames`
- *  (CanvasGraphRenderer.ts:1619). */
-const CLUSTER_LABEL_RAMP_STEEPNESS = 2.2
-
-/**
- * A community's [0,1] name-size progress, by its share of the VISIBLE field — same "alive at every
- * zoom" reasoning as `clusterLabelThreshold`. sqrt-eased (so a 4x member-count difference reads as a
- * 2x size difference, not 4x) and capped at 1. Ported from the `px` formula in `drawClusterNames`
- * (CanvasGraphRenderer.ts:1619): `CLUSTER_LABEL_MIN_PX + (MAX_PX - MIN_PX) * thisValue` is how Canvas
- * maps it to a font-size range; a grid renderer maps this same [0,1] into its own size/weight/
- * emphasis unit instead of literal px.
- */
-export function clusterLabelScale(
-    memberCount: number,
-    visibleTotal: number,
-): number {
-    if (visibleTotal <= 0) return 0
-    return Math.min(
-        1,
-        Math.sqrt(memberCount / visibleTotal) * CLUSTER_LABEL_RAMP_STEEPNESS,
-    )
-}
-
 /** How far a cluster name lifts above its hub, in screen px: a constant minimum plus the group's own
  *  on-screen extent (capped), so a big mass's name clears the whole mass instead of a fixed offset.
  *  Ported from `CLUSTER_LABEL_LIFT_PX`/`CLUSTER_LABEL_MAX_LIFT_PX` (CanvasGraphRenderer.ts:132,135)

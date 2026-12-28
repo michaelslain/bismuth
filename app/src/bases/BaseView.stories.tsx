@@ -15,6 +15,7 @@ import { api, setTransport } from '../api'
 import { toneWav } from './_silentWav'
 import { ToastHost } from '../ui/ToastHost'
 import {
+    bumpFakeServerVersion,
     disarmFakeServerVersion,
     fakeTransport,
     type FakeTransportSeed,
@@ -23,7 +24,7 @@ import { SAMPLE_ROWS } from '../ui/_baseFixtures'
 import type { QueryBlock, Row, SourceSpec } from '../../../core/src/bases/types'
 import { taskToRow } from '../../../core/src/bases/taskRow'
 import type { Task } from '../../../core/src/tasks'
-import { statusFromChar } from '../../../core/src/taskReorder'
+import { extractTasks } from '../../../core/src/taskParse'
 import { saveSession } from './flashcardsQueue'
 import { todayISO, addDaysISO } from '../../../core/src/dates'
 import { toasts } from '../ui/toastStore'
@@ -902,7 +903,7 @@ export const FlashcardsFloor: Story = {
 // `mode: tasks` says every row IS a task, whatever the view KIND and wherever the rows came
 // from. These stories are the only place that claim is actually exercised end to end, because
 // the WRITE SEAM lives in BaseView: a row scanned out of a note carries `note.line` and toggles
-// through `POST /tasks/toggle`; a row stored as YAML in the base's own body carries `row.index`
+// by a checked write of that note; a row stored as YAML in the base's own body carries `row.index`
 // and toggles through `POST /row/update`. Rendering a view component directly (the way
 // ListView.stories.tsx does) cannot reach either branch.
 //
@@ -927,6 +928,11 @@ function recordingTransport(seed: FakeTransportSeed): {
         put: async (path: string, body: unknown) => {
             posts.push({ path, body })
             return inner.put(path, body)
+        },
+        // a tick on a scanned task is a checked write of its note
+        writeFileChecked: async (path: string, contents: string, baseText: string) => {
+            posts.push({ path: '/file', body: { path, contents } })
+            return inner.writeFileChecked(path, contents, baseText)
         },
         // JSON posts as well: "+ task" on a query-origin view appends its checkbox LINE through
         // `api.createTask`, a JSON POST /tasks/create. Recording only `post`/`put` would make
@@ -975,6 +981,9 @@ const QUERY_ROWS: Row[] = [
     } as Task),
 )
 
+/** The note `QUERY_ROWS` were scanned from, each task on the line its row names. */
+const QUERY_NOTE = '# tasks\n- [ ] ship the parser\n- [ ] fix the flake\n'
+
 const QUERY_BODY = (kind: string, extra = '') =>
     `---\ntype: base\nmode: tasks\nview: ${kind}\ntaskFile: tasks.md\n${extra}` +
     'source:\n  kind: tasks\norder:\n  - description\n  - status\n  - due\n---\n'
@@ -990,7 +999,7 @@ function queryBase(kind: string, extra = '') {
     const path = `boards/query-${kind}.md`
     const body = QUERY_BODY(kind, extra)
     taskPosts = recordingTransport({
-        files: { [path]: body },
+        files: { [path]: body, 'tasks.md': QUERY_NOTE },
         rows: QUERY_ROWS,
     }).posts
     return <BaseView path={path} body={body} />
@@ -1079,18 +1088,19 @@ async function expectStoredToggle({
     expect(leaked).toEqual([])
 }
 
-/** The QUERY branch: `POST /tasks/toggle` addressed by the SOURCE LINE the row was scanned
- *  from — no index anywhere, because a scanned task has no row to rewrite. */
+/** The QUERY branch: the note the row was scanned from is rewritten, the ticked task's line and no
+ *  other — no index anywhere, because a scanned task has no row to rewrite. */
 async function expectQueryToggle({
     canvasElement,
 }: {
     canvasElement: HTMLElement
 }): Promise<void> {
-    const { post, task } = await tickFirstBox(canvasElement, '/tasks/toggle')
-    // The fixture's two tasks sit on lines 1 and 2 of tasks.md, in TASK_NAMES order.
+    const { post, task } = await tickFirstBox(canvasElement, '/file')
+    const other = TASK_NAMES.find(t => t !== task)
+    // The ticked task sinks below the open one.
     expect(post.body).toEqual({
         path: 'tasks.md',
-        line: TASK_NAMES.indexOf(task) + 1,
+        contents: `# tasks\n- [ ] ${other}\n- [x] ${task} [done ${TASK_DATES.today}]\n`,
     })
 }
 
@@ -1934,6 +1944,10 @@ function rejectingTransport(
         ...inner,
         post: (p: string, b: unknown) => fail(p, b),
         put: (p: string, b: unknown) => fail(p, b),
+        writeFileChecked: async (p: string, contents: string, baseText: string) => {
+            if (route === '/file') throw new Error(message)
+            return inner.writeFileChecked(p, contents, baseText)
+        },
         postJson: async <T,>(p: string, b: unknown): Promise<T> => {
             if (p === route) throw new Error(message)
             return inner.postJson<T>(p, b)
@@ -1986,14 +2000,14 @@ export const QueryToggleRejected: Story = {
         const path = 'boards/rejected-query.md'
         const body = QUERY_BODY('list')
         rejectingTransport(
-            { files: { [path]: body }, rows: QUERY_ROWS },
-            '/tasks/toggle',
-            'line 1 is not a task',
+            { files: { [path]: body, 'tasks.md': QUERY_NOTE }, rows: QUERY_ROWS },
+            '/file',
+            'tasks.md is read-only',
         )
         return <BaseView path={path} body={body} />
     },
     play: ({ canvasElement }) =>
-        expectWriteToast(canvasElement, 'line 1 is not a task', tickFirst),
+        expectWriteToast(canvasElement, 'tasks.md is read-only', tickFirst),
 }
 
 /** "+ task" is the path this diff genuinely introduced, and it is `async` behind an `onClick`
@@ -2135,7 +2149,7 @@ export const DisposedMountNeverPoisonsTheNextMount: Story = {
 
 /**
  * Wires the transport AND the `serverVersion` module (app/src/serverVersion.ts) so a
- * `/tasks/toggle` POST behaves the way it does against the real backend: `mutatingHandler`
+ * tick's write behaves the way it does against the real backend: `PUT /file`
  * bumps the server version and pushes it over SSE as part of handling the write, which is why
  * `BaseView.tsx`'s `docCache`/`rowCache` (both version-gated — see `RowCache.isFresh`) are
  * already stale by the time the write's own `.finally(() => onChange())` runs its refetch.
@@ -2150,13 +2164,13 @@ export const DisposedMountNeverPoisonsTheNextMount: Story = {
  * transport.
  *
  * `serverVersion.start()`'s `StartDeps` seam (built for exactly this — see its own doc comment)
- * lets a fake `/tasks/toggle` handler drive a version bump deterministically instead of via a
+ * lets the fake write drive a version bump deterministically instead of via a
  * real timer: the "poll" here is a manually-invoked callback captured through `setIntervalFn`,
  * never a real `setInterval`. `eventSourceFactory` throws so `serverVersion` falls back to
  * that fake poll instead of trying a real `EventSource` against `fakeTransport`'s empty
  * `eventsUrl()`.
  */
-// `startServerVersion`'s `setIntervalFn` seam is how a `/tasks/toggle` POST (below) drives a
+// `startServerVersion`'s `setIntervalFn` seam is how a tick's write (below) drives a
 // version bump — see `tasksCalendarToggleTransport`. Module-level (not a local closure) so the
 // story's `play()` can assert it was actually captured: `serverVersion.start()` is idempotent
 // (serverVersion.ts's `if (started) return dispose`), so if some earlier story in the same page
@@ -2194,15 +2208,14 @@ function tasksCalendarToggleTransport(
                 await new Promise(resolve => setTimeout(resolve, delayMs))
             return inner.postJson<T>(path, body)
         },
-        post: async (path: string, body: unknown): Promise<Response> => {
-            if (path === '/tasks/toggle') {
-                // Simulate the server having already bumped the version by the time this
-                // write's response reaches the client — the same race a fast SSE push wins
-                // against the write's own POST promise in production.
-                fakeVersion += 1
-                await toggleTransportPollOnce?.()
-            }
-            return inner.post(path, body)
+        writeFileChecked: async (path: string, contents: string, baseText: string) => {
+            const res = await inner.writeFileChecked(path, contents, baseText)
+            // Simulate the server having already bumped the version by the time this
+            // write's response reaches the client — the same race a fast SSE push wins
+            // against the write's own promise in production.
+            fakeVersion += 1
+            await toggleTransportPollOnce?.()
+            return res
         },
     })
 
@@ -2226,7 +2239,7 @@ export const CalendarTasksToggleKeepsPane: Story = {
         const body = '---\ntype: base\nmode: tasks\nview: calendar\nsource:\n  kind: tasks\n---\n'
         const today = todayISO()
         const disposeVersion = tasksCalendarToggleTransport({
-            files: { [path]: body },
+            files: { [path]: body, 'tasks.md': '\n- [ ] walk the dog\n- [ ] water the plants\n' },
             rows: [
                 taskRow('walk the dog', { line: 1, scheduled: today }),
                 taskRow('water the plants', { line: 2, scheduled: today }),
@@ -2514,26 +2527,26 @@ export const TwoCalendarsKeepTheirOwnPeriod: Story = {
 
 // ---- a task calendar in a pane of any width ------------------------------------------------------
 
-/** A task backend whose writes land: ticking a chip and dragging one to another day change the
- *  row, and the version bump that follows refetches it. */
+/** A task backend whose writes land: ticking a chip and dragging one to another day rewrite the
+ *  note the rows stand in, and the version bump that follows refetches them. */
 function liveTasksTransport(files: Record<string, string>, rows: Row[]): void {
-    const inner = fakeTransport({ files, rows, versioned: true })
+    const lines: string[] = []
+    for (const { note } of rows)
+        lines[note.line as number] =
+            `- [${note.statusChar}] ${note.description} [${note.scheduled ? 'scheduled' : 'due'} ${note.placed}]`
+    const tasks = Array.from(lines, l => l ?? '').join('\n')
+    const inner = fakeTransport({ files: { ...files, 'tasks.md': tasks }, rows, versioned: true })
     setTransport({
         ...inner,
-        post: (path: string, body: unknown): Promise<Response> => {
-            const b = body as { line: number; status?: string; field?: string; date?: string }
-            const note = rows.find(r => r.note.line === b.line)?.note
-            if (note && path === '/tasks/toggle') {
-                const char = b.status ?? (note.resolved ? ' ' : 'x')
-                note.statusChar = char
-                note.resolved = char === 'x' || char === '-'
-                note.status = statusFromChar(char)
+        writeFileChecked: async (path: string, contents: string, baseText: string) => {
+            const res = await inner.writeFileChecked(path, contents, baseText)
+            if (res.conflict || path !== 'tasks.md') return res
+            for (const t of extractTasks(contents, path)) {
+                const note = rows.find(r => r.note.description === t.description)?.note
+                if (note) Object.assign(note, taskToRow(t).note)
             }
-            if (note && path === '/tasks/reschedule') {
-                note[b.field!] = b.date
-                note.placed = note.scheduled ?? note.due
-            }
-            return inner.post(path, body)
+            await bumpFakeServerVersion()
+            return res
         },
     })
 }

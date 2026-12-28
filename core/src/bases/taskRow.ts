@@ -22,6 +22,7 @@ export function taskToRow(task: Task): Row {
     // Placement matches the calendar: scheduled first, due as the fallback.
     const placed = task.scheduled ?? task.due
     return {
+        ...(task.twin && { twin: task.twin }),
         file: {
             name,
             basename: name,
@@ -159,5 +160,6 @@ export function rowToTask(r: Row): Task {
         // note.resolved/note.placed/note.recurring are derived and have no place on a
         // Task — none of the three round-trip back onto the reconstructed Task.
         recurrence: n.recurrence as string | undefined,
+        ...(r.twin && { twin: r.twin }),
     }
 }

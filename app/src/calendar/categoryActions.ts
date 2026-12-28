@@ -3,20 +3,20 @@
 // already present or already in flight is a no-op, so a double Enter can never add two rows.
 //
 // Final signatures:
-//   addCategory(store, category): Promise<boolean>            // false = duplicate / empty, nothing written
-//   renameCategory(store, oldName, raw): Promise<boolean>     // false = empty / unchanged / taken
-//   recolorCategory(store, name, color): Promise<void>
-//   deleteCategoryWithUndo(store, name): Promise<void>        // immediate + `deleted <name>` undo toast
+//   addCategory(store, state, category): Promise<boolean>            // false = duplicate / empty, nothing written
+//   renameCategory(store, state, oldName, raw): Promise<boolean>     // false = empty / unchanged / taken
+//   recolorCategory(store, state, name, color): Promise<void>
+//   deleteCategoryWithUndo(store, state, name): Promise<void>        // immediate + `deleted <name>` undo toast
 import type { Category } from './types'
 import { EventStore } from './EventStore'
-import { categories } from './state'
+import type { CalendarState } from './state'
 import { pushUndoToast } from '../undoToast'
 import { pushToast } from '../ui/toastStore'
 
 const inFlight = new Set<string>()
 
-const sync = (store: EventStore): void => {
-    categories.value = store.getCategories()
+const sync = (store: EventStore, state: CalendarState): void => {
+    state.categories.value = store.getCategories()
 }
 
 const taken = (store: EventStore, name: string): boolean =>
@@ -31,6 +31,7 @@ const refuseTaken = (store: EventStore, name: string): boolean => {
 
 export async function addCategory(
     store: EventStore,
+    state: CalendarState,
     category: Category,
 ): Promise<boolean> {
     const name = category.name.trim()
@@ -41,29 +42,31 @@ export async function addCategory(
     } finally {
         inFlight.delete(name)
     }
-    sync(store)
+    sync(store, state)
     return true
 }
 
 export async function renameCategory(
     store: EventStore,
+    state: CalendarState,
     oldName: string,
     raw: string,
 ): Promise<boolean> {
     const name = raw.trim()
     if (!name || name === oldName || refuseTaken(store, name)) return false
     await store.updateCategory(oldName, { name })
-    sync(store)
+    sync(store, state)
     return true
 }
 
 export async function recolorCategory(
     store: EventStore,
+    state: CalendarState,
     name: string,
     color: string,
 ): Promise<void> {
     await store.updateCategory(name, { color })
-    sync(store)
+    sync(store, state)
 }
 
 /** Deletes a category at once. Events that carried it are reassigned to `Uncategorized` /
@@ -71,6 +74,7 @@ export async function recolorCategory(
  *  `category` + `categories` exactly as they were. */
 export async function deleteCategoryWithUndo(
     store: EventStore,
+    state: CalendarState,
     name: string,
 ): Promise<void> {
     const before = store.getCategories()
@@ -92,7 +96,7 @@ export async function deleteCategoryWithUndo(
             })),
     )
     await store.deleteCategory(name, reassign)
-    sync(store)
+    sync(store, state)
 
     pushUndoToast(`deleted ${name}`, async () => {
         if (!store.getCategories().some(c => c.name === name))
@@ -102,6 +106,6 @@ export async function deleteCategoryWithUndo(
                 category: s.category,
                 categories: s.categories,
             })
-        sync(store)
+        sync(store, state)
     })
 }

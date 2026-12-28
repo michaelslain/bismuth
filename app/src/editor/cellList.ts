@@ -37,7 +37,7 @@
 //     `- a<br>- b` as literal text, not a list.
 //
 // Pure (no DOM / CodeMirror / marked deps) so it can be unit-tested and shared by BOTH the
-// editor table widget (inlineMarkdown.ts) and the note renderer (bases/markdown.ts).
+// editor's table widget (cellBlockRender.ts) and the note renderer (bases/markdown.ts).
 
 /** Every clean line-break carrier a cell source can use: a literal `<br>` / `<br/>` /
  *  `<br />` marker (Bismuth/Obsidian convention) or a real newline (some surfaces). */

@@ -116,6 +116,20 @@ function makeFake(id: string, auto: boolean, connected = true): Fake {
         )
     }
     const done = (): void => void setStreaming(false)
+    const deliver = (text: string, sent?: () => void): void =>
+        queueMicrotask(() => {
+            if (!text || streaming()) return
+            order.push(
+                `send:${text}|instruction=${getChatInstruction(id) ? 'on' : 'off'}|mode=${mode()}`,
+            )
+            sent?.()
+            ask(text)
+            if (!auto) return
+            setTimeout(() => {
+                token(`A canned story reply. Press Esc, then ⌘K: this conversation comes back.`)
+                done()
+            }, 400)
+        })
     return {
         order,
         session: {
@@ -125,29 +139,18 @@ function makeFake(id: string, auto: boolean, connected = true): Fake {
             awaitingReply,
             permMode: mode,
             manifest,
-            sendText: text =>
-                void texts.push({ text, connected: !!manifest() }),
+            sendText: async text => {
+                texts.push({ text, connected: !!manifest() })
+                deliver(text)
+                return true
+            },
             setPermissionModeLocal: m => {
                 setMode(m)
                 order.push(`mode:${m}`)
             },
-            // Like the real session: a send takes the draft, echoes it as a user turn and streams.
-            send: () => {
-                const text = stub.draft().trim()
-                if (!text || streaming()) return
-                order.push(
-                    `send:${text}|instruction=${getChatInstruction(id) ? 'on' : 'off'}|mode=${mode()}`,
-                )
-                stub.setDraft('')
-                ask(text)
-                if (!auto) return
-                setTimeout(() => {
-                    token(
-                        `A canned story reply. Press Esc, then ⌘K: this conversation comes back.`,
-                    )
-                    done()
-                }, 400)
-            },
+            // Like the real session: a send takes the draft, lands later, echoes it as a user
+            // turn and streams.
+            send: () => deliver(stub.draft().trim(), () => stub.setDraft('')),
         },
         ask,
         token,
@@ -363,8 +366,10 @@ export const AskThenApply: Story = {
         await expect(getChatInstruction(id)).toBe(QUICK_ASK_INSTRUCTION)
 
         say('synonym for quick?')
-        await expect(fake().order[1]).toBe(
-            'send:synonym for quick?|instruction=on|mode=default',
+        await waitFor(() =>
+            expect(fake().order[1]).toBe(
+                'send:synonym for quick?|instruction=on|mode=default',
+            ),
         )
         await expect(body.queryByRole('button', { name: 'apply' })).toBeNull()
         fake().token('**swift** reads best: "the swift brown fox".')
@@ -381,6 +386,7 @@ export const AskThenApply: Story = {
             `send:${applyMessage('notes/fox.md')}|instruction=on|mode=acceptEdits`,
         )
         await expect(fake().session.draft()).toBe('half-typed follow-up')
+        await expect(fake().texts.map(t => t.text)).toEqual([applyMessage('notes/fox.md')])
         await expect(view!.state.doc.toString()).toBe(NOTES['notes/fox.md'])
 
         fake().token('Changed "quick" to "swift" in notes/fox.md.')

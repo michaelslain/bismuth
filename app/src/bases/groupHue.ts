@@ -3,7 +3,7 @@
 // slot of the theme's graph ramp (--graph-0..4) picked by a stable hash of the KEY, never its
 // position — so reordering groups/columns never recolours them. Shared by KanbanView (column
 // colour) and CardsView (a grouped card's cover hue) so one key reads as one category everywhere.
-import { STATUS_COLOR } from '../ui/StatusDot'
+import { statusColor } from '../ui/statusColors'
 
 // Every theme's --graph-0..4 ramp is rose/violet/blue/teal/green in that order
 // (kanbanPalette.ts carries the matching names for the picker).
@@ -39,7 +39,7 @@ export function claimedSlots(
 ): Set<number> {
     const claimed = new Set<number>()
     for (const key of keys) {
-        const color = overrides[key] ?? STATUS_COLOR[key.trim().toLowerCase()]
+        const color = (Object.hasOwn(overrides, key) ? overrides[key] : undefined) ?? statusColor(key)
         const slot = color === undefined ? -1 : slotOf(color)
         if (slot >= 0) claimed.add(slot)
     }
@@ -50,7 +50,7 @@ export function claimedSlots(
  *  on the same board already owns, so two columns never paint the same dot. The step is allocation
  *  only: it picks a different slot of the same ramp, no swatch value changes. */
 export function autoGroupColor(key: string, claimed?: ReadonlySet<number>): string {
-    const status = STATUS_COLOR[key.trim().toLowerCase()]
+    const status = statusColor(key)
     if (status) return status
     let h = 0
     for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0

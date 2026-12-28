@@ -15,7 +15,7 @@ A source's `kind` is `notes`, `files`, `tasks`, `links` or `base`. In a base's c
 | `kind` | Rows | Fields |
 |---|---|---|
 | `notes` | Vault notes, one row each. | `where`, `from` |
-| `files` | Every file the sidebar lists, one row each: notes, images, PDFs, drawings, sheets and bases. | `where`, `from` |
+| `files` | Every file the sidebar lists, one row each: notes, images, PDFs, epubs, drawings, sheets, YAML files and bases. | `where`, `from` |
 | `tasks` | Checkbox tasks found in vault notes, one row each. | `where`, `from` |
 | `links` | One row per broken link, and one per note that no link reaches and that links to nothing. See [broken and lonely notes](../vault/broken-links.md). | `where`, `from` |
 | `base` | The rows of another base. | `ref` |
@@ -32,7 +32,7 @@ These spellings are equivalent where they overlap:
 |---|---|
 | `source: notes` | Every note. |
 | `source: notes where folder == "Keep"` | Notes where the expression is true. |
-| `source: files where file.ext == "pdf"` | Every PDF in the vault. |
+| `source: files where file.ext.lower() == "pdf"` | Every PDF in the vault. |
 | `source: tasks` with `from: "[[Keep]]"` and `where: not done` | Tasks in the notes `Keep` selects, filtered. |
 | `source: links where !ignored` | The broken links and lonely notes nobody refused to fix. |
 | `source: base` with `ref: "[[X]]"` | The rows of base `X`. |
@@ -50,7 +50,7 @@ A base with no recognised `source` is a collection when the file holds rows, and
 A `files` source lists every file the sidebar lists, so attachments become rows beside the notes. Filter on `file.ext` to keep one kind, and on `file.backlinks` to find the files no note links or embeds:
 
 ```json
-{"type":"base","source":"files","filters":{"and":["!file.ext.containsAny(\"md\", \"pdf\", \"base\")"]},"view":"cards","image":"file.path"}
+{"type":"base","source":"files","filters":{"and":["file.ext.matches(\"^(png|jpe?g|gif|webp|avif|bmp|ico|svg|heic|heif|tiff?)$\", \"i\")"]},"view":"cards","image":"file.path"}
 ```
 
 That base shows every image as a card with the image itself as its cover. Add `file.backlinks.isEmpty()` to the filters to keep only the unused ones.
@@ -61,14 +61,14 @@ An attachment's row has these fields:
 |---|---|
 | `file.name` | The file name with its extension (`photo.png`), so `photo.png` and `photo.jpg` stay apart. A note's `file.name` has no `.md`. |
 | `file.basename` | The name without its extension (`photo`). |
-| `file.ext` | The extension, lowercase as written (`png`, `pdf`). A base's is `base`, though its file ends in `.base.jsonl`. |
+| `file.ext` | The extension, as the file name spells it (`png`, `JPG`). A base's is `base`, though its file ends in `.base.jsonl`. |
 | `file.size`, `file.ctime`, `file.mtime` | The file's own size and timestamps. |
 | `file.backlinks` | The notes that link to or embed the file. |
-| properties, `file.tags`, `file.links` | An image's or PDF's come from its companion note `<file>.md`; other attachments have none. |
+| properties, `file.tags`, `file.links` | An image's, PDF's or epub's come from its companion note `<file>.md`; other attachments have none. |
 
-An image's or PDF's companion note is folded into the file's row, so in a `files` source it is not a row of its own. A companion with no image or PDF beside it is an ordinary note row. A file of a kind the sidebar does not list (a `LICENSE`, an audio file) and a drawing's exported `.draw.png` or `.draw.pdf` are no rows. An Obsidian base lists every file too, so `bismuth import obsidian` writes `source: files` for every base it converts.
+An image's, PDF's or epub's companion note is folded into the file's row, so in a `files` source it is not a row of its own. A companion with no such file beside it is an ordinary note row. A file of a kind the sidebar does not list (a `LICENSE`, an audio file) and a drawing's exported `.draw.png` or `.draw.pdf` are no rows. An Obsidian base lists every file too, so `bismuth import obsidian` writes `source: files` for every base it converts.
 
-Editing a property on an image's or PDF's row writes to its companion note, which the first such write creates. A drawing, sheet or base row has nowhere to store properties, so clicking it opens the file instead of the row editor. Renaming a row keeps the file's extension.
+Editing a property on an image's, PDF's or epub's row writes to its companion note, which the first such write creates. A drawing, sheet, YAML or base row has nowhere to store properties, so clicking it opens the file instead of the row editor. Renaming a row keeps the file's extension.
 
 ## How do I list tasks from one set of notes?
 

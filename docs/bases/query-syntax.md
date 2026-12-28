@@ -6,7 +6,7 @@ The Bases expression language is the small formula language behind filters, comp
 filters: 'price > 5 && file.hasTag("book")'
 formulas:
   ppu: "(price / age).toFixed(2)"
-  urgency: 'if(!due, "No date", if(date(due) < today(), "Overdue", "Later"))'
+  urgency: 'if(!due, "No date", if(due < today(), "Overdue", "Later"))'
 ```
 
 ## Where do expressions appear?
@@ -95,7 +95,7 @@ Lowercase `m` is minutes and `mo` or `M` is months, so `"30m"` is 30 minutes. A 
 
 `==` and `!=` convert nothing. Two dates are equal when they are the same instant, two links when they have the same path, and a link equals a string that matches its path or display text. Everything else uses strict equality, so `"10" == 10` is false and `null == undefined` is false. Convert explicitly: `number("10") == 10`.
 
-`>`, `<`, `>=` and `<=` compare dates by time, numbers numerically, and anything else as strings by locale order. If either side is missing the comparison is false, never an error, so a row missing the property drops out of an ordered filter. Comparing mismatched types falls back to strings, where `"10" > "9"` is false; keep both sides the same type or convert with `number()` or `date()`.
+`>`, `<`, `>=` and `<=` compare a date with anything by time ([how dates compare](./functions.md#how-do-dates-compare)), numbers numerically, and anything else as strings by locale order. If either side is missing the comparison is false, never an error, so a row missing the property drops out of an ordered filter. Comparing other mismatched types falls back to strings, where `"10" > "9"` is false; keep both sides the same type or convert with `number()` or `date()`.
 
 ## How do I call functions and methods?
 

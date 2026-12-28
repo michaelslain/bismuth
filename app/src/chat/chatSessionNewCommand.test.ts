@@ -29,6 +29,13 @@ describe('/new and /clear', () => {
     })
 })
 
+describe('a new chat', () => {
+    test('starts with no retry line', () => {
+        expect(body('startNewChat')).toContain('resetTranscript()')
+        expect(body('resetTranscript')).toContain('setRetryNote(null)')
+    })
+})
+
 describe('command use', () => {
     test('a consumed client command and a delivered message both count a use', () => {
         const b = body('send')

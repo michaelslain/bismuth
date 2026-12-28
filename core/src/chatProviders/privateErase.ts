@@ -15,7 +15,7 @@
 import { Database } from 'bun:sqlite'
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { openclawSessionKey, type PrivateEraser } from './acp/agents'
 import { agentSpawn } from '../claudeWhich'
 
@@ -123,6 +123,16 @@ export function sqliteErase(path: string, deletes: [table: string, where: string
     }
 }
 
+// The three matchers judge a file by its name alone, so both path separators work. `base` is injected
+// by tests, to read Windows paths on any platform.
+
+export const isCodexSnapshot = (path: string, id: string, base = basename) => base(path).startsWith(id)
+
+export const isGeminiTranscript = (path: string, short: string, base = basename) =>
+    /^session-.*\.jsonl$/.test(base(path)) && base(path).endsWith(`-${short}.jsonl`)
+
+export const isGooseRequestLog = (path: string, base = basename) => /^llm_request\..+\.jsonl$/.test(base(path))
+
 /** codex (`codex exec`) and codex-acp: the thread's rollout transcript (live and archived), its
  *  shell snapshots, its line in session_index.jsonl, and its rows in state_5.sqlite and
  *  thread_history_1.sqlite. The thread id is the rollout file name's trailing UUID. */
@@ -133,7 +143,7 @@ export async function eraseCodexThread(ctx: EraseContext): Promise<void> {
     for (const dir of ['sessions', 'archived_sessions'])
         for (const f of walk(join(root, dir))) if (f.endsWith(`-${id}.jsonl`)) remove(f)
     for (const f of children(join(root, 'shell_snapshots')))
-        if (f.slice(f.lastIndexOf('/') + 1).startsWith(id)) remove(f)
+        if (isCodexSnapshot(f, id)) remove(f)
     dropLines(join(root, 'session_index.jsonl'), id)
     sqliteErase(
         join(root, 'state_5.sqlite'),
@@ -178,7 +188,7 @@ export async function eraseGeminiSession(ctx: EraseContext): Promise<void> {
     const tmp = join(ctx.env.GEMINI_CLI_HOME || home(ctx.env), '.gemini', 'tmp')
     for (const project of children(tmp)) {
         for (const f of children(join(project, 'chats')))
-            if (short && /\/session-[^/]*\.jsonl$/.test(f) && f.endsWith(`-${short}.jsonl`)) remove(f)
+            if (short && isGeminiTranscript(f, short)) remove(f)
         remove(join(project, 'chats', id))
         remove(join(project, 'logs', `session-${id}.jsonl`))
         remove(join(project, 'tool-outputs', `session-${id}`))
@@ -194,7 +204,7 @@ export async function eraseGooseLogs(ctx: EraseContext): Promise<void> {
         ? join(ctx.env.GOOSE_PATH_ROOT, 'state')
         : join(ctx.env.XDG_STATE_HOME || join(home(ctx.env), '.local', 'state'), 'goose')
     for (const f of children(join(state, 'logs')))
-        if (/\/llm_request\.[^/]+\.jsonl$/.test(f) && modifiedSince(f, ctx.startedAt)) remove(f)
+        if (isGooseRequestLog(f) && modifiedSince(f, ctx.startedAt)) remove(f)
 }
 
 /** cline: `cline history delete --session-id <id>` removes the sessions.db row; the transcript

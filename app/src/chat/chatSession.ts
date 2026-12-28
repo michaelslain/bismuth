@@ -280,8 +280,9 @@ export type ChatSession = {
     historyEntries: Accessor<string[]>
     persona: Accessor<string>
     send: () => void
-    /** Send a bare string as the user's next message; draft and attachments stay as they are. */
-    sendText: (text: string) => void
+    /** Send a bare string as the user's next message; draft and attachments stay as they are.
+     *  Resolves to whether the message went out; false leaves it to the caller to send again. */
+    sendText: (text: string) => Promise<boolean>
     stop: () => void
     answerPermission: (
         id: string,
@@ -1569,19 +1570,24 @@ export function createChatSession(
         return true
     }
 
+    // Texts whose `sendText` waits on its comment read, so a second press cannot send one twice.
+    const sendingTexts = new Set<string>()
     /** Send `text` as the user's next message without touching the draft or attachments (a chat
      *  button's `send`). Same gates as `send`; a slash command is not interpreted. */
-    const sendText = (text: string) => {
+    const sendText = async (text: string): Promise<boolean> => {
         const t = text.trim()
-        if (!t || setupError() || gateRefusal()) return
-        void loadCommentSources().then(cs => {
-            pendingComments = cs
-            try {
-                deliver(t, [])
-            } finally {
-                pendingComments = []
-            }
-        })
+        if (!t || setupError() || gateRefusal() || sendingTexts.has(t)) return false
+        sendingTexts.add(t)
+        return loadCommentSources()
+            .then(cs => {
+                pendingComments = cs
+                try {
+                    return deliver(t, [])
+                } finally {
+                    pendingComments = []
+                }
+            })
+            .finally(() => sendingTexts.delete(t))
     }
 
     /** Give the queued turns back to the composer, text and images, and drop their bubbles. */
@@ -1752,6 +1758,7 @@ export function createChatSession(
         setBackgroundWork(0)
         setStreaming(false)
         setTurnError(null)
+        setRetryNote(null)
         setManifest(null)
         setPermMode(readLastMode(storage))
         setEffort(readLastEffort(storage))

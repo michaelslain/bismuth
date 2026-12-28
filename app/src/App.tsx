@@ -137,7 +137,8 @@ import { selectDisplayGraph } from './graph/displayGraph'
 import { setVaultGraph } from './graph/vaultGraph'
 import { viewCacheStructureSig } from './graph/graphStability'
 import type { GraphData } from '../../core/src/graph'
-import { binaryForCompanion } from '../../core/src/fileKinds'
+import { companionTarget } from './companionTarget'
+import { updateReasonMessage } from '../../core/src/updateReason'
 import { normalizeSidebarSections, otherSide } from '../../core/src/shellLayout'
 import type { NoteCandidate } from './editor/wikilink'
 import {
@@ -365,7 +366,7 @@ export default function App() {
     // bootGate's API is unchanged; only the MEANING fed into it changes: `dataReady` is set
     // unconditionally right away (no longer waits on the network fetch — see onMount below) and
     // `graphPainted` is repurposed to mean "the shell has painted", set from a post-mount
-    // double-rAF rather than GraphView's onPaint. `hidden` still bypasses the paint wait for a
+    // double-rAF rather than the graph's own first paint. `hidden` still bypasses the paint wait for a
     // backgrounded launch, and a hard 1500ms `timedOut` backstops the rAF path (also below) —
     // never stranding, same as before, plus index.html's own 12s safety timeout regardless.
     const bootGate = createBootGate({
@@ -1079,12 +1080,7 @@ export default function App() {
     // off, no extra fetch — still lists the binary. A non-companion path (including every
     // sentinel tab id — `binaryForCompanion` requires a `.md`-stripped path that is itself an
     // image/pdf) returns unchanged, so this is a safe no-op everywhere else it's applied.
-    const resolveCompanionTarget = (path: string): string => {
-        const bin = binaryForCompanion(path)
-        return bin && vaultTree().some(e => e.kind === 'file' && e.path === bin)
-            ? bin
-            : path
-    }
+    const resolveCompanionTarget = (path: string): string => companionTarget(path, vaultTree())
     const openFile = (path: string) => {
         const target = resolveCompanionTarget(path)
         const decision = decideOpen(tabs(), activeTab(), target, home())
@@ -1411,15 +1407,7 @@ export default function App() {
             // A reason (TCC access-denied / non-source build / missing repo) means we COULDN'T check,
             // so say that honestly instead of falsely claiming it's up to date.
             const r = status.reason
-            const msg = !r
-                ? 'Bismuth is up to date'
-                : r === 'not-a-source-build'
-                  ? "This build can't self-update (not built from source)"
-                  : r === 'access-denied'
-                    ? "Can't read the update source — grant Bismuth Files & Folders access in System Settings"
-                    : r === 'no-upstream'
-                      ? 'No upstream configured to update from'
-                      : "Update source unavailable — couldn't check for updates"
+            const msg = !r ? 'Bismuth is up to date' : updateReasonMessage(r)
             updateToast(id, msg, 6000)
             return
         }
@@ -2070,7 +2058,7 @@ export default function App() {
                     }
                 }
                 openFile(id)
-                return { ok: true, opened: id }
+                return { ok: true, opened: target }
             },
             closeTab: ({ tabId }) => {
                 if (!tabs().some(t => t.id === tabId))
@@ -2103,7 +2091,7 @@ export default function App() {
                 return { ok: true }
             },
             splitPane: ({ content, tabId, leafId, side, size }) => {
-                const id = legacyContentId(content)
+                const id = resolveCompanionTarget(legacyContentId(content))
                 if (id.startsWith(CHAT_PREFIX))
                     return {
                         ok: false,

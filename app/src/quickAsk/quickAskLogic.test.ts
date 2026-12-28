@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import {
     applyMessage,
     CENTER_MAX_WIDTH,
@@ -15,7 +16,7 @@ import {
     popoverWidth,
     quickChatFor,
     rememberQuickChat,
-    sendWhenOpen,
+    sendApply,
 } from './quickAskLogic'
 import { paletteTopPx } from '../palette/paletteTop'
 
@@ -189,68 +190,42 @@ describe('popoverPlacement', () => {
     })
 })
 
-describe('sendWhenOpen', () => {
-    function fake(refuse: number) {
-        let draft = ''
-        let sends = 0
-        let accepted = 0
-        let blocked = false
-        const queue: (() => void)[] = []
-        return {
-            target: {
-                setDraft: (v: string) => {
-                    draft = v
-                },
-                send: () => {
-                    sends++
-                    if (sends > refuse) {
-                        accepted++
-                        draft = ''
-                    }
-                },
-                draft: () => draft,
-                blocked: () => blocked,
-            },
-            queue,
-            schedule: (fn: () => void) => queue.push(fn),
-            stats: () => ({ sends, accepted }),
-            block: () => {
-                blocked = true
-            },
-        }
-    }
-    const drain = (queue: (() => void)[]) => {
-        while (queue.length) queue.shift()!()
-    }
-
-    test('retries past any count until accepted, exactly one accepted send', () => {
-        const f = fake(200)
-        sendWhenOpen(f.target, 'hi', () => true, f.schedule)
-        drain(f.queue)
-        expect(f.stats()).toEqual({ sends: 201, accepted: 1 })
+describe('sendApply', () => {
+    test('is the only way the host applies', () => {
+        const host = readFileSync(new URL('./QuickAskHost.tsx', import.meta.url), 'utf8')
+        expect(host).toContain('sendApply(s, anchor.notePath)')
+        expect(host).not.toMatch(/\.setDraft\(|\.send\(\)/)
     })
 
-    test('no call after isLive turns false', () => {
-        const f = fake(100)
-        let live = true
-        sendWhenOpen(f.target, 'hi', () => live, f.schedule)
-        f.queue.shift()!()
-        live = false
-        drain(f.queue)
-        expect(f.stats().sends).toBe(2)
-        expect(f.stats().accepted).toBe(0)
-    })
-
-    test('no retry once blocked', () => {
-        const f = fake(100)
-        const send = f.target.send
-        f.target.send = () => {
-            send()
-            f.block()
+    test('allows edits and sends, leaving the draft and attachments alone', async () => {
+        const composer = { draft: 'half-typed follow-up', attachments: ['img'] }
+        const order: string[] = []
+        const session = {
+            ...composer,
+            setPermissionModeLocal: (m: string) => void order.push(`mode:${m}`),
+            // lands later, like the real one
+            sendText: async (t: string) => {
+                await Promise.resolve()
+                order.push(t)
+                return true
+            },
+            // the draft-and-send path, so a send through it would show
+            setDraft(v: string) {
+                this.draft = v
+            },
+            send() {
+                void Promise.resolve().then(() => {
+                    order.push(this.draft)
+                    this.draft = ''
+                    this.attachments = []
+                })
+            },
         }
-        sendWhenOpen(f.target, 'hi', () => true, f.schedule)
-        drain(f.queue)
-        expect(f.stats().sends).toBe(1)
+        sendApply(session, 'notes/fox.md')
+        await new Promise(r => setTimeout(r, 0))
+        expect(order).toEqual(['mode:acceptEdits', applyMessage('notes/fox.md')])
+        expect(session.draft).toBe(composer.draft)
+        expect(session.attachments).toEqual(composer.attachments)
     })
 })
 

@@ -1,6 +1,7 @@
 // ---- The base config (parsed .base YAML) ----
 export type { Recurrence, RecurrenceType } from './recurrence'
 import type { LinkFixHandle } from '../linkFix/types'
+import type { TaskTwin } from '../taskParse'
 import type { PartOptions } from './partOptions'
 
 export type FilterNode =
@@ -368,6 +369,9 @@ export interface Row {
     // Like `index`, a write-back handle rather than data, so it lives on the Row and never
     // under `note` where it would become a user-visible column.
     derived?: readonly string[]
+    // Present only on a task line that reads exactly like another one of its note: which of them it is.
+    // A write-back handle like `index`.
+    twin?: TaskTwin
     // Present only on a row of the `links` source: the row is a problem found in `file`, not the
     // note itself, so nothing may write its columns back. Accept and refuse address it by this.
     linkFix?: LinkFixHandle

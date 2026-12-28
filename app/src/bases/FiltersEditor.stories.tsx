@@ -51,7 +51,7 @@ export const Conditions: Story = {
                     'status == "Todo"',
                     'priority > 1',
                     'file.hasTag("planning")',
-                    'date(due) < today()',
+                    'due < today()',
                 ],
             }}
         />

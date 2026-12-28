@@ -211,7 +211,7 @@ function taskChips(
     // The export document has no theme variables: `var(--teal)` becomes the palette's own teal.
     const colorOf = (t: PlacedTask) => {
         const css = colors.get(taskCategoryName(t.row, field) ?? '')
-        return css && resolveColor(/^var\(--([\w-]+)\)$/.exec(css)?.[1] ?? css, p)
+        return css && resolveColor(css, p)
     }
     return date => (placed.get(date) ?? []).map(t => taskChipHtml(t, colorOf(t), p)).join('')
 }

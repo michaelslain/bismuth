@@ -1,6 +1,6 @@
 // app/src/editor/inlineMath.ts
 // Pure, DOM-free rule for single-line inline `$…$` math, shared by the live-preview editor and
-// table cells (inlineMarkdown). Pandoc's rule, so a plain dollar amount stays text:
+// table cells. Pandoc's rule, so a plain dollar amount stays text:
 //   - the opening `$` is not `$$` and the char just inside it is not whitespace
 //   - the closing `$` has no whitespace just inside it and is not followed by a digit or `$`
 //   - `\$` is a literal dollar, never a delimiter

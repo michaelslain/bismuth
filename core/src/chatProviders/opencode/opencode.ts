@@ -1595,19 +1595,26 @@ async function runTurnServer(
         const parts = await turnSystemParts(s, text)
         s.tier = chooseTier(s, model, parts, text)
         const system = joinSystem(parts, s.tier)
-        if (s.aborting) {
-            // Stopped while memory was being recalled: nothing is sent, so nothing runs.
-        } else if (slash) {
-            const res = await server.client.session.command({
-                path: { id: s.sessionId as string },
-                query: { directory: s.cwd },
-                body: {
-                    command: slash.command,
-                    arguments: slash.args,
-                    ...(model ? { model } : {}),
-                    ...(s.agent ? { agent: s.agent } : {}),
-                },
-            })
+        // Stopped while memory was being recalled: nothing is sent, so nothing runs.
+        const res = s.aborting
+            ? null
+            : slash
+              ? await server.client.session.command({
+                    path: { id: s.sessionId as string },
+                    query: { directory: s.cwd },
+                    body: {
+                        command: slash.command,
+                        arguments: slash.args,
+                        ...(model ? { model } : {}),
+                        ...(s.agent ? { agent: s.agent } : {}),
+                    },
+                })
+              : await server.client.session.prompt({
+                    path: { id: s.sessionId as string },
+                    query: { directory: s.cwd },
+                    body: v1TurnBody(s, model, system, buildOpencodePromptParts(text, images)),
+                })
+        if (res) {
             if (res.error) {
                 isError = true
                 emit(s, {
@@ -1620,42 +1627,7 @@ async function runTurnServer(
                     ),
                 })
             } else if (res.data?.info?.error) {
-                isError = !s.aborting
-                if (!s.aborting)
-                    emit(s, {
-                        type: 'error',
-                        code: 'error',
-                        message: overflowText(
-                            s.cwd,
-                            model,
-                            opencodeErrorMessage({
-                                error: res.data.info.error,
-                            }),
-                        ),
-                    })
-            }
-            costUsd = opencodeTurnCost(res.data?.info?.cost)
-            finalParts = res.data?.parts ?? null
-        } else {
-            const parts = buildOpencodePromptParts(text, images)
-            const res = await server.client.session.prompt({
-                path: { id: s.sessionId as string },
-                query: { directory: s.cwd },
-                body: v1TurnBody(s, model, system, parts),
-            })
-            if (res.error) {
-                isError = true
-                emit(s, {
-                    type: 'error',
-                    code: 'error',
-                    message: overflowText(
-                        s.cwd,
-                        model,
-                        opencodeErrorMessage({ error: res.error }),
-                    ),
-                })
-            } else if (res.data?.info?.error) {
-                // A deliberate Stop resolves session.prompt() with info.error.name === "MessageAbortedError"
+                // A deliberate Stop resolves the call with info.error.name === "MessageAbortedError"
                 // (verified live via session.abort()) — that's a clean cancel, not a turn failure.
                 isError = !s.aborting
                 if (!s.aborting)
@@ -1704,12 +1676,12 @@ async function runTurnServer(
         for (const frame of reconcileOpencodeFinalParts(finalParts, state))
             emit(s, frame)
 
-    endServerTurn(s, text, isError, costUsd)
+    endTurn(s, text, isError, costUsd)
 }
 
-/** The tail every server-mode turn shares: `result` + `done`, the tab title off the first prompt,
+/** The tail every turn that ran shares: `result` + `done`, the tab title off the first prompt,
  *  then the next queued turn. */
-function endServerTurn(
+function endTurn(
     s: OpencodeSession,
     text: string,
     isError: boolean,
@@ -1815,7 +1787,7 @@ function armFollowUp(s: OpencodeSession, profile: OpencodeProfile): void {
         }
         const cost = state.costUsd
         state = newOpencodeV2TurnState()
-        endServerTurn(s, '', isError, cost)
+        endTurn(s, '', isError, cost)
         if (s.turnActive) return
         if (s.bgSubagents.size > 0 || s.reportDue) armFollowUp(s, profile)
         else disarm()
@@ -2327,17 +2299,17 @@ async function runTurnServerV2(
     // opencode names no reason a reply ended, so one as long as its limit was cut there.
     const most = s.configInput.oneTurn ? turnReplyLimit(knownOf(s.cwd).windows.get(model ?? '')) : null
     const cut = most !== null && (att.state.lastOutputTokens ?? 0) >= most
-    endServerTurn(s, text, isError, att.state.costUsd, cut)
+    endTurn(s, text, isError, att.state.costUsd, cut)
     if (!s.turnActive) armFollowUp(s, profile)
 }
 
 /** Emit a terminal error+result+done for a turn that never ran (a visibility refusal, a lost
- *  server connection, …) and dispatch whatever's queued next — the four-frame tail every
- *  early-refusal path needs. */
+ *  server connection, a process that would not start, …) and dispatch whatever's queued next — the
+ *  tail every early-refusal path needs. */
 function refuseTurn(
     s: OpencodeSession,
     message: string,
-    code: 'error' | 'visibility-refused' = 'error',
+    code: 'error' | 'spawn' | 'visibility-refused' = 'error',
 ): void {
     s.turnActive = true
     s.aborting = false
@@ -2481,15 +2453,7 @@ async function runTurnLegacy(
             ),
         })
     } catch (e) {
-        emit(s, { type: 'error', code: 'spawn', message: (e as Error).message })
-        emit(s, { type: 'result', isError: true, numTurns: 1, costUsd: null })
-        emit(s, { type: 'done' })
-        s.aborting = false
-        s.turnActive = false
-        s.lastActivityAt = Date.now()
-        const next = s.queue.shift()
-        if (next) void runTurn(s, next.text, next.images)
-        return
+        return refuseTurn(s, (e as Error).message, 'spawn')
     }
     s.proc = proc
 
@@ -2606,24 +2570,7 @@ async function runTurnLegacy(
     }
     // A run that streamed an error event still EXITS 0 (verified live: an API 401 → error event,
     // exit code 0) — the result must report the failure either way or the footer shows a clean turn.
-    emit(s, {
-        type: 'result',
-        isError: failed || sawErrorFrame,
-        numTurns: 1,
-        costUsd: state.costUsd,
-    })
-    emit(s, { type: 'done' })
-    // Name the tab off the first prompt (opencode's own session titling is async + truncated-prompt
-    // based anyway) — latched once, like chat.ts maybeEmitTitle.
-    emitPromptTitle(s, text)
-    s.turnActive = false
-    s.pendingPermissions.clear()
-    s.prompts?.clear()
-    s.lastActivityAt = Date.now()
-
-    // Dispatch the next staged turn, if any (the exit handler is the serialization point).
-    const next = s.queue.shift()
-    if (next) void runTurn(s, next.text, next.images)
+    endTurn(s, text, failed || sawErrorFrame, state.costUsd)
 }
 
 /** Dispatch one turn on whichever mode this session settled on at creation. A SERVER-mode session
@@ -3029,11 +2976,6 @@ function sendPermissionReply(
         })
 }
 
-/** Switch the model for FUTURE turns (each run passes it along). opencode model ids are
- *  `provider/model`; anything else (e.g. a Claude model id from a stale localStorage key) is
- *  ignored rather than poisoning the next run. The virtual `ZEN_FREE_ROTATE_ID`
- *  (`bismuth/zen-free-rotate`) shares the shape, passes here, and is resolved to a real free Zen
- *  model per turn in runTurnServer/runTurnLegacy — it never reaches the CLI/server as-is. */
 /** The reasoning-effort level for FUTURE turns. Only opencode 2 models list levels (as variants),
  *  and a level the turn's model does not list is left out (opencodeV2TurnModel), so a stale or
  *  foreign value never reaches opencode. */
@@ -3061,9 +3003,11 @@ function whenListed(s: OpencodeSession, apply: () => void): void {
     s.pendingPick = pick
 }
 
-/** Select the chat's model. A pick the chat cannot run (an id the model list lacks, or a cloud id
- *  while the local model pins the chat) is refused with a `model-refused` frame naming the model the
- *  session keeps. A pick that arrives while the model list is still loading waits for it. */
+/** Select the chat's model for FUTURE turns. A pick the chat cannot run (an id the model list lacks,
+ *  an id that is not `provider/model`, or a cloud id while the local model pins the chat) is refused
+ *  with a `model-refused` frame naming the model the session keeps. A pick that arrives while the
+ *  model list is still loading waits for it. The virtual `ZEN_FREE_ROTATE_ID` is resolved to a real
+ *  free Zen model on each turn. */
 export function setModel(chatId: string, model: string): void {
     const s = sessionForPick(chatId, 'model', () => setModel(chatId, model))
     if (!s) return

@@ -13,6 +13,8 @@
 // headless export is deterministic and reproducible regardless of the vault's OWN
 // .settings theme (unlike the live in-app path, which mirrors whatever scope is active).
 import { escapeAttr } from '../htmlEscape'
+import { statusColor } from '../ui/statusColors'
+import { mixColors } from './cssColor'
 import type { ChromeScale, ExportTheme, ThemePalette, PaletteToken, TypeScale } from './types'
 import { CATEGORY_SWATCHES, THEMES, DEFAULT_THEME } from '../themes'
 import { semanticTokens } from '../../../core/src/theme/tokens'
@@ -162,32 +164,29 @@ export function paletteFor(
     return override ?? DEFAULT_PALETTE[theme]
 }
 
-// Status -> palette token (mirrors ui/StatusDot.STATUS_COLOR, which stores var(--token)
-// values that can't render in a standalone export doc).
-const STATUS_TOKEN: Record<string, PaletteToken> = {
-    reading: 'teal',
-    'to read': 'blue',
-    toread: 'blue',
-    finished: 'green',
-    done: 'green',
-    complete: 'green',
-    abandoned: 'rose',
-    dropped: 'rose',
-}
+// --graph-0..4 are these hues in this order (settingsCssVars).
+const GRAPH_TOKENS: PaletteToken[] = ['rose', 'violet', 'blue', 'teal', 'green']
 
-/** A stored color string (theme token name, hex, rgb, or named) -> a literal CSS color. */
+// A colour comes out of a file and goes into a style attribute, so it may be a colour and nothing else.
+const LITERAL_COLOR = /^(#[0-9a-f]{3,8}|[a-z]+|(rgb|hsl|hwb|lab|lch|oklab|oklch)a?\([\w\s.,%/+-]*\))$/i
+
+/** A stored color string (theme token name, `var(--token)`, hex, rgb, or named) -> a literal CSS color;
+ *  anything else -> the accent. */
 export function resolveColor(
     color: string | undefined,
     p: ThemePalette,
 ): string {
     if (!color) return p.accent
-    return (p.tokens as Record<string, string>)[color] ?? color
+    const name = /^var\(--([\w-]+)\)$/.exec(color)?.[1] ?? color
+    const slot = /^graph-([0-4])$/.exec(name)?.[1]
+    const token = slot ? GRAPH_TOKENS[Number(slot)]! : name
+    if (Object.hasOwn(p.tokens, token)) return p.tokens[token as PaletteToken]
+    return LITERAL_COLOR.test(color.trim()) ? color.trim() : p.accent
 }
 
 /** Group/column-header color for a (status-ish) key, resolved to a literal color. */
 export function groupColorHex(key: string, p: ThemePalette): string {
-    const tok = STATUS_TOKEN[key.trim().toLowerCase()]
-    return tok ? p.tokens[tok] : p.accent
+    return resolveColor(statusColor(key), p)
 }
 
 export function hexToRgba(hex: string, alpha: number): string | null {
@@ -205,6 +204,7 @@ export function tintStyle(
 ): string {
     const c = escapeAttr(resolveColor(color, p))
     const a = alpha ?? (p.scheme === 'dark' ? 0.3 : 0.16)
-    const bg = hexToRgba(c, a) ?? 'transparent'
+    // the app's live palette arrives as rgb(), a headless one as hex
+    const bg = hexToRgba(c, a) ?? mixColors(c, 'rgba(0, 0, 0, 0)', a) ?? 'transparent'
     return `border-left:3px solid ${c};background:${bg};`
 }

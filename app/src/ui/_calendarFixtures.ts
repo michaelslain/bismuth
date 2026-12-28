@@ -2,9 +2,9 @@
 // story file itself — the `*.stories.*` glob (see `.storybook/main.ts`) skips underscore-
 // prefixed files.
 //
-// GOTCHA #1 — module-level state, not props: app/src/calendar/components/views/{Month,Week,
-// Day,ThreeDay}View.tsx read `events`/`categories`/`currentDate` from the MODULE-LEVEL signals
-// in app/src/calendar/state.ts (the `createBox` pattern), not from component props. A story
+// GOTCHA #1 — context state, not props: app/src/calendar/components/views/{Month,Week,
+// Day,ThreeDay}View.tsx read `events`/`categories`/`currentDate` from the pane's context
+// (app/src/calendar/state.ts), which with no provider is the MODULE-LEVEL fallback boxes. A story
 // MUST call `seedCalendarState()` before mounting one of those views, or it renders empty
 // regardless of what props you pass it.
 //

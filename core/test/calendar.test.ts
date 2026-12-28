@@ -324,6 +324,43 @@ describe('per-occurrence override of a recurring event', () => {
     })
 })
 
+describe('an occurrence the series does not have', () => {
+    // Mondays from Jan 5 to Jan 26, and a longer run that holds Mar 2.
+    const weekly = (endDate = '2026-01-26'): CalendarEvent[] => [
+        {
+            id: 'w1',
+            title: 'Weekly',
+            date: '2026-01-05',
+            recurrence: rec({ type: 'weekly', startDate: '2026-01-05', endDate }),
+        },
+    ]
+    const edits = [
+        (events: CalendarEvent[], date: string) => deleteOccurrence(events, 'w1', date),
+        (events: CalendarEvent[], date: string) => overrideOccurrence(events, 'w1', date, { title: 'Once' }),
+    ]
+
+    test('is refused before, after and between occurrences', () => {
+        for (const edit of edits) {
+            for (const date of ['2025-12-01', '2026-03-02', '2026-01-07', '2026-1-12', 'monday'])
+                expect(() => edit(weekly(), date)).toThrow(`does not occur on ${date}`)
+            // Feb 30 reads as Mar 2, a Monday of this run.
+            expect(() => edit(weekly('2026-03-30'), '2026-02-30')).toThrow('does not occur on 2026-02-30')
+        }
+    })
+
+    test('the first, a middle and the last occurrence still edit', () => {
+        const mondays = ['2026-01-05', '2026-01-12', '2026-01-19', '2026-01-26']
+        for (const date of [mondays[0]!, mondays[2]!, mondays[3]!]) {
+            const [deleted, overridden] = edits.map(edit =>
+                eventsForRange(edit(weekly(), date), '2025-12-01', '2026-03-31'),
+            )
+            expect(deleted!.map(e => e.date)).toEqual(mondays.filter(d => d !== date))
+            expect(overridden!.map(e => e.date)).toEqual(mondays)
+            expect(overridden!.filter(e => e.title === 'Once').map(e => e.date)).toEqual([date])
+        }
+    })
+})
+
 describe('calendar-base discovery + creation', () => {
     test('isCalendarBase reads the one view: view:, or a legacy views: first entry', () => {
         expect(isCalendarBase({ type: 'base', view: 'calendar' })).toBe(true)

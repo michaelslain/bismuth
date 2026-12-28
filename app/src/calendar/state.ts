@@ -4,7 +4,9 @@ import { settings as appSettings, setSettings } from '../settings'
 import { fitGrid, type ChipNeeds } from './gridFit'
 import type { Row } from '../../../core/src/bases/types'
 
-function createBox<T>(initial: T) {
+export type Box<T> = { value: T }
+
+function createBox<T>(initial: T): Box<T> {
     const [get, set] = createSignal<T>(initial)
     return {
         get value() {
@@ -54,9 +56,6 @@ export type CalendarNav = {
     /** The calendar just opened with `columnsWidth` px for its day columns, holding chips with
      *  these `needs` (events or tasks). */
     opened: (columnsWidth: number, needs: ChipNeeds) => void
-    /** The task whose chip takes the keyboard focus now, cleared by the chip that takes it. Set when
-     *  a cancelled task has left the grid and its neighbour's chip is already drawn. */
-    focusTask: { value: Row | null }
 }
 
 /** The grid `auto` shows before the calendar has measured its width. */
@@ -77,7 +76,6 @@ export function createCalendarNav(): CalendarNav {
         },
         date: createBox<Date>(new Date()),
         opened: (columnsWidth, needs) => setFitted(() => fitGrid(columnsWidth, needs)),
-        focusTask: createBox<Row | null>(null),
     }
 }
 
@@ -107,18 +105,14 @@ export const CalendarNavContext = createContext<CalendarNav>(fallbackNav)
 export function useCalendarNav(): CalendarNav {
     return useContext(CalendarNavContext)
 }
-export const events = createBox<CalendarEvent[]>([])
-export const categories = createBox<Category[]>([])
-export const showEventModal = createBox<{
+export type EventModalRequest = {
     date?: string
     event?: CalendarEvent
     masterId?: string
     occurrenceDate?: string
     startTime?: string
     endTime?: string
-} | null>(null)
-export const showCategoryPanel = createBox(false)
-export const showCalendarSettings = createBox(false)
+}
 
 export type DragState =
     | {
@@ -136,36 +130,85 @@ export type DragState =
           currentMinutes: number
           offsetMinutes: number
       }
-export const dragState = createBox<DragState | null>(null)
 
-export const recurrenceAction = createBox<{
+export type RecurrenceAction = {
     type: 'edit' | 'delete'
     masterId: string
     occurrenceDate: string
     updates?: Partial<CalendarEvent>
-} | null>(null)
+}
 
-// (removed) calendar settings now persist via the unified settings store.
+/** What one calendar pane holds: its rows, its open dialogs, its drag and its pending focus. Every
+ *  pane owns its own, two panes on one base included, so a dialog opens only where it was asked for
+ *  and saves to that pane's base. */
+export type CalendarState = {
+    events: Box<CalendarEvent[]>
+    categories: Box<Category[]>
+    showEventModal: Box<EventModalRequest | null>
+    recurrenceAction: Box<RecurrenceAction | null>
+    showCategoryPanel: Box<boolean>
+    showCalendarSettings: Box<boolean>
+    dragState: Box<DragState | null>
+    /** The `taskKey` of the task chip that should take focus when it next mounts. A keyboard
+     *  reschedule or toggle rewrites the row, and the refetch renders the chip as a NEW element,
+     *  often in another cell, so focus would otherwise fall back to <body>. Cleared by the chip that
+     *  consumes it, or after 3s if no chip ever mounts (the write failed and nothing re-rendered). */
+    focusTaskKey: Box<string | null>
+    /** Whether the chip that consumes `focusTaskKey` scrolls itself into view. Only a reschedule
+     *  does: the person moved the chip and the view follows it. Marking a task never scrolls: an
+     *  overdue task shown on today goes back to its own day once it is done, and following it there
+     *  jumps the grid weeks up from where the person was working. */
+    focusTaskScrolls: Box<boolean>
+    /** The task whose chip takes the keyboard focus now, cleared by the chip that takes it. Set when
+     *  a cancelled task has left the grid and its neighbour's chip is already drawn. */
+    focusTask: Box<Row | null>
+}
 
-/** The `taskKey` of the task chip that should take focus when it next mounts. A keyboard reschedule or
- *  toggle rewrites the row, and the refetch renders the chip as a NEW element — often in another
- *  cell — so focus would otherwise fall back to <body>. Cleared by the chip that consumes it, or
- *  after 3s if no chip ever mounts (the write failed and nothing re-rendered). */
-export const focusTaskKey = createBox<string | null>(null)
+export function createCalendarState(): CalendarState {
+    return {
+        events: createBox<CalendarEvent[]>([]),
+        categories: createBox<Category[]>([]),
+        showEventModal: createBox<EventModalRequest | null>(null),
+        recurrenceAction: createBox<RecurrenceAction | null>(null),
+        showCategoryPanel: createBox(false),
+        showCalendarSettings: createBox(false),
+        dragState: createBox<DragState | null>(null),
+        focusTaskKey: createBox<string | null>(null),
+        focusTaskScrolls: createBox(false),
+        focusTask: createBox<Row | null>(null),
+    }
+}
 
-/** Whether the chip that consumes `focusTaskKey` scrolls itself into view. Only a reschedule does:
- *  the person moved the chip and the view follows it. Marking a task never scrolls: an overdue
- *  task shown on today goes back to its own day once it is done, and following it there jumps
- *  the grid weeks up from where the person was working. */
-export const focusTaskScrolls = createBox(false)
+/** The state a calendar reads when no pane supplies one: stories and fixtures render a calendar on
+ *  its own and seed it through the boxes below. */
+export const fallbackCalendarState = createCalendarState()
+export const {
+    events,
+    categories,
+    showEventModal,
+    recurrenceAction,
+    showCategoryPanel,
+    showCalendarSettings,
+} = fallbackCalendarState
+
+/** BaseView provides the state of its own pane. Everything below it reads it from here. */
+export const CalendarStateContext = createContext<CalendarState>(fallbackCalendarState)
+
+export function useCalendarState(): CalendarState {
+    return useContext(CalendarStateContext)
+}
 
 /** How long a write has to bring its chip back before the focus it asked for is dropped. */
 export const FOCUS_WAIT_MS = 3000
 
-export function requestTaskFocus(key: string, opts: { scroll?: boolean } = {}): void {
-    focusTaskKey.value = key
-    focusTaskScrolls.value = opts.scroll ?? false
+export function requestTaskFocus(
+    state: CalendarState,
+    key: string,
+    opts: { scroll?: boolean } = {},
+): void {
+    state.focusTaskKey.value = key
+    state.focusTaskScrolls.value = opts.scroll ?? false
     setTimeout(() => {
-        if (focusTaskKey.value === key) focusTaskKey.value = null
+        if (state.focusTaskKey.value === key) state.focusTaskKey.value = null
     }, FOCUS_WAIT_MS)
 }

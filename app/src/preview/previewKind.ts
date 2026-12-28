@@ -173,9 +173,3 @@ export function previewKind(path: string): PreviewKind | null {
 /** True when the path opens as a read-only preview tab. */
 export const isPreviewPath = (path: string): boolean =>
     previewKind(path) !== null
-
-/** True when a preview can be handed off to the `.draw` markup surface (annotate). */
-export const isAnnotatable = (path: string): boolean => {
-    const k = previewKind(path)
-    return k === 'image' || k === 'pdf'
-}

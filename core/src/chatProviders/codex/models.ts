@@ -3,7 +3,7 @@
 // Codex's model list and each model's reasoning-effort levels, read from `codex debug models`
 // (a JSON catalog on stdout). Pure parsing here; the one spawn is `readCodexModels`.
 import { isRecord } from '../../isRecord'
-import { agentSpawn } from '../../claudeWhich'
+import { spawnWithTimeout } from '../../agentBackends/spawnWithTimeout'
 
 export type CodexModelOption = {
     value: string
@@ -66,27 +66,13 @@ export function withExtraModel(
     ]
 }
 
-/** Run `codex debug models` once. Empty on any failure: the picker just stays hidden. */
+/** Run `codex debug models` once. Empty on any failure: the picker just stays hidden. The exit
+ *  code is not read: a catalog on stdout counts however codex ends. */
 export async function readCodexModels(
     bin: string,
     env: Record<string, string>,
     cwd: string,
 ): Promise<CodexModelOption[]> {
-    try {
-        const started = agentSpawn(bin, ['debug', 'models'])
-        const proc = Bun.spawn(started.cmd, {
-            ...started.options,
-            cwd,
-            env,
-            stdout: 'pipe',
-            stderr: 'ignore',
-            stdin: 'ignore',
-        })
-        const timer = setTimeout(() => proc.kill(), 15_000)
-        const text = await new Response(proc.stdout).text()
-        clearTimeout(timer)
-        return parseCodexModels(text)
-    } catch {
-        return []
-    }
+    const { stdout } = await spawnWithTimeout([bin, 'debug', 'models'], 15_000, { env, cwd })
+    return parseCodexModels(stdout)
 }

@@ -31,6 +31,19 @@ export function parseDurationMs(s: unknown): number {
     return Number(m[1]) * UNIT_MS[m[2]]
 }
 
+/** `d` moved by a duration. A date at local midnight moved by whole days or weeks stays at midnight
+ *  when the clocks change in between; anything else moves by the milliseconds. */
+export function shiftDate(d: Date, duration: unknown, sign: 1 | -1): Date {
+    const ms = parseDurationMs(duration)
+    const days = ms / UNIT_MS.d
+    const wholeDays = /^-?\d+[dw]$/.test(String(duration).trim())
+    const midnight = !(d.getHours() || d.getMinutes() || d.getSeconds() || d.getMilliseconds())
+    if (!wholeDays || !midnight) return new Date(d.getTime() + sign * ms)
+    const moved = new Date(d)
+    moved.setDate(moved.getDate() + sign * days)
+    return moved
+}
+
 // Lambda-style method args land here from the parser as plain strings (the
 // engine doesn't have first-class function values yet — we keep a property
 // path or a tiny embedded expression instead). `_.x`, `it.x`, `$.x`, and
@@ -365,11 +378,11 @@ function callDateMethod(d: Date, name: string, args: unknown[]): unknown {
             return Number.isNaN(d.getTime())
         case 'plus': {
             const ms = parseDurationMs(args[0])
-            return new Date(d.getTime() + (Number.isNaN(ms) ? 0 : ms))
+            return Number.isNaN(ms) ? new Date(d) : shiftDate(d, args[0], 1)
         }
         case 'minus': {
             const ms = parseDurationMs(args[0])
-            return new Date(d.getTime() - (Number.isNaN(ms) ? 0 : ms))
+            return Number.isNaN(ms) ? new Date(d) : shiftDate(d, args[0], -1)
         }
     }
     return undefined

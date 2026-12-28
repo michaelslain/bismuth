@@ -1,5 +1,5 @@
 import { createSignal, onCleanup, type Component } from 'solid-js'
-import { todayISO } from '../../../../../core/src/dates'
+import { createToday } from '../../today'
 import DayHeaderRow from './DayHeaderRow'
 import AllDayRow from './AllDayRow'
 import TaskDayCell from './TaskDayCell'
@@ -22,7 +22,7 @@ export type TaskAllDayStripProps = {
  * labels with, so the empty gutter spacer column TimeGrid needs is just dead space here.
  */
 export const TaskAllDayStrip: Component<TaskAllDayStripProps> = props => {
-    const today = todayISO(new Date())
+    const today = createToday()
     // The sticky header's height, so a pinned composer sits just under it (see `.composer`).
     const [headH, setHeadH] = createSignal(0)
     const watchHead = (el: HTMLDivElement) => {
@@ -36,7 +36,7 @@ export const TaskAllDayStrip: Component<TaskAllDayStripProps> = props => {
                 ref={watchHead}
                 class={styles.head}
                 dates={props.dates}
-                today={today}
+                today={today()}
                 gutter={false}
             />
             <AllDayRow

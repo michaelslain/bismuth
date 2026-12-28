@@ -3,8 +3,6 @@ import { test, expect, describe } from 'bun:test'
 import {
     defaultExportOptions,
     defaultModeForView,
-    hasVisualRenderer,
-    clampPdfFontSize,
     DEFAULT_PDF_FONT_SIZE,
     PDF_FONT_SIZES,
 } from './options'
@@ -17,21 +15,6 @@ describe('defaultExportOptions', () => {
 
     test('markdown syntax markers are off by default (clean formatting)', () => {
         expect(defaultExportOptions().showMarkdownSyntax).toBe(false)
-    })
-})
-
-describe('clampPdfFontSize', () => {
-    test('passes an in-range size through', () => {
-        expect(clampPdfFontSize(12)).toBe(12)
-        expect(clampPdfFontSize(18)).toBe(18)
-    })
-    test('clamps out-of-range sizes into the supported band', () => {
-        expect(clampPdfFontSize(2)).toBe(6)
-        expect(clampPdfFontSize(200)).toBe(48)
-    })
-    test('falls back to the default for non-finite input', () => {
-        expect(clampPdfFontSize(NaN)).toBe(DEFAULT_PDF_FONT_SIZE)
-        expect(clampPdfFontSize(Infinity)).toBe(DEFAULT_PDF_FONT_SIZE)
     })
 })
 
@@ -48,7 +31,5 @@ describe('view-mode helpers', () => {
     test('visual kinds default to visual, others to data', () => {
         expect(defaultModeForView('calendar')).toBe('visual')
         expect(defaultModeForView('table')).toBe('data')
-        expect(hasVisualRenderer('cards')).toBe(true)
-        expect(hasVisualRenderer('bar')).toBe(false)
     })
 })

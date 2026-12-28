@@ -1,5 +1,5 @@
 import { Show } from 'solid-js'
-import { useCalendarNav, events, categories, settings } from '../../state'
+import { useCalendarNav, useCalendarState, settings } from '../../state'
 import { EventStore } from '../../EventStore'
 import { TimeGrid } from './TimeGrid'
 import { TaskAllDayStrip } from './TaskAllDayStrip'
@@ -8,6 +8,7 @@ import { addDays, startOfWeek } from '../../dates'
 
 export function WeekView(props: { store: EventStore } & TaskViewProps) {
     const nav = useCalendarNav()
+    const state = useCalendarState()
     const dates = () => {
         const d = nav.date.value
         const weekStart = startOfWeek(d, settings.value.weekStartsOnMonday)
@@ -19,8 +20,8 @@ export function WeekView(props: { store: EventStore } & TaskViewProps) {
             fallback={
                 <TimeGrid
                     dates={dates()}
-                    events={events.value}
-                    categories={categories.value}
+                    events={state.events.value}
+                    categories={state.categories.value}
                     store={props.store}
                 />
             }

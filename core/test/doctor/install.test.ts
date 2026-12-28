@@ -1,5 +1,5 @@
 import { describe, test, expect, afterEach } from 'bun:test'
-import { lstatSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { defaultIO } from '../../src/bismuthInstall'
 import {
@@ -122,6 +122,18 @@ describe('install section', () => {
         expect(lstatSync(link, { throwIfNoEntry: false })).toBeUndefined()
         expect(await f!.repair!.apply()).toEqual([])
         expect(relinks).toBe(2)
+    })
+
+    test('when no new link can be made, the old-home link is put back', async () => {
+        const ctx = fakeCtx()
+        installed(ctx)
+        mkdirSync(ctx.linkDirs[0], { recursive: true })
+        const link = join(ctx.linkDirs[0], 'bismuth')
+        symlinkSync('/Users/old/.bismuth/bin/bismuth', link)
+        installRepairs.relink = () => ({ ok: false, path: null, warning: 'refused' })
+        const f = await find(ctx, `install.cli-link-stale:${link}`)
+        expect(await f!.repair!.apply()).toEqual(['refused'])
+        expect(readlinkSync(link)).toBe('/Users/old/.bismuth/bin/bismuth')
     })
 
     test('a relative link resolving to an old-home path elsewhere is stale', async () => {

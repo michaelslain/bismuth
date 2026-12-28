@@ -1,6 +1,6 @@
 // app/src/graph/asciiGrid.test.ts
-// The pure half of the ASCII graph: grid mapping, the degree/depth glyph ramp, the Bresenham edge
-// trace with "+" junctions, and the cell hit test. The 3D camera math itself is copied verbatim
+// The pure half of the ASCII graph: grid mapping, the degree/depth glyph ramp and the cell hit
+// test. The 3D camera math itself is copied verbatim
 // from CanvasGraphRenderer and already proven, so it isn't re-tested here.
 import { describe, expect, it } from 'bun:test'
 import {
@@ -15,8 +15,6 @@ import {
     PAD_X,
     PAD_Y,
     ZOOM_STEP_PCT,
-    cellToPx,
-    clipSegmentToGrid,
     compactScale,
     degreeTier,
     depthBand,
@@ -25,8 +23,6 @@ import {
     gridMetrics,
     inGrid,
     maxResFor,
-    mergeEdgeChar,
-    mergeEdgeCode,
     nearestCellNode,
     nodeGlyph,
     pxToCell,
@@ -35,9 +31,7 @@ import {
     resFromT,
     resolutionPercent,
     resolutionT,
-    snapToCell,
     snapZoomPercent,
-    traceEdge,
 } from './asciiGrid'
 
 describe('gridMetrics', () => {
@@ -71,24 +65,10 @@ describe('cell <-> px mapping', () => {
             [3, 7],
             [m.cols - 1, m.rows - 1],
         ] as const) {
-            const p = cellToPx(col, row, m)
-            expect(pxToCell(p.x + 0.1, p.y + 0.1, m)).toEqual({ col, row })
+            const x = m.padX + col * m.cellW,
+                y = m.padY + row * m.cellH
+            expect(pxToCell(x + 0.1, y + 0.1, m)).toEqual({ col, row })
         }
-    })
-
-    it('snapToCell rounds to the NEAREST cell (projected points land between cells)', () => {
-        const p = cellToPx(5, 5, m)
-        expect(snapToCell(p.x + m.cellW * 0.49, p.y, m).col).toBe(5)
-        expect(snapToCell(p.x + m.cellW * 0.51, p.y, m).col).toBe(6)
-    })
-
-    it('matches the arithmetic the renderer inlines in its per-frame projection loop', () => {
-        const x = 123.4,
-            y = 77.7
-        expect(snapToCell(x, y, m)).toEqual({
-            col: Math.round((x - m.padX) / m.cellW),
-            row: Math.round((y - m.padY) / m.cellH),
-        })
     })
 
     it('reports out-of-range cells rather than wrapping them', () => {
@@ -134,161 +114,6 @@ describe('depth banding (the 3D cue is the GLYPH, never the font)', () => {
     it('clamps at both ends of the ramp', () => {
         expect(glyphTier(0, 0, true)).toBe(0)
         expect(glyphTier(50, 1, true)).toBe(2)
-    })
-})
-
-describe('mergeEdgeChar', () => {
-    it("replaces anything that isn't an edge glyph (this is how noise is cleared)", () => {
-        expect(mergeEdgeChar('', '-')).toBe('-')
-        expect(mergeEdgeChar('#', '|')).toBe('|')
-        expect(mergeEdgeChar(' ', '/')).toBe('/')
-    })
-
-    it('keeps the glyph when the same run passes twice', () => {
-        expect(mergeEdgeChar('-', '-')).toBe('-')
-        expect(mergeEdgeChar('\\', '\\')).toBe('\\')
-    })
-
-    it('turns crossing runs into a + junction', () => {
-        expect(mergeEdgeChar('-', '|')).toBe('+')
-        expect(mergeEdgeChar('/', '\\')).toBe('+')
-        expect(mergeEdgeChar('+', '-')).toBe('+')
-    })
-
-    it("mergeEdgeCode (the renderer's allocation-free path) agrees with it, cell for cell", () => {
-        const glyphs = ['-', '|', '/', '\\', '+']
-        for (const prev of glyphs) {
-            for (const next of glyphs) {
-                expect(
-                    String.fromCharCode(
-                        mergeEdgeCode(
-                            prev.charCodeAt(0),
-                            next.charCodeAt(0),
-                            true,
-                        ),
-                    ),
-                ).toBe(mergeEdgeChar(prev, next))
-            }
-        }
-        // A non-edge cell (empty / a noise glyph) is overwritten, never merged.
-        for (const next of glyphs) {
-            expect(
-                String.fromCharCode(
-                    mergeEdgeCode('#'.charCodeAt(0), next.charCodeAt(0), false),
-                ),
-            ).toBe(next)
-            expect(
-                String.fromCharCode(
-                    mergeEdgeCode(0, next.charCodeAt(0), false),
-                ),
-            ).toBe(next)
-        }
-    })
-})
-
-describe('traceEdge', () => {
-    const trace = (x0: number, y0: number, x1: number, y1: number) => {
-        const out: { x: number; y: number; ch: string }[] = []
-        traceEdge(x0, y0, x1, y1, (x, y, ch) => out.push({ x, y, ch }))
-        return out
-    }
-
-    it("draws a horizontal run with '-' and excludes both endpoints", () => {
-        const cells = trace(0, 3, 5, 3)
-        expect(cells.map(c => c.ch).join('')).toBe('----')
-        expect(cells[0]).toEqual({ x: 1, y: 3, ch: '-' })
-        expect(cells.at(-1)).toEqual({ x: 4, y: 3, ch: '-' })
-    })
-
-    it("draws a vertical run with '|'", () => {
-        expect(trace(2, 0, 2, 4).every(c => c.ch === '|' && c.x === 2)).toBe(
-            true,
-        )
-    })
-
-    it('picks the diagonal glyph by the sign relationship of the two steps', () => {
-        expect(trace(0, 0, 4, 4).every(c => c.ch === '\\')).toBe(true) // down-right
-        expect(trace(0, 4, 4, 0).every(c => c.ch === '/')).toBe(true) // up-right
-    })
-
-    it('emits nothing for a zero-length edge', () => {
-        expect(trace(3, 3, 3, 3)).toEqual([])
-    })
-
-    it('terminates on a pathological pair instead of spinning', () => {
-        const out: unknown[] = []
-        traceEdge(0, 0, 1e9, 1, () => out.push(1), 50)
-        expect(out.length).toBeLessThanOrEqual(50)
-    })
-})
-
-describe("clipSegmentToGrid (the 'edges vanish at deep zoom' fix)", () => {
-    const m = gridMetrics(200, 200, CELL_W, CELL_H) // some cols x rows rectangle, cell-index space
-
-    it('leaves a segment already fully inside the grid unchanged', () => {
-        const clipped = clipSegmentToGrid(2, 3, m.cols - 3, m.rows - 3, m)
-        expect(clipped).toEqual({
-            x0: 2,
-            y0: 3,
-            x1: m.cols - 3,
-            y1: m.rows - 3,
-        })
-    })
-
-    it('clips a segment with ONE endpoint far off-grid down to the on-screen portion', () => {
-        // Far endpoint sits way past the right edge — the old rule ("skip unless BOTH endpoints are
-        // on-grid") dropped this edge entirely; the fix draws its visible portion instead.
-        const clipped = clipSegmentToGrid(
-            0,
-            Math.floor(m.rows / 2),
-            m.cols * 50,
-            Math.floor(m.rows / 2),
-            m,
-        )
-        expect(clipped).not.toBeNull()
-        expect(clipped!.x0).toBe(0)
-        expect(clipped!.x1).toBe(m.cols - 1)
-        expect(clipped!.y0).toBe(Math.floor(m.rows / 2))
-        expect(clipped!.y1).toBe(Math.floor(m.rows / 2))
-    })
-
-    it('clips a segment with BOTH endpoints off-grid but crossing straight through it', () => {
-        const row = Math.floor(m.rows / 2)
-        const clipped = clipSegmentToGrid(-1000, row, m.cols + 1000, row, m)
-        expect(clipped).not.toBeNull()
-        expect(clipped!.x0).toBe(0)
-        expect(clipped!.x1).toBe(m.cols - 1)
-    })
-
-    it('returns null for a segment that never crosses the grid at all', () => {
-        // Both endpoints are past the right edge, moving further right — never touches the rectangle.
-        expect(
-            clipSegmentToGrid(m.cols + 10, 0, m.cols + 20, m.rows - 1, m),
-        ).toBeNull()
-        // Same idea, entirely above the top edge.
-        expect(clipSegmentToGrid(0, -50, m.cols - 1, -20, m)).toBeNull()
-    })
-
-    it("a clipped segment always lands inside the grid's cell-index bounds", () => {
-        const cases: [number, number, number, number][] = [
-            [-500, -500, 500, 500],
-            [1000, 5, -1000, 5],
-            [5, -1000, 5, 1000],
-            [-1000, 1000, 1000, -1000],
-        ]
-        for (const [x0, y0, x1, y1] of cases) {
-            const c = clipSegmentToGrid(x0, y0, x1, y1, m)
-            if (!c) continue
-            for (const [x, y] of [
-                [c.x0, c.y0],
-                [c.x1, c.y1],
-            ] as const) {
-                expect(x).toBeGreaterThanOrEqual(0)
-                expect(x).toBeLessThanOrEqual(m.cols - 1)
-                expect(y).toBeGreaterThanOrEqual(0)
-                expect(y).toBeLessThanOrEqual(m.rows - 1)
-            }
-        }
     })
 })
 

@@ -88,12 +88,10 @@ function sortedChildren(node: TreeNode): TreeNode[] {
 }
 
 // Pure SSE-refresh decision logic lives in its own module so it can be unit-tested
-// headlessly without importing this component tree (Solid client-only code, CodeMirror, …). Import
-// for local use, and re-export to preserve the existing `./FileTree` public surface.
+// headlessly without importing this component tree (Solid client-only code, CodeMirror, …).
 import { decideTreeRefresh } from './fileTreeRefresh'
 import holdScrollDuringDrag, { scrollParent } from './holdScrollDuringDrag'
 import { recordError } from './recordError'
-export { decideTreeRefresh }
 
 /** Resolve the OS-drag / native-drop target folder at a viewport point: the nearest ancestor
  *  carrying `data-drop-folder` (a folder row) or `data-drop-root` (the tree's own root), via
@@ -249,7 +247,6 @@ export function FileTree(props: {
             change: lastChange(),
             lastSeen,
             editing: editing() !== null,
-            dragging: false,
             pendingOps: pendingOps(),
             pendingStructural,
         })

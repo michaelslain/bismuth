@@ -2,11 +2,8 @@
 import { describe, test, expect } from 'bun:test'
 import {
     hexToInt,
-    intToHex,
     hashKey,
     paletteIndex,
-    paletteColorInt,
-    paletteColorHex,
     paletteToInts,
 } from './themeColors'
 
@@ -22,17 +19,6 @@ describe('hexToInt', () => {
         expect(hexToInt('nope', 0x123456)).toBe(0x123456)
         expect(hexToInt('#fff', 0x111111)).toBe(0x111111) // 3-digit not accepted
         expect(hexToInt('', 0xabcdef)).toBe(0xabcdef)
-    })
-})
-
-describe('intToHex', () => {
-    test('zero-pads and lowercases', () => {
-        expect(intToHex(0x3f6bf0)).toBe('#3f6bf0')
-        expect(intToHex(0x000001)).toBe('#000001')
-    })
-    test('round-trips with hexToInt', () => {
-        for (const h of OXIDE)
-            expect(intToHex(hexToInt(h))).toBe(h.toLowerCase())
     })
 })
 
@@ -56,21 +42,6 @@ describe('hashKey + paletteIndex', () => {
     })
     test('empty palette is safe', () => {
         expect(paletteIndex('x', 0)).toBe(0)
-    })
-})
-
-describe('paletteColor', () => {
-    test('int + hex agree for the same key and palette', () => {
-        const ints = paletteToInts(OXIDE)
-        for (const k of ['folder:reading', 'tag:book', 'community:1']) {
-            const hex = paletteColorHex(k, OXIDE)
-            const i = paletteColorInt(k, ints)
-            expect(intToHex(i)).toBe(hex.toLowerCase())
-        }
-    })
-    test('empty palettes return black sentinels', () => {
-        expect(paletteColorInt('x', [])).toBe(0x000000)
-        expect(paletteColorHex('x', [])).toBe('#000000')
     })
 })
 

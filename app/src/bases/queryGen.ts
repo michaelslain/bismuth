@@ -178,6 +178,22 @@ function dateRhs(v: string): string {
     return `date(${JSON.stringify(s)})`
 }
 
+/** The property side of a date comparison. Beside `today()` it is the bare property, whose date is
+ *  its local midnight as `today()` is. Beside `date("…")` it goes through `date()` too, so both days
+ *  are read the same way in every time zone. */
+function dateLhs(prop: string, rhs: string): string {
+    return rhs.startsWith('today()') ? prop : `date(${prop})`
+}
+
+function dateCompare(prop: string, op: '<' | '>=', val: string): string {
+    const rhs = dateRhs(val)
+    return `${dateLhs(prop, rhs)} ${op} ${rhs}`
+}
+
+/** `src` with `date(prop)` beside `today()` written as the bare property, as `dateCompare` writes it. */
+export const plainTodayDates = (src: string) =>
+    src.replace(/\bdate\(\s*([\w.]+)\s*\)(?=\s*(?:<|>=)\s*today\(\))/g, '$1')
+
 /** Compile a single notes filter row to one Bases-expression leaf (NO surrounding parens). */
 export function compileNotesRow(row: NotesRow): string {
     if (row.op === 'raw') return row.val.trim()
@@ -212,12 +228,12 @@ export function compileNotesRow(row: NotesRow): string {
         case 'folder_is':
             return `file.folder == ${JSON.stringify(row.val)}`
         case 'date_before':
-            return `date(${p}) < ${dateRhs(row.val)}`
+            return dateCompare(p, '<', row.val)
         case 'date_after':
-            return `date(${p}) >= ${dateRhs(row.val)}`
+            return dateCompare(p, '>=', row.val)
         case 'date_within':
             // within N days = >= today() AND < today()+Nd, expressed as one leaf via &&.
-            return `date(${p}) >= today() && date(${p}) < today() + ${JSON.stringify(`${Number(row.val) || 0}d`)}`
+            return `${p} >= today() && ${p} < today() + ${JSON.stringify(`${Number(row.val) || 0}d`)}`
         case 'checked':
             return p
         case 'unchecked':
@@ -537,13 +553,14 @@ export function leafToRow(expr: Expr): NotesRow | null {
 
     if (expr.type === 'binary') {
         const { op, left, right } = expr
-        // date(prop) </>= <rhs>
-        if (
+        // prop </>= today()…, and date(prop) </>= <any date rhs>
+        const inDate =
             left.type === 'call' &&
             left.callee.type === 'ident' &&
             left.callee.name === 'date'
-        ) {
-            const inner = left.args[0]
+        const rhs = dateRhsToVal(right)
+        if (inDate || /^today([+-]\d+d)?$/.test(rhs ?? '')) {
+            const inner = inDate ? left.args[0] : left
             const prop =
                 inner?.type === 'ident'
                     ? inner.name
@@ -551,7 +568,6 @@ export function leafToRow(expr: Expr): NotesRow | null {
                       ? memberPath(inner)
                       : null
             if (prop) {
-                const rhs = dateRhsToVal(right)
                 if (op === '<' && rhs != null)
                     return mk(prop, 'date_before', rhs, 'date')
                 if (op === '>=' && rhs != null)
@@ -632,7 +648,8 @@ function dateRhsToVal(e: Expr): string | null {
         e.callee.name === 'date'
     ) {
         const a = e.args[0]
-        return a?.type === 'str' ? a.value : null
+        // Text the row's own value spelling would read as today() is not a day to compare with.
+        return a?.type === 'str' && !dateRhs(a.value).startsWith('today()') ? a.value : null
     }
     // today() ± "Nd"
     if (e.type === 'binary' && (e.op === '+' || e.op === '-')) {
@@ -641,12 +658,10 @@ function dateRhsToVal(e: Expr): string | null {
             e.left.callee.type === 'ident' &&
             e.left.callee.name === 'today'
         ) {
-            const amt =
-                e.right.type === 'str' ? e.right.value.replace(/d$/, '') : null
-            if (amt != null) return `today${e.op}${amt}d`
+            const amt = e.right.type === 'str' ? /^(\d+)d$/.exec(e.right.value) : null
+            if (amt) return `today${e.op}${amt[1]}d`
         }
     }
-    if (e.type === 'str') return e.value
     return null
 }
 
@@ -679,7 +694,7 @@ function reverseWhere(where: string): BuilderState['notes'] {
         if (!row) return { connective: 'and', rows: [], rawWhere: where.trim() }
         rows.push(row)
     }
-    // date_within compiles to `date(P) >= today() && date(P) < today()+"Nd"` — a single leaf with an
+    // date_within compiles to `P >= today() && P < today()+"Nd"` — a single leaf with an
     // inner `&&` that flattenSameOp splits into a date_after+date_before pair. Re-fuse that consecutive
     // pair so a "within N days" control round-trips as one row instead of degrading into two.
     return {

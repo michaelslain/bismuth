@@ -1,6 +1,6 @@
 // app/src/ui/ascii/noiseField.ts
-// Deterministic seeded texture for the ASCII field backdrop (Glyph draws it,
-// GraphField layers edges over it). Pure — no Math.random at render time, so
+// Deterministic seeded texture for the ASCII field backdrop (graph/AsciiGraphRenderer.ts draws it
+// behind the graph, bases/coverFingerprint.ts on a card's cover). Pure — no Math.random at render time, so
 // a given (cols, rows, density, seed) always rasterizes to the same string.
 //
 // Plain-ASCII glyph vocabulary only (no box-drawing / non-ASCII look-alikes):

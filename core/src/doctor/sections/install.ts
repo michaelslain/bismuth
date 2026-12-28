@@ -7,6 +7,7 @@ import {
     lstatSync,
     readFileSync,
     readlinkSync,
+    symlinkSync,
     unlinkSync,
 } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -138,18 +139,24 @@ export function cliLinkFindings(
             description: `remove ${link} and relink the bismuth CLI`,
             async apply() {
                 const warnings: string[] = []
+                let was: string | undefined
                 try {
                     const st = lstatSync(link, { throwIfNoEntry: false })
                     if (
                         st?.isSymbolicLink() &&
                         isBismuthOwnedPath(linkTarget(link), 'bin/bismuth')
-                    )
+                    ) {
+                        was = readlinkSync(link)
                         unlinkSync(link)
+                    }
                 } catch (e) {
                     warnings.push(`failed to remove ${link}: ${message(e)}`)
                 }
-                warnings.push(...(await relinkWarnings()))
-                return warnings
+                const failed = await relinkWarnings()
+                // No new link: the old one is better than none.
+                if (failed.length && was !== undefined && !lstatSync(link, { throwIfNoEntry: false }))
+                    symlinkSync(was, link)
+                return [...warnings, ...failed]
             },
         },
     }))

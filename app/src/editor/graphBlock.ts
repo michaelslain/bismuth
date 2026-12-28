@@ -49,12 +49,6 @@ const block = fencedWidgetBlock({
     bodyClass: 'cm-graphblock-body',
 })
 
-/** Document-order indices of the graph blocks currently revealed as raw source. Read-only
- *  window onto the block's revealed field for tests (the SOURCE button's observable outcome). */
-export function revealedGraphBlocks(state: EditorState): ReadonlySet<number> {
-    return state.field(block.revealed)
-}
-
 class GraphBlockWidget extends WidgetType {
     private view?: EditorView
     private dom?: HTMLElement

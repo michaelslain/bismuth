@@ -1,6 +1,6 @@
 import { createSignal, For, Show } from 'solid-js'
 import { CalendarEvent, Category } from '../types'
-import { showEventModal, settings, recurrenceAction, useCalendarNav } from '../state'
+import { settings, useCalendarNav, useCalendarState } from '../state'
 import { deleteEventWithUndo, duplicateEvent } from '../eventActions'
 import { openableHref } from '../openableUrl'
 import CalendarChip from './CalendarChip'
@@ -35,6 +35,7 @@ interface Props {
 
 export function EventChip(props: Props) {
     const nav = useCalendarNav()
+    const state = useCalendarState()
     // The chip is drawn in its categories' colours (a theme token → var(--token), or a custom
     // colour): an even 1px frame and a faint wash of the FIRST category behind
     // --fg ink. A 2+ category event splits its frame into one hard band per category and shows a
@@ -64,7 +65,7 @@ export function EventChip(props: Props) {
 
     function openEdit(): void {
         if (props.onOpen) return props.onOpen()
-        showEventModal.value = {
+        state.showEventModal.value = {
             event: props.event,
             masterId: props.masterId,
             occurrenceDate: props.occurrenceDate,
@@ -73,14 +74,14 @@ export function EventChip(props: Props) {
 
     async function handleDelete(store: EventStore): Promise<void> {
         if (props.event.recurrence && props.masterId && props.occurrenceDate) {
-            recurrenceAction.value = {
+            state.recurrenceAction.value = {
                 type: 'delete',
                 masterId: props.masterId,
                 occurrenceDate: props.occurrenceDate,
             }
         } else {
             try {
-                await deleteEventWithUndo(store, nav, props.event)
+                await deleteEventWithUndo(store, nav, state, props.event)
             } catch (e) {
                 pushFailureToast(`Could not delete: ${(e as Error).message}`, e)
             }
@@ -88,7 +89,7 @@ export function EventChip(props: Props) {
     }
 
     async function handleDuplicate(store: EventStore): Promise<void> {
-        await duplicateEvent(store, nav, props.event)
+        await duplicateEvent(store, nav, state, props.event)
     }
 
     const label = () =>

@@ -12,11 +12,12 @@ import type {
     Row,
     ResultGroup,
 } from '../../../core/src/bases/types'
+import { autoGroupColor, claimedSlots } from '../bases/groupHue'
 import { columnLabel } from '../bases/columnLabel'
 import { renderCellHtml } from '../bases/markdown'
 import { cellText } from './baseTable'
-import { escapeHtml } from '../htmlEscape'
-import { groupColorHex, tintStyle } from './exportTheme'
+import { escapeAttr, escapeHtml } from '../htmlEscape'
+import { groupColorHex, resolveColor, tintStyle } from './exportTheme'
 import type { ThemePalette } from './types'
 
 export interface ViewHtml {
@@ -103,19 +104,25 @@ export function kanbanHtml(
 ): ViewHtml {
     if (!hasRows(vr)) return { body: EMPTY, css: kanbanCss(p) }
     const cols = kanbanCols(vr)
+    const pinned = vr.view.groupColors ?? {}
+    const claimed = claimedSlots(vr.groups.map((g: ResultGroup) => g.key), pinned)
     const columns = vr.groups
         .map((g: ResultGroup) => {
-            const color = groupColorHex(g.key, p)
+            // a pinned colour, else the one the live board gives the key; the empty group keeps the accent
+            const color =
+                g.key === ''
+                    ? p.accent
+                    : resolveColor((Object.hasOwn(pinned, g.key) ? pinned[g.key] : undefined) ?? autoGroupColor(g.key, claimed), p)
             const cards = g.rows
                 .map(
                     row =>
-                        `<div class="exp-kbcard" style="${tintStyle(g.key === '' ? undefined : g.key, p, p.scheme === 'dark' ? 0.16 : 0.08)}">` +
+                        `<div class="exp-kbcard" style="${tintStyle(color, p, p.scheme === 'dark' ? 0.16 : 0.08)}">` +
                         `<div class="exp-cardfields">${fieldsHtml(cols, row, config, false)}</div></div>`,
                 )
                 .join('')
             return (
                 `<div class="exp-kbcol">` +
-                `<div class="exp-kbhead" style="color:${color}"><span class="exp-kbdot" style="background:${color}"></span>` +
+                `<div class="exp-kbhead" style="color:${escapeAttr(color)}"><span class="exp-kbdot" style="background:${escapeAttr(color)}"></span>` +
                 `${escapeHtml(g.key === '' ? '(none)' : g.key)} <span class="exp-kbcount">${g.rows.length}</span></div>` +
                 `<div class="exp-kbcards">${cards}</div></div>`
             )

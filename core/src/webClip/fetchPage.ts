@@ -22,8 +22,14 @@ export type FetchedImage = {
 }
 
 /** What one download accepts: the Accept header, the media types whose body is read, and the
- *  largest body. */
-type Want = { accept: string; reads: (type: string) => boolean; maxBytes: number; tooBig: string }
+ *  largest body. `refuseDeclared` refuses a Content-Length over it before any of the body is read. */
+export type Want = {
+    accept: string
+    reads: (type: string) => boolean
+    maxBytes: number
+    tooBig: string
+    refuseDeclared?: boolean
+}
 
 export type Resolved = { address: string; family: number }
 
@@ -163,6 +169,11 @@ function requestOnce(url: URL, signal: AbortSignal, want: Want, referer?: string
                     .split(';')[0]
                     .trim()
                     .toLowerCase()
+                const declared = Number(res.headers['content-length'])
+                if (want.refuseDeclared && !isRedirect && status < 400 && declared > want.maxBytes) {
+                    res.destroy()
+                    return reject(new AppError('CLIP_TOO_BIG', want.tooBig, 413))
+                }
                 // Only a page's body is read; a redirect or an error status is judged from its headers.
                 if (isRedirect || status >= 400 || !want.reads(type)) {
                     res.destroy()
@@ -251,7 +262,7 @@ function decodeBody(body: Buffer, contentType: string): string {
 
 /** Requests `input`, following redirects, each one checked before it connects. Returns the final
  *  answer with a 2xx status. */
-async function follow(
+export async function follow(
     input: string,
     want: Want,
     referer?: string,
@@ -292,7 +303,7 @@ async function follow(
     }
 }
 
-const mediaType = (res: Hop) =>
+export const mediaType = (res: Hop) =>
     String(res.headers['content-type'] ?? '')
         .split(';')[0]
         .trim()

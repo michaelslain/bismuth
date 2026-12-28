@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { verifyMinisign } from './minisign'
-import { makeTestKey, signFile } from '../test/minisignHelper'
-import { tempDir } from '../test/helpers'
+import { verifyMinisign } from '../src/minisign'
+import { makeTestKey, signFile } from './minisignHelper'
+import { tempDir } from './helpers'
 
 const dir = tempDir('minisign-')
 const file = join(dir, 'payload.bin')

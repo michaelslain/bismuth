@@ -5,16 +5,7 @@ import {
 import type { MemoryNote } from './graph'
 import { loadAllNotesCached } from './noteCache'
 import { PACK_LIMITS } from './pack'
-import { buildRecallIndex, rankNotes, STOP_WORDS } from './rank'
-
-export function extractKeywords(text: string): string[] {
-    const tokens = text
-        .toLowerCase()
-        .split(/[\s\-_\/\\,.:;!?'"()\[\]{}<>|@#$%^&*+=~`]+/)
-        .filter(t => t.length >= 3 && !STOP_WORDS.has(t))
-
-    return [...new Set(tokens)]
-}
+import { buildRecallIndex, rankNotes } from './rank'
 
 /**
  * Notes relevant to `prompt`, best first: BM25 over name/tags/description/body (rank.ts), cut at the

@@ -24,7 +24,7 @@ The in-process backend answers the read paths and the writes that change a note'
 | Graph and file tree | The graph with its layouts, the file tree, the vault's rows for Bases |
 | Notes | Read a note, write it (with an edit-conflict check), read its frontmatter, set and delete properties, replace across the vault |
 | Bases | Read a base, resolve a source into rows, update, delete and reorder rows, including the kanban batch writes |
-| Tasks | List tasks, toggle one |
+| Tasks | List tasks; tick, set the status of, reschedule, edit or delete a task in a note or stored in a base |
 | Flashcards | List decks and cards, review a card |
 | Search | Vault search |
 | PDFs, epubs and transcripts | Read, write and migrate PDF highlights, rewrite a PDF's pages (a HEIC image to add answers 415), read an epub, and read a transcript, mark it, check it and edit a page |
@@ -51,7 +51,7 @@ These requests fail. The in-process backend throws an `EINVAL` error with status
 | Transcription | `POST /transcribe` and `POST /transcribe/job` read an epub's chapters in process; for any other file `POST /transcribe` answers 503 `VISION_UNAVAILABLE`, 503 `AI_UNAVAILABLE` when it asks for `ai`, or 503 `MARKER_UNAVAILABLE` when it asks for `marker`; reading a stored transcript with `GET /transcript` works. An epub opens with `GET /epub/info`, and its chapter images load as blob URLs cut from the book's bytes. Book pages render as `missing:` placeholders, because in-process asset URLs are not served |
 | The doctor | `GET /doctor` and `POST /doctor/fix` |
 | Templates and the property schema | `GET /templates` returns `[]` and `GET /schema` returns `{ properties: {} }` |
-| Most task edits | `/tasks/reschedule`, `/update`, `/delete`, `/move`, `/archive`, `/create` have no handler; only toggling works |
+| Moving, adding and archiving tasks in notes | `/tasks/move`, `/create` and `/archive` have no handler, and neither do `/tasks/reschedule`, `/update` and `/delete`, which the app's task rows do not call |
 | Chat, updates, search prompts, folder visibility | `/chat/*`, `/update/*`, `POST /search-prompt`, `POST /folder-visibility` have no handler |
 
 ## Why do emoji task fields not show on mobile?
@@ -106,7 +106,7 @@ interface FileAccess {
 | `PUT /file` | `FileAccess.writeNote` |
 | `POST /set-property`, `/delete-property`, `/set-properties` | Frontmatter edits; the batch form groups writes per note and skips a note that has vanished |
 | `POST /row/update`, `/row/delete`, `/row/reorder`, `/rows/update` | The row operations in `bases/rowOps.ts` |
-| `POST /tasks/toggle` | `applyTaskToggle`, which range-checks the line number and keeps CRLF line endings |
+| `POST /tasks/toggle` | `applyTaskToggle`, which range-checks the line number and keeps CRLF line endings. The app's task rows write the note through `PUT /file` instead |
 | `POST /cards/review` | A base row when the body carries `{file, index}`, else a markdown card by `{id}` |
 | `POST /replace` | `replaceInVault` |
 | `POST /pdf/highlights`, `/pdf/highlights/migrate`, `/pdf/pages`, `/transcript/{mark,check,page}` | The PDF and transcript modules |

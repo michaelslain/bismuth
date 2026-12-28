@@ -362,7 +362,7 @@ export const NotesFiltersAndSort: Story = {
         await waitFor(() => expect(preview()).toContain('direction: ASC'))
         await userEvent.click(within(document.body).getByText('save'))
         await expect(confirmed).toBe(
-            'source: notes where (file.inFolder("projects")) || (date(due) >= today() &&\n  date(due) < today() + "7d") || (file.hasTag("planning"))\nview: cards\nsort:\n  - property: priority\n    direction: ASC\ngroupBy:\n  property: status\nlimit: 5',
+            'source: notes where (file.inFolder("projects")) || (due >= today() && due <\n  today() + "7d") || (file.hasTag("planning"))\nview: cards\nsort:\n  - property: priority\n    direction: ASC\ngroupBy:\n  property: status\nlimit: 5',
         )
     },
 }

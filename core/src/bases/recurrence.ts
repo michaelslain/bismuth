@@ -85,26 +85,6 @@ export function expandRecurrence(
     return dates
 }
 
-/**
- * Split a recurrence at `splitDate`: the original truncated to the day before,
- * plus a fresh series starting at the split date (or null when split is past endDate).
- */
-export function splitRecurrence(
-    rec: Recurrence,
-    splitDate: string,
-): [Recurrence, Recurrence | null] {
-    const before: Recurrence = { ...rec, endDate: addDaysISO(splitDate, -1) }
-    const after: Recurrence | null =
-        rec.endDate && rec.endDate < splitDate
-            ? null
-            : {
-                  ...rec,
-                  startDate: splitDate,
-                  seriesId: `${rec.seriesId}:${splitDate}`,
-              }
-    return [before, after]
-}
-
 /** Whole days from `from` to `to` (both YYYY-MM-DD); negative when `to` is earlier. */
 export function daysBetween(from: string, to: string): number {
     return Math.round(

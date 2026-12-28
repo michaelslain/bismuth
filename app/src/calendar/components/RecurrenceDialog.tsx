@@ -1,4 +1,4 @@
-import { recurrenceAction, events, useCalendarNav } from '../state'
+import { useCalendarNav, useCalendarState } from '../state'
 import { EventStore } from '../EventStore'
 import { refreshEvents } from '../refresh'
 import { deleteEventWithUndo, type RecurrenceScope } from '../eventActions'
@@ -17,26 +17,28 @@ type Scope = RecurrenceScope
 
 export function RecurrenceDialog(props: { store: EventStore }) {
     const nav = useCalendarNav()
+    const state = useCalendarState()
     async function handle(scope: Scope): Promise<void> {
-        const action = recurrenceAction.value
+        const action = state.recurrenceAction.value
         if (!action) return
         const { type, masterId, occurrenceDate, updates } = action
 
         if (type === 'delete') {
             // deleteEventWithUndo refreshes itself and pushes the undo toast
-            const master = events.value.find(e => e.id === masterId)
+            const master = state.events.value.find(e => e.id === masterId)
             try {
                 if (master)
                     await deleteEventWithUndo(
                         props.store,
                         nav,
+                        state,
                         { ...master, date: occurrenceDate },
                         scope,
                     )
             } catch (e) {
                 pushFailureToast(`Could not delete: ${(e as Error).message}`, e)
             } finally {
-                recurrenceAction.value = null
+                state.recurrenceAction.value = null
             }
             return
         }
@@ -50,7 +52,7 @@ export function RecurrenceDialog(props: { store: EventStore }) {
                         updates,
                     )
                 } else if (scope === 'all') {
-                    const master = events.value.find(e => e.id === masterId)
+                    const master = state.events.value.find(e => e.id === masterId)
                     if (master?.recurrence)
                         await props.store.editSeries(
                             master.recurrence.seriesId,
@@ -67,19 +69,19 @@ export function RecurrenceDialog(props: { store: EventStore }) {
             }
 
             await props.store.load()
-            await refreshEvents(props.store, nav)
+            await refreshEvents(props.store, nav, state)
         } catch (e) {
             pushFailureToast(`Could not save: ${(e as Error).message}`, e)
         } finally {
-            recurrenceAction.value = null
+            state.recurrenceAction.value = null
         }
     }
 
-    const close = () => (recurrenceAction.value = null)
-    const isDelete = () => recurrenceAction.value!.type === 'delete'
+    const close = () => (state.recurrenceAction.value = null)
+    const isDelete = () => state.recurrenceAction.value!.type === 'delete'
     const verb = () => (isDelete() ? 'delete' : 'edit')
     const eventTitle = () =>
-        events.value.find(e => e.id === recurrenceAction.value!.masterId)?.title
+        state.events.value.find(e => e.id === state.recurrenceAction.value!.masterId)?.title
 
     // Each option: stored scope, icon, label, and a sub-line describing the span.
     const options = (): {
@@ -88,7 +90,7 @@ export function RecurrenceDialog(props: { store: EventStore }) {
         label: string
         sub: string
     }[] => {
-        const when = prettyDate(recurrenceAction.value!.occurrenceDate)
+        const when = prettyDate(state.recurrenceAction.value!.occurrenceDate)
         return [
             {
                 scope: 'one',
@@ -112,7 +114,7 @@ export function RecurrenceDialog(props: { store: EventStore }) {
     }
 
     return (
-        <Show when={recurrenceAction.value}>
+        <Show when={state.recurrenceAction.value}>
             <FormModal
                 onClose={close}
                 label={`${verb()} recurring event`}

@@ -15,19 +15,13 @@ import {
     type ParsedTheme,
     type ThemesFeed,
 } from './customTheme'
+import { MAX_THEME_BYTES, themeTooLarge } from './themeFeed'
 
 const unreadable = (name: string, code: string | undefined): ParsedTheme => ({
     name,
     diagnostics: [
         { field: '', severity: 'error', message: `cannot read file: ${code ?? 'unknown'}` },
     ],
-})
-
-const MAX_BYTES = 64 * 1024
-
-const tooLarge = (name: string): ParsedTheme => ({
-    name,
-    diagnostics: [{ field: '', severity: 'error', message: 'file too large (>64 KB)' }],
 })
 
 const symlinkRefused = (name: string): ParsedTheme => ({
@@ -57,9 +51,9 @@ export async function readCustomTheme(
         const st = await lstat(file)
         if (st.isSymbolicLink()) return symlinkRefused(name)
         if (!st.isFile()) return unreadable(name, 'not a regular file')
-        if (st.size > MAX_BYTES) return tooLarge(name)
+        if (st.size > MAX_THEME_BYTES) return themeTooLarge(name)
         text = await readFile(file, 'utf8')
-        if (Buffer.byteLength(text) > MAX_BYTES) return tooLarge(name)
+        if (Buffer.byteLength(text) > MAX_THEME_BYTES) return themeTooLarge(name)
     } catch (e) {
         const code = (e as NodeJS.ErrnoException).code
         if (code === 'ENOENT') return null

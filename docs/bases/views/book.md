@@ -9,7 +9,7 @@ A book view turns the pages of a scanned notebook, a photo album or a stack of P
 {"page":"![[scans/appendix.pdf]]"}
 ```
 
-The first line is the config, and each later line stores one page. The book owns its rows, so the config has no `source:`. An image row is one page; a PDF row is one page per PDF page. Row order is page order: reorder, add or remove pages in the [page sorter](#edit-the-pages), or by editing these lines in the base's source view. Removing a page removes its row, never the file.
+The first line is the config, and each later line stores one page. The book owns its rows, so the config has no `source:`. An image row is one page; a PDF row is one page per PDF page, and an epub row one page per chapter. Row order is page order: reorder, add or remove pages in the [page sorter](#edit-the-pages), or by editing these lines in the base's source view. Removing a page removes its row, never the file.
 
 ## Book config keys
 
@@ -36,11 +36,11 @@ A row's page column holds a vault path, a wikilink or an embed. All of these nam
 | `[[scans/a.jpg]]` | the image at `scans/a.jpg` |
 | `![[b.pdf]]` | every page of the PDF `b.pdf` |
 
-A wikilink is read as a vault path, not looked up by name, so write the folder too. A row whose own note is the companion of an image or PDF (`x.jpg.md`) uses that file when its page column is empty. A row whose value is a note, or is empty, is skipped and shows no page.
+A wikilink is read as a vault path, not looked up by name, so write the folder too. A row whose own note is the companion of an image, PDF or epub (`x.jpg.md`) uses that file when its page column is empty. A row whose value is a note, or is empty, is skipped and shows no page.
 
 ## How a PDF row expands
 
-A PDF row contributes one page per PDF page, in order, so a three-page PDF between two images makes a five-page book. A PDF whose page count is not known yet shows as one page until it loads.
+A PDF row contributes one page per PDF page, in order, so a three-page PDF between two images makes a five-page book. A PDF whose page count is not known yet shows as one page until it loads. An epub row expands the same way, one page per chapter.
 
 ## Spreads and page size
 
@@ -286,7 +286,7 @@ Mod+Z and Mod+Shift+Z (the `ink-undo` and `ink-redo` keybindings) undo and redo 
 
 ## How it works
 
-`bookPageRefs` in `core/src/bases/bookPages.ts` reads each row's page column with `resolveProperty` and keeps the rows whose value is an image or PDF path (`isImagePath`, `isPdfPath`), falling back to `binaryForCompanion` on the row's own path. `expandLeaves` turns those refs into one leaf per image and per PDF page, given each PDF's page count. `spreadFor` maps a leaf to the pair shown with it, and `stepSpread` returns the first leaf of the next or previous spread. All four are pure, so the app and the server share them.
+`bookPageRefs` in `core/src/bases/bookPages.ts` reads each row's page column with `resolveProperty` and keeps the rows whose value is an image, PDF or epub path (`isImagePath`, `isPdfPath`, `isEpubPath`), falling back to `binaryForCompanion` on the row's own path. `expandLeaves` turns those refs into one leaf per image and per PDF page, given each PDF's page count. `spreadFor` maps a leaf to the pair shown with it, and `stepSpread` returns the first leaf of the next or previous spread. All four are pure, so the app and the server share them.
 
 When a PDF in the book is rewritten (`onPdfReplaced`), `recheckPages` in `BookView` compares the fingerprint of its pages with the one last read and reads the pictures, page count and text again when they differ; it reads the highlights again either way, since a PDF with the same pages may hold other highlights. Edits made while it asks are held, then applied to the same pages or dropped with a message.
 

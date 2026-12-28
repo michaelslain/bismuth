@@ -21,6 +21,7 @@ import { lex } from '../../../core/src/bases/lexer'
 import {
     compileNotesRow,
     leafToRow,
+    plainTodayDates,
     type NotesOp,
     type PropType,
 } from './queryGen'
@@ -131,13 +132,24 @@ const raw = (text: string, orig?: FilterNode): RawRow => ({
     orig,
 })
 
+/** `src` as the builder spells it today, for the comparison with what the rows compile to. A string in
+ *  it that quotes `date(` is left alone. */
+function builderSpelling(src: string): string {
+    try {
+        return lex(src).some(t => String(t.value).includes('date(')) ? src : plainTodayDates(src)
+    } catch {
+        return src
+    }
+}
+
 /** One tree child → one row. A string child is a condition when it round-trips, else raw;
  *  an object child is always a raw row that writes its subtree back verbatim. */
 function childToRow(child: FilterNode): FilterRow {
     if (typeof child !== 'string') return raw(exprOf(child), child)
-    const ast = tryParse(child)
+    const spelled = builderSpelling(child)
+    const ast = tryParse(spelled)
     const cond = ast ? toCond(ast) : null
-    return cond && sameSource(compileNotesRow(cond), child)
+    return cond && sameSource(compileNotesRow(cond), spelled)
         ? { ...cond, orig: child }
         : raw(child, child)
 }
@@ -146,7 +158,8 @@ function childToRow(child: FilterNode): FilterRow {
  *  round-trips; otherwise the whole string is one raw row. */
 function stringToRows(src: string): Pick<FilterForm, 'conj' | 'rows'> {
     const whole = { conj: 'and' as const, rows: [raw(src, src)] }
-    const ast = tryParse(src)
+    const spelled = builderSpelling(src)
+    const ast = tryParse(spelled)
     if (!ast) return whole
     if (ast.type === 'binary' && (ast.op === '&&' || ast.op === '||')) {
         const leaves = flattenSameOp(ast, ast.op)
@@ -157,12 +170,12 @@ function stringToRows(src: string): Pick<FilterForm, 'conj' | 'rows'> {
             if (!c) return whole
             rows.push(c)
         }
-        if (!sameSource(rows.map(compileNotesRow).join(` ${ast.op} `), src))
+        if (!sameSource(rows.map(compileNotesRow).join(` ${ast.op} `), spelled))
             return whole
         return { conj: ast.op === '||' ? 'or' : 'and', rows }
     }
     const c = toCond(ast)
-    return c && sameSource(compileNotesRow(c), src)
+    return c && sameSource(compileNotesRow(c), spelled)
         ? { conj: 'and', rows: [{ ...c, orig: src }] }
         : whole
 }

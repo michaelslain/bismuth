@@ -12,7 +12,7 @@ import { writeFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import type { CommandMap } from '../types'
 import { flag, bool, positionals, requireVault, fail, out } from '../args'
-import { todayISO } from '../../../core/src/dates'
+import { isRealISODate, todayISO } from '../../../core/src/dates'
 import { readNote, resolveInVault } from '../../../core/src/files'
 import { resolveSource } from '../../../core/src/bases/source'
 import { aiDenyEntries } from '../../../core/src/linkFix/rows'
@@ -115,22 +115,38 @@ async function buildPaletteOverride(
     }
 }
 
+const RENDER_MODES: readonly RenderMode[] = ['data', 'visual']
+const CAL_SPANS: readonly CalSpan[] = ['month', 'week', '3day', 'day']
+
+/** The value of `--<name>`, one of `values`; undefined when the flag is absent. Any other value,
+ *  and a flag with none, fails the run. */
+function choice<T extends string>(args: string[], name: string, values: readonly T[]): T | undefined {
+    // optional: a flag after it is not its value, so the refusal below names the values
+    const value = flag(args, name, { optional: true })
+    if (value === undefined && !bool(args, name)) return undefined
+    if (!values.includes(value as T)) {
+        const quoted = values.map(v => `"${v}"`)
+        const named = `${quoted.slice(0, -1).join(', ')} or ${quoted.at(-1)}`
+        fail(`--${name} must be ${named}${value === undefined ? '' : `: ${value}`}`)
+    }
+    return value as T
+}
+
 // Base-export options from flags (no-ops for non-base files). `--mode data|visual` is
 // flat-table vs rendered view, `--cal-start`/`--cal-span` the calendar grid anchor + span.
+// A value it cannot take fails the run.
 function optionsFrom(args: string[]): ExportOptions {
     const o = defaultExportOptions()
-    const mode = flag(args, 'mode')
-    if (mode === 'visual' || mode === 'data') o.mode = mode as RenderMode
-    const start = flag(args, 'cal-start')
-    if (start) o.calStart = start
-    const span = flag(args, 'cal-span')
-    if (
-        span === 'month' ||
-        span === 'week' ||
-        span === '3day' ||
-        span === 'day'
-    )
-        o.calSpan = span as CalSpan
+    const mode = choice(args, 'mode', RENDER_MODES)
+    if (mode) o.mode = mode
+    const start = flag(args, 'cal-start', { optional: true })
+    if (start !== undefined || bool(args, 'cal-start')) {
+        if (!start || !/^\d{4}-\d{2}-\d{2}$/.test(start) || !isRealISODate(start))
+            fail(`--cal-start must be a date, YYYY-MM-DD${start === undefined ? '' : `: ${start}`}`)
+        o.calStart = start
+    }
+    const span = choice(args, 'cal-span', CAL_SPANS)
+    if (span) o.calSpan = span
     if (bool(args, 'no-frontmatter')) o.includeFrontmatter = false
     // Default is now off (clean formatting) — this flag turns markdown-syntax markers ON.
     if (bool(args, 'markdown-syntax')) o.showMarkdownSyntax = true
@@ -149,6 +165,8 @@ async function run(args: string[]): Promise<void> {
     if (themeArg !== 'dark' && themeArg !== 'light')
         fail(`--theme must be "dark" or "light": ${themeArg}`)
     const theme = themeArg as 'dark' | 'light'
+    // Read first: a refused flag stops every file kind before anything is read or written.
+    const options = optionsFrom(args)
 
     // Drawings: headless core renderer (both png + pdf work without a browser).
     if (file.endsWith('.draw')) {
@@ -196,7 +214,6 @@ async function run(args: string[]): Promise<void> {
             }
         },
     }
-    const options = optionsFrom(args)
     options.palette = await buildPaletteOverride(vault, theme)
     const res = await renderExport(file, fmt, deps, theme, options)
     // A `<!-- pagebreak -->`-split PNG note (see app/src/export/pageBreaks.ts) yields several

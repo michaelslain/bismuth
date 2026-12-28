@@ -35,6 +35,14 @@ describe('logDetail', () => {
         expect(fullDuration(120000)).toBe('2m')
     })
 
+    test('fullDuration never reads 60s', () => {
+        expect(fullDuration(59949)).toBe('59.9s')
+        expect(fullDuration(59999)).toBe('1m')
+        expect(fullDuration(60000)).toBe('1m')
+        expect(fullDuration(119700)).toBe('2m')
+        expect(fullDuration(3599600)).toBe('60m')
+    })
+
     test('detailMeta joins with // and drops missing parts', () => {
         expect(detailMeta(ev())).toBe('Oct 12, 20:11:24 // cron')
         expect(detailMeta(ev({ durationMs: 1400, cause: 'manual' }))).toBe(

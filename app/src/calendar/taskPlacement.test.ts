@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test'
-import { placedDate, daysLate, placeRows, placementField, isTaskLine } from './taskPlacement'
+import { placedDate, daysLate, placeRows, placementField, isTaskLine, taskRowRef } from './taskPlacement'
 import type { Row } from '../../../core/src/bases/types'
 import type { PlacedTask } from './taskPlacement'
 
@@ -351,4 +351,9 @@ test('placeRows(prev) still buckets and orders exactly like placeRows without pr
         withoutPrev.get(today)!.map(t => t.row.note.description),
     )
     expect(withPrev.get(today)!.map(t => t.late)).toEqual(withoutPrev.get(today)!.map(t => t.late))
+})
+
+test('a reschedule of a task line carries what the line read, to find it again', () => {
+    const task = { row: row({ line: 3, raw: '- [ ] a', scheduled: '2026-09-08' }), field: 'scheduled' } as PlacedTask
+    expect(taskRowRef(task)).toEqual({ path: task.row.file.path, field: 'scheduled', line: 3, raw: '- [ ] a' })
 })

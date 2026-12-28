@@ -2,8 +2,8 @@
 //
 // The pure half of the ASCII knowledge graph: everything about the CHARACTER GRID that can be
 // computed without a DOM. AsciiGraphRenderer.ts owns the canvas, the camera and the rAF loop; this
-// file owns the arithmetic — grid sizing, world→cell mapping, the degree/depth glyph ramp, the
-// Bresenham edge trace with "+" junctions, and the cell→node hit test. All of it is unit-tested
+// file owns the arithmetic — grid sizing, px→cell mapping, the degree/depth glyph ramp, the zoom
+// ladder and the cell→node hit test. All of it is unit-tested
 // (asciiGrid.test.ts).
 //
 // Sources: bismuth-design/ascii/design-system/tokens/ascii.css (cell metrics + glyph vocabulary),
@@ -92,15 +92,6 @@ export function gridMetrics(
     return { cols, rows, cellW, cellH, padX, padY }
 }
 
-/** Top-left px of a cell, relative to the field's own top-left corner. */
-export function cellToPx(
-    col: number,
-    row: number,
-    m: GridMetrics,
-): { x: number; y: number } {
-    return { x: m.padX + col * m.cellW, y: m.padY + row * m.cellH }
-}
-
 /** The cell a px point (relative to the field's top-left) falls in. Can return out-of-range
  *  indices — callers clamp or reject; wrapping would silently teleport a hit across the field. */
 export function pxToCell(
@@ -111,20 +102,6 @@ export function pxToCell(
     return {
         col: Math.floor((x - m.padX) / m.cellW),
         row: Math.floor((y - m.padY) / m.cellH),
-    }
-}
-
-/** Snap a projected screen px position (relative to the field's top-left) onto the nearest cell
- *  CENTRE. This is the whole of "zoom is resolution": the caller scales world→px by the current
- *  resolution, and the grid it lands on always has the same cell size. */
-export function snapToCell(
-    x: number,
-    y: number,
-    m: GridMetrics,
-): { col: number; row: number } {
-    return {
-        col: Math.round((x - m.padX) / m.cellW),
-        row: Math.round((y - m.padY) / m.cellH),
     }
 }
 
@@ -168,137 +145,6 @@ export function nodeGlyph(
     bands = 3,
 ): string {
     return NODE_GLYPHS[glyphTier(deg, dr, is3d, bands)]
-}
-
-const EDGE_CHARS = new Set(['-', '|', '/', '\\', '+'])
-
-/**
- * Merge an incoming edge glyph with whatever an edge already drew in that cell: two edges of
- * DIFFERENT orientation crossing produce a "+" junction; the same glyph twice stays itself.
- * `existing` that isn't an edge glyph (empty, or a noise character) is simply replaced — which is
- * how the edge layer clears the noise beneath it.
- */
-export function mergeEdgeChar(existing: string, incoming: string): string {
-    if (!existing || !EDGE_CHARS.has(existing)) return incoming
-    if (existing === incoming) return existing
-    return '+'
-}
-
-/** Char CODES for the edge vocabulary, so the renderer's hot loop can merge junctions without
- *  allocating a string per cell (600k+ of them a frame at 2.6k edges). */
-const CODE_PLUS = 43 // "+"
-
-/**
- * mergeEdgeChar at the char-CODE level: `prevWasEdge` says whether the cell currently holds an
- * edge glyph (anything else — empty, or a noise character — is simply overwritten, which is how
- * the edge layer clears the noise). Allocation-free; asciiGrid.test.ts pins it to mergeEdgeChar.
- */
-export function mergeEdgeCode(
-    prevCode: number,
-    incomingCode: number,
-    prevWasEdge: boolean,
-): number {
-    if (!prevWasEdge) return incomingCode
-    return prevCode === incomingCode ? prevCode : CODE_PLUS
-}
-
-/**
- * Bresenham-trace the segment (x0,y0)→(x1,y1) across the grid, calling `put` for every stepped
- * cell with the run glyph: "-" horizontal, "|" vertical, "/" or "\" diagonal (by the sign
- * relationship of the two axis steps). The endpoints themselves are NOT emitted — the node layer
- * owns those cells. Allocation-free (the caller supplies the sink), so it is safe in the per-frame
- * hot loop. Guarded so a pathological pair can't spin.
- *
- * Same algorithm as ui/ascii/rasterEdges.ts, restated against a callback instead of a string grid
- * so the renderer can write straight into its typed-array buffers.
- */
-export function traceEdge(
-    x0: number,
-    y0: number,
-    x1: number,
-    y1: number,
-    put: (x: number, y: number, ch: string) => void,
-    guardMax = 4000,
-): void {
-    let x = x0,
-        y = y0
-    const dx = Math.abs(x1 - x0),
-        dy = Math.abs(y1 - y0)
-    const sx = x1 > x0 ? 1 : -1,
-        sy = y1 > y0 ? 1 : -1
-    let err = dx - dy
-    let guard = 0
-    while (guard++ < guardMax && !(x === x1 && y === y1)) {
-        const e2 = 2 * err
-        let mx = false,
-            my = false
-        if (e2 > -dy) {
-            err -= dy
-            x += sx
-            mx = true
-        }
-        if (e2 < dx) {
-            err += dx
-            y += sy
-            my = true
-        }
-        if (x === x1 && y === y1) break // the far endpoint belongs to the node layer
-        put(x, y, mx && my ? (sx === sy ? '\\' : '/') : mx ? '-' : '|')
-    }
-}
-
-/**
- * Liang-Barsky clip of the segment (x0,y0)-(x1,y1) — grid CELL-index space, not px — against the
- * rectangle [0, cols-1] x [0, rows-1]. Used to draw the ON-SCREEN portion of an edge whose far
- * endpoint is off the field, instead of dropping the whole edge: the old rule ("skip unless BOTH
- * endpoints are on-grid") reads as "edges vanish at deep zoom" — every hub's links to off-screen
- * neighbours simply disappeared, when what a zoomed-in field should show is each visible node's
- * local edges running off-field as partial lines. Returns `null` when the segment never crosses the
- * rectangle at all (both endpoints off-grid on the same side), so a genuinely invisible edge still
- * draws nothing. Endpoints are already-rounded cell coordinates; the clipped result is re-rounded
- * for `traceEdge`'s Bresenham walk (a sub-cell clip point isn't itself a cell).
- */
-export function clipSegmentToGrid(
-    x0: number,
-    y0: number,
-    x1: number,
-    y1: number,
-    m: GridMetrics,
-): { x0: number; y0: number; x1: number; y1: number } | null {
-    const dx = x1 - x0,
-        dy = y1 - y0
-    const xMax = m.cols - 1,
-        yMax = m.rows - 1
-    let tMin = 0,
-        tMax = 1
-    // p/q per Liang-Barsky: p<0 is an ENTERING boundary (raises tMin), p>0 is EXITING (lowers tMax),
-    // p===0 means the segment runs parallel to that boundary — reject only if it's outside on that axis.
-    const clipEdge = (p: number, q: number): boolean => {
-        if (p === 0) return q >= 0
-        const r = q / p
-        if (p < 0) {
-            if (r > tMax) return false
-            if (r > tMin) tMin = r
-        } else {
-            if (r < tMin) return false
-            if (r < tMax) tMax = r
-        }
-        return true
-    }
-    if (
-        !clipEdge(-dx, x0) ||
-        !clipEdge(dx, xMax - x0) ||
-        !clipEdge(-dy, y0) ||
-        !clipEdge(dy, yMax - y0)
-    )
-        return null
-    if (tMin > tMax) return null
-    return {
-        x0: Math.round(x0 + tMin * dx),
-        y0: Math.round(y0 + tMin * dy),
-        x1: Math.round(x0 + tMax * dx),
-        y1: Math.round(y0 + tMax * dy),
-    }
 }
 
 /**

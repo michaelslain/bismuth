@@ -40,7 +40,7 @@ Use `command` or `commands`, not both. If both are present and `commands` is non
 
 ## How a button resolves its command
 
-- `commands` is a fallback list, not a sequence. `commands: [a, b]` runs `a`; it runs `b` only if `a` is not a known command. Once `a` resolves, `b` never runs. The schema's autocomplete text says "run in sequence", which overstates it.
+- `commands` is a fallback list, not a sequence. `commands: [a, b]` runs `a`; it runs `b` only if `a` is not a known command. Once `a` resolves, `b` never runs.
 - An unknown id is skipped. If no id in the button resolves, the button shows disabled with the tooltip `Unknown command: <id>`.
 - An empty `commands` list falls back to `command`.
 - A button without an `icon` disappears. An item missing a non-empty `icon`, or missing both `command` and `commands`, is dropped when settings load, with no error. An explicit empty list `[]` is honoured and gives an empty bar.
@@ -59,13 +59,14 @@ Put the id in a button's `command` to get a button for it. Autocomplete offers t
 The command `create-menu` (**Create new…**) is one button that opens a menu instead of running a single action. The menu lists, in order:
 
 1. New note
-2. New folder
-3. **New base**, a submenu with one entry per Bases layout (the layouts are listed in [Bases overview](../bases/overview.md)); each creates `Untitled <layout>.md` with that layout
-4. New spreadsheet
-5. New drawing
-6. New chat
-7. **Import from Anki…**, which opens the [deck import](../guides/importing-anki.md)
-8. A separator, then each daily-note command
+2. New note from a template
+3. New folder
+4. **New base**, a submenu with one entry per Bases layout (the layouts are listed in [Bases overview](../bases/overview.md)); each creates `Untitled <label>.base.jsonl` with that layout, such as `Untitled Table.base.jsonl`
+5. New spreadsheet
+6. New drawing
+7. New chat
+8. **Import from Anki…**, which opens the [deck import](../guides/importing-anki.md)
+9. A separator, then each daily-note command
 
 The menu opens under the button you clicked, or at a fixed spot when run from the palette.
 
@@ -196,7 +197,7 @@ Notes on individual commands:
 - `new-tab` and `open-graph`. `new-tab` opens the home tab: the knowledge graph, or what [`homePage`](status-bar.md#home-page) names. `open-graph` focuses an existing graph tab and opens one only if none is open.
 - `set-home-page` and `reset-home-page`. The first makes the focused pane's file or page what `new-tab` opens; the second brings the graph back.
 - `open-inbox`, `open-crons`, `open-services`, `open-daemon-log` and `edit-daemon-identity`. Each opens one of the daemon's pages, or the note with its name and personality. The [daemon overview](../daemon/overview.md#the-inbox-crons-services-and-log-pages) covers the inbox, crons, services and log pages.
-- `new-base`. As a plain command it creates a `type: base` note. As the create menu's **New base** submenu it offers one entry per layout.
+- `new-base`. As a plain command it creates a table base, `Untitled Base.base.jsonl`. As the create menu's **New base** submenu it offers one entry per layout.
 - `archive-tasks` and `archive-all-tasks`. They permanently remove completed and cancelled tasks, from the active note or from every note.
 - `detect-ai`. It estimates how AI-generated the active page reads and shows the score in a toast. The detector runs on your device with no network call, other than a one-time model download of about 34 MB on first use. It needs at least 40 words of prose.
   It was trained on a corpus without Claude text, so treat the score as a rough hint and not as proof.

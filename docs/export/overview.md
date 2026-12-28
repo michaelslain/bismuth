@@ -48,7 +48,7 @@ A sheet exports its first worksheet only, as a plain table of raw cell values. F
 
 ## Export a base as it looks or as data
 
-`data` exports the base's flat table: a Markdown table, CSV (RFC 4180 quoting, CRLF line ends) or an HTML table. `visual` draws the base with its own layout, using the live theme's palette. A visual export of a base that resolves no rows reads `no rows` in place of the layout. A `md` or `csv` preview shows the file's lines exactly as written, one per line, and scrolls sideways when a line is wider than the page.
+`data` exports the base's flat table: a Markdown table, CSV (RFC 4180 quoting, CRLF line ends) or an HTML table. `visual` draws the base with its own layout, using the live theme's palette. A visual export of a cards, kanban, list or bullets base that resolves no rows reads `no matches` in place of the layout; a calendar still draws its grid. A `md` or `csv` preview shows the file's lines exactly as written, one per line, and scrolls sideways when a line is wider than the page.
 
 | Layout | Visual export |
 |---|---|
@@ -57,6 +57,8 @@ A sheet exports its first worksheet only, as a plain table of raw cell values. F
 | `kanban` | A board |
 | `list`, `bullets` | A list |
 | `table`, `tree`, `map`, `bar`, `line`, `stat`, `heatmap`, `flashcards` | The flat data table |
+
+A board's column heading and cards take the colour pinned to the column. A column with none pinned takes its status colour (`to read`, `doing`, `done` and the like), and the accent otherwise; on the board in the app, such a column takes a colour from the graph ramp instead.
 
 The export page starts in `visual` for calendar, cards, kanban, list and bullets bases, and in `data` for the rest. Once you choose a content mode, opening another file resets it to that file's default.
 
@@ -132,6 +134,8 @@ bismuth export <file> [--format md|html|png|pdf|csv] [--out FILE]
 | `--no-frontmatter` | Frontmatter included | Strip the leading YAML block |
 | `--markdown-syntax` | Off | Print heading markers |
 | `--theme` | `dark` | Anything but `dark` or `light` fails |
+
+`--mode`, `--cal-start` and `--cal-span` fail the run when the value is not one they take, when the date does not exist or when the value is missing, before anything is read or written.
 
 A `.draw` file needs no vault; with `--vault`, a relative path is read inside that vault. It exports to `png` or `pdf` only; any other format fails with `a .draw file exports to png or pdf`. A `.draw` file with a line that is not valid JSON fails with the parse error. An empty `.draw` file exports as one blank page, from the app and from the command. A note, base or sheet needs a vault, from `--vault` or `BISMUTH_VAULT`. The command has no flag for PDF font size: a PDF always uses 12 pt. A page-broken PNG note writes one file per page and ignores `--out`.
 

@@ -139,9 +139,9 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | Area | Modules |
 |---|---|
 | HTTP server and change feed | `server.ts` (the only Bun server; `server/` holds its parts, below), `sse.ts`, `asyncCache.ts`, `changeClassifier.ts`, `selfWriteMarks.ts`, `watchSkip.ts`, `liveWatch.ts`, `error.ts` |
-| Graph and layout | `graph.ts` (types), `engine.ts`, `vault.ts`, `memory.ts`, `graphBuilder.ts`, `graphBlock.ts`, `community.ts`, `layout.ts`, `layout-cache.ts`, `layoutRunner.ts`, `layoutWorker.ts`, `layoutCompute.ts`, `brainCompose.ts`, `linkTarget.ts` |
+| Graph and layout | `graph.ts` (types), `engine.ts`, `vault.ts`, `memory.ts`, `graphBuilder.ts`, `graphBlock.ts`, `community.ts`, `layout.ts`, `layout-cache.ts`, `layoutRunner.ts`, `layoutWorker.ts`, `layoutCompute.ts`, `linkTarget.ts` |
 | Files and notes | `files.ts` (I/O and path-traversal rejection), `fileAccess.ts`, `fileKinds.ts`, `pathUtils.ts`, `frontmatter.ts`, `wikilinks.ts`, `tags.ts`, `templates.ts`, `dailyNote.ts`, `search.ts`, `replace.ts`, `backup.ts`, `gitPrograms.ts` and `gitDirReach.ts` (what a folder's own `.git` may not do during a snapshot), `scratchNotes.ts`, `noteEdits.ts` (property and row edits shared by the server and the in-process backend), `noteWriteLock.ts`, `noteIdentity.ts` (follows a note renamed outside the app), `atomicWrite.ts` (temp-then-rename writes), `snapshotGuard.ts` and `staleGitLock.ts` |
-| Shared helpers | `deadline.ts` (gives up waiting on a promise), `lazyWorker.ts` (the life of a model child process) |
+| Shared helpers | `deadline.ts` (gives up waiting on a promise), `lazyWorker.ts` (the life of a model child process), `escapeRegExp.ts` (text made literal inside a pattern) |
 | Settings and UI contracts | `settings.ts`, `settingsSerialize.ts`, `commands.ts`, `keybindings.ts`, `statusBar*.ts`, `shellLayout.ts` |
 | Tasks | `tasks.ts`, `taskStatus.ts`, `taskParse.ts`, `taskFields.ts`, `taskCreate.ts`, `taskEdit.ts`, `taskReorder.ts`, `taskMigrate.ts`, `taskMigrateRun.ts`, `taskLegacy.ts` |
 | Calendar | `calendar.ts`, `dates.ts`, and `gcal/` |
@@ -150,7 +150,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | Memory recall | `memoryRecall.ts`, `memoryEmbed.ts`, `embedModel.ts`, `embedWorker.ts`, `embedWorkerBoot.ts`, `memoryRerank.ts`, `rerankWorker.ts`, `memoryRef.ts`, `lazyWorker.ts` |
 | Vault-note semantic search | `vaultEmbed.ts` (the vault-note semantic index: embeds notes, answers search and nearest-neighbour queries, drops denied notes before `k`), `embeddingsSetting.ts` (the one reader of `embeddings.enabled`), `pdfText.ts` + `pdfTextWorker.ts` (a PDF's page texts, read by pdf.js in a worker), `pdfTextCache.ts` (those page texts kept on disk per PDF) |
 | Chat, agents and terminal | `chat.ts` (re-exports the `chat/` modules, below), `chatModelStore.ts`, `agents.ts`, `freeAgent.ts`, `claudeWhich.ts`, `relay.ts`, `terminal.ts`, `uiControl.ts`, `chatProviderSetting.ts` (reads `chat.provider`) |
-| Install, update and run state | `bismuthInstall.ts`, `bismuthHome.ts`, `installedTools.ts`, `selfUpdate.ts` (the update state and the git update), `releaseUpdate.ts` and `minisign.ts` (the update of a downloaded build: fetch the release manifest, check the signature, swap the app), `openFolder.ts`, `runRegistry.ts` (the run record: port, pid and owner token per running core) |
+| Install, update and run state | `bismuthInstall.ts`, `bismuthHome.ts`, `installedTools.ts`, `selfUpdate.ts` (the update state and the git update), `updateReason.ts` (why a source build cannot check for an update, in words, shared with the app), `releaseUpdate.ts` and `minisign.ts` (the update of a downloaded build: fetch the release manifest, check the signature, swap the app), `openFolder.ts`, `runRegistry.ts` (the run record: port, pid and owner token per running core) |
 | Who may call the server | `server/access.ts` (the one gate in front of every request and socket), `ownerToken.ts` (the per-boot token and the channel a credential resolves to), `urlSignature.ts` (what a `sig` signs, shared with the app), `processEnv.ts` (removes a variable from the process and everything it spawns) |
 | Mobile | `localBackend.ts`, the in-process backend used where no HTTP server can run |
 
@@ -164,18 +164,20 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | `core/src/webClip/` | Saving a web page as a note: download, extract, convert, defuse, write (the app's dialog is `app/src/clip/`) | `saveClip.ts`, `pageToNote.ts` |
 | `core/src/obsidianImport/` | The Obsidian importer behind `bismuth import obsidian`: one pure step per area (settings, tags, links, bases, tasks, flashcards, scan) over the vault's text, plus the report; `cli/src/obsidianImport.ts` does the copy, writes and validation | `types.ts`, `bases.ts` |
 | `core/src/ankiImport/` | The Anki importer behind `bismuth import anki` and the app's import dialog: package reader, template renderer, HTML to markdown, rows per deck; `run.ts` does the checks and writes, and `core/src/ankiImportRunner.ts` runs it in a worker for the app | `run.ts`, `convert.ts` |
+| `core/src/buttons/` | [Buttons](../editor/buttons.md): the ` ```button ` fence parser and the store of a daemon press | `buttonBlock.ts`, `buttonState.ts` |
+| `core/src/linkFix/` | [Broken links and lonely notes](../vault/broken-links.md): finding the problems, suggesting fixes, accepting, refusing and undoing them | `problems.ts`, `service.ts` |
 | `core/src/schema/` | The settings schema, validation, coercion, completion suggestions | `settingsSchema.ts` |
 | `core/src/theme/` | Theme tokens, the design-token registry, custom themes, font families | `tokens.ts`, `designTokens.ts` |
 | `core/src/mods/` | Personal mods: the manifest format and protocol types, manifest validation, the store over `.mods/` and its fault record, the network proxy | `types.ts`, `modStore.ts` |
 | `core/src/srs/` | Flashcards: the FSRS scheduler, markdown card parser, row cards | `scheduler.ts` |
 | `core/src/drawing/` | The `.draw` document model, geometry, 2D rendering, export, ink codec | `model.ts` |
 | `core/src/gcal/` | Google Calendar sync: OAuth, client, mapping, sync loop | `sync.ts` |
-| `core/src/chatProviders/` | The chat drivers: `acp/`, `codex/`, `opencode/`, and the `CHAT_BACKENDS` table | `backends.ts` |
+| `core/src/chatProviders/` | The chat drivers: `acp/`, `codex/`, `opencode/`, the `CHAT_BACKENDS` table, and `undoableTrash.ts` (the undo window a deleted Codex or opencode chat waits in) | `backends.ts` |
 | `core/src/agentBackends/` | The backend capability catalog, MCP registrars, sandbox wrapper, local-model setup | `catalog.ts` |
 | `core/src/doctor/` | `bismuth doctor`: sections, runner and the fix routes | `run.ts` |
 | `core/src/render/` | Headless Chrome launcher and HTML rasterising, shared with `bench/` and export | `chromeSession.ts` |
 
-`core/test/` mirrors `core/src/`, with no tests left in `core/src/`; its subdirectories are `bases/`, `routes/`, `srs/`, `drawing/`, `schema/`, `gcal/`, `theme/`, `chatProviders/`, `agentBackends/`, `doctor/`, `render/`, `upgrade/`, `support/` and `fixtures/`. See [Testing](testing.md#where-do-tests-live).
+`core/test/` mirrors `core/src/`, with no tests left in `core/src/`; most of its subdirectories are named after the `core/src/` folder they test, and `upgrade/`, `support/` and `fixtures/` hold the rest. See [Testing](testing.md#where-do-tests-live).
 
 ## What is in `app/`?
 
@@ -197,7 +199,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | Panes and tabs | `panes.ts` (the pure Leaf/Split tree), `closedStack.ts` (what Reopen closed tab brings back: whole tabs and panes closed out of a split), `closedSession.ts` (closed second windows, which Reopen closed tab brings back once a window's own list is empty), `PaneTree.tsx`, `PaneLeaf.tsx`, `PaneHeader.tsx`, `PaneContent.tsx` (routes a leaf to the file or page it shows), `tabIds.ts` (the ids of pages, such as `::graph`), `tabPaths.ts` (what a rename, move or delete does to open panes and history) |
 | Files a pane shows | `Editor.tsx` (notes), `FileView.tsx` (routes a `.md` file to a base, an inbox page or the editor), `InboxPageView.tsx`, `PreviewView.tsx` (images, PDFs, code files), `SheetView.tsx` |
 | Pages a pane shows | `GraphView.tsx`, `Terminal.tsx` (with `terminalDrop.ts`, the path a dropped file types), `ExportView.tsx` |
-| File tree | `FileTree.tsx`, `fileTree*.ts`, `treeStore.ts`, `dropIntake.ts`, `fileIntake.ts`, `blankDoc.ts` (a new sheet or drawing), `deleteMany.ts` |
+| File tree | `FileTree.tsx`, `fileTree*.ts`, `treeStore.ts`, `dropIntake.ts`, `fileIntake.ts`, `blankDoc.ts` (a new sheet or drawing), `deleteMany.ts`, `companionTarget.ts` (opening a companion note shows its image, PDF or epub) |
 | Backend client | `api.ts` (a swappable `Transport`), `signedUrl.ts` (signs an address a browser requests without headers), `serverVersion.ts` (SSE plus a `/version` poll), `serverError.ts`, `vaultRoot.ts` (the served vault's absolute path) |
 | Settings and theme | `settings.ts`, `settingsDiff.ts`, `settingsCssVars.ts`, `themes.ts`, `customThemes.ts`, `effectiveTokens.ts` |
 | Commands and keys | `commands.ts`, `keybindings.ts`, `keybindingsCoverage.ts` |
@@ -219,7 +221,12 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | `quickAsk/` | The `Mod+K` popover: the chat in a popover beside the caret or at the pane top, one resumable conversation per note, with apply | `QuickAskHost.tsx` |
 | `daemon/` | The daemon's inbox, crons, services and log pages, and its face (`::inbox`, `::crons`, `::services`, `::daemon-log`) | `DaemonInboxPage.tsx`, `DaemonCronsPage.tsx`, `DaemonServicesPage.tsx`, `DaemonLogPage.tsx` |
 | `templates/` | The templates page: its tabs, and the browser each tab lists its templates in | `TemplatesPageHost.tsx` |
-| `feedback/` | The feedback page: the draft form and the daemon interview | `FeedbackPageHost.tsx` |
+| `feedback/` | The feedback page: the draft form and the daemon interview (`feedbackKickoff.ts` sends its opening turn) | `FeedbackPageHost.tsx` |
+| `buttons/` | [Buttons](../editor/buttons.md): the row a ` ```button ` fence draws, its presses and the per-device trust prompt | `ButtonBlockView.tsx` |
+| `clip/` | The [Save web page…](../vault/web-clips.md) dialog | `SaveWebPage.tsx` |
+| `jot/` | The panel [Bismuth Jots](../overview/bismuth-jots.md) opens from the menu bar or its shortcut | `JotWindow.tsx` |
+| `menuBar/` | The menu bar icon and the system-wide shortcut, kept in step with `.settings` | `useMenuBar.ts`, `shell.ts` |
+| `running/` | The list of work running in the background (chats, transcriptions, PDF merges, slow saves) | `runningWork.ts` |
 | `voice/` | [Dictation](../editor/dictation.md): the microphone capture, the phrase cutter and the session | `dictation.ts` |
 | `preview/` | Image, PDF and code previews, annotation stores, outline and bookmarks | `previewKind.ts` |
 | `drawing/` | The `.draw` canvas, toolbar and input handling; `contactGate.ts` picks the one pointer that draws | `DrawingPage.tsx` |

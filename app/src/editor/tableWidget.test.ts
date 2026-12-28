@@ -28,7 +28,7 @@ import {
     afterEach,
     describe,
 } from 'bun:test'
-import { StateField, EditorState, type Extension } from '@codemirror/state'
+import { Compartment, StateField, EditorState, type Extension } from '@codemirror/state'
 import { Decoration, EditorView } from '@codemirror/view'
 import { openSearchPanel } from '@codemirror/search'
 import { setSearchQuery, SearchQuery } from '@codemirror/search'
@@ -44,10 +44,13 @@ import {
     suppressRightClickWordSelect,
     cellLinkHref,
     tableCellDropTargetAtPoint,
+    insertEmbedsInTableCell,
     TABLE_FIND_MATCH_CLASS,
     TABLE_FIND_ACTIVE_CLASS,
 } from './tableWidget'
 import { readOnlyCell } from './tableWidget/readOnlyCell'
+import { tableWidgetField } from './livePreview/tables'
+import { takesEdits } from './columnHost'
 import { activeTableField } from './tableState'
 import { findExtension } from './findPanel'
 import { history, undo, redo } from '@codemirror/commands'
@@ -139,13 +142,13 @@ afterAll(() => {
 // A minimal live-preview-like extension: replace every GFM table block with the TableWidget. This
 // is exactly what livePreview.ts does (a block-replace Decoration over the widget), minus the rest
 // of the editor — so the widget's own DOM + event wiring is exercised for real.
-function tableDecoField(): Extension {
+function tableDecoField(readOnly = (s: EditorState) => !takesEdits(s)): Extension {
     const build = (state: EditorState) => {
         const doc = state.doc
         const { blocks } = groupTableBlocks(doc)
         const decos = blocks.map(b =>
             Decoration.replace({
-                widget: new TableWidget(b.cells, b.aligns, 'note.md'),
+                widget: new TableWidget(b.cells, b.aligns, 'note.md', readOnly(state)),
                 block: true,
             }).range(doc.line(b.startLine).from, doc.line(b.endLine).to),
         )
@@ -158,14 +161,14 @@ function tableDecoField(): Extension {
     })
 }
 
-function mount(doc: string, extra: Extension[] = []): EditorView {
+function mount(doc: string, extra: Extension[] = [], readOnly?: (s: EditorState) => boolean): EditorView {
     const parent = document.createElement('div')
     document.body.appendChild(parent)
     return new EditorView({
         parent,
         state: EditorState.create({
             doc,
-            extensions: [tableDecoField(), ...extra],
+            extensions: [tableDecoField(readOnly), ...extra],
         }),
     })
 }
@@ -411,9 +414,8 @@ describe('#41 tags in table cells', () => {
 })
 
 // #42 (Enter = in-cell line break except on the last row, where it grows the table) is now driven
-// by the nested in-cell editor's keymap (cellEditor.ts) over enterKeymap; the pure decision is
-// unit-tested as `enterAction` in tableModel.test.ts, and the live keystroke behavior is verified
-// in-browser (it can't be exercised headlessly through a real nested CodeMirror editor).
+// by the nested in-cell editor's keymap (cellEditor.ts) over enterKeymap; the live keystroke
+// behavior is verified in-browser (it can't be exercised headlessly through a real nested CodeMirror editor).
 
 // ── #43: right-click shows only the menu, never a word-select ──────────────────
 describe('#43 right-click does not word-select', () => {
@@ -1689,5 +1691,118 @@ describe('a table in a read-only view', () => {
         press(a, 'click', 40)
         expect(opened).toEqual(['Target'])
         cell.remove()
+    })
+})
+
+describe('a table in a view that takes no edits', () => {
+    const DOC = '| A | B |\n| - | - |\n| x | y |'
+    const gate = new Compartment()
+    const shown = EditorView.editable.of(false)
+    const open = (takes: Extension): EditorView => {
+        const parent = document.createElement('div')
+        document.body.appendChild(parent)
+        return new EditorView({
+            parent,
+            state: EditorState.create({ doc: DOC, extensions: [activeTableField, tableWidgetField, gate.of(takes)] }),
+        })
+    }
+    const flip = (view: EditorView, takes: Extension) => view.dispatch({ effects: gate.reconfigure(takes) })
+    const all = (view: EditorView, sel: string) => view.dom.querySelectorAll<HTMLElement>(sel)
+    const bodyCell = (view: EditorView) => view.dom.querySelector<HTMLElement>('[data-cell][data-r="1"][data-c="0"]')!
+    const EDIT_CONTROLS = '.cm-table-edge, .cm-col-drag, .cm-row-drag'
+    /** What a mounted cell editor holds, without one: its module does not load headless. */
+    const typeInto = (cell: HTMLElement, words: string): void => {
+        cell.dataset.editing = '1'
+        ;(cell as unknown as { _cellCM: unknown })._cellCM = { state: { doc: { toString: () => words } }, destroy() {} }
+    }
+    const menuOf = (cell: HTMLElement): { label: string; onSelect: () => void }[] => {
+        let items: { label: string; onSelect: () => void }[] = []
+        const take = (e: Event) => (items = (e as CustomEvent).detail.items)
+        window.addEventListener('bismuth-context-menu', take)
+        cell.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+        window.removeEventListener('bismuth-context-menu', take)
+        return items
+    }
+    const fileEvent = (type: string) => {
+        const ev = new MouseEvent(type, { bubbles: true, cancelable: true })
+        const dataTransfer = { types: ['Files'], items: [{}], files: [new File(['x'], 'cat.png')], dropEffect: '' }
+        ;(ev as unknown as { dataTransfer: unknown }).dataTransfer = dataTransfer
+        return { ev, dataTransfer }
+    }
+
+    test('a page only shown, not read-only, has no edit controls, cell editor or menu', () => {
+        const view = open(shown)
+        expect(all(view, EDIT_CONTROLS).length).toBe(0)
+        const cell = bodyCell(view)
+        cell.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+        expect(cell.dataset.editing).toBeUndefined()
+        expect(menuOf(cell)).toEqual([])
+        // view-only: stored outside the note
+        expect(all(view, '.cm-table-tool-infinity').length).toBe(1)
+        expect(all(view, '.cm-col-resize').length).toBe(2)
+        view.destroy()
+    })
+
+    test('the table follows the view as it stops and starts taking edits', () => {
+        const view = open([])
+        expect(all(view, EDIT_CONTROLS).length).toBeGreaterThan(0)
+        flip(view, shown)
+        expect(all(view, EDIT_CONTROLS).length).toBe(0)
+        flip(view, EditorState.readOnly.of(true))
+        expect(all(view, EDIT_CONTROLS).length).toBe(0)
+        flip(view, [])
+        expect(all(view, EDIT_CONTROLS).length).toBeGreaterThan(0)
+        view.destroy()
+    })
+
+    test('words in a cell being edited are written when editing turns off under it', async () => {
+        const view = open([])
+        typeInto(bodyCell(view), 'typed')
+        flip(view, shown)
+        await Promise.resolve()
+        expect(view.state.doc.toString()).toBe('| A | B |\n| - | - |\n| typed | y |')
+        expect(bodyCell(view).textContent?.trim()).toBe('typed')
+        expect(all(view, EDIT_CONTROLS).length).toBe(0)
+        view.destroy()
+    })
+
+    test('commit refuses, whatever the widget was drawn as', () => {
+        const view = mount(DOC, [shown], () => false)
+        view.dom
+            .querySelector<HTMLElement>('.cm-table-add-row')!
+            .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+        expect(view.state.doc.toString()).toBe(DOC)
+        view.destroy()
+    })
+
+    test('a menu left open over a table writes nothing once the view takes no edits', () => {
+        const view = open([])
+        const items = menuOf(bodyCell(view))
+        flip(view, shown)
+        for (const label of ['Insert row below', 'Delete table', 'Edit source'])
+            items.find(i => i.label === label)!.onSelect()
+        expect(view.state.doc.toString()).toBe(DOC)
+        view.destroy()
+    })
+
+    test('a dropped file is neither uploaded nor put in the note', () => {
+        const view = open(shown)
+        const forwarded: Event[] = []
+        const onDrop = (e: Event) => void forwarded.push(e)
+        window.addEventListener('bismuth-table-drop', onDrop)
+        const over = fileEvent('dragover')
+        bodyCell(view).dispatchEvent(over.ev)
+        // prevented all the same, or the browser opens the file itself
+        expect(over.ev.defaultPrevented).toBe(true)
+        expect(over.dataTransfer.dropEffect).toBe('none')
+        const drop = fileEvent('drop')
+        bodyCell(view).dispatchEvent(drop.ev)
+        window.removeEventListener('bismuth-table-drop', onDrop)
+        expect(drop.ev.defaultPrevented).toBe(true)
+        expect(forwarded).toEqual([])
+        // true: a false would have the caller put the embed in the note's body
+        expect(insertEmbedsInTableCell(view, 0, 1, 0, ['![[cat.png]]'])).toBe(true)
+        expect(view.state.doc.toString()).toBe(DOC)
+        view.destroy()
     })
 })

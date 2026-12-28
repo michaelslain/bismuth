@@ -2,6 +2,7 @@
 // Vault full-text search: a pure line matcher (findMatches) for snippets/replace,
 // plus MiniSearch-backed ranking (searchVault) modeled on the Omnisearch plugin.
 import MiniSearch from 'minisearch'
+import { escapeRegExp } from './escapeRegExp'
 import { getFileAccess } from './fileAccess'
 import { fileBasename } from './pathUtils'
 import { INLINE_TAG_REGEX } from './tags'
@@ -47,9 +48,6 @@ export interface SearchResult {
 }
 
 /** Escape a string for literal use inside a RegExp. */
-function escapeRegExp(s: string): string {
-    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
 
 /**
  * Build a global RegExp for `query` honoring the toggles. Throws on an invalid

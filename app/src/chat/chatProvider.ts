@@ -176,11 +176,6 @@ export function providerPersona(provider: ChatProviderChoice): string {
     return provider === 'claude' ? 'Claude' : providerLabel(provider)
 }
 
-/** What to tell the user when a backend's binary isn't installed (the chat setup screen). */
-export function providerInstallHint(provider: ChatProviderChoice): string {
-    return backendOf(provider).installHint
-}
-
 /** The model picker row's price badge (card #90: "show which one free and which one isnt").
  *  Tri-state: opencode models carry `free` off their cost metadata (`opencode models --verbose`);
  *  Claude models (and an opencode list fetched without metadata) carry none → no badge. */

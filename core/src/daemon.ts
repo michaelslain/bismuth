@@ -6,9 +6,7 @@ import { SEEDED_CRONS, setPendingEnabled, withEnabled } from './seededCronSwitch
 // machine as the daemon, so it reads and writes the same on-disk files; it only writes
 // owner.json (the owner-device selection).
 //
-// NOTE: per-vault crons/processes live under <vault>/.daemon and are NOT read here yet
-// — a later phase repoints the daemon graph to per-vault. This module only covers the
-// machine-identity home; the rename from the old ~/.claude-bot home is its only change.
+// It also reads and writes each vault's crons and background processes under <vault>/.daemon.
 //
 // Shared integration contract (kept byte-compatible with what the daemon reads):
 //   <dir>/device-id   — a stable UUID for THIS machine.

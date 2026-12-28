@@ -3,6 +3,7 @@
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import { serializeBaseJsonl } from '../bases/baseFile'
 import { VIEW_TYPES } from '../bases/types'
+import { escapeRegExp } from '../escapeRegExp'
 import { FRONTMATTER_REGEX, mutateFrontmatter, parseFrontmatterData } from '../frontmatter'
 import type {
     FileEdit,
@@ -349,7 +350,7 @@ export function convertBases(
         const mdPath = joinPath(d, name + '.md')
         const mdText = files.get(mdPath)
         const embedRe = new RegExp(
-            `!\\[\\[(?:[^\\]|#]*/)?${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.base(?:[|#][^\\]]*)?\\]\\]`,
+            `!\\[\\[(?:[^\\]|#]*/)?${escapeRegExp(name)}\\.base(?:[|#][^\\]]*)?\\]\\]`,
         )
         const embedAll = new RegExp(embedRe.source, 'g')
         const embeds = mdText !== undefined && embedRe.test(mdText)

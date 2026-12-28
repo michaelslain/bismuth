@@ -1,5 +1,5 @@
 // app/src/buttons/buttonRowLogic.ts
-// Pure text/decision helpers for a button row: the status line under it, the confirm wording and
+// Pure text/decision helpers for a button row: the status line under it and
 // which presses ask for trust. No framework imports.
 import type { ButtonAction, ButtonHost, ButtonState } from '../../../core/src/buttons/buttonTypes'
 
@@ -71,12 +71,6 @@ export function trustKey(a: ButtonAction): string {
         : a.type === 'send'
           ? `send\n${a.text}`
           : ''
-}
-
-export function confirmLine(action: ButtonAction): string {
-    if (action.type === 'prompt') return `run this? ${action.prompt}`
-    if (action.type === 'send') return `send this? ${action.text}`
-    return ''
 }
 
 /** Only a note's prompt or send button asks first; chat and command buttons never do. */

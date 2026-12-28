@@ -136,7 +136,7 @@ The 2nd brain graph shows both note and tag nodes. Memory notes are separate; se
 `extractWikilinks` returns the distinct targets, matching `/(?<!!)\[\[([^\]]+?)\]\]/g` against the masked text and cutting each match at the first `|` and then the first `#`.
 It skips the work entirely when the note has no `[[`.
 
-`core/src/tags.ts` exports `extractTags(data, body)`. Frontmatter tags go through `parseList` and `normalizeTag` from `core/src/schema/coerce.ts`. Inline tags use `INLINE_TAG_REGEX` on the masked body. Its name pattern is `TAG_NAME_SRC`, which the editor's tag tint (`TAG_RE` in `livePreview/patterns.ts`), the reader's tag spans (`app/src/bases/markdown.ts`), table cells (`inlineMarkdown.ts`) and the flashcard field editor (`milkdown/inlineNodes.ts`) also build their regexes from, so every surface agrees on what is a tag. The result is a deduplicated array without the `#`.
+`core/src/tags.ts` exports `extractTags(data, body)`. Frontmatter tags go through `parseList` and `normalizeTag` from `core/src/schema/coerce.ts`. Inline tags use `INLINE_TAG_REGEX` on the masked body. Its name pattern is `TAG_NAME_SRC`, which the editor's tag tint (`TAG_RE` in `livePreview/patterns.ts`), the reader's tag spans (`app/src/bases/markdown.ts`, which table cells render through too, by way of `cellBlockRender.ts`) and the flashcard field editor (`milkdown/inlineNodes.ts`) also build their regexes from, so every surface agrees on what is a tag. The result is a deduplicated array without the `#`.
 
 ### Resolution
 

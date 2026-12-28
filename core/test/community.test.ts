@@ -1,6 +1,5 @@
 import { test, expect } from 'bun:test'
 import {
-    detectCommunities,
     detectCommunityHierarchy,
     communityLevelsFor,
 } from '../src/community'
@@ -15,7 +14,7 @@ test('two disconnected triangles → two communities', () => {
         ['y', 'z'],
         ['z', 'x'],
     ].map(([from, to]) => ({ from, to }))
-    const m = detectCommunities(nodes, edges)
+    const m = detectCommunityHierarchy(nodes, edges)
     expect(m.get('a')!.community).toBe(m.get('b')!.community)
     expect(m.get('a')!.community).toBe(m.get('c')!.community)
     expect(m.get('x')!.community).toBe(m.get('y')!.community)
@@ -29,18 +28,18 @@ test('deterministic across runs', () => {
         ['b', 'c'],
         ['c', 'd'],
     ].map(([from, to]) => ({ from, to }))
-    const a = JSON.stringify([...detectCommunities(nodes, edges)])
-    const b = JSON.stringify([...detectCommunities(nodes, edges)])
+    const a = JSON.stringify([...detectCommunityHierarchy(nodes, edges)])
+    const b = JSON.stringify([...detectCommunityHierarchy(nodes, edges)])
     expect(a).toBe(b)
 })
 
 test('isolated node gets its own community + self label', () => {
-    const m = detectCommunities([{ id: 'lonely', label: 'Lonely' }], [])
+    const m = detectCommunityHierarchy([{ id: 'lonely', label: 'Lonely' }], [])
     expect(m.get('lonely')!.label).toBe('Lonely')
 })
 
 test('empty graph → empty map', () => {
-    expect(detectCommunities([], []).size).toBe(0)
+    expect(detectCommunityHierarchy([], []).size).toBe(0)
 })
 
 test("a cluster is named by the note its members link to, not a short-titled leaf", () => {
@@ -51,12 +50,12 @@ test("a cluster is named by the note its members link to, not a short-titled lea
         label: id.toUpperCase(),
     }))
     const edges = ['l1', 'l2', 'l3'].map(from => ({ from, to: 'hub' }))
-    const m = detectCommunities(nodes, edges)
+    const m = detectCommunityHierarchy(nodes, edges)
     for (const id of ['hub', 'l1', 'l2', 'l3'])
         expect(m.get(id)!.label).toBe('HUB')
 })
 
-test('a tag member names its community end-to-end (detectCommunities carries `kind`)', () => {
+test('a tag member names its community end-to-end (the hierarchy carries `kind`)', () => {
     const nodes = [
         { id: 'tag:books', label: '#books', kind: 'tag' },
         ...Array.from({ length: 10 }, (_, i) => ({
@@ -69,7 +68,7 @@ test('a tag member names its community end-to-end (detectCommunities carries `ki
         from: `n${i}`,
         to: 'tag:books',
     }))
-    const m = detectCommunities(nodes, edges)
+    const m = detectCommunityHierarchy(nodes, edges)
     expect(m.get('n0')!.label).toBe('#books')
 })
 
@@ -155,7 +154,7 @@ const SUPERS = [
     [60, 50, 45, 40],
 ]
 
-test('a big graph gets nested levels; the flat API is the finest one', () => {
+test('a big graph gets nested levels; the flat fields are the finest one', () => {
     const { nodes, edges } = twoLevelGraph(SUPERS)
     expect(nodes.length).toBeGreaterThanOrEqual(360) // enough to earn 2+ levels
     const h = detectCommunityHierarchy(nodes, edges)
@@ -168,8 +167,8 @@ test('a big graph gets nested levels; the flat API is the finest one', () => {
         expect(a.path[a.path.length - 1]).toBe(a.community)
         expect(a.labels[a.labels.length - 1]).toBe(a.label)
     }
-    // Same finest level as the flat API returns.
-    const flat = detectCommunities(nodes, edges)
+    // Same finest level with no coarser levels above it.
+    const flat = detectCommunityHierarchy(nodes, edges, { levels: 1 })
     for (const [id, a] of h) expect(flat.get(id)!.community).toBe(a.community)
 })
 

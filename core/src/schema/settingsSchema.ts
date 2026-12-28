@@ -1028,7 +1028,7 @@ export const SETTINGS_SCHEMA: Schema = {
                                 allowPrefixes: ['daily-note:', 'mod:'],
                             },
                         },
-                        doc: 'Multiple commands to run in sequence (alternative to command: field). Use command: OR commands:, not both.',
+                        doc: 'Fallback list of commands (alternative to command: field): the button runs the first one that resolves. Use command: OR commands:, not both.',
                     },
                     icon: {
                         type: 'icon',
@@ -1076,7 +1076,7 @@ export const SETTINGS_SCHEMA: Schema = {
                                 allowPrefixes: ['daily-note:', 'mod:'],
                             },
                         },
-                        doc: 'Multiple commands to run in sequence (alternative to command: field). Use command: OR commands:, not both.',
+                        doc: 'Fallback list of commands (alternative to command: field): the button runs the first one that resolves. Use command: OR commands:, not both.',
                     },
                     icon: {
                         type: 'icon',
@@ -1124,7 +1124,7 @@ export const SETTINGS_SCHEMA: Schema = {
                                 },
                                 where: {
                                     type: 'string',
-                                    doc: 'A Bases filter expression, e.g. status == "reading" or date(due) <= today().',
+                                    doc: 'A Bases filter expression, e.g. status == "reading" or due <= today().',
                                 },
                             },
                         },

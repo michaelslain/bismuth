@@ -9,8 +9,10 @@ import {
     lstatSync,
     readlinkSync,
     symlinkSync,
+    chmodSync,
+    readdirSync,
 } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import {
     ensureBismuthInstalled,
     getBismuthStatus,
@@ -18,9 +20,12 @@ import {
     isOurCliLink,
     findOurLinks,
     claudeMcpAddArgs,
+    refusedHomeReason,
     LEGACY_SKILL_IDS,
     type InstallIO,
 } from '../src/bismuthInstall'
+import { BISMUTH_DAEMON_UNIT, serviceUnitPath } from '../src/serviceUnit'
+import { SPAWN_TIMEOUT_MS } from './spawnBudget'
 
 // A fully-faked InstallIO so we exercise the version-gated decision logic without touching
 // the real filesystem / ~/.claude.json. `calls` records the effectful operations performed.
@@ -439,3 +444,268 @@ test('findOurLinks finds our links across dirs and skips a .bismuth-dev one', ()
         rmSync(root, { recursive: true, force: true })
     }
 })
+
+// --- the machine folder: real install and uninstall, in a child whose HOME is a temp dir --------
+
+const MODULE = join(import.meta.dir, '..', 'src', 'bismuthInstall.ts')
+
+function put(path: string, text: string): void {
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, text)
+}
+
+/** A temp root holding a fake home, an install source, and stand-ins for the programs install and
+ *  uninstall run, which log their arguments. */
+function sandbox() {
+    const root = tempDir('bismuth-machine-')
+    const user = join(root, 'user')
+    const log = join(root, 'log')
+    mkdirSync(user)
+    put(log, '')
+    for (const name of ['claude', 'systemctl', 'launchctl']) {
+        const stub = join(root, 'stubs', name)
+        put(stub, `#!/bin/sh\necho "${name} $*" >> '${log}'\n[ "$2" != get ]\n`)
+        chmodSync(stub, 0o755)
+    }
+    put(join(root, 'src', 'bin', 'bismuth'), 'cli')
+    put(join(root, 'src', 'bin', 'bismuth-mcp'), 'mcp')
+    put(join(root, 'src', 'docs', 'a.md'), 'docs')
+    return { root, user, src: join(root, 'src'), log: () => readFileSync(log, 'utf8') }
+}
+
+/** Runs `body` in a process of its own, since homedir() is fixed when a process starts. `m` is the
+ *  module under test, linking only inside the fake home: /usr/local/bin is the machine's. */
+async function inSandbox(box: ReturnType<typeof sandbox>, body: string, override?: string): Promise<any> {
+    const script = `
+        const m = await import(${JSON.stringify(MODULE)})
+        m.LINK_DIRS.splice(0, m.LINK_DIRS.length, ${JSON.stringify(join(box.user, '.local', 'bin'))})
+        const src = ${JSON.stringify(box.src)}
+        ${body}
+    `
+    // Bun's transpiler cache would otherwise appear in the fake home.
+    const env: Record<string, string> = {
+        HOME: box.user,
+        PATH: `${join(box.root, 'stubs')}:/usr/bin:/bin`,
+        BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0',
+    }
+    if (override !== undefined) env.BISMUTH_HOME = override
+    const proc = Bun.spawn([process.execPath, '-e', script], { cwd: box.root, env, stdout: 'pipe', stderr: 'pipe' })
+    const [out, err, code] = await Promise.all([
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+        proc.exited,
+    ])
+    expect([code, err]).toEqual([0, ''])
+    return JSON.parse(out)
+}
+
+/** Every entry under `dir` with its contents or link target. */
+function snapshot(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true })
+        .flatMap(e => {
+            const p = join(dir, e.name)
+            if (e.isSymbolicLink()) return [`${p} -> ${readlinkSync(p)}`]
+            return e.isDirectory() ? [`${p}/`, ...snapshot(p)] : [`${p}: ${readFileSync(p, 'utf8')}`]
+        })
+        .sort()
+}
+
+/** A home with an install of its own: files, the CLI link, a skill link and the daemon's unit. */
+function seedOwnInstall(user: string): void {
+    const own = join(user, '.bismuth')
+    put(join(own, '.version'), 'own')
+    put(join(own, 'bin', 'bismuth'), 'own cli')
+    put(join(own, 'docs', 'own.md'), 'own docs')
+    put(join(own, 'models', 'model'), 'weights')
+    mkdirSync(join(user, '.local', 'bin'), { recursive: true })
+    symlinkSync(join(own, 'bin', 'bismuth'), join(user, '.local', 'bin', 'bismuth'))
+    mkdirSync(join(user, '.claude', 'skills'), { recursive: true })
+    symlinkSync(join(own, 'skills', LEGACY_SKILL_IDS[0]), join(user, '.claude', 'skills', LEGACY_SKILL_IDS[0]))
+    put(serviceUnitPath(process.platform, user, BISMUTH_DAEMON_UNIT)!, 'unit')
+}
+
+const INSTALL_THEN_UNINSTALL = `
+    const { existsSync } = await import('node:fs')
+    const at = p => process.env.BISMUTH_HOME + '/' + p
+    const first = await m.ensureBismuthInstalled(src, undefined, { registerWith: ['all'] })
+    const files = ['bin/bismuth', 'bin/bismuth-mcp', 'docs/a.md', '.version'].map(p => existsSync(at(p)))
+    const second = await m.ensureBismuthInstalled(src)
+    const gone = await m.uninstallBismuth()
+    console.log(JSON.stringify({ actions: [first.action, second.action], files, gone }))
+`
+
+const posixTest = test.skipIf(process.platform === 'win32')
+
+posixTest(
+    'with BISMUTH_HOME set, install and uninstall touch only that folder',
+    async () => {
+        const box = sandbox()
+        seedOwnInstall(box.user)
+        const before = snapshot(box.user)
+        const moved = join(box.root, 'moved', '.bismuth')
+        const got = await inSandbox(box, INSTALL_THEN_UNINSTALL, moved)
+        expect(got.actions).toEqual(['installed', 'up-to-date'])
+        expect(got.files).toEqual([true, true, true, true])
+        expect(got.gone).toEqual({ removed: true, warnings: [] })
+        expect(existsSync(moved)).toBe(false)
+        expect(snapshot(box.user)).toEqual(before)
+        expect(box.log()).not.toMatch(/mcp (add|remove)|systemctl|launchctl/)
+    },
+    SPAWN_TIMEOUT_MS,
+)
+
+posixTest(
+    'a moved folder that is not named .bismuth keeps its other files',
+    async () => {
+        const box = sandbox()
+        const moved = join(box.root, 'notes')
+        put(join(moved, 'mine.md'), 'mine')
+        put(join(moved, 'docs', 'mine.md'), 'mine too')
+        const got = await inSandbox(box, INSTALL_THEN_UNINSTALL, moved)
+        expect(got.gone.warnings).toEqual([expect.stringContaining('left in place')])
+        expect(readFileSync(join(moved, 'mine.md'), 'utf8')).toBe('mine')
+        expect(readFileSync(join(moved, 'docs', 'mine.md'), 'utf8')).toBe('mine too')
+        expect(['bin/bismuth', 'bin/bismuth-mcp', '.version'].map(p => existsSync(join(moved, p)))).toEqual([
+            false,
+            false,
+            false,
+        ])
+        // what the uninstall left is Bismuth's own: it installs again
+        const again = await inSandbox(box, INSTALL_THEN_UNINSTALL, moved)
+        expect(again.actions).toEqual(['installed', 'up-to-date'])
+    },
+    SPAWN_TIMEOUT_MS,
+)
+
+posixTest(
+    'a moved folder with a file of its own under a name install writes is refused',
+    async () => {
+        const box = sandbox()
+        const moved = join(box.root, 'notes')
+        put(join(moved, 'docs', 'a.md'), 'mine')
+        const got = await inSandbox(box, INSTALL_THEN_UNINSTALL, moved)
+        expect(got.actions).toEqual(['refused', 'refused'])
+        expect(readFileSync(join(moved, 'docs', 'a.md'), 'utf8')).toBe('mine')
+    },
+    SPAWN_TIMEOUT_MS,
+)
+
+posixTest(
+    'a shared folder with files Bismuth did not write keeps every one through install and uninstall',
+    async () => {
+        for (const own of ['bin/bismuth', '.version']) {
+            const box = sandbox()
+            const moved = join(box.root, 'notes')
+            put(join(moved, own), 'mine')
+            const before = snapshot(moved)
+            const got = await inSandbox(box, INSTALL_THEN_UNINSTALL, moved)
+            expect(got.actions).toEqual(['refused', 'refused'])
+            expect(got.gone.removed).toBe(false)
+            expect(snapshot(moved)).toEqual(before)
+        }
+    },
+    SPAWN_TIMEOUT_MS,
+)
+
+posixTest(
+    'a file put in a shared folder after the uninstall is not written over by the next install',
+    async () => {
+        const box = sandbox()
+        const moved = join(box.root, 'notes')
+        await inSandbox(box, INSTALL_THEN_UNINSTALL, moved)
+        put(join(moved, 'bin', 'bismuth'), 'mine')
+        const before = snapshot(moved)
+        const got = await inSandbox(box, INSTALL_THEN_UNINSTALL, moved)
+        expect(got.actions).toEqual(['refused', 'refused'])
+        expect(snapshot(join(moved, 'bin'))).toEqual(before.filter(l => l.startsWith(join(moved, 'bin') + '/') && !l.endsWith('bin/')))
+    },
+    SPAWN_TIMEOUT_MS,
+)
+
+posixTest(
+    'a link named .bismuth to a folder of another name keeps what that folder holds',
+    async () => {
+        const box = sandbox()
+        const project = join(box.root, 'project')
+        put(join(project, 'docs', 'mine.md'), 'mine')
+        mkdirSync(join(box.root, 'x'))
+        symlinkSync(project, join(box.root, 'x', '.bismuth'))
+        const got = await inSandbox(box, INSTALL_THEN_UNINSTALL, join(box.root, 'x', '.bismuth'))
+        expect(got.actions).toEqual(['installed', 'up-to-date'])
+        expect(readFileSync(join(project, 'docs', 'mine.md'), 'utf8')).toBe('mine')
+    },
+    SPAWN_TIMEOUT_MS,
+)
+
+posixTest(
+    'with BISMUTH_HOME on the home folder or a relative path, nothing is written or removed',
+    async () => {
+        for (const value of ['home', 'relative']) {
+            const box = sandbox()
+            seedOwnInstall(box.user)
+            put(join(box.user, 'docs', 'mine.md'), 'mine')
+            const before = snapshot(box.user)
+            const got = await inSandbox(box, INSTALL_THEN_UNINSTALL, value === 'home' ? box.user : 'user')
+            expect(got.actions).toEqual(['refused', 'refused'])
+            expect(got.gone.removed).toBe(false)
+            expect(snapshot(box.user)).toEqual(before)
+        }
+    },
+    SPAWN_TIMEOUT_MS,
+)
+
+posixTest(
+    'BISMUTH_HOME naming ~/.bismuth through a link is the machine folder itself, not a moved one',
+    async () => {
+        const box = sandbox()
+        symlinkSync(box.user, join(box.root, 'alias'))
+        const got = await inSandbox(box, INSTALL_THEN_UNINSTALL, join(box.root, 'alias', '.bismuth'))
+        expect(got.actions).toEqual(['installed', 'up-to-date'])
+        expect(box.log()).toMatch(/mcp add/)
+        expect(got.gone.removed).toBe(true)
+        expect(existsSync(join(box.user, '.local', 'bin', 'bismuth'))).toBe(false)
+    },
+    SPAWN_TIMEOUT_MS,
+)
+
+test('refusedHomeReason refuses the root, the home folder, what holds it, and a relative path', () => {
+    const root = tempDir('bismuth-refused-')
+    const user = join(root, 'people', 'me')
+    mkdirSync(user, { recursive: true })
+    symlinkSync(user, join(root, 'alias'))
+    for (const dir of ['/', user, `${user}/`, join(root, 'people'), root, join(root, 'alias'), '.bismuth', '.'])
+        expect(refusedHomeReason(dir, user)).not.toBeNull()
+    for (const dir of [join(user, '.bismuth'), join(root, 'people', 'me-too'), join(root, 'elsewhere')])
+        expect(refusedHomeReason(dir, user)).toBeNull()
+})
+
+posixTest(
+    'with no BISMUTH_HOME, install and uninstall use ~/.bismuth, the CLI link and the registration',
+    async () => {
+        const box = sandbox()
+        const own = join(box.user, '.bismuth')
+        const link = join(box.user, '.local', 'bin', 'bismuth')
+        const got = await inSandbox(
+            box,
+            `
+            const { readlinkSync, existsSync } = await import('node:fs')
+            const first = await m.ensureBismuthInstalled(src)
+            const linked = readlinkSync(${JSON.stringify(link)})
+            const files = ['bin/bismuth', 'docs/a.md', '.version'].map(p => existsSync(${JSON.stringify(own)} + '/' + p))
+            const gone = await m.uninstallBismuth()
+            console.log(JSON.stringify({ action: first.action, linked, files, gone }))
+        `,
+        )
+        expect(got.action).toBe('installed')
+        expect(got.linked).toBe(join(own, 'bin', 'bismuth'))
+        expect(got.files).toEqual([true, true, true])
+        expect(got.gone.removed).toBe(true)
+        expect(existsSync(own)).toBe(false)
+        expect(lstatSync(link, { throwIfNoEntry: false })).toBeUndefined()
+        expect(box.log()).toContain(
+            `claude mcp add -s user bismuth -e BISMUTH_DOCS_DIR=${join(own, 'docs')} -e BISMUTH_CLI=${join(own, 'bin', 'bismuth')} -- ${join(own, 'bin', 'bismuth-mcp')}`,
+        )
+        expect(box.log()).toContain('claude mcp remove -s user bismuth')
+    },
+    SPAWN_TIMEOUT_MS,
+)

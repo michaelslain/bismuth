@@ -1,15 +1,18 @@
 // The write half of the task edit modal: which fields changed, the status / patch / move writes
 // that follow, and an undoable delete. Framework-free (only `api` + the task write seams) so the
-// branching between a task LINE and a STORED row is unit-tested without a DOM.
+// branching between a task LINE and a STORED row is unit-tested without a DOM. Every write to a
+// line finds it by the words the row holds, since the note may have changed under the open modal.
 import { api } from '../api'
 import type { Row } from '../../../core/src/bases/types'
 import type { TaskStatus } from '../../../core/src/tasks'
 import { statusFromChar, statusToChar } from '../../../core/src/taskReorder'
-import { leadingWidth, removeTaskItem } from '../../../core/src/taskEdit'
+import { leadingWidth, removeTaskItem, updateTaskLineFields } from '../../../core/src/taskEdit'
+import { applyTaskToggle } from '../../../core/src/taskStatus'
 import { todayISO } from '../../../core/src/dates'
 import { restoreRowAt } from './restoreRow'
 import { isProblemRow, setStoredTaskStatus, storedNote } from './taskWrite'
 import { saveStoredTask, storedTarget } from './baseTaskWrites'
+import { changeLine, noteTaskLine, pickAt, pickOf, rewrite, rewriteNoteTask, type LinePick } from './taskCancel'
 import {
     patchedNote,
     updateTask,
@@ -80,41 +83,91 @@ async function writeStoredStatus(
     await saveStoredTask(api, target, setStoredTaskStatus(patched, statusFromChar(statusChar), todayISO()))
 }
 
-/** A line task's move and status change. A status write reorders the note and may add a line, so
- *  it goes last; after a move it lands on the line the block now has in the destination. */
-async function moveAndSetStatus(
+/** Move a line task to the note `to` names, and resolve to the row it is there. The route goes by
+ *  line number, so the line is found just before, and it refuses a line that reads something else by then.
+ *  `follow`: more is to be written to the task, so it has to be found where it lands. `moved` hears of
+ *  the move before that, with a row no line reads like, so a task lost there is never guessed at. */
+async function moveNoteTask(
     row: Row,
-    initial: TaskEditFields,
+    to: string,
+    follow: boolean,
+    moved: (lost: Row) => void,
+): Promise<Row> {
+    const path = row.file.path
+    const text = await api.read(path)
+    const line = noteTaskLine(text, pickOf(row))
+    const head = text.split(/\r?\n/)[line]
+    const dest = await moveTask({ ...row, note: { ...row.note, line, raw: head } }, to)
+    if (!follow) return row
+    const lost = { ...row.note, raw: '\n' }
+    moved({ ...row, twin: undefined, file: { ...row.file, path: dest }, note: lost })
+    // The move appends the block, so its head is the last line with this text.
+    const landed = dest === path ? text : await api.read(dest)
+    const there = pickAt(landed, dest === path ? line : landed.split(/\r?\n/).lastIndexOf(head))
+    if (!there) throw new Error('the moved task was not found')
+    return { ...rowAt(row, there), file: { ...row.file, path: dest } }
+}
+
+/** `row` standing at `pick`. */
+const rowAt = (row: Row, { line, raw, twin }: LinePick): Row => ({
+    ...row,
+    twin,
+    note: { ...row.note, line, raw },
+})
+
+/** Where a save that failed partway left the row's task and what it had written by then, so the next
+ *  save of the same row goes on from there. */
+const leftAt = new WeakMap<Row, { task: Row; saved: TaskEditFields }>()
+
+/** A line task's new fields, then its move, then its status. With no move the fields and status are
+ *  one write. The fields go in before the move, so a move that ends badly has not lost them; the
+ *  status goes on last: it reorders the note and may add a line. */
+async function saveLineTask(
+    row: Row,
+    patch: TaskPatch,
+    saved: TaskEditFields,
     next: TaskEditFields,
 ): Promise<void> {
-    let path = row.file.path
-    let line = row.note.line as number
-    const setStatus = next.statusChar !== initial.statusChar
-    if (next.destPath !== initial.destPath) {
-        const head = setStatus
-            ? (await api.read(path)).split(/\r?\n/)[line]
-            : undefined
-        const dest = await moveTask(row, next.destPath)
-        if (head !== undefined && dest !== path) {
-            path = dest
-            // The move appends the block, so its head is the last line with this text.
-            line = (await api.read(path)).split(/\r?\n/).lastIndexOf(head)
-            if (line < 0) throw new Error('the moved task was not found')
+    const status = next.statusChar === saved.statusChar ? undefined : next.statusChar
+    const today = todayISO()
+    let task = leftAt.get(row)?.task ?? row
+    let fieldsOwed = Object.keys(patch).length > 0
+    if (next.destPath !== saved.destPath) {
+        const { statusChar, destPath } = saved
+        if (fieldsOwed) {
+            const done = await rewriteNoteTask(task.file.path, pickOf(task), (text, at) => ({
+                after: changeLine(text, at, l => updateTaskLineFields(l, patch)),
+                at,
+            }))
+            const there = pickAt(done.after, done.at)
+            if (there) task = rowAt(task, there)
+            leftAt.set(row, { task, saved: { ...next, statusChar, destPath } })
+            fieldsOwed = false
         }
+        task = await moveNoteTask(task, next.destPath, status !== undefined, lost =>
+            leftAt.set(row, { task: lost, saved: { ...next, statusChar } }),
+        )
+        leftAt.set(row, { task, saved: { ...next, statusChar } })
     }
-    if (setStatus) await api.toggleTask(path, line, next.statusChar)
+    if (fieldsOwed || status !== undefined)
+        await rewriteNoteTask(task.file.path, pickOf(task), (text, at) => {
+            const edited = fieldsOwed ? changeLine(text, at, l => updateTaskLineFields(l, patch)) : text
+            return { after: status === undefined ? edited : applyTaskToggle(edited, at, status, today) }
+        })
+    leftAt.delete(row)
 }
 
 /** Write only what differs between `initial` and `next`. A stored row: one write of the
- *  whole row. A line task: the field patch, then the move, then the status. Rejects on a write
- *  failure; the caller toasts it. */
+ *  whole row. A line task: the fields, the move, then the status. Rejects on a write failure; the
+ *  caller toasts it, and the next save of the row writes what differs from what got through. */
 export async function saveTaskEdit(
     row: Row,
-    initial: TaskEditFields,
+    opened: TaskEditFields,
     next: TaskEditFields,
     opts: { categoryField: string },
 ): Promise<void> {
     if (isProblemRow(row)) throw new Error('task is not editable')
+    const initial = leftAt.get(row)?.saved ?? opened
     const patch: TaskPatch = {}
     if (next.description !== initial.description)
         patch.description = next.description
@@ -123,12 +176,11 @@ export async function saveTaskEdit(
     if (next.priority !== initial.priority) patch.priority = next.priority
     if (!isLine(row) && next.category !== initial.category)
         patch.category = next.category || null
-    if (!isLine(row) && next.statusChar !== initial.statusChar)
+    if (isLine(row)) return saveLineTask(row, patch, initial, next)
+    if (next.statusChar !== initial.statusChar)
         return writeStoredStatus(row, patch, next.statusChar, opts)
     if (Object.keys(patch).length)
         await updateTask(row, patch, { categoryField: opts.categoryField })
-
-    if (isLine(row)) await moveAndSetStatus(row, initial, next)
 }
 
 /** Put a removed task block back into `content`, verbatim. `anchor` is the line that sat directly
@@ -176,25 +228,23 @@ export async function deleteTaskUndoable(
 ): Promise<() => Promise<void>> {
     if (isProblemRow(row)) throw new Error('task is not editable')
     const path = row.file.path
-    let restore: () => Promise<void>
     if (isLine(row)) {
-        const line = row.note.line as number
-        const before = await api.read(path)
-        const { removed } = removeTaskItem(before, line)
-        const anchor = before.split(/\r?\n/)[line - 1]
-        restore = async () => {
-            await api.write(
-                path,
-                reinsertTaskBlock(await api.read(path), removed, line, anchor),
-            )
-        }
-    } else {
-        const note = { ...storedNote(row) }
-        const index = row.index!
-        restore = async () => {
-            await restoreRowAt(path, note, index)
+        const { removed, at, anchor } = await rewriteNoteTask(
+            path,
+            pickOf(row),
+            (before, at) => {
+                const { content, removed } = removeTaskItem(before, at)
+                return { after: content, removed, at, anchor: before.split(/\r?\n/)[at - 1] }
+            },
+        )
+        return async () => {
+            await rewrite(path, text => ({ after: reinsertTaskBlock(text, removed, at, anchor) }))
         }
     }
+    const note = { ...storedNote(row) }
+    const index = row.index!
     await deleteTask(row)
-    return restore
+    return async () => {
+        await restoreRowAt(path, note, index)
+    }
 }

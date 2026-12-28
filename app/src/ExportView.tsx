@@ -317,6 +317,7 @@ export function ExportView(props: {
                 calSpan(),
                 calStart(),
                 settings.calendar.weekStartsOnMonday,
+                settings.calendar.militaryTime,
                 includeFrontmatter(),
                 showMarkdownSyntax(),
                 pdfFontSize(),

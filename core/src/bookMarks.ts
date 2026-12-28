@@ -2,6 +2,7 @@
 // Highlights inside a page's transcript: a marked span is `==text==` in the companion note's
 // transcript block, so search and notes see it. Pure string work, no node imports (the iPad's
 // in-process core loads this file).
+import { escapeRegExp } from './escapeRegExp'
 import type { TextLine } from './visionOcr'
 
 const START = '<!-- bismuth:transcript:start -->'
@@ -78,7 +79,6 @@ export function marksIn(text: string): string[] {
     return spansOf(text).map(s => s.inner)
 }
 
-const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** Wrap the first unmarked occurrence of each quote in `==…==`; a quote not found is skipped.
  *  Whitespace in the quote matches any whitespace run (text mode lays a lone newline out as a
@@ -91,7 +91,7 @@ export function addMarks(companionText: string, page: number, quotes: string[]):
         const words = quote.trim().split(/\s+/).filter(Boolean)
         if (words.length === 0) continue
         const spans = spansOf(text)
-        const re = new RegExp(words.map(escapeRe).join('\\s+'), 'g')
+        const re = new RegExp(words.map(escapeRegExp).join('\\s+'), 'g')
         let hit: { at: number; len: number } | null = null
         for (let m = re.exec(text); m; m = re.exec(text)) {
             const at = m.index

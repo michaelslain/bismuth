@@ -131,11 +131,6 @@ export function GraphView(props: {
     // graph read as one surface — the graph lights up the set of matching notes, not just one.
     // Undefined/null = not driven (the FIND panel owns matches).
     searchMatchIds?: readonly string[] | null
-    // Fired at the end of EVERY frame this renderer draws, with the node count drawn that frame
-    // (any count, including zero). General-purpose instrumentation; not currently wired by App —
-    // the boot splash gates on the app shell's own first paint (see App.tsx's bootGate wiring),
-    // not the graph's, so the graph is free to keep rasterizing after the splash is gone.
-    onPaint?: (nodeCount: number) => void
     // The full (un-mode-filtered) vault+memory graph, used ONLY as a `community`/`communityPath`
     // lookup for LOCAL mode's own layout settle (see localLaidOut below) — never rendered. `props.graph`
     // in local mode is `displayGraph.ts`'s `localSubgraph()` result, which deliberately STRIPS those
@@ -383,7 +378,6 @@ export function GraphView(props: {
             bloomSink.last = field
             bloomSink.current?.(field)
         })
-        if (props.onPaint) renderer.setPaintCallback(props.onPaint)
         renderer.setConfig(buildConfig())
         if (lastGraph) renderGraphNow(rendererGraph())
         renderer.setActiveFile(

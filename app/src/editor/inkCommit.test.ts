@@ -1,6 +1,6 @@
 // app/src/editor/inkCommit.test.ts
 //
-// planCommit is the whole "a stroke becomes markdown" step, and it is pure text-to-text, so
+// planCommitStrokes is the whole "a stroke becomes markdown" step, and it is pure text-to-text, so
 // everything that matters about it can be pinned headlessly: which fence a piece lands in,
 // WHERE inside that fence it lands (the coordinate rebasing that makes ink follow its text),
 // and that the prose comes back byte-identical when the fences are stripped again.
@@ -11,7 +11,6 @@
 import { describe, expect, test } from 'bun:test'
 import {
     DEFAULT_STANDALONE_PAD,
-    planCommit,
     planCommitStrokes,
     planErase,
     planReorder,
@@ -92,7 +91,7 @@ const edited = (...args: Parameters<typeof planStrokeEdit>): string =>
     applied(planStrokeEdit(...args))
 
 /** Strip every ```draw fence back out, bottom-up so earlier line numbers stay valid. What
- *  survives is what planCommit promised not to touch. */
+ *  survives is what planCommitStrokes promised not to touch. */
 function stripFences(text: string): string {
     let out = text
     for (;;) {
@@ -102,25 +101,25 @@ function stripFences(text: string): string {
     }
 }
 
-describe('planCommit — which fence a piece lands in', () => {
+describe('planCommitStrokes — which fence a piece lands in', () => {
     test('a stroke inside one block creates one fence attached to it', () => {
-        const out = planCommit(doc, pen([10, 20, 180, 20, 40, 180]), seams)
+        const out = planCommitStrokes(doc, [pen([10, 20, 180, 20, 40, 180])], seams)
         const blocks = scanDrawBlocks(out)
         expect(blocks).toHaveLength(1)
         expect(blocks[0].attachedToLine).toBe(1)
     })
 
     test('a stroke crossing a seam writes two fences', () => {
-        const out = planCommit(doc, pen([10, 50, 180, 10, 150, 180]), seams)
+        const out = planCommitStrokes(doc, [pen([10, 50, 180, 10, 150, 180])], seams)
         expect(scanDrawBlocks(out)).toHaveLength(2)
     })
 
     // The line-shift trap: inserting a fence for the FIRST block adds three lines, so the second
-    // block's `afterLine` of 3 no longer points at "Second paragraph." planCommit writes
+    // block's `afterLine` of 3 no longer points at "Second paragraph." planCommitStrokes writes
     // bottom-up for exactly this reason. Checking only the fence COUNT is not enough here — this
     // pins that each fence hangs off the right prose line.
     test('both fences attach to the prose line they belong to, not a shifted one', () => {
-        const out = planCommit(doc, pen([10, 50, 180, 10, 150, 180]), seams)
+        const out = planCommitStrokes(doc, [pen([10, 50, 180, 10, 150, 180])], seams)
         const lines = out.split('\n')
         const blocks = scanDrawBlocks(out)
         expect(blocks.map(b => b.attachedToLine)).toEqual([1, 6])
@@ -131,7 +130,7 @@ describe('planCommit — which fence a piece lands in', () => {
     test('committing twice into the same block appends rather than replaces', () => {
         const a = pen([10, 20, 180, 20, 40, 180])
         const b = pen([30, 20, 180, 40, 40, 180])
-        const out = planCommit(planCommit(doc, a, seams), b, seams)
+        const out = planCommitStrokes(planCommitStrokes(doc, [a], seams), [b], seams)
         const blocks = scanDrawBlocks(out)
         expect(blocks).toHaveLength(1)
         expect(blocks[0].strokes).toHaveLength(2)
@@ -141,7 +140,7 @@ describe('planCommit — which fence a piece lands in', () => {
     })
 
     test('a stroke below every seam lands in a standalone fence at the end', () => {
-        const out = planCommit(doc, pen([10, 400, 180, 20, 430, 180]), seams)
+        const out = planCommitStrokes(doc, [pen([10, 400, 180, 20, 430, 180])], seams)
         const blocks = scanDrawBlocks(out)
         expect(blocks).toHaveLength(1)
         expect(blocks[0].attachedToLine).toBeNull()
@@ -149,17 +148,17 @@ describe('planCommit — which fence a piece lands in', () => {
     })
 
     test('with no seams at all everything is the trailing band', () => {
-        const out = planCommit(doc, pen([10, 20, 180, 20, 40, 180]), [])
+        const out = planCommitStrokes(doc, [pen([10, 20, 180, 20, 40, 180])], [])
         expect(scanDrawBlocks(out)).toHaveLength(1)
     })
 
-    // A composed contract rather than a single branch: planCommit's own length guard is an early
+    // A composed contract rather than a single branch: planCommitStrokes's own length guard is an early
     // out, and splitStrokeAtSeams independently drops any piece left with fewer than two points.
     // Removing EITHER leaves this passing; removing both does not. Pinned anyway, because "a
     // stray tap must not edit the note" is the behaviour, not the branch.
     test('a stroke with fewer than two points writes nothing', () => {
-        expect(planCommit(doc, pen([10, 20, 180]), seams)).toBe(doc)
-        expect(planCommit(doc, pen([]), seams)).toBe(doc)
+        expect(planCommitStrokes(doc, [pen([10, 20, 180])], seams)).toBe(doc)
+        expect(planCommitStrokes(doc, [pen([])], seams)).toBe(doc)
     })
 
     // A whole debounced drawing session goes in as ONE call, and every stroke in it was measured
@@ -214,7 +213,7 @@ describe('planCommit — which fence a piece lands in', () => {
 // insertion point from an already-mutated document, so each stroke created a fence of its own
 // and was independently re-normalized. Five strokes forming a house came out as five drawings
 // reserving 500px for 160px of ink. Everything below is that case.
-describe('planCommit — a multi-stroke drawing in blank space', () => {
+describe('planCommitStrokes — a multi-stroke drawing in blank space', () => {
     const sketch = [
         pen([100, 400, 180, 200, 400, 180]),
         pen([100, 480, 180, 200, 480, 180]),
@@ -315,7 +314,7 @@ const bottom = (s: Stroke) => Math.max(...ys(s))
 const absolute = (stored: number, seam: Seam) =>
     (stored + seam.origin!) / seam.scale!
 
-describe('planCommit — a stroke cut at a seam stays contiguous', () => {
+describe('planCommitStrokes — a stroke cut at a seam stays contiguous', () => {
     const cut = () => planCommitStrokes(cutDoc, [vert(5, 205)], cutSeams)
 
     test('the continuation stores its offset from the SEAM, not from a pad', () => {
@@ -475,7 +474,7 @@ function withDrawingBand(
     ]
 }
 
-describe('planCommit — a second session extends the drawing already there', () => {
+describe('planCommitStrokes — a second session extends the drawing already there', () => {
     // Where the widget lands: the first session is ANCHORED to the paragraph's own bottom edge
     // and its fence is written directly after that paragraph with no blank line between, so the
     // widget top IS the seam. `the first fence really does start at the seam` below pins that,
@@ -578,26 +577,26 @@ describe('planCommit — a second session extends the drawing already there', ()
     })
 })
 
-describe('planCommit — where inside the fence the ink lands', () => {
+describe('planCommitStrokes — where inside the fence the ink lands', () => {
     // An attached fence stores its ink against the TOP of the block it decorates, in unscaled
     // pixels: `y * scale - origin`. Get either half wrong and the annotation walks away from its
     // words — down a line pitch every time the paragraph is typed into, or 37px every time the
     // pane is resized.
     test('scales y into pixels and re-bases against the block top', () => {
-        const out = planCommit(doc, pen([10, 20, 180, 20, 40, 180]), seams)
+        const out = planCommitStrokes(doc, [pen([10, 20, 180, 20, 40, 180])], seams)
         const [s] = scanDrawBlocks(out)[0].strokes
         expect(ys(s)).toEqual([20 * SCALE - 10, 40 * SCALE - 10])
     })
 
     test('leaves x in the logical column, unscaled by the anchor', () => {
-        const out = planCommit(doc, pen([10, 20, 180, 20, 40, 180]), seams)
+        const out = planCommitStrokes(doc, [pen([10, 20, 180, 20, 40, 180])], seams)
         expect(xs(scanDrawBlocks(out)[0].strokes[0])).toEqual([10, 20])
     })
 
     // A standalone band is on the uniform logical scale — a drawing with no text under it has
     // nothing to stay aligned with, so it should scale as a whole.
     test('an existing standalone fence stores in logical units against its widget top', () => {
-        const first = planCommit(doc, pen([10, 400, 180, 20, 430, 180]), seams)
+        const first = planCommitStrokes(doc, [pen([10, 400, 180, 20, 430, 180])], seams)
         const block = scanDrawBlocks(first)[0]
         const withDrawing: Seam[] = [
             ...seams,
@@ -609,9 +608,9 @@ describe('planCommit — where inside the fence the ink lands', () => {
                 standalone: true,
             },
         ]
-        const out = planCommit(
+        const out = planCommitStrokes(
             first,
-            pen([50, 350, 180, 60, 360, 180]),
+            [pen([50, 350, 180, 60, 360, 180])],
             withDrawing,
         )
         const blocks = scanDrawBlocks(out)
@@ -624,7 +623,7 @@ describe('planCommit — where inside the fence the ink lands', () => {
     // band's anchor, so the seam point reads as a different NUMBER in each fence — undoing each
     // band's own transform has to land both on the same absolute y.
     test('the two halves of a cut stroke meet at the seam once re-based', () => {
-        const out = planCommit(doc, pen([10, 50, 180, 10, 150, 180]), seams)
+        const out = planCommitStrokes(doc, [pen([10, 50, 180, 10, 150, 180])], seams)
         const [top, bottom] = scanDrawBlocks(out).map(b => b.strokes[0])
         const undo = (v: number, seam: Seam) =>
             (v + seam.origin!) / seam.scale!
@@ -638,7 +637,7 @@ describe('planCommit — where inside the fence the ink lands', () => {
     // this is the assertion that the drawing lands INSIDE the box the editor draws for it AND
     // at the y it was drawn at, which are two different ways to be wrong.
     test('a new standalone fence stores its offset below the boundary above', () => {
-        const out = planCommit(doc, pen([10, 400, 180, 20, 430, 180]), seams)
+        const out = planCommitStrokes(doc, [pen([10, 400, 180, 20, 430, 180])], seams)
         const [s] = scanDrawBlocks(out)[0].strokes
         expect(ys(s)).toEqual([400 - seams[1].y, 430 - seams[1].y])
         const h = standaloneHeight([s], DEFAULT_STANDALONE_PAD)
@@ -655,16 +654,16 @@ describe('planCommit — where inside the fence the ink lands', () => {
     // table below, the one case with no boundary to anchor to), and how far below a drawing a
     // new stroke still counts as part of it. Passing a different one has to move both.
     test('a caller-supplied pad is honoured where a pad is still used', () => {
-        const out = planCommit(doc, pen([10, 400, 180, 20, 430, 180]), [], 3)
+        const out = planCommitStrokes(doc, [pen([10, 400, 180, 20, 430, 180])], [], 3)
         expect(ys(scanDrawBlocks(out)[0].strokes[0])).toEqual([3, 33])
     })
 
     // inkCodec's zigzag varint is integer-only, so a fractional coordinate would round-trip to
-    // something else entirely. planCommit rounds before encoding so no caller can forget.
+    // something else entirely. planCommitStrokes rounds before encoding so no caller can forget.
     test('fractional capture coordinates round-trip losslessly', () => {
-        const out = planCommit(
+        const out = planCommitStrokes(
             doc,
-            pen([10.4, 20.6, 180.2, 20.5, 40.9, 179.7]),
+            [pen([10.4, 20.6, 180.2, 20.5, 40.9, 179.7])],
             seams,
         )
         const [s] = scanDrawBlocks(out)[0].strokes
@@ -680,7 +679,7 @@ describe('planCommit — where inside the fence the ink lands', () => {
             straight: true,
             pts: [10, 20, 255, 300, 40, 255],
         }
-        const [s] = scanDrawBlocks(planCommit(doc, hl, seams))[0].strokes
+        const [s] = scanDrawBlocks(planCommitStrokes(doc, [hl], seams))[0].strokes
         expect(s.t).toBe('hl')
         expect(s.c).toBe('#f2b705')
         expect(s.w).toBe(18)
@@ -697,7 +696,7 @@ describe('planCommit — where inside the fence the ink lands', () => {
 // line spliced in above it by an edit the user did not make. (This guard originally existed for
 // a third reason, now gone: back when a fence's mode was inferred from a blank line above it,
 // that same insertion flipped the fence's mode mid-save. The mode is in the info string now.)
-describe('planCommit — never hangs a fence off a frontmatter close', () => {
+describe('planCommitStrokes — never hangs a fence off a frontmatter close', () => {
     const fm = '---\ntitle: Note\n---\n\nFirst paragraph.\n'
     const fmSeams: Seam[] = [
         { y: 100, afterLine: 3, origin: 10, scale: SCALE },
@@ -705,7 +704,7 @@ describe('planCommit — never hangs a fence off a frontmatter close', () => {
     ]
 
     test('puts the fence below the separator, not against the ---', () => {
-        const out = planCommit(fm, pen([10, 20, 180, 20, 40, 180]), fmSeams)
+        const out = planCommitStrokes(fm, [pen([10, 20, 180, 20, 40, 180])], fmSeams)
         const [b] = scanDrawBlocks(out)
         // The line above the fence is the frontmatter's blank separator, not the `---` itself.
         const lines = out.split('\n')
@@ -717,9 +716,9 @@ describe('planCommit — never hangs a fence off a frontmatter close', () => {
     // about to insert one. Insert it here instead and the result is a fixed point.
     test('adds the separator the normalizer would have added', () => {
         const tight = '---\ntitle: Note\n---\nFirst paragraph.\n'
-        const out = planCommit(
+        const out = planCommitStrokes(
             tight,
-            pen([10, 20, 180, 20, 40, 180]),
+            [pen([10, 20, 180, 20, 40, 180])],
             [{ y: 100, afterLine: 3, origin: 10, scale: SCALE }],
         )
         const [b] = scanDrawBlocks(out)
@@ -734,9 +733,9 @@ describe('planCommit — never hangs a fence off a frontmatter close', () => {
     // into a CRLF note is the same defect insertDrawBlock was fixed for, one function away.
     test('the separator it adds matches a CRLF note', () => {
         const tight = '---\r\ntitle: Note\r\n---\r\nFirst paragraph.\r\n'
-        const out = planCommit(
+        const out = planCommitStrokes(
             tight,
-            pen([10, 20, 180, 20, 40, 180]),
+            [pen([10, 20, 180, 20, 40, 180])],
             [{ y: 100, afterLine: 3, origin: 10, scale: SCALE }],
         )
         expect(out).not.toMatch(/[^\r]\n/)
@@ -749,9 +748,9 @@ describe('planCommit — never hangs a fence off a frontmatter close', () => {
     // it inserted a separator the parser did not want and the normalizer would never produce.
     test('a `...`-terminated block is ordinary prose, not frontmatter', () => {
         const dots = '---\ntitle: Note\n...\nFirst paragraph.\n'
-        const out = planCommit(
+        const out = planCommitStrokes(
             dots,
-            pen([10, 20, 180, 20, 40, 180]),
+            [pen([10, 20, 180, 20, 40, 180])],
             [{ y: 100, afterLine: 3, origin: 10, scale: SCALE }],
         )
         const [b] = scanDrawBlocks(out)
@@ -761,14 +760,14 @@ describe('planCommit — never hangs a fence off a frontmatter close', () => {
     })
 
     test('a fence for a block BELOW the frontmatter is untouched by the guard', () => {
-        const out = planCommit(fm, pen([10, 150, 180, 20, 170, 180]), fmSeams)
+        const out = planCommitStrokes(fm, [pen([10, 150, 180, 20, 170, 180])], fmSeams)
         const [b] = scanDrawBlocks(out)
         expect(b.attachedToLine).toBe(5)
         expect(out.split('\n')[4]).toBe('First paragraph.')
     })
 })
 
-describe('planCommit — the prose', () => {
+describe('planCommitStrokes — the prose', () => {
     test('removing a standalone fence leaves exactly one blank line between the prose', () => {
         // insertDrawBlock writes no leading blank, so add the separator a real note carries.
         const withFence = insertDrawBlock(
@@ -786,7 +785,7 @@ describe('planCommit — the prose', () => {
     })
 
     test('leaves the prose untouched', () => {
-        const out = planCommit(doc, pen([10, 20, 180, 20, 40, 180]), seams)
+        const out = planCommitStrokes(doc, [pen([10, 20, 180, 20, 40, 180])], seams)
         expect(out).toContain('First paragraph.')
         expect(out).toContain('Second paragraph.')
     })
@@ -794,14 +793,14 @@ describe('planCommit — the prose', () => {
     // Stronger than `toContain`: strip every fence back out and the document must be byte-
     // identical to what went in — no reordered lines, no lost or gained blank lines.
     test('stripping the fences again returns the original document byte for byte', () => {
-        const one = planCommit(doc, pen([10, 20, 180, 20, 40, 180]), seams)
+        const one = planCommitStrokes(doc, [pen([10, 20, 180, 20, 40, 180])], seams)
         expect(stripFences(one)).toBe(doc)
-        const two = planCommit(doc, pen([10, 50, 180, 10, 150, 180]), seams)
+        const two = planCommitStrokes(doc, [pen([10, 50, 180, 10, 150, 180])], seams)
         expect(stripFences(two)).toBe(doc)
-        // A fence appended past the last line: the note keeps its trailing newline (planCommit
+        // A fence appended past the last line: the note keeps its trailing newline (planCommitStrokes
         // restores it) and removeDrawBlock's blank-line swallow gives the terminator back, so
         // this round-trips exactly too.
-        const tail = planCommit(doc, pen([10, 400, 180, 20, 430, 180]), seams)
+        const tail = planCommitStrokes(doc, [pen([10, 400, 180, 20, 430, 180])], seams)
         expect(tail.endsWith('\n')).toBe(true)
         expect(stripFences(tail)).toBe(doc)
     })
@@ -815,9 +814,9 @@ describe('planCommit — the prose', () => {
             { y: 50, afterLine: 1, origin: 0, scale: SCALE, standalone: false },
             { y: 200, afterLine: 5, origin: 60, scale: SCALE, standalone: false },
         ]
-        const out = planCommit(
+        const out = planCommitStrokes(
             withCode,
-            pen([10, 120, 180, 20, 150, 180]),
+            [pen([10, 120, 180, 20, 150, 180])],
             codeSeams,
         )
         const [b] = scanDrawBlocks(out)
@@ -834,9 +833,9 @@ describe('planCommit — the prose', () => {
     // standalone — and that reading is what an Enter keypress could later flip.
     test('a blank line above the insertion point does not force a drawing', () => {
         const spaced = 'Intro.\n\nBody.\n'
-        const out = planCommit(
+        const out = planCommitStrokes(
             spaced,
-            pen([10, 20, 180, 20, 40, 180]),
+            [pen([10, 20, 180, 20, 40, 180])],
             [{ y: 100, afterLine: 2, origin: 10, scale: SCALE, standalone: false }],
         )
         const [b] = scanDrawBlocks(out)
@@ -909,7 +908,7 @@ function expectNoHeightAddedAboveText(before: string, after: string) {
 const lineNumberOf = (text: string, needle: string) =>
     text.split('\n').findIndex(l => l.includes(needle)) + 1
 
-describe('planCommit — a drawing never displaces text', () => {
+describe('planCommitStrokes — a drawing never displaces text', () => {
     // The user's own note shape: a standalone drawing ABOVE all the prose. It gets there
     // legitimately — drawn at the end of a note that was only a heading, then text typed after
     // it, which is the feature this whole surface exists for — and from then on it is a
@@ -1119,7 +1118,7 @@ describe('planCommit — a drawing never displaces text', () => {
 
     // ── The two behaviours that must NOT regress ────────────────────────────────────────────
     test('ink in the gap between two paragraphs still attaches, reserving nothing', () => {
-        const out = planCommit(doc, pen([10, 150, 180, 20, 170, 180]), seams)
+        const out = planCommitStrokes(doc, [pen([10, 150, 180, 20, 170, 180])], seams)
         const [b] = scanDrawBlocks(out)
         expect(b.standalone).toBe(false)
         expect(b.attachedToLine).toBe(3)
@@ -1211,8 +1210,8 @@ const refTo = (text: string, fromLine: number, index: number): StrokeRef => ({
 
 describe('planErase', () => {
     const twoStrokes = (): string => {
-        const a = planCommit(doc, pen([10, 20, 180, 20, 40, 180]), seams)
-        return planCommit(a, pen([30, 20, 180, 40, 40, 180]), seams)
+        const a = planCommitStrokes(doc, [pen([10, 20, 180, 20, 40, 180])], seams)
+        return planCommitStrokes(a, [pen([30, 20, 180, 40, 40, 180])], seams)
     }
 
     // BOTH indices, deliberately: erasing only index 0 would pass for an implementation that
@@ -1233,7 +1232,7 @@ describe('planErase', () => {
     })
 
     test('erasing the last stroke leaves an empty fence rather than deleting it', () => {
-        const text = planCommit(doc, pen([10, 20, 180, 20, 40, 180]), seams)
+        const text = planCommitStrokes(doc, [pen([10, 20, 180, 20, 40, 180])], seams)
         const from = scanDrawBlocks(text)[0].fromLine
         const out = applied(planErase(text, refTo(text, from, 0)))
         const blocks = scanDrawBlocks(out)
@@ -1274,8 +1273,8 @@ describe('planErase', () => {
 
 describe('planErase — a reference that another writer moved under', () => {
     const twoStrokes = (): string => {
-        const a = planCommit(doc, pen([10, 20, 180, 20, 40, 180]), seams)
-        return planCommit(a, pen([30, 20, 180, 40, 40, 180]), seams)
+        const a = planCommitStrokes(doc, [pen([10, 20, 180, 20, 40, 180])], seams)
+        return planCommitStrokes(a, [pen([30, 20, 180, 40, 40, 180])], seams)
     }
 
     test('a line shift ABOVE the fence is reported, not applied to whatever is there now', () => {
@@ -1471,7 +1470,7 @@ describe('planCommitStrokes — a seam table another writer moved under', () => 
 })
 
 // ── planStrokeEdit: the lasso's text-to-text half ───────────────────────────────────────────
-// Same discipline as the planCommit block above: assertions read the decoded strokes back and
+// Same discipline as the planCommitStrokes block above: assertions read the decoded strokes back and
 // check NUMBERS. A count of strokes in a fence is identical whether the move landed where the
 // user dragged it or 300px away.
 
@@ -1485,7 +1484,7 @@ function attachedPair(): string {
     )
 }
 
-/** A standalone drawing whose ink is seated at STANDALONE_PAD, the shape planCommit creates. */
+/** A standalone drawing whose ink is seated at STANDALONE_PAD, the shape planCommitStrokes creates. */
 function standaloneSketch(): string {
     return insertDrawBlock(
         'Heading.\n\nText after the drawing.\n',

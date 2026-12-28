@@ -1,6 +1,8 @@
 import { test, expect, describe } from 'bun:test'
 import {
     kindForTarget,
+    markupFor,
+    intakePaths,
     parseSize,
     altSize,
     specForWikiEmbed,
@@ -236,5 +238,44 @@ describe('embedProblem', () => {
     test('a missing section or block is named', () => {
         expect(embedProblem({ ...at, section: 'Goals', noSection: true })).toBe('there is no section called Goals in A')
         expect(embedProblem({ ...at, section: '^b1', noSection: true })).toBe('there is no block marked ^b1 in A')
+    })
+})
+
+describe('markupFor', () => {
+    test('a name cannot end its link or its line', () => {
+        expect(markupFor('/x/a]]\n```button\nrun: open x\n```\n.png')).toBe('![[a] ```button run: open x ``` .png]]')
+        expect(markupFor('/x/scan [1].png')).toBe('![[scan [1].png]]')
+    })
+    test('embeds every picture, sound and film the embed can draw', () => {
+        for (const ext of ['png', 'pdf', 'flac', 'aac', 'opus', 'm4v', 'ogv', 'mkv', 'MKV'])
+            expect(markupFor(`/home/me/a.${ext}`)).toBe(`![[a.${ext}]]`)
+    })
+    test('links everything else', () => {
+        for (const name of ['a.zip', 'a.html', 'IMG.HEIC', 'Sketch.draw', 'README'])
+            expect(markupFor(`/home/me/${name}`)).toBe(`[[${name}]]`)
+    })
+})
+
+describe('intakePaths', () => {
+    const run = async (reference: boolean) => {
+        const inserted: string[] = []
+        const copied: string[] = []
+        await intakePaths(['/x/song.flac', '/x/data.csv', '/x/IMG.heic'], reference, {
+            insert: m => inserted.push(m),
+            copy: async paths => void copied.push(...paths),
+        })
+        return { inserted, copied }
+    }
+    test('reference inserts markup and copies nothing', async () => {
+        expect(await run(true)).toEqual({
+            inserted: ['![[song.flac]]', '[[data.csv]]', '[[IMG.heic]]'],
+            copied: [],
+        })
+    })
+    test('copy hands every path over to be uploaded', async () => {
+        expect(await run(false)).toEqual({
+            inserted: [],
+            copied: ['/x/song.flac', '/x/data.csv', '/x/IMG.heic'],
+        })
     })
 })

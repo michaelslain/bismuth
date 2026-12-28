@@ -117,7 +117,7 @@ const ATTACHED_ANCHOR_LINE = 4
 // ── Standalone ink ──────────────────────────────────────────────────────────────────────────
 // A drawing with no text under it: the widget reserves the ink's own height so the caret can sit
 // past it and text flows after — the "i cant place text after it" complaint, answered. The ink's
-// top sits exactly STANDALONE_PAD below the widget top, which is the shape planCommit normalizes
+// top sits exactly STANDALONE_PAD below the widget top, which is the shape planCommitStrokes normalizes
 // a fresh standalone fence to (inkCommit.test.ts pins that; what a browser adds is that the
 // RESERVED height and the PAINTED ink actually agree, which is what this story's play measures).
 const SKETCH_SPAN = 200

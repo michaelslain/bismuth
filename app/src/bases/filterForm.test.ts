@@ -142,6 +142,24 @@ describe('whereToForm ⇄ formToWhere', () => {
         expect(formToWhere(whereToForm(undefined))).toBeUndefined()
     })
 
+    test('a filter written with date(prop) beside today() opens as condition rows and is kept as it was', () => {
+        for (const [src, op, val] of [
+            ['date(due) < today()', 'date_before', 'today'],
+            ['due < today()', 'date_before', 'today'],
+            ['date(due) >= today() + "3d"', 'date_after', 'today+3d'],
+        ]) {
+            for (const node of [src, { and: [src] }]) {
+                const form = filterToForm(node)
+                expect(form.rows).toMatchObject([{ kind: 'cond', prop: 'due', op, val }])
+                expect(formToFilter(form)).toEqual(node)
+            }
+        }
+        const pair = 'date(due) >= today() && date(due) < today() + "7d"'
+        expect(filterToForm(pair).rows.map(r => r.kind)).toEqual(['cond', 'cond'])
+        expect(formToFilter(filterToForm(pair))).toBe(pair)
+        const quoted = 'title == "date(due) < today()"'
+        expect(filterToForm(quoted).rows).toMatchObject([{ prop: 'title', val: 'date(due) < today()' }])
+    })
     test('rows join into one parenthesised expression', () => {
         const f = setConj(whereToForm('file.hasTag("book") && price > 5'), 'or')
         expect(formToWhere(f)).toBe('(file.hasTag("book")) || (price > 5)')

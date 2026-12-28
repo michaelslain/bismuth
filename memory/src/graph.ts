@@ -577,17 +577,3 @@ export async function loadAllNotes(
     )
     return results.filter((n): n is MemoryNote => n !== null)
 }
-
-/**
- * Find all notes containing a [[backlink]] to the given note.
- * Backlinks are folder-agnostic — the lookup matches by bare name across all folders.
- * Returned names are folder-prefixed where applicable.
- */
-export async function findBacklinks(
-    name: string,
-    dir: string = getMemoryDir(),
-): Promise<string[]> {
-    const notes = await loadAllNotes(dir)
-    const target = parseNoteRef(name).name
-    return notes.filter(n => n.backlinks.includes(target)).map(n => n.name)
-}

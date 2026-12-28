@@ -31,7 +31,7 @@ export const TwoFormulas: Story = {
         <Harness
             initial={[
                 { name: 'ppu', expr: 'price / pages' },
-                { name: 'overdue', expr: 'date(due) < today() && !done' },
+                { name: 'overdue', expr: 'due < today() && !done' },
             ]}
         />
     ),

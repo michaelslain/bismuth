@@ -1,6 +1,6 @@
 // app/src/preview/previewKind.test.ts
 import { describe, expect, test } from 'bun:test'
-import { extOf, previewKind, isPreviewPath, isAnnotatable } from './previewKind'
+import { extOf, previewKind, isPreviewPath } from './previewKind'
 
 describe('extOf', () => {
     test("takes the basename's extension, lowercased", () => {
@@ -45,7 +45,6 @@ describe('previewKind', () => {
     test('epub', () => {
         expect(previewKind('a/book.epub')).toBe('epub')
         expect(previewKind('B.EPUB')).toBe('epub')
-        expect(isAnnotatable('a/book.epub')).toBe(false)
     })
     test('code / text', () => {
         for (const p of [
@@ -93,19 +92,12 @@ describe('previewKind', () => {
     })
 })
 
-describe('isPreviewPath / isAnnotatable', () => {
+describe('isPreviewPath', () => {
     test('isPreviewPath mirrors previewKind !== null', () => {
         expect(isPreviewPath('a.png')).toBe(true)
         expect(isPreviewPath('a.pdf')).toBe(true)
         expect(isPreviewPath('a.ts')).toBe(true)
         expect(isPreviewPath('a.psd')).toBe(true)
         expect(isPreviewPath('a.md')).toBe(false)
-    })
-    test('only images + pdfs are annotatable (code/external are not)', () => {
-        expect(isAnnotatable('a.png')).toBe(true)
-        expect(isAnnotatable('a.pdf')).toBe(true)
-        expect(isAnnotatable('a.ts')).toBe(false)
-        expect(isAnnotatable('a.psd')).toBe(false)
-        expect(isAnnotatable('a.md')).toBe(false)
     })
 })

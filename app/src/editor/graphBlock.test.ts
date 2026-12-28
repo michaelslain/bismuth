@@ -65,7 +65,7 @@ mock.module('./solidWidget', () => ({
     disposeSolid: () => {},
 }))
 
-const { graphBlock, revealedGraphBlocks } = await import('./graphBlock')
+const { graphBlock } = await import('./graphBlock')
 
 // Same install/restore discipline as tableWidget.test.ts + undoRedoScroll.test.ts: add only
 // the globals this file needs and remove exactly those, so a leaked DOM can't leak into the
@@ -129,6 +129,12 @@ function mount(doc: string): EditorView {
     return view
 }
 
+/** The lines the editor shows as raw source, '' while every block is drawn. */
+const rawSource = (view: EditorView): string =>
+    [...view.contentDOM.querySelectorAll('.cm-graphblock-body')]
+        .map(line => line.textContent)
+        .join('\n')
+
 const ONE = '```graph\na -> b\n```'
 // A block inside a note: prose gives the caret somewhere to be that is OUTSIDE the fence
 // (in ONE the fence starts at position 0, so even position 0 counts as inside it).
@@ -152,11 +158,11 @@ describe('the extension mounts one widget per fence', () => {
 describe('SOURCE reveals THIS block (the dead-button regression)', () => {
     test('onReveal marks the block revealed', () => {
         const view = mount(ONE)
-        expect(revealedGraphBlocks(view.state).size).toBe(0) // nothing revealed initially
+        expect(rawSource(view)).toBe('') // nothing revealed initially
         mounted[0].onReveal()
         // Was 0 forever: reveal() recovered its index with indexOf across two graphRanges()
         // arrays, got -1, and returned before dispatching.
-        expect([...revealedGraphBlocks(view.state)]).toEqual([0])
+        expect(rawSource(view)).toBe(ONE)
     })
 
     test("onReveal drops the caret INTO the revealed block's body", () => {
@@ -170,7 +176,7 @@ describe('SOURCE reveals THIS block (the dead-button regression)', () => {
     test('the SECOND block reveals itself — not block 0', () => {
         const view = mount(TWO)
         mounted[1].onReveal()
-        expect([...revealedGraphBlocks(view.state)]).toEqual([1])
+        expect(rawSource(view)).toBe('```graph\nz\n```')
         expect(view.state.selection.main.head).toBe(
             view.state.doc.toString().indexOf('\nz\n') + 1,
         )
@@ -179,9 +185,9 @@ describe('SOURCE reveals THIS block (the dead-button regression)', () => {
     test('revealing collapses again once the caret leaves the block', () => {
         const view = mount(IN_NOTE)
         mounted[0].onReveal()
-        expect(revealedGraphBlocks(view.state).size).toBe(1)
+        expect(rawSource(view)).toBe(ONE)
         view.dispatch({ selection: { anchor: 0 } }) // caret out to the prose above
-        expect(revealedGraphBlocks(view.state).size).toBe(0)
+        expect(rawSource(view)).toBe('')
         expect(mounted.at(-1)!.source).toBe('a -> b') // and the graph renders again
     })
 })
@@ -256,7 +262,7 @@ describe('adjacent fences never write into each other (the cross-block corruptio
     test("the second adjacent block reveals ITS OWN source, not the first's", () => {
         const view = mount(ADJACENT)
         mounted[1].onReveal()
-        expect([...revealedGraphBlocks(view.state)]).toEqual([1])
+        expect(rawSource(view)).toBe('```graph\nb\n```')
         expect(view.state.selection.main.head).toBe(
             view.state.doc.toString().indexOf('\nb\n') + 1,
         )
@@ -272,7 +278,7 @@ describe('a block with parse errors can still be recovered via SOURCE', () => {
     test('the erroring block still reveals its source', () => {
         const view = mount(BAD)
         mounted[0].onReveal()
-        expect([...revealedGraphBlocks(view.state)]).toEqual([0])
+        expect(rawSource(view)).toBe('```graph\na b\n```')
         expect(view.state.selection.main.head).toBe(
             view.state.doc.toString().indexOf('a b'),
         )
@@ -283,12 +289,12 @@ describe('a block with parse errors can still be recovered via SOURCE', () => {
     test('fixing the typo in the revealed source restores a clean graph', () => {
         const view = mount(BAD)
         mounted[0].onReveal()
-        expect(revealedGraphBlocks(view.state).size).toBe(1) // the raw fence is reachable at all
+        expect(rawSource(view)).toBe('```graph\na b\n```') // the raw fence is reachable at all
         const at = view.state.doc.toString().indexOf('a b')
         view.dispatch({ changes: { from: at, to: at + 3, insert: 'a -> b' } }) // hand-edit
         expect(view.state.doc.toString()).toBe(IN_NOTE)
         view.dispatch({ selection: { anchor: 0 } }) // caret leaves → collapses back
-        expect(revealedGraphBlocks(view.state).size).toBe(0)
+        expect(rawSource(view)).toBe('')
         expect(mounted.at(-1)!.source).toBe('a -> b') // re-renders as a real graph again
     })
 })

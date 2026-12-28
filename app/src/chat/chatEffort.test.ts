@@ -3,14 +3,13 @@ import {
     DEFAULT_EFFORT_DISPLAY,
     EFFORT_LABELS,
     effortLabel,
-    sanitizeEffort,
     effortOptionsForModel,
     type EffortModel,
 } from './chatEffort'
 
 // FEATURE #63: "can't select effort in chat." These pure rules drive the header's Effort picker —
 // its options come STRAIGHT from the selected model's supportedEffortLevels (never a hardcoded list),
-// with friendly labels and a persisted-value guard. No live `claude` needed to exercise them.
+// with friendly labels. No live `claude` needed to exercise them.
 
 describe('effortLabel (friendly names)', () => {
     test('maps every known SDK effort level', () => {
@@ -32,20 +31,6 @@ describe('effortLabel (friendly names)', () => {
 
     test("the display default is the SDK's documented default ('high')", () => {
         expect(DEFAULT_EFFORT_DISPLAY).toBe('high')
-    })
-})
-
-describe('sanitizeEffort (persisted-read guard)', () => {
-    const allowed = ['low', 'medium', 'high', 'xhigh'] as const
-    test('passes through a value the model allows', () => {
-        for (const m of allowed) expect(sanitizeEffort(m, allowed)).toBe(m)
-    })
-    test("drops null / unknown / a level the current model doesn't support → '' (unset)", () => {
-        expect(sanitizeEffort(null, allowed)).toBe('')
-        expect(sanitizeEffort(undefined, allowed)).toBe('')
-        expect(sanitizeEffort('', allowed)).toBe('')
-        expect(sanitizeEffort('garbage', allowed)).toBe('')
-        expect(sanitizeEffort('max', allowed)).toBe('') // valid level, but not offered by THIS model
     })
 })
 

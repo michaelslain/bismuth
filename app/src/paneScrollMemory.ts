@@ -19,6 +19,7 @@
 // A rename or move re-points every spot on the path or under the folder. A view torn down by that
 // rename saves its last spot under the old path a moment later; `savePaneScroll` follows the
 // rename for that save (`recentMoves`), so the spot is not left on a path no pane shows.
+import { isUnder } from './fileTreeOps'
 import { readCache, scopedKey, writeCache } from './viewCache'
 
 /** The kinds of view that remember a scroll spot per pane. */
@@ -84,11 +85,6 @@ function trim(map: Map<string, PaneScrollEntry>): void {
         if (oldest === undefined) break
         map.delete(oldest)
     }
-}
-
-/** True when `path` is `base` or lies under the folder `base`. */
-function isUnder(path: string, base: string): boolean {
-    return path === base || path.startsWith(base + '/')
 }
 
 /** Read every spot this window did not save itself back from storage, the newest copy. */

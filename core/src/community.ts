@@ -16,8 +16,7 @@
  *
  * The finest level is also better as a FLAT result: Louvain's largest finest community on that
  * vault is 149 nodes (vs LPA's 652), so `community` (colour/group key) is more informative than
- * before, and `detectCommunities` — the flat API every existing consumer uses — is simply the
- * finest level of the hierarchy.
+ * before, and `community`/`label` are simply the finest level of the hierarchy.
  *
  * ## How many levels
  *
@@ -316,25 +315,6 @@ function moveToTarget(g: WGraph, target: number): Int32Array {
 }
 // -------------------------------------------------------------------------------------------------
 
-/** Flat community detection — the FINEST level of `detectCommunityHierarchy`. Kept as its own
- *  export because most consumers only ever want the one colour/group key per node.
- *  `levels: 1` is an optimisation, not a different answer: the finest partition is computed from the
- *  raw graph at the finest target, which does not depend on how many coarser levels sit above it
- *  (the coarse levels are built from the finest, never the other way round). Asserted in
- *  community.test.ts, which compares this against the full hierarchy's finest level. */
-export function detectCommunities(
-    nodes: ClusterNameNode[],
-    edges: { from: string; to: string }[],
-): Map<string, CommunityAssignment> {
-    const out = new Map<string, CommunityAssignment>()
-    for (const [id, a] of detectCommunityHierarchy(nodes, edges, {
-        levels: 1,
-    })) {
-        out.set(id, { community: a.community, label: a.label })
-    }
-    return out
-}
-
 /**
  * Hierarchical community detection. Every node gets a `path` of community ids (coarsest → finest)
  * plus the `labels` for each of those levels (clusterNames.ts); `community`/`label` mirror the finest level
@@ -461,18 +441,9 @@ export function detectCommunityHierarchy(
     const perLevelId: Int32Array[] = []
     const perLevelCount: number[] = []
     for (const part of partitions) {
-        const dense = new Map<number, number>()
-        const ids = new Int32Array(n)
-        for (let i = 0; i < n; i++) {
-            let d = dense.get(part[i])
-            if (d === undefined) {
-                d = dense.size
-                dense.set(part[i], d)
-            }
-            ids[i] = d
-        }
+        const ids = densify(part)
         perLevelId.push(ids)
-        perLevelCount.push(dense.size)
+        perLevelCount.push(groupCount(ids))
     }
     // Who links to whom, deduplicated and direction kept: a name is carried by the nodes that link to it.
     const inboundSets: Set<number>[] = Array.from({ length: n }, () => new Set())

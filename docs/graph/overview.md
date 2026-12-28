@@ -21,7 +21,7 @@ The command prints the 2nd-brain graph, plus the memory graph when you pass `--m
 
 ## Open and read the graph
 
-The graph is the first tab of every window, and it reopens if you close every tab. Click a node to open that note. Hover a node to dim everything except it and the edges touching it.
+By default the graph is the first tab of every window, and it reopens if you close every tab; the `homePage` setting names [another page](../settings/status-bar.md#home-page). Click a node to open that note. Hover a node to dim everything except it and the edges touching it.
 
 The graph's toolbar holds these controls.
 

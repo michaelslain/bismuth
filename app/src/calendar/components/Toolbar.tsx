@@ -1,10 +1,10 @@
 import { Show } from 'solid-js'
 import {
-    showCategoryPanel,
-    showEventModal,
+    fallbackCalendarState,
     fallbackNav,
     CalendarNavContext,
     type CalendarNav,
+    type CalendarState,
 } from '../state'
 import ViewBar, { type ViewBarSlots } from '../../ui/ViewBar'
 import SegmentedToggle from '../../ui/SegmentedToggle'
@@ -31,7 +31,7 @@ const VIEWS: { id: ViewType; label: string; short: string }[] = [
  *  everything else in the bar (locus/config) is identical for events and tasks. In tasks mode the
  *  `actions` slot renders NOTHING now: task creation lives in the grid's own cells (a click starts
  *  writing a task right there — see CalendarView.tsx's `TasksCalendar`), not behind a bar button.
- *  Passed in by BaseView.tsx, since the calendar's own module-level state has no notion of
+ *  Passed in by BaseView.tsx, since the calendar's own state has no notion of
  *  "which base/view is on screen" (that lives in BaseView's own `data()`/`activeViewConfig()`).
  *  Omitted entirely by the standalone `Toolbar()` below and by any caller that predates the
  *  tasks register — both fall back to the events "+ event" action unchanged. */
@@ -40,6 +40,9 @@ export interface CalendarSlotsCtx {
     /** The calendar on screen's own period and date. Omitted, the slots drive the fallback nav
      *  that stories seed through `currentView` / `currentDate`. */
     nav?: CalendarNav
+    /** The pane's own state, which the categories and new-event buttons write. Omitted, they drive
+     *  the fallback state, like `nav`. */
+    state?: CalendarState
 }
 
 /**
@@ -61,6 +64,7 @@ export interface CalendarSlotsCtx {
  */
 export function calendarSlots(ctx?: CalendarSlotsCtx): ViewBarSlots {
     const nav = ctx?.nav ?? fallbackNav
+    const state = ctx?.state ?? fallbackCalendarState
     return {
         locus: (
             // The slots are built in BaseView, outside the calendar's own tree, so DateNav gets the
@@ -109,9 +113,10 @@ export function calendarSlots(ctx?: CalendarSlotsCtx): ViewBarSlots {
                         icon="Tag"
                         label="categories"
                         title="Categories"
-                        active={showCategoryPanel.value}
+                        active={state.showCategoryPanel.value}
                         onClick={() =>
-                            (showCategoryPanel.value = !showCategoryPanel.value)
+                            (state.showCategoryPanel.value =
+                                !state.showCategoryPanel.value)
                         }
                     />
                 </Text>
@@ -126,7 +131,7 @@ export function calendarSlots(ctx?: CalendarSlotsCtx): ViewBarSlots {
                     icon="Plus"
                     label="New event"
                     onClick={() =>
-                        (showEventModal.value = {
+                        (state.showEventModal.value = {
                             date: todayISO(nav.date.value),
                         })
                     }

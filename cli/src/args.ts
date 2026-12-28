@@ -1,6 +1,5 @@
 // Shared argument-parsing + output helpers for the `bismuth` CLI.
 // Pure and dependency-free so every command group imports a stable contract.
-import { todayISO } from '../../core/src/dates'
 import { findVaultRoot } from '../../core/src/findVaultRoot'
 import { blockedWrite } from '../../core/src/outsideWrite'
 
@@ -141,12 +140,6 @@ export function optionalVault(args: string[]): string | undefined {
 /** Resolve the memory dir (optional): `--memory` flag, then BISMUTH_MEMORY. */
 export function memoryDir(args: string[]): string | undefined {
     return flag(args, 'memory') ?? process.env.BISMUTH_MEMORY
-}
-
-/** Today's date as YYYY-MM-DD (local). No command calls it: they import todayISO from core. Kept
- *  only because cli/test/cli.test.ts still imports it (tests are read-only to this task). */
-export function today(): string {
-    return todayISO()
 }
 
 /** Parse a `--<name> '{...}'` flag into a plain object. An array is REJECTED even though

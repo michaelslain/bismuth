@@ -3,13 +3,8 @@ import { CalendarEvent, Category } from '../../types'
 import { EventChip } from '../EventChip'
 import { formatGutterHour } from '../../dates'
 import { todayISO } from '../../../../../core/src/dates'
-import {
-    showEventModal,
-    dragState,
-    settings,
-    recurrenceAction,
-    useCalendarNav,
-} from '../../state'
+import { settings, useCalendarNav, useCalendarState } from '../../state'
+import { createToday } from '../../today'
 import { EventStore } from '../../EventStore'
 import { refreshEvents } from '../../refresh'
 import Text from '../../../ui/Text'
@@ -44,7 +39,8 @@ interface Props {
 
 export function TimeGrid(props: Props) {
     const nav = useCalendarNav()
-    const today = todayISO(new Date())
+    const state = useCalendarState()
+    const today = createToday()
     const colRefs: Record<string, HTMLDivElement | undefined> = {}
     let body: HTMLDivElement | undefined
     let stickyTop: HTMLDivElement | undefined
@@ -112,7 +108,7 @@ export function TimeGrid(props: Props) {
         const originX = e.clientX
         const originY = e.clientY
         let movedPx = 0
-        dragState.value = {
+        state.dragState.value = {
             type: 'create',
             date: ds,
             startMinutes: minutes,
@@ -125,28 +121,28 @@ export function TimeGrid(props: Props) {
                 pointerDistance(ev.clientX - originX, ev.clientY - originY),
             )
             const cur = getMinutesFromEvent(ev, ds)
-            const state = dragState.value
-            if (state?.type === 'create') {
-                dragState.value = {
+            const drag = state.dragState.value
+            if (drag?.type === 'create') {
+                state.dragState.value = {
                     type: 'create',
                     date: ds,
-                    startMinutes: state.startMinutes,
+                    startMinutes: drag.startMinutes,
                     currentMinutes: cur,
                 }
             }
         }
 
         function onMouseUp(): void {
-            const state = dragState.value
-            if (state?.type === 'create') {
-                showEventModal.value = computeCreatePayload(
-                    state.date,
-                    state.startMinutes,
-                    state.currentMinutes,
+            const drag = state.dragState.value
+            if (drag?.type === 'create') {
+                state.showEventModal.value = computeCreatePayload(
+                    drag.date,
+                    drag.startMinutes,
+                    drag.currentMinutes,
                     movedPx,
                 )
             }
-            dragState.value = null
+            state.dragState.value = null
             window.removeEventListener('mousemove', onMouseMove)
             window.removeEventListener('mouseup', onMouseUp)
         }
@@ -197,7 +193,7 @@ export function TimeGrid(props: Props) {
                 target.rect.height,
             )
             const newStart = clamp(snap(cur - offsetMinutes))
-            dragState.value = {
+            state.dragState.value = {
                 type: 'move',
                 event,
                 masterId,
@@ -212,34 +208,34 @@ export function TimeGrid(props: Props) {
             window.removeEventListener('mousemove', onMouseMove)
             window.removeEventListener('mouseup', onMouseUp)
             if (!dragging) return
-            const state = dragState.value
+            const drag = state.dragState.value
             // Clear the drag state FIRST, before the awaited persist below. If updateEvent /
             // refreshEvents throws, an end-of-function reset would be skipped and the dragged
             // event would stay stuck at 0.3 opacity (renders "faint") until the next interaction.
-            dragState.value = null
-            if (state?.type === 'move') {
-                const newStart = state.startMinutes
+            state.dragState.value = null
+            if (drag?.type === 'move') {
+                const newStart = drag.startMinutes
                 const newEnd = clamp(newStart + durationMinutes)
-                // state.date is the column the event was dropped on — include it only when the
+                // drag.date is the column the event was dropped on — include it only when the
                 // event actually changed days, so a same-day retime stays a pure time edit.
                 const updates = {
                     startTime: minutesToStr(newStart),
                     endTime: minutesToStr(newEnd),
-                    ...(state.date !== ds ? { date: state.date } : {}),
+                    ...(drag.date !== ds ? { date: drag.date } : {}),
                 }
-                if (state.masterId) {
+                if (drag.masterId) {
                     // Recurring: route through the recurrence dialog so the user picks the
                     // scope (this/following/all). occurrenceDate is the ORIGINAL day (ds) so the
                     // dialog edits the occurrence that was dragged, not the day it landed on.
-                    recurrenceAction.value = {
+                    state.recurrenceAction.value = {
                         type: 'edit',
-                        masterId: state.masterId,
+                        masterId: drag.masterId,
                         occurrenceDate: ds,
                         updates,
                     }
                 } else {
                     await props.store.updateEvent(event.id, updates)
-                    await refreshEvents(props.store, nav)
+                    await refreshEvents(props.store, nav, state)
                 }
             }
         }
@@ -253,7 +249,7 @@ export function TimeGrid(props: Props) {
             <div class={styles['time-grid-body']} ref={body}>
                 <div class={styles['time-grid-columns']}>
                     <div class={styles['time-grid-sticky-top']} ref={stickyTop}>
-                        <DayHeaderRow dates={props.dates} today={today} />
+                        <DayHeaderRow dates={props.dates} today={today()} />
                         <AllDayRow
                             dates={props.dates}
                             backdrop
@@ -295,7 +291,7 @@ export function TimeGrid(props: Props) {
                                 return (
                                     <TimeGridDayColumn
                                         date={ds}
-                                        today={ds === today}
+                                        today={ds === today()}
                                         last={i() === props.dates.length - 1}
                                         topTyped
                                         events={props.events}

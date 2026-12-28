@@ -169,6 +169,7 @@ Ids are unique within a report. The human report pads the id column to at most 3
 | `vault.task-syntax` | Notes use the old emoji task syntax. | converts them to bracketed fields (safe) |
 | `vault.base-views-list` | Bases use a one-entry `views:` list. | rewrites each flat (destructive) |
 | `vault.base-views-multi` | Bases have a `views:` list with two or more entries, which cannot be flattened. | none |
+| `vault.base-jsonl-config` | A warning: the first line of a `.base.jsonl` file, its config, does not parse. The detail lists the files. | none |
 | `vault.ink-dir` | A leftover `<vault>/.ink` directory remains. | removes it, only when every file is empty (destructive) |
 | `vault.daemon-md` | A leftover `daemon.md` file remains. | none |
 | `vault.visibility-profiles` | Old sandbox visibility profiles sit in `.daemon/tmp`. | unlinks those older than 7 days (safe) |

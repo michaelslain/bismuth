@@ -55,10 +55,6 @@ export const customThemeOverrides: Accessor<Readonly<Record<string, TokenMap>>> 
     return cachedOverrides
 }
 
-/** name -> display label, for the Theme pickers. */
-export const customThemeLabels: Accessor<Readonly<Record<string, string>>> = () =>
-    Object.fromEntries(feed().themes.map(t => [t.name, t.label]))
-
 /** Replace the feed. The test/story seam, and what the live sync calls on a good fetch. */
 export function setCustomThemesFeed(next: ThemesFeed): void {
     setFeed(next)

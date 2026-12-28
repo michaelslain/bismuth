@@ -1,29 +1,15 @@
 // app/src/ui/StatusDot.tsx
-// Colored-dot + word status (no pill): the canonical status renderer. The category
-// palette (Reading/Doing=teal / To Read/Todo=blue / Finished=green / Abandoned=rose) lives here
-// so Table/List/Kanban — and any future status display — stay in sync.
+// Colored-dot + word status (no pill): the canonical status renderer. Its palette is
+// statusColors.ts, so Table/List/Kanban — and any future status display — stay in sync.
 //
 // THE dot. Every coloured dot in the app composes this one — the inbox indicator (xs), a list row
 // (sm), a kanban column header (md), a chat tab's colour submenu (lg + ring), a daemon row (glow)
 // — so no caller sets a dot's size, ring or glow in its own CSS.
 import type { Component } from 'solid-js'
+import { STATUS_COLOR } from './statusColors'
 import styles from './StatusDot.module.css'
 
-export const STATUS_COLOR: Record<string, string> = {
-    reading: 'var(--teal)',
-    'to read': 'var(--blue)',
-    toread: 'var(--blue)',
-    finished: 'var(--green)',
-    done: 'var(--green)',
-    complete: 'var(--green)',
-    abandoned: 'var(--rose)',
-    dropped: 'var(--rose)',
-    // Task-style statuses: the same two hues as their reading-list twins (todo = not started =
-    // blue like "to read"; doing / in progress = underway = teal like "reading").
-    todo: 'var(--blue)',
-    doing: 'var(--teal)',
-    'in progress': 'var(--teal)',
-}
+export { STATUS_COLOR }
 
 /** Resolve a status string to its category color (faint fallback). Exported for reuse. */
 export function statusColor(s: string): string {

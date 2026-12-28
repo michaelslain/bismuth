@@ -6,8 +6,11 @@ import EventsCalendar from './EventsCalendar'
 import TasksCalendar from './TasksCalendar'
 import {
     CalendarNavContext,
+    CalendarStateContext,
     useCalendarNav,
+    useCalendarState,
     type CalendarNav,
+    type CalendarState,
 } from '../calendar/state'
 import { EVENT_NEEDS, TASK_NEEDS } from '../calendar/gridFit'
 
@@ -37,6 +40,9 @@ export function CalendarView(props: {
     /** This calendar's own period and date. Omitted, it reads the fallback nav that stories
      *  seed through `currentView` / `currentDate`. */
     nav?: CalendarNav
+    /** This pane's own rows and open dialogs. Omitted, it reads the fallback state that stories
+     *  seed through `events` / `categories`. */
+    state?: CalendarState
 }) {
     // `props.result` only exists for the tasks register (BaseView's `result()` memo
     // skips computing it for an events calendar — see fullPane() there).
@@ -44,6 +50,7 @@ export function CalendarView(props: {
         props.result ? viewMode(props.result.view) === 'tasks' : false
 
     const nav = props.nav ?? useCalendarNav()
+    const state = props.state ?? useCalendarState()
 
     // The `auto` default view fits the grid to the calendar's width once, as it opens: the first
     // layout that gives the frame a width (a pane in a background tab has none until it shows).
@@ -68,50 +75,52 @@ export function CalendarView(props: {
 
     return (
         <CalendarNavContext.Provider value={nav}>
-            <CalendarFrame ref={el => (frame = el)}>
-                {/* No <Toolbar /> here any more — the calendar contributes SLOTS to the host's
-                    <ViewBar> regions (see `calendarSlots()` in calendar/components/Toolbar.tsx), so a
-                    calendar base shows one bar instead of two stacked ones. The import stays gone rather
-                    than being kept "just in case": a second call site is exactly how the two bars
-                    appeared. */}
-                <Show
-                    when={isTasks()}
-                    fallback={
-                        // Keyed on `basePath` so switching from one events calendar straight to
-                        // another REMOUNTS EventsCalendar instead of reusing it — otherwise its
-                        // `backend`/`store` (built once at mount from `props.basePath`) stay bound
-                        // to the FIRST calendar's file, and a later save would write into the wrong
-                        // one. See CalendarView.tsx's own comment on `EventsCalendar` above.
-                        <Show
-                            when={props.basePath}
-                            keyed
-                            fallback={
-                                <EventsCalendar
-                                    onChange={props.onChange}
-                                    onOpenBaseSettings={props.onOpenBaseSettings}
-                                />
-                            }
-                        >
-                            {basePath => (
-                                <EventsCalendar
-                                    basePath={basePath}
-                                    onChange={props.onChange}
-                                    onOpenBaseSettings={props.onOpenBaseSettings}
-                                />
-                            )}
-                        </Show>
-                    }
-                >
-                    <TasksCalendar
-                        result={props.result}
-                        config={props.config}
-                        basePath={props.basePath}
-                        ownsRows={props.ownsRows ?? false}
-                        onOpenBaseSettings={props.onOpenBaseSettings}
-                        onChange={props.onChange}
-                    />
-                </Show>
-            </CalendarFrame>
+            <CalendarStateContext.Provider value={state}>
+                <CalendarFrame ref={el => (frame = el)}>
+                    {/* No <Toolbar /> here any more — the calendar contributes SLOTS to the host's
+                        <ViewBar> regions (see `calendarSlots()` in calendar/components/Toolbar.tsx), so a
+                        calendar base shows one bar instead of two stacked ones. The import stays gone rather
+                        than being kept "just in case": a second call site is exactly how the two bars
+                        appeared. */}
+                    <Show
+                        when={isTasks()}
+                        fallback={
+                            // Keyed on `basePath` so switching from one events calendar straight to
+                            // another REMOUNTS EventsCalendar instead of reusing it — otherwise its
+                            // `backend`/`store` (built once at mount from `props.basePath`) stay bound
+                            // to the FIRST calendar's file, and a later save would write into the wrong
+                            // one. See CalendarView.tsx's own comment on `EventsCalendar` above.
+                            <Show
+                                when={props.basePath}
+                                keyed
+                                fallback={
+                                    <EventsCalendar
+                                        onChange={props.onChange}
+                                        onOpenBaseSettings={props.onOpenBaseSettings}
+                                    />
+                                }
+                            >
+                                {basePath => (
+                                    <EventsCalendar
+                                        basePath={basePath}
+                                        onChange={props.onChange}
+                                        onOpenBaseSettings={props.onOpenBaseSettings}
+                                    />
+                                )}
+                            </Show>
+                        }
+                    >
+                        <TasksCalendar
+                            result={props.result}
+                            config={props.config}
+                            basePath={props.basePath}
+                            ownsRows={props.ownsRows ?? false}
+                            onOpenBaseSettings={props.onOpenBaseSettings}
+                            onChange={props.onChange}
+                        />
+                    </Show>
+                </CalendarFrame>
+            </CalendarStateContext.Provider>
         </CalendarNavContext.Provider>
     )
 }

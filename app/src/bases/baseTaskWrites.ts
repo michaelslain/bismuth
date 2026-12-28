@@ -1,6 +1,6 @@
 // The task write seam BaseView hands down to every row-based view: ONE pair of handlers (toggle
 // + status menu) plus the bar's "+ task", deciding by which handle the ROW carries — `note.line`
-// (a scanned checkbox line in another note → POST /tasks/toggle) or `row.index` (a row stored in
+// (a scanned checkbox line in another note → `setNoteTask`) or `row.index` (a row stored in
 // the base file's own table → POST /row/update). Every collaborator is INJECTED, so this module
 // imports no framework runtime and no `api`, and a test can drive it with fakes.
 //
@@ -30,7 +30,6 @@ import {
 
 export type TaskWriteDeps = {
     api: {
-        toggleTask: (path: string, line: number, char?: string) => Promise<unknown>
         rowUpdate: (path: string, index: number, note: Record<string, unknown>) => Promise<unknown>
         rowUpdateMany: (
             path: string,
@@ -38,6 +37,9 @@ export type TaskWriteDeps = {
         ) => Promise<unknown>
         rowCreate: (path: string, note: Record<string, unknown>) => Promise<unknown>
     }
+    /** Puts the box of a task that lives in a note to `char`, or flips it with none, on the task
+     *  the row shows (taskCancel.ts's `setNoteTaskStatus`). */
+    setNoteTask: (row: Row, char?: string) => Promise<unknown>
     appendTaskLine: (file: string, text: string) => Promise<string>
     /** Opens the shared status menu; calls `pick` with the chosen BOX CHAR. */
     openStatusMenu: (x: number, y: number, current: string, pick: (char: string) => void) => void
@@ -111,16 +113,15 @@ export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
     // A task LINE lives in ANOTHER note, so the base file is untouched and its parse is still
     // good — rows alone. The stored branch writes the base file itself and keeps the document
     // refetch (an own-rows view reads its rows OUT of the document).
-    const writeLine = (path: string, line: number, what: string, char?: string) =>
-        void deps.api
-            .toggleTask(path, line, char)
+    const writeLine = (row: Row, what: string, char?: string) =>
+        void deps
+            .setNoteTask(row, char)
             .catch(writeFailed(what))
             .finally(() => void deps.refetchRows())
 
     const toggleTask = (row: Row) => {
         if (isProblemRow(row)) return
-        const line = row.note.line
-        if (typeof line === 'number') return writeLine(row.file.path, line, 'save the task')
+        if (typeof row.note.line === 'number') return writeLine(row, 'save the task')
         const target = storedTarget(row)
         if (!target) return
         writeStored(target, toggleStoredTask(row, deps.today()))
@@ -149,7 +150,7 @@ export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
         const line = row.note.line
         if (char === '-' && deps.cancel && (typeof line === 'number' || storedTarget(row)))
             return cancelTask(row, deps.cancel)
-        if (typeof line === 'number') return writeLine(row.file.path, line, 'set the status', char)
+        if (typeof line === 'number') return writeLine(row, 'set the status', char)
         const target = storedTarget(row)
         if (!target) return
         writeStored(target, setStoredTaskStatus(row, statusFromChar(char), deps.today()))

@@ -84,23 +84,23 @@ A filter sees one row at a time:
 
 The methods used most often in filters are `file.hasTag("book")` (any of several tags), `file.hasLink("Other")`, `file.inFolder("reading")` (including subfolders) and `file.hasProperty("price")`. String, list and date methods work too; see [functions](./functions.md).
 
-Date filters use `date(x)`, `today()` and duration strings:
+Date filters compare a date property with `today()` and duration strings:
 
 ```yaml
 # overdue
-filters: 'date(due) < today()'
+filters: 'due < today()'
 
 # due within the next week
-filters: 'date(due) <= today() + "7d"'
+filters: 'due <= today() + "7d"'
 
 # has a due date and it is overdue
 filters:
   and:
     - 'file.hasProperty("due")'
-    - 'date(due) < today()'
+    - 'due < today()'
 ```
 
-In a time zone behind UTC, `date(due) < today()` is also true on the due day, because `date()` reads a date-only string as midnight UTC. See [why is my date a day off](./functions.md#why-is-my-date-a-day-off).
+A date without a time is the start of that day where you are, so `due < today()` is false on the due day. Leave out `date()`: it reads a date-only string as midnight UTC, and `date(due) < today()` is also true on the due day in a time zone behind UTC. See [why is my date a day off](./functions.md#why-is-my-date-a-day-off).
 
 ## What happens to a filter that is wrong?
 
@@ -108,7 +108,7 @@ A filter that fails never raises an error. It drops the row, so you see fewer ro
 
 - A leaf that fails to parse or throws counts as false for every row, so the base shows no rows. `bismuth base validate` reports unparseable filters and formulas.
 - An ordered comparison (`>`, `<`, `>=`, `<=`) with a missing value is false, so rows without that property drop out.
-- `==` does not convert types: `"10" == 10` is false. Align types first with `number()` or `date()`. Ordered comparison across mismatched types falls back to comparing strings, where `"10" > "9"` is false.
+- `==` does not convert types: `"10" == 10` is false. Align types first with `number()` or `date()`. Ordered comparison across mismatched types with no date falls back to comparing strings, where `"10" > "9"` is false.
 - A typo in a formula name reads as `undefined`, which is false.
 - The expression parser ignores trailing tokens it does not understand. `!note.resolved and note.priority == "high"` parses as `!note.resolved` and silently drops the rest. Use `&&`.
 

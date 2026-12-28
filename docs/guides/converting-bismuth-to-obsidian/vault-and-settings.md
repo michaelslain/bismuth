@@ -18,7 +18,7 @@ Obsidian:
 
 ## Format differences
 
-A Bismuth vault is any directory. Hidden entries at the root are `.settings` (extensionless YAML), `.daemon/` (the per-vault brain), `.trash/` (deleted files as `.trash/<timestamp>-<name>`) and `.git/` (local backup snapshots). The tree shows only `.md`, `.draw`, `.sheet`, `.yaml`, `.yml`, images and `.pdf`; everything else stays on disk but invisible.
+A Bismuth vault is any directory. Hidden entries at the root are `.settings` (extensionless YAML), `.daemon/` (the per-vault brain), `.trash/` (deleted files as `.trash/<timestamp>-<name>`) and `.git/` (local backup snapshots). The tree shows only `.md`, `.base.jsonl`, `.draw`, `.sheet`, `.yaml`, `.yml`, images, `.pdf` and `.epub`; everything else stays on disk but invisible.
 
 An Obsidian vault is a folder, and `.obsidian/` (the configuration folder) is optional: Obsidian creates it on first open. Its JSON files are not documented key by key on the help site, so every mapping below is unverified unless it says otherwise. The table orients you; where a live page disagrees, follow the live page and note the difference in the report.
 

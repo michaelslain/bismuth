@@ -21,9 +21,12 @@ export function fullTime(ts: string): string {
 export function fullDuration(ms: number | undefined): string | null {
     if (ms === undefined) return null
     if (ms < 1000) return `${ms}ms`
-    if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`
-    const m = Math.floor(ms / 60000)
-    const s = Math.round((ms % 60000) / 1000)
+    // Both forms split the ROUNDED value, so no part reaches 60.
+    const tenths = (ms / 1000).toFixed(1)
+    if (Number(tenths) < 60) return `${tenths}s`
+    const total = Math.round(ms / 1000)
+    const m = Math.floor(total / 60)
+    const s = total % 60
     return s === 0 ? `${m}m` : `${m}m ${s}s`
 }
 

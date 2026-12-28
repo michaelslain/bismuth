@@ -3,7 +3,6 @@ import { todayISO } from '../../src/dates'
 import {
     addDays,
     expandRecurrence,
-    splitRecurrence,
     matchesRecurrence,
     shiftRecurrence,
     daysBetween,
@@ -107,30 +106,6 @@ test('biweekly does not match dates before the series start', () => {
     // Sanity: the start date itself and 14 days after both match.
     expect(matchesRecurrence(r, '2026-06-15')).toBe(true)
     expect(matchesRecurrence(r, '2026-06-29')).toBe(true)
-})
-
-test('splitRecurrence truncates before split date and returns the tail', () => {
-    const rec = {
-        type: 'weekly' as const,
-        daysOfWeek: [1],
-        startDate: '2026-06-01',
-        seriesId: 's1',
-    }
-    const [before, after] = splitRecurrence(rec, '2026-06-15')
-    expect(before.endDate).toBe('2026-06-14')
-    expect(after?.startDate).toBe('2026-06-15')
-    expect(after?.seriesId).not.toBe(before.seriesId)
-})
-
-test('splitRecurrence returns null tail when split is past the endDate', () => {
-    const rec = {
-        type: 'daily' as const,
-        startDate: '2026-06-01',
-        endDate: '2026-06-10',
-        seriesId: 's1',
-    }
-    const [, after] = splitRecurrence(rec, '2026-06-20')
-    expect(after).toBeNull()
 })
 
 test('shiftRecurrence moves start, end and weekdays together, wrapping the week', () => {

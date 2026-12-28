@@ -1,11 +1,5 @@
 import { For, Index, Show } from 'solid-js'
-import {
-    useCalendarNav,
-    events as eventsSignal,
-    categories,
-    showEventModal,
-    settings,
-} from '../../state'
+import { useCalendarNav, useCalendarState, settings } from '../../state'
 import type { CalendarEvent } from '../../types'
 import { EventStore } from '../../EventStore'
 import { EventChip } from '../EventChip'
@@ -14,6 +8,7 @@ import type { TaskComposeProps } from '../../taskCompose'
 import type { TaskRowRef } from '../../taskDrag'
 import { monthGrid, weekdayNames } from '../../dates'
 import { todayISO } from '../../../../../core/src/dates'
+import { createToday } from '../../today'
 import Text from '../../../ui/Text'
 import AsciiCellEdges from '../../../ui/ascii/AsciiCellEdges'
 import MonthCell from './MonthCell'
@@ -35,21 +30,22 @@ export type TaskViewProps = {
 
 export type MonthViewProps = {
     store: EventStore
-    /** Events to draw. Defaults to the calendar's shared `events` signal. */
+    /** Events to draw. Defaults to the pane's `events`. */
     events?: CalendarEvent[]
 } & TaskViewProps
 
 export function MonthView(props: MonthViewProps) {
     const nav = useCalendarNav()
+    const state = useCalendarState()
     const mondayFirst = () => settings.value.weekStartsOnMonday
-    const today = todayISO(new Date())
+    const today = createToday()
     const cells = () =>
         monthGrid(
             nav.date.value.getFullYear(),
             nav.date.value.getMonth(),
             mondayFirst(),
         )
-    const allEvents = () => props.events ?? eventsSignal.value
+    const allEvents = () => props.events ?? state.events.value
 
     return (
         <div class={styles['month-view']}>
@@ -96,7 +92,7 @@ export function MonthView(props: MonthViewProps) {
                                     date={dateStr()}
                                     day={cell().date.getDate()}
                                     inMonth={cell().inMonth}
-                                    today={dateStr() === today}
+                                    today={dateStr() === today()}
                                     isFirstRow={i < 7}
                                     isLastCol={i % 7 === 6}
                                     isLastRow={i >= cells().length - 7}
@@ -105,7 +101,7 @@ export function MonthView(props: MonthViewProps) {
                                     // different files, and the composer knows which to write to.
                                     onOpen={() => {
                                         if (props.placed) props.compose?.open(dateStr())
-                                        else showEventModal.value = { date: dateStr() }
+                                        else state.showEventModal.value = { date: dateStr() }
                                     }}
                                     onDropTask={
                                         props.placed
@@ -128,7 +124,7 @@ export function MonthView(props: MonthViewProps) {
                                                         occurrenceDate={
                                                             e.recurrence ? dateStr() : undefined
                                                         }
-                                                        categories={categories.value}
+                                                        categories={state.categories.value}
                                                         store={props.store}
                                                     />
                                                 )}

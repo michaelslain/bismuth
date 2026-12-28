@@ -1,5 +1,5 @@
 import { EventStore } from './EventStore'
-import { events, categories, settings, type CalendarNav } from './state'
+import { settings, type CalendarNav, type CalendarState } from './state'
 import { addDays, monthGrid, weekRange } from './dates'
 import { todayISO } from '../../../core/src/dates'
 
@@ -20,8 +20,9 @@ export function shownRange(nav: Pick<CalendarNav, 'view' | 'date'>): [string, st
 export async function refreshEvents(
     store: EventStore,
     nav: Pick<CalendarNav, 'view' | 'date'>,
+    state: Pick<CalendarState, 'events' | 'categories'>,
 ): Promise<void> {
     const [start, end] = shownRange(nav)
-    events.value = store.getEventsForRange(start, end)
-    categories.value = store.getCategories()
+    state.events.value = store.getEventsForRange(start, end)
+    state.categories.value = store.getCategories()
 }

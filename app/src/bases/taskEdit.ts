@@ -1,8 +1,5 @@
-// The frontend write seam for editing/deleting/moving a task, regardless of whether it is a
-// checkbox LINE (in some other note) or a row STORED in a base's own body. Mirrors the split
-// `toggleTaskRow`/`setTaskRowStatus` (BaseView.tsx) already make between the two origins, so a
-// caller (TaskEditModal, TaskRow's edit button) asks one question — `isEditableTask` — and then
-// calls one function each for update/delete/move without re-deriving which write path applies.
+// The frontend write seam for a task: updating and deleting a row STORED in a base's own body,
+// and moving a checkbox LINE to another note. `isEditableTask` answers for both origins.
 //
 // Framework-free except for `api` — pure enough to unit test the branching without Solid or a
 // DOM, matching taskWrite.ts's own discipline.
@@ -31,30 +28,18 @@ export function isEditableTask(row: Row): boolean {
     return typeof row.note.line === 'number' || canWriteStoredRow(row)
 }
 
-/** Apply `patch` to a task — a LINE patches its source note via `POST /tasks/update`; a
- *  STORED row patches the base file's row via `rowUpdate`, built from `storedNote(row)` (never
- *  `row.note` directly) so a normalizer-derived column is never baked back in as a stale value
- *  — see taskWrite.ts's `storedNote` header for why. `opts.categoryField` names which column
- *  `patch.category` writes (default `'category'`); `null` deletes that key rather than storing
- *  an empty string. Throws (rejects) on a write failure — callers show it via pushToast, same
- *  as every other write in BaseView. */
+/** Apply `patch` to a STORED row: patches the base file's row via `rowUpdate`, built from
+ *  `storedNote(row)` (never `row.note` directly) so a normalizer-derived column is never baked back
+ *  in as a stale value — see taskWrite.ts's `storedNote` header for why. `opts.categoryField` names
+ *  which column `patch.category` writes (default `'category'`); `null` deletes that key rather than
+ *  storing an empty string. Throws (rejects) on a write failure — callers show it via pushToast,
+ *  same as every other write in BaseView. */
 export async function updateTask(
     row: Row,
     patch: TaskPatch,
     opts?: { categoryField?: string },
 ): Promise<void> {
-    if (isProblemRow(row)) throw new Error('task is not editable')
-    const line = row.note.line
-    if (typeof line === 'number') {
-        await api.updateTaskLine(row.file.path, line, {
-            description: patch.description,
-            due: patch.due,
-            scheduled: patch.scheduled,
-            priority: patch.priority,
-        })
-        return
-    }
-    if (!canWriteStoredRow(row)) throw new Error('task is not editable')
+    if (isProblemRow(row) || !canWriteStoredRow(row)) throw new Error('task is not editable')
     await api.rowUpdate(row.file.path, row.index!, patchedNote(row, patch, opts))
 }
 
@@ -86,16 +71,9 @@ export function patchedNote(
     return note
 }
 
-/** Delete a task — a LINE removes its block via `POST /tasks/delete`; a STORED row deletes
- *  the row via `rowDelete`. */
+/** Delete a STORED row via `rowDelete`. */
 export async function deleteTask(row: Row): Promise<void> {
-    if (isProblemRow(row)) throw new Error('task is not editable')
-    const line = row.note.line
-    if (typeof line === 'number') {
-        await api.deleteTaskLine(row.file.path, line)
-        return
-    }
-    if (!canWriteStoredRow(row)) throw new Error('task is not editable')
+    if (isProblemRow(row) || !canWriteStoredRow(row)) throw new Error('task is not editable')
     await api.rowDelete(row.file.path, row.index!)
 }
 
@@ -109,6 +87,11 @@ export async function moveTask(row: Row, to: string): Promise<string> {
     const line = row.note.line
     if (typeof line !== 'number')
         throw new Error('only a task line can be moved to another note')
-    const { path } = await api.moveTaskLine(row.file.path, line, to)
+    const { path } = await api.moveTaskLine(
+        row.file.path,
+        line,
+        to,
+        typeof row.note.raw === 'string' ? row.note.raw.replace(/\r$/, '') : undefined,
+    )
     return path
 }

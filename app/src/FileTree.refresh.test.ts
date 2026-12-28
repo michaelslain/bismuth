@@ -3,7 +3,7 @@
 // Regression for B3: the file-tree's SSE-driven refresh must not clobber an
 // optimistic move/rename/create/delete with a stale /tree snapshot taken before
 // the mutation landed on the server. FileTree gates the refetch on editing /
-// dragging / `pendingOps` (count of in-flight optimistic ops). While any holds,
+// `pendingOps` (count of in-flight optimistic ops). While any holds,
 // the decision is to DEFER — return refetch:false WITHOUT advancing `lastSeen`,
 // so the change is re-applied once the guard clears (the effect re-runs because
 // those signals are tracked).
@@ -18,7 +18,7 @@
 import { describe, expect, it, test } from 'bun:test'
 import { decideTreeRefresh } from './fileTreeRefresh'
 
-const idle = { editing: false, dragging: false, pendingOps: 0 }
+const idle = { editing: false, pendingOps: 0 }
 
 describe('decideTreeRefresh (B3 gating)', () => {
     it('refetches on a fresh structural change when idle, advancing lastSeen', () => {
@@ -104,26 +104,13 @@ describe('decideTreeRefresh (B3 gating)', () => {
         })
     })
 
-    it('still defers while editing and while dragging (pre-existing behavior)', () => {
+    it('still defers while editing (pre-existing behavior)', () => {
         expect(
             decideTreeRefresh({
                 change: { version: 1 },
                 lastSeen: 0,
                 ...idle,
                 editing: true,
-                pendingStructural: false,
-            }),
-        ).toEqual({
-            refetch: false,
-            nextLastSeen: 0,
-            nextPendingStructural: true,
-        })
-        expect(
-            decideTreeRefresh({
-                change: { version: 1 },
-                lastSeen: 0,
-                ...idle,
-                dragging: true,
                 pendingStructural: false,
             }),
         ).toEqual({
@@ -180,7 +167,6 @@ describe('decideTreeRefresh (B3 gating)', () => {
             change: { version: 2, dirty: { tree: true } },
             lastSeen: 1,
             editing: true,
-            dragging: false,
             pendingOps: 0,
             pendingStructural: false,
         })
@@ -190,7 +176,6 @@ describe('decideTreeRefresh (B3 gating)', () => {
             change: { version: 3, dirty: { tree: false } },
             lastSeen: s.nextLastSeen,
             editing: false,
-            dragging: false,
             pendingOps: 0,
             pendingStructural: s.nextPendingStructural,
         })

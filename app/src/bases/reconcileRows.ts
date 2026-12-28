@@ -110,6 +110,8 @@ function rowContent(r: Row): string {
         // A problem row's flags (`tried`, `noAi`, a fix, `ignored`) are what it shows and what
         // `suggest fixes` reads, so a change there must give the row a fresh identity.
         r.linkFix,
+        // Which of several same-reading task lines this is: an editor open on one keeps saying so.
+        r.twin,
     ])
 }
 

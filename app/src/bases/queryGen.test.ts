@@ -99,9 +99,9 @@ describe('compileNotesRow — each operator -> expr', () => {
     test('date ops', () => {
         expect(
             compileNotesRow(row('due', 'date_before', 'today', 'date')),
-        ).toBe('date(due) < today()')
+        ).toBe('due < today()')
         expect(compileNotesRow(row('due', 'date_after', 'today', 'date'))).toBe(
-            'date(due) >= today()',
+            'due >= today()',
         )
         expect(
             compileNotesRow(row('due', 'date_before', '2026-01-01', 'date')),
@@ -499,6 +499,40 @@ describe('review fixes — task sort, date_within, builder-representable', () =>
         expect(back.tasks.sortReverse).toBe(true)
     })
 
+    test('a date comparison the builder has no words for is kept as written', () => {
+        for (const where of [
+            'due < today() + "1w"',
+            'date(due) < today() + "1w"',
+            'due >= today() - "2h"',
+            'due >= today() + "1.5w"',
+            'date(due) < date("today")',
+            'date(due) < "2026-01-01"',
+        ]) {
+            const s = parseQueryBlockBody(`source: notes where ${where}\nview: table`)
+            expect(s.notes.rows).toEqual([])
+            expect(s.notes.rawWhere).toBe(where)
+        }
+        for (const text of ['today', 'todays list'])
+            expect(parseQueryBlockBody(`source: notes where title >= "${text}"`).notes.rows).toMatchObject([
+                { prop: 'title', op: 'gte', val: text },
+            ])
+    })
+
+    test('a block written with date(prop) beside today() still opens as the same rows', () => {
+        for (const [where, op, val] of [
+            ['date(due) < today()', 'date_before', 'today'],
+            ['due < today()', 'date_before', 'today'],
+            ['date(due) >= today() + "3d"', 'date_after', 'today+3d'],
+            ['due >= today() + "3d"', 'date_after', 'today+3d'],
+            ['date(due) >= today() && date(due) < today() + "7d"', 'date_within', '7'],
+            ['due < 5', 'lt', '5'],
+        ]) {
+            const s = parseQueryBlockBody(`source: notes where ${where}\nview: table`)
+            expect(s.notes.rows).toHaveLength(1)
+            expect(s.notes.rows[0]).toMatchObject({ prop: 'due', op, val })
+        }
+    })
+
     // #6: a "within N days" control round-trips as ONE row, not a split date_after+date_before pair.
     test('date_within round-trips as a single row', () => {
         const s = notesState([row('due', 'date_within', '7', 'date')])
@@ -678,7 +712,7 @@ describe('QueryBuilder story inputs — generated block text is pinned', () => {
                 },
             }),
         ).toBe(
-            'source: notes where (file.inFolder("projects")) || (date(due) >= today() &&\n  date(due) < today() + "7d") || (file.hasTag("planning"))\nview: cards\nsort:\n  - property: priority\n    direction: DESC\ngroupBy:\n  property: status\nlimit: 5',
+            'source: notes where (file.inFolder("projects")) || (due >= today() && due <\n  today() + "7d") || (file.hasTag("planning"))\nview: cards\nsort:\n  - property: priority\n    direction: DESC\ngroupBy:\n  property: status\nlimit: 5',
         )
     })
 })

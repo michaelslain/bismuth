@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tempDir } from '../helpers'
-import { join } from 'node:path'
+import { join, posix, win32 } from 'node:path'
 import {
     eraseClaudeSession,
     eraseClineSession,
@@ -13,6 +13,9 @@ import {
     eraseGooseLogs,
     eraseHermesSession,
     eraseOpenclawSession,
+    isCodexSnapshot,
+    isGeminiTranscript,
+    isGooseRequestLog,
     type EraseContext,
 } from '../../src/chatProviders/privateErase'
 
@@ -153,4 +156,21 @@ test('eraseHermesSession runs sessions delete', async () => {
     const runs: string[][] = []
     await eraseHermesSession(ctx(home(), { bin: 'hermes', run: async argv => void runs.push(argv) }))
     expect(runs).toEqual([['hermes', 'sessions', 'delete', ID, '--yes']])
+})
+
+describe('file name matchers', () => {
+    test.each([
+        ['windows', win32, 'C:\\Users\\m\\.store'],
+        ['posix', posix, '/home/m/.store'],
+    ])('match by file name on %s paths', (_, path, root) => {
+        const at = (...parts: string[]) => path.join(root, ...parts)
+        expect(isCodexSnapshot(at('shell_snapshots', `${ID}.sh`), ID, path.basename)).toBe(true)
+        expect(isCodexSnapshot(at(ID, `${OTHER}.sh`), ID, path.basename)).toBe(false)
+        const short = ID.slice(0, 8)
+        expect(isGeminiTranscript(at('chats', `session-t-${short}.jsonl`), short, path.basename)).toBe(true)
+        expect(isGeminiTranscript(at('chats', 'session-t-99999999.jsonl'), short, path.basename)).toBe(false)
+        expect(isGeminiTranscript(at('chats', `notes-${short}.jsonl`), short, path.basename)).toBe(false)
+        expect(isGooseRequestLog(at('logs', 'llm_request.0f3a.jsonl'), path.basename)).toBe(true)
+        expect(isGooseRequestLog(at('logs', 'server.jsonl'), path.basename)).toBe(false)
+    })
 })

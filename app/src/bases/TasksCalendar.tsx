@@ -2,20 +2,17 @@ import {
     createEffect,
     createMemo,
     createSignal,
-    createResource,
     Show,
     Switch,
     Match,
     on,
+    untrack,
     type Component,
 } from 'solid-js'
 import { EventStore, MemoryBackend } from '../calendar/EventStore'
-import {
-    useCalendarNav,
-    showCalendarSettings,
-    focusTaskKey,
-    FOCUS_WAIT_MS,
-} from '../calendar/state'
+import { useCalendarNav, useCalendarState, FOCUS_WAIT_MS } from '../calendar/state'
+import { createToday } from '../calendar/today'
+import { refreshVaultTree, vaultTree } from '../treeStore'
 import { shownRange } from '../calendar/refresh'
 import { focusAfterLeaving, leavingTask, type LeavingTask } from '../calendar/taskNeighbour'
 import { taskKey } from '../calendar/taskChipKeys'
@@ -42,7 +39,12 @@ import { appendTaskLine } from './taskCreate'
 import { writeLost } from '../writesUnderWay'
 import { canWriteStoredRow, isProblemRow, storedNote } from './taskWrite'
 import { createTaskWrites } from './baseTaskWrites'
-import { cancelTaskUndoable } from './taskCancel'
+import {
+    cancelTaskUndoable,
+    changeLine,
+    rewriteNoteTask,
+    setNoteTaskStatus,
+} from './taskCancel'
 import { writeConfig } from './baseSettingsIO'
 import {
     composeColumns,
@@ -54,6 +56,7 @@ import {
     taskFileTargetId,
 } from './tasksCalendarWrites'
 import { todayISO } from '../../../core/src/dates'
+import { setTaskLineDate, type DateField } from '../../../core/src/taskStatus'
 import { api } from '../api'
 import { pushToast, pushFailureToast } from '../ui/toastStore'
 import { pushUndoToast } from '../undoToast'
@@ -92,6 +95,8 @@ export type TasksCalendarProps = {
  */
 const TasksCalendar: Component<TasksCalendarProps> = props => {
     const nav = useCalendarNav()
+    const state = useCalendarState()
+    const today = createToday()
     const rows = createMemo(
         () => props.result?.groups.flatMap(g => g.rows) ?? [],
     )
@@ -102,7 +107,7 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
     const view = () => props.result?.view
 
     const placed = createMemo<Map<string, PlacedTask[]>>(prev =>
-        placeRows(rows(), todayISO(), view()?.dateField, prev, view()?.categoryField),
+        placeRows(rows(), today(), view()?.dateField, prev, view()?.categoryField),
     )
 
     // ---- colours: a task's SOURCE is its category (taskCategory.ts) ----------------------
@@ -211,7 +216,7 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
         // sourced base with no `taskFile` set AND no rows yet to pick a note from.
         if (!targetId) {
             writeLost()
-            showCalendarSettings.value = true
+            state.showCalendarSettings.value = true
             pushToast(
                 'Set a destination note for new tasks in this calendar’s settings first',
             )
@@ -268,11 +273,16 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
     }
 
     // ---- settings: THIS register's own modal, not EventsCalendar's <CalendarSettings> ----
-    const [notes] = createResource(async () => {
-        const entries = await api.tree()
-        return entries
+    const notes = createMemo(() =>
+        vaultTree()
             .filter(e => e.kind === 'file' && e.path.endsWith('.md'))
-            .map(e => e.path)
+            .map(e => e.path),
+    )
+    // The tree is the app's shared cache, fetched here only when the dialog opens on an empty one.
+    createEffect(() => {
+        if (!state.showCalendarSettings.value || !props.basePath) return
+        // a failed fetch leaves the list empty until the next refresh
+        if (untrack(vaultTree).length === 0) void refreshVaultTree().catch(() => {})
     })
     const columns = createMemo(() => composeColumns(rows()))
     const names = createMemo(() => taskCategoryNames(rows(), categoryField()))
@@ -296,11 +306,12 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
         )
     }
 
-    // The one task write seam, BaseView's too (baseTaskWrites.ts): a markdown LINE goes to the
-    // task routes, a STORED row (an own-rows base's, with no source note) is rewritten in place.
+    // The one task write seam, BaseView's too (baseTaskWrites.ts): a markdown LINE is rewritten in
+    // its note, a STORED row (an own-rows base's, with no source note) is rewritten in place.
     // Every write here ends in the same `onChange`.
     const writes = createTaskWrites({
         api,
+        setNoteTask: setNoteTaskStatus,
         appendTaskLine,
         openStatusMenu: openTaskStatusMenu,
         toast: pushToast,
@@ -323,8 +334,8 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
     // whichever task moved up into the line. A cancel by mouse asked for nothing and moves nothing.
     let leaving: LeavingTask | undefined
     const setTaskStatus = (row: Row, char: string) => {
-        if (char === '-' && focusTaskKey.value === taskKey(row)) {
-            focusTaskKey.value = null
+        if (char === '-' && state.focusTaskKey.value === taskKey(row)) {
+            state.focusTaskKey.value = null
             const task = (leaving = leavingTask(placed(), shownRange(nav), row))
             setTimeout(() => {
                 if (leaving === task) leaving = undefined
@@ -337,7 +348,7 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
             const next = leaving && focusAfterLeaving(now, shownRange(nav), leaving)
             if (next === undefined) return
             leaving = undefined
-            nav.focusTask.value = next
+            state.focusTask.value = next
         }, { defer: true }),
     )
 
@@ -358,19 +369,16 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
         })
     // Drag-to-reschedule (and Alt+arrow): TaskChip already resolved which field placed the row
     // AND whether it's a line or a stored row (taskPlacement.ts's `taskRowRef`, carried as the
-    // drag payload — see taskDrag.ts's TaskRowRef). A `line` ref is a pure pass-through to the
-    // line endpoint; an `index` ref looks the row up (by path+index) to rewrite its placement
-    // field through the same stored-row seam toggle/status use above — a drop target only knows
-    // the destination day, not the row's other columns, so it can't build the write body itself.
+    // drag payload — see taskDrag.ts's TaskRowRef). A `line` ref rewrites the date on the line of
+    // the note that still reads as the chip did; an `index` ref looks the row up (by path+index)
+    // to rewrite its placement field through the same stored-row seam toggle/status use above — a
+    // drop target only knows the destination day, not the row's other columns, so it can't build
+    // the write body itself.
     const rescheduleTaskRow = (ref: TaskRowRef, date: string) => {
         if (ref.line !== undefined) {
-            void api
-                .rescheduleTask(
-                    ref.path,
-                    ref.line,
-                    ref.field as 'due' | 'scheduled' | 'start',
-                    date,
-                )
+            void rewriteNoteTask(ref.path, { line: ref.line, raw: ref.raw, twin: ref.twin }, (text, at) => ({
+                after: changeLine(text, at, l => setTaskLineDate(l, ref.field as DateField, date)),
+            }))
                 .catch(writes.writeFailed('save the task'))
                 .finally(() => props.onChange?.())
             return
@@ -425,11 +433,11 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
                     <DayView store={store} {...taskProps} />
                 </Match>
             </Switch>
-            <Show when={showCalendarSettings.value && props.basePath}>
+            <Show when={state.showCalendarSettings.value && props.basePath}>
                 <TaskCalendarSettings
                     ownsRows={props.ownsRows}
                     columns={columns()}
-                    notes={notes() ?? []}
+                    notes={notes()}
                     dateField={view()?.dateField}
                     categoryField={view()?.categoryField}
                     taskFile={view()?.taskFile}
@@ -439,7 +447,7 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
                     onPickColor={onPickColor}
                     onSetField={onSetField}
                     onOpenBaseSettings={props.onOpenBaseSettings}
-                    onClose={() => (showCalendarSettings.value = false)}
+                    onClose={() => (state.showCalendarSettings.value = false)}
                 />
             </Show>
         </>

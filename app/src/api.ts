@@ -153,7 +153,7 @@ import type { TextLine } from '../../core/src/visionOcr'
 import type { GraphData, TreeEntry, ViewLayout } from '../../core/src/graph'
 import type { SearchOpts, SearchResult } from './searchOpts'
 import type { Task } from '../../core/src/tasks'
-import type { Card, ReviewResponse } from '../../core/src/srs/types'
+import type { ReviewResponse } from '../../core/src/srs/types'
 import type { Row, ParsedBase, SourceSpec } from '../../core/src/bases/types'
 import type { Schema } from '../../core/src/schema/types'
 import type { PropertySchemaSet } from '../../core/src/schema/namedSchemas'
@@ -171,7 +171,6 @@ import type { DaemonPage, ResolveResult } from '../../core/src/daemonPages'
 import type { RunView, UndoResult } from '../../core/src/daemonRuns/types'
 import type { ButtonState, PressRequest, PressResult } from '../../core/src/buttons/buttonTypes'
 import type { MigrationReport } from '../../core/src/taskMigrateRun'
-import type { TaskPatch } from '../../core/src/taskEdit'
 import type { StatusSegment } from '../../core/src/statusBarEval'
 import type { InstallStatus, SetupResult } from '../../core/src/daemonInstall'
 import type {
@@ -191,7 +190,6 @@ import { moveOver } from './pendingMoves'
 import { plural } from './plural'
 import { sleep } from './debounce'
 import type {
-    ChatFrame,
     ChatSearchHit as CoreChatSearchHit,
     ChatOrigin,
     ChatScope,
@@ -935,42 +933,12 @@ export const api = {
     // reading it as "nothing happened".
     taskMigration: () =>
         getJson<MigrationReport | { ran: null }>('/tasks/migration'),
-    // /tasks/toggle returns plain "ok" (a mutation), not JSON — use post(), like move/create.
-    // Omit `status` for the plain binary flip; pass a box char (" ","x","/","-") to set
-    // that exact status (the right-click status menu).
-    toggleTask: (path: string, line: number, status?: string) =>
-        post(
-            '/tasks/toggle',
-            status != null ? { path, line, status } : { path, line },
-        ),
-
-    // Calendar drag-to-reschedule: rewrite the ONE date field (`scheduled`/`due`/`start`)
-    // that placed the task to a new ISO date. `field` is whichever one `taskPlacement.ts`'s
-    // `placementField` reports — the caller must send the SAME field the task was placed on,
-    // never a guess, or the write lands on the wrong column.
-    rescheduleTask: (
-        path: string,
-        line: number,
-        field: 'due' | 'scheduled' | 'start',
-        date: string,
-    ) => post('/tasks/reschedule', { path, line, field, date }),
-
-    // Edit a task line's description and/or due/scheduled/start/priority fields in place.
-    // A patch key set to null clears that field; an absent key leaves it untouched.
-    // /tasks/update returns plain "ok" (a mutation), not JSON, like toggle/reschedule.
-    updateTaskLine: (path: string, line: number, patch: TaskPatch) =>
-        post('/tasks/update', { path, line, patch }).then(() => ({ path })),
-
-    // Delete a task LINE's whole block (the line plus any deeper-indented sub-tasks/wrapped
-    // continuation lines) from its note. Permanent — git history retains the prior state.
-    deleteTaskLine: (path: string, line: number) =>
-        post('/tasks/delete', { path, line }).then(() => ({ path })),
-
     // Move a task LINE's whole block to another note. `to` is a taskFile-style ref (wikilink,
     // bare name, or path), resolved server-side exactly like createTask's `file`. Moving onto
     // the note the task is already in is a no-op that still resolves.
-    moveTaskLine: (path: string, line: number, to: string) =>
-        postJson<{ path: string }>('/tasks/move', { path, line, to }),
+    // `raw`: what the line reads; the move is refused when it reads something else by then.
+    moveTaskLine: (path: string, line: number, to: string, raw?: string) =>
+        postJson<{ path: string }>('/tasks/move', { path, line, to, raw }),
 
     // Permanently remove completed/cancelled tasks. Pass a path to archive that note only;
     // omit it to sweep the whole vault. Returns how many tasks (and files) were affected.
@@ -989,14 +957,6 @@ export const api = {
     // and the name of the note or folder it went to.
     jot: (text: string) => postJson<{ path: string; place: string }>('/jot', { text }),
 
-    noteCards: (path: string) =>
-        getJson<Card[]>(`/cards/note?path=${encodeURIComponent(path)}`),
-    dueCards: () => getJson<Card[]>(`/cards/due`),
-    reviewCard: (
-        id: string,
-        response: 'hard' | 'good' | 'easy',
-        question?: string,
-    ) => post('/cards/review', { id, response, question }),
     // Row-based review for a flashcard base: advances the row's due/ease/interval columns.
     // `fields` overrides which columns to advance — a bidirectional reverse review passes
     // the `*Back` triple so each direction is scheduled independently.
@@ -1172,10 +1132,9 @@ export const api = {
     // (avoids a race with the debounced settings write). Returns counts.
     gcalSync: (basePath?: string) =>
         postJson<SyncResult>('/gcal/sync', basePath ? { basePath } : {}),
-    // Chat history picker. Both reads operate on the vault cwd server-side (the SDK's session store
-    // unifies the user's terminal Claude Code sessions AND in-app chat sessions). `chatSessions` lists
-    // them (newest first); `chatSessionMessages` replays one as ChatFrames (in order) so the client can
-    // rehydrate the transcript before resuming it over the WS.
+    // Chat history picker. The read operates on the vault cwd server-side (the SDK's session store
+    // unifies the user's terminal Claude Code sessions AND in-app chat sessions) and lists them
+    // newest first.
     // `scope` (user|daemon|all) is the picker's filter — the dedicated place to access daemon chats.
     // Sent to the SERVER, not applied to the response, because the scan pages the store until it has
     // a full page OF THAT SCOPE — see core/src/chat.ts. Omitted → the server's default, "user".
@@ -1184,10 +1143,6 @@ export const api = {
         getJson<{ sessions: ChatSessionInfo[] }>(
             `/chat/sessions${scope ? `?scope=${encodeURIComponent(scope)}${quick ? '&quick=1' : ''}` : ''}`,
         ).then(r => r.sessions),
-    chatSessionMessages: (id: string, provider?: string) =>
-        getJson<{ frames: ChatFrame[] }>(
-            `/chat/session-messages?id=${encodeURIComponent(id)}${provider ? `&provider=${encodeURIComponent(provider)}` : ''}`,
-        ).then(r => r.frames),
     // Search past sessions by CONTENT (title + message text) — filters the SDK's own session data
     // server-side (no index). Returns matches newest-first, each with a snippet of where it matched.
     // Scoped by the same picker control as chatSessions, so search always searches the list you're

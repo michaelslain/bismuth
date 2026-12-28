@@ -45,10 +45,9 @@ export function wrapBismuthWords(
 
 /** Wrap every whole-word "bismuth" in a raw markdown/HTML SOURCE via `wrap(word)`, while never
  *  touching a protected region — the mask → wrap → restore transform shared by every surface that
- *  injects the iridescent span into raw source (reading-mode `bases/markdown.ts`, the editable
- *  table-cell renderer `editor/inlineMarkdown.ts`). Each caller passes its OWN `protectRe` (a
+ *  injects the iridescent span into raw source (`bases/markdown.ts`). Each caller passes its OWN `protectRe` (a
  *  global-flagged regex matching the spans it must not touch — code / links / URLs / wikilinks /
- *  tags / HTML), so the two surfaces can protect slightly different things while sharing the
+ *  tags / HTML), so two surfaces can protect slightly different things while sharing the
  *  error-prone masking boilerplate. Every masked span is restored verbatim before the result is
  *  handed to the markdown engine, so over-masking only ever SKIPS the effect on an edge — it never
  *  corrupts output. Cheap-gated (no whole-word match → the input is returned untouched). Pure. */

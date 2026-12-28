@@ -1,5 +1,11 @@
-import { describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
+import { api, apiBase, httpTransport, setTransport, type Transport } from '../api'
+import { applyTaskToggle } from '../../../core/src/taskStatus'
+import { extractTasks } from '../../../core/src/taskParse'
+import { taskToRow } from '../../../core/src/bases/taskRow'
+import { todayISO } from '../../../core/src/dates'
 import { createTaskWrites, type TaskWriteDeps } from './baseTaskWrites'
+import { setNoteTaskStatus } from './taskCancel'
 import type { Row, ViewConfig, BaseConfig } from '../../../core/src/bases/types'
 
 const scanned = { file: { path: 'notes/a.md', name: 'a' }, note: { line: 4, statusChar: ' ' } } as unknown as Row
@@ -13,8 +19,8 @@ const orphan = { file: { path: 'boards/t.md', name: 't' }, note: { description: 
 function setup(over: Partial<TaskWriteDeps> = {}) {
     const log: string[] = []
     const deps: TaskWriteDeps = {
+        setNoteTask: async (row, c) => void log.push(`toggle ${row.file.path} ${row.note.line} ${c ?? ''}`),
         api: {
-            toggleTask: async (p, l, c) => void log.push(`toggle ${p} ${l} ${c ?? ''}`),
             rowUpdate: async (p, i) => void log.push(`update ${p} ${i}`),
             rowUpdateMany: async (p, u) => void log.push(`write ${p} ${u.map(x => x.index).join(' ')}`),
             rowCreate: async p => void log.push(`create ${p}`),
@@ -59,10 +65,10 @@ describe('createTaskWrites', () => {
     })
     test('a rejected write becomes a legible toast', async () => {
         const { log, w } = setup({
+            setNoteTask: async () => {
+                throw new Error('nope')
+            },
             api: {
-                toggleTask: async () => {
-                    throw new Error('nope')
-                },
                 rowUpdate: async () => {},
                 rowUpdateMany: async () => {},
                 rowCreate: async () => {},
@@ -149,7 +155,6 @@ describe('createTaskWrites', () => {
         const said: unknown[] = []
         const { w } = setup({
             api: {
-                toggleTask: async () => {},
                 rowUpdate: async () => {
                     throw new Error('nope')
                 },
@@ -161,5 +166,88 @@ describe('createTaskWrites', () => {
         w.writeStored({ path: 'boards/t.md', index: 1 }, { note: {} })
         await settle()
         expect(said).toEqual(['Could not save the task: nope', 'nope'])
+    })
+})
+
+describe('a tick on a task that lives in a note', () => {
+    const originalBase = apiBase()
+    afterEach(() => setTransport(httpTransport(originalBase)))
+
+    const PATH = 'home.md'
+    let note: string
+    let writes: number
+    // A vault of one note: it takes a checked write of the whole text, and a toggle by line.
+    function vault(text: string) {
+        note = text
+        writes = 0
+        setTransport({
+            getText: async () => note,
+            writeFileChecked: async (_p: string, contents: string, base: string) => {
+                if (note !== base) return { conflict: true, current: note }
+                writes++
+                note = contents
+                return { conflict: false }
+            },
+            post: async (_path: string, body: { line: number; status?: string }) => {
+                writes++
+                note = applyTaskToggle(note, body.line, body.status, todayISO())
+                return new Response('ok')
+            },
+        } as unknown as Transport)
+    }
+    const rowsOf = (text: string) => extractTasks(text, PATH).map(taskToRow)
+    const real = () => setup({ api, setNoteTask: setNoteTaskStatus })
+    const landed = () => new Promise(r => setTimeout(r, 5))
+    const done = `[done ${todayISO()}]`
+
+    test('marks the task the row shows when a line was inserted above it', async () => {
+        const text = '- [ ] sweep\n- [ ] water\n- [ ] call\n'
+        const water = rowsOf(text)[1]
+        vault(`- [ ] new first\n${text}`)
+        const { w } = real()
+        w.toggleTaskRow(water, ev())
+        await landed()
+        expect(note).toBe(`- [ ] new first\n- [ ] sweep\n- [ ] call\n- [x] water ${done}\n`)
+    })
+
+    test('writes nothing and says so when the task is gone', async () => {
+        const text = '- [ ] sweep\n- [ ] water\n- [ ] call\n'
+        const water = rowsOf(text)[1]
+        const now = '- [ ] sweep\n- [ ] call\n'
+        vault(now)
+        const { log, w } = real()
+        w.toggleTaskRow(water, ev())
+        await landed()
+        expect(note).toBe(now)
+        expect(writes).toBe(0)
+        expect(log).toEqual(['toast Could not save the task: the task was changed since', 'refetchRows'])
+    })
+
+    test('a status pick goes to the task the row shows too', async () => {
+        const text = '- [ ] sweep\n- [ ] water\n'
+        const water = rowsOf(text)[1]
+        vault(`intro\n\n${text}`)
+        const { w } = real()
+        w.setTaskChar(water, '/')
+        await landed()
+        expect(note).toBe('intro\n\n- [ ] sweep\n- [/] water\n')
+    })
+
+    test('does what the box that was seen asks: an open one is ticked, a done one unticked', async () => {
+        const open = '- [ ] water\n'
+        const ticked = `- [x] water ${done}\n`
+        vault(open)
+        const { log, w } = real()
+        w.toggleTaskRow(rowsOf(open)[0], ev())
+        await landed()
+        expect(note).toBe(ticked)
+        // The same rows again, still showing an open box: never an untick.
+        w.toggleTaskRow(rowsOf(open)[0], ev())
+        await landed()
+        expect(note).toBe(ticked)
+        expect(log).toContain('toast Could not save the task: the task was changed since')
+        w.toggleTaskRow(rowsOf(ticked)[0], ev())
+        await landed()
+        expect(note).toBe(open)
     })
 })

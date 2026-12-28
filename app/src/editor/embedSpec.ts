@@ -4,18 +4,8 @@
 // or the markdown renderer (see embedSpec.test.ts). The asset-URL builder is injected so this
 // module has no dependency on `../api`.
 import { parseWikilink, resolveNotePath, type NoteCandidate } from './wikilink'
+import { basename, IMAGE_EXT } from '../fileIntake'
 
-const IMAGE_EXT = new Set([
-    'png',
-    'jpg',
-    'jpeg',
-    'gif',
-    'webp',
-    'svg',
-    'avif',
-    'bmp',
-    'ico',
-])
 const AUDIO_EXT = new Set(['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac', 'opus'])
 const VIDEO_EXT = new Set(['mp4', 'webm', 'mov', 'm4v', 'ogv', 'mkv'])
 
@@ -49,6 +39,29 @@ export function kindForTarget(target: string): EmbedKind | null {
     // sandboxed iframe (embedBlock.ts) instead of trying to transclude it as a (missing) markdown note.
     if (ext === 'html' || ext === 'htm') return 'html'
     return 'note'
+}
+
+/** The wikilink markup for an attached file: an embed for a picture, PDF, sound or film, else a plain
+ *  link (HTML included, which would run inside the note). A name that would end the link or its line
+ *  is flattened, so it writes nothing else into the note. */
+export function markupFor(name: string): string {
+    const base = basename(name)
+        .replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, ' ')
+        .replace(/\](?=\])/g, '')
+    const kind = kindForTarget(base)
+    const embeds = kind === 'image' || kind === 'pdf' || kind === 'audio' || kind === 'video'
+    return `${embeds ? '!' : ''}[[${base}]]`
+}
+
+/** Take files dropped or pasted by path into a note body: with `reference`, insert the markup for
+ *  each and copy nothing; else hand the paths to `copy`. */
+export async function intakePaths(
+    paths: string[],
+    reference: boolean,
+    io: { insert: (markup: string) => void; copy: (paths: string[]) => Promise<void> },
+): Promise<void> {
+    if (!reference) return io.copy(paths)
+    for (const p of paths) io.insert(markupFor(p))
 }
 
 /** Parse a wikilink alias as a size: `300` → width, `300x200` → width×height. */

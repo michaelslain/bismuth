@@ -91,6 +91,7 @@ Before an agent calls any tool, the server hands it a short block of instruction
 | Convert a vault to Obsidian | [`guides/converting-bismuth-to-obsidian.md`](../guides/converting-bismuth-to-obsidian.md) |
 | Make or change a colour theme | [`guides/custom-themes.md`](../guides/custom-themes.md) |
 | Make or change a mod (a command, toolbar control, page, sidebar widget or note hook the app does not have) | [`guides/mods.md`](../guides/mods.md), then `bismuth mod check <id>` |
+| Make a page or dashboard in a note | [`editor/page-authoring.md`](../editor/page-authoring.md), then `bismuth note check <note>` |
 | Add a button to a note or a chat reply | [`editor/buttons.md`](../editor/buttons.md) |
 | Transcribe a book's pages, a handwritten scan or a page of math | [`vault/transcription.md`](../vault/transcription.md) |
 

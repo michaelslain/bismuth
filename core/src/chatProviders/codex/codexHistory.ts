@@ -33,9 +33,7 @@ import {
 } from '../../chat'
 import { eraseCodexThread } from '../privateErase'
 import { titleFromPrompt } from '../titleFromPrompt'
-
-/** How long a deleted Codex chat can be restored, matching the Claude chat trash. */
-export const CODEX_TRASH_MS = 10 * 60 * 1000
+import { undoableTrash } from '../undoableTrash'
 
 /** A Codex thread id: a version 7 UUID. Claude Code's session ids are version 4, so the version
  *  digit tells the two apart. */
@@ -172,7 +170,9 @@ const real = (p: string) => {
     }
 }
 
-const trash = new Map<string, ReturnType<typeof setTimeout>>()
+const deleted = undoableTrash(isCodexThreadId, (id, cwd: string) =>
+    eraseCodexThread({ sessionId: id, chatId: id, cwd, startedAt: 0, env: process.env }),
+)
 
 /** What a history row needs, read from the start of a rollout file. `title` is the first message's,
  *  empty when nobody has written one yet. */
@@ -265,7 +265,7 @@ function threads(cwd: string, env: Record<string, string | undefined> = process.
             continue
         }
         const h = readHead(path, mtime, here)
-        if (!h || h.subagent || trash.has(h.id) || !isCodexThreadId(h.id)) continue
+        if (!h || h.subagent || deleted.pending.has(h.id) || !isCodexThreadId(h.id)) continue
         if (!here(h.cwd)) continue
         out.push({
             row: {
@@ -372,32 +372,10 @@ export async function codexHistoryFrames(
 /** Delete Codex chats after the trash window (eraseCodexThread: the rollout, its index line and its
  *  rows in Codex's databases); returns the ids taken. */
 export function trashCodexChats(ids: string[], cwd: string): string[] {
-    const taken = ids.filter(isCodexThreadId)
-    for (const id of taken) {
-        clearTimeout(trash.get(id))
-        const timer = setTimeout(() => {
-            trash.delete(id)
-            void eraseCodexThread({
-                sessionId: id,
-                chatId: id,
-                cwd,
-                startedAt: 0,
-                env: process.env,
-            }).catch(() => {})
-        }, CODEX_TRASH_MS)
-        // A pending delete never keeps a process alive on its own.
-        ;(timer as { unref?: () => void }).unref?.()
-        trash.set(id, timer)
-    }
-    return taken
+    return deleted.trash(ids, cwd)
 }
 
 /** Take Codex chats back out of the trash; returns the ids restored. */
 export function restoreCodexChats(ids: string[]): string[] {
-    const back = ids.filter(id => trash.has(id))
-    for (const id of back) {
-        clearTimeout(trash.get(id))
-        trash.delete(id)
-    }
-    return back
+    return deleted.restore(ids)
 }

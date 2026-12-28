@@ -919,3 +919,38 @@ test('a switch with no release, a release build or no source build stops with it
         message: "this copy can't update itself",
     })
 })
+
+const CANT_CHECK = "Update source unavailable — couldn't check for updates"
+const UNREADABLE = (stderr: string, code = 128) => ({ 'rev-parse --is-inside-work-tree': { code, stderr } })
+
+test.each([
+    [
+        'access-denied',
+        UNREADABLE('Operation not permitted'),
+        "Can't read the update source — grant Bismuth Files & Folders access in System Settings",
+    ],
+    ['repo-missing', UNREADABLE('No such file or directory'), CANT_CHECK],
+    ['git-not-found', UNREADABLE('spawn git ENOENT', -1), CANT_CHECK],
+    ['not-a-git-repo', UNREADABLE('fatal: not a git repository'), CANT_CHECK],
+    ['no-upstream', { 'rev-parse origin/main': { code: 128 } }, 'No upstream configured to update from'],
+])('an update that cannot check (%s) ends in error saying why', async (_reason, map, message) => {
+    expect(await applyToSource(map)).toEqual({ phase: 'error', message })
+})
+
+test('a source build with nothing to pull is already up to date', async () => {
+    expect(await applyToSource({ 'rev-list': { stdout: '0' } })).toEqual({
+        phase: 'idle',
+        message: 'already up to date',
+    })
+})
+
+async function applyToSource(map: Parameters<typeof fakeGit>[0]) {
+    const appPath = process.env.BISMUTH_APP_PATH
+    process.env.BISMUTH_APP_PATH = join(tmpdir(), 'Bismuth.app')
+    try {
+        return await startUpdate({}, { origin: null, source: ORIGIN, git: fakeGit(map) })
+    } finally {
+        if (appPath === undefined) delete process.env.BISMUTH_APP_PATH
+        else process.env.BISMUTH_APP_PATH = appPath
+    }
+}

@@ -420,7 +420,7 @@ source:
   kind: notes
   where: file.inFolder("projects")
 formulas:
-  late: 'date(due) < today() && !done'
+  late: 'due < today() && !done'
 filters:
   and:
     - '!file.hasTag("archive")'

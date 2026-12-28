@@ -120,7 +120,7 @@ export function NoteTitle(props: {
         // Persist any unsaved edits to the OLD path and AWAIT it BEFORE moving, so the move carries
         // the complete buffer and the editor's path-change cleanup has nothing left to stray-write to
         // the old path (which would re-create it as an empty orphan when you rename mid-autosave). B6.
-        // Path-scoped, not flushFocusedEditor's last-focused view: in a split-pane layout the last-
+        // Path-scoped, not the last-focused view: in a split-pane layout the last-
         // focused pane may be a DIFFERENT note than the one whose title is being renamed, which would
         // flush the wrong buffer and skip this one entirely.
         // Then reuse the file-tree rename flow: retarget open tabs immediately, then

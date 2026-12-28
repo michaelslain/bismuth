@@ -1,6 +1,6 @@
 # Converting Bismuth companion notes to Obsidian
 
-A companion note is the hidden markdown note that holds an image's or PDF's tags and scratch text, named `<file>.<ext>.md`. Obsidian has no per-binary tags, so the companion becomes an ordinary visible note. This page offers three ways to convert it; the default keeps every companion and prepends an embed of its binary.
+A companion note is the hidden markdown note that holds an image's, PDF's or epub's tags and scratch text, named `<file>.<ext>.md`. Obsidian has no per-binary tags, so the companion becomes an ordinary visible note. This page offers three ways to convert it; the default keeps every companion and prepends an embed of its binary.
 
 ## Sources
 
@@ -19,7 +19,7 @@ Obsidian:
 
 The comparison orients you; where a linked live page disagrees, follow the live page and note the difference in the report.
 
-In Bismuth an image or PDF has no frontmatter of its own, so its tags live in a companion note whose name is the binary's full file name plus `.md`: `photo.png` has `photo.png.md`, and `paper.pdf` has `paper.pdf.md`. The extension stays. The companion is an ordinary note, with frontmatter `tags: [...]` plus an optional hand-written body, created on the first tag edit. Companionable files are images (`png jpg jpeg gif webp avif bmp ico svg heic heif tif tiff`) and `pdf`. While the binary exists, the app hides the companion in the file tree and opens the binary instead; the companion is still a node in the graph, the tag graph and Bases. The body may also hold scratch-note regions:
+In Bismuth an image, PDF or epub has no frontmatter of its own, so its tags live in a companion note whose name is the binary's full file name plus `.md`: `photo.png` has `photo.png.md`, and `paper.pdf` has `paper.pdf.md`. The extension stays. The companion is an ordinary note, with frontmatter `tags: [...]` plus an optional hand-written body, created on the first tag edit. Companionable files are images (`png jpg jpeg gif webp avif bmp ico svg heic heif tif tiff`), `pdf` and `epub`. While the binary exists, the app hides the companion in the file tree and opens the binary instead; the companion is still a node in the graph, the tag graph and Bases. The body may also hold scratch-note regions:
 
 ```
 <!-- scratch id=k3f9 p=3 x=842 y=412 w=300 -->

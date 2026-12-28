@@ -6,7 +6,6 @@ import {
     OPENCODE_LOGIN_COMMAND,
     providerCan,
     providerPersona,
-    providerInstallHint,
     providerLabel,
     providerStorageKey,
     resolveChatProvider,
@@ -132,12 +131,9 @@ describe('header gating + options', () => {
     })
     test('Hermes Agent is offered with its catalog label', () => {
         expect(providerLabel('hermes')).toBe('Hermes Agent')
-        expect(providerInstallHint('hermes')).toContain('hermes')
     })
-    test('labels + install hints come from the catalog', () => {
+    test('labels come from the catalog', () => {
         expect(providerLabel('opencode')).toBe('opencode')
-        expect(providerInstallHint('opencode')).toContain('opencode.ai')
-        expect(providerInstallHint('claude')).toContain('claude')
     })
     test('provider key is per-tab', () => {
         expect(providerStorageKey('a')).not.toBe(providerStorageKey('b'))

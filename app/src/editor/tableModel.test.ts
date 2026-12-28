@@ -11,9 +11,6 @@ import {
     formatTable,
     prettifyTableBlock,
     displayWidth,
-    decideCellKey,
-    cellListContinuation,
-    enterAction,
     isSeparatorRow,
     insertRow,
     deleteRow,
@@ -21,7 +18,6 @@ import {
     deleteColumn,
     appendToCell,
     type TableGrid,
-    type CellKeyEvent,
     surgicalTableEdit,
     cellRectAtPoint,
     type CellRect,
@@ -37,7 +33,6 @@ import {
     coveredCells,
     addMergeRegion,
     removeMergeAt,
-    mergeAnchorAt,
     mergeContaining,
     cellKey,
     type MergeRegion,
@@ -358,80 +353,6 @@ test('prettifyTableBlock aligns hand-authored (ragged) table source', () => {
 test('prettifyTableBlock is idempotent on already-tidy source', () => {
     const tidy = ['| Name  | Age |', '| :---- | --: |', '| Alice |  30 |']
     expect(prettifyTableBlock(tidy)).toBe(tidy.join('\n'))
-})
-
-// ── Cell keydown decision (#22 — global shortcuts pass through) ────────────────
-
-const key = (over: Partial<CellKeyEvent>): CellKeyEvent => ({
-    key: 'x',
-    metaKey: false,
-    ctrlKey: false,
-    shiftKey: false,
-    ...over,
-})
-
-test("decideCellKey lets Cmd/Ctrl app shortcuts PASS THROUGH to App's global handler", () => {
-    // The crux of #22: Cmd+O (quick switcher) must not be swallowed by the cell.
-    expect(decideCellKey(key({ key: 'o', metaKey: true }))).toBe('pass-through')
-    expect(decideCellKey(key({ key: 'f', ctrlKey: true }))).toBe('pass-through')
-    expect(decideCellKey(key({ key: 'p', metaKey: true }))).toBe('pass-through')
-    expect(
-        decideCellKey(key({ key: 'd', metaKey: true, shiftKey: true })),
-    ).toBe('pass-through')
-})
-
-test('decideCellKey keeps the cell-local Cmd combos it owns', () => {
-    expect(decideCellKey(key({ key: 'a', metaKey: true }))).toBe('select-cell')
-    expect(decideCellKey(key({ key: 'A', metaKey: true }))).toBe('select-cell')
-    for (const k of ['b', 'i', 'u'])
-        expect(decideCellKey(key({ key: k, ctrlKey: true }))).toBe(
-            'block-format',
-        )
-})
-
-test('decideCellKey classifies navigation + editing keys', () => {
-    expect(decideCellKey(key({ key: 'Tab' }))).toBe('tab-next')
-    expect(decideCellKey(key({ key: 'Tab', shiftKey: true }))).toBe('tab-prev')
-    expect(decideCellKey(key({ key: 'Enter' }))).toBe('next-row')
-    expect(decideCellKey(key({ key: 'Enter', shiftKey: true }))).toBe('newline')
-    expect(decideCellKey(key({ key: 'Escape' }))).toBe('leave')
-    expect(decideCellKey(key({ key: 'x' }))).toBe('edit')
-    expect(decideCellKey(key({ key: 'ArrowLeft' }))).toBe('edit')
-})
-
-// ── In-cell list continuation (#15) ───────────────────────────────────────────
-
-test('cellListContinuation opens the next unordered marker', () => {
-    expect(cellListContinuation('- apple')).toEqual({ marker: '- ' })
-    expect(cellListContinuation('* apple')).toEqual({ marker: '* ' })
-})
-
-test('cellListContinuation increments an ordered marker (keeping its delimiter)', () => {
-    expect(cellListContinuation('1. first')).toEqual({ marker: '2. ' })
-    expect(cellListContinuation('9. ninth')).toEqual({ marker: '10. ' })
-    expect(cellListContinuation('2) second')).toEqual({ marker: '3) ' })
-})
-
-test('cellListContinuation exits on an empty marker and ignores non-list lines', () => {
-    expect(cellListContinuation('- ')).toBe('exit')
-    expect(cellListContinuation('3. ')).toBe('exit')
-    expect(cellListContinuation('plain text')).toBeNull()
-    expect(cellListContinuation('-nospace')).toBeNull() // a lone dash isn't a list marker
-    expect(cellListContinuation('')).toBeNull()
-})
-
-// ── Enter action (#42 — new row only on the last row) ─────────────────────────
-
-test("enterAction returns 'new-row' ONLY on the last row, else 'line-break'", () => {
-    // A table with a header + 2 body rows → rowCount 3 (indices 0,1,2). Only row 2 grows the table.
-    expect(enterAction(0, 3)).toBe('line-break') // header
-    expect(enterAction(1, 3)).toBe('line-break') // middle body row
-    expect(enterAction(2, 3)).toBe('new-row') // last body row
-})
-
-test('enterAction: a header-only table grows on Enter; a defensive out-of-range still resolves', () => {
-    expect(enterAction(0, 1)).toBe('new-row') // only the header exists → Enter adds the first body row
-    expect(enterAction(5, 3)).toBe('new-row') // rowIndex past the end (shouldn't happen) still grows
 })
 
 // ── parseRowCellSpans (#31 — map a doc offset to its grid column) ──────────────
@@ -830,7 +751,7 @@ test('addMergeRegion replaces overlapping merges and unmerge removes by any cove
         4,
         4,
     )
-    expect(mergeAnchorAt(regions, 0, 0)).toEqual({
+    expect(mergeContaining(regions, 0, 0)).toEqual({
         r: 0,
         c: 0,
         rowSpan: 2,
@@ -843,7 +764,7 @@ test('addMergeRegion replaces overlapping merges and unmerge removes by any cove
         4,
         4,
     )
-    expect(mergeAnchorAt(regions, 0, 0)).toBeNull()
+    expect(mergeContaining(regions, 0, 0)).toBeNull()
     expect(mergeContaining(regions, 2, 2)).toEqual({
         r: 1,
         c: 1,

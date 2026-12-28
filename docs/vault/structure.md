@@ -29,6 +29,7 @@ Put any of the file types below in a vault, at any depth. The sidebar lists them
 | `.yaml`, `.yml` | A YAML file, shown beside your notes |
 | `.png` `.jpg` `.jpeg` `.gif` `.webp` `.avif` `.bmp` `.ico` `.svg` `.heic` `.heif` `.tif` `.tiff` | An image |
 | `.pdf` | A PDF |
+| `.epub` | An epub book |
 | `.settings` | The vault's configuration, a hidden file with no extension |
 | `.themes/<name>.yaml` | A custom colour theme |
 | `.daemon/` | The vault's daemon folder, listed only while the daemon is enabled |
@@ -41,7 +42,7 @@ The sidebar shows every folder and every file type in the table above, and hides
 
 - Files and folders whose name starts with a dot are hidden, except `.settings`, `.themes` and (when enabled) `.daemon`. That keeps `.trash` and `.git` out of sight.
 - The exports `Sketch.draw.png` and `Sketch.draw.pdf` are hidden, so they never sit beside their drawing.
-- An image's or PDF's companion note and ink sidecar are hidden while the file exists. See the next section.
+- An image's, PDF's or epub's companion note and ink sidecar are hidden while the file exists. See the next section.
 - Folders sort before files, and the system entries (`.settings`, `.daemon`) sort last.
 
 The sidebar drops the `.md`, `.yaml` and `.yml` extensions from displayed names and keeps every other extension.
@@ -50,14 +51,14 @@ Inside `.daemon/`, every file is listed whatever its extension, so you can hand-
 
 ## How do images and PDFs carry tags and ink?
 
-An image or PDF has no frontmatter of its own, so Bismuth keeps two sidecar files next to it:
+An image, PDF or epub has no frontmatter of its own, so Bismuth keeps two sidecar files next to it:
 
 - `<file>.md`, the companion note: an ordinary note whose frontmatter holds the file's `tags`. It is created the first time you edit tags in the file's preview.
-- `<file>.draw`, the ink sidecar: the strokes you draw on the image or PDF. See [Drawing](../drawing/overview.md).
+- `<file>.draw`, the ink sidecar: the strokes you draw on an image or PDF, and an epub's bookmarks. See [Drawing](../drawing/overview.md).
 
-While `<file>` exists, its row in the sidebar stands for all three files, and opening the companion note opens the image or PDF in the preview instead.
-If you delete the image or PDF outside the app, the orphaned companion and ink files reappear as normal files.
-Moving, trashing and restoring the image or PDF carries both sidecars with it.
+While `<file>` exists, its row in the sidebar stands for all three files, and opening the companion note opens the file in the preview instead.
+If you delete the file outside the app, the orphaned companion and ink files reappear as normal files.
+Moving, trashing and restoring the file carries both sidecars with it.
 The tagging contract, including the `bismuth prop set` command for agents, is in [Frontmatter](frontmatter.md#companion-notes-frontmatter-for-binary-files-imagespdfs).
 
 ## What opens in the preview?
@@ -65,6 +66,7 @@ The tagging contract, including the `bismuth prop set` command for agents, is in
 The preview is the read-only surface for files that have no editor of their own. Opening a file in a pane picks it by extension:
 
 - An image shows rendered, SVG included. A PDF shows its pages, and both take ink and tags. A PDF is not an image: it also has highlights, bookmarks, an outline and dark mode ([Drawing](../drawing/overview.md)).
+- An epub opens as a [book](../bases/views/book.md#read-an-epub).
 - A code file such as `.ts`, `.json` or `.py` shows as read-only monospace text.
 - An unsupported file such as `.psd` or `.fig` shows a "preview not available" state with an option to open it in its default app.
 
@@ -144,7 +146,7 @@ Under `.themes` only top-level `*.yaml` files list.
 Inside `.daemon/` every file lists, and only the `.draw` icon marker still applies.
 
 `isTreeListedName` in `core/src/fileKinds.ts` is the shared predicate for which names the tree considers.
-It covers `.md`, `.draw`, `.sheet`, `.yaml`, `.yml`, every `IMAGE_EXTS` entry and `.pdf`.
+It covers `.md`, `.draw`, `.sheet`, `.yaml`, `.yml`, every `IMAGE_EXTS` entry, `.pdf`, `.epub` and `.base.jsonl`.
 After the walk, a second pass drops a `<file>.md` or `<file>.draw` entry whose companionable sibling `<file>` is in the same listing.
 The mobile mirror in `app/src/mobile/tauriFileAccess.ts` applies the same predicate and pass.
 
@@ -156,7 +158,7 @@ Icon and visibility reads are cached by file mtime, so an unchanged note is not 
 
 | Function | Result |
 |---|---|
-| `isCompanionable(path)` | True for an image or PDF |
+| `isCompanionable(path)` | True for an image, PDF or epub |
 | `companionPathFor(path)` | `x.png` to `x.png.md` |
 | `inkSidecarFor(path)` | `x.png` to `x.png.draw` |
 | `binaryForCompanion(mdPath)` | `x.png.md` to `x.png`; `null` for a plain note or `x.png.md.md` |

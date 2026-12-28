@@ -2,11 +2,19 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { apiBase, httpTransport, setTransport, type Transport } from '../api'
 import { applyTaskToggle } from '../../../core/src/taskStatus'
 import { extractTasks } from '../../../core/src/taskParse'
+import { todayISO } from '../../../core/src/dates'
 import { taskToRow, normalizeStoredTaskRow } from '../../../core/src/bases/taskRow'
 import { parseBaseFile } from '../../../core/src/bases/parse'
 import { deleteRow } from '../../../core/src/bases/rowOps'
 import type { Row } from '../../../core/src/bases/types'
-import { cancelTaskLine, cancelTaskUndoable, uncancelTaskLine } from './taskCancel'
+import { reconcileRows } from './reconcileRows'
+import {
+    cancelTaskLine,
+    cancelTaskUndoable,
+    noteTaskLine,
+    setNoteTaskStatus,
+    uncancelTaskLine,
+} from './taskCancel'
 
 const TODAY = '2026-12-27'
 const NOTE = 'home.md'
@@ -124,7 +132,7 @@ describe('cancelling a task line', () => {
 })
 
 describe('finding the task again', () => {
-    const cancel = (text: string, line: number) => cancelTaskLine(text, line, undefined, TODAY)
+    const cancel = (text: string, line: number) => cancelTaskLine(text, { line }, TODAY)
     const at = (text: string, line: string) => text.split('\n').indexOf(line)
 
     test('writes what the server writes for the same status', () => {
@@ -396,5 +404,87 @@ describe('cancelling a task stored in a base', () => {
         expect(status()).toEqual(['cancelled', 'in-progress'])
         await expect(newer()).rejects.toThrow('the task was changed since')
         expect(status()).toEqual(['cancelled', 'in-progress'])
+    })
+})
+
+describe('finding a task line again', () => {
+    test('a tick keeps every other byte of a CRLF note', async () => {
+        const text = '# Home\r\n\r\n- [ ] sweep\r\n\r\ntail \r\n'
+        files[NOTE] = text
+        const row = rowAt(2)
+        files[NOTE] = `new\r\n${text}`
+        await setNoteTaskStatus(row, '/')
+        expect(files[NOTE]).toBe(`new\r\n${text.replace('[ ]', '[/]')}`)
+    })
+    test('refuses when two lines read the same and neither is where it was', () => {
+        expect(() => noteTaskLine('x\n- [ ] a\n- [ ] a\n', { line: 0, raw: '- [ ] a' })).toThrow('the task was changed since')
+    })
+    test('refuses once another line reads the same as a task that was alone', async () => {
+        files[NOTE] = '## Today\n- [ ] review\n'
+        const today = rowAt(1)
+        const now = `## Old\n- [ ] review\n\n${files[NOTE]}`
+        files[NOTE] = now
+        await expect(setNoteTaskStatus(today)).rejects.toThrow('the task was changed since')
+        expect(files[NOTE]).toBe(now)
+    })
+    describe('of two tasks that read the same', () => {
+        const TWINS = '## Mon\n- [ ] water plants\n\n## Tue\n- [ ] water plants\n'
+        const mondayDone = TWINS.replace('- [ ] water plants', `- [x] water plants [done ${todayISO()}]`)
+        beforeEach(() => void (files[NOTE] = TWINS))
+        test('two clicks on one never tick the other', async () => {
+            const monday = rowAt(1)
+            await setNoteTaskStatus(monday)
+            await expect(setNoteTaskStatus(monday)).rejects.toThrow('the task was changed since')
+            expect(files[NOTE]).toBe(mondayDone)
+        })
+        test('the picked one is ticked after lines came in above, also where the other now stands on its line', async () => {
+            for (const above of ['new\n', 'a\nb\nc\n']) {
+                files[NOTE] = TWINS
+                const tuesday = rowAt(4)
+                files[NOTE] = above + TWINS
+                await setNoteTaskStatus(tuesday)
+                expect(files[NOTE]).toBe(`${above}## Mon\n- [ ] water plants\n\n## Tue\n- [x] water plants [done ${todayISO()}]\n`)
+            }
+        })
+        test('an editor open on one never writes to the other after the rows refresh', async () => {
+            const read = () => extractTasks(files[NOTE], NOTE).map(taskToRow)
+            const shown = reconcileRows(undefined, read())
+            const monday = shown[0]
+            files[NOTE] = mondayDone
+            reconcileRows(shown, read())
+            await expect(setNoteTaskStatus(monday)).rejects.toThrow('the task was changed since')
+            expect(files[NOTE]).toBe(mondayDone)
+        })
+        test('a cancel of one that changed since leaves the other', async () => {
+            const monday = rowAt(1)
+            files[NOTE] = TWINS.replace('water plants', 'water all plants')
+            await expect(cancelTaskUndoable(monday)).rejects.toThrow('the task was changed since')
+            expect(files[NOTE]).toContain('## Tue\n- [ ] water plants\n')
+        })
+    })
+    test('never takes a copy quoted in a code block for the task', () => {
+        const text = '```\n- [ ] a\n```\n- [ ] a\n'
+        expect(noteTaskLine(text, { line: 1, raw: '- [ ] a' })).toBe(3)
+    })
+})
+
+describe('a twin that went as another one came', () => {
+    const picks = (text: string) =>
+        extractTasks(text, NOTE).map(t => ({ line: t.line, raw: t.raw, twin: t.twin }))
+    const refuses = (before: string, after: string, which: number) =>
+        expect(() => noteTaskLine(after, picks(before)[which])).toThrow('the task was changed since')
+
+    test('is not taken for the task that was shown', () => {
+        const before = '## Mon\n- [ ] water\n\n## Tue\n- [ ] water\n  - balcony\n'
+        refuses(before, '## Mon\n- [x] water\n\n## Tue\n- [ ] water\n  - balcony\n\n## Wed\n- [ ] water\n', 0)
+        // ticked and unticked, the first sinks under the second
+        refuses('- [ ] call\n  - front\n- [ ] call\n  - back\n', '- [ ] call\n  - back\n- [ ] call\n  - front\n', 0)
+    })
+    test('while the twins stand where they stood, lines added elsewhere change nothing', () => {
+        const before = '## Mon\n- [ ] water\n\n## Tue\n- [ ] water\n'
+        const after = `intro\r\n\r\n${before.replaceAll('\n', '\r\n')}\r\n## Wed\r\n`
+        expect(noteTaskLine(after, picks(before)[0])).toBe(3)
+        expect(() => noteTaskLine(after, picks(before)[1])).toThrow('changed since')
+        expect(noteTaskLine(`intro\n\n${before}`, picks(before)[1])).toBe(6)
     })
 })

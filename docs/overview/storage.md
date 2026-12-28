@@ -118,6 +118,7 @@ A rule does not reach a file already in the history. To stop keeping one, run `g
 ## What is in `~/.bismuth`?
 
 `~/.bismuth` is the machine-wide Bismuth home. `bismuth uninstall` removes the daemon service, the CLI link and the MCP registrations, then deletes this whole directory.
+The `BISMUTH_HOME` environment variable puts the home in another folder, and [install and uninstall then stay inside it](#what-do-install-and-uninstall-do-with-bismuth_home-set).
 
 | Path | Holds | Safe to delete? |
 |---|---|---|
@@ -133,12 +134,29 @@ A rule does not reach a file already in the history. To stop keeping one, run `g
 | `trusted-commands.json` | Approved `run:` status-bar commands per vault | Yes; each command asks for approval again |
 | `models/`, `cache/recall/` | The embedding, relevance and speech models and the memory vectors for recall | Yes; they download or recompute |
 | `cache/pdf-text/` | The text read from each vault PDF, one file per PDF in a folder per vault, so semantic search does not read every PDF again at boot | Yes; PDFs are read again |
+| `cache/vault-vectors/`, `cache/chat-vectors/`, `cache/docs-vectors/` | The vectors [semantic search](../vault/semantic-search.md) ranks by, for notes, past chats and the docs | Yes; the text is embedded again |
+| `cache/summaries/` | The [note summaries](../vault/summary-layers.md), one file per vault | Costs AI turns: `bismuth summary build` writes them again |
+| `cache/cluster-names/` | The graph cluster names the AI wrote, one file per vault | Yes; naming them again costs an AI turn |
+| `cache/vision/` | The text-recognition helper a build from source compiles on macOS | Yes; it is compiled again |
+| `email.json` | The [email bridge's](../daemon/email.md) mail account, with its password in plain text | Deleting stops the bridge until you write the file and password again |
+| `doctor-backups/` | A git repository holding what each destructive [doctor repair](doctor.md#restore-what-a-destructive-repair-removed) removed or rewrote | Only once you need no repair undone; these can be the only copies |
+| `codex-lean/` | The short base prompt Codex gets on a [local model with a small window](../chat/local-models.md) | Yes; it is written again |
+| `goose-home/` | A stand-in home folder of links for goose on such a model | Yes; it is rebuilt. It is read-only, so run `chmod u+w` on it first |
 | `agents/bin/` | The free agent's binary | Yes; set it up again from the chat setup |
 | `agent-env.sh` | The shell snippet Claude Code sources before every Bash command in a session Bismuth starts (the chat, daemon sessions, `claude` in a terminal tab): it puts `~/.bismuth/bin` on `PATH` and then sources your own `CLAUDE_ENV_FILE`. Core rewrites it whenever it differs | Yes; the next session writes it again |
 | `notifier` | The path of the notification helper inside the installed app | Yes; the app rewrites it on launch |
 | `.daemon-installed`, `.mcp-registrations.json` | Install markers and the MCP registration ledger | Avoid; the install logic reads them |
 
 Environment variables can relocate several of these; the names are listed under [Machine directory](#machine-directory).
+
+### What do install and uninstall do with `BISMUTH_HOME` set?
+
+When `BISMUTH_HOME` names a folder other than `~/.bismuth`, `bismuth install` writes only inside that folder: it makes no `PATH` link and registers the MCP server with no agent CLI.
+`bismuth uninstall` then leaves the daemon service, the `PATH` link and the agent registrations as they are, and removes only that folder.
+
+- A folder named `.bismuth` is deleted whole. A link of that name to a folder with another name counts as a folder with another name.
+- A folder with any other name may hold files of yours, so uninstall removes only the `bismuth` and `bismuth-mcp` binaries and `.version`, leaves the rest, and says so in its warnings. The files Bismuth put there are listed in `.bismuth-installed`. Install changes nothing when a file that is not on that list has the name of one it would write, and uninstall changes nothing in a folder without the list.
+- A relative path, your home folder, or a folder that holds your home folder is refused: install and uninstall change nothing and report why.
 
 ## What does the app store outside the vault?
 
@@ -195,7 +213,7 @@ A save of your own file goes through `replaceFileAtomic` (`core/src/atomicWrite.
 
 ### Machine directory
 
-`bismuthHome()` in `core/src/bismuthHome.ts` returns `~/.bismuth[/...]`. Several subdirectories accept an override variable (`BISMUTH_RUN_DIR`, `BISMUTH_GCAL_DIR`, `BISMUTH_CHAT_DIR`, `BISMUTH_TMP_DIR`, `BISMUTH_TRUST_FILE`, `BISMUTH_DAEMON_DIR`, `BISMUTH_LAYOUT_CACHE_DIR`). The layout cache stays outside the vault because a write inside it would trip the file watcher and loop invalidate, rebuild and rewrite; once it holds more than `BISMUTH_LAYOUT_CACHE_MAX_ENTRIES` files (default 1000), it is pruned, oldest first, to nine tenths of that. The cache key and warm-start seeds are explained in [knowledge graph](../graph/overview.md#layout-cache-and-warm-starts). Run records are written atomically with mode `0600` because they carry the owner token (`core/src/runRegistry.ts`). `writeFileAtomicSync` and `writeFileAtomic` in `core/src/atomicWrite.ts` write `<dir>/.<key>.<pid>.<seq>.tmp` and rename it over the target. `<key>` is 16 hex digits of a hash of the target's name, so the temp name stays short whatever the target is called, and a daemon run still knows which file it is about to become (`core/src/daemonRuns/userWrites.ts`). The dot prefix keeps the temp file out of the vault tree walk. On Windows a rename over a file another process holds open (a virus scanner, the search indexer) fails for a moment with `EPERM`, `EACCES` or `EBUSY`, so the write retries the rename for up to about 0.6 seconds before it fails with the original error; other platforms never retry (`renameWithRetry`). `vaultCacheKey` is the sha1 hex of the vault path, the key for a vault's per-vault cache entries under `cache/`.
+`bismuthHome()` in `core/src/bismuthHome.ts` returns `~/.bismuth[/...]`, or the same path under `BISMUTH_HOME`; what install and uninstall do with that is in `core/src/bismuthInstall.ts` (`isMoved`, `refusedHomeReason`, `ownsWholeFolder`). Several subdirectories accept an override variable (`BISMUTH_RUN_DIR`, `BISMUTH_GCAL_DIR`, `BISMUTH_CHAT_DIR`, `BISMUTH_TMP_DIR`, `BISMUTH_TRUST_FILE`, `BISMUTH_DAEMON_DIR`, `BISMUTH_LAYOUT_CACHE_DIR`). The layout cache stays outside the vault because a write inside it would trip the file watcher and loop invalidate, rebuild and rewrite; once it holds more than `BISMUTH_LAYOUT_CACHE_MAX_ENTRIES` files (default 1000), it is pruned, oldest first, to nine tenths of that. The cache key and warm-start seeds are explained in [knowledge graph](../graph/overview.md#layout-cache-and-warm-starts). Run records are written atomically with mode `0600` because they carry the owner token (`core/src/runRegistry.ts`). `writeFileAtomicSync` and `writeFileAtomic` in `core/src/atomicWrite.ts` write `<dir>/.<key>.<pid>.<seq>.tmp` and rename it over the target. `<key>` is 16 hex digits of a hash of the target's name, so the temp name stays short whatever the target is called, and a daemon run still knows which file it is about to become (`core/src/daemonRuns/userWrites.ts`). The dot prefix keeps the temp file out of the vault tree walk. On Windows a rename over a file another process holds open (a virus scanner, the search indexer) fails for a moment with `EPERM`, `EACCES` or `EBUSY`, so the write retries the rename for up to about 0.6 seconds before it fails with the original error; other platforms never retry (`renameWithRetry`). `vaultCacheKey` is the sha1 hex of the vault path, the key for a vault's per-vault cache entries under `cache/`.
 
 ### App config
 

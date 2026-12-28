@@ -6,6 +6,7 @@ import {
     daysBetween,
     shiftRecurrence,
     tailAfter,
+    weekdayOf,
 } from '../../../core/src/bases/recurrence'
 import { addDaysISO } from '../../../core/src/dates'
 
@@ -588,8 +589,6 @@ function withDay(iso: string, day: number): string {
 const fallsOn = (e: CalendarEvent, date: string): boolean =>
     expandRecurrence(e.recurrence!, date, date).length > 0
 
-const weekdayOf = (iso: string): number => new Date(`${iso}T00:00:00Z`).getUTCDay()
-
 /** The days in [from, to] a rule falls on, counted as if it ran back before its own start. */
 function occurrencesOf(rec: Recurrence, from: string, to: string): string[] {
     let rule = rec
@@ -639,7 +638,7 @@ function keepPlace(
     // Name the weekdays, so a rule anchored on another day of the week keeps the same ones.
     const fixed: Recurrence = {
         ...rule,
-        daysOfWeek: rule.daysOfWeek ?? [new Date(`${rule.startDate}T00:00:00Z`).getUTCDay()],
+        daysOfWeek: rule.daysOfWeek ?? [weekdayOf(rule.startDate)],
     }
     const fortnight = addDaysISO(rule.startDate, -into)
     let start: string | null = addDaysISO(fortnight, 14)

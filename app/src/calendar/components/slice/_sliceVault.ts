@@ -5,7 +5,7 @@ import type { SourceSpec } from '../../../../../core/src/bases/types'
 import { addDaysISO, todayISO } from '../../../../../core/src/dates'
 import { extractTasks } from '../../../../../core/src/taskParse'
 import type { Transport } from '../../../api'
-import { fakeTransport } from '../../../ui/_fakeTransport'
+import { bumpFakeServerVersion, fakeTransport } from '../../../ui/_fakeTransport'
 import { sliceDates, sliceDays, type SliceActions, type SliceCalendar, type SliceDay } from '../../slice'
 
 const day = (n: number) => addDaysISO(todayISO(), n)
@@ -62,18 +62,17 @@ export function sliceTransport(files: Record<string, string>): Transport {
         rows: (spec: SourceSpec) =>
             spec.kind !== 'base' ? [] : spec.ref?.includes('Task') ? taskRows(files) : eventRows(files),
     })
-    const tick = (path: string, body: unknown) => {
-        if (path !== '/tasks/toggle') return
-        const t = body as { path: string; line: number; status?: string }
-        files[t.path] = files[t.path]
-            .split('\n')
-            .map((l, i) => (i === t.line ? l.replace(/\[(.)\]/, (_, c) => `[${t.status ?? (c === 'x' ? ' ' : 'x')}]`) : l))
-            .join('\n')
-    }
     return {
         ...fake,
-        post: (path, body) => (tick(path, body), fake.post(path, body)),
-        postJson: (path, body) => (tick(path, body), fake.postJson(path, body)),
+        // a tick rewrites its note, which the rows are read from
+        writeFileChecked: async (path, contents, base) => {
+            const res = await fake.writeFileChecked(path, contents, base)
+            if (!res.conflict) {
+                files[path] = contents
+                await bumpFakeServerVersion()
+            }
+            return res
+        },
     }
 }
 

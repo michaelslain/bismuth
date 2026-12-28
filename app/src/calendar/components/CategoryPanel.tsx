@@ -1,5 +1,5 @@
 import { Show } from 'solid-js'
-import { categories, showCategoryPanel } from '../state'
+import { useCalendarState } from '../state'
 import { EventStore } from '../EventStore'
 import {
     addCategory,
@@ -18,30 +18,31 @@ import CategoryList from './CategoryList'
 import NewCategoryForm from './NewCategoryForm'
 
 export function CategoryPanel(props: { store: EventStore }) {
-    const close = () => (showCategoryPanel.value = false)
+    const state = useCalendarState()
+    const close = () => (state.showCategoryPanel.value = false)
 
     return (
-        <Show when={showCategoryPanel.value}>
+        <Show when={state.showCategoryPanel.value}>
             <FormModal onClose={close} label="categories">
                 <ModalHeader title="categories" onClose={close} />
 
                 <ModalBody>
-                    <Show when={!categories.value.length}>
+                    <Show when={!state.categories.value.length}>
                         <SettingsHint>no categories yet</SettingsHint>
                     </Show>
 
                     <CategoryList
-                        categories={categories.value}
+                        categories={state.categories.value}
                         onRename={async (name, next) => {
                             try {
-                                await renameCategory(props.store, name, next)
+                                await renameCategory(props.store, state, name, next)
                             } catch (e) {
                                 pushFailureToast(`Could not rename: ${(e as Error).message}`, e)
                             }
                         }}
                         onRecolor={async (name, color) => {
                             try {
-                                await recolorCategory(props.store, name, color)
+                                await recolorCategory(props.store, state, name, color)
                             } catch (e) {
                                 pushFailureToast(`Could not recolor: ${(e as Error).message}`, e)
                             }
@@ -50,6 +51,7 @@ export function CategoryPanel(props: { store: EventStore }) {
                             try {
                                 await deleteCategoryWithUndo(
                                     props.store,
+                                    state,
                                     name,
                                 )
                             } catch (e) {
@@ -58,7 +60,7 @@ export function CategoryPanel(props: { store: EventStore }) {
                         }}
                         composer={
                             <NewCategoryForm
-                                onAdd={c => addCategory(props.store, c)}
+                                onAdd={c => addCategory(props.store, state, c)}
                             />
                         }
                     />

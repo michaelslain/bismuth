@@ -38,7 +38,7 @@ The three-brain model puts you at the centre of two stored layers:
 - **2nd brain**: the vault, a folder of markdown files with wikilinks, tags and YAML frontmatter.
 - **3rd brain**: the daemon's memory notes under `<vault>/.daemon/memory`. It exists only when `daemon.enabled` is true for the vault; otherwise the graph has no memory nodes and raises no error.
 
-Core builds the vault graph in two passes: one `note` node per `.md` file, then edges and `tag` nodes from each note's wikilinks, tags and frontmatter. Wikilinks match by file name anywhere in the vault, not by path, and an ambiguous name resolves unpredictably. Memory notes become `mem:`-prefixed nodes. A memory note that links to a vault note produces an `about` edge, resolved by full path first and then by file name.
+Core builds the vault graph in two passes: one `note` node per `.md` file, then edges and `tag` nodes from each note's wikilinks, tags and frontmatter. A wikilink matches a note's exact path first, then its file name, where the copy with the fewest folders wins and then the path that sorts first ([how a link finds its note](../vault/wikilinks-tags.md#how-does-a-link-find-its-note)). Memory notes become `mem:`-prefixed nodes. A memory note that links to a vault note produces an `about` edge, resolved by full path first and then by file name.
 
 The merged graph then gets community labels. Detection is hierarchical Louvain, deterministic, and runs only when the graph has at least 30 nodes; a larger graph gets more nested levels, up to 4. Layouts are computed on the server, so the browser draws precomputed positions and never runs a force simulation. Node kinds, edge kinds, graph modes and layout details are in [Graph](../graph/overview.md).
 

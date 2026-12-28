@@ -49,7 +49,7 @@ The path is vault-relative. A path outside the vault fails with `path escapes va
 
 ## Run OCR as an agent
 
-An agent runs `bismuth ocr <path>` in its shell with the flags listed in the options table. A host with no shell calls the `bismuth_cli` MCP tool with the same arguments, such as `["ocr", "papers/scan.pdf", "--lang", "eng+deu"]`; `bismuth_cli` gives `ocr` and `pdf` commands 30 minutes and every other command 2 minutes, because a long PDF takes minutes.
+An agent runs `bismuth ocr <path>` in its shell with the flags listed in the options table. A host with no shell calls the `bismuth_cli` MCP tool with the same arguments, such as `["ocr", "papers/scan.pdf", "--lang", "eng+deu"]`; `bismuth_cli` gives an `ocr` command 30 minutes, because a long PDF takes minutes ([every timeout](../mcp/overview.md)).
 
 In either route the command finds the vault from the session's working directory when no `--vault` or `BISMUTH_VAULT` is given, and fails with `no vault` outside one.
 

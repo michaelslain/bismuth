@@ -262,7 +262,7 @@ export function makeStubChatSession(
         persona,
         // Like the real session, a send leaves the running subagents alone.
         send: () => log('send')(),
-        sendText: text => log('sendText')(text),
+        sendText: async text => (log('sendText')(text), true),
         stop: () => log('stop')(),
         answerPermission: (id, behavior, always) =>
             log('answerPermission')(id, behavior, always),

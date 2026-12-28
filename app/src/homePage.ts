@@ -14,6 +14,7 @@ import {
     TEMPLATES_TAB,
     isSentinel,
 } from './tabIds'
+import { isUnder } from './fileTreeOps'
 
 const PAGE_IDS: Record<HomePage, string> = {
     graph: GRAPH_TAB,
@@ -68,7 +69,7 @@ export function fileIsGone(
     listed: readonly string[] | null,
     deleted: readonly string[],
 ): boolean {
-    if (deleted.some(d => path === d || path.startsWith(d + '/'))) return true
+    if (deleted.some(d => isUnder(path, d))) return true
     // The tree leaves out dot-folders and some files a pane can still show.
     if (listed === null || /(^|\/)\./.test(path) || !isTreeListedName(path)) return false
     return !listed.includes(path)

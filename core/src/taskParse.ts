@@ -41,6 +41,22 @@ export interface Task {
     created?: string // [created YYYY-MM-DD]
     cancelled?: string // [cancelled YYYY-MM-DD]
     recurrence?: string // [every <rule>]
+    twin?: TaskTwin // only where another task line of the note reads exactly the same
+}
+
+/** Which of a note's `of` task lines that read exactly the same this one is, counted from 0 at the
+ *  top, and the nearest line with text above and below it. A write picks its line by the count and
+ *  checks it by the neighbours, since the words alone do not say which one it is. */
+export type TaskTwin = { nth: number; of: number; above?: string; below?: string }
+
+/** The nearest lines with text above and below line `at`. */
+export function neighboursOf(lines: string[], at: number): Pick<TaskTwin, 'above' | 'below'> {
+    const near = (step: 1 | -1) => {
+        let i = at + step
+        while (i >= 0 && i < lines.length && lines[i].trim() === '') i += step
+        return lines[i]?.replace(/\r$/, '')
+    }
+    return { above: near(-1), below: near(1) }
 }
 
 // `- `, `* `, or `+ ` bullet, then `[<one char>]`, then a space and the body.
@@ -105,5 +121,13 @@ export function extractTasks(content: string, path: string): Task[] {
         const t = parseTaskLine(lines[i], path, i)
         if (t) out.push(t)
     }
+    const alike = new Map<string, Task[]>()
+    for (const t of out) {
+        const same = alike.get(t.raw)
+        if (same) same.push(t)
+        else alike.set(t.raw, [t])
+    }
+    for (const same of alike.values())
+        if (same.length > 1) same.forEach((t, nth) => (t.twin = { nth, of: same.length, ...neighboursOf(lines, t.line) }))
     return out
 }

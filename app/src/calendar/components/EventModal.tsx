@@ -1,11 +1,6 @@
 import { createSignal, Show } from 'solid-js'
 import { createStore, unwrap } from 'solid-js/store'
-import {
-    showEventModal,
-    recurrenceAction,
-    useCalendarNav,
-    settings,
-} from '../state'
+import { useCalendarNav, useCalendarState, settings } from '../state'
 import { EventStore, uuid } from '../EventStore'
 import { prettyDate } from '../dates'
 import { todayISO } from '../../../../core/src/dates'
@@ -38,7 +33,8 @@ import styles from './EventModal.module.css'
 
 export function EventModal(props: { store: EventStore }) {
     const nav = useCalendarNav()
-    const modal = showEventModal.value
+    const state = useCalendarState()
+    const modal = state.showEventModal.value
     if (!modal) return null
     const editing = modal.event
 
@@ -48,7 +44,7 @@ export function EventModal(props: { store: EventStore }) {
     const snapshot = (): EventFormState =>
         structuredClone(unwrap(form)) as EventFormState
 
-    const close = () => (showEventModal.value = null)
+    const close = () => (state.showEventModal.value = null)
 
     // An occurrence of a recurring series is edited/deleted through the scope dialog, which owns
     // the this-event / following / all choice.
@@ -73,7 +69,7 @@ export function EventModal(props: { store: EventStore }) {
         run('Could not delete the event', async () => {
             if (!editing) return
             if (isOccurrence()) {
-                recurrenceAction.value = {
+                state.recurrenceAction.value = {
                     type: 'delete',
                     masterId: modal.masterId!,
                     occurrenceDate: modal.occurrenceDate!,
@@ -81,7 +77,7 @@ export function EventModal(props: { store: EventStore }) {
                 close()
                 return
             }
-            await deleteEventWithUndo(props.store, nav, editing)
+            await deleteEventWithUndo(props.store, nav, state, editing)
             close()
         })
 
@@ -92,10 +88,10 @@ export function EventModal(props: { store: EventStore }) {
         run('Could not duplicate the event', async () => {
             if (!editing) return
             if (!formDirty(snapshot(), opened))
-                await duplicateEvent(props.store, nav, editing)
+                await duplicateEvent(props.store, nav, state, editing)
             else {
                 await props.store.addEvent(buildEventData(snapshot(), uuid()))
-                await refreshEvents(props.store, nav)
+                await refreshEvents(props.store, nav, state)
             }
             close()
         })
@@ -107,7 +103,7 @@ export function EventModal(props: { store: EventStore }) {
                 editing?.recurrence?.seriesId ?? uuid(),
             )
             if (editing && isOccurrence()) {
-                recurrenceAction.value = {
+                state.recurrenceAction.value = {
                     type: 'edit',
                     masterId: modal.masterId!,
                     occurrenceDate: modal.occurrenceDate!,
@@ -118,7 +114,7 @@ export function EventModal(props: { store: EventStore }) {
             }
             if (editing) await props.store.updateEvent(editing.id, data)
             else await props.store.addEvent(data)
-            await refreshEvents(props.store, nav)
+            await refreshEvents(props.store, nav, state)
             close()
         })
 

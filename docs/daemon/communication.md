@@ -200,7 +200,8 @@ The compiled `bismuth serve` command and the in-process (mobile) backend match b
 
 ## What gets saved
 
-When a terminal session ends (not on `compact`), and when a visual chat ends, Bismuth saves the conversation as a memory note named `auto-<YYYYMMDD-HHMMSS>-<first 8 characters of the session id>`, with `type: auto` and the tags `auto`, `raw` and `session` (or `chat`). `dream` reads these notes, extracts what matters into real notes, and deletes them.
+Conversations are saved only with `daemon.saveSessions` on, and it is off by default ([save sessions](memory.md#save-sessions)).
+With it on, when a terminal session ends (not on `compact`), and when a visual chat ends, Bismuth saves the conversation as a memory note named `auto-<YYYYMMDD-HHMMSS>-<first 8 characters of the session id>`, with `type: auto` and the tags `auto`, `raw` and `session` (or `chat`). `dream` reads these notes, extracts what matters into real notes, and deletes them.
 
 The note is the conversation paired by turn, in `## Turn N` blocks with a `**You:**` and a `**Claude:**` line. Tool calls and results are dropped. Each message is cut at 1,500 characters, and a note is held to 12,000: the middle turns are replaced by `_(N turns omitted)_`. A session is not saved when a cron started it (a prompt that begins `[Cron: `) or when it holds under 50 characters in total. The injected `<bismuth-memory>` block is stripped first, so recalled notes never come back as new ones.
 
@@ -222,7 +223,9 @@ bismuth daemon owner --pretty          # read the current owner
 
 ### The relay plugin
 
-The hooks live in the `relay/` workspace, a plugin with no MCP server of its own. Core starts each terminal tab's shell with a `claude` shim that runs `claude --plugin-dir <relay>`, and sets `CLAUDE_TERMINAL_ID`, `CLAUDE_RELAY_URL` and, only when the vault's daemon is on, `BISMUTH_MEMORY_DIR` (`core/src/terminal.ts`). Nothing is written to `~/.claude`. Outside a Bismuth terminal the plugin is not loaded, and each hook also exits unless `CLAUDE_TERMINAL_ID` is set.
+The hooks live in the `relay/` workspace, a Claude Code plugin.
+Its `.mcp.json` declares Bismuth's MCP server for a development checkout; the packaged app drops that file and registers the server machine-wide ([how the server gets into a session](../mcp/overview.md#how-the-server-gets-into-a-session)).
+Core starts each terminal tab's shell with a `claude` shim that runs `claude --plugin-dir <relay>`, and sets `CLAUDE_TERMINAL_ID`, `CLAUDE_RELAY_URL` and, only when the vault's daemon is on, `BISMUTH_MEMORY_DIR` (`core/src/terminal.ts`). Nothing is written to `~/.claude`. Outside a Bismuth terminal the plugin is not loaded, and each hook also exits unless `CLAUDE_TERMINAL_ID` is set.
 
 | Script | Event | Memory job (needs `BISMUTH_MEMORY_DIR`) | Always |
 |---|---|---|---|

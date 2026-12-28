@@ -52,16 +52,6 @@ export function setEditorFlush(
     flushers.set(view, fn)
 }
 
-/** Flush the last-focused editor's pending save and await it. Used by the rename flows so the
- *  move carries the complete buffer and nothing strays back to the old path afterward (B6).
- *  No-op when the active pane isn't a note (no focused view) or it has nothing pending. */
-export async function flushFocusedEditor(): Promise<void> {
-    const view = focusedView
-    if (!view) return
-    const f = flushers.get(view)
-    if (f) await f()
-}
-
 /** Flush a SPECIFIC note's editor by its buffer path, regardless of which pane was last
  *  focused — the daemon-page action bar must persist THIS page's pending edits before the
  *  daemon acts on the file, and in a split layout the last-focused view may be a different

@@ -25,6 +25,7 @@ import { setErrorSink } from './recordError'
 import type { AppErrorReport } from './errorReport'
 import { fakeTransport } from './ui/_fakeTransport'
 import { SAMPLE_ROWS } from './ui/_baseFixtures'
+import { settings, setSettings } from './settings'
 import { addDaysISO, todayISO } from '../../core/src/dates'
 import { buildLetterPdf, inkedPct } from './ui/_pdfStoryFixtures'
 import type { ExportFormat, ExportTheme } from './export/types'
@@ -583,6 +584,23 @@ export const CalendarBase: Story = {
         expect(
             canvas.getByText(whole('writes october.html → Downloads')),
         ).toBeInTheDocument()
+    },
+}
+
+/** Changing the time format while the pane is open redraws the preview, so it matches the file. */
+export const CalendarTimeFormat: Story = {
+    beforeEach: () => {
+        const previous = settings.calendar.militaryTime
+        setSettings('calendar', 'militaryTime', false)
+        return () => setSettings('calendar', 'militaryTime', previous)
+    },
+    render: CalendarBase.render,
+    play: async ({ canvasElement }) => {
+        const text = () => frameDoc(canvasElement)?.body?.textContent ?? ''
+        await waitFor(() => expect(text()).toContain('2:00'))
+        setSettings('calendar', 'militaryTime', true)
+        await waitFor(() => expect(text()).toContain('14:00'))
+        expect(text()).not.toContain('2:00')
     },
 }
 

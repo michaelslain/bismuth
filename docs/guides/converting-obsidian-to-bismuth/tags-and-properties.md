@@ -1,6 +1,6 @@
 # Converting Obsidian tags and properties
 
-Frontmatter properties copy unchanged, but Bismuth's tag rules are stricter than Obsidian's: case-sensitive, ASCII-only inline tags, and no parent-tag matching in `file.hasTag`. `bismuth import obsidian` fixes the tag problems that have one right answer and lists the rest. The vault-wide procedure is in [the conversion guide](../converting-obsidian-to-bismuth.md).
+Frontmatter properties copy unchanged, but Bismuth's tag rules are stricter than Obsidian's: case-sensitive, inline tags that end at an emoji or a combining mark, and no parent-tag matching in `file.hasTag`. `bismuth import obsidian` fixes the tag problems that have one right answer and lists the rest. The vault-wide procedure is in [the conversion guide](../converting-obsidian-to-bismuth.md).
 
 ## Sources
 
@@ -14,14 +14,14 @@ The table orients you; where a linked live page disagrees, follow the live page 
 | Aspect | Obsidian | Bismuth |
 |---|---|---|
 | frontmatter `tags` | a YAML list; `tags: a b` also reads as two tags | YAML list, flow list or a comma-separated string (`tags: a, b` is two tags); a leading `#` is stripped; `tags: a b` is one tag `a b` |
-| inline `#tag` | letters, numbers, `_`, `-`, `/`, and Unicode (including emoji) | letters (any script), numbers, `_`, then also `/` and `-`; emoji end the tag |
+| inline `#tag` | letters, numbers, `_`, `-`, `/`, and Unicode (including emoji) | letters of any script, numbers, `_`, `-` and `/`; an emoji or a combining mark ends the tag |
 | purely numeric tag (`#1984`) | not a tag | not a tag; the name needs a letter |
 | case | case-insensitive | case-sensitive: `#Foo` and `#foo` are two tags |
 | nested `#a/b` | works; `hasTag("a")` matches `a/b` | works, but `file.hasTag("a")` does not match `a/b` |
 | tags in code spans and fences | ignored | ignored |
 | `tag:` key | n/a | not read; only `tags` |
 | `aliases`, `cssclasses` | functional | lint-only: not used for link resolution or styling |
-| `icon:` | via plugins | a Lucide name or emoji shown in the tree; Obsidian `Li*` names resolve |
+| `icon:` | via plugins | a Phosphor name or emoji shown in the tree; an Obsidian `Li*` name resolves when Phosphor spells it the same or Bismuth has an alias for it |
 | dates | text or date type | an unquoted ISO date parses as a date |
 
 ## What the command converts
@@ -45,7 +45,7 @@ Nothing from this area lands under Needs a decision.
 ## Resolve a Lossy or Defaults item by hand
 
 - **A tag spelling you disagree with**: rewrite it across the vault, frontmatter `tags:` and inline, with the spelling the user wants. Tags that differ only by case are distinct in Bismuth.
-- **A non-ASCII inline tag**: it still shows in the editor but does not appear in the tag graph or in `file.hasTag`. Leave it, or rename the tag with ASCII letters.
+- **An inline tag holding an emoji or a combining mark**: the tag ends at that character, so `#a📚` is read as `a`, and `#📚books` is no tag. Combining marks are part of many words in scripts such as Devanagari, so a Hindi tag can be cut short. Leave it, or rename the tag without those characters.
 - **An `x.png.md` companion note you did not intend**: rename it. To tag an image or PDF on purpose, run the command below. It creates the companion note `paper.pdf.md` and refuses when the binary does not exist:
   ```bash
   bismuth prop set "Papers/paper.pdf" tags '["reading"]' --vault "$OUT"
@@ -54,7 +54,7 @@ Nothing from this area lands under Needs a decision.
 
 ## Lossy
 
-- Case-insensitivity, the numeric-tag exclusion, and Unicode inline tags.
+- Case-insensitivity, and inline tags holding an emoji or a combining mark.
 - Parent-tag matching: a converted base lists the subtags present when it was converted, so a subtag created later is not matched.
 - `aliases` stop doing anything for links; the command rewrites the links that used them ([links-and-embeds.md](links-and-embeds.md)).
 

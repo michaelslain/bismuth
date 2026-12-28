@@ -12,7 +12,7 @@ import {
     columnVocabulary,
 } from '../calendarColumnMap'
 import { withBusy } from '../withBusy'
-import { showCalendarSettings } from '../state'
+import { useCalendarState } from '../state'
 import { api } from '../../api'
 import TextButton from '../../ui/TextButton'
 import IconTextButton from '../../ui/IconTextButton'
@@ -29,7 +29,8 @@ export function CalendarSettings(props: {
     /** Closes this modal and opens the base's generic settings panel. */
     onOpenBaseSettings?: () => void
 }) {
-    const close = () => (showCalendarSettings.value = false)
+    const state = useCalendarState()
+    const close = () => (state.showCalendarSettings.value = false)
     const [parsed] = createResource(
         () => props.basePath,
         p => api.base(p),

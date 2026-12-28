@@ -56,6 +56,7 @@ These commands call a running core server (the app, or `bismuth serve`) and fail
 | Commands | Why a server |
 |---|---|
 | `api` | Calls any route. |
+| `backends open` | Opens a terminal tab in the running app. |
 | `app windows`, `app tabs`, `app open`, `app close`, `app focus`, `app rename`, `app pin`, `app reorder`, `app split`, `app scroll`, `app zoom`, `app run` | Drive a window through the server's `/ui/*` channel. `app commands` is the exception: it prints a list and needs nothing. |
 | `chat list`, `chat read`, `chat search` | Read chat history through owner-only routes. |
 | `gcal status`, `gcal connect`, `gcal sync`, `gcal disconnect` | The OAuth and sync lifecycle lives in the server. `gcal targets` and `gcal health` are headless. |
@@ -139,7 +140,7 @@ Calls any server route and prints the reply. The method is upper-cased. JSON rep
 | `api` | `<GET\|POST\|PUT> <path> [--json '<body>'] [--api <url>]` | Sends the request. `--json` is parsed first, so malformed JSON fails before any request is made. |
 
 An agent may only `GET`.
-An agent is also refused any path under `status-bar/trust` (approving a status-bar command is the owner's decision), `doctor` and `doctor/…` (repairs go through `bismuth doctor`), and any path naming a protected file.
+An agent is also refused any path under `status-bar/trust` (approving a status-bar command is the owner's decision), `doctor` and `doctor/…` (repairs go through `bismuth doctor`), `agents/provider` and every route under it (a provider's settings are the owner's), and any path naming a protected file.
 The path is normalised the way the request URL is, so `./doctor/fix`, `%2e/doctor` and `a/../doctor` are caught.
 The routes themselves are in the [HTTP reference](../api/http-reference.md).
 
@@ -177,7 +178,7 @@ Reports which agent CLIs are installed on this machine and which surfaces each s
 | `backends` | `[--json] [--installed] [--latest]` | Prints a table, or JSON with `--json`. `--installed` hides backends that are not installed. `--latest` also asks npm or GitHub for the newest version of each installed one. | no |
 | `backends update` | `<id> [--json]` | Updates one agent CLI with what installed it, and exits `1` when that fails. Refuses an AI session. | no |
 | `backends config` | `<id> [--path] [--content <text> \| --stdin]` | Prints the CLI's own config file, or its path with `--path`. `--content` or `--stdin` saves it. Refuses an AI session. | no |
-| `backends open` | `<id> [--window <id>]` | Opens a terminal tab with the CLI running in it. Refuses an AI session. | yes |
+| `backends open` | `<id> [--window <id>] [--api <url>]` | Opens a terminal tab with the CLI running in it. Refuses an AI session. | yes |
 | `backends setup-free` | `[--json]` | Downloads opencode into `~/.bismuth/agents/bin` so chat can run on free models without an account. Verifies the download against the release's sha256 digest and exits `1` on failure. | no |
 
 Registering Bismuth's MCP server with an agent CLI is `install --mcp`, not a backends command. The backend catalog is in [backends](../chat/backends.md).
@@ -268,7 +269,7 @@ Every command but `calendar bases` and `calendar create` needs the calendar file
 When the date falls on a weekday the rule excludes, the event's date moves to the first matching day.
 A recurrence without a `seriesId` gets a generated one.
 
-`calendar override` and `calendar delete-occurrence` split the series around the date. A `--date` flag on `override` is ignored, because the date is positional.
+`calendar override` and `calendar delete-occurrence` split the series around the date, and refuse a date the event does not occur on (`event <id> does not occur on <date>`). A `--date` flag on `override` is ignored, because the date is positional.
 
 ## card
 
@@ -424,7 +425,7 @@ Turns a note, base, sheet or drawing into a file, and reads a PDF's highlights b
 
 `--format` defaults to `md`, or `png` for a `.draw` file. A `.draw` file exports only to `png` or `pdf` and needs no vault. `--theme` defaults to `dark`; any other value fails. `--out` defaults to a name derived from the input (`<file>.png` or `<file>.pdf` for drawings).
 
-`--mode`, `--cal-start` and `--cal-span` apply to bases.
+`--mode`, `--cal-start` and `--cal-span` apply to bases. A value outside the listed ones, a date that does not exist or a flag with no value fails the run before anything is written.
 `--no-frontmatter` drops the frontmatter from the output, and `--markdown-syntax` keeps Markdown markers in it.
 Prose leading, code scale and fonts follow the vault's `editor.lineHeight` and `appearance` settings; colours use the built-in palette for the chosen theme, because no live theme is available headlessly.
 
@@ -862,7 +863,7 @@ Lists and edits checkbox tasks. Line syntax is in [task syntax](../tasks/syntax.
 | `task archive` | `[<file>]` | Permanently removes done and cancelled tasks from one note, or the whole vault. Prints `{removed, files}`, plus `skipped: [{file, error}]` when a whole-vault run could not archive a note. | no |
 | `task migrate` | `[--dry-run]` | Rewrites emoji signifiers to bracket fields across the vault. Prints `{changed, files, flagged, skipped}`. | no |
 
-`--query` accepts a Bases expression such as `!note.resolved and note.due < today()`.
+`--query` accepts a Bases expression such as `!note.resolved && note.due < today()`. Join conditions with `&&`: the word `and` is not an operator, and everything after it is dropped with no entry in `errors`.
 Tasks-query text such as `not done` or `due before tomorrow`, with an optional `sort by …`, is translated first and the sort is applied.
 `errors` lists parts that did not translate as `unrecognized filter: <leaf>`; those parts match everything, so a typo filters nothing instead of failing.
 
@@ -929,6 +930,7 @@ Reads an image, a handwritten scan, a PDF or an epub into its companion note, wi
 ## update
 
 Checks for and applies a self-update. A build from source pulls `origin/main` and rebuilds; a downloaded copy installs the newest GitHub release ([how each works](../overview/self-update.md)). A dev run has no updater: `update status` reports `available: false` with a reason, and `update apply` reports an error phase.
+When `update apply` cannot run its check, such as on an unreadable source repository or, for a downloaded copy, with GitHub unreachable, it reports phase `error` with the reason in `message`.
 
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|

@@ -44,7 +44,7 @@ import { todayISO } from '../../../core/src/dates'
 import { appendTaskLine } from './taskCreate'
 import { writeLost } from '../writesUnderWay'
 import { createTaskWrites } from './baseTaskWrites'
-import { cancelTaskUndoable } from './taskCancel'
+import { cancelTaskUndoable, setNoteTaskStatus } from './taskCancel'
 import { runOps, writeConfig } from './baseSettingsIO'
 import type { WriteOp } from './baseSettingsPlan'
 import { openTaskStatusMenu } from '../taskStatusMenu'
@@ -69,9 +69,9 @@ import { parseLocalDate } from '../calendar/dates'
 import { openNote } from '../ui/openNote'
 import { calendarSlots } from '../calendar/components/Toolbar'
 import {
-    showCalendarSettings,
     calendarNavFor,
     createCalendarNav,
+    createCalendarState,
 } from '../calendar/state'
 import { FlashcardsView } from './FlashcardsView'
 import BookView from './BookView'
@@ -750,6 +750,8 @@ export function BaseView(props: {
         const path = data()?.basePath
         return path ? calendarNavFor(path) : ownCalendarNav
     })
+    /** The calendar's rows and open dialogs, this pane's own: the bar and the grid share them. */
+    const calendarState = createCalendarState()
 
     const [flashcardsSlots, setFlashcardsSlots] = createSignal<
         ViewBarSlots | undefined
@@ -847,6 +849,7 @@ export function BaseView(props: {
             return calendarSlots({
                 isTasks: activeMode() === 'tasks',
                 nav: calendarNav(),
+                state: calendarState,
             })
         }
         if (activeType() === 'flashcards') return flashcardsSlots()
@@ -860,6 +863,7 @@ export function BaseView(props: {
     const { toggleTaskRow, setTaskRowStatus, addTask, writeFailed } =
         createTaskWrites({
             api,
+            setNoteTask: setNoteTaskStatus,
             appendTaskLine,
             openStatusMenu: openTaskStatusMenu,
             toast: pushToast,
@@ -1065,14 +1069,14 @@ export function BaseView(props: {
                                 when={!!editPath() && !slice()}
                                 active={
                                     activeType() === 'calendar'
-                                        ? showCalendarSettings.value
+                                        ? calendarState.showCalendarSettings.value
                                         : settingsMode()
                                 }
                                 onAct={() => {
                                     // A calendar routes to its own settings modal.
                                     if (activeType() === 'calendar')
-                                        showCalendarSettings.value =
-                                            !showCalendarSettings.value
+                                        calendarState.showCalendarSettings.value =
+                                            !calendarState.showCalendarSettings.value
                                     else openBaseSettings()
                                 }}
                             />
@@ -1263,6 +1267,7 @@ export function BaseView(props: {
                                     {nav => (
                                 <CalendarView
                                     nav={nav}
+                                    state={calendarState}
                                     basePath={data()!.basePath}
                                     result={result() ?? undefined}
                                     config={data()!.config}

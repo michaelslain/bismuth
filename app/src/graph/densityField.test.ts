@@ -7,7 +7,6 @@ import {
     buildBloom,
     pushCloud,
     cloudGrid,
-    cloudSampleCount,
     blurRadiusForZoom,
     scaleField,
     BASE_BLUR_RADIUS,
@@ -252,15 +251,21 @@ function moments(pts: BloomPoint[]) {
     }
 }
 
-test('pushCloud spends cloudSampleCount points and preserves the total weight exactly', () => {
+/** Samples per cloud, read off the grid `pushCloud` walks. */
+const gridSamples = (sdx: number, sdy: number): number => {
+    const g = cloudGrid(sdx, sdy)
+    return g.rings * g.perRing
+}
+
+test('pushCloud spends one point per grid sample and preserves the total weight exactly', () => {
     const out: BloomPoint[] = []
     pushCloud(out, 0.5, 0.5, 0.1, 0.05, 300)
-    expect(out.length).toBe(cloudSampleCount(0.1, 0.05))
+    expect(out.length).toBe(gridSamples(0.1, 0.05))
     expect(moments(out).w).toBeCloseTo(300, 6)
     // ...and appends, so several aggregates can share one list.
     const before = out.length
     pushCloud(out, 0.2, 0.2, 0.01, 0.01, 40)
-    expect(out.length).toBe(before + cloudSampleCount(0.01, 0.01))
+    expect(out.length).toBe(before + gridSamples(0.01, 0.01))
     expect(moments(out).w).toBeCloseTo(340, 6)
 })
 
@@ -272,7 +277,7 @@ test('cloudGrid samples DENSER as the cloud grows — the spacing, not the count
     expect(cloudGrid(2, 2)).toEqual({ rings: 8, perRing: 16 }) // the cap
     // Monotone non-decreasing in spread, and genuinely climbing between the two ends.
     const ladder = [0.002, 0.01, 0.03, 0.06, 0.1, 0.2, 0.5, 2].map(sd =>
-        cloudSampleCount(sd, sd),
+        gridSamples(sd, sd),
     )
     for (let i = 1; i < ladder.length; i++)
         expect(ladder[i]).toBeGreaterThanOrEqual(ladder[i - 1])
@@ -357,8 +362,8 @@ test('a non-finite or negative spread degrades to that same point, and NEVER to 
     }
     // The sample count stays a real integer too — that is what goes NaN first.
     for (const bad of [NaN, Infinity, -1]) {
-        expect(Number.isInteger(cloudSampleCount(bad, bad))).toBe(true)
-        expect(cloudSampleCount(bad, bad)).toBeGreaterThan(0)
+        expect(Number.isInteger(gridSamples(bad, bad))).toBe(true)
+        expect(gridSamples(bad, bad)).toBeGreaterThan(0)
     }
 })
 
