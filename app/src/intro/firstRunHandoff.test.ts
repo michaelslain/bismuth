@@ -22,11 +22,12 @@ const fakeStorage = (init: Record<string, string> = {}) => {
     }
 }
 
-const fakeApi = () => {
+const fakeApi = (settingsBroken = false) => {
     const settings: [string[], unknown][] = []
     const calls: string[] = []
     const api = {
         setSetting: async (path: string[], value: unknown) => {
+            if (settingsBroken) throw new Error('nothing was saved')
             settings.push([path, value])
         },
         daemonSetup: async () => {
@@ -52,9 +53,9 @@ const fakeApi = () => {
     return { api, settings, calls }
 }
 
-const run = (init: Record<string, string>) => {
+const run = (init: Record<string, string>, settingsBroken = false) => {
     const storage = fakeStorage(init)
-    const { api, settings, calls } = fakeApi()
+    const { api, settings, calls } = fakeApi(settingsBroken)
     const toasts: string[] = []
     const drafts: string[] = []
     runFirstRunHandoff({
@@ -224,6 +225,16 @@ describe('runFirstRunHandoff privacy', () => {
             [writes[0]!.path!, true],
         ])
         expect(r.calls).toContain('setCronEnabled:dream:true')
+    })
+    test('a choice that is not in .settings is saved also when those before it could not be', async () => {
+        const r = run(
+            { [FIRST_RUN_POWERUPS_KEY]: '["daemon-setup"]', [FIRST_RUN_PRIVACY_KEY]: JSON.stringify(writes) },
+            true,
+        )
+        await settle()
+        expect(r.calls).toContain('setCronEnabled:dream:true')
+        expect(r.toasts).toContain("couldn't save the daemon choice: nothing was saved")
+        expect(r.toasts).toContain("couldn't save your privacy choices: nothing was saved")
     })
     test('a daemon.dream path from an older intro flips the dream cron, not .settings', async () => {
         const r = run({

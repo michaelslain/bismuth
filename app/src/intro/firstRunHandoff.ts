@@ -103,14 +103,12 @@ function handoffPrivacy(deps: FirstRunHandoffDeps): void {
             ? api.setSetting(w.path!, w.value)
             : api.setCronEnabled(cron, w.value)
     }
-    void writes
-        .reduce(
-            (chain, w) => chain.then(() => write(w)),
-            Promise.resolve<unknown>(undefined),
-        )
-        .catch(e =>
-            pushToast(`couldn't save your privacy choices: ${(e as Error).message}`),
-        )
+    // One that fails keeps none of the others from being saved: a cron's switch is not in `.settings`.
+    void (async () => {
+        let failed: Error | undefined
+        for (const w of writes) await write(w).catch(e => void (failed ??= e as Error))
+        if (failed) pushToast(`couldn't save your privacy choices: ${failed.message}`)
+    })()
 }
 
 // The obsidian slide's conversion: the vault that opened is `<source>-bismuth`, and a chat converts
@@ -214,7 +212,9 @@ function handoffPowerUps(
     // The daemon power-up doubles as the master-switch opt-in: enable the daemon
     // integration iff the user picked the daemon on the intro, disable it otherwise. Only
     // fires on the post-intro launch (key present), so it never overrides a later toggle.
-    void api.setSetting(['daemon', 'enabled'], chosen.includes('daemon-setup'))
+    api.setSetting(['daemon', 'enabled'], chosen.includes('daemon-setup')).catch(e =>
+        pushToast(`couldn't save the daemon choice: ${(e as Error).message}`),
+    )
     if (chosen.length === 0) return Promise.resolve()
     // Each runner returns its installer result; `action` tells us whether it was a fresh
     // install or a no-op because it's already there ("adopted"/"up-to-date") — so we can

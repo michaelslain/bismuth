@@ -1200,10 +1200,9 @@ export function vaultMutatingRoutes(
                 ) {
                     return error('invalid visibility', 400)
                 }
-                // Only claim success — and patch the in-memory config / badge — if the write actually
-                // PERSISTED. A corrupt .settings leaves the map untouched and returns false; optimistically
-                // patching ctx.appConfig then would show a "hidden" badge (and imply enforcement) for a state
-                // that was never written. Normalize the key to match setFolderVisibility's own write.
+                // The in-memory config and badge change only once the write has landed: a broken .settings
+                // throws, and a "hidden" badge would then stand for a rule that was never written. Normalize the
+                // key to match setFolderVisibility's own write.
                 const folderKey = (p: string) => p.replace(/\/+$/, '').replace(/\/{2,}/g, '/')
                 const key = folderKey(path)
                 // A rule written as `Private` names `private/` on a disk that opens one as the other,
@@ -1211,17 +1210,7 @@ export function vaultMutatingRoutes(
                 const current =
                     (ctx.appConfig.folderVisibility as Record<string, Visibility> | undefined) ?? {}
                 const sameFolder = Object.keys(current).filter(k => k !== key && isSameFolder(cfg.vault, folderKey(k), key))
-                const persisted = await setFolderVisibility(
-                    cfg.vault,
-                    path,
-                    visibility ?? null,
-                )
-                if (!persisted) {
-                    return error(
-                        'settings file is invalid — fix .settings before changing folder visibility',
-                        409,
-                    )
-                }
+                await setFolderVisibility(cfg.vault, path, visibility ?? null)
                 // A folder-visibility change re-gates every open chat: flag live sessions so their next
                 // turn respawns query() with a fresh deny list (managedSettings/sandbox are spawn-fixed).
                 invalidateChatVisibility()

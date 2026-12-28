@@ -114,6 +114,7 @@ export function settingsMutatingRoutes(
                     }
                     if (
                         !Array.isArray(body.path) ||
+                        body.path.length === 0 ||
                         !body.path.every(s => typeof s === 'string')
                     ) {
                         return error('bad path', 400)

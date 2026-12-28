@@ -42,13 +42,13 @@ export function isChatVisibility(v: unknown): v is ChatVisibility {
 
 /**
  * The rules from a parsed `.settings` document. Fails closed like `folderVisibility`: a
- * `chatVisibility` that is not a map, or holds any value other than all/chat-only/hidden, is an
+ * document or a `chatVisibility` that is not a map, or holds any value other than all/chat-only/hidden, is an
  * error, never an empty map — an empty map would silently un-hide every chat it listed.
  */
 export function readChatVisibilityFrom(doc: unknown): ChatVisibilityResult {
     if (doc === null || doc === undefined) return { ok: true, rules: NO_CHAT_RULES }
     if (typeof doc !== 'object' || Array.isArray(doc))
-        return { ok: true, rules: NO_CHAT_RULES }
+        return { ok: false, reason: '.settings holds a list or a single value, not settings by name' }
     const raw = (doc as Record<string, unknown>)[CHAT_VISIBILITY_KEY]
     if (raw === undefined || raw === null) return { ok: true, rules: NO_CHAT_RULES }
     if (typeof raw !== 'object' || Array.isArray(raw))

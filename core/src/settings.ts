@@ -16,15 +16,17 @@ import {
     parse,
     parseDocument,
     Document,
+    Pair,
     Scalar,
     YAMLMap,
+    isAlias,
     isMap,
     isNode,
     isPair,
     isScalar,
     isSeq,
 } from 'yaml'
-import { lostSettingsLink, readPlainSync } from '@bismuth/memory'
+import { lostSettingsLink, readPlainSync, yamlErrorLine } from '@bismuth/memory'
 import { AppError } from './error'
 import { toPosix } from './posixPath'
 import { normalizeFolderKey } from './folderVisibility'
@@ -930,10 +932,94 @@ function settledText(doc: Document): string | null {
     }
 }
 
+/** The code of the error a writer throws when `.settings` is not something a key can be written into. */
+export const SETTINGS_BROKEN = 'SETTINGS_BROKEN'
+
+/** For work that goes on without its settings write: only a broken `.settings` is let through. */
+export function ignoreBrokenSettings(e: unknown): void {
+    if (!(e instanceof AppError && e.code === SETTINGS_BROKEN)) throw e
+    console.error(`[settings] ${e.message}`)
+}
+
+/** The text never quotes the file, which may name hidden folders. */
+const brokenSettings = (what: string): AppError =>
+    new AppError(SETTINGS_BROKEN, `nothing was saved: ${what}. Fix ${SETTINGS_FILE}, then try again`, 409)
+
+/** `.settings` parsed for a change under `sectionPath`. Throws, and so leaves the file as the user has it, when it
+ *  has a YAML error or its top level is a list or a single value, which hold no keys. */
+function editableSettings(raw: string, sectionPath: readonly string[]): Document {
+    const doc = parseDocument(raw) as Document
+    if (doc.errors.length) {
+        const line = yamlErrorLine(doc.errors[0], raw)
+        throw brokenSettings(`${SETTINGS_FILE} has a YAML error${line ? ` at or before line ${line}` : ''}`)
+    }
+    try {
+        doc.toJS()
+    } catch {
+        // an alias to an anchor that is not there parses, and then reads as an error everywhere
+        throw brokenSettings(`${SETTINGS_FILE} has a YAML error`)
+    }
+    openSections(doc, sectionPath)
+    if (isSeq(doc.contents))
+        throw brokenSettings(`the top level of ${SETTINGS_FILE} is a list, where every line should be "name: value" with no "- " before it`)
+    if (doc.contents && !isMap(doc.contents))
+        throw brokenSettings(`the top level of ${SETTINGS_FILE} is a single value, where every line should be "name: value"`)
+    return doc
+}
+
+const notASection = (path: readonly string[]): AppError =>
+    brokenSettings(`"${path.join('.')}" in ${SETTINGS_FILE} does not hold "name: value" lines`)
+
+/** Puts what an alias at the top-level `key` stands for in its place: edited, it would change the key it points at. */
+function expandAlias(doc: Document, key: string): void {
+    const node = doc.get(key, true)
+    if (isAlias(node)) doc.set(key, doc.createNode(node.toJS(doc)))
+}
+
+/** Set the value at `path`. Throws when a key on the way holds something that takes no key. */
+function setKey(doc: Document, path: readonly string[], value: unknown): void {
+    try {
+        doc.setIn(path, value)
+    } catch {
+        throw notASection(path.slice(0, -1))
+    }
+}
+
+/** Why these settings and icons cannot be written into the text `raw`, or null when they can. */
+export function settingsRefusal(
+    raw: string,
+    settings: { path: string[]; value: unknown }[],
+    icons: { folder: string; icon: string }[],
+): string | null {
+    try {
+        setKeys(editableSettings(raw, []), settings, icons)
+        return null
+    } catch (e) {
+        if (e instanceof AppError && e.code === SETTINGS_BROKEN) return e.message
+        throw e
+    }
+}
+
+function setKeys(
+    doc: Document,
+    settings: { path: string[]; value: unknown }[],
+    icons: { folder: string; icon: string }[],
+): void {
+    for (const { path, value } of [...settings, ...icons.map(({ folder, icon }) => ({ path: ['folderIcons', folder], value: icon }))]) {
+        openSections(doc, path.slice(0, -1))
+        setKey(doc, path, value)
+    }
+}
+
+const pointedAt = (): AppError =>
+    new AppError('EINVAL', `${SETTINGS_FILE} cannot be changed here: another key points at this one`, 400)
+
 /** Write a changed document; one that cannot be written throws, and the file stays as it was. */
 async function writeSettled(vault: string, doc: Document): Promise<void> {
     const text = settledText(doc)
-    if (text === null) throw new AppError('EINVAL', `${SETTINGS_FILE} cannot be changed here: another key points at this one`, 400)
+    if (text === null) throw pointedAt()
+    // text nothing can read would leave what the vault hides untold
+    if (parseDocument(text).errors.length) throw new AppError('EINVAL', `nothing was saved: ${SETTINGS_FILE} could not be read back with this change`, 409)
     await writeNote(vault, SETTINGS_FILE, text)
 }
 
@@ -955,6 +1041,8 @@ async function reconcilePass(vault: string, write: boolean): Promise<boolean> {
         return false
     }
     if (!isMap(doc.contents)) return false // empty/scalar/corrupt — leave alone
+    // the move below would put a section in place of a list the person wrote: theirs to fix
+    if (MOVED_KEYS.some(({ from, to }) => doc.hasIn(from) && isSeq(doc.getIn(to.slice(0, -1))))) return false
     const renamed = renameKeys(doc) // first, so everything after sees current key names
     const moved = moveKeys(doc, write) // same ordering constraint as renameKeys
     const renamedCommands = renameCommandRefs(doc)
@@ -985,7 +1073,8 @@ async function reconcilePass(vault: string, write: boolean): Promise<boolean> {
  * its keys are current. This is the backend's single write path for settings, so a
  * frontend toggle can never clobber comments or the `properties:` registry.
  *
- * The read and the write are one hold on the file (see {@link holdSettings}).
+ * The read and the write are one hold on the file (see {@link holdSettings}). A file that cannot take the key stays
+ * as it is, and this throws {@link SETTINGS_BROKEN}.
  */
 export async function setSettingInFile(
     vault: string,
@@ -996,14 +1085,13 @@ export async function setSettingInFile(
     await holdSettings(vault, async () => {
         await initializeSettings(vault)
         await reconcilePass(vault, true) // ensure its keys are current
-        const raw = await readNote(vault, SETTINGS_FILE)
-        const doc = parseDocument(raw)
-        if (doc.errors.length) return // corrupt — never clobber existing content
-        openSections(doc, path.slice(0, -1))
+        const doc = editableSettings(await readNote(vault, SETTINGS_FILE), path.slice(0, -1))
         // a scalar `mods:` cannot take a child key: replace it with an empty map
-        if (path[0] === 'mods' && path.length > 1 && !isMap(doc.get('mods', true)))
-            doc.set('mods', doc.createNode({}))
-        doc.setIn(path, value)
+        if (path[0] === 'mods' && path.length > 1) {
+            expandAlias(doc, 'mods')
+            if (isScalar(doc.get('mods', true))) doc.set('mods', doc.createNode({}))
+        }
+        setKey(doc, path, value)
         await writeSettled(vault, doc)
     })
 }
@@ -1023,12 +1111,8 @@ export async function setSettingsInFile(
         try {
             await initializeSettings(vault)
             await reconcilePass(vault, true)
-            const doc = parseDocument(await readNote(vault, SETTINGS_FILE))
-            if (doc.errors.length) return // corrupt: never clobber existing content
-            for (const { path, value } of [...settings, ...icons.map(({ folder, icon }) => ({ path: ['folderIcons', folder], value: icon }))]) {
-                openSections(doc, path.slice(0, -1))
-                doc.setIn(path, value)
-            }
+            const doc = editableSettings(await readNote(vault, SETTINGS_FILE), [])
+            setKeys(doc, settings, icons)
             await writeSettled(vault, doc)
         } finally {
             done()
@@ -1042,7 +1126,7 @@ export const withSettingsHeld = <T>(vault: string, work: () => T): Promise<T> =>
 /**
  * Remove the key at `path` from settings.yaml, and any parent map it empties (an emptied map is its
  * default, so the sparse file drops it). Comments stay: the one above the key moves on, and an emptied
- * section that has one keeps its header. A missing key or file is a no-op.
+ * section that has one keeps its header. A missing key or file is a no-op; a broken file throws {@link SETTINGS_BROKEN}.
  */
 export async function unsetSettingInFile(
     vault: string,
@@ -1050,10 +1134,9 @@ export async function unsetSettingInFile(
 ): Promise<void> {
     if (!path.length) return
     await holdSettings(vault, async () => {
-        if (!(await Bun.file(join(vault, SETTINGS_FILE)).exists())) return
-        const raw = await readNote(vault, SETTINGS_FILE)
-        const doc = parseDocument(raw)
-        if (doc.errors.length || !deleteKey(doc, path)) return
+        if (!(await Bun.file(join(vault, SETTINGS_FILE)).exists()) || lostSettingsLink(vault)) return
+        const doc = editableSettings(await readNote(vault, SETTINGS_FILE), [])
+        if (!deleteKey(doc, path)) return
         dropEmptiedSections(doc, path.slice(0, -1))
         await writeSettled(vault, doc)
     })
@@ -1090,15 +1173,15 @@ export async function readDailyNotes(
  * ensure a settings.yaml exists, parse it, ensure a top-level YAMLMap node at `mapKey`, then set
  * `entryKey` to `nextValue` or delete it when `nextValue` is undefined.
  *
- * Returns whether the change persisted — false when the file is unparseable or corrupt, in which
- * case it is left untouched rather than clobbered.
+ * Throws {@link SETTINGS_BROKEN} when the file, or what it holds at `mapKey`, cannot take an entry: it is left
+ * untouched rather than clobbered.
  */
 async function mutateSettingsStringMap(
     vault: string,
     mapKey: string,
     entryKey: string,
     nextValue: string | undefined,
-): Promise<boolean> {
+): Promise<void> {
     return mutateSettingsStringMapMany(vault, mapKey, [[entryKey, nextValue]])
 }
 
@@ -1109,35 +1192,38 @@ async function mutateSettingsStringMapMany(
     changes:
         | readonly (readonly [string, string | undefined])[]
         | ((keys: string[]) => readonly (readonly [string, string | undefined])[]),
-): Promise<boolean> {
+): Promise<void> {
     return holdSettings(vault, async () => {
         await initializeSettings(vault) // no-op if present; guarantees a file to edit
-        const raw = await readNote(vault, SETTINGS_FILE)
-        let doc: Document
-        try {
-            doc = parseDocument(raw)
-        } catch {
-            return false // unparseable — never clobber existing content
+        const doc = editableSettings(await readNote(vault, SETTINGS_FILE), [mapKey])
+        const others = (d: Document) => ({ ...(d.toJS() as Record<string, unknown> | null), [mapKey]: undefined })
+        const before = others(doc)
+        doc.contents ??= new YAMLMap()
+        const there = doc.getIn([mapKey], true)
+        if (there === undefined) doc.setIn([mapKey], new YAMLMap())
+        expandAlias(doc, mapKey)
+        const map = doc.getIn([mapKey])
+        if (!isMap(map)) throw notASection([mapKey])
+        for (const it of map.items) {
+            // a change to the entry an alias points at would change this one too, and lift the rule of another folder
+            if (isAlias(it.value)) it.value = doc.createNode(it.value.toJS(doc))
         }
-        if (doc.errors.length) return false // corrupt — leave the file for the user to fix
-        openSections(doc, [mapKey])
-        if (!doc.contents || !(doc.contents instanceof YAMLMap)) {
-            doc.contents = new YAMLMap()
-        }
-        let map = doc.getIn([mapKey])
-        if (!(map instanceof YAMLMap)) {
-            map = new YAMLMap()
-            doc.setIn([mapKey], map)
-        }
-        const keys = (map as YAMLMap).items.map(it => String(isScalar(it.key) ? it.key.value : it.key))
+        const nameOf = (it: Pair): string => String(isScalar(it.key) ? it.key.value : it.key)
+        const keys = map.items.map(nameOf)
         for (const [entryKey, nextValue] of typeof changes === 'function' ? changes(keys) : changes) {
-            if (nextValue !== undefined) (map as YAMLMap).set(entryKey, nextValue)
+            // a folder named `2024` is a number to YAML, and may stand beside `"2024"`: readers take the last one
+            const entry = map.items.findLast(it => nameOf(it) === entryKey)
+            map.items = map.items.filter(it => it === entry || nameOf(it) !== entryKey)
+            if (entry && isScalar(entry.key)) entry.key.value = entryKey
+            if (nextValue !== undefined) map.set(entryKey, nextValue)
             else deleteKey(doc, [mapKey, entryKey])
         }
         // sparse: an emptied map is its default ({}), so the key goes too
         dropEmptiedSections(doc, [mapKey])
+        // a key elsewhere that points at a changed entry would change with it
+        const text = settledText(doc)
+        if (text === null || !Bun.deepEquals(others(parseDocument(text) as Document), before)) throw pointedAt()
         await writeSettled(vault, doc)
-        return true
     })
 }
 
@@ -1170,15 +1256,12 @@ export async function setFolderVisibility(
     vault: string,
     path: string,
     visibility: 'chat-only' | 'hidden' | null | undefined,
-): Promise<boolean> {
+): Promise<void> {
     // Normalize the key so a trailing-slash path (shell/CLI tab-completion) actually enforces.
     const key = normalizeFolderKey(path)
-    // Returns whether the change PERSISTED — a corrupt .settings is left untouched and returns
-    // false, so the caller (POST /folder-visibility) can refuse instead of optimistically claiming
-    // a "hidden" state that was never written (a false badge/enforcement desync).
     // Under the disk's name fold, rules naming the same folder in another spelling (case, Unicode
     // form, a trailing slash) go in the same write, so the folder is left with one rule, or none.
-    return mutateSettingsStringMapMany(vault, 'folderVisibility', keys => [
+    await mutateSettingsStringMapMany(vault, 'folderVisibility', keys => [
         ...keys.filter(k => k !== key && isSameFolder(vault, normalizeFolderKey(k), key)).map(k => [k, undefined] as const),
         [key, visibility === 'chat-only' || visibility === 'hidden' ? visibility : undefined],
     ])
@@ -1186,8 +1269,7 @@ export async function setFolderVisibility(
 
 /**
  * Set or clear chats' AI visibility in settings.yaml's `chatVisibility` map, in one write. A key is a
- * session id or `default`; a level sets it and `undefined` deletes it. Returns whether the change
- * persisted, like {@link setFolderVisibility}.
+ * session id or `default`; a level sets it and `undefined` deletes it.
  */
 export async function setChatVisibilityEntries(
     vault: string,
@@ -1195,8 +1277,8 @@ export async function setChatVisibilityEntries(
         string,
         'all' | 'chat-only' | 'hidden' | undefined,
     ])[],
-): Promise<boolean> {
-    return mutateSettingsStringMapMany(vault, 'chatVisibility', changes)
+): Promise<void> {
+    await mutateSettingsStringMapMany(vault, 'chatVisibility', changes)
 }
 
 // The typed, file-merged-over-defaults config the backend reads at runtime (layout

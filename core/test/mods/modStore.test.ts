@@ -219,14 +219,14 @@ describe('readModFile', () => {
 })
 
 describe('setModEnabled with an uneditable .settings', () => {
-    test('throws EIO and leaves the recorded fault when the write did not land', async () => {
+    test('throws and leaves the recorded fault when the write did not land', async () => {
         const vault = vaultWith('a: [unclosed')
         const { setSettingInFile } = await import('../../src/settings')
         await recordFault(vault, 'alpha', { kind: 'threw', message: 'm', during: 'd' })
         const write = (p: string[], v: unknown) => setSettingInFile(vault, p, v)
         const err = await setModEnabled(vault, 'alpha', true, write).catch(e => e)
         expect(err).toBeInstanceOf(AppError)
-        expect(err.statusCode).toBe(500)
+        expect(err.message).toContain('nothing was saved')
         expect((await getMod(vault, 'alpha'))?.lastFault).not.toBeNull()
     })
 

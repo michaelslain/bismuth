@@ -247,7 +247,9 @@ function editSettings(vault: string, edit: (doc: Document) => void): Promise<voi
 async function readSettingsToCarry(vault: string): Promise<Settings | null> {
     try {
         const doc = await readVaultSettingsDoc(vault, { strict: true })
-        return doc && typeof doc === 'object' && !Array.isArray(doc) ? (doc as Settings) : null
+        if (doc === null || doc === undefined) return null
+        if (typeof doc !== 'object' || Array.isArray(doc)) throw new Error(`${SETTINGS_FILE} holds a list or a single value`)
+        return doc as Settings
     } catch (e) {
         if (lostSettingsLink(vault)) throw notCarried(e)
         for (const shape of SETTINGS_SHAPES) {

@@ -442,7 +442,7 @@ Card syntax and scheduling are in [flashcards](../flashcards/srs.md).
 
 `POST /folder-icon` and `POST /folder-visibility` take a vault-relative folder path and reject an empty, absolute or `.`/`..` path with `400`.
 `visibility` is `chat-only`, `hidden`, `null` or absent; absent and `null` clear the rule, and anything else is `400 invalid visibility`.
-When `.settings` fails to parse, folder-visibility answers `409` and writes nothing.
+When `.settings` has a YAML error, or its top level or the section to change does not hold `name: value` lines, `POST /set-setting`, `/folder-icon`, `/folder-visibility` and `/chat/visibility` answer `409` with what to fix, and write nothing.
 A successful change re-gates every open chat on its next turn.
 
 ### GET /themes

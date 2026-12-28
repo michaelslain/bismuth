@@ -18,7 +18,7 @@ import {
     resolveChatVisibility,
     type ChatVisibility,
 } from '@bismuth/memory'
-import { setChatVisibilityEntries } from './settings'
+import { ignoreBrokenSettings, setChatVisibilityEntries } from './settings'
 import {
     invalidateChatVisibility,
     listChatSessionIdsInScope,
@@ -39,19 +39,18 @@ export type ChatVisibilityTarget = { sessionId: string } | { default: true }
  * Set one chat's own level (`null` clears it, so the chat inherits the default) or the default every
  * chat without its own level inherits (`all` and `null` both clear it). Every chat this leaves hidden
  * from the daemon loses its not-yet-dreamed transcript note, and every open chat re-gates on its next
- * turn. Returns false when `.settings` is invalid and nothing was written.
+ * turn. Throws when `.settings` is broken, with nothing changed.
  */
 export async function setChatVisibility(
     vault: string,
     target: ChatVisibilityTarget,
     level: ChatVisibility | null,
-): Promise<boolean> {
+): Promise<void> {
     const isDefault = 'default' in target
     const key = isDefault ? CHAT_DEFAULT_KEY : target.sessionId
     const value =
         level === null || (isDefault && level === 'all') ? undefined : level
-    const persisted = await setChatVisibilityEntries(vault, [[key, value]])
-    if (!persisted) return false
+    await setChatVisibilityEntries(vault, [[key, value]])
     invalidateChatVisibility()
     const chats = await readChatVisibility(vault)
     if (chats.ok) {
@@ -69,7 +68,6 @@ export async function setChatVisibility(
             ),
         )
     }
-    return true
 }
 
 /** How long a deleted chat waits in the trash for its undo before it is removed for good. */
@@ -120,7 +118,8 @@ export async function purgeChatTrash(vault: string, now = Date.now()): Promise<v
         }
     }
     if (gone.length)
-        await setChatVisibilityEntries(vault, gone.map(id => [id, undefined] as const))
+        // the chats are gone either way; an entry left behind names nothing
+        await setChatVisibilityEntries(vault, gone.map(id => [id, undefined] as const)).catch(ignoreBrokenSettings)
 }
 
 /**

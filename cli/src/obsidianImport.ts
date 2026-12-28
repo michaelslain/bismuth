@@ -15,7 +15,7 @@ import { cliGateChannel, mayCopyFrom } from '../../core/src/visibilityCliGate'
 import { todayISO } from '../../core/src/dates'
 import { validateBaseText } from './baseValidate'
 import { isBaseText } from '../../core/src/bases/baseFile'
-import { setSettingsInFile, withSettingsHeld } from '../../core/src/settings'
+import { setSettingsInFile, settingsRefusal, withSettingsHeld } from '../../core/src/settings'
 import { migrateContent } from '../../core/src/taskMigrate'
 import { extractTasks } from '../../core/src/taskParse'
 import { findQueryFences, migrateQueryBody } from '../../core/src/bases/migrateQueries'
@@ -233,6 +233,20 @@ export async function importObsidian(
     items.push(...mapped.items)
     const obsidianFileOf = (key: string) =>
         key.startsWith('templates') ? 'templates.json' : key.startsWith('dailyNotes') ? 'daily-notes.json' : 'app.json'
+    const keyOf = (s: { path: string[] }) => s.path.join('.')
+    const carried = [...mapped.settings.map(keyOf), ...mapped.folderIcons.map(f => `the icon of ${f.folder}`)]
+    // the older name is read as the settings of the copy only where there is no other
+    const names = existsSync(join(out, '.settings')) ? ['.settings'] : ['.settings', 'settings.yaml']
+    const own = names.find(p => srcFiles.includes(p))
+    const refusal =
+        carried.length && own
+            ? settingsRefusal(source.read(own).text, mapped.settings, mapped.folderIcons)
+            : null
+    if (refusal) {
+        push('decide', 'settings', own!, `the ${own} of the source is copied as it is, and could not take ${carried.join(', ')}. ${refusal.replaceAll('.settings', own!)}`)
+        mapped.settings = []
+        mapped.folderIcons = []
+    }
     for (const s of mapped.settings) {
         const key = s.path.join('.')
         push('converted', 'settings', '.settings', `${key} = ${JSON.stringify(s.value)} (from .obsidian/${obsidianFileOf(key)})`)

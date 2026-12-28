@@ -61,7 +61,7 @@ A value that fails its check reads as the key's default, without an error in the
 - An enum value not in the list (`theme: dark`).
 - A list item of the wrong shape. `toolbar`, `tabBar` and `dailyNotes` drop malformed items and keep the rest.
 
-If the YAML itself does not parse, the app keeps the last settings that did, and leaves the file untouched so you can fix it. When it starts on such a file, every key reads as its default.
+If the YAML itself does not parse, the app keeps the last settings that did, and leaves the file untouched so you can fix it. A setting you change meanwhile, or a folder you hide, is not saved, and a message says so: fix `.settings`, then make the change again. The same goes for a file that is a list, such as after a mistyped `- ` on its first line. When it starts on such a file, every key reads as its default.
 
 ## Which changes the app writes for you
 
@@ -113,9 +113,9 @@ The schema in `core/src/schema/settingsSchema.ts` (`SETTINGS_SCHEMA`) is the sin
 
 - `reconcileSettings(vault)` in `core/src/settings.ts` runs when core starts, when `.settings` is saved from the editor, and before every programmatic write.
   It writes the seed when the file is absent, applies the key renames and moves listed in the code, and deletes the keys on its retired list. It never adds a key.
-  A move whose destination section holds a scalar (`appearance: 5`) replaces it with a section holding the moved key, and logs a warning naming the section and the value it dropped.
+  A move whose destination section holds a scalar (`appearance: 5`) replaces it with a section holding the moved key, and logs a warning naming the section and the value it dropped. A destination that holds a list leaves the whole file untouched.
   It leaves a file with YAML errors, or a top-level value that is not a map, untouched, and writes only when something changed.
-- `setSettingInFile(vault, path, value)` is the one backend write path. It reconciles, sets one path in the parsed YAML document, and writes the result, so comments, order and unknown keys survive. Each write holds the `.settings` note lock (`holdNote`), so writes from the app, the CLI and the daemon take turns. `POST /set-setting` calls it.
+- `setSettingInFile(vault, path, value)` is the one backend write path. It reconciles, sets one path in the parsed YAML document, and writes the result, so comments, order and unknown keys survive. Each write holds the `.settings` note lock (`holdNote`), so writes from the app, the CLI and the daemon take turns. `POST /set-setting` calls it. Like the folder and chat visibility writers, it goes through `editableSettings`, which throws `SETTINGS_BROKEN` (409) and leaves the file as it is when the file cannot take a key.
 - `serializeSettingsFromText` in `core/src/settingsSerialize.ts` builds the `GET /settings` response: it clones `DEFAULTS`, then overlays each valid value from the file.
   It applies the checks in [What happens to a wrong value](#what-happens-to-a-wrong-value), drops `properties`, `schemas` and `folderSchemas` (served by `GET /schema` and `GET /property-schemas`), and folds the settings that alias tokens into `appearance.tokens`.
 - A top-level scalar key (`homePage`) is taken whole when its type matches. A top-level list such as `statusBar` is overlaid per index onto the default list; the status bar itself re-reads the raw file, so only `settings get` shows the overlaid list.
@@ -126,7 +126,7 @@ The settings routes (`GET /settings`, `GET /schema`, `GET /config`, `POST /set-s
 
 `app/src/settings.ts` seeds a Solid store synchronously from a `localStorage` copy of the last response (`bismuth-settings-cache-v1`), so the right theme and fonts paint on the first frame. It then fetches `GET /settings`, and again whenever an SSE event lists `.settings`.
 
-A 600 ms debounced effect diffs the store against its last snapshot (`diffLeaves` in `app/src/settingsDiff.ts`) and sends one `POST /set-setting` per changed leaf. Persistence starts after the first fetch, so the seed never overwrites your file.
+A 600 ms debounced effect diffs the store against its last snapshot (`diffLeaves` in `app/src/settingsDiff.ts`) and sends one `POST /set-setting` per changed leaf. When some could not be saved, one toast gives the reason (`app/src/saveSettings.ts`). Persistence starts after the first fetch, so the seed never overwrites your file.
 
 `app/src/settingsCssVars.ts` projects settings and the resolved theme onto `:root` custom properties. `app/src/Terminal.tsx` reads the terminal's font size and row height back from the projected `--code-font-size` and `--prose-row`. The 2D/3D graph toggle is a per-window `localStorage` flag, never a setting.
 
@@ -140,4 +140,4 @@ Existing files need no migration; the key reads as its default until set.
 
 In the editor, `settingsFind.tsx` hands the find bar a `FindGuide`: the bar asks it first and falls back to its text search. `settingsFindPlan.ts` works out where the matches show, `settingsNudge.ts` what an arrow or the link writes, and `settingsText.ts` turns that into one edit of the text, so comments and order stay. `textSize.ts` resolves the linked sizes for the settings feed and the export.
 
-Source: `app/src/editor/settingsFind.tsx`, `app/src/editor/settingsComplete.ts`, `core/src/schema/settingsText.ts`, `core/src/theme/textSize.ts`, `core/src/settings.ts`, `core/src/settingsSerialize.ts`, `core/src/schema/settingsSchema.ts`, `core/src/schema/types.ts`, `core/src/routes/settings.ts`, `app/src/settings.ts`, `app/src/settingsDiff.ts`, `app/src/settingsCssVars.ts`, `app/src/settings.parity.test.ts`
+Source: `app/src/editor/settingsFind.tsx`, `app/src/editor/settingsComplete.ts`, `core/src/schema/settingsText.ts`, `core/src/theme/textSize.ts`, `core/src/settings.ts`, `core/src/settingsSerialize.ts`, `core/src/schema/settingsSchema.ts`, `core/src/schema/types.ts`, `core/src/routes/settings.ts`, `app/src/settings.ts`, `app/src/settingsDiff.ts`, `app/src/saveSettings.ts`, `app/src/settingsCssVars.ts`, `app/src/settings.parity.test.ts`

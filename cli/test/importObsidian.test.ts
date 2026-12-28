@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { bismuthHome } from '../../core/src/bismuthHome'
+import { SETTINGS_SEED } from '../../core/src/settings'
 import { writeRunRecord } from '../../core/src/runRegistry'
 import { outsideWritesFile } from '../../core/src/outsideWriteStore'
 import { isolateCliEnv, onSmallDisk, runCli, spawnCli, test } from './cliHarness'
@@ -495,3 +496,32 @@ test('an import that fails at its last step gives the settings back as they were
     expect(readFileSync(join(vault, '.settings'), 'utf8')).toBe(settings)
     expect(readdirSync(vault)).toEqual(['.settings'])
 }, 30_000)
+
+for (const own of ['.settings', 'settings.yaml']) test(`a source whose own ${own} is broken is imported, and the report says which settings it could not take`, async () => {
+    const tmp = scratch()
+    const src = join(tmp, 'src')
+    await Bun.write(join(src, 'a.md'), 'x')
+    await Bun.write(join(src, '.obsidian', 'daily-notes.json'), '{"folder":"Daily"}')
+    await Bun.write(join(src, own), 'a: "x\n')
+    const dry = await run(src, '--out', join(tmp, 'dry'), '--dry-run')
+    const r = await run(src, '--out', join(tmp, 'out'))
+    expect(r.err).toBe('')
+    expect([dry.code, r.code]).toEqual([0, 0])
+    expect(readFileSync(join(tmp, 'out', own), 'utf8')).toBe('a: "x\n')
+    const report = readFileSync(JSON.parse(r.out).reportPath ?? JSON.parse(r.out).report, 'utf8')
+    expect(report).toContain('could not take')
+    expect(report).toContain('dailyNotes')
+    rmSync(tmp, { recursive: true, force: true })
+})
+
+test('a broken settings.yaml in the source does not stop the settings of a copy that has its own', async () => {
+    const tmp = scratch()
+    await Bun.write(join(tmp, 'src', 'a.md'), 'x')
+    await Bun.write(join(tmp, 'src', '.obsidian', 'daily-notes.json'), '{"folder":"Daily"}')
+    await Bun.write(join(tmp, 'src', 'settings.yaml'), 'a: "x\n')
+    await Bun.write(join(tmp, 'out', '.settings'), SETTINGS_SEED)
+    const r = await run(join(tmp, 'src'), '--out', join(tmp, 'out'))
+    expect(r.code).toBe(0)
+    expect(readFileSync(join(tmp, 'out', '.settings'), 'utf8')).toContain('dailyNotes')
+    rmSync(tmp, { recursive: true, force: true })
+})

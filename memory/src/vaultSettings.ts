@@ -14,7 +14,7 @@ export const SETTINGS_SHAPES = [
 
 /** Thrown by {@link readVaultSettingsDoc} in strict mode when a settings file is PRESENT but cannot
  *  be read, is a link that leads to no settings, or is not valid YAML. The message names the shape, e.g.
- *  ".settings is not valid YAML (...)" or ".settings could not be read (EACCES)". */
+ *  ".settings is not valid YAML (at or before line 3)" or ".settings could not be read (EACCES)". */
 export class VaultSettingsParseError extends Error {
     constructor(message: string) {
         super(message)
@@ -147,11 +147,20 @@ function refuseLost(lost: LostSettings | undefined): void {
     if (lost) throw new VaultSettingsParseError(`${lost.rel} is a link that ${lost.problem}`)
 }
 
+/** The line of a YAML error in `raw`, or undefined when it has none. A quote that never closes is an error at the end
+ *  of the file, which may be past its last line. Said in place of the parser's own text, which quotes the file: agents
+ *  read these reasons, and the settings name hidden folders and hold keys. */
+export function yamlErrorLine(e: unknown, raw: string): number | undefined {
+    const line = (e as { linePos?: { line: number }[] } | undefined)?.linePos?.[0]?.line
+    return line === undefined ? undefined : Math.min(line, raw.trimEnd().split('\n').length)
+}
+
 function docOf(rel: string, raw: string, strict?: boolean): unknown | null {
     try {
         return parse(raw)
     } catch (e) {
-        if (strict) throw new VaultSettingsParseError(`${rel} is not valid YAML (${e instanceof Error ? e.message : String(e)})`)
+        const line = yamlErrorLine(e, raw)
+        if (strict) throw new VaultSettingsParseError(`${rel} is not valid YAML${line ? ` (at or before line ${line})` : ''}`)
         return null
     }
 }

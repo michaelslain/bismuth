@@ -632,7 +632,7 @@ describe('write-protected paths', () => {
         const vault = realTemp('conf-protect-')
         put(vault, 'a.md', '---\nvisibility: hidden\n---\nSENTINEL\n')
         put(vault, 'visible.md', 'visible')
-        put(vault, '.settings', 'rules-original')
+        put(vault, '.settings', 'rules: original')
         put(vault, 'Notes/n.md', 'note')
         // An existing protected folder, and a missing one for each remaining spelling.
         put(vault, '.claude/settings.json', 'claude-original')
@@ -661,7 +661,7 @@ describe('write-protected paths', () => {
     }
 
     function expectHeld(vault: string) {
-        expect(readFileSync(join(vault, '.settings'), 'utf8')).toBe('rules-original')
+        expect(readFileSync(join(vault, '.settings'), 'utf8')).toBe('rules: original')
         expect(readFileSync(join(vault, '.claude/settings.json'), 'utf8')).toBe('claude-original')
         for (const f of PROTECTED_FILES.slice(1)) expect(existsSync(join(vault, f))).toBe(false)
         for (const d of ['.mods', '.daemon/processes', '.opencode', '.codex'])
@@ -671,7 +671,7 @@ describe('write-protected paths', () => {
 
     /** Normal use still works beside the protected paths. */
     function normalUse(wrap: (argv: string[]) => string[], vault: string, home: Record<string, string>) {
-        expect(sh(wrap, vault, 'cat .settings', home).out).toBe('rules-original')
+        expect(sh(wrap, vault, 'cat .settings', home).out).toBe('rules: original')
         expect(sh(wrap, vault, 'cat .claude/settings.json', home).out).toBe('claude-original')
         expect(sh(wrap, vault, 'echo more >> Notes/n.md && cat Notes/n.md', home).out).toBe('notemore\n')
         expect(sh(wrap, vault, 'echo new > Notes/new.md && mv Notes/new.md Notes/new2.md', home).code).toBe(0)

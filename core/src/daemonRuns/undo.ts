@@ -45,7 +45,7 @@ import { AppError } from '../error'
 import { holdNote } from '../noteWriteLock'
 import { DAEMON_PAGE_RE } from '../daemonPages'
 import { binaryForCompanion } from '../fileKinds'
-import { renameInVault, sidecarPairs } from '../files'
+import { renameInVault, sidecarPairs, trashName } from '../files'
 import { checkOutsideWrite } from '../outsideWrite'
 import { manifestKey, movedSyncPairs, readManifest } from '../gcal/manifest'
 import { deleteEntrySynced, deleteHeldEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
@@ -120,7 +120,8 @@ async function present(vault: string, rel: string): Promise<boolean> {
         await lstat(join(vault, rel))
         return true
     } catch (e) {
-        return (e as NodeJS.ErrnoException).code !== 'ENOENT'
+        // a sidecar's name can be longer than a disk takes, and then there is none
+        return !['ENOENT', 'ENAMETOOLONG'].includes((e as NodeJS.ErrnoException).code ?? '')
     }
 }
 
@@ -736,9 +737,11 @@ async function syncedTrashCopy(vault: string, it: Item, want: Bytes): Promise<st
     if (it.file.area !== 'vault' || movedSyncPairs(vault, '.trash', '.trash').length === 0) return null
     if (movedSyncPairs(vault, it.rel, it.rel).length > 0) return null
     const names = await readdir(join(vault, '.trash')).catch(() => [] as string[])
+    // a long name is shortened in the trash, by the bytes of the form the disk had it in
+    const last = lastOf(it)
+    const wanted = [last, ...[last, last.normalize('NFC'), last.normalize('NFD')].map(trashName)].map(foldName)
     for (const name of names.sort().reverse()) {
-        if (!/^\d+-/.test(name) || foldName(name.slice(name.indexOf('-') + 1)) !== foldName(lastOf(it)))
-            continue
+        if (!/^\d+-/.test(name) || !wanted.includes(foldName(name.slice(name.indexOf('-') + 1)))) continue
         const rel = `.trash/${name}`
         if (movedSyncPairs(vault, rel, it.rel).length === 0) continue
         if (same(bytesOf(await inspect(vault, ['.trash', name]).catch(() => null)), want)) return rel

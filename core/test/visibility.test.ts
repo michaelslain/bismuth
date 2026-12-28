@@ -632,8 +632,7 @@ test("buildDenyPaths: a .draw.png / .draw.pdf export sidecar of a hidden drawing
 
 test('setFolderVisibility + resolveVisibility: a trailing-slash folder key still enforces', async () => {
     const vault = makeVault({ 'Private/secret.md': '# S\n' })
-    const persisted = await setFolderVisibility(vault, 'Private/', 'hidden') // trailing slash (CLI/tab-complete)
-    expect(persisted).toBe(true)
+    await setFolderVisibility(vault, 'Private/', 'hidden') // trailing slash (CLI/tab-complete)
     const res = await readFolderVisibilityResult(vault)
     if (!res.ok) throw new Error(res.reason)
     const map = res.map

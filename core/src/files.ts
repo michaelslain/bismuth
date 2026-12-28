@@ -855,12 +855,35 @@ const pageStateFor = (p: string): string =>
 /** The last stamp handed out: two same-named files deleted in one millisecond get two names. */
 let lastTrashStamp = 0
 
+/** The longest file name, in bytes, that every disk Bismuth runs on takes. */
+const NAME_MAX_BYTES = 255
+/** What the longest sidecar adds to a name (`sidecarPairs`). */
+const SIDECAR_MAX_BYTES = Buffer.byteLength('.pagestate.json')
+const STAMP_BYTES = Buffer.byteLength(`${Date.now()}-`)
+
+/** The name `base` has in the trash after its stamp. One too long for the stamp and for what a sidecar adds loses the
+ *  end of its stem; the extension stays, since it tells which sidecars a restore carries back. */
+export function trashName(base: string): string {
+    const room = NAME_MAX_BYTES - STAMP_BYTES - SIDECAR_MAX_BYTES
+    if (Buffer.byteLength(base) <= room) return base
+    const ext = /(?:\.[a-z0-9]{1,10}){1,3}$/i.exec(base)?.[0] ?? ''
+    let stem = ''
+    let left = room - ext.length
+    // by code point: half of a surrogate pair is no file name
+    for (const char of base.slice(0, base.length - ext.length)) {
+        left -= Buffer.byteLength(char)
+        if (left < 0) break
+        stem += char
+    }
+    return stem + ext
+}
+
 /** The same stamped `.trash/<ms>-<basename>` scheme `deleteEntry` uses, shared so an orphan
  *  companion evicted mid-carry (see `carrySidecars`) lands in the SAME trash a person already
  *  knows to look in, recoverable the same way any other deleted file is. */
 function stampedTrashPath(base: string): string {
     lastTrashStamp = Math.max(Date.now(), lastTrashStamp + 1)
-    return `.trash/${lastTrashStamp}-${base}`
+    return `.trash/${lastTrashStamp}-${trashName(base)}`
 }
 
 const trashIsLink = (moved?: string): string =>

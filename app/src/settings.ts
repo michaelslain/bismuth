@@ -14,6 +14,7 @@ import { stringify } from 'yaml'
 import { api } from './api'
 import { readCache, writeCache } from './viewCache'
 import { diffLeaves, snapshotSettings } from './settingsDiff'
+import saveChanges from './saveSettings'
 import { SETTINGS_FILE } from './tabIds'
 import {
     DEFAULTS,
@@ -571,11 +572,7 @@ if (typeof window !== 'undefined') {
                         ) as unknown as Record<string, unknown>
                         const changes = diffLeaves(lastSnapshot, current)
                         lastSnapshot = current
-                        for (const { path, value } of changes) {
-                            api.setSetting(path, value).catch(() => {
-                                /* surfaced elsewhere */
-                            })
-                        }
+                        void saveChanges(changes, api.setSetting)
                     }, 600)
                 })
 

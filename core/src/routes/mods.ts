@@ -1,6 +1,6 @@
 // core/src/routes/mods.ts: the personal-mods routes. All owner-only: a mod's folder holds code that
 // runs in the app, so an agent channel must never list, switch or feed it.
-import { setSettingInFile } from '../settings'
+import { ignoreBrokenSettings, setSettingInFile } from '../settings'
 import { AppError } from '../error'
 import { FAULTS_FILE } from '../mods/types'
 import {
@@ -82,7 +82,8 @@ export function modsMutatingRoutes(ctx: RouteContext): Routes {
                             cfg.vault,
                             b.id,
                             { kind: b.kind, message: b.message, during: b.during },
-                            write,
+                            // the recorded fault keeps the mod off by itself
+                            (path, value) => write(path, value).catch(ignoreBrokenSettings),
                         ),
                     )
                 },

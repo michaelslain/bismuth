@@ -247,12 +247,11 @@ export default function agentsRoutes(
                 default?: unknown
             } | null
             if (!body) return error('expected a JSON body', 400)
-            let persisted: boolean
             if (body.default !== undefined) {
                 if (!isChatVisibility(body.default))
                     return error('invalid visibility', 400)
                 const level = body.default
-                persisted = await ownerWrite(cfg.vault, CHAT_VISIBILITY_WRITES, () =>
+                await ownerWrite(cfg.vault, CHAT_VISIBILITY_WRITES, () =>
                     setChatVisibility(cfg.vault, { default: true }, level),
                 )
             } else {
@@ -262,15 +261,10 @@ export default function agentsRoutes(
                     return error('invalid visibility', 400)
                 const sessionId = body.sessionId
                 const level = body.level
-                persisted = await ownerWrite(cfg.vault, CHAT_VISIBILITY_WRITES, () =>
+                await ownerWrite(cfg.vault, CHAT_VISIBILITY_WRITES, () =>
                     setChatVisibility(cfg.vault, { sessionId }, level),
                 )
             }
-            if (!persisted)
-                return error(
-                    'settings file is invalid — fix .settings before changing chat visibility',
-                    409,
-                )
             return ok()
         }),
 

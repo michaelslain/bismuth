@@ -135,7 +135,7 @@ test('enable fails loudly when .settings has YAML errors', async () => {
     writeFileSync(join(vault, '.settings'), 'a: [unclosed')
     const r = await runCli(vault, 'mod', 'enable', 'good')
     expect(r.code).toBe(1)
-    expect(r.err).toContain('.settings could not be edited')
+    expect(r.err).toContain('nothing was saved: .settings has a YAML error at or before line 1. Fix .settings, then try again')
 })
 
 test('enable works when .settings has a bare mods: key', async () => {

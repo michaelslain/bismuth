@@ -117,6 +117,7 @@ Run `bismuth base validate <path>` first, then `bismuth base render <path>` to s
 |---|---|---|
 | A setting has no effect | A value of the wrong type, out of range, or not in the allowed list reads as the default, without an error in the app. | Open `.settings` and look for the underline; `Ctrl+Space` lists valid values. |
 | Every setting reads as its default | The YAML does not parse. The app leaves the file untouched. | Fix the syntax in `.settings`. |
+| `nothing was saved: .settings has a YAML error`, or `… is a list` | The file cannot take a setting or a folder rule. | Fix `.settings` where the message points, then make the change again. |
 
 [Settings overview](../settings/overview.md) explains defaults and wrong values; [settings reference](../settings/reference.md) lists every key.
 

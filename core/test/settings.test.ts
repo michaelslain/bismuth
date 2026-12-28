@@ -228,7 +228,7 @@ test("setFolderVisibility leaves a corrupt file's bytes unchanged (never clobber
     const vault = await emptyVault()
     await writeNote(vault, '.settings', ': : : not yaml\n[[[')
     const before = readFileSync(join(vault, '.settings'), 'utf8')
-    await setFolderVisibility(vault, 'private', 'hidden')
+    await expect(setFolderVisibility(vault, 'private', 'hidden')).rejects.toThrow('nothing was saved')
     expect(readFileSync(join(vault, '.settings'), 'utf8')).toBe(before)
 })
 
@@ -906,7 +906,7 @@ test("setSettingInFile leaves a corrupt file's bytes unchanged", async () => {
     const vault = await emptyVault()
     await writeNote(vault, '.settings', ': : : not yaml\n[[[')
     const before = readFileSync(join(vault, '.settings'), 'utf8')
-    await setSettingInFile(vault, ['appearance', 'theme'], 'light')
+    await expect(setSettingInFile(vault, ['appearance', 'theme'], 'light')).rejects.toThrow('nothing was saved')
     expect(readFileSync(join(vault, '.settings'), 'utf8')).toBe(before)
 })
 
@@ -914,7 +914,7 @@ test("setFolderIcon leaves a corrupt file's bytes unchanged (never clobbers cont
     const vault = await emptyVault()
     await writeNote(vault, '.settings', ': : : not yaml\n[[[')
     const before = readFileSync(join(vault, '.settings'), 'utf8')
-    await setFolderIcon(vault, 'projects', 'Folder')
+    await expect(setFolderIcon(vault, 'projects', 'Folder')).rejects.toThrow('nothing was saved')
     expect(readFileSync(join(vault, '.settings'), 'utf8')).toBe(before)
 })
 

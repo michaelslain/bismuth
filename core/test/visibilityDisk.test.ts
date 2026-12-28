@@ -330,7 +330,7 @@ describe('names the disk reads as one beyond upper and lower case', () => {
             mkdirSync(join(vault, name))
             writeFileSync(join(vault, name, 'a.md'), 'x')
         }
-        expect(await setFolderVisibility(vault, 'kir', null)).toBe(true)
+        await setFolderVisibility(vault, 'kir', null)
         expect(await carryFolderRules(vault, 'kir', 'other')).toBeNull()
         expect((await buildDenyPaths(vault, 'chat')).map(e => e.rel)).toContain('k\u0131r/a.md')
     })

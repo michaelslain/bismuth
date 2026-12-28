@@ -49,7 +49,7 @@ export type FolderVisibilityResult =
  * `folderVisibility:` block may well have named the folder the user is relying on, and
  * an empty map is byte-identical to the answer for a vault that hides nothing.
  *
- * Also fails closed on a `folderVisibility` that is present but malformed: a non-map, or any value
+ * Also fails closed on a file whose top level is a list or a single value, and on a `folderVisibility` that is present but malformed: a non-map, or any value
  * other than `chat-only`/`hidden`/`all` (a typo like `hiden` would otherwise leave the folder
  * visible). `all` is valid and restricts nothing, so it is dropped from the map.
  */
@@ -78,8 +78,10 @@ export function readFolderVisibilitySync(vault: string): FolderVisibilityResult 
 }
 
 function rulesOf(doc: unknown): FolderVisibilityResult {
-    if (doc === null || typeof doc !== 'object' || Array.isArray(doc))
-        return { ok: true, map: {} }
+    if (doc === null || doc === undefined) return { ok: true, map: {} }
+    // a mistyped `- ` makes a list of the settings, and the rules in it are still the person's
+    if (typeof doc !== 'object' || Array.isArray(doc))
+        return { ok: false, reason: `${SETTINGS_FILE} holds a list or a single value, not settings by name` }
     const data = doc as Record<string, unknown>
     const raw = data.folderVisibility
     if (raw === undefined || raw === null) return { ok: true, map: {} }

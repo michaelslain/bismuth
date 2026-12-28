@@ -67,8 +67,8 @@ test('a hidden chat is a deny entry for both channels; chat-only only for the da
     const [a, b] = [randomUUID(), randomUUID()]
     writeSession(a)
     writeSession(b)
-    expect(await setChatVisibility(vault, { sessionId: a }, 'hidden')).toBe(true)
-    expect(await setChatVisibility(vault, { sessionId: b }, 'chat-only')).toBe(true)
+    await setChatVisibility(vault, { sessionId: a }, 'hidden')
+    await setChatVisibility(vault, { sessionId: b }, 'chat-only')
     const chatDeny = (await buildDenyPaths(vault, 'chat')).filter(e => e.kind === 'chat')
     expect(chatDeny.map(e => e.abs)).toEqual([join(sessions, `${a}.jsonl`)])
     const daemonDeny = (await buildDenyPaths(vault, 'daemon')).filter(e => e.kind === 'chat')
@@ -101,7 +101,7 @@ test('hiding a chat from the daemon removes its not-yet-dreamed transcript note'
 
 test('an invalid .settings is refused and nothing is written', async () => {
     writeFileSync(join(vault, '.settings'), 'chatVisibility: [\n')
-    expect(await setChatVisibility(vault, { sessionId: 'x' }, 'hidden')).toBe(false)
+    await expect(setChatVisibility(vault, { sessionId: 'x' }, 'hidden')).rejects.toThrow('nothing was saved')
     expect(settings()).toBe('chatVisibility: [\n')
     await expect(buildDenyPaths(vault, 'chat')).rejects.toThrow()
 })

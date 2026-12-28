@@ -24,7 +24,7 @@ import { gitRaw, inRuns, readBlob, readRun, runsDir, writeBlob, writeRun } from 
 import { redoRun, undoHooks, undoRun } from '../src/daemonRuns/undo'
 import { clearRecordings, recordingEnded } from '../src/daemonRuns/userWrites'
 import { runWritePaths } from '../src/daemonRuns/writePaths'
-import { moveEntry } from '../src/files'
+import { moveEntry, trashName } from '../src/files'
 import { guardOutsideWrites, unguardOutsideWrites } from '../src/outsideWrite'
 import { manifestKey, readManifest, writeManifest } from '../src/gcal/manifest'
 import { moveEntrySynced } from '../src/gcal/moveSynced'
@@ -679,20 +679,40 @@ test.skipIf(!caseBlind)('a synced base renamed by case since the run made it kee
 
 // -- google sync state ------------------------------------------------------------------------
 
-test('a synced base the run made keeps its sync state through put back, redo and put back', async () => {
+// the second name is as long as a disk takes, and shortened in the trash
+test.each(['cal.base.jsonl', `${'c'.repeat(244)}.base.jsonl`])('the synced base %s the run made keeps its sync state through put back, redo and put back', async name => {
     await withGcal(async () => {
         const vault = await vaultWith({ 'k.md': 'k' })
-        const id = await recorded(vault, () => put(vault, 'cal.base.jsonl', '{"view":"calendar"}\n{"id":"row-1"}\n'))
+        const id = await recorded(vault, () => put(vault, name, '{"view":"calendar"}\n{"id":"row-1"}\n'))
         const sync = { links: { g1: { bismuthId: 'row-1' } }, syncToken: 'tok' }
-        writeManifest({ bases: { [manifestKey(vault, 'cal.base.jsonl')]: sync } })
+        writeManifest({ bases: { [manifestKey(vault, name)]: sync } })
         for (let round = 0; round < 2; round++) {
             await undoRun(vault, id)
-            expect(syncedAt(vault).map(p => p.replace(/\d+/, 'N'))).toEqual(['.trash/N-cal.base.jsonl'])
+            expect(syncedAt(vault).map(p => p.replace(/\d+/, 'N'))).toEqual([`.trash/N-${trashName(name)}`])
             expect((await redoRun(vault, id)).left).toEqual([])
-            expect(read(vault, 'cal.base.jsonl')).toContain('row-1')
-            expect(syncedAt(vault)).toEqual(['cal.base.jsonl'])
+            expect(read(vault, name)).toContain('row-1')
+            expect(syncedAt(vault)).toEqual([name])
         }
         expect(Object.values(readManifest().bases)).toEqual([sync])
+    })
+})
+
+test('a long synced base that the trash has in another accent form keeps its sync state through a redo', async () => {
+    await withGcal(async () => {
+        const name = `${'é'.repeat(76).normalize('NFC')}.base.jsonl`
+        const vault = await vaultWith({ 'k.md': 'k' })
+        const id = await recorded(vault, () => put(vault, name, '{"view":"calendar"}\n{"id":"row-1"}\n'))
+        const sync = { links: { g1: { bismuthId: 'row-1' } }, syncToken: 'tok' }
+        writeManifest({ bases: { [manifestKey(vault, name)]: sync } })
+        await undoRun(vault, id)
+        // on a Mac the disk may have the name with loose accents, which is longer and so cut there
+        const [there] = syncedAt(vault)
+        const asOnMac = `.trash/1-${trashName(name.normalize('NFD'))}`
+        expect(asOnMac.normalize('NFC')).not.toContain(name)
+        renameSync(join(vault, there!), join(vault, asOnMac))
+        writeManifest({ bases: { [manifestKey(vault, asOnMac)]: sync } })
+        expect((await redoRun(vault, id)).left).toEqual([])
+        expect(syncedAt(vault)).toEqual([name])
     })
 })
 

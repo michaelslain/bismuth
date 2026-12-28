@@ -466,7 +466,7 @@ Creates, reads, moves and trashes vault entries. All need a vault.
 | `read` | `<path>` | Prints a note's raw contents. | no |
 | `write` | `<path> [--content <text>]` | Writes a note from `--content`, or from stdin when omitted. Prints `{"ok":true}`. | no |
 | `move` | `<from> <to>` | Moves or renames an entry. Carries the Google sync state of every synced calendar under it, and a folder's `folderVisibility`, `folderIcons` and `folderSchemas` entries. When the app is open on the vault, its tabs on the entry save and follow it, as after a rename in the app; a window that does not confirm its save prints a warning. [Links to it follow](../vault/wikilinks-tags.md#what-happens-to-links-when-a-note-moves-or-is-renamed). Prints `{"ok":true,"links":{"notes":[…],"left":[…]}}`: the files whose links changed, and those with a link that could not. | no |
-| `delete` | `<path>` | Moves an entry to the trash and prints `{trashPath}`. | no |
+| `delete` | `<path>` | Moves an entry to the trash and prints `{trashPath}`, where a very long name is shortened. | no |
 | `restore` | `<trashPath> <to>` | Moves a trashed entry to a destination. | no |
 | `mkdir` | `<path>` | Creates a directory. | no |
 | `tree` | none | Prints the vault file tree as JSON. | no |
@@ -851,6 +851,8 @@ Reads and writes the vault's `.settings`, and sets per-folder icons and visibili
 `settings get` with a path that names no setting exits `1` with `no setting "<path>"`.
 `settings deny-list` returns the full path list to the owner, and only `{channel, determined, count}` to an agent, so it cannot be used to list hidden paths.
 When the plan cannot be determined it returns `{channel, determined: false, reason}`.
+
+When `.settings` has a YAML error or is a list, `settings set`, `folder-icon` and `folder-visibility` exit non-zero, say what to fix, and leave the file as it is.
 
 Writes to `.settings` can change the visibility rules themselves, so an agent is refused `settings set`, `settings unset`, `folder-visibility` and `chat visibility` whenever the vault restricts anything for a chat or the daemon. Status-bar approval and trust are covered in [status bar](../settings/status-bar.md).
 
