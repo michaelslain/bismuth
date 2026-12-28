@@ -7,7 +7,8 @@ import { archivePage, createDaemonPage, listDaemonPages, PAGE_STATE, readPageSta
 import { isKeptAstray, readKept, writeKept } from '../src/keptFolder'
 import { createRecallService } from '../src/memoryRecall'
 import { loadShownMemory, loadShownNotes } from '../src/shownMemory'
-import { replaceHere, standIn } from '../src/standIn'
+import { replaceHere } from '../src/atomicWrite'
+import { standIn } from '../src/standIn'
 import { isStrayLink } from '../src/strayLink'
 import { makeVault, tempDir } from './helpers'
 

@@ -64,6 +64,16 @@ describe('MemoryGraph', () => {
         expect(note!.backlinks).toContain('Bob')
     })
 
+    test('a line break in a field adds no key to the note', async () => {
+        for (const br of ['\n', '\r', '\u0085', '\u2028']) {
+            const wide = (text: string) => `${text}${br}visibility: hidden`
+            await writeNote('Wide', { type: wide('fact') as NoteFrontmatter['type'], tags: [wide('a')], created: wide('2026-04-01'), updated: wide('2026-04-08') }, 'x', tempDir)
+            const raw = await Bun.file(`${tempDir}/Wide.md`).text()
+            expect(raw.split('---')[1]!.trim().split(/[\r\n\u0085\u2028\u2029]+/).map(l => l.split(':')[0])).toEqual(['type', 'tags', 'created', 'updated'])
+            expect((await readNote('Wide', tempDir))!.frontmatter.visibility).toBeUndefined()
+        }
+    })
+
     test('readNote returns null for non-existent note', async () => {
         const note = await readNote('NonExistent', tempDir)
         expect(note).toBeNull()

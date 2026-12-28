@@ -4,9 +4,10 @@
 // renames it from the first-run intro. Both create it exclusively, so whichever lands second edits
 // the other's file instead of replacing it. Plain Node, no daemon import: core must not depend on
 // the separately bundled @bismuth/daemon, so the daemon imports this module instead.
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { readFileSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { setFrontmatterKey } from './frontmatter'
+import { writeChecked } from './checkedWrite'
 import { checkOutsideWrite } from './outsideWrite'
 
 /** Default daemon personality, seeded into <vault>/.daemon/identity.md so the user can edit it
@@ -46,15 +47,15 @@ const isExists = (e: unknown) => (e as { code?: string }).code === 'EEXIST'
 export function setDaemonIdentityName(file: string, name: string): string {
     const clean = name.replace(/\s+/g, ' ').trim()
     if (!clean) throw new Error('daemon name is empty')
-    checkOutsideWrite(file)
+    checkOutsideWrite(file, { ahead: true })
     mkdirSync(dirname(file), { recursive: true })
     try {
-        writeFileSync(file, identitySeed(clean), { flag: 'wx' })
+        writeChecked(file, identitySeed(clean), { flag: 'wx' })
         return clean
     } catch (e) {
         if (!isExists(e)) throw e
     }
-    writeFileSync(
+    writeChecked(
         file,
         setFrontmatterKey(readFileSync(file, 'utf8'), 'name', clean),
     )

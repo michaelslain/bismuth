@@ -302,7 +302,7 @@ export async function importAnki(
             throw new Error(`${rel} appeared since the import was planned and was left alone`)
         checkOutsideWrite(abs)
         ensureDir(dirname(abs))
-        writeFileAtomicSync(abs, data)
+        writeFileAtomicSync(abs, data, { check: { replaces: true } })
         createdFiles.push(abs)
     }
     try {

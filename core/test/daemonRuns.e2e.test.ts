@@ -16,6 +16,7 @@ import { moveEntry } from '../src/files'
 import { moveEntrySynced } from '../src/gcal/moveSynced'
 import { manifestKey, readManifest, writeManifest } from '../src/gcal/manifest'
 import { beginRun, recorderHooks } from '../../daemon/src/daemon/runHooks'
+import { vaultPaths } from '../../daemon/src/lib/config'
 import type { RunView, UndoResult } from '../src/daemonRuns/types'
 
 const TOKEN = 'daemon-e2e-token'
@@ -178,8 +179,8 @@ test('two runs open at once, the person saving between: view, put back and redo 
         const t0 = tree(vault)
         const manifest0 = JSON.stringify(readManifest())
 
-        const cron = await beginRun(vault, { kind: 'cron', name: 'tidy' })
-        const page = await beginRun(vault, { kind: 'page', name: 'review' })
+        const cron = await beginRun(vaultPaths(vault), { kind: 'cron', name: 'tidy' })
+        const page = await beginRun(vaultPaths(vault), { kind: 'page', name: 'review' })
         expect(cron.recorder && page.recorder).toBeTruthy()
         const ch = hooksOf(cron.recorder!)
         const ph = hooksOf(page.recorder!)
@@ -353,7 +354,7 @@ test('the person deletes and re-cases a pdf while a run is open: neither is undo
     const app = api(server.port!)
     try {
         const t0 = tree(vault)
-        const run = await beginRun(vault, { kind: 'cron', name: 'tidy' })
+        const run = await beginRun(vaultPaths(vault), { kind: 'cron', name: 'tidy' })
         const h = hooksOf(run.recorder!)
         await tool(h, 'c1', 'Bash', { command: 'sh' }, async () => {
             put(vault, 'notes/plan.md', 'alpha\nBETA\ngamma\ndelta\nepsilon\n')

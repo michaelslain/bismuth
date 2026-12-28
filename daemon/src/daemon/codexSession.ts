@@ -1,6 +1,5 @@
 import {
     readFile,
-    writeFile,
     mkdir,
     lstat,
     readlink,
@@ -16,6 +15,7 @@ import { whichBinary } from '../../../core/src/claudeWhich.ts'
 import { augmentPath } from '../lib/childEnv.ts'
 import { writeAgentsMdBlock } from '../../../core/src/agentBackends/agentsMd.ts'
 import { parseFrontmatter } from '../lib/frontmatter.ts'
+import { writeOwn } from '../lib/ownFolder.ts'
 import { buildDaemonPersona, DEFAULT_DAEMON_IDENTITY } from './persona.ts'
 import type { DenyEntry } from '../../../core/src/visibility.ts'
 import type { BotResponse, SendOptions } from './session.ts'
@@ -158,8 +158,7 @@ async function getCodexThreadId(
 
 async function saveCodexThreadId(ctx: VaultContext, id: string): Promise<void> {
     try {
-        await mkdir(ctx.daemonDir, { recursive: true })
-        await writeFile(codexThreadIdFile(ctx), id, 'utf-8')
+        writeOwn(ctx, ctx.daemonDir, codexThreadIdFile(ctx), id)
     } catch (err) {
         console.error(
             `[codexSession:${ctx.name}] Failed to persist Codex thread id:`,

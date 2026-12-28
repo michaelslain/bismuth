@@ -24,7 +24,7 @@ function linkAt(path: string): string | undefined {
 
 /** The links on `path`, each by its own real place, and every place they lead to, one link at a time: a protected file
  *  is known by its path, which the end of a chain does not show when that file is a link itself. */
-function followed(path: string): { links: string[]; targets: string[] } {
+export function followed(path: string): { links: string[]; targets: string[] } {
     const links: string[] = []
     const targets: string[] = []
     const from = resolve(path)

@@ -12,7 +12,7 @@ import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } fr
 import { createError } from './error'
 import { allowOnce, commandPrint, isAlwaysAllowed, takeOnce, type Command } from './outsideWriteStore'
 import { toPosix } from './posixPath'
-import { namesProtected, protectedPlaces } from './strayLink'
+import { followed, namesProtected, protectedPlaces } from './strayLink'
 import { readRegisteredVaultRoots } from './vaultRegistry'
 import { AGENT_PROTECTED_PATHS } from './visibility'
 
@@ -169,6 +169,9 @@ export function guardOutsideWrites({ vaults, others = [] }: { vaults: string[]; 
     guard = { primary: vaults[0], roots: [...new Set(roots)].sort((a, b) => b.length - a.length), others: spelled(others), command, allowed: new Set(), filled: [], asked: new Set(), passed: new Set() }
 }
 
+/** Whether this process works for an agent, so that its writes are checked. */
+export const worksForAgent = (): boolean => guard !== undefined
+
 /** Where a write to `path` leaves the vaults of this process, null when it stays in them. */
 function leaves(path: string, root: string | undefined, replaces: boolean): OutsideWrite | null {
     if (root !== undefined) return path === root ? null : outsideWriteAt(root, path, { replaces })
@@ -183,12 +186,19 @@ type Kept = {
     root: string
     /** Where the files that decide what it hides, and its processes, really are, and each link on the way there. */
     places: string[]
+    /** Of those, where the files really are. */
+    files: string[]
 }
 
 const keptOf = (root: string): Kept => {
     const real = follow(root) ?? root
-    return { root: real, places: [...AGENT_PROTECTED_PATHS.map(p => follow(join(real, p)) ?? join(real, p)), ...protectedPlaces(real)] }
+    const files = AGENT_PROTECTED_PATHS.map(p => follow(join(real, p)) ?? join(real, p))
+    return { root: real, files, places: [...files, ...protectedPlaces(real)] }
 }
+
+/** Each link that a write to `path` goes through, by its own real place. */
+const linksOn = (path: string, replaces: boolean): string[] =>
+    followed(replaces ? dirname(path) : path).links.map(l => join(asSpelled(dirname(l)), basename(l)))
 
 /** What the vaults of this process and the others this machine knows keep, looked up once for the paths of one check.
  *  Throws when that cannot be told: another vault may keep its files in this one, which only that vault shows. */
@@ -219,9 +229,7 @@ function isStraight(path: string, root: string, landing: string): boolean {
 
 /** Whether a write lands where another vault keeps such a file, and none of this process does: what holds also for a
  *  writer that keeps the files of this vault itself, at the place their links lead to. */
-function landsInAnother(path: string, root: string, replaces: boolean, kept: Kept[]): boolean {
-    const landing = landingOf(path, replaces)
-    if (landing === null) return false
+function landsInAnother(path: string, root: string, landing: string, kept: Kept[]): boolean {
     // the settings of a vault in this one are written by its own path; no such writer makes a process there
     if (isStraight(path, root, landing) && AGENT_PROTECTED_PATHS.some(p => p === basename(landing))) return false
     const isKeptBy = (own: boolean) => kept.some(k => guard!.roots.includes(k.root) === own && k.places.some(p => isWithin(landing, p)))
@@ -230,18 +238,20 @@ function landsInAnother(path: string, root: string, replaces: boolean, kept: Kep
 
 /** Whether a write to `path` lands in what decides what a vault hides, or in a process its daemon runs: by a link, by
  *  the folder the command runs in, or in another vault this machine knows. Also whether it moves or deletes a folder
- *  that holds such a file. The vault's own spelling of one is not meant: the few commands that write it there have a
- *  check of their own, and the person may keep it elsewhere through a link. */
-function landsOffLimits(path: string, root: string | undefined, replaces: boolean, kept: ReturnType<typeof keptPlaces>): boolean {
-    const all = kept()
-    const landing = landingOf(path, replaces)
-    if (landing === null) return false
+ *  that holds such a file. The vault's own spelling of its settings is not meant: the few commands that write them there
+ *  have a check of their own, and the person may keep them elsewhere through a link. That of a process is not meant
+ *  for a writer that `keeps` them: any other gets the name from a note or a setting. */
+function landsOffLimits(path: string, root: string | undefined, landing: string, { replaces = false, keeps = false }: CheckOptions, kept: Kept[]): boolean {
     if (root !== undefined && !/[\\/]\.daemon([\\/]|$)/.test(process.cwd())) {
-        if (isStraight(path, root, landing) || AGENT_PROTECTED_PATHS.some(p => isWithin(path, join(root, p)))) return false
+        const isMeant = keeps || AGENT_PROTECTED_PATHS.some(p => p === basename(path))
+        if (isMeant && (isStraight(path, root, landing) || AGENT_PROTECTED_PATHS.some(p => isWithin(path, join(root, p))))) return false
     }
+    // a file there that is a link itself is known by its own place, which where it leads does not show
+    const links = linksOn(path, replaces)
     // a vault inside one of them has such files too, by the same names
-    return all.some(
-        ({ root: r, places }) =>
+    return kept.some(
+        ({ root: r, places, files }) =>
+            links.some(l => files.some(f => isWithin(l, f))) ||
             (isWithin(landing, r) && namesProtected(relative(r, landing))) ||
             // a folder that is moved or deleted takes what is in it along; a vault that goes as a whole keeps its files
             places.some(p => isWithin(landing, p) || (replaces && isWithin(p, landing) && !isWithin(r, landing))),
@@ -250,46 +260,80 @@ function landsOffLimits(path: string, root: string | undefined, replaces: boolea
 
 const offLimits = () => createError('NOTE_NOT_VISIBLE', 'refused: that leads to files that are off-limits to this agent', 403)
 
-function verdict(abs: string, replaces: boolean, own: boolean, kept = keptPlaces()): OutsideWrite | null {
+/** Why a write to `abs` is refused, or where it lands: null for a path that is not checked. */
+type Verdict = { out: OutsideWrite } | { landing: string | null }
+
+function verdict(abs: string, opts: CheckOptions, kept = keptPlaces()): Verdict {
+    const { replaces = false, own = false } = opts
     const path = resolve(abs)
     const root = guard!.roots.find(r => isWithin(path, r))
     if (root === undefined && guard!.others.some(r => isWithin(path, r)))
         throw createError('NOT_A_VAULT', "refused: that folder is not a vault, and an agent's command writes only in one", 403)
-    if (root === undefined && own) return null
+    if (root === undefined && own) return { landing: null }
+    // looked up once: a script may lead a link elsewhere between two looks, and what is judged is what is written
+    const landing = landingOf(path, replaces)
+    if (landing === null) throw circle(path)
     // no yes is for that
-    if (own ? landsInAnother(path, root!, replaces, kept()) : landsOffLimits(path, root, replaces, kept)) throw offLimits()
-    if (guard!.filled.length > 0) {
-        const landing = landingOf(path, replaces)
-        if (landing !== null && guard!.filled.some(f => isWithin(landing, f))) return null
-    }
+    if (own ? landsInAnother(path, root!, landing, kept()) : landsOffLimits(path, root, landing, opts, kept())) throw offLimits()
+    const passes: Verdict = { landing }
+    if (guard!.filled.some(f => isWithin(landing, f))) return passes
     const out = leaves(path, root, replaces)
-    if (out === null || guard!.allowed.has(out.landing)) return null
+    if (out === null ? !guard!.roots.some(r => isWithin(landing, r)) : out.landing !== landing) throw movedMeanwhile(path)
+    if (out === null || guard!.allowed.has(out.landing)) return passes
     // before the places that are always allowed: this run is the one a yes to one command was for, whatever lets it through
     if (guard!.command && !guard!.asked.has(out.vault)) {
         guard!.asked.add(out.vault)
         for (const landing of takeOnce(out.vault, commandPrint(guard!.command()))) guard!.allowed.add(landing)
     }
-    return guard!.allowed.has(out.landing) || isAlwaysAllowed(out.vault, out.landing) ? null : out
+    return guard!.allowed.has(out.landing) || isAlwaysAllowed(out.vault, out.landing) ? passes : { out }
+}
+
+/** The refusal of a write whose place is another by now than the one that was checked. */
+export const movedMeanwhile = (path: string) => createError('EINVAL', `refused: a link on the way to "${toPosix(path)}" was led elsewhere meanwhile. Try again.`, 409)
+
+export type CheckOptions = {
+    /** For a rename, a delete and a write that puts a new file in the place of the path, which do not follow a link at
+     *  that name itself. */
+    replaces?: boolean
+    /** Other work comes before the write, which has a check of its own. */
+    ahead?: boolean
+    /** For a writer that also keeps Bismuth's own files, whose place no command names: only a path in a vault is checked. */
+    own?: boolean
+    /** For a command that is there to write the definitions of processes: they are off-limits to every other. */
+    keeps?: boolean
 }
 
 /** Before a write to `abs`, or to each of them: throws where it would land outside the vault and the person has not
- *  said yes. Nothing in a process that works for the person. `replaces` for a rename, a delete and a write that puts
- *  a new file in the place of `abs`, which do not follow a link at that name itself. `ahead` when other work comes
- *  before the write, which has a check of its own. `own` for a writer that also keeps Bismuth's own files, whose place
- *  no command names: only a path in a vault is checked. */
-export function checkOutsideWrite(abs: string | string[], { replaces = false, ahead = false, own = false }: { replaces?: boolean; ahead?: boolean; own?: boolean } = {}): void {
-    if (!guard) return
-    const paths = [abs].flat()
+ *  said yes. Nothing in a process that works for the person. */
+export function checkOutsideWrite(abs: string | string[], opts: CheckOptions = {}): void {
+    if (guard) judge([abs].flat(), opts)
+}
+
+/** {@link checkOutsideWrite} for the write that comes next, with where it lands, which the writer goes by
+ *  (checkedWrite.ts). Null when nothing is checked: for the person, and for a place outside every vault that `own` lets
+ *  a writer have. */
+export function checkedLanding(abs: string, opts: CheckOptions = {}): string | null {
+    return guard ? judge([abs], opts)[0]! : null
+}
+
+function judge(paths: string[], opts: CheckOptions): (string | null)[] {
+    const { ahead = false, own = false } = opts
     // the system goes up from where a link leads, so `..` behind one names another place than the text does
     const astray = own ? undefined : paths.find(p => /(^|[\\/])\.\.([\\/]|$)/.test(p) && follow(isAbsolute(p) ? p : process.cwd() + sep + p) !== follow(resolve(p)))
     if (astray !== undefined) throw createError('EINVAL', `refused: "${toPosix(astray)}" goes up from a link. Give the path without "..".`, 400)
     const kept = keptPlaces()
-    const out = paths.map(p => verdict(p, replaces, own, kept)).find(o => o !== null)
-    if (!out) {
-        if (!ahead) for (const p of paths) if (!own || guard.roots.some(r => isWithin(resolve(p), r))) guard.passed.add(resolve(p))
-        return
+    const landings: (string | null)[] = []
+    let out: OutsideWrite | undefined
+    for (const p of paths) {
+        const v = verdict(p, opts, kept)
+        if ('out' in v) out ??= v.out
+        else landings.push(v.landing)
     }
-    guard.blocked ??= out
+    if (!out) {
+        if (!ahead) for (const p of paths) if (!own || guard!.roots.some(r => isWithin(resolve(p), r))) guard!.passed.add(resolve(p))
+        return landings
+    }
+    guard!.blocked ??= out
     const what = out.link === undefined ? `"${out.path}" is outside the vault` : `"${out.link}" is a link that leads outside the vault`
     throw createError('OUTSIDE_VAULT', `refused: ${what}, and only the person can allow a write there`, 403)
 }
@@ -298,14 +342,16 @@ export function checkOutsideWrite(abs: string | string[], { replaces = false, ah
 export function checkOffLimits(paths: string[]): void {
     if (!guard) return
     const kept = keptPlaces()
-    for (const p of paths.map(p => resolve(p)))
-        if (landsOffLimits(p, guard.roots.find(r => isWithin(p, r)), false, kept)) throw offLimits()
+    for (const p of paths.map(p => resolve(p))) {
+        const landing = landingOf(p, false)
+        if (landing !== null && landsOffLimits(p, guard.roots.find(r => isWithin(p, r)), landing, {}, kept())) throw offLimits()
+    }
 }
 
 /** Whether {@link checkOutsideWrite} would pass, for a record of Bismuth's own the app can do without: nobody is asked about it. */
 export function mayWriteAt(abs: string): boolean {
     try {
-        return !guard || verdict(abs, false, true) === null
+        return !guard || !('out' in verdict(abs, { own: true }))
     } catch {
         return false
     }

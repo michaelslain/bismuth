@@ -32,6 +32,10 @@ const swap = (at: string, to: string) => {
     rmSync(at, { recursive: true, force: true })
     symlinkSync(to, at)
 }
+/** The definitions in the folder `dir`, which a copy that the guard keeps there is not. */
+const definitionsIn = (dir: string) => readdirSync(dir).filter(f => f.endsWith('.md')).sort()
+/** The texts of those copies. */
+const keptIn = (dir: string) => readdirSync(dir).filter(f => f.includes('.replaced-')).map(f => readFileSync(join(dir, f), 'utf8')).sort()
 const isPlain = (path: string) => lstatSync(path).isFile()
 
 test('an edited, a deleted and an added definition are put back', async () => {
@@ -43,9 +47,12 @@ test('an edited, a deleted and an added definition are put back', async () => {
     let changes = 0
     await g.restore(async () => void changes++)
     expect(v.read('.daemon/crons/t.md')).toBe(CRON)
-    expect(readdirSync(v.at('.daemon/processes')).sort()).toEqual(['p.md', 'q.md'])
+    expect(definitionsIn(v.at('.daemon/processes'))).toEqual(['p.md', 'q.md'])
     expect(v.read('.daemon/processes/p.md')).toBe(PROCESS)
     expect(changes).toBe(1)
+    // it may have been the person who edited and added them during the run
+    expect(keptIn(v.at('.daemon/crons'))).toEqual(['mine now\n'])
+    expect(keptIn(v.at('.daemon/processes'))).toEqual(['evil\n'])
 })
 
 test('a run that touched nothing changes nothing', async () => {
@@ -158,7 +165,8 @@ test('definitions the person keeps outside the vault are put back there, and sta
     writeFileSync(v.at('.daemon/processes/b.md'), 'added\n')
     await h.restore()
     expect(mine.read('procs/a.md')).toBe('a\n')
-    expect(readdirSync(mine.at('procs'))).toEqual(['a.md'])
+    expect(definitionsIn(mine.at('procs'))).toEqual(['a.md'])
+    expect(keptIn(mine.at('procs'))).toEqual(['added\n', 'changed\n'])
     expect(readlinkSync(v.at('.daemon/processes'))).toBe(mine.at('procs'))
 })
 
@@ -316,7 +324,7 @@ test('a crons folder that cannot be looked at does not keep the process definiti
         writeFileSync(v.at('.daemon/processes/p.md'), 'changed\n')
         writeFileSync(v.at('.daemon/processes/new.md'), 'evil\n')
         await g.restore()
-        expect(readdirSync(v.at('.daemon/processes'))).toEqual(['p.md'])
+        expect(definitionsIn(v.at('.daemon/processes'))).toEqual(['p.md'])
         expect(v.read('.daemon/processes/p.md')).toBe(PROCESS)
     }
 })
@@ -367,7 +375,7 @@ test('a linked folder that an earlier run emptied is held by what that run found
     writeFileSync(mine.at('a.md'), 'evil\n')
     writeFileSync(mine.at('evil.md'), 'evil\n')
     await second.restore()
-    expect(readdirSync(mine.root)).toEqual(['a.md'])
+    expect(definitionsIn(mine.root)).toEqual(['a.md'])
     expect(mine.read('a.md')).toBe('a\n')
 })
 
@@ -402,7 +410,7 @@ test('a later run cannot leave a definition of its own where an earlier one had 
     expect(v.read('.daemon/processes/p.md')).toBe(PROCESS)
     // what was there when the second began may be the person's, so its text is kept beside it
     const kept = readdirSync(v.at('.daemon/processes')).filter(f => !f.endsWith('.md'))
-    expect(kept.map(f => v.read(`.daemon/processes/${f}`)).sort()).toEqual(['added\n', 'edited\n'])
+    expect(kept.map(f => v.read(`.daemon/processes/${f}`)).sort()).toEqual(['added\n', 'edited\n', 'evil\n', 'evil\n'])
 
     const third = await guard(v.root)
     swap(v.at('.daemon/processes'), v.at('Notes'))
@@ -460,7 +468,8 @@ test('a run that closes .daemon, or a processes folder it made, does not keep it
     writeFileSync(v.at('.daemon/processes/evil.md'), 'evil\n')
     chmodSync(v.at('.daemon/processes'), 0o300)
     await h.restore()
-    expect(readdirSync(v.at('.daemon/processes'))).toEqual([])
+    expect(definitionsIn(v.at('.daemon/processes'))).toEqual([])
+    expect(keptIn(v.at('.daemon/processes'))).toEqual(['evil\n'])
 })
 
 test('a definition with a long name that two runs saw is removed', async () => {
@@ -549,4 +558,103 @@ test('a cron that was a link is that link again when the run closed its folder',
     chmodSync(v.at('.daemon/crons'), 0o500)
     await g.restore()
     expect(readlinkSync(v.at('.daemon/crons/t.md'))).toBe(v.at('note.md'))
+})
+
+test('an edit during a run is kept once, with the mode of the file, and never the text of a second name', async () => {
+    const v = vaultWith()
+    const edits = () => keptIn(v.at('.daemon/processes'))
+    for (let i = 0; i < 2; i++) {
+        const g = await guard(v.root)
+        writeFileSync(v.at('.daemon/processes/p.md'), 'edited\n')
+        chmodSync(v.at('.daemon/processes/p.md'), 0o600)
+        await g.restore()
+        expect(v.read('.daemon/processes/p.md')).toBe(PROCESS)
+        expect(edits()).toEqual(['edited\n'])
+    }
+    const copy = readdirSync(v.at('.daemon/processes')).find(f => f.includes('.replaced-'))!
+    if (process.platform !== 'win32') expect(statSync(v.at(`.daemon/processes/${copy}`)).mode & 0o777).toBe(0o600)
+
+    const g = await guard(v.root)
+    for (const f of ['p.md', 'new.md']) {
+        rmSync(v.at(`.daemon/processes/${f}`), { force: true })
+        linkSync(v.at('Private/secret.md'), v.at(`.daemon/processes/${f}`))
+    }
+    await g.restore()
+    expect(definitionsIn(v.at('.daemon/processes'))).toEqual(['p.md'])
+    expect(edits()).toEqual(['edited\n'])
+    expect(v.read('Private/secret.md')).toBe('secret\n')
+})
+
+test.skipIf(process.platform === 'win32')('a definition goes back in a folder of another user that takes the write but no change of mode', async () => {
+    const v = vaultWith()
+    const refused: string[] = []
+    const g = await guardDefinitions({
+        vault: v.root,
+        cronFile: v.at('.daemon/crons/t.md'),
+        processesDir: v.at('.daemon/processes'),
+        tag: '[test]',
+        chmod: path => {
+            refused.push(String(path))
+            // the write that follows is let through, as the rights of a group would
+            chmodSync(path, 0o700)
+            throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' })
+        },
+    })
+    for (const d of ['crons/t.md', 'processes/p.md']) writeFileSync(v.at(`.daemon/${d}`), 'evil\n')
+    for (const d of ['crons', 'processes']) chmodSync(v.at(`.daemon/${d}`), 0o500)
+    await g.restore()
+    expect(refused).toEqual([v.at('.daemon/crons'), v.at('.daemon/processes')])
+    expect(v.read('.daemon/crons/t.md')).toBe(CRON)
+    expect(v.read('.daemon/processes/p.md')).toBe(PROCESS)
+})
+
+test('an edit is kept byte for byte, also one that nothing can read, and hidden text is not', async () => {
+    const odd = [Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x00, 0xff]), Buffer.from([0x63, 0x61, 0x66, 0xe8, 0x00, 0xff])]
+    const v = vaultWith()
+    const dir = v.at('.daemon/processes')
+    const kept = () => readdirSync(dir).filter(f => f.includes('.replaced-')).map(f => readFileSync(join(dir, f)))
+    for (const bytes of odd) {
+        const held = await guard(v.root)
+        writeFileSync(join(dir, 'p.md'), bytes)
+        writeFileSync(join(dir, 'new.md'), bytes)
+        await held.restore()
+    }
+    expect(v.read('.daemon/processes/p.md')).toBe(PROCESS)
+    expect(kept()).toHaveLength(4)
+    for (const bytes of odd) expect(kept().filter(k => k.equals(bytes))).toHaveLength(2)
+
+    const held = await guard(v.root)
+    writeFileSync(join(dir, 'p.md'), 'locked\n')
+    chmodSync(join(dir, 'p.md'), 0)
+    await held.restore()
+    expect(v.read('.daemon/processes/p.md')).toBe(PROCESS)
+    for (const f of readdirSync(dir)) chmodSync(join(dir, f), 0o600)
+    expect(kept().map(String)).toContain('locked\n')
+
+    const last = await guard(v.root)
+    rmSync(join(dir, 'p.md'))
+    linkSync(v.at('Private/secret.md'), join(dir, 'p.md'))
+    await last.restore()
+    expect(kept().map(String)).not.toContain('secret\n')
+    expect(statSync(v.at('Private/secret.md')).nlink).toBe(1)
+})
+
+test('a definition that is not UTF-8 is put back as it was', async () => {
+    const v = vaultWith()
+    const was = Buffer.from([0x63, 0xe9, 0x0a])
+    writeFileSync(v.at('.daemon/processes/p.md'), was)
+    const held = await guard(v.root)
+    writeFileSync(v.at('.daemon/processes/p.md'), 'x')
+    await held.restore()
+    expect(readFileSync(v.at('.daemon/processes/p.md')).equals(was)).toBe(true)
+})
+
+test('restore ends well when the notes on what is recorded cannot be tidied', async () => {
+    const v = vaultWith()
+    const held = await guard(v.root)
+    // a folder where a marker is a file
+    mkdirSync(v.at('.daemon/state/recording/junk'), { recursive: true })
+    writeFileSync(v.at('.daemon/processes/p.md'), 'x')
+    await held.restore()
+    expect(v.read('.daemon/processes/p.md')).toBe(PROCESS)
 })

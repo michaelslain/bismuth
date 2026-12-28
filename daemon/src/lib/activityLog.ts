@@ -24,11 +24,12 @@
  * down a cron. Every I/O path here swallows its error (and says so on the console, which is where
  * such a failure belonged in the first place).
  */
-import { appendFile, mkdir, readdir, readFile, unlink } from 'node:fs/promises'
+import { readdir, readFile, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { enqueueWrite } from './writeQueue'
 import { pruneRuns, readRun } from '../../../core/src/daemonRuns/store.ts'
 import { ACTIVITY_RETENTION_DAYS, type VaultContext } from './config'
+import { appendOwn, isOwnFolder } from './ownFolder'
 
 /** `doctor` is never written here: core appends it, one event per repair the doctor applies
  *  (core/src/daemonActivity.ts appendActivity). Listed so the vocabulary lives in one place. */
@@ -159,8 +160,9 @@ export async function logActivity(
     const file = join(ctx.logsDir, activityFileName(new Date(full.ts)))
     try {
         await enqueueWrite(file, async () => {
-            await mkdir(ctx.logsDir, { recursive: true })
-            await appendFile(file, formatActivityLine(full), 'utf-8')
+            // the person is told once, and not again for each event
+            if (!isOwnFolder(ctx, ctx.logsDir)) return
+            appendOwn(ctx, ctx.logsDir, file, formatActivityLine(full))
         })
     } catch (err) {
         // Observability must never take down the work it observes.
@@ -175,7 +177,7 @@ export async function retainActivityLogs(
     ctx: VaultContext,
     now: Date = new Date(),
 ): Promise<number> {
-    if (ctx.keepLogs) return 0
+    if (ctx.keepLogs || ![ctx.logsDir, join(ctx.logsDir, 'runs')].every(dir => isOwnFolder(ctx, dir))) return 0
     if (ctx.root) {
         try {
             await pruneRuns(ctx.root, ACTIVITY_RETENTION_DAYS)

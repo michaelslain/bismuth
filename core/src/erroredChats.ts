@@ -11,8 +11,9 @@
  * discipline as the activity log (daemonActivity.ts). The reader never throws: a missing file or
  * a malformed line degrades to fewer entries.
  */
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { writeChecked } from './checkedWrite'
 import { checkOutsideWrite } from './outsideWrite'
 
 export type ErroredChat = {
@@ -37,9 +38,9 @@ export function markErroredChat(
 ): ErroredChat {
     const entry: ErroredChat = { ts: now.toISOString(), ...mark }
     if (!entry.channel) delete entry.channel
-    checkOutsideWrite(erroredChatsPath(daemonDir))
+    checkOutsideWrite(erroredChatsPath(daemonDir), { ahead: true })
     mkdirSync(join(daemonDir, 'logs'), { recursive: true })
-    appendFileSync(erroredChatsPath(daemonDir), JSON.stringify(entry) + '\n')
+    writeChecked(erroredChatsPath(daemonDir), JSON.stringify(entry) + '\n', { flag: 'a' })
     return entry
 }
 

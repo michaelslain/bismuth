@@ -2,7 +2,7 @@ import {
     query as claudeQuery,
     type Options as SdkOptions,
 } from '@anthropic-ai/claude-agent-sdk'
-import { readFile, writeFile, mkdir } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import type { VaultContext } from '../lib/config.ts'
 import { isOwner } from '../lib/owner.ts'
 import { augmentPath } from '../lib/childEnv.ts'
@@ -24,6 +24,7 @@ import {
 import { mcpBin, cliBin, docsDir } from '../../../core/src/installedTools.ts'
 import { recordDaemonSessionId } from './sessionIds.ts'
 import { archiveSessionTranscript } from '../lib/sessionArchive.ts'
+import { writeOwn } from '../lib/ownFolder.ts'
 import { sendCodexMessage } from './codexSession.ts'
 import { resolveTier } from './tier.ts'
 import { buildDaemonPersona, DAEMON_PERSONA_CHANNELS } from './persona.ts'
@@ -86,8 +87,7 @@ async function saveSessionId(ctx: VaultContext, id: string): Promise<void> {
             err,
         )
     }
-    await mkdir(ctx.daemonDir, { recursive: true })
-    await writeFile(ctx.sessionFile, id, 'utf-8')
+    writeOwn(ctx, ctx.daemonDir, ctx.sessionFile, id)
 }
 
 export interface BotResponse {

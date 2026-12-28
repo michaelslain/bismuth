@@ -24,6 +24,6 @@ export function readButtonStates(vault: string, keys: string[]): Record<string, 
 export const readButtonState = (vault: string, key: string): ButtonState | null => readButtonStates(vault, [key])[key] ?? null
 
 /** Write a button's sidecar, whole or not at all: core and the daemon read each other's. */
-export function writeButtonState(vault: string, key: string, state: ButtonState): void {
-    writeKept(vault, BUTTON_STATE, `${key}.json`, JSON.stringify(state, null, 2))
+export function writeButtonState(vault: string, key: string, state: ButtonState, may?: (real: string) => boolean): void {
+    writeKept(vault, BUTTON_STATE, `${key}.json`, JSON.stringify(state, null, 2), may)
 }

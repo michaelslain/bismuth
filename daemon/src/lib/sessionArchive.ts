@@ -15,6 +15,7 @@ import { cp, mkdir, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { VaultContext } from './config.ts'
+import { isOwnFolder } from './ownFolder.ts'
 
 /** `~/.claude/projects`, or `$CLAUDE_CONFIG_DIR/projects` when the SDK was pointed elsewhere. */
 function claudeProjectsDir(
@@ -33,7 +34,7 @@ export async function archiveSessionTranscript(
 ): Promise<number> {
     // An id is a uuid; anything with a path separator or a leading dot could name a path outside
     // the archive, so it is refused rather than sanitized.
-    if (!ctx.keepLogs || !/^[A-Za-z0-9_-]+$/.test(id)) return 0
+    if (!ctx.keepLogs || !/^[A-Za-z0-9_-]+$/.test(id) || ![ctx.logsDir, ctx.sessionLogsDir].every(dir => isOwnFolder(ctx, dir))) return 0
     let projects: string[]
     try {
         projects = await readdir(projectsDir)

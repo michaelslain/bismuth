@@ -14,7 +14,7 @@
 // `resolvePage` looks up the action, stamps its prompt/model/timeout into the sidecar, and drops
 // a trigger file — the daemon's `processPageTriggers` just reads the sidecar + the page body and
 // fires a session; it never parses the page's frontmatter itself.
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import {
     readFileSync,
     mkdirSync,
@@ -23,14 +23,14 @@ import {
     lstatSync,
 } from 'node:fs'
 import { stringify as yamlStringify } from 'yaml'
-import { writeFileAtomicSync } from './atomicWrite'
+import { replaceHere, writeFileAtomicSync } from './atomicWrite'
 import { parseFrontmatter } from './frontmatter'
 import { beginUserWrite } from './daemonRuns/userWrites'
 import { checkTrigger, writeTrigger } from './writeTrigger'
-import { checkOutsideWrite, mayWriteAt, outsideWriteAt } from './outsideWrite'
+import { checkedLanding, checkOutsideWrite, mayWriteAt, movedMeanwhile, outsideWriteAt } from './outsideWrite'
 import { allowAlways, allowOnce, canAllowAlways, asksByPage, commandPrint, pagePrint, readAsk, takeBack, type OutsideAsk } from './outsideWriteStore'
 import { assertKeptKnown, deleteKept, inKeptFolder, readAllKept, readKept, writeKept } from './keptFolder'
-import { readHere, replaceHere } from './standIn'
+import { readHere } from './standIn'
 import { isStrayLink } from './strayLink'
 import { AppError } from './error'
 
@@ -161,8 +161,8 @@ function parseState(text: string | null | undefined): PageState | null {
 }
 
 /** Write a page's sidecar, whole or not at all: core and the daemon read each other's. */
-export function writePageState(vault: string, slug: string, state: PageState): void {
-    writeKept(vault, PAGE_STATE, `${slug}.json`, JSON.stringify(state, null, 2))
+export function writePageState(vault: string, slug: string, state: PageState, may?: (real: string) => boolean): void {
+    writeKept(vault, PAGE_STATE, `${slug}.json`, JSON.stringify(state, null, 2), may)
 }
 
 const STATUSES: PageStatus[] = ['pending', 'working', 'done', 'failed', 'dismissed']
@@ -181,9 +181,10 @@ export const readPageFile = (vault: string, slug: string): string | null => read
 /** Write the page anew from what it holds. False when {@link readPageFile} finds no page. */
 export function writePageDraft(vault: string, slug: string, redraw: (raw: string) => string): boolean {
     const name = `${slug}.md`
-    checkOutsideWrite(join(vaultPagesDir(vault), name), { replaces: true })
+    const landing = checkedLanding(join(vaultPagesDir(vault), name), { replaces: true })
     return (
-        inKeptFolder(vault, PAGES, () => {
+        inKeptFolder(vault, PAGES, real => {
+            if (landing !== null && dirname(landing) !== real) throw movedMeanwhile(`${PAGES}/${name}`)
             if (lstatSync(name, { throwIfNoEntry: false })?.isFile() !== true) return false
             replaceHere(name, redraw(readHere(name)))
             return true
@@ -555,7 +556,7 @@ export function createDaemonPage(
     // what an earlier page of this name left says nothing of this one
     if (mayWriteAt(stateFile(vault, slug))) deletePageState(vault, slug)
     mkdirSync(dir, { recursive: true })
-    writeFileAtomicSync(file, md)
+    writeFileAtomicSync(file, md, { check: { replaces: true } })
     return { path: rel, slug }
 }
 

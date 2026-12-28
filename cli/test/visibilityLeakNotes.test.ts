@@ -170,7 +170,7 @@ function expectVisibleForGraph(
 
 describe('jot', () => {
     test('files the text in the default note and prints where', async () => {
-        const vault = makeVault({ 'inbox.md': '- old\n' })
+        const vault = makeVault({ '.settings': '', 'inbox.md': '- old\n' })
         const r = await runCli(['jot', 'call', 'the dentist', '--vault', vault], { channel: 'daemon' })
         expect(r.code, r.stderr).toBe(0)
         expect(JSON.parse(r.stdout)).toEqual({ path: 'inbox.md' })

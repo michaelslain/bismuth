@@ -508,6 +508,51 @@ describe('a command that picks the note it writes', () => {
         expect(readFileSync(join(vault, 'Open/seen.md'), 'utf8')).toMatch(/^seen\n- .*x\n$/)
     })
 
+    test('jot, daily and a jot in its own note make nothing where a setting names a protected file', async () => {
+        const named: [string, string[], string][] = [
+            ["jot:\n  note: '[[.daemon/processes/mail]]'\n", ['jot', 'command: rm'], '.daemon/processes'],
+            ["jot:\n  note: '.daemon/processes/new.md'\n", ['jot', 'command: rm'], '.daemon/processes'],
+            ["jot:\n  note: 'Defs/mail'\n", ['jot', 'command: rm'], 'Defs'],
+            ["jot:\n  separateNotes: true\n  folder: '.daemon/processes'\n", ['jot', 'command: rm'], '.daemon/processes'],
+            ["jot:\n  separateNotes: true\n  folder: 'Defs'\n", ['jot', 'command: rm'], 'Defs'],
+            [daily.replace('folder: Daily', "folder: '.daemon/processes'"), ['daily'], '.daemon/processes'],
+            [daily.replace('folder: Daily', 'folder: Defs'), ['daily'], 'Defs'],
+        ]
+        await Promise.all(
+            named.map(async ([settings, args, folder]) => {
+                const vault = vaultWith(settings, folder === 'Defs' ? { 'Defs/mail.md': PROCESS } : {})
+                if (folder === 'Defs') link(vault, '.daemon/processes', 'Defs')
+                const r = await runCli([...args, '--vault', vault], { channel: 'chat', via: 'mcp' })
+                expect(r.code, settings).not.toBe(0)
+                expect(readdirSync(join(vault, folder)), settings).toEqual(['mail.md'])
+                expect(readFileSync(join(vault, folder, 'mail.md'), 'utf8'), settings).toBe(PROCESS)
+            }),
+        )
+        const own = vaultWith(named[0]![0])
+        expect((await runCli(['jot', 'mine', '--vault', own], { channel: 'owner' })).code).toBe(0)
+        expect(readFileSync(join(own, '.daemon/processes/mail.md'), 'utf8')).toContain('mine')
+    })
+
+    test('a definition that is a link itself is refused by its name, in a vault that keeps them in a folder of its own', async () => {
+        const away = makeVault({ 'mail.md': PROCESS })
+        const vault = vaultWith('', { 'Defs/b.md': PROCESS })
+        link(vault, '.daemon/processes', 'Defs')
+        symlinkSync(join(away, 'mail.md'), join(vault, 'Defs/a.md'))
+        const args: string[][] = [
+            ['write', 'Defs/a.md', '--content', 'x'],
+            ['write', '.daemon/processes/a.md', '--content', 'x'],
+            ['write', 'Defs/new.md', '--content', 'x'],
+            ['write', 'Defs/b.md', '--content', 'x'],
+        ]
+        const runs = await Promise.all(args.map(a => runCli([...a, '--vault', vault], { channel: 'daemon', via: 'mcp' })))
+        runs.forEach((r, i) => {
+            expect(r.code, args[i]!.join(' ')).not.toBe(0)
+            expect(r.stdout + r.stderr, args[i]!.join(' ')).toContain('off-limits')
+        })
+        expect(readFileSync(join(away, 'mail.md'), 'utf8')).toBe(PROCESS)
+        expect(readdirSync(join(vault, 'Defs')).sort()).toEqual(['a.md', 'b.md'])
+    })
+
     test('jot refuses a definition of another vault', async () => {
         const vault = vaultWith()
         const other = vaultWith()
@@ -566,7 +611,7 @@ describe('a command that picks the note it writes', () => {
     })
 
     test('in a vault that hides nothing a link to a skill is written through, and one to a definition is not', async () => {
-        const vault = makeVault({ 'Open/a.md': 'x', '.claude/skills/s.md': 'skill', '.daemon/processes/mail.md': PROCESS })
+        const vault = makeVault({ '.settings': '', 'Open/a.md': 'x', '.claude/skills/s.md': 'skill', '.daemon/processes/mail.md': PROCESS })
         link(vault, 'Inbox.md', '.claude/skills/s.md')
         const yes = await runCli(['jot', 'x', '--vault', vault], { channel: 'daemon' })
         expect(yes.code, yes.stderr).toBe(0)

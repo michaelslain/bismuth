@@ -30,6 +30,7 @@ import {
 import { readVaultSettingsDoc } from '../lib/vaultSettings.ts'
 import { DEFAULT_CRONS, RETIRED_CRONS } from './defaultCrons.ts'
 import { logActivity } from '../lib/activityLog.ts'
+import { isOwnFolder } from '../lib/ownFolder.ts'
 import { PAGES_GUIDE } from './pagesGuide.ts'
 
 export interface Seed {
@@ -188,12 +189,13 @@ export async function reconcileSeeds(
         const doc = (await readVaultSettingsDoc(ctx.root)) as {
             daemon?: Record<string, unknown>
         } | null
-        migrateDreamSwitch(ctx.daemonDir, doc?.daemon?.dream === true)
+        if (isOwnFolder(ctx, ctx.cronsDir)) migrateDreamSwitch(ctx.daemonDir, doc?.daemon?.dream === true)
     } catch {
         // best-effort: retried on the next brain-start
     }
     for (const seed of seedsFor(ctx)) {
         try {
+            if (!isOwnFolder(ctx, dirname(seed.path))) continue
             if (!existsSync(seed.path)) {
                 await mkdir(dirname(seed.path), { recursive: true })
                 // A switch flipped before the file existed (the first-run intro) is applied now.
@@ -249,7 +251,7 @@ export async function reconcileSeeds(
             // best-effort: a seed that fails to write/refresh is retried on the next brain-start
         }
     }
-    await retireMergedCrons(ctx, result)
+    if (isOwnFolder(ctx, ctx.cronsDir)) await retireMergedCrons(ctx, result)
     return result
 }
 

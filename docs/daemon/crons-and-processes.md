@@ -101,13 +101,17 @@ The body of the file is the prompt. The daemon appends to it: the memory directo
 
 ### What a cron session cannot change
 
-A cron session cannot rewrite its own file or the process definitions. When the session ends, the daemon reverts a changed cron or process file, restores a deleted one, and removes any process file the session added.
+A cron session cannot rewrite its own file or the process definitions. When the session ends, the daemon reverts a changed cron or process file, restores a deleted one, and takes any process file the session added out of use. The changed file itself is kept beside it as `<name>.replaced-<time>`, which the daemon does not run, because the change may be your own. The copy is listed as not the run's, so putting the run back leaves it.
 
 A link that the session left in place of a cron file, a process file or `.daemon/processes` is replaced by what was there, and the place it leads to is not written. When `.daemon/crons` or `.daemon` itself leads to another place at the end, nothing is put back there and the daemon's service log says so. A definition that you keep outside the vault behind a link of your own is put back at its place outside, and stays a link. When the link leads to another file or folder of the vault, the link is put back and the text there is not. A file or folder that stands where a link or `.daemon/processes` was is kept beside it as `<name>.replaced-<time>`.
 
 Nothing is put back or removed in a processes folder that could not be read when the run began, such as one on a drive that was not mounted, or that was a link to an empty folder.
 
-An edit you make to a process file while a cron runs is undone when that cron ends. When several crons run at once, a file that changed before one of them began may be your edit: that cron leaves it alone, and one that puts the older text back keeps the changed one beside it as `<name>.replaced-<time>`.
+An edit you make to a process file while a cron runs is undone when that cron ends, and your version is the `<name>.replaced-<time>` beside it: copy it back over the file to use it. When several crons run at once, a file that changed before one of them began may be your edit: that cron leaves it alone, and one that puts the older text back keeps the changed one in the same way.
+
+### When the crons folder is a link out of the vault
+
+The daemon starts no cron while a link leads `.daemon/crons` out of the vault, because the time of each run is saved there. It says so on a page in your [inbox](pages.md) and in its service log. Runs you ask for wait. To allow it, run `bismuth link-writes allow .daemon/crons` in the vault. The same holds for the state folders of inbox pages and buttons. With `.daemon/logs` led out, crons run, but no activity is logged and what a run changes is not recorded, so it cannot be undone. A `.daemon` that is a link as a whole works without this.
 
 ## Schedule syntax
 

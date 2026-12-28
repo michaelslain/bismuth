@@ -1,4 +1,4 @@
-import { join, dirname, basename, relative, resolve, sep } from 'node:path'
+import { join, dirname, basename, isAbsolute, relative, resolve, sep } from 'node:path'
 import { keepingFileId } from './fileId'
 import {
     mkdirSync,
@@ -17,8 +17,9 @@ import {
     readSync,
     closeSync,
     constants,
+    fstatSync,
 } from 'node:fs'
-import { access, open, readdir, rm, stat } from 'node:fs/promises'
+import { access, open, readdir, stat } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
 import { parseFrontmatter } from './frontmatter'
 import { createError } from './error'
@@ -26,7 +27,8 @@ import type { TreeEntry } from './graph'
 import { mapWithConcurrency } from './concurrency'
 import { BASE_EXT, isBasePath, readBaseConfigRaw } from './bases/baseFile'
 import { createFileAtomic, replaceFileAtomic, renameWithRetrySync } from './atomicWrite'
-import { checkOutsideWrite } from './outsideWrite'
+import { atChecked, openAt, writeChecked } from './checkedWrite'
+import { checkOutsideWrite, worksForAgent } from './outsideWrite'
 import { fileKey, forgetNote, noteMoved, noteWritten } from './noteIdentity'
 import { toPosix } from './posixPath'
 import {
@@ -38,6 +40,7 @@ import {
     binaryForCompanion,
 } from './fileKinds'
 import { isThroughLinkToProtected, isLinkToProtected, isStrayLink } from './strayLink'
+import { leadsTo } from './visibility'
 import { RefusedMove, renameGuarded, type BeforeRename } from './guardedRename'
 
 /** Resolve a vault-relative path to an absolute path, throwing if it escapes the vault root. */
@@ -444,7 +447,7 @@ export async function writeNote(
     })
     const before = fileKey(full)
     const bom = !contents.startsWith('\uFEFF') && startsWithBom(full) ? '\uFEFF' : ''
-    await replaceFileAtomic(full, bom + contents, opts)
+    await replaceFileAtomic(full, bom + contents, { ...opts, check: {} })
     noteWritten(full, before)
 }
 
@@ -496,7 +499,7 @@ export async function writeBinaryAtomic(
     checkOutsideWrite(full)
     mkdirSync(dirname(full), { recursive: true })
     const before = fileKey(full)
-    await keepingFileId(root, rel, () => replaceFileAtomic(full, bytes))
+    await keepingFileId(root, rel, () => replaceFileAtomic(full, bytes, { check: {} }))
     noteWritten(full, before)
 }
 
@@ -592,6 +595,14 @@ function releaseHeldLocksOnExit(): void {
     })
 }
 
+/** Whether `path` is in a `.daemon` that the person keeps elsewhere as a whole, with no other link on the way. */
+function isInLinkedDaemon(root: string, path: string): boolean {
+    const daemon = join(root, '.daemon')
+    const rel = relative(daemon, path)
+    if (rel.startsWith('..') || isAbsolute(rel) || !lstatSync(daemon, { throwIfNoEntry: false })?.isSymbolicLink()) return false
+    return leadsTo(dirname(path)) === join(leadsTo(daemon), dirname(rel))
+}
+
 /** Runs `fn` while holding an exclusive lock on `rel`, shared by every process on the machine. The
  *  lock is a dot-prefixed sibling (`.daemon/.link-fixes.jsonl.lock`) so the watcher, the sidebar and
  *  the backup never see it. Retries every 20 ms; a stale lock (`lockIsStale`) is taken over; one that
@@ -612,12 +623,17 @@ export async function withFileLock<T>(
 ): Promise<T> {
     const target = resolveInVault(root, rel)
     const path = join(dirname(target), `.${basename(target)}.lock`)
+    // a yes to the write the lock is for does not cover a folder of locks that leads out of the vault
+    const check = { replaces: true, own: true }
+    const isTheirs = isInLinkedDaemon(root, path)
+    if (!isTheirs) checkOutsideWrite(path, { ...check, ahead: true })
     mkdirSync(dirname(path), { recursive: true })
     const token = `${process.pid} ${crypto.randomUUID()}`
     const deadline = Date.now() + LOCK_WAIT_MS
     for (;;) {
         try {
-            writeFileSync(path, token, { flag: 'wx' })
+            if (isTheirs) writeFileSync(path, token, { flag: 'wx' })
+            else writeChecked(path, token, { ...check, ahead: true, flag: 'wx' })
             break
         } catch (e) {
             if (!lockCreateBusy(e)) throw e
@@ -686,14 +702,17 @@ export async function createBinary(root: string, rel: string, bytes: Uint8Array)
     const full = resolveInVault(root, rel)
     checkOutsideWrite(full, { replaces: true })
     mkdirSync(dirname(full), { recursive: true })
-    return createFileAtomic(full, bytes)
+    return createFileAtomic(full, bytes, { check: { replaces: true } })
 }
 
 /** Delete a vault-relative file for good (no trash): for the app's own working files, never a user's. */
 export async function removeFile(root: string, rel: string): Promise<void> {
     const full = resolveInVault(root, rel)
-    checkOutsideWrite(full, { replaces: true })
-    await rm(full, { force: true })
+    try {
+        atChecked(full, { replaces: true }, at => rmSync(at, { force: true }))
+    } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
+    }
 }
 
 /** Append bytes to an existing file, which must still be `expectedSize` long: the caller computed the
@@ -707,15 +726,25 @@ export async function appendBinary(
     afterResolve?: () => void, // test seam: runs between resolve and open
 ): Promise<void> {
     const named = resolveInVault(root, rel)
-    checkOutsideWrite(named)
+    checkOutsideWrite(named, { ahead: true })
     const full = realpathSync(named)
     afterResolve?.()
+    const changed = () => createError('ECHANGED', `${rel} changed while it was being edited`, 409)
+    if (worksForAgent()) {
+        return atChecked(named, {}, (at, stands) => {
+            const fd = openAt(at, stands, constants.O_WRONLY | constants.O_APPEND)
+            try {
+                if (fstatSync(fd).size !== expectedSize) throw changed()
+                writeFileSync(fd, bytes)
+            } finally {
+                closeSync(fd)
+            }
+        })
+    }
     // no O_CREAT: a file that vanished since resolve is an error, never a fresh empty file
     const fh = await open(full, constants.O_WRONLY | constants.O_APPEND)
     try {
-        if ((await fh.stat()).size !== expectedSize) {
-            throw createError('ECHANGED', `${rel} changed while it was being edited`, 409)
-        }
+        if ((await fh.stat()).size !== expectedSize) throw changed()
         await fh.appendFile(bytes)
     } finally {
         await fh.close()
@@ -1032,13 +1061,13 @@ export function createEntry(
     const abs = resolveInVault(root, path)
     if (existsSync(abs))
         throw createError('EEXIST', `already exists: ${path}`, 409)
-    checkOutsideWrite(abs)
+    checkOutsideWrite(abs, { ahead: kind === 'file' })
     forgetNote(abs)
     if (kind === 'dir') {
         mkdirSync(abs, { recursive: true })
     } else {
         mkdirSync(dirname(abs), { recursive: true })
-        writeFileSync(abs, '')
+        writeChecked(abs, '')
     }
 }
 

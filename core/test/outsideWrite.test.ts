@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { bismuthHome } from '../src/bismuthHome'
-import { deleteEntry, moveEntry, writeNote } from '../src/files'
+import { appendBinary, deleteEntry, moveEntry, writeNote } from '../src/files'
 import { appendJot } from '../src/jot'
 import { blockedWrite, checkOutsideWrite, fillFolder, guardOutsideWrites, mayWriteAt, outsideWriteAt, settleBlockedWrite, unguardOutsideWrites } from '../src/outsideWrite'
 import { allowAlways, allowedPlaces, allowOnce, canAllowAlways, commandPrint, forgetPlace, isAlwaysAllowed, outsideWritesFile, takeOnce } from '../src/outsideWriteStore'
@@ -93,6 +93,19 @@ describe('another vault this machine knows', () => {
         // moved or deleted with the folder it is in; a vault in the vault may go as a whole
         expect(() => checkOutsideWrite(join(vault, 'shared'), { replaces: true })).toThrow('off-limits')
         expect(() => checkOutsideWrite(join(vault, 'sub'), { replaces: true })).not.toThrow()
+    })
+
+    test('a definition that is a link out of an ordinary folder is off-limits by its own name', () => {
+        const vault = realpathSync(makeVault({ 'Defs/b.md': '', 'n.md': '' }))
+        const out = outsideDir()
+        writeFileSync(join(out, 'a.md'), 'kept')
+        mkdirSync(join(vault, '.daemon'))
+        symlinkSync('../Defs', join(vault, '.daemon/processes'))
+        symlinkSync(join(out, 'a.md'), join(vault, 'Defs/a.md'))
+        allowAlways(vault, out, true)
+        guardOutsideWrites({ vaults: [vault] })
+        for (const p of ['Defs/a.md', 'Defs/b.md', '.daemon/processes/a.md']) expect(() => checkOutsideWrite(join(vault, p)), p).toThrow('off-limits')
+        expect(() => checkOutsideWrite(join(vault, 'n.md'))).not.toThrow()
     })
 
     test('a folder that holds what the vault of the agent goes by is neither moved nor deleted, at any link of a chain', () => {
@@ -249,6 +262,16 @@ describe('a process that works for an agent', () => {
         expect(mayWriteAt(join(vault, 'Away/log'))).toBe(false)
         expect(mayWriteAt(join(vault, 'log'))).toBe(true)
         expect(blockedWrite()).toBeUndefined()
+    })
+
+    test('a place allowed in the second vault of a session takes what is added to a file there', async () => {
+        const [a, b, out] = [realpathSync(makeVault({ 'a.md': '' })), realpathSync(makeVault({ 'b.md': '' })), outsideDir()]
+        writeFileSync(join(out, 'x.pdf'), 'one')
+        symlinkSync(out, join(b, 'L'))
+        allowAlways(b, out, true)
+        guardOutsideWrites({ vaults: [a, b] })
+        await appendBinary(b, 'L/x.pdf', new TextEncoder().encode('two'), 3)
+        expect(readFileSync(join(out, 'x.pdf'), 'utf8')).toBe('onetwo')
     })
 
     test('a vault named by its link and by its real path is the same vault', () => {

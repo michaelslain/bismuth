@@ -1,9 +1,8 @@
 // Work in a folder that cannot be exchanged for another meanwhile. A path is looked up anew by every call, so a script
 // that swaps a folder for a link between a check and what follows it has the two reach different places. A process
 // that stands in a folder keeps that very folder, whatever its path leads to by then, and the system says where it is.
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from 'node:fs'
 import { parse, resolve } from 'node:path'
-import { renameWithRetrySync, tmpPath } from './atomicWrite'
 
 /** Run `work` with this process standing in `dir`, so that a bare file name there is one in that folder. It is given
  *  the folder's real place. Undefined when `dir` cannot be entered. `work` must not wait for anything: the rest of the
@@ -51,20 +50,4 @@ export function readHere(name: string): string {
         }
     }
     throw new Error(`${name} was replaced at each try`)
-}
-
-/** Write `name` in the folder this process stands in, whole or not at all. A link there is replaced, not followed. */
-export function replaceHere(name: string, data: string): void {
-    const tmp = tmpPath(name)
-    try {
-        writeFileSync(tmp, data, { flag: 'wx' })
-        renameWithRetrySync(tmp, name)
-    } catch (e) {
-        try {
-            unlinkSync(tmp)
-        } catch {
-            /* never created, or already renamed */
-        }
-        throw e
-    }
 }
