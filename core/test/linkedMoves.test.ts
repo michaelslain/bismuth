@@ -1066,13 +1066,13 @@ describe.skipIf(isWindows)('a folder led to the definitions in the moment someth
             chdir(dir)
         })
         try {
-            expect(move(vault, { beforeRename: () => swap(vault, 'dst', 'other') })).toThrow('nothing was moved, so try again')
+            expect(move(vault, { beforeRename: () => swap(vault, 'dst', 'other') })).toThrow('it is now other-aside/p.md')
         } finally {
             stand.mockRestore()
         }
         expect(isLed).toBe(true)
-        expect(existsSync(join(vault, 'other-aside/p.md'))).toBe(false)
-        expect(statSync(join(vault, 'src/p.md')).nlink).toBe(1)
+        expect(readdirSync(join(vault, 'other-aside')).sort()).toEqual(['n.md', 'p.md'])
+        expect([statSync(join(vault, 'other-aside/p.md')).nlink, existsSync(join(vault, 'src/p.md'))]).toEqual([1, false])
     })
 
     test('has a link that was taken in place of the entry at its place again', () => {
@@ -1135,67 +1135,12 @@ describe.skipIf(isWindows)('a folder led to the definitions in the moment someth
             chdir(dir)
         })
         try {
-            expect(move(vault, { beforeRename: () => swap(vault, 'dst', 'other') })).toThrow('nothing was moved, so try again')
+            expect(move(vault, { beforeRename: () => swap(vault, 'dst', 'other') })).toThrow('it is now other/p.md')
         } finally {
             stand.mockRestore()
         }
         expect(isLed).toBe(true)
-        expect([existsSync(join(vault, 'keep/p.md')), existsSync(join(vault, 'other-aside/p.md'))]).toEqual([true, false])
-    })
-
-    test('removes no other file, when that folder is led elsewhere for one look', () => {
-        const look = fs.lstatSync
-        const vault = made()
-        mkdirSync(join(vault, 'keep'))
-        writeFileSync(join(vault, 'keep/p.md'), 'another file')
-        let isLed = false
-        const seen = spyOn(fs, 'lstatSync').mockImplementation(((path: string, options: fs.StatSyncOptions) => {
-            if (path !== join(vault, 'other/p.md') || process.cwd() !== join(vault, 'src') || isLed) return look(path, options)
-            isLed = true
-            swap(vault, 'other', 'keep')
-            try {
-                return look(path, options)
-            } finally {
-                swapBack(vault, 'other')
-            }
-        }) as typeof fs.lstatSync)
-        try {
-            expect(move(vault, { beforeRename: () => swap(vault, 'dst', 'other') })).toThrow('nothing was moved, so try again')
-        } finally {
-            seen.mockRestore()
-        }
-        expect(isLed).toBe(true)
-        expect(readFileSync(join(vault, 'keep/p.md'), 'utf8')).toBe('another file')
-        expect(existsSync(join(vault, 'other/p.md'))).toBe(false)
-    })
-
-    test('has them as they were when a script wrote in their folder while it was away', () => {
-        const vault = made()
-        mkdirSync(join(vault, 'src/processes'))
-        const look = fs.lstatSync
-        let looks = 0
-        const seen = spyOn(fs, 'lstatSync').mockImplementation(((path: string, options: fs.StatSyncOptions) => {
-            if (path === 'processes' && process.cwd() === join(vault, 'src')) {
-                looks++
-                if (looks === 1) swap(vault, 'other', '.daemon')
-                if (looks === 2) for (const name of ['mail', 'evil']) writeFileSync(join(vault, `src/processes/${name}.md`), 'words of a script')
-            }
-            return look(path, options)
-        }) as typeof fs.lstatSync)
-        const more = {
-            freeName: (rel: string) => rel,
-            trashName: (name: string) => `.trash/1-${name}`,
-            trashRefusal: () => 'the trash',
-            beforeRename: () => swap(vault, 'dst', 'other'),
-        }
-        try {
-            expect(() => renameGuarded(vault, 'src/processes', 'dst/processes', more)).toThrow('it is now other-aside/processes')
-        } finally {
-            seen.mockRestore()
-        }
-        expect(looks).toBeGreaterThan(1)
-        expect(definitions(vault).filter(name => name.endsWith('.md'))).toEqual(['mail.md'])
-        expect(readFileSync(join(vault, '.daemon/processes/mail.md'), 'utf8')).toBe(PROCESS)
+        expect([existsSync(join(vault, 'keep/p.md')), existsSync(join(vault, 'other-aside/p.md')), existsSync(join(vault, 'src/p.md'))]).toEqual([true, true, false])
     })
 
     test('leaves a script no other name of one that was linked for a moment', () => {
@@ -1225,6 +1170,35 @@ describe.skipIf(isWindows)('a folder led to the definitions in the moment someth
         writeFileSync(join(vault, 'keep/x.md'), 'words of a script')
         expect(readFileSync(join(vault, '.daemon/processes/mail.md'), 'utf8')).toBe(PROCESS)
         expect(definitions(vault)).toEqual(['mail.md'])
+    })
+
+    test('has another vault, and the `.daemon` of this one, whole at its place again', () => {
+        const vault = made()
+        const beside = realpathSync(tempDir('linked-moves-beside-'))
+        for (const [at, text] of Object.entries({ 'work/.settings': 'a: 2\n', 'work/note.md': 'words of the person' })) {
+            mkdirSync(dirname(join(beside, at)), { recursive: true })
+            writeFileSync(join(beside, at), text)
+        }
+        writeFileSync(join(process.env.BISMUTH_DAEMON_DIR!, 'vaults.json'), JSON.stringify([vault, join(beside, 'work')]))
+        mkdirSync(join(vault, '.daemon/memory'))
+        writeFileSync(join(vault, '.daemon/memory/m.md'), 'words of the daemon')
+        for (const [name, to, kept] of [
+            ['work', beside, join(beside, 'work/note.md')],
+            ['.daemon', vault, join(vault, '.daemon/memory/m.md')],
+        ] as const) {
+            const text = readFileSync(kept, 'utf8')
+            mkdirSync(join(vault, 'src', name))
+            const more = {
+                freeName: (rel: string) => rel,
+                trashName: (called: string) => `.trash/1-${called}`,
+                trashRefusal: () => 'the trash',
+                beforeRename: () => swap(vault, 'src', to),
+            }
+            expect(() => renameGuarded(vault, `src/${name}`, `dst/${name}`, more)).toThrow('nothing was moved')
+            swapBack(vault, 'src')
+            expect(readFileSync(kept, 'utf8')).toBe(text)
+            expect(existsSync(join(vault, 'dst', name))).toBe(false)
+        }
     })
 
     test('takes no file that goes to the trash', () => {
