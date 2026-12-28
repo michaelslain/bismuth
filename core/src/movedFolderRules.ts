@@ -11,7 +11,7 @@ import { readFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { parse, Pair, YAMLMap, isAlias, isCollection, isMap, isNode, isScalar, parseDocument, type Document, type Node } from 'yaml'
 import { isDeadLink, readVaultSettingsDoc, SETTINGS_SHAPES } from '@bismuth/memory'
-import { nameFoldFor, type NameFold } from './diskNames'
+import { areApart, foldCase, joiningFold, meet, nameFoldFor, type NameFold } from './diskNames'
 import { AppError } from './error'
 import { readNote, resolveInVault, writeNote } from './files'
 import { normalizeFolderKey, readFolderVisibilityFrom } from './folderVisibility'
@@ -45,8 +45,9 @@ const parentOf = (path: string): string => (path.includes('/') ? path.slice(0, p
 const entriesOf = (map: unknown): [string, unknown][] =>
     map && typeof map === 'object' && !Array.isArray(map) ? Object.entries(map) : []
 
-/** A folder that moves: the spellings its entries may be written in, and its new path. */
-export type FolderMove = { from: string[]; to: string }
+/** A folder that moves: the spellings its entries may be written in, and its new path. `apart` tells a path
+ *  and a key that lead to two folders of the disk though the fold holds them for one (`Maße` and `Masse` on some). */
+export type FolderMove = { from: string[]; to: string; apart?: (path: string, key: string) => boolean }
 
 /** `from` and `to` as the disk has them, links along the way followed. The spelling given stays beside
  *  the disk's own, so an entry written either way is found. */
@@ -70,8 +71,15 @@ type Plan = {
 
 const changes = (plan: Plan): boolean => plan.drop.length > 0 || plan.raise.length > 0
 
-function planMap(name: FolderMap, entries: [string, unknown][], move: FolderMove, fold: NameFold): Plan {
-    const { from, to } = move
+function planMap(name: FolderMap, all: [string, unknown][], move: FolderMove, fold: NameFold): Plan {
+    const { from, to, apart = () => false } = move
+    /** Whether the key names another folder than each one of the move that it is spelled like. */
+    const isOther = (key: string): boolean => {
+        const path = normalizeFolderKey(pathOf(key))
+        const near = [...from, to].filter(p => meet(p, path))
+        return near.length > 0 && near.every(p => apart(p, path))
+    }
+    const one = joiningFold(fold)
     const plan: Plan = { add: [], raise: [], drop: [] }
     const kept: [string, unknown][] = []
     /** Entries of the moving folder already spelled as they will be: a rename that only changes case. */
@@ -79,8 +87,10 @@ function planMap(name: FolderMap, entries: [string, unknown][], move: FolderMove
     const isRule = name === 'folderVisibility'
     // a property set also reads a path that starts with `./` or `/` (schema/namedSchemas.ts)
     const pathOf = (key: string): string => (name === 'folderSchemas' ? key.replace(/^(\.?\/)+/, '') : key)
+    const entries = all.filter(([key]) => !isOther(key))
     const rules = isRule ? readFolderVisibilityFrom({ folderVisibility: Object.fromEntries(entries) }) : {}
-    const level = (path: string): Visibility => (path ? resolveFolderVisibility(path, rules, fold) : 'all')
+    const level = (path: string): Visibility =>
+        path ? resolveFolderVisibility(path, Object.fromEntries(Object.entries(rules).filter(([k]) => !apart(path, k))), fold) : 'all'
     // A folder moved under a stricter one takes that level, as one without a rule does.
     const landing = level(parentOf(to))
     const floor = strictness(landing) > strictness(level(parentOf(from[from.length - 1]))) ? landing : 'all'
@@ -99,7 +109,7 @@ function planMap(name: FolderMap, entries: [string, unknown][], move: FolderMove
         plan.drop.push({ key, value })
         const lifted = isRule && strictness(value) > 0 && strictness(value) < strictness(floor) ? floor : value
         // two spellings of one folder become one entry: the stricter rule, or every property set
-        const same = plan.add.find(a => fold(a.key) === fold(target))
+        const same = plan.add.find(a => one(a.key) === one(target))
         if (!same) plan.add.push({ key: target, value: lifted, source: key })
         else same.value = joined(same.value, lifted)
     }
@@ -115,7 +125,7 @@ function planMap(name: FolderMap, entries: [string, unknown][], move: FolderMove
         const v = resolveFolderVisibility(at, arriving, fold)
         return v === 'all' ? null : v
     }
-    const arrival = (at: string) => plan.add.find(a => fold(a.key) === fold(at))
+    const arrival = (at: string) => plan.add.find(a => one(a.key) === one(at))
     for (const [key, value] of kept) {
         const at = movedFolderKey(pathOf(key), to, to, fold)
         if (at === null) continue
@@ -130,15 +140,30 @@ function planMap(name: FolderMap, entries: [string, unknown][], move: FolderMove
         const both = twin && name !== 'folderIcons' ? joined(value, twin.value) : value
         if (twin && !sameValue(both, value)) plan.raise.push({ key, value: both })
     }
-    plan.add = plan.add.filter(a => ![...kept, ...inPlace].some(([k]) => fold(normalizeFolderKey(pathOf(k))) === fold(a.key)))
+    plan.add = plan.add.filter(a => ![...kept, ...inPlace].some(([k]) => one(normalizeFolderKey(pathOf(k))) === one(a.key)))
     return plan
+}
+
+/** The move, with the disk's answer on two names that are spelled almost alike. It is asked once for each pair:
+ *  when the folder has moved, the answer from before still holds. */
+function diskMove(vault: string, from: string, to: string): FolderMove {
+    const move = folderMove(vault, from, to)
+    if (nameFoldFor(vault) !== foldCase) return move
+    const known = new Map<string, boolean>()
+    const apart = (path: string, key: string): boolean => {
+        const pair = JSON.stringify([path, key])
+        let two = known.get(pair)
+        if (two === undefined) known.set(pair, (two = areApart(vault, path, key)))
+        return two
+    }
+    return { ...move, apart }
 }
 
 /** Whether moving `from` to `to` writes the vault's settings. */
 export function moveWritesSettings(vault: string, from: string, to: string): boolean {
     try {
         const config = parse(readFileSync(join(vault, SETTINGS_FILE), 'utf8'))
-        return !!config && typeof config === 'object' && hasFolderRules(config, folderMove(vault, from, to), nameFoldFor(vault))
+        return !!config && typeof config === 'object' && hasFolderRules(config, diskMove(vault, from, to), nameFoldFor(vault))
     } catch {
         return false // no settings, none that parse, or a path the move itself refuses
     }
@@ -257,8 +282,8 @@ export type CarriedFolderRules = {
  *  icon or a property set that cannot be written (an agent's sandbox closes the settings) stays behind. */
 export async function carryFolderRules(vault: string, from: string, to: string): Promise<CarriedFolderRules | null> {
     const fold = nameFoldFor(vault)
-    const move = folderMove(vault, from, to)
-    const inside = move.from.some(f => movedFolderKey(move.to, f, f, fold) !== null && fold(f) !== fold(move.to))
+    const move = diskMove(vault, from, to)
+    const inside = move.from.some(f => movedFolderKey(move.to, f, f, fold) !== null && fold(f) !== fold(move.to) && !areApart(vault, f, move.to))
     if (inside) throw new AppError('EINVAL', 'cannot move an entry into itself', 400)
     const settings = await readSettingsToCarry(vault)
     if (!settings || !hasFolderRules(settings, move, fold)) return null

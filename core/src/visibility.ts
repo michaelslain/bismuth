@@ -36,7 +36,7 @@ import { bismuthHome } from './bismuthHome'
 import { readFolderVisibilityResult } from './folderVisibility'
 import { ownerTokenDenyPaths } from './ownerToken'
 import { mapWithConcurrency } from './concurrency'
-import { nameFoldFor, type NameFold } from './diskNames'
+import { foldCase, nameFoldFor, type NameFold } from './diskNames'
 import { readChatVisibility, restrictedChatFiles } from '@bismuth/memory'
 
 export type Visibility = 'all' | 'chat-only' | 'hidden'
@@ -71,7 +71,7 @@ function foldRules(rules: Record<string, Visibility>, fold: NameFold): Record<st
     if (!byFold) foldedRules.set(rules, (byFold = new WeakMap()))
     let out = byFold.get(fold)
     if (!out) {
-        out = {}
+        out = Object.create(null) as Record<string, Visibility> // a folder may be named `constructor`
         for (const [k, v] of Object.entries(rules)) {
             const key = fold(k)
             const had = out[key]
@@ -91,8 +91,8 @@ function nearestRule(
 ): Visibility | undefined {
     const byName = fold ? foldRules(rules, fold) : rules
     for (const folder of folders) {
-        const v = byName[fold ? fold(folder) : folder]
-        if (v) return v
+        const key = fold ? fold(folder) : folder
+        if (Object.hasOwn(byName, key)) return byName[key]
     }
     return undefined
 }
@@ -246,6 +246,8 @@ async function listVisibilityFiles(
     dirs: Map<string, string> = new Map(),
     /** Whether a rule of any level is on the folder or on one in it. */
     hasRule: (rel: string) => boolean = () => true,
+    /** The names of the vault's disk: git opens `.GIT` where the disk ignores case. */
+    fold: NameFold = nameFoldFor(canonicalRoot),
 ): Promise<WalkedFile[]> {
     const out: WalkedFile[] = []
     let budget = maxEntries
@@ -290,8 +292,9 @@ async function listVisibilityFiles(
         }
         if (relDir !== '') dirs.set(relDir, canonDir)
         for (const d of entries) {
-            if (d.name === '.git') repos.push({ rel: relDir, canonicalAbs: canonDir })
-            if (d.name === '.git' || d.name === '.settings') continue
+            const isGit = fold(d.name) === '.git'
+            if (isGit) repos.push({ rel: relDir, canonicalAbs: canonDir })
+            if (isGit || d.name === '.settings') continue
             if (--budget < 0) {
                 throw new VisibilityUndeterminedError(
                     `vault has more than ${maxEntries} reachable entries (symlink fan-out?) — the walk stopped early`,
@@ -560,10 +563,10 @@ function preDotStem(base: string): string {
     return idx === -1 ? base : base.slice(0, idx)
 }
 
-/** Whether two vault files sit in one folder under one name before the first dot, so that one takes
- *  the other's level (see `applyStemInheritance`). */
-export function sameStem(a: string, b: string): boolean {
-    const [x, y] = [splitRelPath(a), splitRelPath(b)]
+/** Whether two vault files sit in one folder under one name before the first dot, by the `fold` of the
+ *  vault's disk, so that one takes the other's level (see `applyStemInheritance`). */
+export function sameStem(a: string, b: string, fold: NameFold): boolean {
+    const [x, y] = [splitRelPath(fold(a)), splitRelPath(fold(b))]
     return x.dir === y.dir && preDotStem(x.base) === preDotStem(y.base)
 }
 
@@ -594,7 +597,7 @@ interface ResolvedFile {
 
 /**
  * Stem inheritance: a file with NO explicit visibility of its own, whose pre-first-dot stem
- * matches a restricted sibling's stem IN THE SAME DIRECTORY, inherits the STRICTEST such
+ * matches a restricted sibling's stem IN THE SAME DIRECTORY, by the `fold` of the vault's disk, inherits the STRICTEST such
  * sibling's resolved visibility.
  *
  * This is deliberately over-inclusive: an unrelated `note.png` sitting beside a hidden `note.md`
@@ -610,13 +613,16 @@ interface ResolvedFile {
  * `visibility: all` note stays visible even beside a hidden stem-mate, and a `visibility: hidden`
  * note stays hidden even beside an all-visible one. Only non-explicit members are upgraded.
  */
-function applyStemInheritance(files: ResolvedFile[]): void {
+function applyStemInheritance(files: ResolvedFile[], fold: NameFold): void {
     const groups = new Map<string, ResolvedFile[]>()
+    const dirs = new Map<string, string>()
     for (const f of files) {
+        let dir = dirs.get(f.dir)
+        if (dir === undefined) dirs.set(f.dir, (dir = fold(f.dir)))
         // JSON-encode the (dir, stem) pair rather than joining with a plain separator: a real
         // vault's folder/file names commonly contain spaces or other punctuation, so a naive join
         // could collide two distinct pairs into one group ("a" + "b c" vs "a b" + "c").
-        const key = JSON.stringify([f.dir, f.stem])
+        const key = JSON.stringify([dir, fold(f.stem)])
         const g = groups.get(key)
         if (g) g.push(f)
         else groups.set(key, [f])
@@ -638,7 +644,8 @@ function applyStemInheritance(files: ResolvedFile[]): void {
     }
 }
 
-const inTrash = (rel: string): boolean => rel === '.trash' || rel.startsWith('.trash/')
+/** Whether `rel` is the vault's trash or in it, in any spelling the disk opens it by. */
+export const inTrash = (rel: string): boolean => rel.startsWith('.') && foldCase(rel.split('/', 1)[0]!) === '.trash'
 
 /**
  * A path that reaches a file through a symlink, the link itself or a folder on the way, is at least as
@@ -667,14 +674,23 @@ function applyLinkTargets(files: ResolvedFile[]): void {
     }
 }
 
+const COMPANION = /\.(md|draw)$/i
+
 /** The note and the drawing beside a picture, PDF or epub (`x.png.md`, `x.png.draw`) hold its text and marks, so
  *  they are at least as hidden as it is, also when only the place it leads to hides it. Returns whether any changed. */
-function applyToCompanions(files: ResolvedFile[]): boolean {
-    const byRel = new Map(files.map(f => [f.rel, f]))
+function applyToCompanions(files: ResolvedFile[], fold: NameFold): boolean {
+    if (files.every(f => f.visibility === 'all')) return false
+    const byRel = new Map<string, ResolvedFile>()
+    for (const f of files) {
+        const key = fold(f.rel)
+        const had = byRel.get(key)
+        // a disk that tells Unicode forms apart may hold both: the stricter one speaks for the name
+        if (!had || VISIBILITY_RANK[f.visibility] > VISIBILITY_RANK[had.visibility]) byRel.set(key, f)
+    }
     let changed = false
     for (const f of files) {
-        const of = f.explicit ? undefined : byRel.get(f.rel.replace(/\.(md|draw)$/i, ''))
-        if (!of || of === f || VISIBILITY_RANK[of.visibility] <= VISIBILITY_RANK[f.visibility]) continue
+        const of = f.explicit || !COMPANION.test(f.rel) ? undefined : byRel.get(fold(f.rel.replace(COMPANION, '')))
+        if (!of || VISIBILITY_RANK[of.visibility] <= VISIBILITY_RANK[f.visibility]) continue
         f.visibility = of.visibility
         changed = true
     }
@@ -1212,7 +1228,7 @@ async function walkDenyEntries(
         },
     )
 
-    applyStemInheritance(resolved)
+    applyStemInheritance(resolved, fold)
     const byRule = new Set(resolved.filter(f => !f.explicit && !isVisibleToChannel(f.visibility, channel)))
 
     // Deleting a note moves it to `.trash/<ms>-<name>`, which drops its folder cascade and (for a
@@ -1233,7 +1249,7 @@ async function walkDenyEntries(
     if (trashHidden)
         for (const f of resolved) if (inTrash(f.rel)) f.visibility = 'hidden'
     applyLinkTargets(resolved)
-    if (applyToCompanions(resolved)) applyLinkTargets(resolved)
+    if (applyToCompanions(resolved, fold)) applyLinkTargets(resolved)
     const hiddenRepos = repos.filter(
         r =>
             (trashHidden && inTrash(r.rel)) || ruleHides(r.rel),
@@ -1503,12 +1519,12 @@ export async function fileRestrictedNow(
     if (!isVisibleToChannel(resolveFolderVisibility(dir, folders.map, fold), channel)) return true
     if (!found && !read) return false
     const folder = dirname(abs)
-    const stem = preDotStem(base)
+    const stem = fold(preDotStem(base))
     const names = await readdir(folder).catch((e: NodeJS.ErrnoException) => {
         if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return []
         throw new VisibilityUndeterminedError(`cannot list ${folder}: ${e.message}`)
     })
-    const mates = names.filter(n => n !== base && preDotStem(n) === stem)
+    const mates = names.filter(n => n !== base && fold(preDotStem(n)) === stem)
     const hidden = await mapWithConcurrency(mates, READ_CONCURRENCY, async name => {
         const mate = join(folder, name)
         if ((await stat(mate).catch(() => null))?.isDirectory()) return false
@@ -1658,15 +1674,19 @@ function trashNames(entries: DenyEntry[], now = Date.now()): { covers: (path: st
     const folders = new Set<string>()
     let newest = 0
     for (const e of trashHiddenLists.has(entries) ? entries : []) {
-        const stamp = e.kind === 'chat' || !e.rel.startsWith('.trash/') ? undefined : TRASHED.exec(e.rel.slice('.trash/'.length))?.[1]
+        // the folder as the disk spells it, `.trash` or `.Trash`
+        const top = e.rel.split('/', 1)[0]!
+        const stamp = e.kind === 'chat' || !inTrash(e.rel) ? undefined : TRASHED.exec(e.rel.slice(top.length + 1))?.[1]
         if (stamp === undefined || Number(stamp) > now) continue
         newest = Math.max(newest, Number(stamp))
-        for (const form of absForms(e)) if (form.endsWith(`/${e.rel}`)) folders.add(form.slice(0, -e.rel.length) + '.trash')
+        for (const form of absForms(e)) if (form.endsWith(`/${e.rel}`)) folders.add(form.slice(0, -e.rel.length) + top)
     }
     const covers = (path: string) => {
-        const at = path.lastIndexOf('/.trash/')
-        const stamp = at < 0 ? undefined : TRASHED.exec(path.slice(at + '/.trash/'.length))?.[1]
-        return stamp !== undefined && Number(stamp) <= newest && folders.has(path.slice(0, at) + '/.trash')
+        for (const folder of folders) {
+            const stamp = path.startsWith(`${folder}/`) ? TRASHED.exec(path.slice(folder.length + 1))?.[1] : undefined
+            if (stamp !== undefined && Number(stamp) <= newest) return true
+        }
+        return false
     }
     const digits = String(newest)
     const names = [`${digits}-*`]
@@ -2553,7 +2573,8 @@ export function denyPathSet(entries: DenyEntry[]): Set<string> {
  *    composed (NFC) through others, and APFS opens the file under either. The two are different
  *    strings.
  *  - CASE. macOS filesystems are case-insensitive by default, so `Private/SECRET.md` opens the same
- *    file as `Private/secret.md`.
+ *    file as `Private/secret.md`. They fold further than lower case (`Private/ſecret.md` opens it too),
+ *    so the key is `foldCase` (diskNames.ts).
  *
  * CASE and UNICODE FORM are pure widenings, and both carry the same cost: a false POSITIVE on a
  * filesystem that would in fact distinguish the two spellings — a case-sensitive volume holding two
@@ -2622,7 +2643,7 @@ export function normalizeForCompare(
     // `name::$DATA`, `name.` and `name ` all open `name` on Windows; a segment that is only that
     // (`...`, ` `, `:x`) names nothing and drops
     const out = win ? segs.map(winSegment).filter(s => s !== '') : segs
-    return (drive + (rooted ? '/' : '') + out.join('/')).toLowerCase().normalize('NFC')
+    return foldCase(drive + (rooted ? '/' : '') + out.join('/'))
 }
 
 /** Does `p` start at a filesystem root (`/…`, or `C:\…` / `C:/…` on Windows) rather than at the

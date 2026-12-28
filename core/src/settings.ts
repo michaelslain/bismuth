@@ -29,7 +29,7 @@ import { deadSettingsLink, isDeadLink } from '@bismuth/memory'
 import { AppError } from './error'
 import { toPosix } from './posixPath'
 import { normalizeFolderKey } from './folderVisibility'
-import { nameFoldFor } from './diskNames'
+import { isSameFolder } from './diskNames'
 import { readNote, writeNote } from './files'
 import { holdNote } from './noteWriteLock'
 import { migrateDreamSwitch } from './seededCronSwitch'
@@ -1137,7 +1137,6 @@ export async function setFolderVisibility(
     vault: string,
     path: string,
     visibility: 'chat-only' | 'hidden' | null | undefined,
-    fold: (name: string) => string = nameFoldFor(vault),
 ): Promise<boolean> {
     // Normalize the key so a trailing-slash path (shell/CLI tab-completion) actually enforces.
     const key = normalizeFolderKey(path)
@@ -1147,9 +1146,7 @@ export async function setFolderVisibility(
     // Under the disk's name fold, rules naming the same folder in another spelling (case, Unicode
     // form, a trailing slash) go in the same write, so the folder is left with one rule, or none.
     return mutateSettingsStringMapMany(vault, 'folderVisibility', keys => [
-        ...keys
-            .filter(k => k !== key && fold(normalizeFolderKey(k)) === fold(key))
-            .map(k => [k, undefined] as const),
+        ...keys.filter(k => k !== key && isSameFolder(vault, normalizeFolderKey(k), key)).map(k => [k, undefined] as const),
         [key, visibility === 'chat-only' || visibility === 'hidden' ? visibility : undefined],
     ])
 }
