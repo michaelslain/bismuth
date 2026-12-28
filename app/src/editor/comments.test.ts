@@ -5,7 +5,9 @@ import { commentDecorationSpecs, commentRevealed, wordEndFrom } from './commentS
 import {
     commentsField,
     noteComments,
+    sameCards,
     shownComments,
+    type CommentLayerSnapshot,
 } from './comments'
 import { keepComments, keptNew } from './commentMemory'
 import { showPart } from './showPart'
@@ -160,4 +162,28 @@ describe('a comment being written, as the note changes', () => {
         expect(wordsAfter('the inducton step', 'inducton', { from: 10, to: 10, insert: 'i' })).toBe('induction'))
     test('is on no words once they are gone', () =>
         expect(wordsAfter('the induction step', 'induction', { from: 4, to: 14, insert: '' })).toBeNull())
+})
+
+describe('sameCards', () => {
+    const entries = [{ author: 'user' as const, text: 'why?' }]
+    const comment = { n: 1, from: 4, to: 12, anchor: null, body: { from: 6, to: 10 }, entries, line: 1, marks: [] }
+    const snap: CommentLayerSnapshot = {
+        comments: [comment], keys: ['c1'], wide: true, left: 600, tops: [40], draftTop: null, open: 1,
+        anchor: { top: 40, left: 90, height: 18 }, tick: 1,
+    }
+    test('a comment further on in the text is drawn the same', () =>
+        expect(sameCards(snap, { ...snap, comments: [{ ...comment, from: 5, to: 13 }], tops: [40], anchor: { ...snap.anchor! } })).toBe(true))
+    test.each<[string, Partial<CommentLayerSnapshot>]>([
+        ['other words', { comments: [{ ...comment, entries: [...entries] }] }],
+        ['another number', { comments: [{ ...comment, n: 2 }] }],
+        ['another comment', { keys: ['c2'] }],
+        ['another place', { tops: [58] }],
+        ['another column', { left: 610 }],
+        ['a narrow pane', { wide: false }],
+        ['another open card', { open: 'new' }],
+        ['a new comment', { draftTop: 0 }],
+        ['opened once more', { tick: 2 }],
+        ['a popover elsewhere', { anchor: { top: 58, left: 90, height: 18 } }],
+        ['no popover', { anchor: null }],
+    ])('%s is not', (_, change) => expect(sameCards(snap, { ...snap, ...change })).toBe(false))
 })

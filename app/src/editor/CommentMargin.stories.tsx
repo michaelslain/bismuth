@@ -421,6 +421,70 @@ export const InATable: Story = {
     },
 }
 
+/** The one comment of these that is taller than half the pane. */
+const LONG = 151
+const MANY = Array.from(
+    { length: 300 },
+    (_, i) => `Step ${i + 1} rests on ==the bound==%%is bound ${i + 1} tight?${i === LONG - 1 ? ' it is not said why it would be.'.repeat(40) : ''}${i % 3 ? '' : ' [ai] yes, by the 2019 argument'}%% from the step before it.`,
+).join('\n\n')
+
+/** A note with 300 comments. Type in it, scroll, open a card: a key takes as long as in a note without any.
+ *  Only the cards near the screen are built, and a key leaves them as they are. */
+export const ManyComments: Story = {
+    render: () => <CommentsStory width="100%" text={MANY} />,
+    play: async ({ canvasElement }) => {
+        const cards = () => [...canvasElement.querySelectorAll<HTMLElement>('[data-comment-card]')]
+        const numbers = () => cards().map(c => Number(c.closest<HTMLElement>('[data-comment-slot]')!.dataset.commentSlot))
+        await waitFor(() => expect(canvasElement.querySelectorAll('[data-comment-slot]')).toHaveLength(300))
+        await waitFor(() => expect(numbers()).toContain(1))
+        expect(cards().length).toBeLessThan(60)
+
+        const words = () => cards().map(c => c.querySelector('.cm-editor'))
+        const before = words()
+        const view = editorView(canvasElement)
+        const typed = [...'so ']
+        typed.forEach((insert, from) => view.dispatch({ changes: { from, insert } }))
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+        // the very same editors: `toEqual` takes any two that look alike for one
+        const after = words()
+        expect(after).toHaveLength(before.length)
+        expect(after.every((w, i) => w === before[i])).toBe(true)
+
+        const second = () => canvasElement.querySelector<HTMLElement>('[data-comment-slot="2"]')!
+        const built = second().getBoundingClientRect().height
+        expect(second().querySelector('[data-comment-card]')).not.toBeNull()
+
+        // an open card stays while the note scrolls away from it
+        canvasElement.querySelector<HTMLElement>('[data-comment-glyph="1"]')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+        await waitFor(() => expect(canvasElement.querySelector('[data-comment-open]')).not.toBeNull(), { timeout: 5000 })
+        view.scrollDOM.scrollTop = view.scrollDOM.scrollHeight
+        await waitFor(() => expect(numbers()).toContain(300), { timeout: 5000 })
+        expect(numbers()[0]).toBe(1)
+        expect(cards().length).toBeLessThan(60)
+
+        // a tall card is there while only its end is in view
+        const long = () => canvasElement.querySelector<HTMLElement>(`[data-comment-slot="${LONG}"]`)!
+        const card = () => long().querySelector('[data-comment-card]')
+        const scrolled = () => view.scrollDOM.scrollTop - view.scrollDOM.getBoundingClientRect().top
+        await waitFor(() => {
+            view.scrollDOM.scrollTop = scrolled() + long().getBoundingClientRect().top
+            expect(card()).not.toBeNull()
+        }, { timeout: 5000 })
+        expect(long().offsetHeight).toBeGreaterThan(view.scrollDOM.clientHeight / 2 + 100)
+        const end = scrolled() + long().getBoundingClientRect().bottom
+        view.scrollDOM.scrollTop = view.scrollDOM.scrollHeight
+        await waitFor(() => expect(card()).toBeNull(), { timeout: 5000 })
+        // a card taken away leaves its exact room: at half a pixel more, one at the edge would come and go for ever
+        expect(second().querySelector('[data-comment-card]')).toBeNull()
+        expect(second().getBoundingClientRect().height).toBe(built)
+        view.scrollDOM.scrollTop = end - 40
+        await waitFor(() => expect(card()).not.toBeNull(), { timeout: 5000 })
+
+        view.scrollDOM.scrollTop = 0
+        await waitFor(() => expect(numbers()).toContain(2))
+    },
+}
+
 /** A comment of two lines on a selection of two paragraphs, written with Shift+Enter. */
 export const LineBreaks: Story = {
     render: () => <CommentsStory width="100%" text={PLAIN} />,

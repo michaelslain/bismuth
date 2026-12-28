@@ -1,12 +1,13 @@
 /* app/src/editor/CommentMargin.module.css — the margin layer inside the editor's scroller. The
    layer is a zero-size box at the scroller's origin; cards are placed in its coordinates, so they
-   scroll with the note. */
+   scroll with the note. Its line is a card's row, which the size of a card not yet built is told from. */
 .layer {
     position: absolute;
     top: 0;
     left: 0;
     width: 0;
     height: 0;
+    line-height: var(--prose-row);
     z-index: var(--z-local);
 }
 
