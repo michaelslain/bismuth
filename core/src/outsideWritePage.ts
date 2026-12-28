@@ -1,5 +1,5 @@
 // core/src/outsideWritePage.ts
-// How the person is asked about an agent's write that a link leads out of the vault (outsideWrite.ts): the words both
+// How the person is asked about an agent's write that would land outside the vault (outsideWrite.ts): the words both
 // the chat's card and the inbox page use, and that page, which waits when nobody is there to answer a card.
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -27,7 +27,7 @@ export function shownPath(path: string): string {
 export function outsidePlace(write: OutsideWrite): OutsidePlace {
     return {
         landing: shownPath(write.landing),
-        link: plain(write.link),
+        ...(write.link === undefined ? {} : { link: plain(write.link) }),
         ...(write.folder ? { folder: shownPath(write.place) } : {}),
         canAlways: canAllowAlways(write.place),
     }
@@ -104,11 +104,15 @@ export async function fileOutsidePage(vault: string, write: OutsideWrite, comman
         ...(place.canAlways ? [{ id: 'always', label: write.folder ? 'always allow in this folder' : 'always allow this file', kind: 'default' as const, ...allow, always: true }] : []),
         { id: 'deny', label: "don't allow", kind: 'danger' },
     ]
+    const linked = [
+        place.folder ? 'It gets there through a link in your vault, on the first line, to the folder on the second:' : 'It gets there through this link in your vault:',
+        fenced([place.link, ...(place.folder ? [place.folder] : [])].join('\n')),
+    ]
+    const named = ['The command names that place itself. It is in this folder:', fenced(place.folder ?? '')]
     const body = [
         `\`${name}\` wants to write to a place outside your vault:`,
         fenced(place.landing),
-        place.folder ? 'It gets there through a link in your vault, on the first line, to the folder on the second:' : 'It gets there through this link in your vault:',
-        fenced([place.link, ...(place.folder ? [place.folder] : [])].join('\n')),
+        ...(place.link === undefined ? named : linked),
         ...(showsCommand
             ? [`The command, which runs again${partly ? ', or the rest of it,' : ''} when you allow it:`, fenced(text)]
             : ['The command is not shown, because it is very long or because this inbox is itself outside your vault. It runs again when you allow it.']),

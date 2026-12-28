@@ -536,7 +536,7 @@ Concepts are in the [daemon docs](../daemon/setup.md).
 | `GET /daemon/pages` | none | `DaemonPage[]` | open; none |
 | `POST /daemon/pages` | `{slug, title?, body?, actions?, source?, deliverAt?}` | `{path, slug}` | owner only; invalidates the new page path |
 | `POST /daemon/pages/resolve` | `{path, actionId}` | `{status, alreadyResolved}` | owner only; none |
-| `POST /outside-write` | `{path, landing, replaces, args, cwd, piped?, words, chat?}`: the vault path to write, where the command found that it leads, whether the write replaces the entry there, the command's arguments, folder and piped text, how many of the arguments name the command, and a chat id | `{answer}`: `allow`, `deny`, `waiting` after 90 seconds, `moved` when the path leads somewhere other than `landing`, or `nobody` when no window shows a chat to ask in | owner only; none |
+| `POST /outside-write` | `{path, landing, replaces, args, cwd, piped?, words, chat?}`: the vault path to write, or a whole path when the command names a place outside the vault, where the command found that it leads, whether the write replaces the entry there, the command's arguments, folder and piped text, how many of the arguments name the command, and a chat id | `{answer}`: `allow`, `deny`, `waiting` after 90 seconds, `moved` when the path leads somewhere other than `landing`, or `nobody` when no window shows a chat to ask in | owner only; none |
 | `POST /daemon/pages/reply` | `{path, text}` | `{status, alreadyResolved}` | owner only; none |
 | `POST /daemon/pages/mark-failed` | `{path}` | `{ok: true}` | owner only; none |
 | `POST /daemon/pages/archive` | `{path}` | `{ok: true}` | owner only; none |

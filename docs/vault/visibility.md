@@ -396,16 +396,16 @@ Every `settings` subcommand is in the [CLI reference](../cli/reference.md).
 
 ## When an agent wants to write outside the vault
 
-A link in your vault can lead to a folder you keep elsewhere, or to a file such as `~/.zshrc`. When an agent's `bismuth` command would write, move or delete something through such a link, Bismuth asks you first and shows the exact place. Nothing is written until you say yes.
+A link in your vault can lead to a folder you keep elsewhere, or to a file such as `~/.zshrc`. A command can also name a place outside the vault itself, as with `--out`. When an agent's `bismuth` command would write, move or delete something in such a place, Bismuth asks you first and shows the exact place. Nothing is written until you say yes.
 
-- In a chat, a card names the command, the file it would land in and the link that leads there. The command waits, and runs again on a yes. A command that needs two such places asks for each.
+- In a chat, a card names the command, the file it would land in, and the link that leads there or the folder it is in. The command waits, and runs again on a yes. A command that needs two such places asks for each.
 - When you do not answer within a minute and a half, the command ends and the card stays. A later yes counts for an hour, when the agent runs the same command again.
 - When nobody is there, as in a cron run, the question waits in the [inbox](../daemon/pages.md#when-an-agent-asks-to-write-outside-the-vault). In a vault whose daemon is off, the agent is told what you can run to allow it.
 
 | Answer | Effect |
 |---|---|
 | allow, allow once | That one command writes there, once. |
-| always allow in this folder, always allow this file | Agents in this vault write there without asking. |
+| always allow in this folder, always allow this file | Agents in this vault write there without asking. For a place the command named itself, the folder is the one the file is in. |
 | deny, don't allow | Nothing is written, and the agent is told not to try another way. |
 
 A yes is for the place, not for the link: a link that leads somewhere else later is asked about again. Your home folder as a whole, and the folder Bismuth keeps its own files in, can be allowed only one command at a time.
@@ -415,10 +415,13 @@ What you do yourself, in the app or with `bismuth` in your own terminal, is neve
 ```bash
 bismuth link-writes list
 bismuth link-writes allow Archive      # a link in the vault
+bismuth link-writes allow ~/Downloads  # a folder or file outside it
 bismuth link-writes forget ~/Documents/Archive
 ```
 
-This covers `bismuth` commands and the memory tools. An agent's other tools, such as its shell, are held by its own permission mode and [sandbox](#how-it-works). A file you or the agent names outright for an export (`--out`) is not asked about, unless a link in the vault leads there.
+This covers `bismuth` commands and the memory tools. An agent's other tools, such as its shell, are held by its own permission mode and [sandbox](#how-it-works). A temp folder and `~/Downloads` count as outside too. A session that belongs to no vault works in the folder it names with `--vault`, which cannot be your whole home folder. Anywhere else there is nobody to ask, so the write is refused. An output name that is a link to a vault's `.settings` or `.daemon/processes` is refused in every case, and so is moving or deleting a folder where a vault keeps one of them through a link. While Bismuth's list of your vaults cannot be read, an agent's command writes nothing, in the vault or outside it. To bring a damaged list back, open each of your vaults in Bismuth.
+
+`bismuth import obsidian` copies a folder from anywhere on the disk. For an agent it copies only one whose files the agent may read: by the rules of its own vault, of every vault around or inside that folder and every other vault Bismuth knows, and of the notes there. It copies nothing from Bismuth's own folder on this computer (`~/.bismuth`), nor from the chats Claude Code keeps (`~/.claude/projects`).
 
 ## How it works
 
@@ -542,15 +545,17 @@ An installed `bismuth-mcp` binary is a compiled copy (`core/src/bismuthInstall.t
 `GET /asset` applies the same per-channel filter to the bytes it serves. A native `<img>` or `<video>` element cannot send the owner token header, so the app signs its address with a `sig` query parameter; a signed request is the owner, unless it carries a channel header.
 The check runs on the symlink-resolved path as well as the requested one, so a symlink inside the vault that points at a hidden file is denied like the file itself. A symlink whose target is outside the vault matches no deny entry and is served.
 
-### Writes that a link leads out of the vault
+### Writes that land outside the vault
 
-A process that works for an agent calls `guardOutsideWrites` with the vaults it works in (`agentWriteRoots`), and the code that writes to the vault calls `checkOutsideWrite` (`core/src/outsideWrite.ts`) first, for a move or a delete with every sidecar that goes along. The check follows links as the system does, a link to nothing included, and throws `OUTSIDE_VAULT` when the write would land outside the vault's real folder. A process that works for the person has no guard, so the check does nothing there.
+A process that works for an agent calls `guardOutsideWrites` with the vaults it works in (`agentWriteRoots`), and the code that writes to the vault calls `checkOutsideWrite` (`core/src/outsideWrite.ts`) first, for a move or a delete with every sidecar that goes along. The check follows links as the system does, a link to nothing included, and throws `OUTSIDE_VAULT` when the write would land outside the vault's real folder, whether a link leads there or the path itself does. A path outside is asked about in the first of those vaults. A writer that also keeps Bismuth's own files, such as `writeFileAtomic`, passes `own` and is checked only for paths in a vault. So a command that takes an output path calls `checkOutsideWrite` with it. A process that works for the person has no guard, so the check does nothing there.
 
 - A folder inside a vault, or the far end of a link in one, does not count as a vault when a command names it with `--vault` or `--dir`. In a session that belongs to a vault, a folder that is no vault gets no writes.
 - The check never waits, because a writer may hold the note's lock. `runAsking` (`cli/src/outsideWrite.ts`) catches the refusal, asks, and runs the command again on a yes. When the command had already written something else, it is not run again by itself: the agent is told to look at what was done first.
 - `POST /outside-write` shows the card (`askInChat`), in the chat `BISMUTH_CHAT_ID` names, else in the running chat last written to. It works out the landing itself, and answers `moved` when that is not the one the command found. The card is a `permission` frame of Bismuth's own, so it shows in every permission mode, Bypass included.
 - `fileOutsidePage` files the inbox page and keeps the whole command: its arguments, its folder and what was piped to it. The page has the daemon call `bismuth link-writes run <question>`, which stands for that command, so the agent types none of it again. A command too long to read can only be allowed with its place. `~/.bismuth/outside-writes.json` keeps a hash of the page, and a button on a page that reads otherwise allows nothing. Only a press by the person counts, never a reply the daemon reads or an agent's `page resolve`.
-- The same file keeps the answers: the places always allowed, by vault, a folder with a separator at its end, and each one-time yes under a hash of its command, with all the places it was given for. The next run of the command takes that yes, and puts it back when it stops to ask for another place. A yes given in a chat lasts an hour, one given in the inbox as long as the question. A process that runs many commands, such as the MCP server, takes none. A file that cannot be read allows nothing, and is kept as `outside-writes.json.broken` at the next yes. No agent command may name it.
+- The same file keeps the answers: the places always allowed, by vault, a folder with a separator at its end, and each one-time yes under a hash of its command, with all the places it was given for. The next run of the command takes that yes, also when an always lets it through, and puts it back when it stops to ask for another place. `link-writes forget` drops each unused one for the place. A yes given in a chat lasts an hour, one given in the inbox 90 days. A question lasts as long as its page, so a no there takes back what the page allowed, but not an always that was given elsewhere. A process that runs many commands, such as the MCP server, takes none. A file that cannot be read allows nothing, and is kept as `outside-writes.json.broken` at the next yes. No agent command may name it.
+
+`mayCopyFrom` (`core/src/visibilityCliGate.ts`) decides whether an agent's command may copy a folder, before anything found in it is written or printed, a dry run included. It refuses Bismuth's own machine folder, whatever the vaults hide, and when the rules of a vault cannot be read.
 
 Two gaps are known. A script that leads a link elsewhere between the check and the write can slip past it, and the empty lock files under `.daemon/locks` are not checked.
 

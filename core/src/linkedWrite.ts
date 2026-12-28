@@ -19,6 +19,6 @@ export function guardLinkedWrites(channel: VisibilityChannel, { oneCommand = fal
         // `.settings` is no note a command picks: the few that write it have a check of their own, and it may be a link
         if (rel !== SETTINGS_FILE && (await closedByLink(root, [rel], channel, listOf(root))) !== undefined)
             throw new AppError('NOTE_NOT_VISIBLE', 'refused: a link there leads to files that are off-limits to this agent', 403)
-        checkOutsideWrite(resolve(root, rel), { ahead: true })
+        checkOutsideWrite(resolve(root, rel), { ahead: true, own: true })
     })
 }

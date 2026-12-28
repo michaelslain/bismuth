@@ -1,5 +1,5 @@
 // cli/src/outsideWrite.ts
-// Runs an agent's command, and when a link would have it write outside the vault (core/src/outsideWrite.ts), asks the
+// Runs an agent's command, and when it would write outside the vault (core/src/outsideWrite.ts), asks the
 // person and runs it again on a yes. They answer on a card in the chat the agent runs in. Where nobody sees one, a
 // scheduled run above all, the question waits in the vault's inbox and the command ends.
 import { fileOutsidePage, commandName } from '../../core/src/outsideWritePage'
@@ -15,6 +15,9 @@ import { pipedText, setPipedText } from './stdin'
 const ASK_MS = 100_000
 /** A command that writes to more places than this is left to ask one at a time. */
 const MAX_ASKS = 5
+
+/** How the write leaves the vault, as part of a sentence. */
+const whereTo = ({ path, link }: OutsideWrite) => (link === undefined ? `"${path}" is outside the vault` : `"${link}" is a link that leads outside the vault`)
 
 type Answer = 'allow' | 'deny' | 'waiting' | 'moved' | 'nobody'
 
@@ -56,18 +59,18 @@ async function ask(write: OutsideWrite, command: Command, words: number, channel
 
 /** What the agent is told instead of a result. */
 async function refusal(write: OutsideWrite, answer: Exclude<Answer, 'allow'>, command: Command, name: string, partly: boolean): Promise<string> {
-    const why = `Nothing was written to "${write.path}": "${write.link}" is a link that leads outside the vault, and only the person can allow a write there.`
+    const why = `Nothing was written to "${write.path}": ${whereTo(write)}, and only the person can allow a write there.`
     if (answer === 'deny') return `${why} They said no. Do not try another way.`
     // from here on, what they allowed of it already still counts when it runs again
     if (answer !== 'nobody') keepAllowed(write.vault)
-    if (answer === 'moved') return `${why} The link changed while they were being asked. Run the command again.`
+    if (answer === 'moved') return `${why} Where it leads changed while they were being asked. Run the command again.`
     if (answer === 'waiting') return `${why} They were asked in this chat and have not answered yet. Say so and stop; when they have allowed it, run the same command again.`
     const filed = await fileOutsidePage(write.vault, write, command, name, partly)
     if (filed === 'denied') return `${why} They said no. Do not try another way.`
     keepAllowed(write.vault, { inInbox: true })
     if (filed === 'full') return `${why} Many such questions already wait in the vault's inbox, so this one was not added. Tell them, and run the command again once they have answered.`
     if (filed === 'off') {
-        const way = canAllowAlways(write.place) ? `to run: bismuth link-writes allow '${write.link.replaceAll("'", `'\\''`)}'` : 'to run this command themselves.'
+        const way = canAllowAlways(write.link === undefined ? write.landing : write.place) ? `to run: bismuth link-writes allow '${(write.link ?? write.landing).replaceAll("'", `'\\''`)}'` : 'to run this command themselves.'
         return `${why} Ask them ${way}`
     }
     return `${why} The question waits in the vault's inbox, and the command runs by itself once they allow it. Do not try another way.`
@@ -90,12 +93,12 @@ export async function runAsking(argv: string[], key: string, channel: Visibility
         const { write, partly } = blocked
         // a record the command does without, or one of several notes it names in its result
         if (!failed && !process.exitCode) {
-            console.error(`note: "${write.path}" was left as it is: "${write.link}" is a link that leads outside the vault`)
+            console.error(`note: "${write.path}" was left as it is: ${whereTo(write)}`)
             return
         }
         if (inAgentSandbox())
             throw new Error(
-                `Nothing was written to "${write.path}": "${write.link}" is a link that leads outside the vault, and only the person can allow a write there. ` +
+                `Nothing was written to "${write.path}": ${whereTo(write)}, and only the person can allow a write there. ` +
                     (process.env.BISMUTH_MCP_CHANNEL ? 'Say so and stop.' : 'Run the same command through the bismuth_cli tool, which asks them.'),
             )
         const command = thisCommand(argv)

@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path'
 import { chatToAsk } from '../chatProviders'
 import { askInChat } from '../chatProviders/outsideAsk'
 import { resolveInVault } from '../files'
@@ -10,8 +11,8 @@ import { ownerOnly } from './ownerOnly'
 export default function outsideWriteRoutes(ctx: RouteContext): Record<string, Handler> {
     const { cfg } = ctx
     return {
-        // An agent's `bismuth` command asks the person, in its chat, whether it may write through a link that leads out
-        // of the vault (core/src/outsideWrite.ts). Where the write lands is worked out here. Owner only: the command
+        // An agent's `bismuth` command asks the person, in its chat, whether it may write outside
+        // the vault (core/src/outsideWrite.ts). Where the write lands is worked out here. Owner only: the command
         // asks from outside the agent's sandbox, and an agent that could ask here could fill a chat with cards. Writes
         // nothing in the vault, so it rides the READ table.
         'POST /outside-write': ownerOnly(ctx, async req => {
@@ -22,7 +23,7 @@ export default function outsideWriteRoutes(ctx: RouteContext): Record<string, Ha
                 !Array.isArray(args) || !args.every(a => typeof a === 'string') || (piped !== undefined && typeof piped !== 'string')
             )
                 return error('missing path/landing/args/cwd/words', 400)
-            const write = outsideWriteAt(cfg.vault, resolveInVault(cfg.vault, path), { replaces: b?.replaces === true })
+            const write = outsideWriteAt(cfg.vault, isAbsolute(path) ? path : resolveInVault(cfg.vault, path), { replaces: b?.replaces === true })
             // the person is shown this place, so a yes must not count for another
             if (write?.landing !== landing) return ok({ answer: 'moved' })
             if (isAlwaysAllowed(write.vault, landing)) return ok({ answer: 'allow' })

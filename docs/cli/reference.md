@@ -423,7 +423,7 @@ Turns a note, base, sheet or drawing into a file, and reads a PDF's highlights b
 | `highlights` | `<file.pdf\|file.epub> [--json] [--vault <dir>]` | Prints the text highlighted in a PDF or image, page by page, or the `==marks==` of an epub's transcript, chapter by chapter. Takes the file or its `.draw` sidecar. | no |
 | `highlights migrate` | `<file.pdf> \| --all [--vault <dir>]` | Moves a PDF's sidecar highlights into the PDF. `--all` does every vault PDF whose sidecar has highlights. | no |
 
-`--format` defaults to `md`, or `png` for a `.draw` file. A `.draw` file exports only to `png` or `pdf` and needs no vault. `--theme` defaults to `dark`; any other value fails. `--out` defaults to a name derived from the input (`<file>.png` or `<file>.pdf` for drawings).
+`--format` defaults to `md`, or `png` for a `.draw` file. A `.draw` file exports only to `png` or `pdf` and needs no vault. `--theme` defaults to `dark`; any other value fails. `--out` defaults to a name derived from the input (`<file>.png` or `<file>.pdf` for drawings). An agent's `--out` outside the vault, here and in `render`, `render pdf` and `import obsidian`, [asks you first](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault).
 
 `--mode`, `--cal-start` and `--cal-span` apply to bases. A value outside the listed ones, a date that does not exist or a flag with no value fails the run before anything is written.
 `--no-frontmatter` drops the frontmatter from the output, and `--markdown-syntax` keeps Markdown markers in it.
@@ -594,7 +594,7 @@ Brings notes and cards over from another app. `import obsidian` makes a Bismuth 
 
 It refuses, with exit `1`, a `<folder>` that does not exist or is not a folder, an `--out` inside `<folder>`, and an `--out` that exists and is not empty. An `--out` that holds only Bismuth's own `.settings`, `.daemon`, `.git` or `.DS_Store` (the folder the app's first-run import creates) counts as empty: the command copies into it and writes settings onto its `.settings`.
 
-The report is written beside the new vault as `<out>.conversion-report.md`, never inside it. Its sections, in order, are `Needs a decision`, `Converted`, `Lossy`, `Defaults taken`, `Left as is`, `Validation` and `Inventory`. Each item is a line `- <path>: <detail>` under a `### <area>` heading, and an empty section says `none`.
+The report is written beside the new vault as `<out>.conversion-report.md`, never inside it, except when an agent imports into its own vault: then it is in that vault, under the same name. Its sections, in order, are `Needs a decision`, `Converted`, `Lossy`, `Defaults taken`, `Left as is`, `Validation` and `Inventory`. Each item is a line `- <path>: <detail>` under a `### <area>` heading, and an empty section says `none`.
 
 The command prints `{out, reportPath, counts, validation}`:
 
@@ -612,7 +612,7 @@ bismuth import obsidian ~/vaults/notes --dry-run --pretty
 bismuth import obsidian ~/vaults/notes --out ~/vaults/notes-in-bismuth
 ```
 
-An agent is refused `import obsidian` in a vault that restricts anything, because the visibility gate does not list it.
+An agent is refused `import obsidian` in a vault that restricts anything, because the visibility gate does not list it. In any vault it is refused for a `<folder>` that holds [files the agent may not read](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault). It brings over no `.settings`, `settings.yaml` or `.daemon/processes` of the source, and lists each under `Needs a decision`. Without `--out` the copy goes beside `<folder>`, which is usually outside the vault, so an agent's import asks you first. Into another vault that Bismuth knows, outside the one it works in, an agent's import is refused unless `--vault` names that vault or the command runs in it, and that vault has its `.settings`.
 
 ### import anki
 
@@ -797,8 +797,8 @@ Full-text search and vault-wide find-and-replace. Both share three booleans: `--
 | `links ignore` | `<id> [--json]` | Refuses the fix: the problem leaves the list. | no |
 | `links restore` | `<id> [--json]` | Brings an ignored problem back. | no |
 | `links base` | `[--json]` | Prints the path of the vault's broken and lonely notes base, making it when there is none. | no |
-| `link-writes list` | `[--pretty]` | Lists the places outside the vault where agents may [write through a link](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault). Refused to an agent, like the next two. | no |
-| `link-writes allow` | `<link in the vault>` | Lets agents write to the place that link leads to. | no |
+| `link-writes list` | `[--pretty]` | Lists the places outside the vault where agents may [write](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault). Refused to an agent, like the next two. | no |
+| `link-writes allow` | `<link in the vault \| path outside it>` | Lets agents write to the place that link leads to, or to that folder or file. A path that is not there yet is taken as a file, unless it ends in `/`. | no |
 | `link-writes forget` | `<place>` | Has agents ask again before they write there. | no |
 | `link-writes run` | `<question>` | Runs the command that waits in the [inbox](../daemon/pages.md#when-an-agent-asks-to-write-outside-the-vault) with that question, as it was typed. The daemon calls it after your yes. | no |
 | `replace` | `<query> <replacement> [--scope <path>] [--no-snapshot] [--regex] [--case] [--word]` | Replaces across the vault, or in one note with `--scope`. Both arguments are required; pass `''` as the replacement to delete matches. Prints the result object. | no |

@@ -143,7 +143,8 @@ test('remember and forget in a memory folder that links out of the vault ask the
     delete process.env.BISMUTH_CLI
     guardOutsideWrites(agentWriteRoots([]))
     try {
-        for (const [tool, args] of [['remember', { name: 'new', content: '--x' }], ['forget', { name: 'old' }]] as const) {
+        for (const [tool, args, dir] of [['remember', { name: 'new', content: '--x' }, join(vault, '.daemon', 'memory')], ['forget', { name: 'old' }, out]] as const) {
+            process.env.BISMUTH_MEMORY_DIR = dir
             const result = await callTool(tool, args)
             expect(result.isError, tool).toBe(true)
             expect((result.content[0] as { text: string }).text, tool).toContain('waits in the vault')

@@ -3,8 +3,9 @@ import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync
 import { join } from 'node:path'
 import { createDaemonPage, ONLY_BUTTONS, listDaemonPages, readPageState, resolvePage } from '../src/daemonPages'
 import { outsideWriteAt } from '../src/outsideWrite'
-import { commandLine, fileOutsidePage, shownPath } from '../src/outsideWritePage'
+import { commandLine, fileOutsidePage, outsidePlace, shownPath } from '../src/outsideWritePage'
 import { allowAlways, allowOnce, closeAsk, commandPrint, isAlwaysAllowed, outsideWritesFile, readAsk, takeOnce, type Command } from '../src/outsideWriteStore'
+import { toPosix } from '../src/posixPath'
 import { makeVault, tempDir } from './helpers'
 
 afterEach(() => rmSync(outsideWritesFile(), { force: true }))
@@ -126,6 +127,50 @@ describe('the question in the inbox', () => {
         await file({ ...COMMAND, args: ['jot', 'apples'] })
         await file({ ...COMMAND, args: ['jot', 'pears'] })
         expect([press('apples', 'always'), press('pears', 'always'), press('pears', 'deny'), press('apples', 'deny')]).toEqual([true, true, true, false])
+    })
+
+    test('an always given in the chat stays after the same always on a page and then a no there', async () => {
+        const { vault, out, file, page } = asked()
+        await file()
+        allowAlways(vault, out, true)
+        resolvePage(vault, page().path, 'always', { byPerson: true })
+        writeFileSync(join(vault, '.daemon/pages/.state', `${page().slug}.json`), JSON.stringify({ status: 'failed' }))
+        resolvePage(vault, page().path, 'deny', { byPerson: true })
+        expect(isAlwaysAllowed(vault, join(out, 'x.md'))).toBe(true)
+    })
+
+    test('a question lasts as long as its page, however old, and its no takes back what the page allowed', async () => {
+        const { vault, out, file, page, pagePath } = asked()
+        const agedBy = (days: number) => {
+            const table = JSON.parse(readFileSync(outsideWritesFile(), 'utf8')) as Record<string, { asks: Record<string, { at: number }> }>
+            for (const e of Object.values(table)) for (const a of Object.values(e.asks)) a.at -= days * 24 * 60 * 60 * 1000
+            writeFileSync(outsideWritesFile(), JSON.stringify(table))
+        }
+        await file()
+        const id = page().actions[0]!.allows!
+        agedBy(200)
+        resolvePage(vault, page().path, 'always', { byPerson: true })
+        expect(isAlwaysAllowed(vault, join(out, 'x.md'))).toBe(true)
+        agedBy(200)
+        writeFileSync(join(vault, '.daemon/pages/.state', `${page().slug}.json`), JSON.stringify({ status: 'failed' }))
+        resolvePage(vault, page().path, 'deny', { byPerson: true })
+        expect(isAlwaysAllowed(vault, join(out, 'x.md'))).toBe(false)
+        expect(readAsk(vault, id)).toBeDefined()
+        rmSync(pagePath())
+        expect(readAsk(vault, id)).toBeUndefined()
+    })
+
+    test('a command that names the place itself is asked about without a link, and its yes counts', async () => {
+        const { vault, out, page, pagePath } = asked()
+        const write = outsideWriteAt(vault, join(out, 'x.pdf'))!
+        expect(write).toMatchObject({ path: toPosix(join(out, 'x.pdf')), landing: join(out, 'x.pdf'), place: out, folder: true })
+        expect(outsidePlace(write)).toEqual({ landing: shownPath(join(out, 'x.pdf')), folder: shownPath(out), canAlways: true })
+        await fileOutsidePage(vault, write, COMMAND, 'bismuth export')
+        const text = readFileSync(pagePath(), 'utf8')
+        expect(text).toContain('The command names that place itself')
+        expect(text).not.toContain('a link in your vault')
+        resolvePage(vault, page().path, 'allow', { byPerson: true })
+        expect(takeOnce(vault, PRINT)).toEqual([join(out, 'x.pdf')])
     })
 
     test('an agent cannot press the button', async () => {

@@ -295,7 +295,7 @@ The server answers with `ChatFrame` messages, defined in `core/src/chat/frames.t
 | `user-message` | A past user turn, sent only inside a `history` frame or a session replay; carries persisted images as `data:` URLs, and in a Claude chat the `id` the message was sent under |
 | `tool-use` | `{id, name, kind?, input}`; `name` labels the chip and the optional `kind` (`read`, `edit`, `search`, `execute`, from ACP) picks its icon |
 | `tool-result` | `{id, content, isError}` |
-| `permission` | `{id, toolName, input, outside?}`: asks the user to approve or deny. `outside` is `{landing, link, folder?, canAlways}` when the agent's `bismuth` command would [write outside the vault](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault) |
+| `permission` | `{id, toolName, input, outside?}`: asks the user to approve or deny. `outside` is `{landing, link?, folder?, canAlways}` when the agent's `bismuth` command would [write outside the vault](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault) |
 | `question` | `{id, questions}`: 1 to 4 multiple-choice questions |
 | `result`, `done` | A turn ended (`isError`, `numTurns`, `costUsd`), then fully drained; `done` carries `idle: true` when a reconnect finds no turn running |
 | `subagent` | `{id, agentType, description, status}` with `status` `running`, `done` or `failed`: an upsert keyed by `id`, sent live and inside a `history` frame from the session's log, never in a disk history replay; feeds the subagent list |

@@ -43,9 +43,9 @@ export interface ChatManifest {
 export type OutsidePlace = {
     /** The exact file. */
     landing: string
-    /** The link in the vault that leads there. */
-    link: string
-    /** What the link leads to, when that is a folder the file is in. */
+    /** The link in the vault that leads there. None when the command names the place itself. */
+    link?: string
+    /** What the link leads to, when that is a folder the file is in. Without a link, the folder the file is in. */
     folder?: string
     /** Whether the person may allow every write there at once. */
     canAlways: boolean
@@ -92,7 +92,7 @@ export type ChatFrame =
           id: string
           toolName: string
           input: unknown
-          /** The agent's own `bismuth` command asks to write through a link that leads out of the vault. */
+          /** The agent's own `bismuth` command asks to write outside the vault. */
           outside?: OutsidePlace
       }
     /** Claude called the AskUserQuestion tool — 1-4 multiple-choice questions the USER must answer for

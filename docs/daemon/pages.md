@@ -123,11 +123,11 @@ Pressing a button on a page that is `working`, `done` or `dismissed` does nothin
 
 ## When an agent asks to write outside the vault
 
-A page titled `Allow a write outside your vault?` comes from Bismuth itself. An agent's command would have written through a link that leads out of the vault, and nobody was there to answer a card. The page shows the exact place, the link and the command.
+A page titled `Allow a write outside your vault?` comes from Bismuth itself. An agent's command would have written outside the vault, through a link or to a place it names, and nobody was there to answer a card. The page shows the exact place, the link or the folder, and the command.
 
 - **allow once** runs that command again.
 - **always allow in this folder** also lets later commands write there without asking.
-- **don't allow** does not run the command, and takes back what you allowed on this page before, and a yes you gave the same command for another place.
+- **don't allow** does not run the command, and takes back what you allowed on this page before, and a yes you gave the same command for another place. An always you gave elsewhere, such as in the chat, stays.
 
 Only the buttons count, for a no as much as a yes: a reply in your own words, here or by email, changes nothing and is answered with that. The page shows nothing else of its conversation while it waits, nor why a run failed, because an agent could write there too. A page somebody changed has no allow button. [Agent visibility](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault) has the rest.
 

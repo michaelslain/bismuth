@@ -1,9 +1,9 @@
 // core/src/outsideWriteStore.ts
-// What the person allowed an agent to write through a link that leads out of a vault. It is kept on this machine
+// What the person allowed an agent to write outside a vault. It is kept on this machine
 // and never in the vault, where an agent could write itself an answer: `~/.bismuth/outside-writes.json`, by the
 // vault's real path. A file that is missing or cannot be read allows nothing.
 import { createHash } from 'node:crypto'
-import { closeSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { writeFileAtomicSync } from './atomicWrite'
@@ -11,7 +11,7 @@ import { bismuthHome } from './bismuthHome'
 
 /** A yes to one command given in a chat is for its next run, which comes soon. */
 const SOON_MS = 60 * 60 * 1000
-/** As long as a page may wait in the inbox. */
+/** As long as an answered page may stay in the inbox. */
 const ASK_MS = 90 * 24 * 60 * 60 * 1000
 
 /** A command as it was run, whole, so that it can run again: its arguments, its folder and the text piped to it. */
@@ -87,6 +87,9 @@ function readTable(): Record<string, unknown> {
     }
 }
 
+/** Whether the page a question is on is still there, in the vault whose real path is `vault`. */
+const hasPage = (vault: string, { slug }: OutsideAsk): boolean => existsSync(join(vault, '.daemon', 'pages', `${slug}.md`))
+
 function entryOf(table: Record<string, unknown>, key: string, now: number): Entry {
     const raw = Object.hasOwn(table, key) && isRecord(table[key]) ? table[key] : {}
     const kept = <T>(from: unknown, keep: (v: unknown) => v is T) =>
@@ -94,7 +97,9 @@ function entryOf(table: Record<string, unknown>, key: string, now: number): Entr
     return {
         always: Array.isArray(raw.always) ? raw.always.filter((p): p is string => typeof p === 'string') : [],
         once: kept(raw.once, (v): v is Once => isOnce(v) && v.until > now && v.until <= now + ASK_MS),
-        asks: kept(raw.asks, (v): v is OutsideAsk => isAsk(v) && now - v.at < ASK_MS),
+        // a question lasts as long as its page, whose buttons mean nothing without it, and one that gave an always as
+        // long as that does
+        asks: kept(raw.asks, (v): v is OutsideAsk => isAsk(v) && (now - v.at < ASK_MS || v.gaveAlways === true || hasPage(key, v))),
     }
 }
 
@@ -169,9 +174,11 @@ export function allowedPlaces(vault: string): string[] {
 
 const asFolder = (place: string) => (place.endsWith(sep) ? place : place + sep)
 
+/** Whether the always allowed `place` holds `landing`. */
+const covers = (place: string, landing: string): boolean => (place.endsWith(sep) ? isWithin(landing, resolve(place)) : landing === place)
+
 export function isAlwaysAllowed(vault: string, landing: string): boolean {
-    const covers = (place: string) => (place.endsWith(sep) ? isWithin(landing, resolve(place)) : landing === place)
-    return canAllowAlways(landing) && read(vault).always.some(place => canAllowAlways(resolve(place)) && covers(place))
+    return canAllowAlways(landing) && read(vault).always.some(place => canAllowAlways(resolve(place)) && covers(place, landing))
 }
 
 const sharesPlace = (ask: OutsideAsk, place: string) => resolve(ask.place) === resolve(place)
@@ -185,19 +192,25 @@ function unlinkPages(e: Entry, place: string): void {
 export function allowAlways(vault: string, place: string, folder: boolean, ask?: string): void {
     const kept = folder ? asFolder(place) : place
     change(vault, e => {
-        if (!e.always.includes(kept)) e.always.push(kept)
-        // given anywhere but on a page, no page takes it back
+        const isNew = !e.always.includes(kept)
+        if (isNew) e.always.push(kept)
+        // given anywhere but on a page, no page takes it back, and not one where it is given again
         if (ask === undefined) unlinkPages(e, place)
-        else if (Object.hasOwn(e.asks, ask)) e.asks[ask]!.gaveAlways = true
+        else if (Object.hasOwn(e.asks, ask) && (isNew || Object.values(e.asks).some(a => a.gaveAlways && sharesPlace(a, place)))) e.asks[ask]!.gaveAlways = true
     })
 }
 
-/** Takes `place` back. False when it was not allowed. */
+/** Takes `place` back, with each yes to one command there that is still unused. False when it was not allowed. */
 export function forgetPlace(vault: string, place: string): boolean {
     return change(vault, e => {
         const had = e.always.length
         unlinkPages(e, place)
-        e.always = e.always.filter(p => resolve(p) !== resolve(place))
+        const [taken, left] = [true, false].map(is => e.always.filter(p => (resolve(p) === resolve(place)) === is)) as [string[], string[]]
+        e.always = left
+        for (const [command, once] of Object.entries(e.once)) {
+            once.landings = once.landings.filter(l => !taken.some(p => covers(p, l)))
+            if (once.landings.length === 0) delete e.once[command]
+        }
         return e.always.length < had
     })
 }

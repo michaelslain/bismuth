@@ -246,7 +246,7 @@ They override framework habits, and most violations compile, render and pass tes
 | inbox <-> email bridge, `bismuth daemon email`, `~/.bismuth/email.json` | `docs/daemon/email.md` |
 | the menu bar / tray icon, Bismuth Jots: the system-wide shortcut, its panel window (`app/src-tauri/src/menu_bar.rs`, `app/src/menuBar/`), how a jot is saved, `bismuth jot` | `docs/overview/bismuth-jots.md` |
 | feedback page, `bismuth feedback`, the hosted relay in `services/feedback/` | `docs/overview/feedback.md` |
-| visibility (what agents may read), asking before an agent writes through a link out of the vault (`core/src/outsideWrite.ts`), `bismuth link-writes` | `docs/vault/visibility.md` |
+| visibility (what agents may read), asking before an agent writes outside the vault (`core/src/outsideWrite.ts`), `bismuth link-writes` | `docs/vault/visibility.md` |
 | vault semantic search (notes, PDFs, images, chats), embeddings switch, `bismuth image describe` | `docs/vault/semantic-search.md` |
 | note summaries, `bismuth summary`, `bismuth ask` across digests and notes | `docs/vault/summary-layers.md` |
 | broken links and lonely notes (the `links` source, suggested fixes, accept, refuse, undo), `bismuth links` | `docs/vault/broken-links.md` |

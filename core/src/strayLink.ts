@@ -48,8 +48,14 @@ function followed(path: string): { links: string[]; targets: string[] } {
     return { links, targets }
 }
 
+/** Whether `path` as it is written names one of the {@link AGENT_PROTECTED_PATHS}, or a place in one. */
+export function namesProtected(path: string): boolean {
+    const at = `/${normalizeForCompare(path)}/`
+    return AGENT_PROTECTED_PATHS.some(kept => at.includes(`/${kept}/`))
+}
+
 /** The places that the protected files of the vault at `root` need: where each is, and each link on the way there. */
-const protectedPlaces = (root: string): string[] =>
+export const protectedPlaces = (root: string): string[] =>
     AGENT_PROTECTED_PATHS.map(p => join(root, p)).flatMap(p => [...followed(p).links, leadsTo(p)])
 
 /** The vaults this machine knows that are on the disk. */

@@ -9,6 +9,7 @@ import { readDaemonEnabledSync } from '../../core/src/settings'
 import { holdNote } from '../../core/src/noteWriteLock'
 import { checkOutsideWrite } from '../../core/src/outsideWrite'
 import { closedLinks } from '../../core/src/visibilityCliGate'
+import { agentMemoryDirAllowed } from '../../core/src/visibilityFilter'
 import {
     listNotes,
     writeNote,
@@ -41,10 +42,16 @@ export function resolveVaultRoot(): string | null {
     return findVaultRoot(process.cwd())
 }
 
+/** `dir` as the vault itself names it when it is the memory graph of `vault`, which may be a link. By the place that
+ *  link leads to, a write would pass for one that has nothing to do with the vault, and leave it unasked. */
+export function asMemoryOf(vault: string | null, dir: string): string {
+    return vault && agentMemoryDirAllowed(vault, dir) ? join(vault, '.daemon', 'memory') : dir
+}
+
 /**
  * The active vault's memory dir, or null when the daemon is disabled / not a Bismuth session.
  *
- * BISMUTH_MEMORY_DIR, when already set, is trusted as-is — a trusted caller
+ * BISMUTH_MEMORY_DIR, when already set, is trusted — a trusted caller
  * (core/src/terminal.ts for an in-app terminal tab, or the daemon's own session wiring)
  * already checked daemon.enabled before setting it. Otherwise we resolve the vault ourselves
  * (resolveVaultRoot: BISMUTH_VAULT, else the cwd walked up to a `.settings` file) and check
@@ -57,8 +64,8 @@ export function resolveVaultRoot(): string | null {
  * though the daemon IS enabled for the vault the user is actually working in.
  */
 export function memoryDir(): string | null {
-    if (process.env.BISMUTH_MEMORY_DIR) return process.env.BISMUTH_MEMORY_DIR
     const vault = resolveVaultRoot()
+    if (process.env.BISMUTH_MEMORY_DIR) return asMemoryOf(vault, process.env.BISMUTH_MEMORY_DIR)
     return vault ? memoryDirFor(vault) : null
 }
 
@@ -107,7 +114,7 @@ function vaultOf(dir: string): string | null {
 async function holdMemoryNote<T>(dir: string, path: string, work: () => Promise<T>, removes = false): Promise<T> {
     const given = resolve(dir)
     // before the folder and its locks are made, and by the vault's own path: the holds below go by the real one
-    checkOutsideWrite(resolve(path), { replaces: removes, ahead: true })
+    checkOutsideWrite(resolve(path), { replaces: removes, ahead: true, own: true })
     // A folder that is not there yet has no real path, and would lock under two names at once.
     await mkdir(given, { recursive: true })
     const real = await realpath(given).catch(() => given)

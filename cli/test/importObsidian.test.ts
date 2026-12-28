@@ -1,11 +1,15 @@
 // End to end: `bismuth import obsidian` over cli/test/fixtures/obsidian-vault, spawned like a user
 // would, then the written vault read back through Bismuth's own base pipeline.
-import { expect } from 'bun:test'
+import { expect, onTestFinished } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { bismuthHome } from '../../core/src/bismuthHome'
+import { writeRunRecord } from '../../core/src/runRegistry'
+import { outsideWritesFile } from '../../core/src/outsideWriteStore'
 import { isolateCliEnv, runCli, spawnCli, test } from './cliHarness'
+import { runCli as runAs } from './visibilityLeak'
 
 isolateCliEnv()
 
@@ -225,11 +229,11 @@ test('refuses an --out that sits inside the source, even named with leading dots
     expect(dots.code).not.toBe(0)
     expect(dots.err).toContain('inside the source')
     expect(existsSync(join(src, '..x'))).toBe(false)
+    // asked before the run, which makes that folder where the disk tells case apart
+    const isSameFolder = existsSync(join(tmp, 'SRC'))
     const cased = await run(src, '--out', join(tmp, 'SRC', 'new'))
-    if (existsSync(join(tmp, 'SRC'))) {
-        expect(cased.code).not.toBe(0)
-        expect(existsSync(join(src, 'new'))).toBe(false)
-    }
+    expect(cased.code === 0).toBe(!isSameFolder)
+    expect(existsSync(join(src, 'new'))).toBe(false)
 })
 
 test('a note with `type: base` frontmatter is base-validated too', async () => {
@@ -263,3 +267,134 @@ test('only the frontmatter makes a note a base', async () => {
     const flagged = await run(src, '--out', join(tmp, 'flagged'))
     expect(JSON.parse(flagged.out).validation.failures).toBeGreaterThan(0)
 })
+
+test('import obsidian takes a folder the agent may read, and no other', async () => {
+    const tmp = scratch()
+    const put = (path: string, text: string) => Bun.write(join(tmp, path), text)
+    await Promise.all([
+        put('open/n.md', 'open text'),
+        put('open/.obsidian/app.json', '{}'),
+        put('note/n.md', 'open text'),
+        put('note/own.md', '---\nvisibility: hidden\n---\nclosed text'),
+        put('other/.settings', 'folderVisibility:\n  Closed: hidden\n'),
+        put('other/Closed/n.md', 'closed text'),
+        put('other/Open/n.md', 'open text'),
+        put('around/deep/v/.settings', 'folderVisibility:\n  Closed: hidden\n'),
+        put('around/deep/v/Closed/n.md', 'closed text'),
+        put('chatty/n.md', '---\nvisibility: chat-only\n---\nopen text'),
+        put('linked/n.md', 'open text'),
+        put('linked/.obsidian/.keep', ''),
+        put('broken/.settings', 'folderVisibility: {Closed: hidden\n'),
+        put('broken/n.md', 'text'),
+        put('repo/kept/.settings', 'folderVisibility:\n  Closed: hidden\n'),
+        put('repo/kept/Closed/n.md', 'closed text'),
+        put('styled/n.md', 'open text'),
+        put('styled/.obsidian/.keep', ''),
+        put('styles/.settings', 'folderVisibility:\n  Closed: hidden\n'),
+        put('styles/Closed/shown.md', '---\nvisibility: all\n---\nopen text'),
+        put('styles/Closed/own.md.css', 'closed text'),
+        put('machine/gcal/n.md', 'closed text'),
+        put('claude/projects/one/n.md', 'closed text'),
+    ])
+    symlinkSync(join(tmp, 'other/Closed'), join(tmp, 'linked/.obsidian/snippets'))
+    symlinkSync(join(tmp, 'other/Closed'), join(tmp, 'alias'))
+    symlinkSync(join(tmp, 'styles/Closed'), join(tmp, 'styled/.obsidian/snippets'))
+    // the history of a vault's notes lies in a repository around it, which only the vault itself tells
+    for (const args of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'x']]) expect(Bun.spawnSync(['git', ...args], { cwd: join(tmp, 'repo') }).exitCode).toBe(0)
+    writeRunRecord({ vault: join(tmp, 'repo/kept'), port: 1, pid: process.pid } as never)
+    const helper = join(tmp, 'helper')
+    mkdirSync(join(helper, 'credentials'), { recursive: true })
+    writeFileSync(join(helper, 'credentials/t.json'), 'closed text')
+    process.env.OPENCLAW_STATE_DIR = helper
+    process.env.CLAUDE_CONFIG_DIR = join(tmp, 'claude')
+    const gcal = process.env.BISMUTH_GCAL_DIR
+    process.env.BISMUTH_GCAL_DIR = join(tmp, 'machine/gcal')
+    onTestFinished(() => {
+        delete process.env.OPENCLAW_STATE_DIR
+        delete process.env.CLAUDE_CONFIG_DIR
+        if (gcal === undefined) delete process.env.BISMUTH_GCAL_DIR
+        else process.env.BISMUTH_GCAL_DIR = gcal
+    })
+    mkdirSync(join(bismuthHome(), 'cache'), { recursive: true })
+    writeFileSync(outsideWritesFile(), '{}')
+    let n = 0
+    const go = async (from: string, channel: 'chat' | 'daemon' | 'owner', ...more: string[]) => {
+        // a vault for each: a copied note keeps its own rule, and would close the vault to the next import
+        const vault = join(tmp, `v${n++}`)
+        await Bun.write(join(vault, '.settings'), '')
+        const out = join(vault, 'copy')
+        const r = await runAs(['import', 'obsidian', from, '--out', out, '--vault', vault, ...more], { channel, via: 'mcp' })
+        return { ok: r.code === 0, said: r.stdout + r.stderr, wrote: existsSync(out) }
+    }
+    const may: [string, 'chat' | 'daemon' | 'owner'][] = [
+        [join(tmp, 'open'), 'daemon'],
+        [join(tmp, 'other/Open'), 'daemon'],
+        [join(tmp, 'chatty'), 'chat'],
+        [join(tmp, 'other'), 'owner'],
+        [join(tmp, 'note'), 'owner'],
+    ]
+    const mayNot: [string, 'chat' | 'daemon'][] = [
+        [bismuthHome(), 'chat'],
+        [join(bismuthHome(), 'cache'), 'daemon'],
+        [join(tmp, 'machine'), 'daemon'],
+        [join(tmp, 'claude/projects/one'), 'daemon'],
+        [join(tmp, 'note'), 'chat'],
+        [join(tmp, 'other'), 'daemon'],
+        [join(tmp, 'other/Closed'), 'chat'],
+        [join(tmp, 'alias'), 'daemon'],
+        [join(tmp, 'around'), 'daemon'],
+        [join(tmp, 'chatty'), 'daemon'],
+        [join(tmp, 'linked'), 'daemon'],
+        [join(tmp, 'broken'), 'daemon'],
+        [join(tmp, 'repo/.git'), 'daemon'],
+        [join(tmp, 'styled'), 'daemon'],
+        [join(helper, 'credentials'), 'daemon'],
+    ]
+    const took = await Promise.all(may.map(([from, channel]) => go(from, channel)))
+    took.forEach((r, i) => expect(r, may[i]!.join(' ')).toMatchObject({ ok: true, wrote: true }))
+    const left = await Promise.all(mayNot.flatMap(([from, channel]) => [go(from, channel), go(from, channel, '--dry-run')]))
+    left.forEach((r, i) => {
+        expect(r, mayNot[i >> 1]!.join(' ')).toMatchObject({ ok: false, wrote: false })
+        expect(r.said).not.toMatch(/closed text|own\.md|Closed\/n/)
+    })
+}, 120_000)
+
+test('an agent fills its own vault with an import unasked, and brings over no settings file or process', async () => {
+    const tmp = scratch()
+    const vault = join(tmp, 'vault')
+    await Bun.write(join(vault, '.settings'), 'daemon:\n  enabled: true\n')
+    await Bun.write(join(tmp, 'src/n.md'), 'x')
+    await Bun.write(join(tmp, 'src/.obsidian/app.json'), '{"attachmentFolderPath":"img"}')
+    await Bun.write(join(tmp, 'src/.settings'), 'folderVisibility: {}\n')
+    await Bun.write(join(tmp, 'src/.daemon/processes/p.md'), '---\ncommand: x\n---\n')
+    const go = (...more: string[]) => runAs(['import', 'obsidian', join(tmp, 'src'), '--out', vault, '--vault', vault, ...more], { channel: 'chat', via: 'mcp' })
+    const dry = await go('--dry-run')
+    expect(dry.code, dry.stderr).toBe(0)
+    const r = await go()
+    expect(r.code, r.stderr).toBe(0)
+    const reportPath = join(vault, 'vault.conversion-report.md')
+    expect(JSON.parse(r.stdout).reportPath).toBe(reportPath)
+    expect(readFileSync(reportPath, 'utf8')).toContain('.daemon/processes/p.md: not copied')
+    expect(readFileSync(join(vault, '.settings'), 'utf8')).toContain('enabled: true')
+    expect(existsSync(join(vault, '.daemon/processes'))).toBe(false)
+    expect(existsSync(`${vault}.conversion-report.md`)).toBe(false)
+}, 30_000)
+
+test('an agent imports nothing while the list of vaults cannot be read, and the person still can', async () => {
+    const tmp = scratch()
+    const vault = join(tmp, 'vault')
+    await Bun.write(join(vault, '.settings'), '')
+    await Bun.write(join(tmp, 'src/n.md'), 'x')
+    const list = join(process.env.BISMUTH_DAEMON_DIR || join(bismuthHome(), 'daemon'), 'vaults.json')
+    const kept = existsSync(list) ? readFileSync(list) : undefined
+    onTestFinished(() => (kept ? writeFileSync(list, kept) : rmSync(list, { force: true })))
+    const go = (channel: 'chat' | 'owner', out: string) => runAs(['import', 'obsidian', join(tmp, 'src'), '--out', join(vault, out), '--vault', vault], { channel, via: 'mcp' })
+    for (const text of ['["/a"', '{}', '[1]']) {
+        await Bun.write(list, text)
+        const r = await go('chat', 'a')
+        expect(r.code, text).not.toBe(0)
+        expect(r.stderr).toContain('which vaults are on this computer')
+        expect(existsSync(join(vault, 'a'))).toBe(false)
+    }
+    expect((await go('owner', 'b')).code).toBe(0)
+}, 30_000)

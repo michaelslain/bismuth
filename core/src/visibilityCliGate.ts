@@ -73,9 +73,12 @@
 //    restricted folder (`move "Vault Hidden" Pub`, `delete "Vault Hidden"`).
 //  - Channel is the strictest of both env signals (see {@link gateChannel}).
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { realpathLoose } from './realPath'
-import { outsideWritesFile } from './outsideWriteStore'
+import { bismuthHome } from './bismuthHome'
+import { claudeConfigDir } from './claudeSettings'
+import { canAllowAlways, outsideWritesFile } from './outsideWriteStore'
 import { readRunRecords } from './runRegistry'
 import { findVaultRoot } from './findVaultRoot'
 import {
@@ -84,6 +87,7 @@ import {
     closedPlaces,
     closedWorktrees,
     findDeniedEntry,
+    helperSecretPaths,
     hiddenCounts,
     hidesAnything,
     isNoteEntry,
@@ -104,6 +108,7 @@ import { leadsToProtected } from './strayLink'
 import { LEGACY_SETTINGS_FILE, SETTINGS_FILE } from './settings'
 import { readFolderVisibilityResult } from './folderVisibility'
 import { nameFoldFor } from './diskNames'
+import { readRegisteredVaultRoots } from './vaultRegistry'
 
 /** Which channel this MCP server is serving, from `BISMUTH_MCP_CHANNEL`.
  *
@@ -804,8 +809,8 @@ export function agentWriteRoots(args: string[], env: Record<string, string | und
         if (vaults.some(v => isInFolder(r, v))) continue
         const around = isVault(r) ? r : findVaultRoot(dirname(r))
         if (around) vaults.push(resolve(around))
-        // a session that belongs to no vault works in the folder it names
-        else if (!isAgentTied) vaults.push(r)
+        // a session that belongs to no vault works in the folder it names, but not in the whole home folder
+        else if (!isAgentTied && canAllowAlways(r)) vaults.push(r)
     }
     return { vaults, others: named.filter(r => !vaults.some(v => isInFolder(r, v))) }
 }
@@ -952,6 +957,48 @@ export async function closedLinks(
 /** The first of {@link closedLinks}. */
 export async function closedByLink(...args: Parameters<typeof closedLinks>): Promise<string | undefined> {
     return (await closedLinks(...args))[0]
+}
+
+/**
+ * Whether a command of an agent on `channel` may take `files`, whole paths found in `folder`, out of it: the CLI's part
+ * where a command copies a folder from anywhere on the disk. False when `folder` holds, or lies in, Bismuth's own
+ * machine folder, the chats Claude Code keeps or another agent's secrets, and when one of the files is closed by `folder` itself or by a vault that
+ * has to do with it: one the command answers for, one around the files, one inside `folder`, or one Bismuth knows,
+ * whose git history and past chats lie elsewhere. Throws when that cannot be told.
+ */
+export async function mayCopyFrom(folder: string, files: string[], channel: VisibilityChannel, args: string[] = process.argv.slice(2)): Promise<boolean> {
+    const source = realpathSync(folder)
+    const reals = [...new Set([source, ...files.map(f => leadsTo(resolve(f)))])]
+    // the session's own vault may lie in the folder of another agent
+    const own = process.env.BISMUTH_VAULT && realOrResolved(process.env.BISMUTH_VAULT)
+    const kept = [bismuthHome(), join(claudeConfigDir(), 'projects'), join(homedir(), '.claude/projects'), ...machineDenyPaths(), ...helperSecretPaths(homedir(), process.env, own && isInFolder(source, own) ? own : undefined)].map(place)
+    const isUnder = (path: string, dir: string) => path === dir || path.startsWith(dir.endsWith('/') ? dir : `${dir}/`)
+    const at = place(source)
+    if (kept.some(k => isUnder(k, at)) || reals.some(r => kept.some(k => isUnder(normalizeForCompare(r), k)))) return false
+
+    let registered: string[]
+    try {
+        registered = readRegisteredVaultRoots()
+    } catch (e) {
+        throw new Error(`cannot tell which vaults are on this computer, so nothing was copied: ${e instanceof Error ? e.message : String(e)}`)
+    }
+    const known = [...registered, ...readRunRecords().map(r => r.vault)].filter(v => existsSync(v))
+    const vaults = new Set([source, ...[...agentVaults(args), ...known].map(realOrResolved)])
+    const seen = new Set<string>()
+    for (const from of reals)
+        for (let dir = from; !seen.has(dir); dir = dirname(dir)) {
+            seen.add(dir)
+            if (hasSettingsFile(dir)) vaults.add(dir)
+        }
+    for (const vault of vaults) {
+        const entries = await buildDenyPaths(vault, channel).catch((e: unknown) => {
+            throw new Error(`cannot tell what the vault ${vault} hides: ${e instanceof Error ? e.message : String(e)}`)
+        })
+        if (!hidesAnything(entries) && !(await rulesHideAFolder(vault, channel))) continue
+        const isShut = await shutBy(entries, vault, channel)
+        if (reals.some(r => findDeniedEntry(entries, r) !== undefined || isShut(r))) return false
+    }
+    return true
 }
 
 /** Where the commands that take no path from the vault read and write by themselves, by command. `.daemon/processes`

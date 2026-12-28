@@ -24,6 +24,7 @@ test('POST /outside-write answers the owner alone, and only for the place the co
         expect(await answer(asks)).toBe('nobody')
         allowAlways(realpathSync(vault), out, true)
         expect(await answer(asks)).toBe('allow')
+        expect(await answer({ ...asks, path: join(out, 'x.md') })).toBe('allow')
         expect(await answer({ ...asks, landing: join(out, 'y.md') })).toBe('moved')
         expect(await answer({ ...asks, path: 'a.md', landing: join(realpathSync(vault), 'a.md') })).toBe('moved')
     } finally {

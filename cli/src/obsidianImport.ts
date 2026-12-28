@@ -4,7 +4,6 @@
 import {
     copyFileSync,
     existsSync,
-    lstatSync,
     mkdirSync,
     readdirSync,
     mkdtempSync,
@@ -18,7 +17,9 @@ import {
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fail } from './args'
-import { checkOutsideWrite, fillFolder } from '../../core/src/outsideWrite'
+import { checkOffLimits, checkOutsideWrite, fillFolder, wouldLeave } from '../../core/src/outsideWrite'
+import { namesProtected } from '../../core/src/strayLink'
+import { cliGateChannel, mayCopyFrom } from '../../core/src/visibilityCliGate'
 import { todayISO } from '../../core/src/dates'
 import { validateBaseText } from './baseValidate'
 import { isBaseText } from '../../core/src/bases/baseFile'
@@ -56,8 +57,6 @@ const SEED_ENTRIES = new Set(['.settings', '.daemon', '.git', '.DS_Store'])
 const SKIP_TOP = new Set(['.obsidian', '.trash', '.git'])
 const isText = (p: string) => p.endsWith('.md') || p.endsWith('.base')
 
-const isLink = (p: string) => lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() === true
-
 /** Real path of `p`, or of its nearest existing parent plus the rest, so a not-yet-created out folder
  *  is compared by where it will really be (symlinks and letter case resolved). */
 function realPathOfPlanned(p: string): string {
@@ -84,7 +83,8 @@ function walk(root: string, symlinks: string[], dir = ''): string[] {
     return out.sort()
 }
 
-function readJson(path: string): Record<string, unknown> | null {
+function readJson(path: string, opened: string[]): Record<string, unknown> | null {
+    opened.push(path)
     try {
         const v = JSON.parse(readFileSync(path, 'utf8'))
         return v && typeof v === 'object' && !Array.isArray(v) ? v : null
@@ -93,8 +93,12 @@ function readJson(path: string): Record<string, unknown> | null {
     }
 }
 
-function readObsidianConfig(src: string): ObsidianConfig {
+/** `opened` gets each path read, which a link may lead anywhere. */
+function readObsidianConfig(src: string, opened: string[]): ObsidianConfig {
     const dir = join(src, '.obsidian')
+    const snippets = join(dir, 'snippets')
+    opened.push(join(dir, 'community-plugins.json'), snippets)
+    if (existsSync(snippets)) opened.push(...readdirSync(snippets).map(f => join(snippets, f)))
     const present = existsSync(dir)
     let plugins: string[] = []
     try {
@@ -105,16 +109,16 @@ function readObsidianConfig(src: string): ObsidianConfig {
     }
     const pluginData: Record<string, unknown> = {}
     for (const id of plugins) {
-        const d = readJson(join(dir, 'plugins', id, 'data.json'))
+        const d = readJson(join(dir, 'plugins', id, 'data.json'), opened)
         if (d) pluginData[id] = d
     }
     return {
         present,
         plugins,
-        app: readJson(join(dir, 'app.json')),
-        dailyNotes: readJson(join(dir, 'daily-notes.json')),
-        templates: readJson(join(dir, 'templates.json')),
-        appearance: readJson(join(dir, 'appearance.json')),
+        app: readJson(join(dir, 'app.json'), opened),
+        dailyNotes: readJson(join(dir, 'daily-notes.json'), opened),
+        templates: readJson(join(dir, 'templates.json'), opened),
+        appearance: readJson(join(dir, 'appearance.json'), opened),
         pluginData,
     }
 }
@@ -148,9 +152,22 @@ export async function importObsidian(
     const push = (section: ReportSection, area: ReportItem['area'], path: string, detail: string) =>
         items.push({ section, area, path, detail })
 
+    const channel = cliGateChannel()
+
     // read
     const symlinks: string[] = []
-    const srcFiles = walk(src, symlinks)
+    let srcFiles = walk(src, symlinks)
+    const configFiles: string[] = []
+    const config = readObsidianConfig(src, configFiles)
+    // before anything found there is copied or named, in a dry run too
+    if (channel && !(await mayCopyFrom(src, [...srcFiles.map(p => join(src, p)), ...configFiles], channel)))
+        fail(`refused: ${src} holds files that are off-limits to AI sessions. Ask the person to run the import themselves`)
+    if (channel) {
+        // an agent may write none of these: they decide what is hidden, or are commands the daemon runs
+        for (const p of srcFiles.filter(namesProtected))
+            push('decide', 'settings', p, 'not copied: only the person can bring over a settings file or a process definition. Ask them to copy it by hand')
+        srcFiles = srcFiles.filter(p => !namesProtected(p))
+    }
     for (const l of symlinks)
         push('decide', 'syntax', l, `symbolic link not copied; copy what it points to into the vault by hand: "${l}"`)
     if (existsSync(join(src, '.git')))
@@ -165,7 +182,6 @@ export async function importObsidian(
         files.set(p, text)
     }
     const binaries = srcFiles.filter(p => !isText(p))
-    const config = readObsidianConfig(src)
     const ctxOf = (): ImportContext => ({
         config,
         allPaths: [...binaries, ...files.keys()].sort(),
@@ -208,16 +224,21 @@ export async function importObsidian(
 
     // write the copy (a dry run writes only the text files and `.settings` to a scratch dir that is
     // deleted after validation)
-    const reportPath = `${out}.conversion-report.md`
-    // the folder as a whole, each file that a link already in it would lead elsewhere, and the report beside it
+    // beside the copy, or in it where an agent fills its own vault: beside it would be outside
+    const beside = `${out}.conversion-report.md`
+    const within = join(out, basename(beside))
+    const reportPath = !opts.dryRun && !wouldLeave(out) && wouldLeave(beside) && !existsSync(within) && !srcFiles.includes(basename(beside)) ? within : beside
+    // the folder as a whole, then each file, which a link already in it could lead elsewhere, and the report beside it
     if (!opts.dryRun) {
         // a settings write may also turn the dream cron on, in these
         const settings = ['.settings', '.daemon/crons/dream.md', '.daemon/crons/.seed-enabled.json']
-        const linked = [...settings, ...binaries, ...files.keys()].filter(p => p.split('/').some((_, i, names) => isLink(join(out, ...names.slice(0, i + 1)))))
-        checkOutsideWrite([out, ...linked.map(p => join(out, p)), reportPath], { ahead: true })
+        checkOffLimits(settings.map(p => join(out, p)))
+        checkOutsideWrite(out, { ahead: true })
         fillFolder(out)
+        checkOutsideWrite([...[...settings, ...binaries, ...files.keys()].map(p => join(out, p)), reportPath], { ahead: true })
     }
     const target = opts.dryRun ? mkdtempSync(join(tmpdir(), 'bismuth-import-dry-')) : out
+    if (opts.dryRun) fillFolder(target)
     const keepDate = (p: string, from: string) => {
         try {
             const st = statSync(join(src, from))

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { bismuthHome } from '../src/bismuthHome'
 import { deleteEntry, moveEntry, writeNote } from '../src/files'
 import { appendJot } from '../src/jot'
-import { blockedWrite, checkOutsideWrite, guardOutsideWrites, mayWriteAt, outsideWriteAt, settleBlockedWrite, unguardOutsideWrites } from '../src/outsideWrite'
+import { blockedWrite, checkOutsideWrite, fillFolder, guardOutsideWrites, mayWriteAt, outsideWriteAt, settleBlockedWrite, unguardOutsideWrites } from '../src/outsideWrite'
 import { allowAlways, allowedPlaces, allowOnce, canAllowAlways, commandPrint, forgetPlace, isAlwaysAllowed, outsideWritesFile, takeOnce } from '../src/outsideWriteStore'
 import { makeVault, tempDir } from './helpers'
 
@@ -56,6 +56,69 @@ describe('outsideWriteAt', () => {
         symlinkSync('b', join(vault, 'a'))
         symlinkSync('a', join(vault, 'b'))
         expect(() => outsideWriteAt(vault, 'a/x.md')).toThrow('circle')
+    })
+})
+
+describe('another vault this machine knows', () => {
+    const daemonDir = process.env.BISMUTH_DAEMON_DIR
+    afterEach(() => {
+        if (daemonDir === undefined) delete process.env.BISMUTH_DAEMON_DIR
+        else process.env.BISMUTH_DAEMON_DIR = daemonDir
+    })
+
+    test('what decides what it hides is off-limits under any name, whatever the person allowed', () => {
+        process.env.BISMUTH_DAEMON_DIR = tempDir('daemon-')
+        const vault = realpathSync(makeVault({ 'a.md': 'a' }))
+        const other = realpathSync(makeVault({ 'b.md': 'b', 'rules.txt': '' }))
+        symlinkSync('rules.txt', join(other, '.settings'))
+        writeFileSync(join(process.env.BISMUTH_DAEMON_DIR, 'vaults.json'), JSON.stringify([vault, other]))
+        allowAlways(vault, other, true)
+        guardOutsideWrites({ vaults: [vault] })
+        for (const p of ['.settings', 'rules.txt', '.daemon/processes/x.md']) expect(() => checkOutsideWrite(join(other, p)), p).toThrow('off-limits')
+        expect(() => checkOutsideWrite(join(other, 'b.md'))).not.toThrow()
+    })
+
+    test('its files are off-limits also where it keeps them in the vault of the agent', () => {
+        process.env.BISMUTH_DAEMON_DIR = tempDir('daemon-')
+        const vault = realpathSync(makeVault({ 'shared/rules.txt': '', 'shared/procs/a.md': '', 'sub/rules.txt': '' }))
+        const other = realpathSync(makeVault({ 'b.md': 'b' }))
+        mkdirSync(join(other, '.daemon'))
+        symlinkSync(join(vault, 'shared/procs'), join(other, '.daemon/processes'))
+        symlinkSync(join(vault, 'shared/rules.txt'), join(other, '.settings'))
+        symlinkSync('rules.txt', join(vault, 'sub/.settings'))
+        writeFileSync(join(process.env.BISMUTH_DAEMON_DIR, 'vaults.json'), JSON.stringify([vault, other, join(vault, 'sub')]))
+        guardOutsideWrites({ vaults: [vault] })
+        for (const p of ['shared/rules.txt', 'shared/procs/new.md', 'sub/rules.txt']) expect(() => checkOutsideWrite(join(vault, p)), p).toThrow('off-limits')
+        expect(() => checkOutsideWrite(join(vault, 'shared/a.md'))).not.toThrow()
+        // moved or deleted with the folder it is in; a vault in the vault may go as a whole
+        expect(() => checkOutsideWrite(join(vault, 'shared'), { replaces: true })).toThrow('off-limits')
+        expect(() => checkOutsideWrite(join(vault, 'sub'), { replaces: true })).not.toThrow()
+    })
+
+    test('a folder that holds what the vault of the agent goes by is neither moved nor deleted, at any link of a chain', () => {
+        const vault = realpathSync(makeVault({ 'shared/rules.txt': '', 'mid/n.md': '', 'free/n.md': '' }))
+        symlinkSync('mid/link', join(vault, '.settings'))
+        symlinkSync('../shared/rules.txt', join(vault, 'mid/link'))
+        guardOutsideWrites({ vaults: [vault] })
+        for (const p of ['shared', 'mid']) {
+            expect(() => deleteEntry(vault, p), p).toThrow('off-limits')
+            expect(() => moveEntry(vault, p, 'old'), p).toThrow('off-limits')
+        }
+        expect(() => moveEntry(vault, 'free', 'old')).not.toThrow()
+        expect(existsSync(join(vault, 'old/n.md'))).toBe(true)
+    })
+
+    test('no agent writes while the list of vaults cannot be read', () => {
+        process.env.BISMUTH_DAEMON_DIR = tempDir('daemon-')
+        writeFileSync(join(process.env.BISMUTH_DAEMON_DIR, 'vaults.json'), '{')
+        const vault = realpathSync(makeVault({ 'a.md': 'a' }))
+        const out = outsideDir()
+        allowAlways(vault, out, true)
+        guardOutsideWrites({ vaults: [vault] })
+        expect(() => checkOutsideWrite(join(out, 'x.md'))).toThrow('cannot tell which')
+        expect(() => checkOutsideWrite(join(vault, 'a.md'))).toThrow('cannot tell which')
+        unguardOutsideWrites()
+        expect(() => checkOutsideWrite(join(vault, 'a.md'))).not.toThrow()
     })
 })
 
@@ -141,6 +204,45 @@ describe('a process that works for an agent', () => {
         expect(existsSync(join(vault, '.daemon/pages/.triggers/id'))).toBe(true)
     })
 
+    test('a place outside that is named itself is asked about, and not one that a link brings back in', () => {
+        const { vault, out } = linked()
+        const named = join(out, 'x.pdf')
+        const refused = (path: string, opts = {}) => () => checkOutsideWrite(path, opts)
+        expect(refused(named)).not.toThrow()
+        guardOutsideWrites({ vaults: [vault] })
+        expect(refused(join(vault, 'a.md'))).not.toThrow()
+        expect(blockedWrite()).toBeUndefined()
+        expect(refused(named)).toThrow('is outside the vault, and only the person')
+        expect(blockedWrite()).toMatchObject({ write: { landing: named, place: out }, partly: true })
+        expect(blockedWrite()!.write.link).toBeUndefined()
+        settleBlockedWrite(true)
+        expect(refused(named)).not.toThrow()
+        // the link in that folder leads elsewhere, or back into the vault
+        const other = outsideDir()
+        symlinkSync(join(other, 'y'), join(out, 'on'))
+        symlinkSync(join(vault, 'a.md'), join(out, 'back'))
+        expect(outsideWriteAt(vault, join(out, 'on'))!.landing).toBe(join(other, 'y'))
+        expect(refused(join(out, 'back'))).not.toThrow()
+        expect(refused(join(out, 'back'), { replaces: true })).toThrow('outside the vault')
+        // Bismuth's own files, which no command names
+        expect(refused(join(other, 'store'), { own: true })).not.toThrow()
+        expect(mayWriteAt(join(other, 'store'))).toBe(true)
+    })
+
+    test('a place outside that the command names and fills is asked about once', () => {
+        const { vault, out } = linked()
+        guardOutsideWrites({ vaults: [vault] })
+        fillFolder(join(out, 'copy'))
+        expect(() => checkOutsideWrite(join(out, 'copy/a/b.md'))).not.toThrow()
+        expect(() => checkOutsideWrite(join(out, 'copy-2/b.md'))).toThrow('outside the vault')
+    })
+
+    test('an agent of no vault has nobody to ask, so it writes nowhere outside', () => {
+        guardOutsideWrites({ vaults: [] })
+        expect(() => checkOutsideWrite(join(outsideDir(), 'x'))).toThrow('they can run this command themselves')
+        expect(blockedWrite()).toBeUndefined()
+    })
+
     test('a record the app can do without asks nobody', () => {
         const { vault } = linked()
         guardOutsideWrites({ vaults: [vault] })
@@ -204,6 +306,25 @@ describe('what the person allowed', () => {
         expect(allowedPlaces(vault)).toEqual([`${out}/`])
         expect(forgetPlace(vault, out)).toBe(true)
         expect(isAlwaysAllowed(vault, join(out, 'x.md'))).toBe(false)
+    })
+
+    test('a yes to one run is used up by that run under an always, and is gone when the place is forgotten', () => {
+        const vault = makeVault({})
+        const [out, other] = [outsideDir(), outsideDir()]
+        const print = commandPrint(JOT)
+        const run = (path: string) => {
+            guardOutsideWrites({ vaults: [vault] }, () => JOT)
+            checkOutsideWrite(path)
+        }
+        allowOnce(vault, print, [join(out, 'x')])
+        allowAlways(vault, out, true)
+        run(join(out, 'x'))
+        expect(takeOnce(vault, print)).toEqual([])
+        allowOnce(vault, print, [join(out, 'x'), join(other, 'x')])
+        forgetPlace(vault, out)
+        expect(() => run(join(out, 'x'))).toThrow('outside the vault')
+        allowOnce(vault, print, [join(other, 'x')])
+        run(join(other, 'x'))
     })
 
     test('always for a file is not for what a folder there would hold', () => {

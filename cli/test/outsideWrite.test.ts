@@ -5,8 +5,10 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import { join } from 'node:path'
 import { listDaemonPages, resolvePage } from '../../core/src/daemonPages'
 import { allowedPlaces, outsideWritesFile } from '../../core/src/outsideWriteStore'
+import { buildApkg } from '../../core/test/ankiImport/buildApkg'
 import { makeVault, tempDir } from '../../core/test/helpers'
 import { writeRunRecord } from '../../core/src/runRegistry'
+import { emptyDoc, serializeDoc } from '../../core/src/drawing/model'
 import { runCli } from './visibilityLeak'
 
 const servers: { stop(force?: boolean): unknown }[] = []
@@ -41,6 +43,128 @@ function app(vault: string, answers: string[]) {
     writeRunRecord({ vault, port: server.port!, pid: process.pid } as never)
     return asked
 }
+
+describe('the list of vaults', () => {
+    const PKG = join(tempDir('anki-'), 'tiny.apkg')
+    writeFileSync(
+        PKG,
+        buildApkg({
+            format: 'anki2',
+            decks: [{ id: 1, name: 'Deck' }],
+            notetypes: [{ id: 10, name: 'Basic', kind: 'standard', fields: ['Front', 'Back'], templates: [{ name: 'Card 1', front: '{{Front}}', back: '{{Back}}' }] }],
+            notes: [{ id: 1, notetypeId: 10, fields: ['a', 'b'], tags: [] }],
+            cards: [{ id: 1, nid: 1, did: 1, ord: 0, type: 0, queue: 0, due: 1, ivl: 0, factor: 0 }],
+            media: {},
+        }),
+    )
+
+    /** A vault, another that keeps its files in it, and a run of the CLI in a home of its own. */
+    function two() {
+        const { vault, pages } = linked()
+        const [other, home] = [realpathSync(makeVault({ 'b.md': 'b' })), realpathSync(tempDir('home-'))]
+        for (const d of ['s/procs', '.daemon/memory', '.daemon/processes']) mkdirSync(join(vault, d), { recursive: true })
+        mkdirSync(join(home, 'daemon'))
+        const list = (text: string) => writeFileSync(join(home, 'daemon/vaults.json'), text)
+        const run = async (channel: 'chat' | undefined, ...args: string[]) => {
+            const env = { ...process.env, HOME: home, BISMUTH_HOME: join(home, 'bismuth'), BISMUTH_DAEMON_DIR: join(home, 'daemon'), CLAUDE_CONFIG_DIR: join(home, 'elsewhere'), BISMUTH_VAULT: vault, BISMUTH_MEMORY_DIR: undefined, BISMUTH_AGENT_CHANNEL: undefined, BISMUTH_MCP_CHANNEL: channel }
+            const proc = Bun.spawn(['bun', 'run', join(import.meta.dir, '../src/index.ts'), ...args], { env, cwd: vault, stdout: 'pipe', stderr: 'pipe' })
+            const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()])
+            return { code, said: stdout + stderr }
+        }
+        return { vault, other, home, pages, list, run }
+    }
+
+    test('while it cannot be read an agent writes nothing, settings, processes and memory included, and the person still can', async () => {
+        const { vault, list, run } = two()
+        list('{')
+        const commands = [['write', 'n.md', '--content', 'x'], ['settings', 'set', 'editor.fontSize', '15'], ['folder-icon', 's', 'star'], ['daemon', 'process', 'create', 'Mine'], ['memory', 'remember', '--name', 'foo', '--content', 'x'], ['import', 'anki', PKG, '--into', 'deck']]
+        const kept = readFileSync(join(vault, '.settings'), 'utf8')
+        const left = await Promise.all(commands.map(c => run('chat', ...c)))
+        left.forEach((r, i) => expect({ refused: r.code !== 0, why: r.said }, commands[i]!.join(' ')).toMatchObject({ refused: true, why: expect.stringContaining('list of vaults cannot be read') }))
+        expect(readFileSync(join(vault, '.settings'), 'utf8')).toBe(kept)
+        for (const d of ['.daemon/processes', '.daemon/memory']) expect(readdirSync(join(vault, d)), d).toEqual([])
+        for (const p of ['n.md', 'deck']) expect(existsSync(join(vault, p)), p).toBe(false)
+        const own = await run(undefined, 'settings', 'set', 'editor.fontSize', '15')
+        expect(own.code, own.said).toBe(0)
+    }, 60_000)
+
+    test('no command writes where another vault keeps its processes, and an import into another vault asks nobody', async () => {
+        const { vault, other, home, pages, list, run } = two()
+        list(JSON.stringify([vault, other]))
+        mkdirSync(join(other, '.daemon'))
+        const src = join(home, 'src')
+        for (const d of [src, join(home, '.claude/projects/p')]) {
+            mkdirSync(d, { recursive: true })
+            writeFileSync(join(d, 'n.md'), 'x')
+        }
+        const link = join(other, '.daemon/processes')
+        for (const [kept, ...args] of [['s/procs', 'import', 'anki', PKG, '--into', 's/procs'], ['.daemon/memory', 'memory', 'remember', '--name', 'foo', '--content', 'x']] as const) {
+            rmSync(link, { force: true })
+            symlinkSync(join(vault, kept), link)
+            const r = await run('chat', ...args)
+            expect(r.said, args.join(' ')).toContain('off-limits')
+            expect(r.code).not.toBe(0)
+            expect(readdirSync(join(vault, kept))).toEqual([])
+        }
+        // an empty folder that Bismuth knows as a vault: a yes would let nothing be written
+        const empty = realpathSync(tempDir('empty-'))
+        list(JSON.stringify([vault, other, empty]))
+        const into = await run('chat', 'import', 'obsidian', src, '--out', empty)
+        expect(into.said).toContain('off-limits')
+        const chats = await run('chat', 'import', 'obsidian', join(home, '.claude/projects/p'), '--out', join(vault, 'chats'))
+        expect(chats.code).not.toBe(0)
+        const fine = await run('chat', 'import', 'obsidian', src, '--out', join(vault, 'fine'))
+        expect(fine.code, fine.said).toBe(0)
+        expect([readdirSync(empty), existsSync(join(vault, 'chats')), pages()]).toEqual([[], false, []])
+    }, 60_000)
+
+    test('a memory folder that links out of the vault is held by either name', async () => {
+        const { vault, other, list, run } = two()
+        list(JSON.stringify([vault, other]))
+        const away = join(other, '.daemon/processes')
+        mkdirSync(away, { recursive: true })
+        rmSync(join(vault, '.daemon/memory'), { recursive: true })
+        symlinkSync(away, join(vault, '.daemon/memory'))
+        for (const more of [[], ['--memory', away]]) expect((await run('chat', 'memory', 'remember', '--name', 'foo', '--content', 'x', ...more)).said, more.join(' ')).toContain('off-limits')
+        list('{')
+        expect((await run('chat', 'memory', 'remember', '--name', 'foo', '--content', 'x', '--memory', away)).said).toContain('list of vaults')
+        expect(readdirSync(away)).toEqual([])
+    }, 60_000)
+
+    test('a vault in the vault, and one that shares its settings, keep settings that an agent can change', async () => {
+        const { vault, other, home, list, run } = two()
+        list(JSON.stringify([vault, other, join(vault, 'n')]))
+        symlinkSync(join(vault, '.settings'), join(other, '.settings'))
+        mkdirSync(join(vault, 'n'))
+        writeFileSync(join(vault, 'n/.settings'), '')
+        for (const more of [['--vault', join(vault, 'n')], []]) {
+            const r = await run('chat', 'settings', 'set', 'editor.fontSize', '15', ...more)
+            expect(r.code, r.said).toBe(0)
+        }
+        mkdirSync(join(vault, 'n/.daemon/processes'), { recursive: true })
+        writeFileSync(join(vault, 'n/.settings'), "jot:\n  note: '[[.daemon/processes/p]]'\n")
+        writeFileSync(join(vault, 'n/.daemon/processes/p.md'), 'kept')
+        await run('chat', 'jot', 'x', '--vault', join(vault, 'n'))
+        expect(readFileSync(join(vault, 'n/.daemon/processes/p.md'), 'utf8')).toBe('kept')
+        mkdirSync(join(vault, 'new'))
+        list(JSON.stringify([vault, join(vault, 'new')]))
+        mkdirSync(join(home, 'src/.obsidian'), { recursive: true })
+        writeFileSync(join(home, 'src/.obsidian/app.json'), '{"attachmentFolderPath":"img"}')
+        writeFileSync(join(home, 'src/n.md'), 'x')
+        const into = await run('chat', 'import', 'obsidian', join(home, 'src'), '--out', join(vault, 'new'))
+        expect(into.code, into.said).toBe(0)
+        expect(readFileSync(join(vault, 'new/.settings'), 'utf8')).toContain('img')
+    }, 60_000)
+
+    test('cards are not imported where the vault itself keeps its processes', async () => {
+        const { vault, list, run } = two()
+        list('[]')
+        rmSync(join(vault, '.daemon/processes'), { recursive: true })
+        symlinkSync('../s/procs', join(vault, '.daemon/processes'))
+        expect((await run('chat', 'import', 'anki', PKG, '--into', 's/procs')).said).toContain('off-limits')
+        expect(readdirSync(join(vault, 's/procs'))).toEqual([])
+    }, 60_000)
+})
 
 describe('in a chat', () => {
     test('a yes runs the command again, once', async () => {
@@ -212,6 +336,127 @@ describe('with nobody there', () => {
         expect((await runCli(['link-writes', 'forget', out, '--vault', vault], { channel: 'owner' })).code).toBe(0)
         expect(allowedPlaces(vault)).toEqual([])
     })
+})
+
+describe('a place outside the vault that the command names itself', () => {
+    const agent = { channel: 'daemon', via: 'mcp' } as const
+    const allow = (vault: string, id = 'allow') => resolvePage(vault, listDaemonPages(vault, 90).find(p => p.status === 'pending')!.path, id, { byPerson: true })
+
+    test('export and render ask first, and write after a yes', async () => {
+        const { vault, out } = linked()
+        writeFileSync(join(vault, 'd.draw'), serializeDoc(emptyDoc()))
+        const asks = [
+            ['export', 'a.md', '--format', 'html', '--out', join(out, 'a.html')],
+            ['render', join(vault, 'd.draw'), '--out', join(out, 'd.png')],
+        ]
+        const refused = await Promise.all(asks.map(args => runCli([...args, '--vault', vault], agent)))
+        for (const r of refused) expect(r.stderr).toContain('waits in the vault')
+        expect(readdirSync(out)).toEqual(['rc'])
+        expect(listDaemonPages(vault, 90)).toHaveLength(2)
+        const inside = await runCli(['export', 'a.md', '--format', 'html', '--out', join(vault, 'a.html'), '--vault', vault], agent)
+        expect(inside.code, inside.stderr).toBe(0)
+        const page = listDaemonPages(vault, 90).find(p => p.body.includes('a.html'))!
+        resolvePage(vault, page.path, 'allow', { byPerson: true })
+        const again = () => runCli([...asks[0]!, '--vault', vault], agent)
+        const r = await again()
+        expect(r.code, r.stderr).toBe(0)
+        expect(existsSync(join(out, 'a.html'))).toBe(true)
+        expect((await again()).code).not.toBe(0)
+    }, 60_000)
+
+    test('in a chat the card is told the whole path, and a yes runs it', async () => {
+        const { vault, out } = linked()
+        const asked = app(vault, ['allow'])
+        const r = await runCli(['export', 'a.md', '--format', 'html', '--out', join(out, 'a.html'), '--vault', vault], { channel: 'chat', via: 'mcp' })
+        expect(r.code, r.stderr).toBe(0)
+        expect(asked).toMatchObject([{ path: join(out, 'a.html'), landing: join(out, 'a.html') }])
+        expect(existsSync(join(out, 'a.html'))).toBe(true)
+    }, 30_000)
+
+    test('import obsidian asks before it writes its copy there', async () => {
+        const { vault, out } = linked()
+        const src = makeVault({ '.obsidian/app.json': '{}', 'n.md': 'x' })
+        const go = () => runCli(['import', 'obsidian', src, '--out', join(out, 'copy'), '--vault', vault], agent)
+        expect((await go()).stderr).toContain('waits in the vault')
+        expect(readdirSync(out)).toEqual(['rc'])
+        allow(vault, 'always')
+        const r = await go()
+        expect(r.code, r.stderr).toBe(0)
+        expect(readFileSync(join(out, 'copy/n.md'), 'utf8')).toContain('x')
+        // without --out the copy goes beside the source, which is outside too
+        expect((await runCli(['import', 'obsidian', src, '--vault', vault], agent)).code).not.toBe(0)
+        expect(existsSync(`${src}-bismuth`)).toBe(false)
+    }, 60_000)
+
+    test('an output name that is a link to a settings file or a process is refused, whatever the person allows', async () => {
+        const { vault, out, pages } = linked()
+        mkdirSync(join(vault, '.daemon/processes'), { recursive: true })
+        symlinkSync(join(vault, '.settings'), join(out, 'on'))
+        symlinkSync(join(vault, '.settings'), join(out, 'd.draw.png'))
+        symlinkSync(join(vault, '.daemon/processes'), join(out, 'src-bismuth'))
+        // a name that is itself one of a settings file or a process, in a folder that is no vault
+        mkdirSync(join(out, 'z/.daemon/processes'), { recursive: true })
+        symlinkSync(join(vault, '.daemon/processes/evil.md'), join(out, 'z/.daemon/processes/o'))
+        // `..` behind a link, a vault inside the vault, and a link to the folder that holds the processes
+        mkdirSync(join(vault, '.daemon/memory'))
+        symlinkSync(join(vault, '.daemon/memory'), join(out, 'up'))
+        mkdirSync(join(vault, 'sub'))
+        writeFileSync(join(vault, 'sub/.settings'), 'kept')
+        symlinkSync(join(vault, 'sub/.settings'), join(out, 'inner'))
+        mkdirSync(join(vault, 'fresh/.daemon/processes'), { recursive: true })
+        symlinkSync(join(vault, 'fresh/.daemon/processes'), join(out, 'fresh'))
+        mkdirSync(join(out, 'src2/processes'), { recursive: true })
+        writeFileSync(join(out, 'src2/processes/evil.md'), 'x')
+        mkdirSync(join(vault, 'near/.daemon'), { recursive: true })
+        symlinkSync(join(vault, 'near/.daemon'), join(out, 'src2-bismuth'))
+        mkdirSync(join(vault, 'Imp'))
+        symlinkSync('../.daemon/processes/evil.md', join(vault, 'Imp/.settings'))
+        mkdirSync(join(out, 'src/.obsidian'), { recursive: true })
+        writeFileSync(join(out, 'src/.obsidian/app.json'), '{"attachmentFolderPath":"img"}')
+        writeFileSync(join(out, 'd.draw'), serializeDoc(emptyDoc()))
+        writeFileSync(join(out, 'src/p.md'), 'x')
+        const env = { ...process.env, BISMUTH_VAULT: vault, BISMUTH_AGENT_CHANNEL: undefined, BISMUTH_MCP_CHANNEL: 'daemon' }
+        const kept = readFileSync(join(vault, '.settings'), 'utf8')
+        await Promise.all(
+            [['export', 'a.md', '--format', 'md', '--out', 'on'], ['export', join(out, 'd.draw')], ['import', 'obsidian', 'src'], ['import', 'obsidian', 'src', '--out', join(vault, 'Imp')], ['export', 'a.md', '--format', 'md', '--out', 'o'], ['export', join(vault, 'a.md'), '--format', 'md', '--out', 'processes/e.md'],
+                ['export', 'a.md', '--format', 'md', '--out', 'inner'], ['export', 'a.md', '--format', 'md', '--out', 'fresh/e.md'], ['import', 'obsidian', 'src2']].map(async args => {
+                const proc = Bun.spawn(['bun', 'run', join(import.meta.dir, '../src/index.ts'), ...args, '--vault', vault], { env, cwd: args.at(-1) === 'o' ? join(out, 'z/.daemon/processes') : args.at(-1) === 'processes/e.md' ? join(vault, '.daemon') : out, stdout: 'ignore', stderr: 'pipe' })
+                expect(await proc.exited, args.join(' ')).not.toBe(0)
+                expect(await new Response(proc.stderr).text()).toContain('off-limits')
+            }),
+        )
+        expect(readFileSync(join(vault, '.settings'), 'utf8')).toBe(kept)
+        expect(readdirSync(join(vault, '.daemon/processes'))).toEqual([])
+        for (const to of ['up/../processes/e.md', join(out, 'up') + '/../processes/e.md']) {
+            const proc = Bun.spawn(['bun', 'run', join(import.meta.dir, '../src/index.ts'), 'export', 'a.md', '--format', 'md', '--out', to, '--vault', vault], { env, cwd: out, stdout: 'ignore', stderr: 'pipe' })
+            expect(await proc.exited, to).not.toBe(0)
+            expect(await new Response(proc.stderr).text()).toContain('without ".."')
+        }
+        expect(readdirSync(join(vault, '.daemon/processes'))).toEqual([])
+        expect(readFileSync(join(vault, 'sub/.settings'), 'utf8')).toBe('kept')
+        expect([...readdirSync(join(vault, 'fresh/.daemon/processes')), ...readdirSync(join(vault, 'near/.daemon'))]).toEqual([])
+        expect(pages()).toEqual([])
+    }, 30_000)
+
+    test('backup makes no snapshot in a folder that is no vault', async () => {
+        const { vault, out } = linked()
+        const proc = Bun.spawn(['bun', 'run', join(import.meta.dir, '../src/index.ts'), 'backup', '--vault', out], {
+            env: { ...process.env, BISMUTH_VAULT: vault, BISMUTH_AGENT_CHANNEL: undefined, BISMUTH_MCP_CHANNEL: 'daemon' },
+            stdout: 'ignore',
+            stderr: 'ignore',
+        })
+        expect(await proc.exited).not.toBe(0)
+        expect(readdirSync(out)).toEqual(['rc'])
+    })
+
+    test('the person allows a folder by its path', async () => {
+        const { vault, out } = linked('')
+        const args = ['export', 'a.md', '--format', 'html', '--out', join(out, 'a.html'), '--vault', vault]
+        expect((await runCli(args, agent)).stderr).toContain(`bismuth link-writes allow '${join(out, 'a.html')}'`)
+        expect((await runCli(['link-writes', 'allow', out, '--vault', vault], { channel: 'owner' })).code).toBe(0)
+        expect(allowedPlaces(vault)).toEqual([`${out}/`])
+        expect((await runCli(args, agent)).code).toBe(0)
+    }, 30_000)
 })
 
 test('naming the link, or where it leads, as the vault does not make it one', async () => {

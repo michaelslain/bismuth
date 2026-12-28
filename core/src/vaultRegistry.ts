@@ -45,8 +45,23 @@ export function normalizeVaultEntry(raw: unknown): VaultRegistryEntry | null {
     return null
 }
 
-/** Every vault root in the machine-level `vaults.json` registry, in file order. Empty when the file
- *  is absent or malformed. Never throws. */
+/** Every vault root in the machine-level `vaults.json` registry, in file order. Empty when the file is absent. Throws
+ *  when it is there and cannot be read whole, for a check that must not miss a vault. */
+export function readRegisteredVaultRoots(home: string = daemonMachineDir()): string[] {
+    let text: string
+    try {
+        text = readFileSync(join(home, 'vaults.json'), 'utf8')
+    } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return []
+        throw e
+    }
+    const parsed: unknown = JSON.parse(text)
+    const entries = Array.isArray(parsed) ? parsed.map(normalizeVaultEntry) : [null]
+    if (entries.includes(null)) throw new Error('vaults.json does not hold a list of vaults')
+    return [...new Set(entries.map(e => e!.path))]
+}
+
+/** {@link readRegisteredVaultRoots}, with what can be read of a malformed file, or nothing. Never throws. */
 export function registeredVaultRoots(home: string = daemonMachineDir()): string[] {
     try {
         const parsed = JSON.parse(readFileSync(join(home, 'vaults.json'), 'utf8'))

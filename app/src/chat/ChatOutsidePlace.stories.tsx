@@ -23,6 +23,14 @@ export const Folder: Story = {
     },
 }
 
+/** The command names the place itself, through no link. */
+export const Named: Story = {
+    args: { place: { landing: '~/Downloads/trip.pdf', folder: '~/Downloads', canAlways: true } },
+    play: async ({ canvasElement }) => {
+        await expect(within(canvasElement).getByText('named in the command, in the folder ~/Downloads')).toBeInTheDocument()
+    },
+}
+
 /** A long path in a narrow pane shows whole, on more lines. */
 export const LongPath: Story = {
     render: () => (

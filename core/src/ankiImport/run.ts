@@ -17,6 +17,7 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { attachmentTarget } from '../../../app/src/attachmentPath'
 import { writeFileAtomicSync } from '../atomicWrite'
+import { checkOutsideWrite } from '../outsideWrite'
 import { todayISO } from '../dates'
 import { AppError } from '../error'
 import { resolveInVault } from '../files'
@@ -299,6 +300,7 @@ export async function importAnki(
         // lstat, not exists: a dangling symlink or a file that appeared since the plan is not ours to replace
         if (lstatSync(abs, { throwIfNoEntry: false }) !== undefined)
             throw new Error(`${rel} appeared since the import was planned and was left alone`)
+        checkOutsideWrite(abs)
         ensureDir(dirname(abs))
         writeFileAtomicSync(abs, data)
         createdFiles.push(abs)

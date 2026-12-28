@@ -139,6 +139,26 @@ const archivePart: PermissionPart = {
     },
 }
 
+/** The command names a place outside the vault itself, with no link in between. */
+export const OutsideNamed: Story = {
+    render: () => (
+        <div style={{ width: '600px', 'max-width': '100%' }}>
+            <ChatPermissionCard
+                part={{
+                    ...outsidePart,
+                    toolName: 'bismuth export',
+                    input: { command: 'bismuth export trip.md --format pdf --out ~/Downloads/trip.pdf' },
+                    outside: { landing: '~/Downloads/trip.pdf', folder: '~/Downloads', canAlways: true },
+                }}
+                onAnswer={fn()}
+            />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await expect(within(canvasElement).getByText(/named in the command/)).toBeInTheDocument()
+    },
+}
+
 /** A folder of notes kept elsewhere: one yes can cover the whole folder. */
 export const OutsideFolder: Story = {
     render: () => (

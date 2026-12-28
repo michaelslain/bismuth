@@ -94,7 +94,7 @@ export function writeFileAtomicSync(
     data: string | Uint8Array,
     opts: AtomicWriteOptions = {},
 ): void {
-    checkOutsideWrite(file, { replaces: true })
+    checkOutsideWrite(file, { replaces: true, own: true })
     const tmp = tmpPath(file)
     try {
         writeFileSync(
@@ -137,7 +137,7 @@ export async function createFileAtomic(
     data: string | Uint8Array,
     opts: { mode?: number } = {},
 ): Promise<boolean> {
-    checkOutsideWrite(file, { replaces: true })
+    checkOutsideWrite(file, { replaces: true, own: true })
     const tmp = tmpPath(file)
     try {
         await writeTmp(tmp, data, { ...opts, sync: true })
@@ -166,7 +166,7 @@ export async function writeFileAtomic(
     data: string | Uint8Array,
     opts: AtomicWriteOptions = {},
 ): Promise<void> {
-    checkOutsideWrite(file, { replaces: true })
+    checkOutsideWrite(file, { replaces: true, own: true })
     const tmp = tmpPath(file)
     try {
         await writeTmp(tmp, data, opts)
@@ -212,7 +212,7 @@ export async function replaceFileAtomic(
     data: string | Uint8Array,
     opts: { mustExist?: boolean; mode?: number } = {},
 ): Promise<void> {
-    checkOutsideWrite(file)
+    checkOutsideWrite(file, { own: true })
     const old = await stat(file).catch(e => {
         if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
         throw e

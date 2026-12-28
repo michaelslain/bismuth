@@ -1,6 +1,7 @@
-// The `link-writes` command group: where the person has let agents write through a link that leads out of the vault
+// The `link-writes` command group: where the person has let agents write outside the vault, through a link or by its path
 // (core/src/outsideWrite.ts), to see, add to and take back. Refused to an agent: it would allow itself.
-import { resolve } from 'node:path'
+import { statSync } from 'node:fs'
+import { isAbsolute, resolve } from 'node:path'
 import type { CommandMap } from '../types'
 import { fail, out, positionals, requireVault } from '../args'
 import { resolveInVault } from '../../../core/src/files'
@@ -16,7 +17,7 @@ const flags = { vault: 'value', pretty: 'bool' } as const
 
 export const commands: CommandMap = {
     'link-writes list': {
-        summary: 'List the places outside the vault where agents may write through a link',
+        summary: 'List the places outside the vault where agents may write',
         usage: '[--vault <dir>] [--pretty]',
         args: { flags },
         run: args => {
@@ -25,19 +26,22 @@ export const commands: CommandMap = {
         },
     },
     'link-writes allow': {
-        summary: 'Let agents write to the place outside the vault that a link in it leads to',
-        usage: '<link in the vault> [--vault <dir>]',
+        summary: 'Let agents write to a place outside the vault: a folder or file, or what a link in the vault leads to',
+        usage: '<link in the vault | path outside it> [--vault <dir>]',
         args: { positionals: ['link'], flags },
         run: args => {
             personOnly()
             const vault = requireVault(args)
             const [link] = positionals(args)
-            if (!link) fail('usage: bismuth link-writes allow <link in the vault>')
-            const at = outsideWriteAt(vault, resolveInVault(vault, link))
+            if (!link) fail('usage: bismuth link-writes allow <link in the vault | path outside it>')
+            const at = outsideWriteAt(vault, isAbsolute(link) ? link : resolveInVault(vault, link))
             if (!at) return fail(`${link} does not lead outside the vault, so agents may write there already`)
-            if (!canAllowAlways(at.place)) return fail(`${at.place} cannot be allowed as a whole: it is your home folder, or holds Bismuth's own files`)
-            allowAlways(vault, at.place, at.folder)
-            out({ ok: true, allowed: at.place, folder: at.folder }, args)
+            // a path outside is allowed itself, not the folder around it; one that is not there yet is a file unless it ends in `/`
+            const place = at.link === undefined ? at.landing : at.place
+            const folder = at.link === undefined ? (statSync(place, { throwIfNoEntry: false })?.isDirectory() ?? /[\\/]$/.test(link)) : at.folder
+            if (!canAllowAlways(place)) return fail(`${place} cannot be allowed as a whole: it is your home folder, or holds Bismuth's own files`)
+            allowAlways(vault, place, folder)
+            out({ ok: true, allowed: place, folder }, args)
         },
     },
     'link-writes forget': {

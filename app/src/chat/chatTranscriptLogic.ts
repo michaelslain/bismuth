@@ -65,7 +65,7 @@ export interface PermissionPart {
     id: string
     toolName: string
     input: unknown
-    /** The command asks to write through a link that leads out of the vault, to this place. */
+    /** The command asks to write outside the vault, to this place. */
     outside?: OutsidePlace
     answered: null | { behavior: 'allow' | 'deny'; always: boolean }
     cancelled?: boolean

@@ -17,6 +17,7 @@ import {
 } from '../../../core/src/visibilityFilter'
 import { memoryNotePath, parseNoteRef } from '../../../memory/src'
 import {
+    asMemoryOf,
     remember,
     recall,
     forget,
@@ -57,9 +58,11 @@ async function resolveMemory(args: string[]): Promise<{
     dir: string
     denied: (name: string, folder?: string) => boolean
 }> {
-    const dir = unconfinedMemoryDir(args)
-    const vault = confineAgentToVaultMemory(dir, args)
-    if (!vault) return { dir, denied: () => false }
+    const given = unconfinedMemoryDir(args)
+    const vault = confineAgentToVaultMemory(given, args)
+    if (!vault) return { dir: given, denied: () => false }
+    const vaultFlag = flag(args, 'vault')
+    const dir = asMemoryOf(vaultFlag ? resolve(vaultFlag) : resolveVaultRoot(), given)
     // agentDenyEntries throws when visibility cannot be determined: let it propagate (fail closed).
     const entries = await agentDenyEntries(vault)
     return {

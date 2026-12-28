@@ -1,6 +1,7 @@
 import type { CommandMap } from '../types'
 import { flag, requireVault, memoryDir, out } from '../args'
 import { commitVault, snapshotMessage } from '../../../core/src/backup'
+import { checkOutsideWrite } from '../../../core/src/outsideWrite'
 
 export const commands: CommandMap = {
     serve: {
@@ -28,6 +29,7 @@ export const commands: CommandMap = {
         summary: 'Commit a git snapshot of the vault (local only).',
         async run(args) {
             const vault = requireVault(args)
+            checkOutsideWrite(vault, { ahead: true })
             const committed = await commitVault(vault, snapshotMessage())
             out(committed ? 'committed' : 'nothing to commit', args)
         },
