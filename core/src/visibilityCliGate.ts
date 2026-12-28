@@ -73,8 +73,9 @@
 //    restricted folder (`move "Vault Hidden" Pub`, `delete "Vault Hidden"`).
 //  - Channel is the strictest of both env signals (see {@link gateChannel}).
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { realpathLoose } from './realPath'
+import { outsideWritesFile } from './outsideWriteStore'
 import { readRunRecords } from './runRegistry'
 import { findVaultRoot } from './findVaultRoot'
 import {
@@ -336,6 +337,9 @@ const COMPOUND_OVERRIDES: Record<string, CommandTier> = {
     'checkpoint diff': 'filtered',
     'checkpoint advance': 'always-safe',
     'checkpoint ref': 'always-safe',
+    // Stands for a command that waited for the person's yes. The CLI puts that command in its place before its own
+    // gate, which judges it (cli/src/outsideWrite.ts `argsToRun`).
+    'link-writes run': 'always-safe',
     // `prop check` with a folder (or nothing) validates every note under it, so it filters its
     // own list through `agentDenyEntries`; the rest of `prop` stays path-scoped.
     'prop check': 'filtered',
@@ -772,8 +776,43 @@ function candidateRoots(
  *  working directory sits in. A command that reads what other sessions wrote filters by all of them, so that
  *  naming another folder does not drop the session's own rules. */
 export function agentVaults(args: string[], env: Record<string, string | undefined> = process.env): string[] {
+    return [...new Set(namedVaults(args, env).map(realOrResolved))]
+}
+
+/** {@link agentVaults} as the command and the environment spell them. */
+function namedVaults(args: string[], env: Record<string, string | undefined>): string[] {
     const here = findVaultRoot(process.cwd())
-    return [...new Set([...candidateRoots(args, env), ...(here ? [here] : [])].map(realOrResolved))]
+    return [...candidateRoots(args, env), ...(here ? [here] : [])]
+}
+
+/**
+ * Where an agent's command may write (outsideWrite.ts), as spelled. `vaults` are the session's own and any other vault
+ * the command names. A folder in one of them is not a vault of its own, or `--vault <vault>/<link>` would make the far
+ * end of a link one. `others` are the folders a session of a vault names as one that are none, where it writes nothing.
+ */
+export function agentWriteRoots(args: string[], env: Record<string, string | undefined> = process.env): { vaults: string[]; others: string[] } {
+    const memory = env.BISMUTH_MEMORY_DIR && resolve(env.BISMUTH_MEMORY_DIR)
+    const ofMemory = memory && basename(memory) === 'memory' && basename(dirname(memory)) === '.daemon' ? dirname(dirname(memory)) : undefined
+    const own = env.BISMUTH_VAULT || findVaultRoot(process.cwd()) || undefined
+    const running = readRunRecords().map(r => realOrResolved(r.vault))
+    const named = namedVaults(args, env).map(r => resolve(r))
+    const isVault = (r: string) => hasSettingsFile(r) || running.includes(realOrResolved(r))
+    const vaults = [own, ofMemory].filter((r): r is string => !!r).map(r => resolve(r))
+    const isAgentTied = vaults.length > 0
+    // the outer one of two nested folders comes first
+    for (const r of [...named].sort((a, b) => a.length - b.length)) {
+        if (vaults.some(v => isInFolder(r, v))) continue
+        const around = isVault(r) ? r : findVaultRoot(dirname(r))
+        if (around) vaults.push(resolve(around))
+        // a session that belongs to no vault works in the folder it names
+        else if (!isAgentTied) vaults.push(r)
+    }
+    return { vaults, others: named.filter(r => !vaults.some(v => isInFolder(r, v))) }
+}
+
+const isInFolder = (path: string, folder: string): boolean => {
+    const rel = relative(folder, path)
+    return rel === '' || (!climbsOut(rel) && !isAbsolute(rel))
 }
 
 function realOrResolved(p: string): string {
@@ -900,7 +939,7 @@ export async function closedLinks(
     const entries = await list()
     const isShut = await shutBy(entries, vault, channel)
     const hides = hidesAnything(entries) || (await rulesHideAFolder(vault, channel))
-    const kept = [...AGENT_PROTECTED_PATHS.map(p => join(vault, p)), ...(hides ? [...vaultWriteProtectedPaths(vault), ...machineDenyPaths()] : [])].map(place)
+    const kept = [...AGENT_PROTECTED_PATHS.map(p => join(vault, p)), outsideWritesFile(), ...(hides ? [...vaultWriteProtectedPaths(vault), ...machineDenyPaths()] : [])].map(place)
     const isClosed = (real: string) => {
         const at = normalizeForCompare(real)
         return kept.some(k => at === k || at.startsWith(`${k}/`)) || findDeniedEntry(entries, real) !== undefined || isShut(real)
@@ -1060,8 +1099,8 @@ async function resolveAndDecide(
             const res = await readFolderVisibilityResult(root)
             if (!res.ok) throw new Error(res.reason)
             // a link in the vault to what no command may open: the rules and definitions, and the app's own files,
-            // which hold its key and text of hidden notes
-            const kept = [...AGENT_PROTECTED_PATHS.map(p => join(root, p)), ...(hidesAnything(restricted) ? machineDenyPaths() : [])].map(place)
+            // which hold its key and text of hidden notes. In every vault, the list of what the person allowed outside it
+            const kept = [...AGENT_PROTECTED_PATHS.map(p => join(root, p)), outsideWritesFile(), ...(hidesAnything(restricted) ? machineDenyPaths() : [])].map(place)
             const command = (args[0] ?? '').toLowerCase()
             const named = command === 'history' ? [] : pathsIn(args, command)
             const bases = FROM_WORKING_DIR.has(command) ? [root, process.cwd()] : [root]

@@ -157,6 +157,9 @@ describe('decideCliGate', () => {
         expect(decideCliGate(['ocr', 'Private/secret.md'], RESTRICTED).allowed).toBe(false)
     })
     test('`prop check` is filtered — it lists notes and drops restricted ones itself; other `prop` subcommands stay path-scoped', () => {
+        // what it stands for is judged when the CLI has put it in its place
+        expect(commandTier(['link-writes', 'run', 'id'])).toBe('always-safe')
+        expect(commandTier(['link-writes', 'list'])).toBe('refuse-when-restricted')
         expect(commandTier(['prop', 'check'])).toBe('filtered')
         expect(commandTier(['prop', 'schema', 'a.md'])).toBe('path-scoped')
         expect(commandTier(['prop', 'set', 'a.md', 'k', 'v'])).toBe('path-scoped')

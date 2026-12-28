@@ -2,6 +2,7 @@
 // Pure and dependency-free so every command group imports a stable contract.
 import { todayISO } from '../../core/src/dates'
 import { findVaultRoot } from '../../core/src/findVaultRoot'
+import { blockedWrite } from '../../core/src/outsideWrite'
 
 /** A `--name` token. `---` and `-- text` are values, not flags. */
 const isFlag = (a: string): boolean => /^--[A-Za-z]/.test(a)
@@ -95,8 +96,10 @@ export function positionals(
     return out
 }
 
-/** Print a fatal usage error and exit non-zero. */
+/** Print a fatal usage error and exit non-zero. A command that fails because a write was refused until the person
+ *  allows it throws instead: it may run again (outsideWrite.ts). */
 export function fail(msg: string): never {
+    if (blockedWrite()) throw new Error(msg)
     console.error(`error: ${msg}`)
     process.exit(1)
 }

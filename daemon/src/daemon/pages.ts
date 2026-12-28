@@ -29,7 +29,9 @@ import {
     listDaemonPages,
     resolvePage,
     type ThreadEntry,
+    ONLY_BUTTONS,
 } from '../../../core/src/daemonPages.ts'
+import { asksByPage } from '../../../core/src/outsideWriteStore.ts'
 import { writeFileAtomicSync } from '../../../core/src/atomicWrite.ts'
 import {
     buildReplyPrompt,
@@ -242,7 +244,9 @@ export async function readReply(
 
     let decision: ReplyDecision
     const exact = exactAction(page.actions, reply.text)
-    if (exact) decision = { kind: 'press', actionId: exact.id, draft: null }
+    // a write outside the vault is answered by the person's own press alone, a no as much as a yes
+    if (asksByPage(ctx.root).has(slug)) decision = { kind: 'ask', question: ONLY_BUTTONS }
+    else if (exact) decision = { kind: 'press', actionId: exact.id, draft: null }
     else {
         try {
             decision = parseDecision(

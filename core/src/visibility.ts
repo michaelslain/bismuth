@@ -31,6 +31,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { winSegment } from './winSegment'
 import { FRONTMATTER_REGEX, parseFrontmatterData } from './frontmatter'
 import { isBasePath } from './bases/basePath'
+import { outsideWritesFile } from './outsideWriteStore'
 import { bismuthHome } from './bismuthHome'
 import { readFolderVisibilityResult } from './folderVisibility'
 import { ownerTokenDenyPaths } from './ownerToken'
@@ -2248,7 +2249,8 @@ export function claudeSandboxDenyRead(
  * the note summaries, the PDF page texts, the meaning-search vectors of notes, chats and memory (keyed
  * by path or name), the ai cluster names (written from note titles), the graph layouts (their node ids
  * name tags), the calendar sync state (event titles and descriptions), the doctor's backups of the
- * files it rewrites and the error log (an error can quote the line it failed on). The app reads them; no
+ * files it rewrites, the error log (an error can quote the line it failed on) and the places outside a vault the
+ * person let agents write to. The app reads them; no
  * command in the sandboxed shell needs one.
  */
 export function machineDenyPaths(): string[] {
@@ -2262,6 +2264,8 @@ export function machineDenyPaths(): string[] {
             process.env.BISMUTH_GCAL_DIR || bismuthHome('gcal'),
             bismuthHome('doctor-backups'),
             bismuthHome('logs', 'app-errors.jsonl'),
+            outsideWritesFile(),
+            `${outsideWritesFile()}.broken`,
         ].flatMap(p => bothSpellings(p)),
     ]
 }

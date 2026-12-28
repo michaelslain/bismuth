@@ -7,6 +7,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { setFrontmatterKey } from './frontmatter'
+import { checkOutsideWrite } from './outsideWrite'
 
 /** Default daemon personality, seeded into <vault>/.daemon/identity.md so the user can edit it
  *  in the Bismuth editor. The name lives in the file's frontmatter and is prepended separately at
@@ -45,6 +46,7 @@ const isExists = (e: unknown) => (e as { code?: string }).code === 'EEXIST'
 export function setDaemonIdentityName(file: string, name: string): string {
     const clean = name.replace(/\s+/g, ' ').trim()
     if (!clean) throw new Error('daemon name is empty')
+    checkOutsideWrite(file)
     mkdirSync(dirname(file), { recursive: true })
     try {
         writeFileSync(file, identitySeed(clean), { flag: 'wx' })

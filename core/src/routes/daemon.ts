@@ -283,7 +283,7 @@ export default function daemonRoutes(
                 actionId?: string
             }
             if (!path || !actionId) return error('missing path/actionId', 400)
-            return ok(resolvePage(cfg.vault, path, actionId))
+            return ok(resolvePage(cfg.vault, path, actionId, { byPerson: true }))
         }),
 
         // Answer a page in plain words (replyToPage): the daemon reads the reply on its next

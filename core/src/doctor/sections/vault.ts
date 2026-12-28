@@ -13,6 +13,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { baseFormatOf, readBaseConfigRaw } from '../../bases/baseFile'
+import { checkOutsideWrite, mayWriteAt } from '../../outsideWrite'
 import { flattenBaseViews } from '../../bases/flattenViews'
 import { listBases, listMarkdown } from '../../files'
 import { holdNote } from '../../noteWriteLock'
@@ -227,7 +228,9 @@ function checkBaseViews(
                             await holdNote(vault, rel, async () => {
                                 const current = readFileSync(abs, 'utf8')
                                 const next = flattenBaseViews(current)
-                                if (next !== current) writeFileSync(abs, next)
+                                if (next === current) return
+                                checkOutsideWrite(abs)
+                                writeFileSync(abs, next)
                             })
                         } catch (err) {
                             warnings.push(`${rel}: ${message(err)}`)
@@ -292,6 +295,7 @@ function checkInkDir(vault: string): Finding[] {
                         if (!existsSync(dir)) return []
                         if (filesUnder(dir).some(f => f.size > 0))
                             return ['.ink now holds data, left in place']
+                        checkOutsideWrite(dir, { replaces: true })
                         rmSync(dir, { recursive: true, force: true })
                         return []
                     }),
@@ -348,7 +352,7 @@ function checkVisibilityProfiles(vault: string, now: number): Finding[] {
                     guarded(() => {
                         for (const p of oldVisibilityProfiles(vault, now)) {
                             try {
-                                unlinkSync(p)
+                                if (mayWriteAt(p)) unlinkSync(p)
                             } catch {
                                 /* already gone */
                             }

@@ -5,8 +5,10 @@ import { join } from 'node:path'
 import {
     createDaemonPage,
     listDaemonPages,
+    ONLY_BUTTONS,
     readPageState,
 } from '../../core/src/daemonPages.ts'
+import { outsideWritesFile, saveAsk } from '../../core/src/outsideWriteStore.ts'
 import { vaultPaths, type VaultContext } from '../src/lib/config'
 import type { EmailConfig } from '../src/lib/emailConfig'
 import { runEmailBridge, readBridgeState } from '../src/daemon/emailBridge'
@@ -184,6 +186,51 @@ describe('replies', () => {
         t.inbox.push(mail({ inReplyTo: t.sent[1]!.messageId, references: [out.messageId, t.sent[1]!.messageId], text: 'yes' }))
         await runEmailBridge([ctx], cfg, t, new Date())
         expect((readPageState(root, 'reply-drafts') as any).reply.text).toBe('yes')
+    })
+
+    test('a question that comes while another mail is being sent is mailed too', async () => {
+        const t = new FakeTransport()
+        const out = await mailedPage(t)
+        draftPage('second')
+        await runEmailBridge([ctx], cfg, t, new Date())
+        const second = t.sent[1]!
+        t.inbox.push(mail({ inReplyTo: out.messageId, text: 'a' }), mail({ inReplyTo: second.messageId, text: 'b' }))
+        await runEmailBridge([ctx], cfg, t, new Date())
+        const ask = (slug: string, text: string) => {
+            const file = join(ctx.pageStateDir, `${slug}.json`)
+            const { reply: _, ...s } = JSON.parse(readFileSync(file, 'utf8'))
+            writeFileSync(file, JSON.stringify({ ...s, status: 'pending', thread: [...s.thread, { from: 'daemon', text, at: text }] }))
+        }
+        const slugs = listDaemonPages(root, 90).map(p => p.slug)
+        ask(slugs[0]!, 'Q1')
+        const send = t.send.bind(t)
+        t.send = async m => {
+            if (m.text === 'Q1\n') ask(slugs[1]!, 'Q2')
+            await send(m)
+        }
+        await runEmailBridge([ctx], cfg, t, new Date())
+        await runEmailBridge([ctx], cfg, t, new Date())
+        expect(t.sent.slice(2).map(m => m.text)).toEqual(['Q1\n', 'Q2\n'])
+    })
+
+    test('each reply on a question about a write outside the vault is told that only the buttons count', async () => {
+        const t = new FakeTransport()
+        const out = await mailedPage(t)
+        const command = { args: ['jot', 'x'], cwd: root }
+        saveAsk(root, 'q1', { slug: 'reply-drafts', print: '', path: 'Away/x.md', replaces: false, landing: '/away/x.md', place: '/away', folder: true, command })
+        try {
+            for (const n of [1, 2]) {
+                t.inbox.push(mail({ inReplyTo: out.messageId, text: "don't allow" }))
+                await runEmailBridge([ctx], cfg, t, new Date())
+                const thread = (readPageState(root, 'reply-drafts') as any).thread
+                const says = (text: string, at: string) => ({ from: 'daemon', text, at })
+                daemonAnswers({ status: 'pending', thread: [...thread, says('Press always allow.', `a${n}`), says(ONLY_BUTTONS, `b${n}`)] })
+                await runEmailBridge([ctx], cfg, t, new Date())
+                expect(t.sent.slice(1).map(m => m.text)).toEqual(Array(n).fill(`${ONLY_BUTTONS}\n`))
+            }
+        } finally {
+            rmSync(outsideWritesFile(), { force: true })
+        }
     })
 
     test('the outcome of an emailed reply is mailed back in the thread, once', async () => {

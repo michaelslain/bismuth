@@ -95,6 +95,117 @@ export const TryIt: Story = {
     },
 }
 
+const outsidePart: PermissionPart = {
+    kind: 'permission',
+    id: 'outside-1',
+    toolName: 'bismuth jot',
+    input: { command: "bismuth jot 'buy two tickets for the night train'" },
+    outside: { landing: '~/.zshrc', link: 'Inbox.md', canAlways: true },
+    answered: null,
+}
+
+/** The agent's own `bismuth` command would write through a link in the vault to a file outside it. Try it. */
+export const OutsideFile: Story = {
+    render: () => {
+        const [part, setPart] = createSignal<PermissionPart>(outsidePart)
+        return (
+            <div style={{ width: '600px', 'max-width': '100%' }}>
+                <ChatPermissionCard
+                    part={part()}
+                    onAnswer={(behavior, always) => setPart(p => ({ ...p, answered: { behavior, always } }))}
+                />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await expect(canvas.getByText('~/.zshrc')).toBeInTheDocument()
+        await expect(canvas.getByRole('button', { name: 'always allow this file' })).toBeInTheDocument()
+    },
+}
+
+const archivePart: PermissionPart = {
+    ...outsidePart,
+    toolName: 'bismuth write',
+    input: {
+        command:
+            "bismuth write Archive/2026/trip.md '--content=# Trip\n\nThe night train leaves at 21:40 from platform 6.\nTickets are in the blue folder.'",
+    },
+    outside: {
+        landing: '~/Documents/Archive/2026/trip.md',
+        link: 'Archive',
+        folder: '~/Documents/Archive',
+        canAlways: true,
+    },
+}
+
+/** A folder of notes kept elsewhere: one yes can cover the whole folder. */
+export const OutsideFolder: Story = {
+    render: () => (
+        <div style={{ width: '600px', 'max-width': '100%' }}>
+            <ChatPermissionCard part={archivePart} onAnswer={fn()} />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await expect(
+            within(canvasElement).getByRole('button', { name: 'always allow in this folder' }),
+        ).toBeInTheDocument()
+    },
+}
+
+/** A long command is there whole, in a block that scrolls: a yes is a yes to all of it. */
+export const OutsideLongCommand: Story = {
+    render: () => (
+        <div style={{ width: '600px', 'max-width': '100%' }}>
+            <ChatPermissionCard
+                part={{
+                    ...archivePart,
+                    input: {
+                        command: `bismuth write Archive/2026/packing.md\n\nthe text piped to it:\n# Packing\n${['passport', 'tickets', 'charger', 'rain coat', 'two books', 'walking shoes', 'sun cream', 'the blue folder', 'snacks', 'last line'].map(t => `- ${t}`).join('\n')}`,
+                    },
+                }}
+                onAnswer={fn()}
+            />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await expect(within(canvasElement).getByText(/last line/)).toBeInTheDocument()
+    },
+}
+
+/** A link to the whole home folder is allowed one write at a time. */
+export const OutsideOnceOnly: Story = {
+    render: () => (
+        <div style={{ width: '320px' }}>
+            <ChatPermissionCard
+                part={{
+                    ...archivePart,
+                    outside: { landing: '~/Notes/trip.md', link: 'Archive', folder: '~', canAlways: false },
+                }}
+                onAnswer={fn()}
+            />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await expect(within(canvasElement).queryByRole('button', { name: /always/ })).toBeNull()
+    },
+}
+
+/** Allowed: the line names the place, not the command. */
+export const OutsideAllowed: Story = {
+    render: () => (
+        <div style={{ width: '600px', 'max-width': '100%' }}>
+            <ChatPermissionCard
+                part={{ ...archivePart, answered: { behavior: 'allow', always: true } }}
+                onAnswer={fn()}
+            />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await expect(within(canvasElement).getByText('~/Documents/Archive/2026/trip.md')).toBeInTheDocument()
+    },
+}
+
 /** Already allowed. */
 export const Allowed: Story = {
     render: () => (

@@ -7,6 +7,7 @@ import { join, relative, resolve } from 'node:path'
 import { findVaultRoot } from '../../core/src/findVaultRoot'
 import { readDaemonEnabledSync } from '../../core/src/settings'
 import { holdNote } from '../../core/src/noteWriteLock'
+import { checkOutsideWrite } from '../../core/src/outsideWrite'
 import { closedLinks } from '../../core/src/visibilityCliGate'
 import {
     listNotes,
@@ -104,8 +105,10 @@ function vaultOf(dir: string): string | null {
 /** Run `work` as the only writer of the note at `path` in the graph at `dir`. The lock belongs to the
  *  folder on the disk, so two spellings of it (a symlink, `--memory`) wait for each other. A graph
  *  linked into a vault from elsewhere takes the vault's lock too, the one the app holds. */
-async function holdMemoryNote<T>(dir: string, path: string, work: () => Promise<T>): Promise<T> {
+async function holdMemoryNote<T>(dir: string, path: string, work: () => Promise<T>, removes = false): Promise<T> {
     const given = resolve(dir)
+    // before the folder and its locks are made, and by the vault's own path: the holds below go by the real one
+    checkOutsideWrite(resolve(path), { replaces: removes, ahead: true })
     // A folder that is not there yet has no real path, and would lock under two names at once.
     await mkdir(given, { recursive: true })
     const real = await realpath(given).catch(() => given)
@@ -268,5 +271,5 @@ export async function forget(
         assertNoteVisible(existing?.frontmatter.visibility, opts?.channel)
         const deleted = await deleteNote(ref.name, dir, ref.folder)
         return { ok: deleted, name: args.name }
-    })
+    }, true)
 }

@@ -39,6 +39,18 @@ export interface ChatManifest {
     commandHints?: Record<string, string>
 }
 
+/** What a card shows of a write outside the vault, as text (outsideWritePage.ts). */
+export type OutsidePlace = {
+    /** The exact file. */
+    landing: string
+    /** The link in the vault that leads there. */
+    link: string
+    /** What the link leads to, when that is a folder the file is in. */
+    folder?: string
+    /** Whether the person may allow every write there at once. */
+    canAlways: boolean
+}
+
 export type ChatFrame =
     /** A fresh manifest from each `system`/`init` (emitted every turn; the manifest self-updates). */
     | { type: 'manifest'; manifest: ChatManifest }
@@ -72,7 +84,14 @@ export type ChatFrame =
     /** A subagent the current reply dispatched, upserted by `id` (core/src/chatSubagentTypes.ts). Live only. */
     | ({ type: 'subagent' } & ChatSubagent)
     /** canUseTool is asking the USER to approve/deny a not-pre-allowed tool. */
-    | { type: 'permission'; id: string; toolName: string; input: unknown }
+    | {
+          type: 'permission'
+          id: string
+          toolName: string
+          input: unknown
+          /** The agent's own `bismuth` command asks to write through a link that leads out of the vault. */
+          outside?: OutsidePlace
+      }
     /** Claude called the AskUserQuestion tool — 1-4 multiple-choice questions the USER must answer for
      *  the turn to continue. Reaches the host through the SDK's `canUseTool` channel (verified live: the
      *  `onUserDialog` path never fires for a programmatic query()); we intercept it there and surface it

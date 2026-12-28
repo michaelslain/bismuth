@@ -7,6 +7,7 @@ import { chmod, copyFile, link, lstat, open, rename as fsRename, stat, unlink } 
 import { createError } from './error'
 import { basename, dirname, join } from 'node:path'
 import { createHash } from 'node:crypto'
+import { checkOutsideWrite } from './outsideWrite'
 
 export type AtomicWriteOptions = {
     /** File mode, applied when the tmp file is CREATED. The rename moves that same inode onto the
@@ -93,6 +94,7 @@ export function writeFileAtomicSync(
     data: string | Uint8Array,
     opts: AtomicWriteOptions = {},
 ): void {
+    checkOutsideWrite(file, { replaces: true })
     const tmp = tmpPath(file)
     try {
         writeFileSync(
@@ -135,6 +137,7 @@ export async function createFileAtomic(
     data: string | Uint8Array,
     opts: { mode?: number } = {},
 ): Promise<boolean> {
+    checkOutsideWrite(file, { replaces: true })
     const tmp = tmpPath(file)
     try {
         await writeTmp(tmp, data, { ...opts, sync: true })
@@ -163,6 +166,7 @@ export async function writeFileAtomic(
     data: string | Uint8Array,
     opts: AtomicWriteOptions = {},
 ): Promise<void> {
+    checkOutsideWrite(file, { replaces: true })
     const tmp = tmpPath(file)
     try {
         await writeTmp(tmp, data, opts)
@@ -208,6 +212,7 @@ export async function replaceFileAtomic(
     data: string | Uint8Array,
     opts: { mustExist?: boolean; mode?: number } = {},
 ): Promise<void> {
+    checkOutsideWrite(file)
     const old = await stat(file).catch(e => {
         if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
         throw e

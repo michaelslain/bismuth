@@ -19,7 +19,8 @@ import {
     REMEMBER_MODES,
 } from './memory'
 import { guardLinkedWrites } from '../../core/src/linkedWrite'
-import { mcpChannel } from '../../core/src/visibilityCliGate'
+import { blockedWrite, guardOutsideWrites, settleBlockedWrite } from '../../core/src/outsideWrite'
+import { mcpChannel, agentWriteRoots } from '../../core/src/visibilityCliGate'
 
 // The MCP server is a thin adapter over the `bismuth` CLI, which owns every feature: an agent with a
 // shell runs `bismuth …` itself, and `bismuth_cli` carries the same argv for a host with no shell.
@@ -212,6 +213,12 @@ const memoryHandlers: Record<
         forget(args as { name: string }, dir, { channel: mcpChannel() }),
 }
 
+/** A memory tool's call as its CLI twin takes it (cliTwins.ts). */
+export function memoryCliArgs(name: string, args: Record<string, unknown>, dir: string): string[] {
+    const given = Object.entries(args).filter(([k, v]) => v !== undefined && v !== null && !(name === 'forget' && k === 'name'))
+    return ['memory', name, ...(name === 'forget' ? [String(args.name)] : []), ...given.map(([k, v]) => `--${k}=${Array.isArray(v) ? v.join(',') : String(v)}`), `--memory=${dir}`]
+}
+
 // Exported (rather than left as an inline callback) so tests can dispatch a fabricated
 // CallToolRequest straight through the real switch/case wiring — the thing that actually
 // determines isError — instead of only exercising the helpers (cliToolResult) it calls.
@@ -235,7 +242,14 @@ export async function handleCallTool(
                 if (!dir) {
                     return textResult(MEMORY_UNAVAILABLE, true)
                 }
-                return textResult(asText(await memoryHandlers[name](args, dir)))
+                try {
+                    return textResult(asText(await memoryHandlers[name](args, dir)))
+                } catch (err) {
+                    if ((err as { code?: string }).code !== 'OUTSIDE_VAULT' || !blockedWrite()) throw err
+                    // the memory folder leads out of the vault: the CLI twin asks the person, and writes on a yes
+                    settleBlockedWrite(false)
+                    return cliToolResult(await runCli(repoRoot, memoryCliArgs(name, args, dir)))
+                }
             }
             default:
                 return textResult(`Unknown tool: ${name}`, true)
@@ -251,6 +265,7 @@ server.setRequestHandler(CallToolRequestSchema, handleCallTool)
 /** Serve MCP on this process's stdin and stdout. */
 export function startMcp(): void {
     guardLinkedWrites(mcpChannel())
+    guardOutsideWrites(agentWriteRoots([]))
     server.connect(new StdioServerTransport()).catch(err => {
         console.error('[bismuth-mcp] fatal:', err)
         process.exit(1)

@@ -12,9 +12,12 @@ import { basename } from 'node:path'
 import {
     createDaemonPage,
     listDaemonPages,
+    readPageState,
     replyToPage,
+    shownThread,
     type DaemonPage,
 } from '../../../core/src/daemonPages.ts'
+import { asksByPage } from '../../../core/src/outsideWriteStore.ts'
 import { atomicWriteJson } from '../lib/atomicJson.ts'
 import type { VaultContext } from '../lib/config.ts'
 import { readEmailConfig, type EmailConfig } from '../lib/emailConfig.ts'
@@ -148,9 +151,12 @@ async function sendOutbound(
             continue
         }
         if (!rec.viaEmail) continue
-        const unseen = (page.thread ?? []).slice(rec.threadMailed ?? 0)
+        // counted in the whole thread; the page may show less of it, and only what it shows is mailed
+        const pageState = readPageState(ctx.root, page.slug)
+        const unseen = (pageState?.thread ?? []).slice(rec.threadMailed ?? 0)
+        const shown = shownThread(pageState, asksByPage(ctx.root).has(page.slug))
         for (const entry of unseen) {
-            if (entry.from === 'daemon')
+            if (entry.from === 'daemon' && shown.includes(entry))
                 await mailInThread(cfg, transport, page.slug, rec, `${entry.text}\n`)
             rec.threadMailed = (rec.threadMailed ?? 0) + 1
             await saveState(ctx, state)
@@ -246,7 +252,7 @@ async function handleReply(
     }
     rec.viaEmail = true
     // Everything up to and including this reply is the owner's own knowledge.
-    rec.threadMailed = (page.thread ?? []).length + 1
+    rec.threadMailed = (readPageState(ctx.root, slug)?.thread ?? []).length
     delete rec.resultSentAt
     await saveState(ctx, state)
     console.log(`[email] "${slug}" got a reply by email (${ctx.name})`)

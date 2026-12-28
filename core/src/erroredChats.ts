@@ -13,6 +13,7 @@
  */
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { checkOutsideWrite } from './outsideWrite'
 
 export type ErroredChat = {
     ts: string
@@ -36,6 +37,7 @@ export function markErroredChat(
 ): ErroredChat {
     const entry: ErroredChat = { ts: now.toISOString(), ...mark }
     if (!entry.channel) delete entry.channel
+    checkOutsideWrite(erroredChatsPath(daemonDir))
     mkdirSync(join(daemonDir, 'logs'), { recursive: true })
     appendFileSync(erroredChatsPath(daemonDir), JSON.stringify(entry) + '\n')
     return entry

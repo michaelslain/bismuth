@@ -316,6 +316,17 @@ describe('applyChatFrame — tool calls', () => {
 })
 
 describe('applyChatFrame — inline prompts', () => {
+    it('moves a permission card that is asked again, so that one card has the id', () => {
+        const t: TurnItem[] = []
+        const frame = { type: 'permission', id: 'p1', toolName: 'Bash', input: {} } as const
+        applyChatFrame(t, frame)
+        applyChatFrame(t, { type: 'user-message', text: 'go on' })
+        applyChatFrame(t, frame)
+        const cards = t.flatMap(i => (i.role === 'assistant' ? i.parts : [])).filter(p => p.kind === 'permission')
+        expect(cards).toHaveLength(1)
+        expect(assistantTail(t).parts).toHaveLength(1)
+    })
+
     it('pushes an unanswered permission card', () => {
         const t: TurnItem[] = []
         expect(

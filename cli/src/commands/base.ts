@@ -4,7 +4,7 @@
 // Mutating commands call core directly — the app's file watcher picks up the
 // writes live, no HTTP server required.
 import { lstatSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import type { CommandMap } from '../types'
 import {
     BOOLEAN_FLAGS,
@@ -17,6 +17,7 @@ import {
     requireVault,
 } from '../args'
 import { todayISO } from '../../../core/src/dates'
+import { checkOutsideWrite } from '../../../core/src/outsideWrite'
 import {
     createEntry,
     deleteEntry,
@@ -541,6 +542,8 @@ export const commands: CommandMap = {
                         peek.bases[oldKey] ??
                         (claimLegacy ? peek.bases[from] : undefined)
                     )
+                    // the new file and the old one's way to the trash, before either is written
+                    checkOutsideWrite([to, from, `.trash/${basename(from)}`].map(p => join(vault, p)), { replaces: true, ahead: true })
                     createEntry(vault, to, 'file')
                     try {
                         // A held sync lock fails here, before anything is written; the lock then

@@ -1,0 +1,10 @@
+/* ChatOutsidePlace.module.css — ChatOutsidePlace.tsx is the ONLY importer. */
+.chat-outside-place {
+    font-family: var(--ui-font-stack);
+    font-size: var(--fs-ui);
+    line-height: var(--lh-ui);
+}
+/* The whole path is what is being allowed: it breaks onto more lines and is never cut. */
+.chat-outside-path {
+    overflow-wrap: anywhere;
+}

@@ -1,6 +1,8 @@
 import { test, expect, afterEach, afterAll } from 'bun:test'
 import { tempDir, sweepTempDirs } from './tempDirs'
-import { writeFileSync, chmodSync, mkdirSync, realpathSync, symlinkSync } from 'node:fs'
+import { writeFileSync, chmodSync, mkdirSync, readdirSync, realpathSync, symlinkSync } from 'node:fs'
+import { guardOutsideWrites, unguardOutsideWrites } from '../../core/src/outsideWrite'
+import { agentWriteRoots } from '../../core/src/visibilityCliGate'
 import { join } from 'node:path'
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js'
 import { handleCallTool, server, ALL_TOOL_NAMES } from '../src/server'
@@ -99,6 +101,7 @@ test('bismuth_cli runs the CLI in the session working directory, so a flagless c
 
 test('ocr and pdf get minutes through bismuth_cli, everything else two', () => {
     expect(cliTimeoutMs(['ocr', 'x.pdf'])).toBe(LONG_TIMEOUT_MS)
+    expect(cliTimeoutMs(['link-writes', 'run', 'id'])).toBe(LONG_TIMEOUT_MS)
     expect(cliTimeoutMs(['pdf', 'pages', 'x.pdf'])).toBe(LONG_TIMEOUT_MS)
     expect(cliTimeoutMs(['transcribe', 'notes/scan.pdf'])).toBe(LONG_TIMEOUT_MS)
     expect(cliTimeoutMs(['transcribe', 'setup'])).toBe(LONG_TIMEOUT_MS)
@@ -126,6 +129,35 @@ test('the spawned CLI always sees a BISMUTH_MCP_CHANNEL, so doctor treats MCP ca
     if (saved === undefined) delete process.env.BISMUTH_MCP_CHANNEL
     else process.env.BISMUTH_MCP_CHANNEL = saved
 })
+
+test('remember and forget in a memory folder that links out of the vault ask the person and write nothing there', async () => {
+    const vault = realpathSync(tempDir('mcp-outside-vault-'))
+    const out = realpathSync(tempDir('mcp-outside-'))
+    writeFileSync(join(vault, '.settings'), 'daemon:\n  enabled: true\n')
+    writeFileSync(join(out, 'old.md'), 'kept')
+    mkdirSync(join(vault, '.daemon'))
+    symlinkSync(out, join(vault, '.daemon', 'memory'))
+    const saved = { mem: process.env.BISMUTH_MEMORY_DIR, vault: process.env.BISMUTH_VAULT }
+    process.env.BISMUTH_VAULT = vault
+    process.env.BISMUTH_MEMORY_DIR = join(vault, '.daemon', 'memory')
+    delete process.env.BISMUTH_CLI
+    guardOutsideWrites(agentWriteRoots([]))
+    try {
+        for (const [tool, args] of [['remember', { name: 'new', content: '--x' }], ['forget', { name: 'old' }]] as const) {
+            const result = await callTool(tool, args)
+            expect(result.isError, tool).toBe(true)
+            expect((result.content[0] as { text: string }).text, tool).toContain('waits in the vault')
+        }
+        expect(readdirSync(out)).toEqual(['old.md'])
+        expect(readdirSync(join(vault, '.daemon', 'pages')).filter(n => n.endsWith('.md'))).toHaveLength(2)
+    } finally {
+        unguardOutsideWrites()
+        if (saved.mem === undefined) delete process.env.BISMUTH_MEMORY_DIR
+        else process.env.BISMUTH_MEMORY_DIR = saved.mem
+        if (saved.vault === undefined) delete process.env.BISMUTH_VAULT
+        else process.env.BISMUTH_VAULT = saved.vault
+    }
+}, 30_000)
 
 /** What the `recall` tool answers in `vault`, by note name. */
 async function recalled(vault: string, channel: string | undefined, args: Record<string, unknown>): Promise<string[]> {

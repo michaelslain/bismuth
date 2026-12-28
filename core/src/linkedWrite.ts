@@ -1,8 +1,10 @@
 // core/src/linkedWrite.ts
 // Keeps an agent's `bismuth` from writing a note through a link to a place that is closed to it. The CLI gate checks
 // the paths in the arguments; a command that picks its note itself, such as `bismuth jot`, names none there.
+import { resolve } from 'node:path'
 import { AppError } from './error'
 import { checkEveryHold } from './noteWriteLock'
+import { checkOutsideWrite } from './outsideWrite'
 import { SETTINGS_FILE } from './settings'
 import type { DenyEntry, VisibilityChannel } from './visibility'
 import { closedByLink } from './visibilityCliGate'
@@ -15,7 +17,8 @@ export function guardLinkedWrites(channel: VisibilityChannel, { oneCommand = fal
     const listOf = (vault: string): (() => Promise<DenyEntry[]>) | undefined => (oneCommand ? () => agentDenyEntries(vault) : undefined)
     checkEveryHold(async (root, rel) => {
         // `.settings` is no note a command picks: the few that write it have a check of their own, and it may be a link
-        if (rel === SETTINGS_FILE || (await closedByLink(root, [rel], channel, listOf(root))) === undefined) return
-        throw new AppError('NOTE_NOT_VISIBLE', 'refused: a link there leads to files that are off-limits to this agent', 403)
+        if (rel !== SETTINGS_FILE && (await closedByLink(root, [rel], channel, listOf(root))) !== undefined)
+            throw new AppError('NOTE_NOT_VISIBLE', 'refused: a link there leads to files that are off-limits to this agent', 403)
+        checkOutsideWrite(resolve(root, rel), { ahead: true })
     })
 }

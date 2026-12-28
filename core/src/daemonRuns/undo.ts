@@ -49,6 +49,7 @@ import { holdNote } from '../noteWriteLock'
 import { DAEMON_PAGE_RE } from '../daemonPages'
 import { binaryForCompanion } from '../fileKinds'
 import { sidecarPairs } from '../files'
+import { checkOutsideWrite } from '../outsideWrite'
 import { manifestKey, movedSyncPairs, readManifest } from '../gcal/manifest'
 import { deleteEntrySynced, deleteHeldEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
 import { areaRoot, gitRaw, pinRun, poolSize, readBlob, readFileBlob, readRun, runsDir, writeBlob, writeRun } from './store'
@@ -742,6 +743,7 @@ async function moveItem(job: Job, it: Item, to: Item): Promise<'ok' | LeftReason
     if (!same(bytesOf(here), it.cur)) return 'conflict'
     const there = await inspect(to.root, to.segs)
     if (there !== null && there.id !== here?.id) return 'exists'
+    checkOutsideWrite(pairs.flatMap(p => [join(vault, p.from), join(vault, p.to)]), { replaces: true, ahead: true })
     const moved: typeof pairs = []
     try {
         for (const p of pairs) {

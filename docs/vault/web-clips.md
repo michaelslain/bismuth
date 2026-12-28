@@ -58,7 +58,7 @@ clip:
 
 The pictures go in the attachment folder (`attachments.folder`, `attachments` unless set; `.` puts them beside the note), named after the note: `Zettelkasten-1.jpg`, `Zettelkasten-2.png`. A save never overwrites a file that is already there. The command prints the saved pictures as `images` in its JSON.
 
-A picture stays linked to the web when it does not download, is not a PNG, JPEG, GIF, WebP, AVIF or BMP (an SVG can hold a script), is over 20 MB, comes after the first 100 pictures or 200 MB of one page, or is still downloading a minute after the pictures started. A picture that fails to download or to be written never fails the save. When the attachment folder is hidden or outside the vault, or an agent cannot see it, every picture stays linked. Pictures inside a code block are text and stay as written.
+A picture stays linked to the web when it does not download, is not a PNG, JPEG, GIF, WebP, AVIF or BMP (an SVG can hold a script), is over 20 MB, comes after the first 100 pictures or 200 MB of one page, or is still downloading a minute after the pictures started. A picture that fails to download or to be written never fails the save. When the attachment folder is hidden, or an agent cannot see it or may not write where it leads, every picture stays linked. Pictures inside a code block are text and stay as written.
 
 ## What a saved page keeps
 

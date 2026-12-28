@@ -1,5 +1,6 @@
 import type { CommandMap } from '../types'
 import { requireVault, flag, bool, positionals, out, fail } from '../args'
+import { stdinText } from '../stdin'
 import {
     readNote,
     writeNote,
@@ -61,7 +62,7 @@ export const commands: CommandMap = {
             let content = flag(args, 'content')
             if (content === undefined) {
                 if (bool(args, 'content')) fail('write: --content needs a value')
-                content = await Bun.stdin.text()
+                content = await stdinText()
                 if (content === '') fail("write: no content; pass --content '' to empty the note")
             }
             // A whole-note replace reads nothing, but a holder that read the old text and writes it back

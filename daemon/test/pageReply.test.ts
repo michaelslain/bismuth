@@ -5,10 +5,12 @@ import { join } from 'node:path'
 import {
     createDaemonPage,
     listDaemonPages,
+    ONLY_BUTTONS,
     readPageState,
     replyToPage,
     resolvePage,
 } from '../../core/src/daemonPages.ts'
+import { outsideWritesFile, pagePrint, saveAsk } from '../../core/src/outsideWriteStore.ts'
 import { vaultPaths, type VaultContext } from '../src/lib/config'
 import {
     buildReplyPrompt,
@@ -204,6 +206,28 @@ describe('a reply through core, read by the daemon', () => {
         replyToPage(root, path, 'nah forget it')
         await readReply(ctx, 'reply-drafts', state(), async () => '{"decision":"press","action":"discard","draft":null}')
         expect(state().status).toBe('dismissed')
+    })
+
+    test('a question about a write outside the vault is answered by its buttons alone, a no included', async () => {
+        const slug = 'allow-write-x'
+        const allow = { id: 'allow', label: 'allow once', kind: 'primary' as const, allows: 'q1', prompt: 'run it' }
+        const made = createDaemonPage(root, { slug, title: 'Allow?', body: 'x', actions: [allow, { id: 'deny', label: "don't allow", kind: 'danger' }] }, { asksToWrite: true })
+        const print = pagePrint(readFileSync(join(root, made.path), 'utf8'))
+        const command = { args: ['jot', 'x'], cwd: root }
+        saveAsk(root, 'q1', { slug, print, path: 'Away/x.md', replaces: false, landing: '/away/x.md', place: '/away', folder: true, command })
+        try {
+            const page = () => listDaemonPages(root, 90).find(p => p.slug === slug)!
+            for (const text of ["don't allow", 'deny', 'no thanks', 'allow once']) {
+                replyToPage(root, page().path, text)
+                await readReply(ctx, page().slug, readPageState(root, page().slug) as PageState, async () => {
+                    throw new Error('no model is asked')
+                })
+                expect(page().status, text).toBe('pending')
+                expect(page().thread?.at(-1)?.text, text).toBe(ONLY_BUTTONS)
+            }
+        } finally {
+            rmSync(outsideWritesFile(), { force: true })
+        }
     })
 
     test('an unclear reply asks back and waits for the user again', async () => {

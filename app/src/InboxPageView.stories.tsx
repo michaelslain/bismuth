@@ -685,3 +685,76 @@ export const ReplyFailed: Story = {
         await userEvent.clear(field)
     },
 }
+
+const OUTSIDE_PATH = '.daemon/pages/allow-write-6eb6fe0c0151.md'
+// what core's fileOutsidePage writes (core/src/outsideWritePage.ts)
+const OUTSIDE_TEXT = `---
+type: daemon-page
+title: Allow a write outside your vault?
+source: bismuth
+---
+
+\`bismuth write\` wants to write to a place outside your vault:
+
+\`\`\`
+~/Documents/Archive/2026/trip.md
+\`\`\`
+
+It gets there through a link in your vault, on the first line, to the folder on the second:
+
+\`\`\`
+Archive
+~/Documents/Archive
+\`\`\`
+
+The command, which runs again when you allow it:
+
+\`\`\`
+bismuth write Archive/2026/trip.md '--content=The night train leaves at 21:40.'
+\`\`\`
+`
+
+/** Bismuth's own question, left when an agent's command would write outside the vault and nobody was there. */
+export const WriteOutsideVault: Story = {
+    render: () => {
+        const base = fakeTransport({ files: { [OUTSIDE_PATH]: OUTSIDE_TEXT } })
+        const page = {
+            ...sampleDaemonPages()[0],
+            path: OUTSIDE_PATH,
+            slug: 'allow-write-6eb6fe0c0151',
+            title: 'Allow a write outside your vault?',
+            source: 'bismuth',
+            status: 'pending',
+            thread: [],
+            actions: [
+                { id: 'allow', label: 'allow once', kind: 'primary', allows: 'a', prompt: 'run it' },
+                { id: 'always', label: 'always allow in this folder', kind: 'default', allows: 'a', always: true, prompt: 'run it' },
+                { id: 'deny', label: "don't allow", kind: 'danger' },
+            ],
+        }
+        setTransport({
+            ...base,
+            getJson: async <T,>(path: string): Promise<T> =>
+                path === '/daemon/pages' ? ([page] as unknown as T) : base.getJson<T>(path),
+        })
+        void refreshDaemonPages()
+        return (
+            <InboxPageView
+                path={OUTSIDE_PATH}
+                initialText={OUTSIDE_TEXT}
+                onSaved={noop}
+                noteNames={() => []}
+                memoryNames={() => []}
+                tagNames={() => []}
+            />
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await waitFor(() =>
+            expect(canvasElement.querySelector('[data-testid="inbox-page-actions"]')?.textContent).toMatch(
+                /allow once.*always allow in this folder.*don't allow/,
+            ),
+        )
+        await assertChipsClearText(canvasElement)
+    },
+}

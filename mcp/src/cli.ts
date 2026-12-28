@@ -12,9 +12,10 @@ export interface CliResult {
 }
 
 const DEFAULT_TIMEOUT_MS = 120_000
-/** OCR and PDF conversion run Marker's models over every page: minutes on a long file. */
+/** OCR and PDF conversion run Marker's models over every page: minutes on a long file. `link-writes run` may stand for
+ *  one of them. */
 export const LONG_TIMEOUT_MS = 30 * 60_000
-const LONG_COMMANDS = new Set(['ocr', 'pdf', 'transcribe'])
+const LONG_COMMANDS = new Set(['ocr', 'pdf', 'transcribe', 'link-writes'])
 /** One ai turn, which ends itself after 5 minutes at the latest (`askVault`, `findAi`). */
 export const AI_TURN_TIMEOUT_MS = 6 * 60_000
 const AI_TURN_COMMANDS = new Set(['ask', 'find'])

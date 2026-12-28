@@ -5,7 +5,9 @@
 // vault watcher picks up writes live).
 import { registry, resolveCommand } from './registry'
 import { guardLinkedWrites } from '../../core/src/linkedWrite'
-import { cliGateChannel, gateCliInvocation } from '../../core/src/visibilityCliGate'
+import { guardOutsideWrites } from '../../core/src/outsideWrite'
+import { argsToRun, runAsking, thisCommand } from './outsideWrite'
+import { cliGateChannel, gateCliInvocation, agentWriteRoots } from '../../core/src/visibilityCliGate'
 
 // Width is computed once, over EVERY registered key, and reused by both the global listing and
 // any group-scoped one below — so a group's entries print byte-identical to how they appear in
@@ -87,7 +89,8 @@ function printHelpFor(words: string[]): boolean {
     return false
 }
 
-const argv = Bun.argv.slice(2)
+// `link-writes run <id>` stands for the command that waited for the person's yes, which every check below then judges
+const { args: argv, done } = argsToRun(Bun.argv.slice(2))
 
 if (argv.length === 0 || argv[0] === '--help' || argv[0] === '-h') {
     printHelp()
@@ -132,10 +135,15 @@ if (!gate.allowed) {
     process.exit(1)
 }
 const agent = cliGateChannel()
-if (agent) guardLinkedWrites(agent, { oneCommand: cmdKey !== 'serve' })
+if (agent) {
+    guardLinkedWrites(agent, { oneCommand: cmdKey !== 'serve' })
+    guardOutsideWrites(agentWriteRoots(argv), () => thisCommand(argv))
+}
 
 try {
-    await registry[cmdKey].run(rest)
+    const run = () => registry[cmdKey].run(rest)
+    await (agent && cmdKey !== 'serve' ? runAsking(argv, cmdKey, agent, run) : run())
+    if (!process.exitCode) done?.()
 } catch (e) {
     console.error(`error: ${e instanceof Error ? e.message : String(e)}`)
     process.exit(1)

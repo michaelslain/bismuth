@@ -150,7 +150,7 @@ Opening, closing and a reply growing the popover all animate, in step with the `
 The popover is the chat itself, in a smaller box. The header shows the daemon's crystal and name (`chat` when the daemon is off), then `[ apply ]`, `[ open in chat ]` and `[ esc ]`. Under it are the chat tab's transcript, composer and controls row:
 
 - **Pick the model** from the controls row under the composer (`model // mode`), exactly as in a chat tab.
-- **Watch the agent work.** Tool calls (commands, searches, reads, edits), thinking and permission or question cards appear in the transcript as they happen. A tool call's one-line row reads the agent's own description of the call when it wrote one (`Bash Run the chat tests`), else its argument (a path, a query); expanding the row shows the raw command and its result. An approval card always shows the raw command.
+- **Watch the agent work.** Tool calls (commands, searches, reads, edits), thinking and permission or question cards appear in the transcript as they happen. A tool call's one-line row reads the agent's own description of the call when it wrote one (`Bash Run the chat tests`), else its argument (a path, a query); expanding the row shows the raw command and its result. An approval card always shows the raw command. When an agent's `bismuth` command would write [outside your vault](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault), a card asks in every permission mode and names the exact place.
 - **Drag things in.** A file from the sidebar, a tab or a pane mentions it in the chat; a file, image or link from outside the app attaches it. The popover shows the drop cue, an accent typed box, while a drag is over it. Paste, `@` mentions, `[[` links and `/` commands work in the composer.
 - **Pick up where you left off.** Each note keeps its own quick-ask conversation: press `Mod+K` again in the same note (or over the same file in another pane) and the popover reopens on that conversation. A popover you close without sending anything is not kept.
 - **Start over** with the plus icon in the controls row; the history icon opens an older conversation in the same popover.
@@ -295,7 +295,7 @@ The server answers with `ChatFrame` messages, defined in `core/src/chat/frames.t
 | `user-message` | A past user turn, sent only inside a `history` frame or a session replay; carries persisted images as `data:` URLs, and in a Claude chat the `id` the message was sent under |
 | `tool-use` | `{id, name, kind?, input}`; `name` labels the chip and the optional `kind` (`read`, `edit`, `search`, `execute`, from ACP) picks its icon |
 | `tool-result` | `{id, content, isError}` |
-| `permission` | `{id, toolName, input}`: asks the user to approve or deny |
+| `permission` | `{id, toolName, input, outside?}`: asks the user to approve or deny. `outside` is `{landing, link, folder?, canAlways}` when the agent's `bismuth` command would [write outside the vault](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault) |
 | `question` | `{id, questions}`: 1 to 4 multiple-choice questions |
 | `result`, `done` | A turn ended (`isError`, `numTurns`, `costUsd`), then fully drained; `done` carries `idle: true` when a reconnect finds no turn running |
 | `subagent` | `{id, agentType, description, status}` with `status` `running`, `done` or `failed`: an upsert keyed by `id`, sent live and inside a `history` frame from the session's log, never in a disk history replay; feeds the subagent list |

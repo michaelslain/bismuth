@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs'
 import type { CommandMap } from '../types'
 import { BOOLEAN_FLAGS, fail, optionalVault, out, positionals } from '../args'
+import { stdinText } from '../stdin'
 import { readBaseRef } from '../baseRef'
 import { plotFences } from '../plotFences'
 
@@ -67,7 +68,7 @@ export const commands: CommandMap = {
             if (!file) fail(`usage: plot check ${commands['plot check'].usage}`)
             let text: string
             try {
-                text = file === '-' ? await Bun.stdin.text() : readFileSync(file, 'utf8')
+                text = file === '-' ? await stdinText() : readFileSync(file, 'utf8')
             } catch {
                 return fail(`plot check: cannot read ${file}`)
             }

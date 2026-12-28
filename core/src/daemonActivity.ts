@@ -20,6 +20,7 @@
  */
 import { appendFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { writeFileAtomicSync } from './atomicWrite'
+import { mayWriteAt } from './outsideWrite'
 import { join } from 'node:path'
 
 export interface ActivityEvent {
@@ -154,10 +155,12 @@ export function appendActivity(daemonDir: string, event: ActivityEvent): void {
     }
     try {
         const logsDir = join(daemonDir, 'logs')
-        mkdirSync(logsDir, { recursive: true })
         const day = new Date(event.ts).toISOString().slice(0, 10)
+        const file = join(logsDir, `activity-${day}.jsonl`)
+        if (!mayWriteAt(file)) return
+        mkdirSync(logsDir, { recursive: true })
         appendFileSync(
-            join(logsDir, `activity-${day}.jsonl`),
+            file,
             `${JSON.stringify(event)}\n`,
         )
     } catch {

@@ -1,12 +1,14 @@
 // core/src/newNoteFile.ts
 // Makes a new note under a name taken from its text, in a folder the person picked in `.settings`:
-// a saved web page, a jot that is its own note. Never overwrites a file, never leaves the vault, and
-// never writes where the calling agent cannot see.
+// a saved web page, a jot that is its own note. Never overwrites a file, and never writes where the
+// calling agent cannot see. A folder may be a link to one the person keeps outside the vault.
 import { lstat, mkdir, open, realpath, rmdir, unlink } from 'node:fs/promises'
 import { posix, resolve, sep } from 'node:path'
 import { AppError } from './error'
 import { isCompanionable } from './fileKinds'
 import { holdNote } from './noteWriteLock'
+import { checkOutsideWrite } from './outsideWrite'
+import { realpathLoose } from './realPath'
 import { agentChannel, agentDenyEntries, folderRestricted, isDeniedPath } from './visibilityFilter'
 
 const MAX_NAME_CHARS = 120
@@ -46,9 +48,19 @@ export async function refuseHiddenFolder(vault: string, folder: string) {
     if (hidden) throw new AppError('NOTE_NOT_VISIBLE', NOT_VISIBLE, 403)
 }
 
-/** Refuses a folder whose deepest existing part is a symlink (or sits under one) that resolves
- *  outside the vault, or into a dot-folder of it. */
-export async function refuseEscapingFolder(root: string, folder: string) {
+/** A check that `folder` still leads where it does now: work that takes a while, such as a download, must not end in
+ *  a folder that became a link meanwhile. */
+export function folderStays(root: string, folder: string): () => void {
+    const before = realpathLoose(resolve(root, folder))
+    return () => {
+        if (realpathLoose(resolve(root, folder)) !== before)
+            throw new AppError('NOTE_BAD_FOLDER', `the folder "${folder}" leads somewhere else than it did. try again`, 409)
+    }
+}
+
+/** Refuses a folder whose deepest existing part is a symlink (or sits under one) that resolves into a
+ *  dot-folder of the vault. */
+export async function refuseDotFolder(root: string, folder: string) {
     let probe = folder
     while (probe) {
         const abs = resolve(root, probe)
@@ -59,12 +71,7 @@ export async function refuseEscapingFolder(root: string, folder: string) {
             continue
         }
         const real = await realpath(abs)
-        if (real !== root && !real.startsWith(root + sep))
-            throw new AppError(
-                'NOTE_BAD_FOLDER',
-                `the folder "${folder}" leads outside the vault. choose a real folder inside it`,
-                400,
-            )
+        if (real !== root && !real.startsWith(root + sep)) return
         const inside = real.slice(root.length + 1)
         if (inside.split(sep).some(p => p.startsWith('.')))
             throw new AppError(
@@ -135,6 +142,19 @@ async function writeNew(abs: string, text: string): Promise<boolean> {
     return true
 }
 
+const numbered = (name: string, i: number) => (i === 0 ? `${name}.md` : `${name} ${i}.md`)
+
+/** The path a new note `name` in `folder` gets, as things stand. */
+async function firstFree(folder: string, name: string, taken: ReadonlySet<string>): Promise<string> {
+    for (let i = 0; ; i++) {
+        const file = numbered(name, i)
+        if (taken.has(nameKey(file))) continue
+        const abs = resolve(folder, file)
+        const isThere = await lstat(abs).then(() => true, () => false)
+        if (!isThere) return abs
+    }
+}
+
 /** A file name as `taken` holds it: a link finds a note whatever its case or accent form. */
 export const nameKey = (file: string): string => file.normalize('NFC').toLowerCase()
 
@@ -146,16 +166,20 @@ export async function createNewNote(
     name: string,
     text: string,
     taken: ReadonlySet<string> = new Set(),
+    /** Throws when `folder` is not where it was when the work for this note began. */
+    stays: () => void = folderStays(vault, folder),
 ): Promise<string> {
     const channel = agentChannel()
     const entries = channel ? await agentDenyEntries(vault) : []
     const absFolder = resolve(vault, folder)
+    checkOutsideWrite(await firstFree(absFolder, name, taken), { replaces: true })
     const firstMade = await mkdir(absFolder, { recursive: true })
     try {
         // The folder may have become a link since it was checked.
-        await refuseEscapingFolder(await realpath(vault), folder)
+        await refuseDotFolder(await realpath(vault), folder)
+        stays()
         for (let i = 0; i < 10000; i++) {
-            const file = i === 0 ? `${name}.md` : `${name} ${i}.md`
+            const file = numbered(name, i)
             if (taken.has(nameKey(file))) continue
             const rel = folder ? `${folder}/${file}` : file
             if (channel && isDeniedPath(entries, rel))

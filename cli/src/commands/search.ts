@@ -2,6 +2,7 @@
 // Wraps core's searchVault (ranked full-text search) and replaceInVault
 // (vault-wide find-and-replace). Mutating commands call core directly — the
 // app's file watcher picks up the writes live.
+import { join } from 'node:path'
 import type { CommandMap } from '../types'
 import { BOOLEAN_FLAGS, bool, fail, flag, out, positionals, positive, requireVault } from '../args'
 import type { FindAiResult } from '../../../core/src/findAi'
@@ -13,6 +14,7 @@ import { readNote } from '../../../core/src/files'
 import { chatProviderOf } from '../../../core/src/chatProviderSetting'
 import { buildDenyPaths } from '../../../core/src/visibility'
 import { readDeniedIn } from '../../../core/src/readDenied'
+import { checkOutsideWrite } from '../../../core/src/outsideWrite'
 import { commitVault, snapshotMessage } from '../../../core/src/backup'
 import { requireInSnapshot } from '../../../core/src/snapshotGuard'
 import {
@@ -158,6 +160,8 @@ export const commands: CommandMap = {
             // Before the snapshot, so an undeterminable vault fails before anything is written.
             const entries = await agentDenyEntries(vault)
             if (!bool(args, 'no-snapshot')) {
+                // a repo kept elsewhere, behind a link: the person is asked
+                checkOutsideWrite(join(vault, '.git', 'index'), { replaces: true, ahead: true })
                 // A git failure alone does not block: where there is a repo, the check before the
                 // first write does when a note about to change is not in it.
                 try {

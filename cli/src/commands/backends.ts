@@ -14,6 +14,7 @@
 // explicit `bismuth install --mcp <cli>`.
 import type { CommandMap } from '../types'
 import { bool, fail, flag, out, positionals } from '../args'
+import { stdinText } from '../stdin'
 import { call, resolveCore } from '../http'
 import {
     checkBackends,
@@ -182,7 +183,7 @@ export const commands: CommandMap = {
         run: async args => {
             const id = ownProvider(args, 'config', 'open it from the model dialog of a chat')
             const file = await readProviderConfig(id)
-            const text = bool(args, 'stdin') ? await Bun.stdin.text() : flag(args, 'content')
+            const text = bool(args, 'stdin') ? await stdinText() : flag(args, 'content')
             if (text !== undefined) {
                 // a failed command in front of the pipe sends nothing
                 if (!text.trim() && file.text?.trim()) fail(`nothing to save: ${file.path} is left as it is`)

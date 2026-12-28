@@ -129,6 +129,7 @@ A rule does not reach a file already in the history. To stop keeping one, run `g
 | `gcal/` | Google OAuth credentials, tokens and the sync manifest | Deleting disconnects Google Calendar |
 | `chat/models.json` | The model last used in each chat session | Yes; sessions fall back to their default model |
 | `tmp/` | Pasted files staged for chat | Yes; entries older than 24 hours are pruned at boot |
+| `outside-writes.json` | Where you let agents [write through a link that leads out of a vault](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault), per vault, and the questions that wait (mode `0600`) | Yes; agents ask again |
 | `trusted-commands.json` | Approved `run:` status-bar commands per vault | Yes; each command asks for approval again |
 | `models/`, `cache/recall/` | The embedding, relevance and speech models and the memory vectors for recall | Yes; they download or recompute |
 | `cache/pdf-text/` | The text read from each vault PDF, one file per PDF in a folder per vault, so semantic search does not read every PDF again at boot | Yes; PDFs are read again |

@@ -26,6 +26,7 @@
 // what a fold in `buildTranscript` wants too. It is otherwise pure: no I/O, no globals, no clock.
 
 import type { ChatFrame, ChatQuestion } from '../../../core/src/chat'
+import type { OutsidePlace } from '../../../core/src/chat/frames'
 
 // ── Transcript model ──────────────────────────────────────────────────────────────────────
 // The transcript is an ordered list of turn ITEMS. A `user` item is one sent message. An
@@ -64,6 +65,8 @@ export interface PermissionPart {
     id: string
     toolName: string
     input: unknown
+    /** The command asks to write through a link that leads out of the vault, to this place. */
+    outside?: OutsidePlace
     answered: null | { behavior: 'allow' | 'deny'; always: boolean }
     cancelled?: boolean
 }
@@ -264,12 +267,17 @@ export function applyChatFrame(
             return true
 
         case 'permission':
+            // a card that is asked again moves here: two with one id would leave one that answers nothing
+            for (const item of transcript)
+                if (item.role === 'assistant')
+                    item.parts = item.parts.filter(p => p.kind !== 'permission' || p.id !== frame.id || p.answered)
             withAssistant(transcript, a => {
                 a.parts.push({
                     kind: 'permission',
                     id: frame.id,
                     toolName: frame.toolName,
                     input: frame.input,
+                    ...(frame.outside ? { outside: frame.outside } : {}),
                     answered: null,
                 })
             })

@@ -11,6 +11,7 @@ import { tmpKey } from '../../../core/src/atomicWrite'
 import { fileExists, resolveInVault } from '../../../core/src/files'
 import { isPdfPath } from '../../../core/src/fileKinds'
 import { createError } from '../../../core/src/error'
+import { checkOutsideWrite } from '../../../core/src/outsideWrite'
 import { requireTool } from '../../../core/src/marker'
 import { findTool, ocrmypdfArgs, parsePages, runTool, stderrTail, type OcrOptions } from '../ocr'
 
@@ -33,6 +34,7 @@ type LayerResult = {
 
 /** Put a text layer into the PDF at `abs`, in place. */
 async function addTextLayer(abs: string, opts: OcrOptions): Promise<LayerResult> {
+    checkOutsideWrite(abs, { replaces: true })
     const bin = requireTool('ocrmypdf')
     // Short whatever the PDF is called, so a name as long as the disk allows still works.
     const tmp = join(dirname(abs), `.${tmpKey(basename(abs))}.${process.pid}.ocr-tmp.pdf`)

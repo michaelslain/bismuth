@@ -136,6 +136,7 @@ const EXPECTED = [
     'POST /opencode/oauth/authorize',
     'POST /opencode/oauth/callback',
     'POST /opencode/refresh',
+    'POST /outside-write',
     'POST /pdf/highlights',
     'POST /pdf/highlights/migrate',
     'POST /pdf/merge/plan',

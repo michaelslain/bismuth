@@ -6,8 +6,9 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve, isAbsolute } from 'node:path'
 import { writeFileAtomicSync } from '../atomicWrite'
+import { checkOutsideWrite } from '../outsideWrite'
 import { readDaemonEnabledSync } from '../settings'
-import { writeTrigger } from '../writeTrigger'
+import { checkTrigger, writeTrigger } from '../writeTrigger'
 import {
     buttonKey,
     hostString,
@@ -129,6 +130,9 @@ export function pressButton(vault: string, req: PressRequest): PressResult {
         note: null,
     }
     const file = stateFile(vault, key)
+    // both files of a press are checked before either: one without the other leaves the button stuck
+    checkOutsideWrite(file, { replaces: true, ahead: true })
+    checkTrigger(buttonsDir(vault), key)
     mkdirSync(dirname(file), { recursive: true })
     writeFileAtomicSync(file, JSON.stringify(state, null, 2))
     writeTrigger(buttonsDir(vault), key)

@@ -1026,6 +1026,7 @@ export const codexBackend: ChatBackend = {
         const s = sessions.get(chatId)
         return s ? liveTranscript(s, { model: s.model }) : undefined
     },
+    sessionSink: (chatId: string) => sessions.get(chatId),
     seedTranscript: (chatId: string, frames: ChatFrame[]) => {
         const s = sessions.get(chatId)
         if (s) seedLog(s, frames)

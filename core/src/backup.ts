@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os'
 import { realpathSync } from 'node:fs'
 import { $ } from 'bun'
 import { createError } from './error'
+import { mayWriteAt } from './outsideWrite'
 import { isUnderPath, samePathText } from './posixPath'
 import { recordServerError } from './appErrors'
 import { removeStaleLock } from './staleGitLock'
@@ -419,6 +420,7 @@ async function gitDirLeaves(dir: string): Promise<string | null> {
     const own = join(dir, '.git')
     if (!lstatSync(own, { throwIfNoEntry: false })) return null
     if (!existsSync(own)) return `${shown(own)} leads to nothing` // git init would make a repo at its far end
+    if (!mayWriteAt(join(own, 'index'))) return `${shown(own)} leads outside the vault, and the person has allowed no agent to write there`
     try {
         const dirs = gitDirsOf(dir)
         if (!dirs) return null // no repo git can use: the call this is for says so

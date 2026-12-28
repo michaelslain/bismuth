@@ -37,6 +37,7 @@ import {
     liveTranscript,
     rebindSessionSink,
     type LiveTranscript,
+    type SessionSink,
     scheduleSessionClose,
     settlePrompt,
 } from './chatProviders/sessionSink'
@@ -1444,6 +1445,11 @@ export function liveSessionId(chatId: string): string | undefined {
 export function transcriptLog(chatId: string): LiveTranscript | undefined {
     const s = sessions.get(chatId)
     return s ? liveTranscript(s, { model: s.model }) : undefined
+}
+
+/** The live session's frame sink, for a question that Bismuth itself puts in the chat. */
+export function sessionSink(chatId: string): SessionSink | undefined {
+    return sessions.get(chatId)
 }
 
 /** Replace the live session's transcript log, e.g. with a resumed conversation's disk history. */

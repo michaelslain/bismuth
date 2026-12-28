@@ -112,11 +112,14 @@ export function holdNote<T>(
 ): Promise<T> {
     const name = noteLockName(vaultRelative(root, rel))
     const key = `${root.replace(/[\\/]+$/, '')}\0${name}`
-    const locked = () =>
+    const check = ordersOnly ? undefined : checkHold
+    const lock = () =>
         underFileLock(root, name, async stillHeld => {
-            if (!ordersOnly) await checkHold?.(root, rel)
+            await check?.(root, rel)
             return work(stillHeld)
         })
+    // before the lock, which makes a file, and again under it: a link can be led elsewhere during the wait
+    const locked = check ? async () => (await check(root, rel), lock()) : lock
     const run = (held.get(key) ?? Promise.resolve()).then(locked, locked)
     const settled = run.catch(() => {})
     held.set(key, settled)

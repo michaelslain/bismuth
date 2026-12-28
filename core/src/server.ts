@@ -67,6 +67,7 @@ import { default as relayRoutes } from './routes/relay'
 import { default as renderRoutes } from './routes/render'
 import { default as settingsRoutes, settingsMutatingRoutes } from './routes/settings'
 import { default as modsRoutes, modsMutatingRoutes } from './routes/mods'
+import { default as outsideWriteRoutes } from './routes/outsideWrite'
 import { default as systemRoutes } from './routes/system'
 import { default as tasksRoutes, tasksMutatingRoutes } from './routes/tasks'
 import { default as vaultRoutes, vaultMutatingRoutes } from './routes/vault'
@@ -594,6 +595,7 @@ export function createServer(cfg: CoreConfig) {
         ...graphRoutes(ctx),
         ...memoryRoutes(ctx),
         ...modsRoutes(ctx),
+        ...outsideWriteRoutes(ctx),
         ...relayRoutes(ctx),
         ...renderRoutes(ctx),
         ...settingsRoutes(ctx),
@@ -763,6 +765,8 @@ export function createServer(cfg: CoreConfig) {
             if (url.pathname === '/voice/hear' && req.method === 'POST' && requestChannel(req) === 'owner')
                 server.timeout(req, 0)
             // An ai turn over many notes may say nothing for longer too, and ends at its own limit.
+            // So does a question that waits for the person.
+            if (url.pathname === '/outside-write' && req.method === 'POST' && requestChannel(req) === 'owner') server.timeout(req, 0)
             if (url.pathname === '/ask' && req.method === 'POST') server.timeout(req, 0)
 
             const upgrade = handleUpgrade(req, url, server, wsDeps)

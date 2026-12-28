@@ -2,6 +2,7 @@
 // same core path as POST /transcribe in this process, so it needs no running app.
 import type { CommandMap } from '../types'
 import { BOOLEAN_FLAGS, bool, fail, flag, out, positionals, requireVault } from '../args'
+import { stdinText } from '../stdin'
 import { companionPathFor } from '../../../core/src/fileKinds'
 import { createError } from '../../../core/src/error'
 import { writeTranscriptPage } from '../../../core/src/transcript'
@@ -144,7 +145,7 @@ export const commands: CommandMap = {
             const entries = await agentDenyEntries(vault)
             const companion = companionPathFor(file)
             requireVisibleFile(vault, entries, file, 'transcript set')
-            const words = text ?? (await Bun.stdin.text())
+            const words = text ?? (await stdinText())
             await editCompanion(vault, file, () => writeTranscriptPage(vault, companion, page, words, kind))
             out({ ok: true, companion, page }, args)
         },

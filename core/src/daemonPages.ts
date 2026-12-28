@@ -27,7 +27,9 @@ import { stringify as yamlStringify } from 'yaml'
 import { writeFileAtomicSync } from './atomicWrite'
 import { parseFrontmatter } from './frontmatter'
 import { beginUserWrite } from './daemonRuns/userWrites'
-import { writeTrigger } from './writeTrigger'
+import { checkTrigger, writeTrigger } from './writeTrigger'
+import { checkOutsideWrite, mayWriteAt, outsideWriteAt } from './outsideWrite'
+import { allowAlways, allowOnce, canAllowAlways, asksByPage, commandPrint, pagePrint, readAsk, takeBack, type OutsideAsk } from './outsideWriteStore'
 import { isStrayLink } from './strayLink'
 import { AppError } from './error'
 
@@ -45,6 +47,11 @@ export interface PageAction {
     timeout?: number
     /** Present => "approve" (the daemon runs this prompt). Absent => pure dismiss. */
     prompt?: string
+    /** The write outside the vault that a press allows, as the id of its question (outsideWritePage.ts). Only the
+     *  person's own press does, and only while the page reads as Bismuth made it. */
+    allows?: string
+    /** The press allows every write in the place the link leads to, not this one alone. */
+    always?: boolean
 }
 
 export type PageStatus = 'pending' | 'working' | 'done' | 'failed' | 'dismissed'
@@ -169,8 +176,15 @@ export function readPageState(vault: string, slug: string): PageState | null {
 function writePageState(vault: string, slug: string, state: PageState): void {
     dropStrayPageState(vault)
     const file = stateFile(vault, slug)
+    checkOutsideWrite(file, { replaces: true })
     mkdirSync(dirname(file), { recursive: true })
     writeFileAtomicSync(file, JSON.stringify(state, null, 2))
+}
+
+/** A press writes two files, and one without the other leaves the page stuck: both are checked before either. */
+function checkPress(vault: string, slug: string): void {
+    checkOutsideWrite(stateFile(vault, slug), { replaces: true, ahead: true })
+    checkTrigger(vaultPagesDir(vault), slug)
 }
 
 function deletePageState(vault: string, slug: string): void {
@@ -201,9 +215,42 @@ function parseActions(raw: unknown): PageAction[] {
             model: typeof a.model === 'string' ? a.model : undefined,
             timeout: typeof a.timeout === 'number' ? a.timeout : undefined,
             prompt: typeof a.prompt === 'string' ? a.prompt : undefined,
+            ...(typeof a.allows === 'string' ? { allows: a.allows, always: a.always === true } : {}),
         })
     }
     return out
+}
+
+/** What the daemon answers to a reply on a page that asks about a write outside the vault. Nothing else of the thread
+ *  shows there: an agent can write in it, and could talk the person into a yes. */
+export const ONLY_BUTTONS = 'A reply cannot answer this, only the buttons can. Open the page in Bismuth and press one there.'
+
+const isOpen = (status: PageStatus) => status !== 'done' && status !== 'dismissed'
+
+/** What a page shows of its thread. `isQuestion` for one that asks about a write outside the vault. */
+export function shownThread(state: PageState | null, isQuestion: boolean): ThreadEntry[] {
+    const thread = state?.thread ?? []
+    return isQuestion && isOpen(state?.status ?? 'pending') ? thread.filter(m => m.from === 'daemon' && m.text === ONLY_BUTTONS) : thread
+}
+
+/** The question a button's press answers, or undefined when the page `raw` is not the one Bismuth asked it on: an agent
+ *  can write a page of its own, or change this one. */
+function askOf(vault: string, slug: string, raw: string, action: PageAction): OutsideAsk | undefined {
+    const ask = action.allows === undefined ? undefined : readAsk(vault, action.allows)
+    return ask && ask.slug === slug && ask.print === pagePrint(raw) ? ask : undefined
+}
+
+/** The buttons of a page, without those that would allow a write and are not Bismuth's own. */
+const pageActions = (vault: string, slug: string, raw: string, actions: unknown): PageAction[] =>
+    parseActions(actions).filter(a => a.allows === undefined || askOf(vault, slug, raw, a) !== undefined)
+
+/** Saves the person's yes to a write outside the vault. Throws when the link leads elsewhere by now. */
+function allowWrite(vault: string, ask: OutsideAsk, { allows, always }: PageAction): void {
+    const now = outsideWriteAt(vault, ask.path, { replaces: ask.replaces })
+    if (now?.landing !== ask.landing || now.place !== ask.place || now.folder !== ask.folder)
+        throw new AppError('ECHANGED', 'the link leads somewhere else now, so nothing was allowed', 409)
+    if (always && canAllowAlways(ask.place)) allowAlways(vault, ask.place, ask.folder, allows)
+    else allowOnce(vault, commandPrint(ask.command), [ask.landing], { inInbox: true })
 }
 
 /**
@@ -232,6 +279,7 @@ export function listDaemonPages(
     const retentionMs = Math.max(1, retentionDays) * 24 * 60 * 60 * 1000
     const now = Date.now()
     const pages: DaemonPage[] = []
+    const questions = asksByPage(vault)
     const collects = !isStrayLink(vault, '.daemon/pages')
 
     for (const file of files) {
@@ -254,7 +302,8 @@ export function listDaemonPages(
         ) {
             const anchor = state?.completedAt ?? state?.pressedAt
             const anchorMs = anchor ? Date.parse(anchor) : NaN
-            if (!Number.isNaN(anchorMs) && now - anchorMs > retentionMs) {
+            const mayDelete = () => mayWriteAt(join(dir, file)) && mayWriteAt(stateFile(vault, slug))
+            if (!Number.isNaN(anchorMs) && now - anchorMs > retentionMs && mayDelete()) {
                 // housekeeping, never the change of a daemon run that is recording
                 const endWrite = beginUserWrite(vault, [`.daemon/pages/${file}`])
                 try {
@@ -268,6 +317,9 @@ export function listDaemonPages(
             }
         }
 
+        const actions = pageActions(vault, slug, raw, data.actions)
+        // nothing an agent put beside a button that allows a write shows there
+        const asks = isOpen(status) && questions.has(slug)
         pages.push({
             path: `.daemon/pages/${file}`,
             slug,
@@ -276,15 +328,15 @@ export function listDaemonPages(
             deliverAt:
                 typeof data.deliverAt === 'string' ? data.deliverAt : undefined,
             source: typeof data.source === 'string' ? data.source : undefined,
-            actions: parseActions(data.actions),
+            actions,
             body,
             status,
             pressedAction: state?.pressedAction,
             pressedAt: state?.pressedAt,
-            daemonNote: state?.daemonNote,
+            daemonNote: asks ? undefined : state?.daemonNote,
             completedAt: state?.completedAt ?? null,
             replying: status === 'working' && !!state?.reply,
-            thread: state?.thread ?? [],
+            thread: shownThread(state, questions.has(slug)),
         })
     }
 
@@ -314,6 +366,8 @@ export function resolvePage(
     vault: string,
     path: string,
     actionId: string,
+    /** Whether the person pressed the button. A reply read by the daemon and an agent's command are not that. */
+    { byPerson = false }: { byPerson?: boolean } = {},
 ): ResolveResult {
     assertPagePath(path)
     let raw: string
@@ -323,15 +377,20 @@ export function resolvePage(
         throw new AppError('ENOENT', `page not found: ${path}`, 404)
     }
     const { data } = parseFrontmatter(raw)
-    const action = parseActions(data.actions).find(a => a.id === actionId)
+    const slug = slugOf(path)
+    const actions = pageActions(vault, slug, raw, data.actions)
+    const action = actions.find(a => a.id === actionId)
     if (!action)
         throw new AppError(
             'EINVAL',
             `unknown action "${actionId}" on ${path}`,
             400,
         )
+    const questions = asksByPage(vault).get(slug) ?? []
+    // a no counts for later tries too, so it is the person's as much as a yes
+    if (!byPerson && questions.length > 0)
+        throw new AppError('EACCES', 'only the person can answer this, with the buttons on the page', 403)
 
-    const slug = slugOf(path)
     const current = readPageState(vault, slug)
     const currentStatus = current?.status ?? 'pending'
     const thread = current?.thread?.length ? { thread: current.thread } : {}
@@ -343,8 +402,15 @@ export function resolvePage(
         return { status: currentStatus, alreadyResolved: true }
     }
 
+    checkPress(vault, slug)
+    const ask = askOf(vault, slug, raw, action)
+    if (ask) allowWrite(vault, ask, action)
+
     const pressedAt = new Date().toISOString()
-    if (!action.prompt) {
+    // whatever an agent wrote on a question's page, a button that is not Bismuth's own yes is a no
+    const isNo = questions.length > 0 && !ask
+    if (!action.prompt || isNo) {
+        if (isNo) takeBack(vault, slug)
         writePageState(vault, slug, {
             status: 'dismissed',
             pressedAction: actionId,
@@ -390,6 +456,7 @@ export function replyToPage(
     const status = current?.status ?? 'pending'
     if (status === 'done' || status === 'dismissed' || status === 'working')
         return { status, alreadyResolved: true }
+    checkPress(vault, slug)
     const at = new Date().toISOString()
     writePageState(vault, slug, {
         status: 'working',
@@ -433,6 +500,8 @@ export interface CreatePageInput {
 export function createDaemonPage(
     vault: string,
     input: CreatePageInput,
+    /** The page is Bismuth's own question about a write, whose buttons may allow one. */
+    { asksToWrite = false }: { asksToWrite?: boolean } = {},
 ): { path: string; slug: string } {
     const slug = (input.slug ?? '').trim()
     if (!PAGE_SLUG_RE.test(slug)) {
@@ -473,6 +542,7 @@ export function createDaemonPage(
             ...(a.model ? { model: a.model } : {}),
             ...(a.timeout != null ? { timeout: a.timeout } : {}),
             ...(a.prompt ? { prompt: a.prompt } : {}),
+            ...(asksToWrite && a.allows ? { allows: a.allows, ...(a.always ? { always: true } : {}) } : {}),
         }))
         if (clean.length) fm.actions = clean
     }
@@ -480,6 +550,7 @@ export function createDaemonPage(
     const body = (input.body ?? '').replace(/\s+$/, '')
     const md = `---\n${yamlStringify(fm)}---\n\n${body}\n`
 
+    checkOutsideWrite(file, { replaces: true })
     mkdirSync(dir, { recursive: true })
     writeFileAtomicSync(file, md)
     return { path: rel, slug }

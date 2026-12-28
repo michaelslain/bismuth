@@ -15,6 +15,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { writeFileAtomicSync } from './atomicWrite'
+import { checkOutsideWrite } from './outsideWrite'
 import { isStrayLink } from './strayLink'
 
 /** Crons the daemon seeds into every vault (daemon/src/daemon/defaultCrons.ts; a daemon test pins
@@ -86,6 +87,7 @@ function readPending(home: string): Record<string, boolean> {
 }
 
 function writePending(home: string, pending: Record<string, boolean>): void {
+    checkOutsideWrite(pendingPath(home), { replaces: true })
     mkdirSync(join(home, 'crons'), { recursive: true })
     // by a rename, which takes the place of a link and does not write through it
     writeFileAtomicSync(pendingPath(home), JSON.stringify(pending, null, 2) + '\n')
@@ -131,6 +133,7 @@ export function migrateDreamSwitch(home: string, legacyOn: boolean): boolean {
         }
         // a link to another file of the vault is no cron of the person's, and that file is not one to change
         if (enabledLine(md) !== undefined || isStrayLink(dirname(home), '.daemon/crons/dream.md')) return false
+        checkOutsideWrite(file)
         writeFileSync(file, withEnabled(md, legacyOn))
         return true
     }

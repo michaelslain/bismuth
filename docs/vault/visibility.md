@@ -324,7 +324,7 @@ These apply to the CLI's own dispatch and to the MCP `bismuth_cli` tool alike. T
   `page` commands, and the `daemon` commands other than `changes` and `undo`, are refused when a file or folder they keep in `.daemon/pages`, `.daemon/crons` or `.daemon/logs`, or `.daemon/identity.md`, is a link to a closed place. `page list` leaves out a page that is a link itself, and one that is hidden by its own `visibility` or its folder's rule. To `page resolve`, `page reply` and `page mark-failed` a hidden page is not there.
   A command that picks the note it writes, such as `jot`, `daily` or `memory remember`, is refused with `refused: a link there leads to files that are off-limits to this agent` when that note is a link to a closed place, and writes nothing.
   The MCP `recall` tool, like `memory recall`, leaves out the notes of a closed place that `.daemon/memory`, or the `folder` asked for, is a link to.
-  A note is written through any other link, one that leads outside the vault included.
+  A note is written through any other link in the vault. Through one that leads outside it, an agent writes [only on your yes](#when-an-agent-wants-to-write-outside-the-vault).
   `delete`, `move`, `restore`, `links` and `base` are refused while `.trash` is a link to a closed place.
   Your own commands and clicks are held to less, because no note is hidden from you. The app still does not follow a link in these places:
   - A trigger file replaces a link in its place, and a folder replaces `.daemon/pages/.state` when that is a link to another place of the vault.
@@ -392,6 +392,32 @@ The count and the list leave out the folder of run records, which is denied besi
 `settings` is in the always-safe tier, so the gate lets this command through even in a heavily restricted vault; the count-only branch is what protects an agent caller.
 `settings status-bar`, `settings set` and `settings unset` are the exceptions: an agent is refused on them in a restricted vault.
 Every `settings` subcommand is in the [CLI reference](../cli/reference.md).
+
+## When an agent wants to write outside the vault
+
+A link in your vault can lead to a folder you keep elsewhere, or to a file such as `~/.zshrc`. When an agent's `bismuth` command would write, move or delete something through such a link, Bismuth asks you first and shows the exact place. Nothing is written until you say yes.
+
+- In a chat, a card names the command, the file it would land in and the link that leads there. The command waits, and runs again on a yes. A command that needs two such places asks for each.
+- When you do not answer within a minute and a half, the command ends and the card stays. A later yes counts for an hour, when the agent runs the same command again.
+- When nobody is there, as in a cron run, the question waits in the [inbox](../daemon/pages.md#when-an-agent-asks-to-write-outside-the-vault). In a vault whose daemon is off, the agent is told what you can run to allow it.
+
+| Answer | Effect |
+|---|---|
+| allow, allow once | That one command writes there, once. |
+| always allow in this folder, always allow this file | Agents in this vault write there without asking. |
+| deny, don't allow | Nothing is written, and the agent is told not to try another way. |
+
+A yes is for the place, not for the link: a link that leads somewhere else later is asked about again. Your home folder as a whole, and the folder Bismuth keeps its own files in, can be allowed only one command at a time.
+
+What you do yourself, in the app or with `bismuth` in your own terminal, is never asked about. To see, add or take back the places agents may write to:
+
+```bash
+bismuth link-writes list
+bismuth link-writes allow Archive      # a link in the vault
+bismuth link-writes forget ~/Documents/Archive
+```
+
+This covers `bismuth` commands and the memory tools. An agent's other tools, such as its shell, are held by its own permission mode and [sandbox](#how-it-works). A file you or the agent names outright for an export (`--out`) is not asked about, unless a link in the vault leads there.
 
 ## How it works
 
@@ -474,7 +500,7 @@ A per-backend lock is useless beside an open window. These surfaces leak on ever
 - The token files.
   `~/.bismuth/run/<vault>.json` holds the token of one running core at mode `0600`, which does not stop an agent running as the same user.
   `buildSandboxDenyPaths` adds the whole `run` folder, in both its spellings, to every channel's read-deny list, so the files of other open vaults are covered too.
-  It also adds the other stores under `~/.bismuth` that hold text of a vault: `cache/summaries`, `cache/pdf-text`, `cache/vault-vectors`, `cache/chat-vectors`, `cache/recall`, `cache/cluster-names`, `layout-cache`, `gcal` and `doctor-backups` (`machineDenyPaths`). The vector stores key their entries by a note's path or a memory's name, and cluster names are written from note titles.
+  It also adds the other stores under `~/.bismuth` that hold text of a vault: `cache/summaries`, `cache/pdf-text`, `cache/vault-vectors`, `cache/chat-vectors`, `cache/recall`, `cache/cluster-names`, `layout-cache`, `gcal`, `doctor-backups` and `outside-writes.json` (`machineDenyPaths`). The vector stores key their entries by a note's path or a memory's name, and cluster names are written from note titles.
   The CLI takes a folder it cannot open for an empty one: file commands work as usual, and a command that needs the app reports that it could not reach one.
 - The `bismuth` CLI as a subprocess.
   The gate in `core/src/visibilityCliGate.ts` is hooked at the CLI's single dispatch point (`cli/src/index.ts`) and at the MCP server (`mcp/src/cli.ts`).
@@ -514,6 +540,18 @@ An installed `bismuth-mcp` binary is a compiled copy (`core/src/bismuthInstall.t
 
 `GET /asset` applies the same per-channel filter to the bytes it serves. A native `<img>` or `<video>` element cannot send the owner token header, so the app signs its address with a `sig` query parameter; a signed request is the owner, unless it carries a channel header.
 The check runs on the symlink-resolved path as well as the requested one, so a symlink inside the vault that points at a hidden file is denied like the file itself. A symlink whose target is outside the vault matches no deny entry and is served.
+
+### Writes that a link leads out of the vault
+
+A process that works for an agent calls `guardOutsideWrites` with the vaults it works in (`agentWriteRoots`), and the code that writes to the vault calls `checkOutsideWrite` (`core/src/outsideWrite.ts`) first, for a move or a delete with every sidecar that goes along. The check follows links as the system does, a link to nothing included, and throws `OUTSIDE_VAULT` when the write would land outside the vault's real folder. A process that works for the person has no guard, so the check does nothing there.
+
+- A folder inside a vault, or the far end of a link in one, does not count as a vault when a command names it with `--vault` or `--dir`. In a session that belongs to a vault, a folder that is no vault gets no writes.
+- The check never waits, because a writer may hold the note's lock. `runAsking` (`cli/src/outsideWrite.ts`) catches the refusal, asks, and runs the command again on a yes. When the command had already written something else, it is not run again by itself: the agent is told to look at what was done first.
+- `POST /outside-write` shows the card (`askInChat`), in the chat `BISMUTH_CHAT_ID` names, else in the running chat last written to. It works out the landing itself, and answers `moved` when that is not the one the command found. The card is a `permission` frame of Bismuth's own, so it shows in every permission mode, Bypass included.
+- `fileOutsidePage` files the inbox page and keeps the whole command: its arguments, its folder and what was piped to it. The page has the daemon call `bismuth link-writes run <question>`, which stands for that command, so the agent types none of it again. A command too long to read can only be allowed with its place. `~/.bismuth/outside-writes.json` keeps a hash of the page, and a button on a page that reads otherwise allows nothing. Only a press by the person counts, never a reply the daemon reads or an agent's `page resolve`.
+- The same file keeps the answers: the places always allowed, by vault, a folder with a separator at its end, and each one-time yes under a hash of its command, with all the places it was given for. The next run of the command takes that yes, and puts it back when it stops to ask for another place. A yes given in a chat lasts an hour, one given in the inbox as long as the question. A process that runs many commands, such as the MCP server, takes none. A file that cannot be read allows nothing, and is kept as `outside-writes.json.broken` at the next yes. No agent command may name it.
+
+Two gaps are known. A script that leads a link elsewhere between the check and the write can slip past it, and the empty lock files under `.daemon/locks` are not checked.
 
 ### Claude Code enforcement
 
@@ -637,4 +675,4 @@ Recall drops a note hidden a moment ago at once: the server clears its cached de
 
 `POST /rows` and `GET /vault-data` work their rows out under the list of hidden notes through `underDenyList` (`core/src/server/denyMemo.ts`), which reads the list again afterwards and starts over when it differs, so an answer never holds a note hidden while it was being made. An answer read from the disk rather than from a cached feed (`GET /tasks`, the flashcard routes, `POST /search`, rows scoped by `from`) is filtered by a list worked out after that read (`denyEntriesAfterRead`), which also covers a note hidden outside the app. A route that answers with one file's content (`GET /file`, `GET /meta`, `GET /base`, `GET /transcript`, an epub's chapters, a PDF's highlights) then checks that file as it is on the disk (`hiddenNow`): its own `visibility`, its folder's rule and its namesakes, without a walk of the vault (a path through a link, and one in `.trash` or `.daemon`, gets a new list instead), and answers 403 for one hidden a moment ago. The text it read counts too, so a hidden note deleted meanwhile stays unread. Routes that change, move or copy a file ask the same first, and those that go over the whole vault (`POST /replace`, `POST /tasks/archive`) start from a new list; a save through `PUT /file` is let through by the remembered list alone, and the text it answers on a conflict is checked like a read. The hybrid and meaning searches and `POST /ask` start from a list worked out for that request. A hidden note that is deleted or opened up stays on the list until the feeds have taken the change in.
 
-Source: `core/src/visibility.ts`, `core/src/daemonRuns/hiddenFiles.ts`, `core/src/hiddenInChats.ts`, `core/src/clearedChats.ts`, `core/src/readDenied.ts`, `core/src/winSegment.ts`, `core/src/writeGate.ts`, `core/src/chatLogs.ts`, `memory/src/chatVisibility.ts`, `relay/lib/memory.ts`, `cli/src/commands/history.ts`, `core/src/ownerToken.ts`, `core/src/askRoute.ts`, `cli/src/agentTurn.ts`, `core/src/visibilityCliGate.ts`, `core/src/findVaultRoot.ts`, `core/src/visibilityFilter.ts`, `core/src/agentBackends/catalog.ts`, `core/src/agentBackends/confinement.ts`, `core/src/agentBackends/sandboxWrapper.ts`, `core/src/agentBackends/agentReach.ts`, `core/src/agentBackends/visibilityGate.ts`, `core/src/agentWriteReach.ts`, `core/src/agentWriteGuard.ts`, `core/src/claudeRules.ts`, `core/src/linkedWrite.ts`, `core/src/strayLink.ts`, `core/src/daemonPages.ts`, `daemon/src/daemon/definitionGuard.ts`, `mcp/src/memory.ts`, `core/src/claudeSettings.ts`, `core/src/chat.ts`, `core/src/chat/spawn.ts`, `core/src/chat/memoryCapture.ts`, `core/src/chatProviders/index.ts`, `core/src/routes/vault.ts`, `core/src/vaultEmbed.ts`, `core/src/vaultMap.ts`, `core/src/settings.ts`, `core/src/folderVisibility.ts`, `core/src/movedFolderRules.ts`, `memory/src/vaultSettings.ts`, `daemon/src/daemon/session.ts`, `memory/src/graph.ts`, `memory/src/search.ts`, `memory/src/query.ts`, `mcp/src/cli.ts`, `cli/src/index.ts`, `cli/src/http.ts`, `cli/src/semantic.ts`, `cli/src/commands/settings.ts`, `app/src/FileTree.tsx`, `app/src/VisibilityBadge.tsx`, `app/src/chat/ChatSetupGate.tsx`
+Source: `core/src/visibility.ts`, `core/src/daemonRuns/hiddenFiles.ts`, `core/src/hiddenInChats.ts`, `core/src/clearedChats.ts`, `core/src/readDenied.ts`, `core/src/winSegment.ts`, `core/src/writeGate.ts`, `core/src/chatLogs.ts`, `memory/src/chatVisibility.ts`, `relay/lib/memory.ts`, `cli/src/commands/history.ts`, `core/src/ownerToken.ts`, `core/src/askRoute.ts`, `cli/src/agentTurn.ts`, `core/src/visibilityCliGate.ts`, `core/src/findVaultRoot.ts`, `core/src/visibilityFilter.ts`, `core/src/agentBackends/catalog.ts`, `core/src/agentBackends/confinement.ts`, `core/src/agentBackends/sandboxWrapper.ts`, `core/src/agentBackends/agentReach.ts`, `core/src/agentBackends/visibilityGate.ts`, `core/src/agentWriteReach.ts`, `core/src/agentWriteGuard.ts`, `core/src/claudeRules.ts`, `core/src/linkedWrite.ts`, `core/src/outsideWrite.ts`, `core/src/outsideWriteStore.ts`, `core/src/outsideWritePage.ts`, `core/src/chatProviders/outsideAsk.ts`, `cli/src/outsideWrite.ts`, `core/src/strayLink.ts`, `core/src/daemonPages.ts`, `daemon/src/daemon/definitionGuard.ts`, `mcp/src/memory.ts`, `core/src/claudeSettings.ts`, `core/src/chat.ts`, `core/src/chat/spawn.ts`, `core/src/chat/memoryCapture.ts`, `core/src/chatProviders/index.ts`, `core/src/routes/vault.ts`, `core/src/vaultEmbed.ts`, `core/src/vaultMap.ts`, `core/src/settings.ts`, `core/src/folderVisibility.ts`, `core/src/movedFolderRules.ts`, `memory/src/vaultSettings.ts`, `daemon/src/daemon/session.ts`, `memory/src/graph.ts`, `memory/src/search.ts`, `memory/src/query.ts`, `mcp/src/cli.ts`, `cli/src/index.ts`, `cli/src/http.ts`, `cli/src/semantic.ts`, `cli/src/commands/settings.ts`, `app/src/FileTree.tsx`, `app/src/VisibilityBadge.tsx`, `app/src/chat/ChatSetupGate.tsx`

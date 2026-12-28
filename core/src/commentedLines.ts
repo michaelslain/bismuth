@@ -10,6 +10,7 @@ import { join, posix } from 'node:path'
 import { createError } from './error'
 import { listMarkdown } from './files'
 import { parseComments } from './noteComments'
+import { mayWriteAt } from './outsideWrite'
 
 const file = (vault: string) => join(vault, '.daemon', 'commented-lines')
 const print = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
@@ -38,6 +39,7 @@ export function commentedLineEntry(job: string, path: string, md: string, line: 
 }
 
 export async function rememberCommentedLine(vault: string, entry: string): Promise<void> {
+    if (!mayWriteAt(file(vault))) return
     await mkdir(join(vault, '.daemon'), { recursive: true })
     await appendFile(file(vault), entry)
 }

@@ -4,6 +4,7 @@
 
 import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { checkOutsideWrite } from '../outsideWrite'
 import {
     THEMES_DIR,
     THEME_NAME_RE,
@@ -96,6 +97,7 @@ export async function writeCustomThemeFile(
     const dir = join(vault, THEMES_DIR)
     if ((await isLink(dir)) === true)
         throw new Error(`${THEMES_DIR} is a symlink: refusing to write`)
+    checkOutsideWrite(join(vault, themeFilePath(name)))
     await mkdir(dir, { recursive: true })
     const file = join(vault, themeFilePath(name))
     if ((await isLink(file)) === true)

@@ -25,6 +25,7 @@ import type { TreeEntry } from './graph'
 import { mapWithConcurrency } from './concurrency'
 import { BASE_EXT, isBasePath, readBaseConfigRaw } from './bases/baseFile'
 import { createFileAtomic, replaceFileAtomic, renameWithRetrySync } from './atomicWrite'
+import { checkOutsideWrite } from './outsideWrite'
 import { fileKey, forgetNote, noteMoved, noteWritten } from './noteIdentity'
 import { toPosix } from './posixPath'
 import {
@@ -433,6 +434,7 @@ export async function writeNote(
     opts: { mustExist?: boolean } = {},
 ): Promise<void> {
     const full = resolveInVault(root, rel)
+    checkOutsideWrite(full)
     mkdirSync(dirname(full), { recursive: true })
     // a replacement would go through where a note marked read-only refuses a write
     await access(full, constants.W_OK).catch(e => {
@@ -489,6 +491,7 @@ export async function writeBinaryAtomic(
     bytes: Uint8Array,
 ): Promise<void> {
     const full = resolveInVault(root, rel)
+    checkOutsideWrite(full)
     mkdirSync(dirname(full), { recursive: true })
     const before = fileKey(full)
     await keepingFileId(root, rel, () => replaceFileAtomic(full, bytes))
@@ -657,13 +660,16 @@ export async function withFileLock<T>(
 /** Create a vault-relative file, whole or not at all; false when there is one already. */
 export async function createBinary(root: string, rel: string, bytes: Uint8Array): Promise<boolean> {
     const full = resolveInVault(root, rel)
+    checkOutsideWrite(full, { replaces: true })
     mkdirSync(dirname(full), { recursive: true })
     return createFileAtomic(full, bytes)
 }
 
 /** Delete a vault-relative file for good (no trash): for the app's own working files, never a user's. */
 export async function removeFile(root: string, rel: string): Promise<void> {
-    await rm(resolveInVault(root, rel), { force: true })
+    const full = resolveInVault(root, rel)
+    checkOutsideWrite(full, { replaces: true })
+    await rm(full, { force: true })
 }
 
 /** Append bytes to an existing file, which must still be `expectedSize` long: the caller computed the
@@ -676,7 +682,9 @@ export async function appendBinary(
     expectedSize: number,
     afterResolve?: () => void, // test seam: runs between resolve and open
 ): Promise<void> {
-    const full = realpathSync(resolveInVault(root, rel))
+    const named = resolveInVault(root, rel)
+    checkOutsideWrite(named)
+    const full = realpathSync(named)
     afterResolve?.()
     // no O_CREAT: a file that vanished since resolve is an error, never a fresh empty file
     const fh = await open(full, constants.O_WRONLY | constants.O_APPEND)
@@ -839,6 +847,26 @@ export function sidecarPairs(from: string, to: string): SidecarPair[] {
     ]
 }
 
+/** Throws where a move of `from` to `to` would, by a link, take from or put outside the vault what the person has not
+ *  allowed: the entry, and each sidecar kept in a folder of its own. What goes to the trash is named without its stamp,
+ *  which is another at every try. */
+function checkMoved(root: string, from: string, to: string, toTrash: boolean): void {
+    ;[from, to] = [plainPath(root, from), plainPath(root, to)]
+    const inTrash = (path: string) => `.trash/${basename(path)}`
+    const folders = new Set([dirname(from), dirname(to)])
+    const paths = [from, toTrash ? inTrash(from) : to]
+    if (!statSync(join(root, from), { throwIfNoEntry: false })?.isDirectory()) {
+        for (const p of sidecarPairs(from, to)) {
+            if (!existsSync(join(root, p.from))) continue
+            paths.push(...[p.from, p.to].filter(path => !folders.has(dirname(path))))
+            if (p.kind === 'content' && existsSync(join(root, p.to)) && !sameFile(join(root, p.from), join(root, p.to))) paths.push(inTrash(p.to))
+        }
+        const trigger = `.daemon/pages/.triggers/${pageSlugOf(from)}`
+        if (PAGE_MD_RE.test(from) && existsSync(join(root, trigger))) paths.push(trigger)
+    }
+    checkOutsideWrite(paths.map(p => join(root, p)), { replaces: true })
+}
+
 function sameFile(a: string, b: string): boolean {
     try {
         const x = statSync(a)
@@ -951,6 +979,7 @@ export function deleteEntry(
     checkFolder(root, path)
     checkPageFolders(root, path, trashPath)
     const trashAbs = join(root, trashPath)
+    checkMoved(root, path, trashPath, true)
     mkdirSync(dirname(trashAbs), { recursive: true })
     // asked before it moves: a relative link leads nowhere from the trash
     const wasDir = statSync(fromAbs).isDirectory()
@@ -969,6 +998,7 @@ export function createEntry(
     const abs = resolveInVault(root, path)
     if (existsSync(abs))
         throw createError('EEXIST', `already exists: ${path}`, 409)
+    checkOutsideWrite(abs)
     forgetNote(abs)
     if (kind === 'dir') {
         mkdirSync(abs, { recursive: true })
@@ -1042,6 +1072,7 @@ export function checkMove(root: string, from: string, to: string): { fromAbs: st
                 409,
             )
     }
+    checkMoved(root, from, to, false)
     return { fromAbs, toAbs }
 }
 

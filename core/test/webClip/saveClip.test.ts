@@ -146,16 +146,15 @@ test('a folder cannot leave the vault or be a dot-folder, however spelled', asyn
     expect(readFileSync(join(v, '.settings'), 'utf8')).toBe('# s\n')
 })
 
-test('a folder that is a symlink out of the vault, or into a dot-folder, is refused', async () => {
+test('a folder that links into a dot-folder is refused, and one the owner keeps outside the vault is written', async () => {
     const v = vaultWith({ '.daemon/keep': 'x' })
     const outside = tempDir('clip-outside-')
     symlinkSync(outside, join(v, 'out'))
     symlinkSync(join(v, '.daemon'), join(v, 'hidden'))
-    for (const folder of ['out', 'out/sub', 'hidden'])
-        await expect(saveClip(v, { url: 'https://e.com/', folder })).rejects.toMatchObject({
-            code: 'NOTE_BAD_FOLDER',
-        })
-    expect(readdirSync(outside)).toEqual([])
+    await expect(saveClip(v, { url: 'https://e.com/', folder: 'hidden' })).rejects.toMatchObject({ code: 'NOTE_BAD_FOLDER' })
+    const { path } = await saveClip(v, { url: 'https://e.com/', folder: 'out/sub' })
+    expect(path).toStartWith('out/sub/')
+    expect(readdirSync(join(outside, 'sub'))).toHaveLength(1)
 })
 
 test('a failure before the write leaves no file and no folder', async () => {
@@ -285,7 +284,7 @@ test('a title that looks like an image, pdf or epub does not take a companion no
     expect(safeFileName('notes.txt')).toBe('notes.txt')
 })
 
-test('a folder swapped for a link during the download is refused after the folder is made', async () => {
+test('a folder swapped for a link out of the vault during the download is refused', async () => {
     const v = vaultWith()
     const outside = tempDir('clip-outside-')
     saveClipDeps.fetchPage = async url => {
@@ -294,6 +293,16 @@ test('a folder swapped for a link during the download is refused after the folde
     }
     await expect(saveClip(v, { url: 'https://e.com/' })).rejects.toMatchObject({ code: 'NOTE_BAD_FOLDER' })
     expect(readdirSync(outside)).toEqual([])
+})
+
+test('a folder swapped for a link to a dot-folder during the download is refused', async () => {
+    const v = vaultWith({ '.daemon/keep': 'x' })
+    saveClipDeps.fetchPage = async url => {
+        symlinkSync(join(v, '.daemon'), join(v, 'clippings'))
+        return { html: '<p>x</p>', url }
+    }
+    await expect(saveClip(v, { url: 'https://e.com/' })).rejects.toMatchObject({ code: 'NOTE_BAD_FOLDER' })
+    expect(readdirSync(join(v, '.daemon'))).toEqual(['keep'])
 })
 
 test('the saved file is read whole, and what a reader still finds is broken', async () => {

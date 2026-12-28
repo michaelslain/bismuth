@@ -1857,6 +1857,8 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             }
         },
 
+        sessionSink: (chatId: string) => sessions.get(chatId),
+
         seedTranscript: (chatId: string, frames: ChatFrame[]) => {
             const s = sessions.get(chatId)
             if (s) seedLog(s, frames)

@@ -20,7 +20,9 @@ import {
     type BackendId,
 } from '../agentBackends/catalog'
 import { framesForApp } from '../chat/historyFrames'
+import { answerOutside, dropOutside } from './outsideAsk'
 import { privateChats } from './privateErase'
+import type { SessionSink } from './sessionSink'
 import { resolveVisibilityGate } from '../agentBackends/visibilityGate'
 
 /** The backend holding a live session for this chat id, or null. Iterates CHAT_BACKEND_LIST, whose
@@ -172,6 +174,20 @@ export function openSession(
     )
 }
 
+/** The chats the person wrote to, the latest last. */
+const writtenTo = new Set<string>()
+
+/** The chat to show a question of an agent's own `bismuth` command in: the one the command names, else the one last
+ *  written to whose turn is running. Undefined when no window shows it, so nobody would see the question. */
+export function chatToAsk(named?: string): { chatId: string; session: SessionSink } | undefined {
+    const shown = (chatId: string) => {
+        const session = owningBackend(chatId)?.sessionSink?.(chatId)
+        return session && !session.detached ? { chatId, session } : undefined
+    }
+    if (named) return shown(named)
+    return [...writtenTo].reverse().map(shown).find(c => c?.session.turnActive)
+}
+
 export function sendMessage(
     chatId: string,
     text: string,
@@ -185,6 +201,8 @@ export function sendMessage(
 ): void {
     const b = target(chatId, provider)
     keepMode(chatId, permissionMode)
+    writtenTo.delete(chatId)
+    writtenTo.add(chatId)
     withVisibilityGate(
         b.id,
         cwd,
@@ -353,6 +371,7 @@ export async function sessionHistoryFrames(
 
 export function abortTurn(chatId: string): void {
     const owner = owningBackend(chatId)
+    dropOutside(chatId, owner?.sessionSink?.(chatId))
     stopPendingSends(chatId, owner?.transcriptLog?.(chatId)?.turnActive !== true)
     fallbackBackend(chatId).abortTurn(chatId)
 }
@@ -369,6 +388,8 @@ export function respondPermission(
     behavior: 'allow' | 'deny',
     always?: boolean,
 ): void {
+    const session = owningBackend(chatId)?.sessionSink?.(chatId)
+    if (answerOutside(chatId, session, id, behavior, always)) return
     fallbackBackend(chatId).respondPermission?.(chatId, id, behavior, always)
 }
 
@@ -410,6 +431,8 @@ export function closeChat(chatId: string): void {
     pendingHistory.delete(chatId)
     cancelPending(chatId)
     chatModes.delete(chatId)
+    writtenTo.delete(chatId)
+    dropOutside(chatId)
     // Every backend that holds this id, not just the first owner: a resume can leave a torn-down
     // session behind, and closing twice is a no-op per driver.
     for (const b of CHAT_BACKEND_LIST) {

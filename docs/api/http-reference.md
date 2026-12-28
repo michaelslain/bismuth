@@ -394,7 +394,7 @@ The `files`, `flagged` and `skipped` lists are filtered by path, and `changed` i
 |---|---|---|---|
 | `POST /jot` | `{text}` | `{path, place}`: the note written, and the name of the note or folder it went to | owner only; full |
 
-`/jot` appends `text` as a bullet to the note `jot.note` names, creating the note when it is missing. With `jot.separateNotes` on it makes a new note in `jot.folder` instead. Either carries the date and time unless `jot.dateTime` is off. Empty text, or a folder outside the vault, is a 400.
+`/jot` appends `text` as a bullet to the note `jot.note` names, creating the note when it is missing. With `jot.separateNotes` on it makes a new note in `jot.folder` instead. Either carries the date and time unless `jot.dateTime` is off. Empty text, a folder named outside the vault, or one that is a link to a dot-folder, is a 400. A folder that is a link to one outside the vault is written.
 
 ## Flashcards
 
@@ -532,6 +532,7 @@ Concepts are in the [daemon docs](../daemon/setup.md).
 | `GET /daemon/pages` | none | `DaemonPage[]` | open; none |
 | `POST /daemon/pages` | `{slug, title?, body?, actions?, source?, deliverAt?}` | `{path, slug}` | owner only; invalidates the new page path |
 | `POST /daemon/pages/resolve` | `{path, actionId}` | `{status, alreadyResolved}` | owner only; none |
+| `POST /outside-write` | `{path, landing, replaces, args, cwd, piped?, words, chat?}`: the vault path to write, where the command found that it leads, whether the write replaces the entry there, the command's arguments, folder and piped text, how many of the arguments name the command, and a chat id | `{answer}`: `allow`, `deny`, `waiting` after 90 seconds, `moved` when the path leads somewhere other than `landing`, or `nobody` when no window shows a chat to ask in | owner only; none |
 | `POST /daemon/pages/reply` | `{path, text}` | `{status, alreadyResolved}` | owner only; none |
 | `POST /daemon/pages/mark-failed` | `{path}` | `{ok: true}` | owner only; none |
 | `POST /daemon/pages/archive` | `{path}` | `{ok: true}` | owner only; none |
@@ -572,6 +573,8 @@ A `DaemonPage` is `{path, slug, title, createdAt, deliverAt?, source?, actions, 
 `GET /daemon/pages` also deletes pages whose completion is older than the `daemon.inboxRetentionDays` setting (default 7), so the app's polling is what runs the cleanup.
 
 `POST /daemon/pages` validates the slug (`400` for dots or slashes; `409 page already exists`; it never overwrites) and stamps `type: daemon-page` and `createdAt`.
+
+`POST /outside-write` asks the person, on a card in the chat, whether an agent's `bismuth` command may [write outside the vault](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault). The `bismuth` command calls it; an agent's own key is refused.
 
 `POST /daemon/pages/resolve` presses an action.
 An action with no `prompt` is a dismiss and resolves without the daemon; one with a `prompt` sets the page to `working` and drops a trigger file the daemon polls about every 5 seconds.

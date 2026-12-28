@@ -1,5 +1,6 @@
 // Writes a converted web page into the vault as a new note.
 import { realpath } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { stringify } from 'yaml'
 import { AppError } from '../error'
 import { todayISO } from '../dates'
@@ -8,10 +9,12 @@ import { agentChannel, agentDenyEntries, isDeniedPath } from '../visibilityFilte
 import {
     cleanFolder,
     createNewNote,
-    refuseEscapingFolder,
+    folderStays,
+    refuseDotFolder,
     refuseHiddenFolder,
     safeFileName,
 } from '../newNoteFile'
+import { mayWriteAt } from '../outsideWrite'
 import { fetchPage } from './fetchPage'
 import { pageToNote } from './pageToNote'
 import { quietNote } from './quietNote'
@@ -56,7 +59,8 @@ export async function saveClip(
     const folder = cleanFolder(opts.folder ?? cfg.folder)
     await refuseHiddenFolder(vault, folder)
     const root = await realpath(vault)
-    await refuseEscapingFolder(root, folder)
+    await refuseDotFolder(root, folder)
+    const stays = folderStays(vault, folder)
 
     let html = opts.html
     let source = opts.url
@@ -93,7 +97,7 @@ export async function saveClip(
             },
             kept?.markdown ?? page.markdown,
         )
-        created = await createNewNote(vault, folder, name, note)
+        created = await createNewNote(vault, folder, name, note, undefined, stays)
     } catch (e) {
         await kept?.undo()
         throw e
@@ -104,7 +108,8 @@ export async function saveClip(
 }
 
 /** Downloads the page's pictures into `folder`, when that folder is one a save may write to. When
- *  it is not (outside the vault, hidden, or out of an agent's sight), the pictures stay linked. */
+ *  it is not (hidden, out of an agent's sight, or a link out of the vault that no agent was allowed
+ *  to write through), the pictures stay linked. */
 async function keepPictures(
     vault: string,
     root: string,
@@ -115,10 +120,12 @@ async function keepPictures(
     try {
         folder = cleanFolder(opts.folder)
         await refuseHiddenFolder(vault, folder)
-        await refuseEscapingFolder(root, folder)
+        await refuseDotFolder(root, folder)
+        if (!mayWriteAt(resolve(root, folder, 'picture'))) return null
     } catch {
         return null
     }
+    const stays = folderStays(vault, folder)
     const channel = agentChannel()
     const entries = channel ? await agentDenyEntries(vault) : []
     return keepImages(vault, markdown, {
@@ -126,7 +133,10 @@ async function keepPictures(
         folder,
         name: opts.name,
         writable: rel => !channel || !isDeniedPath(entries, rel),
-        checkFolder: () => refuseEscapingFolder(root, folder),
+        checkFolder: async () => {
+            await refuseDotFolder(root, folder)
+            stays()
+        },
     })
 }
 

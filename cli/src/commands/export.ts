@@ -33,6 +33,7 @@ import {
     chromeScale,
 } from '../../../app/src/export/exportTheme'
 import { readSettings } from '../../../core/src/settings'
+import { checkOutsideWrite } from '../../../core/src/outsideWrite'
 import { followTextSize, rowPx, textSizeOf } from '../../../core/src/theme/textSize'
 import {
     FONT_STACKS,
@@ -203,11 +204,13 @@ async function run(args: string[]): Promise<void> {
     // computed name. Unreachable today for the app-only png/pdf-of-notes paths above (they throw
     // before producing bytes), kept for when a headless PNG rasterizer lands.
     if (res.files && res.files.length > 1) {
+        checkOutsideWrite(res.files.map(f => f.filename))
         for (const f of res.files) writeFileSync(f.filename, f.bytes)
         out(`wrote ${res.files.map(f => f.filename).join(', ')}`, args)
         return
     }
     const outPath = flag(args, 'out') ?? res.filename
+    checkOutsideWrite(outPath)
     writeFileSync(outPath, res.bytes)
     out(`wrote ${outPath}`, args)
 }

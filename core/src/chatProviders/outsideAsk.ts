@@ -1,0 +1,83 @@
+// core/src/chatProviders/outsideAsk.ts
+// The card a chat shows when its agent's `bismuth` command would write through a link that leads out of the vault
+// (core/src/outsideWrite.ts). It is a `permission` frame that Bismuth sends itself, whatever the agent and whatever
+// permission mode the chat is in: the agent program never hears of it, and the command waits for the answer.
+import { randomUUID } from 'node:crypto'
+import type { OutsideWrite } from '../outsideWrite'
+import { commandText, outsidePlace } from '../outsideWritePage'
+import { allowAlways, allowOnce, canAllowAlways, commandPrint, takeOnce, type Command } from '../outsideWriteStore'
+import { emit, settlePrompt, type SessionSink } from './sessionSink'
+
+/** `waiting`: no answer yet, and the card stays. */
+export type OutsideAnswer = 'allow' | 'deny' | 'waiting'
+
+type Pending = {
+    chatId: string
+    /** The write and the command: the same one asked again waits on the same card. */
+    key: string
+    write: OutsideWrite
+    command: Command
+    waiters: Set<(answer: OutsideAnswer) => void>
+}
+
+const pending = new Map<string, Pending>()
+
+/** Less than an agent's own tool call may take, so the command ends by itself with what to say. */
+const WAIT_MS = 90_000
+
+/** Shows the card in the chat, and settles with the person's answer. `gone` tells that the command no longer waits. */
+export function askInChat(
+    { chatId, session }: { chatId: string; session: SessionSink },
+    write: OutsideWrite,
+    command: Command,
+    name: string,
+    { waitMs = WAIT_MS, gone }: { waitMs?: number; gone?: AbortSignal } = {},
+): Promise<OutsideAnswer> {
+    const key = JSON.stringify([write.landing, command])
+    let id = [...pending].find(([, p]) => p.chatId === chatId && p.key === key)?.[0]
+    if (id === undefined) {
+        id = `outside-${randomUUID()}`
+        pending.set(id, { chatId, key, write, command, waiters: new Set() })
+    }
+    // again when the chat has lost the card, which it does at the end of a turn
+    if (!session.prompts?.has(id))
+        emit(session, { type: 'permission', id, toolName: name, input: { command: commandText(command) }, outside: outsidePlace(write) })
+    const { waiters } = pending.get(id)!
+    return new Promise(done => {
+        const settle = (answer: OutsideAnswer) => {
+            clearTimeout(timer)
+            waiters.delete(settle)
+            done(answer)
+        }
+        const timer = setTimeout(() => settle('waiting'), waitMs)
+        waiters.add(settle)
+        // the command was stopped: a yes is kept for its next run
+        gone?.addEventListener('abort', () => settle('waiting'), { once: true })
+    })
+}
+
+/** The person's answer to a card. False when `id` is not one of these, but the agent's own. A yes that comes after the
+ *  command gave up is kept for the next time that same command runs. */
+export function answerOutside(chatId: string, session: SessionSink | undefined, id: string, behavior: 'allow' | 'deny', always = false): boolean {
+    const ask = pending.get(id)
+    if (!ask || ask.chatId !== chatId) return id.startsWith('outside-')
+    pending.delete(id)
+    if (session) settlePrompt(session, id)
+    if (behavior === 'allow') {
+        const { vault, landing, place } = ask.write
+        if (always && canAllowAlways(place)) allowAlways(vault, place, ask.write.folder)
+        else if (ask.waiters.size === 0) allowOnce(vault, commandPrint(ask.command), [landing])
+    } else takeOnce(ask.write.vault, commandPrint(ask.command))
+    for (const settle of [...ask.waiters]) settle(behavior)
+    return true
+}
+
+/** The turn was stopped or the chat closed: what waited is not allowed. */
+export function dropOutside(chatId: string, session?: SessionSink): void {
+    for (const [id, ask] of [...pending]) {
+        if (ask.chatId !== chatId) continue
+        pending.delete(id)
+        if (session) settlePrompt(session, id)
+        for (const settle of [...ask.waiters]) settle('deny')
+    }
+}

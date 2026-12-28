@@ -270,6 +270,8 @@ export function spawnChatQuery(
                         findVaultRoot(session.cwd) ?? undefined,
                     ),
                     BISMUTH_AGENT_CHANNEL: 'chat',
+                    // where a question of the agent's own `bismuth` commands is shown (outsideAsk.ts)
+                    BISMUTH_CHAT_ID: session.id,
                     // A sandboxed shell cannot read the run registry: hand it the app's address and
                     // its agent app key instead (agentAppAccess.ts).
                     ...(appAccess ? appAccess.env : {}),

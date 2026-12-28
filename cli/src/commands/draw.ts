@@ -24,6 +24,7 @@ import {
 } from '../../../core/src/pdfHighlightStore'
 import { agentDenyEntries, isDeniedPath } from '../../../core/src/visibilityFilter'
 import { createError } from '../../../core/src/error'
+import { checkOutsideWrite } from '../../../core/src/outsideWrite'
 import { markQuotesOnPage } from '../../../core/src/bookMarks'
 import { readTranscript } from '../../../core/src/transcript'
 
@@ -47,6 +48,7 @@ export async function renderDrawFile(
         ? await renderDocToPdf(doc, theme)
         : await renderDocToPng(doc, theme)
     const outPath = flag(args, 'out') ?? `${file}.${pdf ? 'pdf' : 'png'}`
+    checkOutsideWrite(outPath)
     writeFileSync(outPath, bytes)
     out(`wrote ${outPath}`, args)
 }

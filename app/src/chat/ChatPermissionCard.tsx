@@ -1,13 +1,15 @@
 // app/src/chat/ChatPermissionCard.tsx — ChatPermissionCard.module.css is the ONLY importer.
 // An inline permission prompt: allow / allow always / deny. No surface: it sits on the transcript's
 // own ground like ChatToolRow and ChatQuestionCard. Pending, it is the head line, the command as bare
-// ChatToolInput text, and the buttons. Settled, it is one line, the outcome then what it was for.
+// ChatToolInput text, and the buttons. A command that would write through a link out of the vault names the
+// exact file first, in full ink, and the link that leads there (ChatOutsidePlace). Settled, it is one line, the outcome then what it was for.
 import { Show, type Component } from 'solid-js'
 import { Icon } from '../icons/Icon'
 import Text from '../ui/Text'
 import TextButton from '../ui/TextButton'
 import { chipSummary } from './chatToolIcon'
 import { summarizeInput } from './chatToolFormat'
+import ChatOutsidePlace from './ChatOutsidePlace'
 import ChatToolInput from './ChatToolInput'
 import type { PermissionPart } from './chatTranscriptLogic'
 import styles from './ChatPermissionCard.module.css'
@@ -23,7 +25,18 @@ const ChatPermissionCard: Component<ChatPermissionCardProps> = props => {
     // the driver already names the permission by `title`, so "Allow Write foo.txt?" has always been
     // followed by a "Write foo.txt" summary. One rule, both surfaces.
     const summary = () =>
-        chipSummary(summarizeInput(props.part.input), props.part.toolName, 160)
+        // a yes to a write outside the vault is a yes to the whole command, so all of it can be read
+        props.part.outside
+            ? String((props.part.input as { command?: unknown }).command ?? '')
+            : chipSummary(summarizeInput(props.part.input), props.part.toolName, 160)
+    /** What a settled card names: the place that was allowed or not, else the tool's input. */
+    const settledFor = () => props.part.outside?.landing ?? summary()
+    const canAlways = () => props.part.outside?.canAlways ?? true
+    const always = () => {
+        const outside = props.part.outside
+        if (!outside) return 'allow always'
+        return outside.folder ? 'always allow in this folder' : 'always allow this file'
+    }
     const done = () => !!props.part.answered || !!props.part.cancelled
     const outcomeIcon = () =>
         props.part.answered
@@ -55,9 +68,9 @@ const ChatPermissionCard: Component<ChatPermissionCardProps> = props => {
                         <Text as="span" inherit tone="muted" class={styles['chat-permission-tool']}>
                             {props.part.toolName}
                         </Text>
-                        <Show when={summary()}>
+                        <Show when={settledFor()}>
                             <Text as="div" inherit tone="muted" truncate>
-                                {summary()}
+                                {settledFor()}
                             </Text>
                         </Show>
                     </div>
@@ -70,9 +83,17 @@ const ChatPermissionCard: Component<ChatPermissionCardProps> = props => {
                         <Text as="span" inherit weight="bold">
                             {props.part.toolName}
                         </Text>
-                        ?
+                        {props.part.outside ? ' to write outside your vault?' : '?'}
                     </Text>
                 </div>
+                <Show when={props.part.outside}>
+                    {outside => (
+                        <ChatOutsidePlace
+                            class={styles['chat-permission-place']}
+                            place={outside()}
+                        />
+                    )}
+                </Show>
                 <Show when={summary()}>
                     <ChatToolInput
                         class={styles['chat-permission-summary']}
@@ -89,9 +110,11 @@ const ChatPermissionCard: Component<ChatPermissionCardProps> = props => {
                     >
                         allow
                     </TextButton>
-                    <TextButton onClick={() => props.onAnswer('allow', true)}>
-                        allow always
-                    </TextButton>
+                    <Show when={canAlways()}>
+                        <TextButton onClick={() => props.onAnswer('allow', true)}>
+                            {always()}
+                        </TextButton>
+                    </Show>
                     <TextButton
                         danger
                         onClick={() => props.onAnswer('deny', false)}

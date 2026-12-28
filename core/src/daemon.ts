@@ -43,6 +43,7 @@ import { CRON_TEMPLATES, cronFileText } from './cronTemplates'
 import { writeTrigger } from './writeTrigger'
 import { SETTINGS_FILE } from './settings'
 import { AppError } from './error'
+import { checkOutsideWrite } from './outsideWrite'
 
 /** The daemon's machine-level identity dir: BISMUTH_DAEMON_DIR env, else ~/.bismuth/daemon. */
 export function daemonMachineDir(): string {
@@ -858,6 +859,7 @@ function setEnabled(
     // an agent can leave a link among the crons, not among the processes
     if (subdir === 'crons' && isStrayLink(dirname(home), `.daemon/crons/${base}.md`))
         throw new AppError('EINVAL', `the file of cron "${name}" is a link to another file in the vault`, 409)
+    checkOutsideWrite(file)
     const md = readFileSync(file, 'utf8')
     // A cron's line is edited textually so a seeded cron (dream) still hashes as stock afterwards.
     writeFileSync(
@@ -976,8 +978,9 @@ function createDaemonFile(
         )
     }
     const dir = join(home, subdir)
-    mkdirSync(dir, { recursive: true })
     const file = join(dir, `${slug}.md`)
+    checkOutsideWrite(file, { replaces: true })
+    mkdirSync(dir, { recursive: true })
     const body = placeholderBody(subdir === 'crons' ? 'cron' : 'process', name)
     try {
         writeFileSync(
@@ -1025,6 +1028,7 @@ export function createCronFromTemplate(
     const t = CRON_TEMPLATES.find(c => c.id === id)
     if (!t) throw new AppError('ENOENT', `No cron template "${id}"`, 404)
     const dir = join(home, 'crons')
+    checkOutsideWrite(join(dir, `${t.id}.md`), { replaces: true })
     mkdirSync(dir, { recursive: true })
     if (resolveDaemonFile(dir, t.name) || resolveDaemonFile(dir, t.id))
         throw new AppError('EEXIST', `Cron "${t.name}" already exists`, 409)
@@ -1066,6 +1070,7 @@ export function deleteCron(name: string, home: string): void {
     const runningMap = readJsonObj(join(dir, '.running.json'))
     if (runningMap[fm])
         throw new AppError('EBUSY', `Cron "${name}" is running`, 409)
+    checkOutsideWrite(join(dir, `${base}.md`), { replaces: true })
     unlinkSync(join(dir, `${base}.md`))
 }
 
@@ -1078,6 +1083,7 @@ export function deleteProcess(name: string, home: string): void {
     const dir = join(home, 'processes')
     const base = resolveDaemonFile(dir, name)
     if (!base) throw new AppError('ENOENT', `Process "${name}" not found`, 404)
+    checkOutsideWrite(join(dir, `${base}.md`), { replaces: true })
     unlinkSync(join(dir, `${base}.md`))
     writeTrigger(dir, base)
 }

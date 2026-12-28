@@ -4,6 +4,7 @@
 import {
     copyFileSync,
     existsSync,
+    lstatSync,
     mkdirSync,
     readdirSync,
     mkdtempSync,
@@ -17,6 +18,7 @@ import {
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fail } from './args'
+import { checkOutsideWrite, fillFolder } from '../../core/src/outsideWrite'
 import { todayISO } from '../../core/src/dates'
 import { validateBaseText } from './baseValidate'
 import { isBaseText } from '../../core/src/bases/baseFile'
@@ -53,6 +55,8 @@ export type ImportResult = {
 const SEED_ENTRIES = new Set(['.settings', '.daemon', '.git', '.DS_Store'])
 const SKIP_TOP = new Set(['.obsidian', '.trash', '.git'])
 const isText = (p: string) => p.endsWith('.md') || p.endsWith('.base')
+
+const isLink = (p: string) => lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() === true
 
 /** Real path of `p`, or of its nearest existing parent plus the rest, so a not-yet-created out folder
  *  is compared by where it will really be (symlinks and letter case resolved). */
@@ -204,6 +208,15 @@ export async function importObsidian(
 
     // write the copy (a dry run writes only the text files and `.settings` to a scratch dir that is
     // deleted after validation)
+    const reportPath = `${out}.conversion-report.md`
+    // the folder as a whole, each file that a link already in it would lead elsewhere, and the report beside it
+    if (!opts.dryRun) {
+        // a settings write may also turn the dream cron on, in these
+        const settings = ['.settings', '.daemon/crons/dream.md', '.daemon/crons/.seed-enabled.json']
+        const linked = [...settings, ...binaries, ...files.keys()].filter(p => p.split('/').some((_, i, names) => isLink(join(out, ...names.slice(0, i + 1)))))
+        checkOutsideWrite([out, ...linked.map(p => join(out, p)), reportPath], { ahead: true })
+        fillFolder(out)
+    }
     const target = opts.dryRun ? mkdtempSync(join(tmpdir(), 'bismuth-import-dry-')) : out
     const keepDate = (p: string, from: string) => {
         try {
@@ -269,7 +282,6 @@ export async function importObsidian(
         const counts: Record<ReportSection, number> = { converted: 0, decide: 0, lossy: 0, defaults: 0, left: 0 }
         for (const i of items) if (!(i.area === 'validation' && i.section === 'left')) counts[i.section]++
         const report = renderReport({ source: src, out, inventory: inv, items })
-        const reportPath = `${out}.conversion-report.md`
         const validation = { ok: failures.length === 0, failures: failures.length }
         if (opts.dryRun) return { out, reportPath: null, report, counts, validation }
         writeFileSync(reportPath, report)

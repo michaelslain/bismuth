@@ -796,6 +796,10 @@ Full-text search and vault-wide find-and-replace. Both share three booleans: `--
 | `links ignore` | `<id> [--json]` | Refuses the fix: the problem leaves the list. | no |
 | `links restore` | `<id> [--json]` | Brings an ignored problem back. | no |
 | `links base` | `[--json]` | Prints the path of the vault's broken and lonely notes base, making it when there is none. | no |
+| `link-writes list` | `[--pretty]` | Lists the places outside the vault where agents may [write through a link](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault). Refused to an agent, like the next two. | no |
+| `link-writes allow` | `<link in the vault>` | Lets agents write to the place that link leads to. | no |
+| `link-writes forget` | `<place>` | Has agents ask again before they write there. | no |
+| `link-writes run` | `<question>` | Runs the command that waits in the [inbox](../daemon/pages.md#when-an-agent-asks-to-write-outside-the-vault) with that question, as it was typed. The daemon calls it after your yes. | no |
 | `replace` | `<query> <replacement> [--scope <path>] [--no-snapshot] [--regex] [--case] [--word]` | Replaces across the vault, or in one note with `--scope`. Both arguments are required; pass `''` as the replacement to delete matches. Prints the result object. | no |
 
 Without `--regex`, the literal modes are mid-word and typo tolerant.

@@ -21,7 +21,7 @@ import {
     hermesBackend,
 } from './acp/driver'
 import type { ChatFrame, ChatImage, ChatSink } from '../chat'
-import type { LiveTranscript } from './sessionSink'
+import type { LiveTranscript, SessionSink } from './sessionSink'
 import type { BackendId } from '../agentBackends/catalog'
 
 /** Everything a backend might need to open/continue a chat. A driver ignores what it can't use —
@@ -114,6 +114,8 @@ export interface ChatBackend {
     liveSessionId?(chatId: string): string | undefined
     /** The live session's transcript log and header frames (sessionSink.ts's liveTranscript). */
     transcriptLog?(chatId: string): LiveTranscript | undefined
+    /** The live session's frame sink, for a question that Bismuth itself puts in the chat (outsideAsk.ts). */
+    sessionSink?(chatId: string): SessionSink | undefined
     /** Settles true once the chat's session finished setup (a resume's replay is then in the log),
      *  false if it closed first. */
     whenReady?(chatId: string): Promise<boolean>
@@ -169,6 +171,7 @@ type BackendExtras = Pick<
     | 'cancelOpening'
     | 'liveSessionId'
     | 'transcriptLog'
+    | 'sessionSink'
     | 'whenReady'
     | 'seedTranscript'
 >
@@ -227,6 +230,7 @@ const claudeBackend = moduleBackend('claude', claude, {
     cancelOpening: claude.cancelOpening,
     liveSessionId: claude.liveSessionId,
     transcriptLog: claude.transcriptLog,
+    sessionSink: claude.sessionSink,
     seedTranscript: claude.seedTranscript,
     respondPermission: claude.respondPermission,
     respondQuestion: claude.respondQuestion,
@@ -244,6 +248,7 @@ const claudeBackend = moduleBackend('claude', claude, {
 const opencodeBackend = moduleBackend('opencode', opencode, {
     liveSessionId: opencode.liveSessionId,
     transcriptLog: opencode.transcriptLog,
+    sessionSink: opencode.sessionSink,
     whenReady: opencode.whenReady,
     seedTranscript: opencode.seedTranscript,
     respondPermission: opencode.respondPermission,

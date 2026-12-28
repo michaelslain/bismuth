@@ -210,15 +210,20 @@ describe('saveJotNote', () => {
         expect(await saveJotNote(vault, '', 'at the root')).toBe('at the root.md')
     })
 
-    test('empty words, and a folder outside the vault or hidden in it, are refused, writing nothing', async () => {
+    test('empty words, and a folder hidden in the vault or named outside it, are refused, writing nothing', async () => {
+        const vault = makeVault({ 'a.md': 'a' })
+        await expect(saveJotNote(vault, 'Jots', ' \n')).rejects.toThrow('nothing to jot')
+        for (const folder of ['../x', '/abs', '.daemon'])
+            await expect(saveJotNote(vault, folder, 'x')).rejects.toMatchObject({ code: 'NOTE_BAD_FOLDER' })
+        expect(existsSync(join(vault, 'Jots'))).toBe(false)
+    })
+
+    test('the owner jots into a folder they keep outside the vault, behind a link', async () => {
         const vault = makeVault({ 'a.md': 'a' })
         const outside = tempDir('jot-outside-')
         symlinkSync(outside, join(vault, 'out'))
-        await expect(saveJotNote(vault, 'Jots', ' \n')).rejects.toThrow('nothing to jot')
-        for (const folder of ['../x', '/abs', '.daemon', 'out', 'out/sub'])
-            await expect(saveJotNote(vault, folder, 'x')).rejects.toMatchObject({ code: 'NOTE_BAD_FOLDER' })
-        expect(existsSync(join(vault, 'Jots'))).toBe(false)
-        expect(readdirSync(outside)).toEqual([])
+        expect(await saveJotNote(vault, 'out/sub', 'x')).toBe('out/sub/x.md')
+        expect(readdirSync(join(outside, 'sub'))).toEqual(['x.md'])
     })
 
     test.skipIf(process.getuid?.() === 0)('a folder that cannot be written fails, so the panel keeps the words', async () => {

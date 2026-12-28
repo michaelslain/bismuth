@@ -121,6 +121,16 @@ Open a page from the inbox. It reads like an email in one scrolling column: the 
 
 Pressing a button on a page that is `working`, `done` or `dismissed` does nothing and shows "Already resolved". The daemon, never the model, writes the final status.
 
+## When an agent asks to write outside the vault
+
+A page titled `Allow a write outside your vault?` comes from Bismuth itself. An agent's command would have written through a link that leads out of the vault, and nobody was there to answer a card. The page shows the exact place, the link and the command.
+
+- **allow once** runs that command again.
+- **always allow in this folder** also lets later commands write there without asking.
+- **don't allow** does not run the command, and takes back what you allowed on this page before, and a yes you gave the same command for another place.
+
+Only the buttons count, for a no as much as a yes: a reply in your own words, here or by email, changes nothing and is answered with that. The page shows nothing else of its conversation while it waits, nor why a run failed, because an agent could write there too. A page somebody changed has no allow button. [Agent visibility](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault) has the rest.
+
 ## Answer a page in your own words
 
 A pending page's reply box takes your answer in your own words. Type what you want, as you would say it: "yes, but tell Jane Q3 is fine", "no", "make it shorter first". Enter (the `ui-confirm` binding) or the send button sends it, and Shift+Enter starts a new line. Your reply joins the thread as the newest message, the conversation so far with each reply marked `by email` when it came by mail, and the status line shows `reading your reply…` while the daemon reads it. Then one of these happens:
@@ -159,7 +169,7 @@ A page's status lives in a JSON sidecar, `pages/.state/<slug>.json`, never in th
 
 1. The app calls `POST /daemon/pages/resolve` with the page path and action id.
 2. `resolvePage` in `core/src/daemonPages.ts` re-reads the page and looks up the action. Core resolves the action here because the daemon's own frontmatter reader is single-line and cannot parse nested `actions`. A page already `done`, `dismissed` or `working` returns `alreadyResolved`.
-3. With no `prompt`, core writes `dismissed` and stops. With a `prompt`, it writes `working` with the prompt, model and timeout (300 seconds if unset) and drops `pages/.triggers/<slug>`.
+3. An action that `allows` a write outside the vault is matched against the question Bismuth keeps, and the yes is saved first. An action with no `prompt` writes `dismissed` and stops. With a `prompt`, it writes `working` with the prompt, model and timeout (300 seconds if unset) and drops `pages/.triggers/<slug>`.
 4. `processPageTriggers` in `daemon/src/daemon/pages.ts` runs in the same 5-second poll as cron triggers (`processAllTriggers` in `daemon/src/daemon/triggers.ts`). It deletes the trigger, skips the page unless its sidecar says `working` with a prompt, and calls `sendMessage` with `newSession: true`. If the page file is missing, it writes `failed`.
 5. On completion it writes `done` with the first 500 characters of the result, or `failed` with the error. When the backend was downgraded to Claude for this run, the note starts with the reason.
 

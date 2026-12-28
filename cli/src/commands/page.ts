@@ -6,6 +6,7 @@
 // tools: it rides bismuth_cli).
 import type { CommandMap } from '../types'
 import { requireVault, flag, positionals, fail, out } from '../args'
+import { cliIsAgentHand } from '../../../core/src/visibilityCliGate'
 import {
     listDaemonPages,
     resolvePage,
@@ -97,7 +98,7 @@ export const commands: CommandMap = {
             const [path, actionId] = positionals(args)
             if (!path || !actionId)
                 fail('usage: bismuth page resolve <page-path> <actionId>')
-            out(resolvePage(await vaultOfPage(args, path), path, actionId), args)
+            out(resolvePage(await vaultOfPage(args, path), path, actionId, { byPerson: !cliIsAgentHand() }), args)
         },
     },
     'page reply': {

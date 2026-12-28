@@ -61,6 +61,7 @@ import {
     liveTranscript,
     rebindSessionSink,
     type LiveTranscript,
+    type SessionSink,
     recordUserMessage,
     scheduleSessionClose,
     seedLog,
@@ -660,6 +661,11 @@ export async function whenReady(chatId: string): Promise<boolean> {
 export function transcriptLog(chatId: string): LiveTranscript | undefined {
     const s = sessions.get(chatId)
     return s ? liveTranscript(s, { model: s.model, agent: s.agent }) : undefined
+}
+
+/** The live session's frame sink, for a question that Bismuth itself puts in the chat. */
+export function sessionSink(chatId: string): SessionSink | undefined {
+    return sessions.get(chatId)
 }
 
 export function seedTranscript(chatId: string, frames: ChatFrame[]): void {

@@ -15,10 +15,11 @@ import {
     cleanFolder,
     createNewNote,
     nameKey,
-    refuseEscapingFolder,
+    refuseDotFolder,
     refuseHiddenFolder,
     safeFileName,
 } from './newNoteFile'
+import { checkOutsideWrite } from './outsideWrite'
 import { loadAppConfig } from './settings'
 import { resolveTaskFilePath } from './taskCreate'
 import { agentDenyEntries, filterByPath } from './visibilityFilter'
@@ -86,7 +87,7 @@ export async function saveJotNote(root: string, folder: string, text: string, at
     refuseEmpty(text)
     const inVault = cleanFolder(folder)
     await refuseHiddenFolder(root, inVault)
-    await refuseEscapingFolder(await realpath(root), inVault)
+    await refuseDotFolder(await realpath(root), inVault)
     // Only notes the caller may see count: a number would tell an agent that a hidden one exists.
     const seen = filterByPath(await listMarkdown(root), await agentDenyEntries(root), rel => rel)
     const taken = new Set(seen.map(rel => nameKey(rel.slice(rel.lastIndexOf('/') + 1))))
@@ -98,6 +99,7 @@ export async function saveJotNote(root: string, folder: string, text: string, at
 export function appendJot(root: string, rel: string, text: string, at?: Date): void {
     refuseEmpty(text)
     const full = resolveInVault(root, rel)
+    checkOutsideWrite(full)
     mkdirSync(dirname(full), { recursive: true })
     const fd = openSync(full, constants.O_RDWR | constants.O_APPEND | constants.O_CREAT, 0o644)
     try {
