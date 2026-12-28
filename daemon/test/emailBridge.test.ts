@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import {
     createDaemonPage,
     listDaemonPages,
     ONLY_BUTTONS,
     readPageState,
 } from '../../core/src/daemonPages.ts'
-import { outsideWritesFile, saveAsk } from '../../core/src/outsideWriteStore.ts'
+import { allowAlways, outsideWritesFile, saveAsk } from '../../core/src/outsideWriteStore.ts'
 import { vaultPaths, type VaultContext } from '../src/lib/config'
 import type { EmailConfig } from '../src/lib/emailConfig'
 import { runEmailBridge, readBridgeState } from '../src/daemon/emailBridge'
@@ -201,6 +201,27 @@ describe('linked folders', () => {
             expect(readFileSync(join(mine, 'state.json'), 'utf8')).toBe('{"mine":1}')
         } finally {
             for (const d of [mine, second]) rmSync(d, { recursive: true, force: true })
+        }
+    })
+
+    test.each(['.', '.state', '.email'])('nothing is written where a link leads pages/%s out of the vault, until the person allows it', async dir => {
+        const outside = realpathSync(mkdtempSync(join(tmpdir(), 'email-outside-')))
+        try {
+            const link = join(ctx.pagesDir, dir)
+            mkdirSync(dirname(link), { recursive: true })
+            symlinkSync(outside, link)
+            const t = new FakeTransport()
+            t.inbox.push(mail({ to: ['me+bismuth@example.com'], subject: 'do it', text: 'please', date: new Date() }))
+            await runEmailBridge([ctx], cfg, t, new Date(0))
+            expect(readdirSync(outside)).toEqual([])
+            expect(t.sent).toEqual([])
+            // the request waits in the mailbox
+            expect(t.seen.size).toBe(0)
+            allowAlways(root, outside, true)
+            await runEmailBridge([ctx], cfg, t, new Date(0))
+            expect(t.seen.size).toBe(1)
+        } finally {
+            rmSync(outside, { recursive: true, force: true })
         }
     })
 })
