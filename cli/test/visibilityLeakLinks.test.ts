@@ -495,6 +495,25 @@ describe('a command that picks the note it writes', () => {
         expect(readFileSync(join(other, '.daemon/processes/mail.md'), 'utf8')).toBe(PROCESS)
     })
 
+    test('jot refuses a definition that a vault this machine knows keeps outside under another name', async () => {
+        const away = makeVault({ 'mail.md': PROCESS })
+        const other = makeVault({ '.settings': '' })
+        mkdirSync(join(other, '.daemon'))
+        symlinkSync(away, join(other, '.daemon/processes'))
+        const vault = vaultWith()
+        symlinkSync(join(away, 'mail.md'), join(vault, 'Inbox.md'))
+        const prior = process.env.BISMUTH_DAEMON_DIR
+        process.env.BISMUTH_DAEMON_DIR = makeVault({ 'vaults.json': JSON.stringify([other]) })
+        try {
+            const r = await runCli(['jot', 'x', '--vault', vault], { channel: 'chat', via: 'mcp' })
+            expect(r.stdout + r.stderr).toContain(REFUSED)
+        } finally {
+            if (prior === undefined) delete process.env.BISMUTH_DAEMON_DIR
+            else process.env.BISMUTH_DAEMON_DIR = prior
+        }
+        expect(readFileSync(join(away, 'mail.md'), 'utf8')).toBe(PROCESS)
+    })
+
     test('the owner files a jot through any link', async () => {
         const vault = vaultWith()
         link(vault, 'Inbox.md', 'Private/secret.md')

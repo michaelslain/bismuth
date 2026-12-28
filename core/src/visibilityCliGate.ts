@@ -945,7 +945,7 @@ export async function closedLinks(
         return kept.some(k => at === k || at.startsWith(`${k}/`)) || findDeniedEntry(entries, real) !== undefined || isShut(real)
     }
     // the walk of a large vault takes long enough for a script to lead a link elsewhere, or to make one
-    const closed = [...linked, ...look().filter(isAstray)].filter(({ rel, real }) => isClosed(real) || leadsToProtected(resolve(root, rel)))
+    const closed = [...linked, ...look().filter(isAstray)].filter(({ rel, real }) => isClosed(real) || leadsToProtected(resolve(root, rel), root))
     return [...new Set(closed.map(c => c.rel))]
 }
 
@@ -1105,7 +1105,7 @@ async function resolveAndDecide(
             const named = command === 'history' ? [] : pathsIn(args, command)
             const bases = FROM_WORKING_DIR.has(command) ? [root, process.cwd()] : [root]
             const opened = (p: string) => bases.flatMap(b => openedFrom(b, p, command))
-            const linked = named.find(p => opened(p).some(o => leadsToProtected(o) || kept.some(k => `${place(o)}/`.startsWith(`${k}/`))))
+            const linked = named.find(p => opened(p).some(o => leadsToProtected(o, root) || kept.some(k => `${place(o)}/`.startsWith(`${k}/`))))
             if (linked !== undefined) return { allowed: false, reason: `Refused: "${linked}" leads to files that are off-limits to AI sessions.` }
             if (TRASHES.has(command) && (await closedByLink(root, ['.trash'], channel, async () => restricted)) !== undefined)
                 return { allowed: false, reason: 'Refused: ".trash" leads to files that are off-limits to AI sessions.' }

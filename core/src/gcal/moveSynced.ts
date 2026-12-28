@@ -1,8 +1,8 @@
 import { checkMove, deleteEntry, moveEntry, trashPathFor } from '../files'
 import { carryFolderRules, type CarriedFolderRules } from '../movedFolderRules'
 import { withSyncLock } from './lock'
-import { readdirSync, statSync, type Stats } from 'node:fs'
-import { join } from 'node:path'
+import { readdirSync, realpathSync, statSync, type Dirent, type Stats } from 'node:fs'
+import { join, sep } from 'node:path'
 import { holdNote, noteLockName, vaultRelative } from '../noteWriteLock'
 import {
     movedSyncPairs,
@@ -73,23 +73,64 @@ function moveHeld(vault: string, f: string, t: string, opts: RekeyOpts): Promise
  *  replaced, so holding each one would buy nothing and cost a lock file and timer apiece. */
 const HELD_KIND = /\.(md|base\.jsonl|base|sheet|draw|json|jsonl|txt|canvas)$/i
 
-/** Every file under `rel` (itself, when it is a file) that a writer may hold, vault-relative. */
+/** How many entries are looked at through the links in a folder. Each file found is held by a lock file of its own, and a
+ *  script can have links lead to one folder thousands of times. */
+const MAX_LINKED_ENTRIES = 20_000
+
+/** As many links as a system follows in one name at the most. */
+const MAX_LINKS = 64
+
+/** Every file under `rel` (itself, when it is a file) that a writer may hold, vault-relative: all by their own names,
+ *  and by those that links in the folder give them, up to {@link MAX_LINKED_ENTRIES}. A link that the name goes through
+ *  already is not entered again, nor one to a folder around this one or around the vault. */
 function filesUnder(vault: string, rel: string): string[] {
+    let start: string
+    let root: string
     try {
         if (!statSync(join(vault, rel)).isDirectory()) return [rel]
-        const names = readdirSync(join(vault, rel), { recursive: true }) as string[]
-        return names
-            .map(n => `${rel}/${n.replace(/\\/g, '/')}`)
-            .filter(r => {
-                if (!HELD_KIND.test(r)) return false
-                try {
-                    return statSync(join(vault, r)).isFile()
-                } catch {
-                    return false
-                }
-            })
+        start = realpathSync(join(vault, rel))
+        root = realpathSync(vault)
     } catch {
         return [rel] // gone: the move or delete reports it
+    }
+    const isAround = (folder: string) => [start, root].some(p => p === folder || p.startsWith(folder.endsWith(sep) ? folder : folder + sep))
+    const files: string[] = []
+    const links: { name: string; real: string; through: string[] }[] = []
+    /** Goes through the folder `real` by the name `top`, which goes through the links `through`, as long as `left`
+     *  lasts, and notes the links in it. */
+    const walk = (top: string, real: string, through: string[], left: number): number => {
+        const folders = [{ name: top, real }]
+        for (let at = folders.pop(); at; at = folders.pop())
+            for (const entry of entriesOf(at.real)) {
+                if (left-- <= 0) return 0
+                const name = `${at.name}/${entry.name}`
+                const path = join(at.real, entry.name)
+                if (entry.isDirectory()) folders.push({ name, real: path })
+                else if (entry.isFile()) files.push(name)
+                else if (entry.isSymbolicLink() && through.length < MAX_LINKS && !through.includes(path)) {
+                    try {
+                        const to = statSync(path)
+                        if (to.isFile()) files.push(name)
+                        else if (to.isDirectory() && !isAround(realpathSync(path))) links.push({ name, real: realpathSync(path), through: [...through, path] })
+                    } catch {
+                        // it leads nowhere
+                    }
+                }
+            }
+        return left
+    }
+    walk(rel, start, [], Infinity)
+    let left = MAX_LINKED_ENTRIES
+    // it grows meanwhile
+    for (const { name, real, through } of links) if ((left = walk(name, real, through, left)) <= 0) break
+    return files.filter(f => HELD_KIND.test(f))
+}
+
+function entriesOf(folder: string): Dirent[] {
+    try {
+        return readdirSync(folder, { withFileTypes: true })
+    } catch {
+        return [] // gone, or closed to this process
     }
 }
 

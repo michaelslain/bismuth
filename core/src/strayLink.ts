@@ -1,11 +1,13 @@
 // A link inside the vault that an agent's script left where the app keeps something of its own. The app writes there
 // for the person, whom no visibility rule holds back, so following the link would write over a hidden note, over
 // `.settings`, or into `.daemon/processes`, whose definitions the daemon runs.
-import { readlinkSync } from 'node:fs'
+import { existsSync, lstatSync, readlinkSync } from 'node:fs'
 import { basename, dirname, join, parse, relative, resolve, sep } from 'node:path'
+import { registeredVaultRoots } from './vaultRegistry'
 import { AGENT_PROTECTED_PATHS, leadsTo, normalizeForCompare } from './visibility'
 
-const isWithin = (path: string, folder: string) => path === folder || path.startsWith(folder + sep)
+/** Both in the form of {@link normalizeForCompare}, which has `/` between names on every system. */
+const isWithin = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`)
 
 /** As many links as a system follows at the most. */
 const MAX_LINKS = 64
@@ -19,9 +21,10 @@ function linkAt(path: string): string | undefined {
     }
 }
 
-/** Every place the links on `path` lead to, one link at a time: a protected file is known by its path, which the end
- *  of a chain does not show when that file is a link itself. */
-function linkTargets(path: string): string[] {
+/** The links on `path`, each by its own real place, and every place they lead to, one link at a time: a protected file
+ *  is known by its path, which the end of a chain does not show when that file is a link itself. */
+function followed(path: string): { links: string[]; targets: string[] } {
+    const links: string[] = []
     const targets: string[] = []
     const from = resolve(path)
     let at = parse(from).root
@@ -39,26 +42,71 @@ function linkTargets(path: string): string[] {
         const { root } = parse(to)
         if (root) at = root
         names = [...to.slice(root.length).split(sep).filter(n => n !== '' && n !== '.'), ...rest]
+        links.push(next)
         targets.push(join(at, ...names))
     }
-    return targets
+    return { links, targets }
 }
 
-/** Whether a link on `path` leads to what decides what is hidden or what the daemon runs, in this vault or another:
- *  one of the {@link AGENT_PROTECTED_PATHS}, also when that is a link itself. */
-export const leadsToProtected = (path: string): boolean =>
-    linkTargets(path).some(p => {
-        const at = `/${normalizeForCompare(p)}/`
-        return AGENT_PROTECTED_PATHS.some(kept => at.includes(`/${kept}/`))
+/** The places that the protected files of the vault at `root` need: where each is, and each link on the way there. */
+const protectedPlaces = (root: string): string[] =>
+    AGENT_PROTECTED_PATHS.map(p => join(root, p)).flatMap(p => [...followed(p).links, leadsTo(p)])
+
+/** The vaults this machine knows that are on the disk. */
+const knownVaults = (): string[] => registeredVaultRoots().filter(root => existsSync(root))
+
+/** Whether `path`, a full one, is a protected file of some vault, or in one, going by its names alone. The vault at
+ *  `top`, its real place, may be in a folder with such a name itself. That goes by where the names really lead, letter
+ *  for letter: a session names the vault, and must not have the files of another taken for the folder around it. */
+function isProtectedByName(path: string, top: string): boolean {
+    const at = `${normalizeForCompare(path)}/`
+    if (!AGENT_PROTECTED_PATHS.some(kept => at.includes(`/${kept}/`))) return false
+    const isInside = (inner: string, folder: string) => inner.startsWith(folder + sep)
+    const names = path.split(sep)
+    return names.some((_, i) => {
+        const place = names.slice(0, i + 1).join(sep)
+        const kept = AGENT_PROTECTED_PATHS.find(p => normalizeForCompare(place).endsWith(`/${p}`))
+        if (kept === undefined) return false
+        // a file of rules is no folder with a vault in it, but the definitions of another vault may be
+        const inVault = () => isInside(`${leadsTo(path)}${sep}`, top)
+        return !isInside(top, leadsTo(place)) || (kept === '.daemon/processes' && !inVault())
     })
+}
+
+/** Whether a link on `path` leads to what decides what is hidden or what the daemon runs, in `vault` or another:
+ *  one of the {@link AGENT_PROTECTED_PATHS}, also when that is a link itself. A vault that this machine knows may keep
+ *  them under any name. When `path` is itself one of `vault`'s own, in one, or a link on the way to one, a place
+ *  where `vault` keeps them counts for nothing: that is the person's arrangement. Any other link that only passes
+ *  there still counts, also one below a link on the way. */
+export function leadsToProtected(path: string, vault: string): boolean {
+    const { targets } = followed(path)
+    if (targets.length === 0) return false
+    const root = resolve(vault)
+    const top = leadsTo(root)
+    if (targets.some(p => isProtectedByName(p, top))) return true
+    // only the vault itself is reached by a link
+    if (leadsTo(path) === join(top, relative(root, resolve(path)))) return false
+    const placesIn = (of: string) => AGENT_PROTECTED_PATHS.map(p => normalizeForCompare(leadsTo(join(of, p))))
+    const asked = normalizeForCompare(resolve(path))
+    const isOwn =
+        protectedPlaces(root).some(p => asked === normalizeForCompare(p)) ||
+        AGENT_PROTECTED_PATHS.map(p => join(root, p)).some(p => [p, leadsTo(p)].some(at => isWithin(asked, normalizeForCompare(at))))
+    const own = isOwn ? placesIn(root) : []
+    const known = knownVaults().flatMap(placesIn).filter(p => !own.includes(p))
+    return targets.some(p => known.some(k => isWithin(normalizeForCompare(p), k)))
+}
 
 /** {@link leadsToProtected} for `rel` in the vault, whose own protected files may be kept under other names. */
 export function isLinkToProtected(vault: string, rel: string): boolean {
     const root = resolve(vault)
     const at = (path: string) => normalizeForCompare(leadsTo(path))
     const real = at(join(root, rel))
-    return leadsToProtected(join(root, rel)) || AGENT_PROTECTED_PATHS.some(p => isWithin(real, at(join(root, p))))
+    return leadsToProtected(join(root, rel), root) || AGENT_PROTECTED_PATHS.some(p => isWithin(real, at(join(root, p))))
 }
+
+/** Where the daemon reads the process definitions of the vault, and those of the other vaults this machine knows. */
+export const ownDefinitions = (vault: string): string => leadsTo(join(resolve(vault), '.daemon/processes'))
+export const knownDefinitions = (): string[] => knownVaults().map(ownDefinitions)
 
 /** Whether `rel` in the vault goes through a link to another place of the same vault, or to a protected file of any.
  *  Any other link that leads outside is the person's own arrangement, and so is a `.daemon` kept elsewhere. */
@@ -71,21 +119,32 @@ export function isStrayLink(vault: string, rel: string): boolean {
     return isLinkToProtected(vault, rel) || tops.some(t => isWithin(real, normalizeForCompare(t.real)))
 }
 
-/** Whether a link on the way to `rel` in the vault has it land in or on a protected file of any vault, or on a folder
- *  that holds one of this vault. `rel` itself may be a link: it is what is moved. The protected files by their own path
- *  are not meant, since those are the person's to change, and neither is a folder of the vault that one of them is a
- *  link to. */
+/** Whether the folder at `path` is a vault: it holds the rules or the process definitions of one. A folder named
+ *  `.settings` is another program's. */
+function isVault(path: string): boolean {
+    const at = (rel: string) => lstatSync(join(path, rel), { throwIfNoEntry: false })
+    try {
+        if (at('')?.isDirectory() !== true) return false
+        return at('.settings')?.isDirectory() === false || at('.daemon/processes') !== undefined
+    } catch {
+        return true // closed to this process, so nothing tells that it is none
+    }
+}
+
+/** Whether a link on the way to `rel` in the vault has it land in or on a protected file of any vault, on a link that
+ *  one of them needs, or on a folder that holds one: any vault that this machine knows, or one right there. `rel`
+ *  itself may be a link: it is what is moved. The protected files by their own path are not meant, since those are the
+ *  person's to change, and neither is a folder of the vault that one of them is a link to. */
 export function isThroughLinkToProtected(vault: string, rel: string): boolean {
     if (AGENT_PROTECTED_PATHS.some(p => rel === p || rel.startsWith(`${p}/`))) return false
     const root = resolve(vault)
-    const landing = (path: string) => join(leadsTo(join(root, dirname(path))), basename(path))
+    const landing = join(leadsTo(join(root, dirname(rel))), basename(rel))
     // letter for letter: where the disk tells case apart, `.Daemon` may be a link to `.daemon`
-    if (landing(rel) === join(leadsTo(root), rel)) return false
-    if (isLinkToProtected(vault, dirname(rel))) return true
-    const lands = normalizeForCompare(landing(rel))
-    // a protected file that is a link itself is at two places
-    const kept = AGENT_PROTECTED_PATHS.flatMap(p => [landing(p), leadsTo(join(root, p))]).map(p => normalizeForCompare(p))
+    if (landing === join(leadsTo(root), rel)) return false
+    if (isLinkToProtected(vault, dirname(rel)) || isVault(landing)) return true
+    const lands = normalizeForCompare(landing)
+    const kept = [root, ...knownVaults()].flatMap(protectedPlaces).map(p => normalizeForCompare(p))
     if (kept.some(p => isWithin(lands, p) || isWithin(p, lands))) return true
     // of another vault; a `settings.yaml` outside is any program's
-    return /\/(\.settings|\.daemon(\/processes)?)$/.test(lands.replaceAll(sep, '/'))
+    return /\/(\.settings|\.daemon(\/processes)?)$/.test(lands)
 }

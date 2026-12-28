@@ -231,5 +231,7 @@ test('a relative path that starts like a relative vault root is not shortened', 
     const { vaultRelative } = await import('../src/noteWriteLock')
     expect(vaultRelative('notes', 'notes/a.md')).toBe('notes/a.md')
     expect(vaultRelative('/v', '/v/notes/a.md')).toBe('notes/a.md')
+    expect(vaultRelative('/Users/M/', '/users/m/Notes/A.md')).toBe('Notes/A.md')
+    expect(vaultRelative('C:\\V', 'c:\\v\\Notes\\A.md')).toBe('Notes/A.md')
     expect(vaultRelative('/v', '/v2/a.md')).toBe('/v2/a.md')
 })

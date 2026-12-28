@@ -47,7 +47,7 @@ function isAstray({ path, link, real }: Place, vault: string): boolean {
     const at = normalizeForCompare(real)
     // from the real folder on, so that a `.daemon` kept elsewhere is not itself taken for such a link
     const own = join(leadsTo(dirname(path)), basename(path))
-    return leadsToProtected(own) || [vault, join(vault, '.daemon')].map(p => normalizeForCompare(leadsTo(p))).some(top => at === top || at.startsWith(`${top}/`))
+    return leadsToProtected(own, vault) || [vault, join(vault, '.daemon')].map(p => normalizeForCompare(leadsTo(p))).some(top => at === top || at.startsWith(`${top}/`))
 }
 
 /** The text of the file at `path`, no link followed; undefined when it cannot be read. A pipe or a device is not

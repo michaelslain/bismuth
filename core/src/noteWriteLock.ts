@@ -45,8 +45,9 @@ export function vaultRelative(root: string, rel: string): string {
     if (!r) return rel
     const fold = (s: string) => s.replace(/\\/g, '/').normalize('NFC').toLowerCase()
     const fr = fold(r)
-    const f = fold(rel)
-    return f.startsWith(fr + '/') ? f.slice(fr.length + 1) : rel
+    if (!fold(rel).startsWith(`${fr}/`)) return rel
+    // the names as given: a disk may tell case apart
+    return rel.split(/[\\/]/).slice(fr.split('/').length).join('/')
 }
 
 /** Two 32-bit FNV-1a hashes of `s` (different seeds) as 16 hex digits: a lock file name with no

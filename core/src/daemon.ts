@@ -1,4 +1,3 @@
-import { bismuthHome } from './bismuthHome'
 import { SEEDED_CRONS, setPendingEnabled, withEnabled } from './seededCronSwitch'
 // core/src/daemon.ts
 // Bismuth's read/write window onto the daemon's MACHINE-LEVEL identity state files.
@@ -36,6 +35,7 @@ import { parse } from 'yaml'
 import { parseFrontmatter, setFrontmatterKey } from './frontmatter'
 import { isDaemonAlive, readFrontmatter, readJsonObj, VAULT_REGISTRY_TTL_MS } from './daemonState'
 import { isTempPath } from './tempPath'
+import { daemonMachineDir, normalizeVaultEntry, type VaultRegistryEntry } from './vaultRegistry'
 import { isDevVaultRoot } from './devVaultRoot'
 import { writeFileAtomicSync } from './atomicWrite'
 import { isStrayLink } from './strayLink'
@@ -45,12 +45,7 @@ import { SETTINGS_FILE } from './settings'
 import { AppError } from './error'
 import { checkOutsideWrite } from './outsideWrite'
 
-/** The daemon's machine-level identity dir: BISMUTH_DAEMON_DIR env, else ~/.bismuth/daemon. */
-export function daemonMachineDir(): string {
-    return (
-        process.env.BISMUTH_DAEMON_DIR || bismuthHome('daemon')
-    )
-}
+export { daemonMachineDir, registeredVaultRoots } from './vaultRegistry'
 
 /**
  * A vault's daemon brain dir: `<vault>/.daemon`. This is where the daemon keeps the
@@ -287,59 +282,6 @@ export function daemonOptIn(vault: string): 'enabled' | 'disabled' | 'unknown' {
         return enabled === true ? 'enabled' : 'disabled'
     } catch {
         return 'unknown' // malformed YAML — we cannot tell, so we must not retire
-    }
-}
-
-/** One parsed `vaults.json` array element: the vault root, plus a stamp ONLY when the element
- *  carried one inline. `lastSeenISO` is "" for the canonical plain-string shape — the only shape
- *  this module ever WRITES. */
-interface VaultRegistryEntry {
-    path: string
-    lastSeenISO: string
-}
-
-/**
- * Normalize one raw `vaults.json` array element, tolerating a `{path,lastSeenISO}` object
- * alongside the canonical plain string. Returns null for anything else (malformed) so the caller
- * can drop it — never throws.
- *
- * The object shape is READ-ONLY LEGACY: a pre-release build of the stamp feature briefly wrote it
- * before it was moved to the sidecar (see {@link vaultsSeenFile}). Accepting it lets any machine
- * that ran such a build migrate back to strings on the next boot, carrying its stamps into the
- * sidecar instead of dropping them. Nothing writes it again.
- */
-function normalizeVaultEntry(raw: unknown): VaultRegistryEntry | null {
-    if (typeof raw === 'string')
-        return raw ? { path: raw, lastSeenISO: '' } : null
-    if (raw && typeof raw === 'object') {
-        const path = (raw as Record<string, unknown>).path
-        const lastSeenISO = (raw as Record<string, unknown>).lastSeenISO
-        if (typeof path === 'string' && path) {
-            return {
-                path,
-                lastSeenISO: typeof lastSeenISO === 'string' ? lastSeenISO : '',
-            }
-        }
-    }
-    return null
-}
-
-/** Every vault root in the machine-level `vaults.json` registry, in file order. Empty when the file
- *  is absent or malformed. Never throws. */
-export function registeredVaultRoots(home: string = daemonMachineDir()): string[] {
-    try {
-        const parsed = JSON.parse(readFileSync(join(home, 'vaults.json'), 'utf8'))
-        if (!Array.isArray(parsed)) return []
-        return [
-            ...new Set(
-                parsed
-                    .map(normalizeVaultEntry)
-                    .filter((e): e is VaultRegistryEntry => e !== null)
-                    .map(e => e.path),
-            ),
-        ]
-    } catch {
-        return []
     }
 }
 
