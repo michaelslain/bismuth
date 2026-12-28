@@ -17,7 +17,7 @@ import { buildQueryOptions } from '../src/daemon/session'
 import { commitVault } from '../../core/src/backup'
 import { startRunRecorder, type RunRecorder, type ToolTouch } from '../../core/src/daemonRuns/recorder'
 import { readRun } from '../../core/src/daemonRuns/store'
-import type { VaultContext } from '../src/lib/config'
+import { vaultPaths, type VaultContext } from '../src/lib/config'
 
 const made: string[] = []
 afterEach(() => {
@@ -229,7 +229,7 @@ test('codex: a tracker over a recorder that throws never rejects', async () => {
 // ── beginRun ────────────────────────────────────────────────────────────────
 
 test('beginRun: a start that throws gives a run with no recorder and no id', async () => {
-    const run = await beginRun('/nowhere', { kind: 'cron', name: 'x' }, async () => {
+    const run = await beginRun(vaultPaths('/nowhere'), { kind: 'cron', name: 'x' }, async () => {
         throw new Error('no')
     })
     expect(run.id).toBeUndefined()
@@ -241,7 +241,7 @@ test('beginRun: every call of a recorder that throws is swallowed', async () => 
     const boom = async () => {
         throw new Error('down')
     }
-    const run = await beginRun('/nowhere', { kind: 'cron', name: 'x' }, async () => ({
+    const run = await beginRun(vaultPaths('/nowhere'), { kind: 'cron', name: 'x' }, async () => ({
         id: 'r',
         toolStarted: boom,
         toolFinished: boom,

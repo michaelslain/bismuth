@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { bismuthHome } from '../../core/src/bismuthHome'
 import { writeRunRecord } from '../../core/src/runRegistry'
 import { outsideWritesFile } from '../../core/src/outsideWriteStore'
@@ -358,6 +359,67 @@ test('import obsidian takes a folder the agent may read, and no other', async ()
         expect(r.said).not.toMatch(/closed text|own\.md|Closed\/n/)
     })
 }, 120_000)
+
+test('an agent takes no hidden note from a git checkout or a clone of a vault, kept outside it without its rules', async () => {
+    const tmp = scratch()
+    const git = (cwd: string, ...args: string[]) => {
+        const r = Bun.spawnSync(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd })
+        expect(r.exitCode, `${args.join(' ')}: ${r.stderr}`).toBe(0)
+    }
+    const vault = join(tmp, 'vault')
+    await Bun.write(join(vault, 'Closed/n.md'), 'closed text')
+    await Bun.write(join(vault, 'Open/n.md'), 'open text')
+    git(vault, 'init', '-q')
+    git(vault, 'add', '-A')
+    git(vault, 'commit', '-qm', 'x')
+    // the rules came later, so no copy has them
+    await Bun.write(join(vault, '.settings'), 'folderVisibility:\n  Closed: hidden\n')
+    git(vault, 'worktree', 'add', '-q', join(tmp, 'tree'), '-b', 'tree')
+    git(tmp, 'clone', '-q', vault, join(tmp, 'clone'))
+    git(tmp, 'clone', '-q', `file://${join(tmp, 'clone')}`, join(tmp, 'second'))
+    const plain = join(tmp, 'plain')
+    await Bun.write(join(plain, 'Closed/n.md'), 'open text')
+    git(plain, 'init', '-q')
+    let n = 0
+    const go = async (from: string, channel: 'chat' | 'owner') => {
+        const into = join(tmp, `v${n++}`)
+        await Bun.write(join(into, '.settings'), '')
+        const r = await runAs(['import', 'obsidian', from, '--out', join(into, 'copy'), '--vault', into], { channel, via: 'mcp' })
+        return { ok: r.code === 0, said: r.stdout + r.stderr, wrote: existsSync(join(into, 'copy')) }
+    }
+    // copies that name the vault in no way git shows at once: its bare store, a clone of that, one that shares its
+    // objects, and one that shares only an address elsewhere with it
+    git(tmp, 'clone', '-q', '--bare', vault, join(tmp, 'store.git'))
+    git(vault, 'remote', 'add', 'store', join(tmp, 'store'))
+    git(tmp, 'clone', '-q', join(tmp, 'store.git'), join(tmp, 'from store'))
+    git(tmp, 'clone', '-q', '--shared', vault, join(tmp, 'shared'))
+    git(join(tmp, 'shared'), 'remote', 'remove', 'origin')
+    git(tmp, 'clone', '-q', vault, join(tmp, 'net'))
+    git(join(tmp, 'net'), 'remote', 'set-url', 'origin', 'https://example.org/me/v.git')
+    git(vault, 'remote', 'add', 'net', 'git@example.org:me/v')
+    writeRunRecord({ vault, port: 1, pid: process.pid } as never)
+    git(tmp, 'clone', '-q', pathToFileURL(join(tmp, 'net')).href, join(tmp, 'a b'))
+    git(tmp, 'clone', '-q', pathToFileURL(join(tmp, 'a b')).href, join(tmp, 'spaced'))
+    const no = ['tree', 'tree/Closed', 'clone', 'second', 'from store', 'shared', 'net', 'spaced']
+    const left = await Promise.all(no.map(f => go(join(tmp, f), 'chat')))
+    left.forEach((r, i) => {
+        expect(r, no[i]).toMatchObject({ ok: false, wrote: false })
+        expect(r.said).not.toMatch(/closed text|Closed\/n/)
+    })
+    const took = await Promise.all([go(join(tmp, 'clone/Open'), 'chat'), go(plain, 'chat'), go(join(tmp, 'tree'), 'owner')])
+    for (const r of took) expect(r, r.said).toMatchObject({ ok: true, wrote: true })
+}, 60_000)
+
+test('the report of an import goes under a name the source does not use, where it is kept in the copy', async () => {
+    const tmp = scratch()
+    const vault = join(tmp, 'vault')
+    await Bun.write(join(vault, '.settings'), '')
+    await Bun.write(join(tmp, 'src/vault.conversion-report.md'), 'a note of the source')
+    const r = await runAs(['import', 'obsidian', join(tmp, 'src'), '--out', vault, '--vault', vault], { channel: 'chat', via: 'mcp' })
+    expect(r.code, r.stderr).toBe(0)
+    expect(JSON.parse(r.stdout).reportPath).toBe(join(vault, 'vault.conversion-report 1.md'))
+    expect(readFileSync(join(vault, 'vault.conversion-report.md'), 'utf8')).toContain('a note of the source')
+}, 30_000)
 
 test('an agent fills its own vault with an import unasked, and brings over no settings file or process', async () => {
     const tmp = scratch()

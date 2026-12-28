@@ -200,6 +200,7 @@ test('two overlapping fires claim the job once + the skip releases its claim', a
         const c = {
             root,
             name: 'm',
+            daemonDir: cronsDir,
             cronsDir,
             memoryDir: join(root, 'memory'),
             runningFile: join(root, 'running.json'),

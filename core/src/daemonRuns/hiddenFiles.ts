@@ -20,6 +20,7 @@ import type { RunFile, RunRecord } from './types'
 import { vaultPathOf } from './writePaths'
 import { readFolderVisibilityResult } from '../folderVisibility'
 import { registeredVaultRoots } from '../daemon'
+import { nameFoldFor } from '../diskNames'
 import { realpathLoose } from '../realPath'
 import {
     isNoteEntry,
@@ -186,9 +187,6 @@ async function blobHead(dir: string, spec: string): Promise<Uint8Array | null> {
     return out.subarray(0, MAX_FRONTMATTER_BYTES)
 }
 
-/** One spelling for every way a case-insensitive disk reads a name (it folds `\u017f` to `s`). */
-const foldName = (p: string): string => normalizeForCompare(p.toUpperCase())
-
 /**
  * The first file of the record, its put back included, that only the person may have put back, or
  * undefined. These are the paths an agent may not write by hand: the rule files and the process
@@ -198,8 +196,8 @@ const foldName = (p: string): string => normalizeForCompare(p.toUpperCase())
  */
 export function ownerOnlyRunPath(vault: string, r: RunRecord): string | undefined {
     return [...r.files, ...(r.undone?.files ?? [])].map(vaultPathOf).find(path => {
-        const folded = foldName(path)
-        if (protectedPathHit([folded, foldName(realpathLoose(join(vault, path)))]) !== undefined) return true
+        const folded = normalizeForCompare(path)
+        if (protectedPathHit([folded, normalizeForCompare(realpathLoose(join(vault, path)))]) !== undefined) return true
         return folded
             .replace(/^\.daemon\/(memory|pages)\//, '')
             .split('/')
@@ -254,6 +252,7 @@ export async function hiddenRunPaths(
     }
     // A file takes the level of a hidden one of its name beside it (its ink, its companion note).
     const hiddenNames = [...hidden]
-    for (const path of gone) if (hiddenNames.some(h => sameStem(h, path))) hidden.add(path)
+    const fold = nameFoldFor(vault)
+    for (const path of gone) if (hiddenNames.some(h => sameStem(h, path, fold))) hidden.add(path)
     return hidden
 }

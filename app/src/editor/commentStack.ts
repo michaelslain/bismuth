@@ -9,6 +9,18 @@ export const CARD_GAP = 16
 /** Vertical space between two stacked cards. */
 const CARD_STACK_GAP = 8
 
+/** About how many characters of a comment one row of its card holds. */
+const ROW_CHARS = 28
+
+/** The words of a link, without its address. */
+const shown = (text: string): string =>
+    text.replace(/\[\[(?:[^[\]|\n]*\|)?([^[\]|\n]*)\]\]/g, '$1').replace(/\[([^[\]\n]*)\]\((?:[^()[\n]|\([^()[\n]*\))*\)/g, '$1')
+
+/** How tall a folded card with these words is, about, before it has been drawn and measured. `row` is one
+ *  line of it. */
+export const likelyHeight = (text: string, row: number): number =>
+    row * shown(text).split('\n').reduce((rows, line) => rows + Math.max(1, Math.ceil(line.length / ROW_CHARS)), 0)
+
 export type StackItem = {
     key: string
     /** The top the card wants: its line's top, in the layer's coordinates. */

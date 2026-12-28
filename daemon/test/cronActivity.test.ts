@@ -24,7 +24,7 @@ let ctx: VaultContext
 
 beforeEach(() => {
     logsDir = mkdtempSync(join(tmpdir(), 'bismuth-cron-activity-'))
-    ctx = { logsDir } as unknown as VaultContext
+    ctx = { logsDir, root: logsDir, daemonDir: logsDir } as unknown as VaultContext
 })
 afterEach(() => rmSync(logsDir, { recursive: true, force: true }))
 

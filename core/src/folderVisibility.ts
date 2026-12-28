@@ -21,7 +21,8 @@ export function readFolderVisibilityFrom(
     data: Record<string, unknown>,
 ): Record<string, 'chat-only' | 'hidden'> {
     const raw = data.folderVisibility
-    const out: Record<string, 'chat-only' | 'hidden'> = {}
+    // no prototype: a folder may be named `constructor` or `__proto__`
+    const out: Record<string, 'chat-only' | 'hidden'> = Object.create(null)
     if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
         for (const [k, v] of Object.entries(raw as Record<string, unknown>))
             if (v === 'chat-only' || v === 'hidden') out[normalizeFolderKey(k)] = v

@@ -20,6 +20,7 @@ import {
     serializeDoc,
     type Highlight,
 } from '../src/drawing/model'
+import { tmpKey } from '../src/atomicWrite'
 import { agentFetch, ownerFetch } from './support/ownerFetch'
 
 const TOKEN = 'pdf-highlight-routes-token'
@@ -203,8 +204,8 @@ describe('POST /pdf/highlights', () => {
             expect(await r.json()).toEqual({ ok: true, rewrote: false })
             const once = new Uint8Array(readFileSync(join(vault, 'a.pdf')))
             expect(await count(once)).toBe(before + 1)
-            // no temp file left behind by the atomic write
-            expect(readdirSync(vault).filter(n => n.endsWith('.tmp'))).toEqual([])
+            // no temp file of the pdf left behind; the server may be writing `.settings` meanwhile
+            expect(readdirSync(vault).filter(n => n.startsWith(`.${tmpKey('a.pdf')}.`))).toEqual([])
 
             await post('/pdf/highlights', { path: 'a.pdf', edits })
             const twice = new Uint8Array(readFileSync(join(vault, 'a.pdf')))

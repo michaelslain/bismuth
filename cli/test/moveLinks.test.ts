@@ -18,7 +18,7 @@ test('`bismuth move` has the links follow, and moving back takes them back', asy
 }, 30_000)
 
 test('an agent’s `bismuth move` leaves a hidden note alone and does not name it', async () => {
-    const vault = makeVault({ 'a/Plan.md': '', 'n.md': '[[a/Plan]]\n', 'secret.md': SECRET })
+    const vault = makeVault({ '.settings': '', 'a/Plan.md': '', 'n.md': '[[a/Plan]]\n', 'secret.md': SECRET })
     const r = await runCli(['move', 'a/Plan.md', 'a/Scheme.md', '--vault', vault], { channel: 'daemon' })
     expect(r.code, r.stderr).toBe(0)
     expect(r.stdout + r.stderr).not.toContain('secret')

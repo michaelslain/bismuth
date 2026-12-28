@@ -13,7 +13,7 @@ import {
     type BrainAgenda,
 } from './brainReport'
 import { refreshSummaries } from './summaryRefresh'
-import { atomicWriteJson } from '../lib/atomicJson.ts'
+import { isOwnFolder, writeOwn } from '../lib/ownFolder.ts'
 import { startAwakeTimeout } from './awakeTimeout.ts'
 import { processAllTriggers } from './triggers'
 import {
@@ -642,6 +642,10 @@ export function nextLastFired(
     return entry
 }
 
+/** Write one of the state files of the crons, whole or not at all. */
+const writeState = (ctx: VaultContext, file: string, data: unknown): void =>
+    writeOwn(ctx, ctx.cronsDir, file, JSON.stringify(data, null, 2))
+
 /**
  * Read-modify-write a vault's last-fired file under that file's serial queue.
  * Always uses fresh on-disk state so concurrent updates merge instead of clobbering.
@@ -660,7 +664,12 @@ async function updateLastFired(
         const data = await loadLastFired(ctx)
         const entry = build(data[name])
         data[name] = entry
-        await atomicWriteJson(ctx.lastFiredFile, data)
+        try {
+            writeState(ctx, ctx.lastFiredFile, data)
+        } catch (err) {
+            // led out of the vault during the run: its end is still logged, and no cron starts there (startJob)
+            if (isOwnFolder(ctx, ctx.cronsDir)) throw err
+        }
         return entry
     })
 }
@@ -690,7 +699,7 @@ async function markRunning(
     await enqueueWrite(ctx.runningFile, async () => {
         const data = await loadRunning(ctx)
         data[name] = { startedAt }
-        await atomicWriteJson(ctx.runningFile, data)
+        writeState(ctx, ctx.runningFile, data)
     })
 }
 
@@ -705,7 +714,7 @@ async function markDone(
         if (!(name in data)) return
         if (data[name]?.startedAt !== startedAt) return
         delete data[name]
-        await atomicWriteJson(ctx.runningFile, data)
+        writeState(ctx, ctx.runningFile, data)
     })
 }
 
@@ -1226,6 +1235,8 @@ async function startJob(
     onListed: (startedAt: string) => void,
 ): Promise<boolean> {
     const tag = `[cron:${ctx.name}] "${job.name}"`
+    // a run whose time cannot be saved would be due again at the next look, and at each one after it
+    if (!isOwnFolder(ctx, ctx.cronsDir)) return false
     const triggerContext = opts.changedPaths?.join(', ')
     let promptOverride: string | undefined
     let checkpoint: IncrementalRunPlan | undefined
@@ -1279,7 +1290,7 @@ async function startJob(
     // Recording starts before the `started` event so the event can name the run. A skipped run
     // returned above and records nothing.
     const run = await beginRun(
-        ctx.root,
+        ctx,
         { kind: 'cron', name: job.name },
         cronSeams.startRecorder,
     )
@@ -1545,6 +1556,7 @@ export async function recoverInterruptedCrons(
     // Not the owner device — idle. Don't re-fire interrupted crons; the owner
     // owns the work. (Unclaimed => isOwner true => behaves exactly as before.)
     if (!(await isOwner())) return
+    if (!isOwnFolder(ctx, ctx.cronsDir)) return
 
     const running = await loadRunning(ctx)
     const stale = Object.entries(running).filter(
@@ -1709,6 +1721,8 @@ async function loadCronJob(
  * Check for trigger files written by the MCP server for one vault and fire those jobs.
  */
 async function processTriggers(ctx: VaultContext): Promise<void> {
+    // they wait: no cron starts there
+    if (!isOwnFolder(ctx, ctx.cronsDir)) return
     const triggers = await listTriggers(ctx.triggerDir, isOwner)
     if (triggers.length === 0) return
 

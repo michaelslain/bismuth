@@ -3,6 +3,7 @@ import {
     CARD_GAP,
     CARD_WIDTH,
     MARGIN_RESERVE,
+    likelyHeight,
     marginFits,
     stackCards,
 } from './commentStack'
@@ -60,6 +61,27 @@ describe('stackCards', () => {
             .sort((a, b) => a.top - b.top)
         for (let i = 1; i < boxes.length; i++)
             expect(boxes[i].top).toBeGreaterThanOrEqual(boxes[i - 1].bottom + 8)
+    })
+})
+
+describe('likelyHeight', () => {
+    test('is a row for each line, and more for a long one', () => {
+        expect(likelyHeight('why?', 24)).toBe(24)
+        expect(likelyHeight('', 22.5)).toBe(22.5)
+        expect(likelyHeight('one\ntwo', 24)).toBe(48)
+        expect(likelyHeight('a remark that goes on for more than one row of its card', 24)).toBe(48)
+    })
+
+    test('counts the words a link shows, not its address', () => {
+        expect(likelyHeight('see [the paper](https://example.org/a/very/long/address/indeed)', 24)).toBe(24)
+        expect(likelyHeight('see [the paper](https://example.org/wiki/Paper_(a_long_title))', 24)).toBe(24)
+        expect(likelyHeight('see [[some folder/and another/a note|the note]]', 24)).toBe(24)
+    })
+
+    test('is quick on a run of brackets', () => {
+        const start = performance.now()
+        for (const odd of ['[', '[[|', '[](']) likelyHeight(odd.repeat(40_000), 24)
+        expect(performance.now() - start).toBeLessThan(500)
     })
 })
 

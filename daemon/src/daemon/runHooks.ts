@@ -12,6 +12,7 @@
 //
 // Recording never breaks a run: nothing here throws or rejects, whatever the recorder does.
 
+import { join } from 'node:path'
 import type { Options as SdkOptions } from '@anthropic-ai/claude-agent-sdk'
 import {
     startRunRecorder,
@@ -21,6 +22,7 @@ import {
 import type { RunKind } from '../../../core/src/daemonRuns/types.ts'
 import { logActivity } from '../lib/activityLog'
 import type { VaultContext } from '../lib/config.ts'
+import { isOwnFolder } from '../lib/ownFolder.ts'
 
 export type HooksForQuery = NonNullable<SdkOptions['hooks']>
 
@@ -207,18 +209,22 @@ export type RunHandle = {
     finish(): Promise<{ run: string; files: number } | undefined>
 }
 
-/** Start recording a run in `vault`. Every failure, now or on any later call, is logged and swallowed. */
+/** Start recording a run in the vault of `ctx`. Every failure, now or on any later call, is logged and swallowed. */
 export async function beginRun(
-    vault: string,
+    ctx: VaultContext,
     opts: { kind: RunKind; name: string },
     start: RunStarter = startRunRecorder,
 ): Promise<RunHandle> {
+    const vault = ctx.root
+    const unrecorded: RunHandle = { id: undefined, recorder: undefined, finish: async () => undefined }
     let inner: RunRecorder
     try {
+        // the records are kept there
+        if (![ctx.logsDir, join(ctx.logsDir, 'runs')].every(dir => isOwnFolder(ctx, dir))) return unrecorded
         inner = await start(vault, opts)
     } catch (e) {
         log('start', e)
-        return { id: undefined, recorder: undefined, finish: async () => undefined }
+        return unrecorded
     }
     const quiet = async (what: string, call: () => Promise<unknown>) => {
         try {
@@ -271,7 +277,7 @@ export async function trackedSession<R>(
     session: (recorder: RunRecorder | undefined) => Promise<R>,
     start: RunStarter = startRunRecorder,
 ): Promise<R> {
-    const run = await beginRun(ctx.root, opts, start)
+    const run = await beginRun(ctx, opts, start)
     const startedAt = Date.now()
     await logActivity(ctx, {
         kind: opts.kind,

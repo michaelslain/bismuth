@@ -2,7 +2,7 @@
 // Which comment is which after the note changed. Each comment has an id that lasts as long as the
 // comment does, so its card, its open state and what is typed in it stay with it whatever is added,
 // removed or reworded around it, or in it.
-import type { NoteComment } from '../../../core/src/noteComments'
+import type { CommentEntry, NoteComment } from '../../../core/src/noteComments'
 
 let last = 0
 export const newId = (): string => `c${++last}`
@@ -58,4 +58,18 @@ export function carryIds(
         if (alike.length === 1) take(alike[0], j)
     }
     return out.map(id => id ?? newId())
+}
+
+const sameEntries = (a: readonly CommentEntry[], b: readonly CommentEntry[]): boolean =>
+    a.length === b.length && a.every((e, i) => e.author === b[i].author && e.text === b[i].text)
+
+/** `now` with the entries of `was` wherever a comment still says the same. A card draws its words anew when it
+ *  is handed other entries, each in an editor of its own, so what an edit left alone keeps the ones it had. */
+export function keepEntries(was: readonly NoteComment[], now: readonly NoteComment[]): NoteComment[] {
+    // counted from the end too, for the comments after one that came or went
+    const shift = was.length - now.length
+    return now.map((c, i) => {
+        const old = [was[i], was[i + shift]].find(o => o && sameEntries(o.entries, c.entries))
+        return old ? { ...c, entries: old.entries } : c
+    })
 }

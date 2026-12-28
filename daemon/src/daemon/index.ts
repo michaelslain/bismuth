@@ -3,6 +3,8 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { reconcileSeeds } from './seeds.ts'
+import { makeKeptFolder } from '../../../core/src/keptFolder.ts'
+import { PAGES } from '../../../core/src/daemonPages.ts'
 import {
     startCronScheduler,
     stopCronScheduler,
@@ -123,9 +125,9 @@ async function ensureVaultDirs(ctx: VaultContext): Promise<void> {
             ctx.cronsDir,
             ctx.processesDir,
             ctx.logsDir,
-            ctx.pagesDir,
         ].map(dir => mkdir(dir, { recursive: true })),
     )
+    makeKeptFolder(ctx.root, PAGES)
 
     // Seed every registered default that's MISSING (identity, the default crons, and any seedable
     // added in future versions) in one declarative, incremental pass — a new default lands here on

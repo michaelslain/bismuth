@@ -3,9 +3,10 @@
 // person's, whatever they are called. Each file is reached while standing in the folder, once its place is judged.
 import { lstatSync, mkdirSync, unlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { replaceHere } from './atomicWrite'
 import { AppError } from './error'
 import { checkOutsideWrite } from './outsideWrite'
-import { readHere, replaceHere, standIn } from './standIn'
+import { readHere, standIn } from './standIn'
 import { isOwnPlace, isStrayLink, isStrayPlace, placeKind } from './strayLink'
 import { leadsTo } from './visibility'
 
@@ -57,7 +58,8 @@ export function isKeptAstray(vault: string, rel: string): boolean {
     return lstatSync(join(vault, rel), { throwIfNoEntry: false })?.isSymbolicLink() === true && isStrayLink(vault, rel)
 }
 
-/** Whether `rel` leads outside the vault while nothing tells what is hidden, such as with half a line in `.settings`. Its
+/** Whether `rel` leads outside the vault while nothing tells what is hidden, such as with half a line in the
+ *  `.settings` of this vault or of another one. Its
  *  files are then not read, which must not be taken for there being none. */
 export function isKeptUnknown(vault: string, rel: string): boolean {
     const root = resolve(vault)
@@ -67,7 +69,7 @@ export function isKeptUnknown(vault: string, rel: string): boolean {
 /** Throws for {@link isKeptUnknown}. */
 export function assertKeptKnown(vault: string, rel: string): void {
     if (isKeptUnknown(vault, rel))
-        throw new AppError('EINVAL', `${rel} is a link, and Bismuth cannot tell whether it leads to a hidden folder: .settings cannot be read, or the hidden folders hold too many files to look through`, 409)
+        throw new AppError('EINVAL', `${rel} is a link, and Bismuth cannot tell whether it leads to a hidden folder: .settings or a hidden folder, of this vault or of another on this computer, cannot be read, or the hidden folders hold too many files to look through`, 409)
 }
 
 /** Take such a link away, so that the next write makes a folder in its place. Throws when the rules of the vault cannot
@@ -102,23 +104,49 @@ export function readAllKept(vault: string, rel: string, names: string[]): Map<st
 /** The text of a file the app keeps in `rel`; null when there is none, or none of the app's. */
 export const readKept = (vault: string, rel: string, name: string): string | null => readAllKept(vault, rel, [name]).get(name) ?? null
 
+/** Make `rel` of the vault and the folders above it, where they are not there. Each is made while standing in the one
+ *  above it, once that is judged: a path made at once would have them land where a link put on the way leads. `file` is
+ *  what they are made for, a path in `rel`: an agent's command makes them only where it may write that. */
+export function makeKeptFolder(vault: string, rel: string, file = ''): void {
+    const root = resolve(vault)
+    const names = rel.split('/')
+    for (const [i, name] of names.entries()) {
+        const above = names.slice(0, i).join('/')
+        standIn(join(root, above), real => {
+            if (above !== '' && isStrayPlace(root, above, real)) return
+            if (lstatSync(name, { throwIfNoEntry: false })) return
+            checkOutsideWrite(join(real, ...names.slice(i), file), { replaces: true, ahead: true, vault })
+            try {
+                mkdirSync(name)
+            } catch (e) {
+                if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+            }
+        })
+    }
+}
+
 /** How often a write starts over: each time a script has to put a link there in the same instant. */
-const TRIES = 5
+export const TRIES = 5
 
 /** Write a file the app keeps in `rel`, whole or not at all: another process may be reading it. Throws, and writes
- *  nothing, where a file of the person's own has that name. */
-export function writeKept(vault: string, rel: string, name: string, data: string, isOurs: IsOurs): void {
+ *  nothing, where a file of the person's own has that name. `may` says whether this writer may write in the real folder
+ *  it is given; without it, any that is not a stray place. */
+export function writeKept(vault: string, rel: string, name: string, data: string, isOurs: IsOurs, may: (real: string) => boolean = () => true): void {
     for (let i = 0; i < TRIES; i++) {
         dropStrayFolder(vault, rel)
         checkOutsideWrite(join(vault, rel, name), { replaces: true })
         // behind a link further up, where a folder would be made in the person's
         if (isStrayLink(vault, rel)) continue
-        mkdirSync(join(vault, rel), { recursive: true })
+        if (!may(leadsTo(join(vault, rel)))) break
+        makeKeptFolder(vault, rel, name)
         const write = (real: string) => {
+            // led elsewhere since it was asked: once more
+            if (!may(real)) return false
             if (!mayReplace(vault, rel, real, name, isOurs)) throw notOurs(rel, name)
             replaceHere(name, data)
+            return true
         }
-        if (changeInKept(vault, rel, name, write)) return
+        if (changeInKept(vault, rel, name, write)?.done) return
     }
     throw new AppError('EINVAL', `${rel} is behind a link to another folder; remove the link first`, 409)
 }

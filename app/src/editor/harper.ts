@@ -1,6 +1,6 @@
 // app/src/editor/harper.ts
 // CM6 spell + grammar checking via Harper (WASM, in-browser). App-only: never
-// import this from core/ (the $bunfs WASM path bug). The pure offset/body/store
+// import this from core/ (the $bunfs WASM path bug). The pure body/store
 // logic lives in sibling modules and is unit-tested headless; this file is the glue.
 //
 // `checkText` is the check itself, for any text. A CodeMirror editor draws what it finds through
@@ -21,7 +21,6 @@ import { WorkerLinter, Dialect, SuggestionKind, type Lint } from 'harper.js'
 // exactly why vite.config.ts excludes `harper.js` from pre-bundling (so the WASM
 // path resolves correctly at runtime).
 import { binary } from 'harper.js/binary'
-import { scalarToUtf16 } from './harperOffsets'
 import {
     HARPER_KEY,
     loadHarperState,
@@ -221,11 +220,10 @@ export function spanStillMatches(
     return doc.sliceString(from, to) === flagged
 }
 
-/** One Harper Lint (scalar-indexed) as a mark at UTF-16 offsets of `text`, with its fixes. */
+/** One Harper Lint as a mark in `text`, with its fixes. Its span counts UTF-16 units, as a string and
+ *  CodeMirror do. */
 function markOf(text: string, lint: Lint): TextMark {
-    const span = lint.span()
-    const from = scalarToUtf16(text, span.start)
-    const to = scalarToUtf16(text, span.end)
+    const { start: from, end: to } = lint.span()
     const flagged = text.slice(from, to)
     const spelling = isSpellingLint(lint)
     const fixes: TextFix[] = lint.suggestions().map(sug => {

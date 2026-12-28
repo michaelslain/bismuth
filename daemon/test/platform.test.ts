@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from 'bun:test'
+import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import { spawnSync as realSpawnSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,6 +7,7 @@ import { serviceRuns } from '../../core/src/serviceUnit.ts'
 import {
     planEnsureInstalled,
     generateDaemonConfig,
+    notify,
     notifierHelper,
     notifierFallsBack,
     describeLaunchdJob,
@@ -32,6 +33,28 @@ describe('notifierFallsBack', () => {
         expect(notifierFallsBack(2)).toBe(false) // the user denied Bismuth notifications
         expect(notifierFallsBack(1)).toBe(true)
         expect(notifierFallsBack(null)).toBe(true) // killed by a signal
+    })
+})
+
+describe('notify', () => {
+    test('starts no program under bun test, so no suite reaches the screen', () => {
+        // stand-ins, so that nothing shows here either, with the guard or without it
+        const sync = spyOn(Bun, 'spawnSync').mockImplementation((() => ({ exitCode: 0 })) as never)
+        const async = spyOn(Bun, 'spawn').mockImplementation((() => ({ exited: Promise.resolve(0) })) as never)
+        const started = () => sync.mock.calls.length + async.mock.calls.length
+        const mode = process.env.NODE_ENV
+        try {
+            expect(mode).toBe('test')
+            notify('a title', 'a message')
+            expect(started()).toBe(0)
+            process.env.NODE_ENV = 'production'
+            notify('a title', 'a message')
+            expect(started()).toBe(1)
+        } finally {
+            process.env.NODE_ENV = mode
+            sync.mockRestore()
+            async.mockRestore()
+        }
     })
 })
 

@@ -3,9 +3,10 @@
 // the paths in the arguments; a command that picks its note itself, such as `bismuth jot`, names none there.
 import { resolve } from 'node:path'
 import { AppError } from './error'
-import { checkEveryHold } from './noteWriteLock'
+import { checkEveryHold, noteLockName, vaultRelative } from './noteWriteLock'
 import { checkOutsideWrite } from './outsideWrite'
 import { SETTINGS_FILE } from './settings'
+import { namesProtected } from './strayLink'
 import type { DenyEntry, VisibilityChannel } from './visibility'
 import { closedByLink } from './visibilityCliGate'
 import { agentDenyEntries } from './visibilityFilter'
@@ -19,6 +20,9 @@ export function guardLinkedWrites(channel: VisibilityChannel, { oneCommand = fal
         // `.settings` is no note a command picks: the few that write it have a check of their own, and it may be a link
         if (rel !== SETTINGS_FILE && (await closedByLink(root, [rel], channel, listOf(root))) !== undefined)
             throw new AppError('NOTE_NOT_VISIBLE', 'refused: a link there leads to files that are off-limits to this agent', 403)
+        // nor is a definition of a process: a note that a setting picks may name one
+        if (namesProtected(noteLockName(vaultRelative(root, rel))) && rel !== SETTINGS_FILE)
+            throw new AppError('NOTE_NOT_VISIBLE', 'refused: that is a file that is off-limits to this agent', 403)
         checkOutsideWrite(resolve(root, rel), { ahead: true, own: true })
     })
 }

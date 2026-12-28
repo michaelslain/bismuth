@@ -2,8 +2,10 @@
 // result and a conversion report beside it. The converters are pure (core/src/obsidianImport/);
 // this file does all the I/O.
 import {
+    constants,
     copyFileSync,
     existsSync,
+    lstatSync,
     mkdirSync,
     readdirSync,
     mkdtempSync,
@@ -12,11 +14,12 @@ import {
     rmSync,
     statSync,
     utimesSync,
-    writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fail } from './args'
+import { renameWithRetrySync, tmpPath } from '../../core/src/atomicWrite'
+import { atChecked, writeChecked } from '../../core/src/checkedWrite'
 import { checkOffLimits, checkOutsideWrite, fillFolder, wouldLeave } from '../../core/src/outsideWrite'
 import { namesProtected } from '../../core/src/strayLink'
 import { cliGateChannel, mayCopyFrom } from '../../core/src/visibilityCliGate'
@@ -130,6 +133,29 @@ function apply(files: VaultText, edits: FileEdit[]): void {
     }
 }
 
+/** The name of the report in the copy at `out`, where the notes of the source keep theirs. */
+function freeReportName(out: string, srcFiles: string[]): string {
+    const taken = new Set(srcFiles.map(f => f.toLowerCase()))
+    for (let i = 0; ; i++) {
+        const name = `${basename(out)}.conversion-report${i ? ` ${i}` : ''}.md`
+        if (!taken.has(name.toLowerCase()) && !lstatSync(join(out, name), { throwIfNoEntry: false })) return name
+    }
+}
+
+/** Copies a file to `to`, whole or not at all, and not through a link that a script puts there. */
+function copyChecked(from: string, to: string): void {
+    atChecked(to, {}, at => {
+        const tmp = tmpPath(at)
+        try {
+            copyFileSync(from, tmp, constants.COPYFILE_EXCL)
+            renameWithRetrySync(tmp, at)
+        } catch (e) {
+            rmSync(tmp, { force: true })
+            throw e
+        }
+    })
+}
+
 const taskCount = (files: VaultText) =>
     [...files].reduce((n, [p, t]) => n + (p.endsWith('.md') ? extractTasks(t, p).length : 0), 0)
 
@@ -224,11 +250,10 @@ export async function importObsidian(
 
     // write the copy (a dry run writes only the text files and `.settings` to a scratch dir that is
     // deleted after validation)
-    // beside the copy, or in it where an agent fills its own vault: beside it would be outside
+    // beside the copy, or in it for an agent that may not write beside it unasked: the person says yes to one place
     const beside = `${out}.conversion-report.md`
-    const within = join(out, basename(beside))
-    const reportPath = !opts.dryRun && !wouldLeave(out) && wouldLeave(beside) && !existsSync(within) && !srcFiles.includes(basename(beside)) ? within : beside
-    // the folder as a whole, then each file, which a link already in it could lead elsewhere, and the report beside it
+    const reportPath = !opts.dryRun && wouldLeave(beside) ? join(out, freeReportName(out, srcFiles)) : beside
+    // the folder as a whole, then each file, which a link already in it could lead elsewhere, and the report
     if (!opts.dryRun) {
         // a settings write may also turn the dream cron on, in these
         const settings = ['.settings', '.daemon/crons/dream.md', '.daemon/crons/.seed-enabled.json']
@@ -255,12 +280,12 @@ export async function importObsidian(
         if (!opts.dryRun)
             for (const p of binaries) {
                 mkdirSync(dirname(join(target, p)), { recursive: true })
-                copyFileSync(join(src, p), join(target, p))
+                copyChecked(join(src, p), join(target, p))
                 keepDate(p, p)
             }
         for (const [p, text] of files) {
             mkdirSync(dirname(join(target, p)), { recursive: true })
-            writeFileSync(join(target, p), text)
+            writeChecked(join(target, p), text)
             keepDate(p, dateSource(p))
         }
         for (const s of mapped.settings) await setSettingInFile(target, s.path, s.value)
@@ -305,7 +330,7 @@ export async function importObsidian(
         const report = renderReport({ source: src, out, inventory: inv, items })
         const validation = { ok: failures.length === 0, failures: failures.length }
         if (opts.dryRun) return { out, reportPath: null, report, counts, validation }
-        writeFileSync(reportPath, report)
+        writeChecked(reportPath, report)
         return { out, reportPath, report, counts, validation }
     } finally {
         if (opts.dryRun) rmSync(target, { recursive: true, force: true })

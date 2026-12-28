@@ -6,7 +6,7 @@
 // trusted as a status signal (core writes "working" before triggering; this module writes
 // "done"/"failed" after, never anything else).
 import { lstatSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { sendMessage, composeBackendRefusalNote } from './session'
 import {
     drainSidecarTriggers,
@@ -18,11 +18,13 @@ import {
 import { parseFrontmatter } from '../lib/frontmatter'
 import { isOwner } from '../lib/owner'
 import type { VaultContext } from '../lib/config.ts'
+import { mayWriteIn } from '../lib/ownFolder.ts'
 import { isStrayLink } from '../../../core/src/strayLink.ts'
-import { writeTrigger } from '../../../core/src/writeTrigger.ts'
+import { writeKeptTrigger } from '../../../core/src/writeTrigger.ts'
 import {
     listDaemonPages,
     PAGE_STATE,
+    PAGES,
     readPageFile,
     readPageState,
     resolvePage,
@@ -58,7 +60,8 @@ export interface PageState {
 
 const runningPages = new Set<string>()
 
-const writePageState = async (ctx: VaultContext, slug: string, state: PageState) => writeState(ctx.root, slug, state)
+const writePageState = async (ctx: VaultContext, slug: string, state: PageState) =>
+    writeState(ctx.root, slug, state, real => mayWriteIn(ctx, real))
 
 /** Trim a session's result down to a short sidecar note — the inbox UI shows this at a glance,
  *  not the full transcript. */
@@ -82,7 +85,7 @@ export async function processPageTriggers(
     if (isKeptUnknown(ctx.root, PAGE_STATE)) return
     await drainSidecarTriggers(
         ctx,
-        ctx.pageTriggerDir,
+        { state: ctx.pageStateDir, triggers: ctx.pageTriggerDir },
         runningPages,
         deps.owner ?? isOwner,
         slug => preparePage(ctx, slug, deps),
@@ -94,6 +97,12 @@ export async function processPageTriggers(
 const isLinkedPage = (ctx: VaultContext, slug: string) =>
     lstatSync(join(ctx.pagesDir, `${slug}.md`), { throwIfNoEntry: false })?.isSymbolicLink() === true ||
     isStrayLink(ctx.root, `.daemon/pages/${slug}.md`)
+
+/** What to say of a page that cannot be read while its file is there; undefined when it is gone, or a link. */
+const unjudgedNote = (ctx: VaultContext, slug: string) =>
+    lstatSync(join(ctx.pagesDir, `${slug}.md`), { throwIfNoEntry: false })?.isFile()
+        ? 'Bismuth cannot tell whether this page is a hidden note under a second name, so nothing was done. Try again later.'
+        : undefined
 
 /** The run one page's trigger asks for, or undefined when there is nothing to run. */
 async function preparePage(
@@ -120,7 +129,7 @@ async function preparePage(
         await writePageState(ctx, slug, {
             ...state,
             status: 'failed',
-            daemonNote: 'Page was deleted before it could be processed.',
+            daemonNote: unjudgedNote(ctx, slug) ?? 'Page was deleted before it could be processed.',
             completedAt: new Date().toISOString(),
         })
         return
@@ -184,7 +193,7 @@ export async function recoverInterruptedPages(
         owner,
         async (slug, state) => {
             if (state.reply && !state.prompt)
-                return writeTrigger(dirname(ctx.pageTriggerDir), slug)
+                return writeKeptTrigger(ctx.root, PAGES, slug)
             await writePageState(ctx, slug, {
                 ...state,
                 status: 'failed',
@@ -232,7 +241,7 @@ export async function readReply(
         p => p.slug === slug,
     )
     const raw = readPageFile(ctx.root, slug)
-    if (!page || raw === null) return fail('Page was deleted before its reply could be read.')
+    if (!page || raw === null) return fail(unjudgedNote(ctx, slug) ?? 'Page was deleted before its reply could be read.')
 
     let decision: ReplyDecision
     const exact = exactAction(page.actions, reply.text)
@@ -268,7 +277,7 @@ export async function readReply(
     // The model took its time, and a script may have put a link in place of the page or its folder meanwhile.
     const { draft } = decision
     const isThere = draft === null ? readPageFile(ctx.root, slug) !== null : writePageDraft(ctx.root, slug, now => replaceBody(now, draft))
-    if (!isThere) return fail('Page was deleted, or became a link to another file, while its reply was read. Nothing was done.')
+    if (!isThere) return fail(unjudgedNote(ctx, slug) ?? 'Page was deleted, or became a link to another file, while its reply was read. Nothing was done.')
     await writePageState(ctx, slug, { status: 'pending', thread })
     resolvePage(ctx.root, page.path, decision.actionId)
     console.log(

@@ -142,6 +142,9 @@ export async function remember(
         throw new Error('remember needs `name` and `content` as text')
     if (args.tags !== undefined && !(Array.isArray(args.tags) && args.tags.every(t => typeof t === 'string')))
         throw new Error('remember needs `tags` as a list of text')
+    // a second line would be a key of the note's own frontmatter, such as its visibility
+    if (args.type !== undefined && (typeof args.type !== 'string' || /[\r\n\u0085\u2028\u2029]/.test(args.type)))
+        throw new Error('remember needs `type` as one line of text')
     if (args.mode !== undefined && !REMEMBER_MODES.some(m => m === args.mode))
         throw new Error('remember needs `mode` as "append" or "replace"')
     const path = memoryNotePath(args.name, dir, args.folder || undefined)

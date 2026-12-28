@@ -4,10 +4,11 @@
 // calling agent cannot see. A folder may be a link to one the person keeps outside the vault.
 import { lstat, mkdir, open, realpath, rmdir, unlink } from 'node:fs/promises'
 import { posix, resolve, sep } from 'node:path'
+import { createFileAtomic } from './atomicWrite'
 import { AppError } from './error'
 import { isCompanionable } from './fileKinds'
 import { holdNote } from './noteWriteLock'
-import { checkOutsideWrite } from './outsideWrite'
+import { checkOutsideWrite, worksForAgent } from './outsideWrite'
 import { realpathLoose } from './realPath'
 import { agentChannel, agentDenyEntries, folderRestricted, isDeniedPath } from './visibilityFilter'
 
@@ -124,6 +125,7 @@ export function safeFileName(title: string): string {
 /** Writes a file that must not exist yet; false when one does. A write that fails halfway leaves no
  *  file behind, so trying again does not leave a cut-off note beside the whole one. */
 async function writeNew(abs: string, text: string): Promise<boolean> {
+    if (worksForAgent()) return createFileAtomic(abs, text, { check: { replaces: true } })
     let file
     try {
         file = await open(abs, 'wx')
@@ -172,7 +174,7 @@ export async function createNewNote(
     const channel = agentChannel()
     const entries = channel ? await agentDenyEntries(vault) : []
     const absFolder = resolve(vault, folder)
-    checkOutsideWrite(await firstFree(absFolder, name, taken), { replaces: true })
+    checkOutsideWrite(await firstFree(absFolder, name, taken), { replaces: true, ahead: true })
     const firstMade = await mkdir(absFolder, { recursive: true })
     try {
         // The folder may have become a link since it was checked.

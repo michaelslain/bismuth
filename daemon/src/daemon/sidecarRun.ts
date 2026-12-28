@@ -2,11 +2,12 @@
 // per item whose status says `working`, a trigger file that queues it, one run per item at a time,
 // and the boot pass over the runs a dead daemon left `working`.
 import { readdir, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { sendMessage, type BotResponse } from './session'
 import { trackedSession, type RunStarter } from './runHooks'
 import { consumeTrigger, listTriggers } from '../lib/drainTriggers'
 import type { VaultContext } from '../lib/config.ts'
+import { isOwnFolder } from '../lib/ownFolder.ts'
 
 /** Seams for tests; production passes nothing. */
 export type SidecarRuntimeDeps = {
@@ -14,6 +15,12 @@ export type SidecarRuntimeDeps = {
     owner?: () => Promise<boolean>
     startRecorder?: RunStarter
 }
+
+/** Where the sidecars are, and the triggers. */
+export type SidecarDirs = { state: string; triggers: string }
+
+/** Whether the daemon may write in both. A folder of triggers that is a link itself is {@link listTriggers}' to take away. */
+const isWritable = (ctx: VaultContext, { state, triggers }: SidecarDirs) => [dirname(triggers), state].every(dir => isOwnFolder(ctx, dir))
 
 /** The note on a run that died with the daemon. */
 export const INTERRUPTED_NOTE =
@@ -26,11 +33,13 @@ const runKey = (ctx: VaultContext, key: string): string => `${ctx.root}::${key}`
 /** Consume each pending trigger and start, in the background, the run `prepare` returns for it. */
 export async function drainSidecarTriggers(
     ctx: VaultContext,
-    triggerDir: string,
+    { triggers: triggerDir, state: stateDir }: SidecarDirs,
     running: Set<string>,
     owner: () => Promise<boolean>,
     prepare: (key: string) => Promise<(() => Promise<void>) | undefined>,
 ): Promise<void> {
+    // the triggers wait: what they would run has nowhere to put its outcome
+    if (!isWritable(ctx, { triggers: triggerDir, state: stateDir })) return
     for (const key of await listTriggers(triggerDir, owner)) {
         const rk = runKey(ctx, key)
         if (running.has(rk)) {
@@ -97,7 +106,7 @@ export async function runSidecarSession(
  */
 export async function recoverStranded<T extends { status: string }>(
     ctx: VaultContext,
-    dirs: { state: string; triggers: string },
+    dirs: SidecarDirs,
     read: (key: string) => T | null,
     running: Set<string>,
     owner: () => Promise<boolean>,
@@ -105,6 +114,7 @@ export async function recoverStranded<T extends { status: string }>(
     before: number = Infinity,
 ): Promise<void> {
     if (!(await owner())) return
+    if (!isWritable(ctx, dirs)) return
     const files = await readdir(dirs.state).catch(() => [] as string[])
     const pending = new Set(await readdir(dirs.triggers).catch(() => []))
     for (const file of files) {

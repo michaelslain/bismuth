@@ -48,7 +48,7 @@ import { recordNotifierPath } from './notifierPointer'
 import { syncOpenAtLogin } from './openAtLogin'
 import { error, withCors, type Handler, type RouteContext } from './routes/context'
 import { readDeniedIn, vaultRealRel, writeDeniedPath } from './readDenied'
-import { fileRestrictedNow, textRestricted } from './visibility'
+import { fileRestrictedNow, inTrash, textRestricted } from './visibility'
 import { folderRestricted } from './visibilityFilter'
 import { isOwnerWriteArea, normalizeVaultRel } from './writeGate'
 import { default as agentsRoutes } from './routes/agents'
@@ -489,7 +489,7 @@ export function createServer(cfg: CoreConfig) {
         for (const p of paths) {
             if (readDeniedIn(cfg.vault, listed, p)) return true
             const rel = normalizeVaultRel(p)
-            if (vaultRealRel(cfg.vault, p) === rel && !/^\.(trash|daemon)(\/|$)/i.test(rel)) {
+            if (vaultRealRel(cfg.vault, p) === rel && !inTrash(rel) && !/^\.daemon(\/|$)/i.test(rel)) {
                 if (await fileRestrictedNow(cfg.vault, rel, channel, read)) return true
                 continue
             }

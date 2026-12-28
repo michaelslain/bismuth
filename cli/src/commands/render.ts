@@ -3,14 +3,14 @@
 // (POST /render/pdf); anywhere else it renders here. Either way the page loads only the files beside
 // it that the shell could read (renderAssets.ts) and public web addresses (core/src/render/renderPdf.ts).
 // An agent's page brings no file its vault's visibility hides from that agent.
-import { readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import type { CommandMap } from '../types'
 import { BOOLEAN_FLAGS, fail, flag, out, positionals } from '../args'
 import { call, resolveCore, usesAgentKey } from '../http'
 import { collectAssets, visibleToAgent } from '../renderAssets'
 import { runRegistryBlocked } from '../../../core/src/runRegistry'
-import { checkOutsideWrite } from '../../../core/src/outsideWrite'
+import { writeChecked } from '../../../core/src/checkedWrite'
 import { renderHtmlToPdf } from '../../../core/src/render/renderPdf'
 
 /** Reads a file beside the page from where it really is, and notes that place in `real`, so the
@@ -72,8 +72,7 @@ export const commands: CommandMap = {
             } else {
                 pdf = await renderHtmlToPdf(html, assets)
             }
-            checkOutsideWrite(target)
-            writeFileSync(target, pdf)
+            writeChecked(target, pdf)
             out({ ok: true, path: target, bytes: pdf.byteLength, files: Object.keys(assets).length }, args)
         },
     },

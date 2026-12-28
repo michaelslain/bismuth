@@ -282,20 +282,21 @@ describe('with nobody there', () => {
     }, 60_000)
 
     test('import obsidian asks before it writes a copy outside, and then writes all of it', async () => {
-        const { vault, out } = linked()
+        const { vault, out, pages } = linked()
         const src = makeVault({ '.obsidian/app.json': '{"attachmentFolderPath":"img"}', 'n.md': 'x' })
         const args = ['import', 'obsidian', src, '--out', join(vault, 'Away/copy'), '--vault', vault]
         expect((await runCli(args, { channel: 'daemon', via: 'mcp' })).stderr).toContain('waits in the vault')
         expect(readdirSync(out)).toEqual(['rc'])
-        const allow = () => resolvePage(vault, listDaemonPages(vault, 90).find(p => p.status === 'pending')!.path, 'allow', { byPerson: true })
-        allow()
-        // the report is a second place, beside the copy
-        expect((await runCli(args, { channel: 'daemon', via: 'mcp' })).stderr).toContain('copy.conversion-report.md')
-        expect(readdirSync(out)).toEqual(['rc'])
-        allow()
+        // one place is asked about: the report goes in the copy, not beside it
+        expect(pages()).toHaveLength(1)
+        resolvePage(vault, listDaemonPages(vault, 90).find(p => p.status === 'pending')!.path, 'allow', { byPerson: true })
         const r = await runCli(args, { channel: 'daemon', via: 'mcp' })
         expect(r.code, r.stderr).toBe(0)
         expect(readFileSync(join(out, 'copy/n.md'), 'utf8')).toContain('x')
+        expect(JSON.parse(r.stdout).reportPath).toBe(join(vault, 'Away/copy/copy.conversion-report.md'))
+        expect(readdirSync(out).sort()).toEqual(['copy', 'rc'])
+        expect(readFileSync(join(out, 'copy/copy.conversion-report.md'), 'utf8')).toContain('notes: 1')
+        expect(pages()).toHaveLength(1)
         // a link that waits inside the folder is one more place
         mkdirSync(join(vault, 'copy'))
         symlinkSync(join(out, 'rc'), join(vault, 'copy/.settings'))
@@ -473,6 +474,70 @@ test('naming the link, or where it leads, as the vault does not make it one', as
     })
     await Promise.all(runs)
     expect(readdirSync(out)).toEqual(['rc'])
+}, 30_000)
+
+test('an agent of no vault writes in no folder that is none, though it names it as one', async () => {
+    const [home, out, vault] = [realpathSync(tempDir('home-')), realpathSync(tempDir('outside-')), realpathSync(makeVault({ '.settings': '', 'a.md': 'a' }))]
+    const fresh = realpathSync(tempDir('fresh-'))
+    mkdirSync(join(home, 'daemon'))
+    writeFileSync(join(home, 'daemon/vaults.json'), JSON.stringify([fresh]))
+    writeFileSync(join(out, 'rc'), 'kept\n')
+    const env = { ...process.env, HOME: home, BISMUTH_HOME: join(home, 'bismuth'), BISMUTH_DAEMON_DIR: join(home, 'daemon'), BISMUTH_VAULT: undefined, BISMUTH_MEMORY_DIR: undefined, BISMUTH_AGENT_CHANNEL: undefined, BISMUTH_MCP_CHANNEL: 'chat' }
+    const run = async (...args: string[]) => {
+        const proc = Bun.spawn(['bun', 'run', join(import.meta.dir, '../src/index.ts'), ...args], { env, cwd: home, stdout: 'ignore', stderr: 'pipe' })
+        const said = await new Response(proc.stderr).text()
+        return { code: await proc.exited, said }
+    }
+    const no = await Promise.all([
+        run('write', 'x.md', '--content', 'x', '--vault', out),
+        run('write', 'rc', '--content', 'x', '--vault', out),
+        run('jot', 'x', '--vault', out),
+        run('write', 'x.md', '--content', 'x', '--dir', out),
+    ])
+    for (const r of no) expect(r.code, r.said).not.toBe(0)
+    expect([readdirSync(out), readFileSync(join(out, 'rc'), 'utf8')]).toEqual([['rc'], 'kept\n'])
+    // a folder in a listed vault is no vault of its own: the write is judged by the vault around it
+    mkdirSync(join(fresh, 'sub'))
+    mkdirSync(join(fresh, '.daemon/processes'), { recursive: true })
+    symlinkSync('../.daemon/processes', join(fresh, 'sub/procs'))
+    expect((await run('write', 'procs/p.md', '--content', 'x', '--vault', join(fresh, 'sub'))).code).not.toBe(0)
+    expect(readdirSync(join(fresh, '.daemon/processes'))).toEqual([])
+    mkdirSync(join(fresh, 'near'))
+    symlinkSync('../near', join(fresh, 'sub/near'))
+    expect((await run('write', 'near/x.md', '--content', 'x', '--vault', join(fresh, 'sub'))).code).toBe(0)
+    expect(readdirSync(join(fresh, 'near'))).toEqual(['x.md'])
+    // a vault, and a folder this machine lists as one that has no settings yet
+    for (const v of [vault, fresh]) {
+        const r = await run('write', 'x.md', '--content', 'x', '--vault', v)
+        expect(r.code, r.said).toBe(0)
+        expect(readFileSync(join(v, 'x.md'), 'utf8')).toContain('x')
+    }
+}, 30_000)
+
+test('a listed vault that is reached over a link is the same vault, for a folder in it as well', async () => {
+    const [home, out, vault] = [realpathSync(tempDir('home-')), realpathSync(tempDir('outside-')), realpathSync(tempDir('listed-'))]
+    mkdirSync(join(home, 'daemon'))
+    writeFileSync(join(home, 'daemon/vaults.json'), JSON.stringify([vault]))
+    for (const d of ['sub', '.daemon/processes', '.daemon/memory']) mkdirSync(join(vault, d), { recursive: true })
+    symlinkSync('../.daemon/processes', join(vault, 'sub/procs'))
+    symlinkSync(out, join(vault, 'sub/away'))
+    symlinkSync(out, join(vault, 'Away'))
+    const over = join(home, 'link')
+    symlinkSync(vault, over)
+    const env = { ...process.env, HOME: home, BISMUTH_HOME: join(home, 'bismuth'), BISMUTH_DAEMON_DIR: join(home, 'daemon'), BISMUTH_VAULT: undefined, BISMUTH_MEMORY_DIR: undefined, BISMUTH_AGENT_CHANNEL: undefined, BISMUTH_MCP_CHANNEL: 'chat' }
+    const write = async (path: string, at: string) => {
+        const proc = Bun.spawn(['bun', 'run', join(import.meta.dir, '../src/index.ts'), 'write', path, '--content', 'x', '--vault', at], { env, cwd: home, stdout: 'ignore', stderr: 'pipe' })
+        const said = await new Response(proc.stderr).text()
+        return { code: await proc.exited, said }
+    }
+    for (const [path, at] of [['x.md', over], ['y.md', join(over, 'sub')], ['z.md', join(over, '.daemon/memory')]] as const) {
+        const r = await write(path, at)
+        expect(r.code, `${at} ${r.said}`).toBe(0)
+        expect(existsSync(join(realpathSync(at), path))).toBe(true)
+    }
+    const no = await Promise.all([write('procs/p.md', join(over, 'sub')), write('away/x.md', join(over, 'sub')), write('x.md', join(over, 'Away')), write('Away/x.md', over)])
+    for (const r of no) expect(r.code, r.said).not.toBe(0)
+    expect([readdirSync(out), readdirSync(join(vault, '.daemon/processes'))]).toEqual([[], []])
 }, 30_000)
 
 test('an agent cannot allow itself, by the command or by writing the list', async () => {

@@ -24,7 +24,7 @@ let ctx: VaultContext
 
 beforeEach(() => {
     logsDir = mkdtempSync(join(tmpdir(), 'bismuth-activity-'))
-    ctx = { logsDir } as unknown as VaultContext
+    ctx = { logsDir, root: logsDir, daemonDir: logsDir } as unknown as VaultContext
 })
 
 afterEach(() => {
@@ -128,7 +128,7 @@ test('logActivity appends to today’s file and stamps ts when absent', async ()
 
 test('logActivity creates the logs dir when it is missing', async () => {
     const missing = join(logsDir, 'nested', 'logs')
-    await logActivity({ logsDir: missing } as unknown as VaultContext, {
+    await logActivity({ ...ctx, logsDir: missing } as unknown as VaultContext, {
         kind: 'daemon',
         name: 'daemon',
         event: 'brain-started',
@@ -144,7 +144,7 @@ test('logActivity never throws when the path is unwritable', async () => {
     const blocked = join(logsDir, 'blocker')
     writeFileSync(blocked, 'i am a file, not a directory')
     await expect(
-        logActivity({ logsDir: blocked } as unknown as VaultContext, {
+        logActivity({ ...ctx, logsDir: blocked } as unknown as VaultContext, {
             kind: 'cron',
             name: 'x',
             event: 'started',
@@ -216,11 +216,11 @@ test('retainActivityLogs prunes expired days by default and keeps every day unde
     const today = activityFileName(new Date())
     writeFileSync(join(logsDir, today), '{}\n')
 
-    const kept = { logsDir, keepLogs: true } as unknown as VaultContext
+    const kept = { ...ctx, keepLogs: true } as unknown as VaultContext
     expect(await retainActivityLogs(kept)).toBe(0)
     expect((await readdir(logsDir)).sort()).toEqual(['activity-2020-01-01.jsonl', today].sort())
 
-    const pruning = { logsDir, keepLogs: false } as unknown as VaultContext
+    const pruning = { ...ctx, keepLogs: false } as unknown as VaultContext
     expect(await retainActivityLogs(pruning)).toBe(1)
     expect(await readdir(logsDir)).toEqual([today])
 })

@@ -15,16 +15,17 @@
 // a trigger file — the daemon's `processPageTriggers` just reads the sidecar + the page body and
 // fires a session; it never parses the page's frontmatter itself.
 import { join, resolve } from 'node:path'
-import { mkdirSync, readdirSync, existsSync, lstatSync, unlinkSync } from 'node:fs'
+import { readdirSync, existsSync, lstatSync, unlinkSync } from 'node:fs'
 import { stringify as yamlStringify } from 'yaml'
+import { createHere, replaceHere } from './atomicWrite'
 import { parseFrontmatter } from './frontmatter'
 import { beginUserWrite } from './daemonRuns/userWrites'
-import { checkTrigger, writeTrigger } from './writeTrigger'
+import { checkTrigger, writeKeptTrigger } from './writeTrigger'
 import { checkOutsideWrite, mayWriteAt, outsideWriteAt } from './outsideWrite'
 import { allowAlways, allowOnce, canAllowAlways, asksByPage, commandPrint, pagePrint, readAsk, takeBack, type OutsideAsk } from './outsideWriteStore'
-import { assertKeptKnown, changeInKept, checkKeptFile, deleteKept, inKeptFolder, readAllKept, readKept, writeKept } from './keptFolder'
-import { createHere, readHere, replaceHere } from './standIn'
-import { isOwnPlace, isStrayLink } from './strayLink'
+import { assertKeptKnown, changeInKept, checkKeptFile, deleteKept, inKeptFolder, makeKeptFolder, readAllKept, readKept, writeKept } from './keptFolder'
+import { openHere, readHere, SETTLED_MS, type OpenedHere } from './standIn'
+import { hiddenNameCheck, isOwnPlace, isStrayLink } from './strayLink'
 import { frontmatterVisibility } from './visibility'
 import { AppError } from './error'
 
@@ -141,7 +142,7 @@ function stateFile(vault: string, slug: string): string {
 
 const STATUSES: PageStatus[] = ['pending', 'working', 'done', 'failed', 'dismissed']
 
-const PAGES = '.daemon/pages'
+export const PAGES = '.daemon/pages'
 export const PAGE_STATE = `${PAGES}/.state`
 
 /** Read a page's sidecar; null when absent/malformed, or where a link leads to files that are no page's state
@@ -175,8 +176,8 @@ export const isPageState = (data: unknown): boolean =>
     STATUSES.includes((data as PageState | null)?.status as PageStatus) && Object.keys(data as object).every(key => key in STATE_KEYS)
 
 /** Write a page's sidecar, whole or not at all: core and the daemon read each other's. */
-export function writePageState(vault: string, slug: string, state: PageState): void {
-    writeKept(vault, PAGE_STATE, `${slug}.json`, JSON.stringify(state, null, 2), isPageState)
+export function writePageState(vault: string, slug: string, state: PageState, may?: (real: string) => boolean): void {
+    writeKept(vault, PAGE_STATE, `${slug}.json`, JSON.stringify(state, null, 2), isPageState, may)
 }
 
 /** Delete the page's sidecar. The person may keep the folder elsewhere, with files of their own in it, so a file that is
@@ -185,21 +186,71 @@ function deletePageState(vault: string, slug: string): void {
     if (readPageState(vault, slug)) deleteKept(vault, PAGE_STATE, `${slug}.json`, isPageState)
 }
 
-/** Whether a file of the folder stood in, whose real place is `real`, may be a page. In a folder that the person keeps
- *  elsewhere, one that hides itself is a note of theirs, and so is a base. */
-const mayBePage = (vault: string, real: string, raw: string): boolean =>
-    isOwnPlace(resolve(vault), PAGES, real) || (!raw.trimStart().startsWith('{') && (frontmatterVisibility(raw) ?? 'all') === 'all')
+/** Tells which files of the folder stood in, whose real place is `real`, may be pages. In a folder that the person keeps
+ *  elsewhere, one that hides itself is a note of theirs, and so is a base. In the vault's own, a file that may have a
+ *  second name on the disk may be a note too: one with another name is a page only when it says so, hides nothing and has
+ *  no name in a hidden folder, and one that hides itself only when it certainly has no other name. */
+function pageJudge(root: string, real: string): (file: OpenedHere) => boolean {
+    const isOwn = isOwnPlace(root, PAGES, real)
+    const hasHiddenName = hiddenNameCheck(root, real)
+    let hasWaited = false
+    /** Asks once more of a page written this very moment. */
+    const isAloneLater = (isAlone: () => boolean) => {
+        if (!hasWaited) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, SETTLED_MS + 20)
+        hasWaited = true
+        return isAlone()
+    }
+    return ({ text, stat, isAlone }) => {
+        const isPlain = isAlone()
+        if (isOwn && isPlain) return true
+        const isOpen = isShown(text)
+        if (!isOwn && !isOpen) return false
+        if (isPlain) return true
+        if (stat.nlink > 1n && !(isOpen && saysPage(text))) return false
+        return (isOpen && hasHiddenName(stat) === false) || (stat.nlink === 1n && isAloneLater(isAlone))
+    }
+}
+
+/** Whether the text of a file in the folder is a note, not a base, that hides nothing. */
+const isShown = (text: string) => !text.trimStart().startsWith('{') && (frontmatterVisibility(text) ?? 'all') === 'all'
+
+const saysPage = (text: string) => parseFrontmatter(text).data.type === 'daemon-page'
+
+/** The pages that the inbox leaves out because they have a second name on the disk, and a hidden folder that may hold it
+ *  cannot be read. */
+export function unjudgedPages(vault: string): string[] {
+    const root = resolve(vault)
+    const read = (real: string) => {
+        const hasHiddenName = hiddenNameCheck(root, real)
+        return readdirSync('.').filter(name => {
+            if (!DAEMON_PAGE_RE.test(`${PAGES}/${name}`)) return false
+            try {
+                const { text, stat } = openHere(name)
+                return stat.nlink > 1n && saysPage(text) && isShown(text) && hasHiddenName(stat) === undefined
+            } catch {
+                return false // deleted, or made a link, since
+            }
+        })
+    }
+    try {
+        return inKeptFolder(vault, PAGES, read)?.done ?? []
+    } catch {
+        return []
+    }
+}
 
 /** The text of every page, by slug: a file that is a link is none. Null where `.daemon/pages` leads to a place that is
  *  not the app's, or not known to be: the files there are the person's notes, and may be hidden ones. */
 export function readPageFiles(vault: string): Map<string, string> | null {
     const pages = new Map<string, string>()
+    const root = resolve(vault)
     const read = (real: string) => {
+        const isPage = pageJudge(root, real)
         for (const d of readdirSync('.', { withFileTypes: true })) {
             if (!d.isFile() || !DAEMON_PAGE_RE.test(`${PAGES}/${d.name}`)) continue
             try {
-                const raw = readHere(d.name)
-                if (mayBePage(vault, real, raw)) pages.set(d.name.slice(0, -3), raw)
+                const file = openHere(d.name)
+                if (isPage(file)) pages.set(d.name.slice(0, -3), file.text)
             } catch {
                 // deleted, or made a link, since
             }
@@ -230,9 +281,10 @@ function readForAnswer(vault: string, path: string): string {
 /** The page's file, as it is in the vault's own pages folder; null when it is not there, is a link, or is behind one to
  *  another place. */
 export function readPageFile(vault: string, slug: string): string | null {
+    const root = resolve(vault)
     const read = (real: string) => {
-        const raw = readHere(`${slug}.md`)
-        return mayBePage(vault, real, raw) ? raw : null
+        const file = openHere(`${slug}.md`)
+        return pageJudge(root, real)(file) ? file.text : null
     }
     try {
         return inKeptFolder(vault, PAGES, read)?.done ?? null
@@ -260,13 +312,14 @@ function deletePageFile(vault: string, slug: string, raw: string, { onlyMade = f
 /** Write the page anew from what it holds. False when {@link readPageFile} finds no page. */
 export function writePageDraft(vault: string, slug: string, redraw: (raw: string) => string): boolean {
     const name = `${slug}.md`
+    const root = resolve(vault)
     checkOutsideWrite(join(vaultPagesDir(vault), name), { replaces: true })
     return (
         changeInKept(vault, PAGES, name, real => {
             if (lstatSync(name, { throwIfNoEntry: false })?.isFile() !== true) return false
-            const raw = readHere(name)
-            if (!mayBePage(vault, real, raw)) return false
-            replaceHere(name, redraw(raw))
+            const file = openHere(name)
+            if (!pageJudge(root, real)(file)) return false
+            replaceHere(name, redraw(file.text))
             return true
         })?.done === true
     )
@@ -488,7 +541,7 @@ export function resolvePage(
         timeoutSecs: action.timeout ?? 300,
         ...thread,
     })
-    writeTrigger(vaultPagesDir(vault), slug)
+    writeKeptTrigger(vault, PAGES, slug)
     return { status: 'working', alreadyResolved: false }
 }
 
@@ -522,7 +575,7 @@ export function replyToPage(
         reply: { text: reply, at, via },
         thread: [...(current?.thread ?? []), { from: 'you', text: reply, at, via }],
     })
-    writeTrigger(vaultPagesDir(vault), slug)
+    writeKeptTrigger(vault, PAGES, slug)
     return { status: 'working', alreadyResolved: false }
 }
 
@@ -612,12 +665,12 @@ export function createDaemonPage(
     checkOutsideWrite(file, { replaces: true })
     // what an earlier page of this name left says nothing of this one
     if (mayWriteAt(stateFile(vault, slug))) deletePageState(vault, slug)
-    mkdirSync(dir, { recursive: true })
     const name = `${slug}.md`
+    makeKeptFolder(vault, PAGES, name)
     const made = changeInKept(vault, PAGES, name, () => {
         // a link to nothing holds no page
         if (!existsSync(name) && lstatSync(name, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(name)
-        return createHere(name, md)
+        return createHere(name, md, { whole: true })
     })
     if (!made) {
         assertOwnPages(vault)

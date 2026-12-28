@@ -21,12 +21,12 @@
 // interleave on the event loop rather than across OSprocesses — a per-vault async lock makes the
 // read→compute→write sequence atomic. Steady-state writes are a bare O_APPEND of one short line
 // (atomic under POSIX, and crash-safe in a way a full rewrite is not); only a prune rewrites the
-// file, via atomicWrite (temp-then-rename). The lock is lib/writeQueue's enqueueWrite, keyed by vault root.
-import { readFile, appendFile, mkdir } from 'node:fs/promises'
+// file, via writeOwn (temp-then-rename). The lock is lib/writeQueue's enqueueWrite, keyed by vault root.
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { VaultContext } from '../lib/config.ts'
 import { enqueueWrite } from '../lib/writeQueue.ts'
-import { atomicWrite } from '../lib/atomicJson.ts'
+import { appendOwn, writeOwn } from '../lib/ownFolder.ts'
 
 /** Keep at most this many ids. A daemon mints roughly one session per cron fire (~50/day for the
  *  seeded dream + vault-review crons), so this holds ~40 days of provenance in ~74KB — far beyond
@@ -126,13 +126,12 @@ export async function recordDaemonSessionId(
         const next = appendSessionId(existing, sid)
         if (next === existing) return // already recorded — nothing to write
 
-        await mkdir(ctx.daemonDir, { recursive: true })
         // Steady state: append one line. Only take the rewrite path when the file doesn't exist yet
         // (a bare append would drop the seeded pointer) or when appendSessionId pruned the head off.
         if (!fresh && next.length === existing.length + 1) {
-            await appendFile(file, `${sid}\n`, 'utf-8')
+            appendOwn(ctx, ctx.daemonDir, file, `${sid}\n`)
             return
         }
-        await atomicWrite(file, formatSessionIds(next))
+        writeOwn(ctx, ctx.daemonDir, file, formatSessionIds(next))
     })
 }

@@ -188,6 +188,17 @@ describe('remember/forget and memory-note visibility', () => {
         )
     })
 
+    test('a type of more than one line is refused, so it adds no key to the note', async () => {
+        for (const br of ['\n', '\r', '\r\n', '\u0085', '\u2028', '\u2029'])
+            await expect(
+                remember({ name: 'wide', content: 'x', type: `fact${br}visibility: all` }, memDir),
+            ).rejects.toThrow('one line')
+        await expect(remember({ name: 'wide', content: 'x', type: 3 as never }, memDir)).rejects.toThrow('one line')
+        expect(existsSync(noteFile('wide'))).toBe(false)
+        await remember({ name: 'wide', content: 'x', type: 'how to' }, memDir)
+        expect(readFileSync(noteFile('wide'), 'utf8')).toStartWith('---\ntype: how to\ntags:')
+    })
+
     test('remember of a brand-new note writes no visibility line', async () => {
         await remember({ name: 'fresh', content: 'x' }, memDir, {
             channel: 'daemon',

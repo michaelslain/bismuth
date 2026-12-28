@@ -14,6 +14,7 @@ import {
 } from './sidecarRun'
 import { isOwner } from '../lib/owner'
 import type { VaultContext } from '../lib/config.ts'
+import { mayWriteIn } from '../lib/ownFolder.ts'
 import { BUTTON_STATE, readButtonState, writeButtonState } from '../../../core/src/buttons/buttonSidecar.ts'
 import type { ButtonState as StoredState } from '../../../core/src/buttons/buttonTypes.ts'
 import { isKeptAstray, isKeptUnknown } from '../../../core/src/keptFolder.ts'
@@ -39,7 +40,7 @@ const runningButtons = new Set<string>()
 const readState = (ctx: VaultContext, key: string) => readButtonState(ctx.root, key) as ButtonState | null
 
 const writeState = async (ctx: VaultContext, key: string, state: ButtonState) =>
-    writeButtonState(ctx.root, key, state as StoredState)
+    writeButtonState(ctx.root, key, state as StoredState, real => mayWriteIn(ctx, real))
 
 function summarize(text: string): string {
     const trimmed = text.trim()
@@ -56,7 +57,7 @@ export async function processButtonTriggers(
     if (isKeptUnknown(ctx.root, BUTTON_STATE)) return
     await drainSidecarTriggers(
         ctx,
-        ctx.buttonTriggerDir,
+        { state: ctx.buttonStateDir, triggers: ctx.buttonTriggerDir },
         runningButtons,
         deps.owner ?? isOwner,
         async key => {

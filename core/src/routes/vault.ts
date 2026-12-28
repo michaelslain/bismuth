@@ -61,7 +61,7 @@ import { filterByPath, folderRestricted } from '../visibilityFilter'
 import { normalizeVaultRel } from '../writeGate'
 import { visibleRows } from '../bases/source'
 import { hiddenInFeed, underDenyList } from '../server/denyMemo'
-import { nameFoldFor } from '../diskNames'
+import { isSameFolder, nameFoldFor } from '../diskNames'
 import { readFolderVisibilityResult } from '../folderVisibility'
 import { folderMove, holdsRuleFor, moveWritesSettings } from '../movedFolderRules'
 import { dailyNotePath, dailyNoteContent } from '../dailyNote'
@@ -1208,15 +1208,13 @@ export function vaultMutatingRoutes(
                 const key = folderKey(path)
                 // A rule written as `Private` names `private/` on a disk that opens one as the other,
                 // so setting or clearing the folder replaces it too.
-                const fold = nameFoldFor(cfg.vault)
                 const current =
                     (ctx.appConfig.folderVisibility as Record<string, Visibility> | undefined) ?? {}
-                const sameFolder = Object.keys(current).filter(k => k !== key && fold(folderKey(k)) === fold(key))
+                const sameFolder = Object.keys(current).filter(k => k !== key && isSameFolder(cfg.vault, folderKey(k), key))
                 const persisted = await setFolderVisibility(
                     cfg.vault,
                     path,
                     visibility ?? null,
-                    fold,
                 )
                 if (!persisted) {
                     return error(
