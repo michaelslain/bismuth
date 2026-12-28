@@ -13,6 +13,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import * as memory from '@bismuth/memory'
+import { loadAllNotesCached } from '../../memory/src/noteCache'
 import { guardOutsideWrites, unguardOutsideWrites } from '../../core/src/outsideWrite'
 import {
     memoryDir,
@@ -524,10 +525,25 @@ describe('remember on a note that is already there', () => {
         expect(readFileSync(file(), 'utf8')).toMatch(/^---\ntype: person\n/)
     })
 
-    test('a note another program saved in UTF-16 is read as its text', async () => {
-        writeFileSync(file(), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(OLD, 'utf16le')]))
-        expect((await memory.readNote('alice', dir))?.frontmatter.type).toBe('person')
-    })
+    const utf16 = (text: string) => Buffer.from(`\uFEFF${text}`, 'utf16le')
+    for (const [order, saved] of [['little', utf16], ['big', (text: string) => utf16(text).swap16()]] as const) {
+        test(`a note another program saved in UTF-16, ${order} end first, is read as its text`, async () => {
+            writeFileSync(file(), saved(OLD))
+            expect((await memory.readNote('alice', dir))?.frontmatter.type).toBe('person')
+            expect((await loadAllNotesCached(dir)).map(n => n.frontmatter.type)).toEqual(['person'])
+        })
+
+        test(`and keeps it when text is added, ${order} end first`, async () => {
+            const text = OLD.replace(/\n$/, ' \u00e9\u{1F600}\n')
+            writeFileSync(file(), text)
+            await remember({ name: 'alice', content: '- sings', mode: 'append' }, dir)
+            const asUtf8 = readFileSync(file(), 'utf8')
+            expect(asUtf8).toContain('\u{1F600}')
+            writeFileSync(file(), saved(text))
+            await remember({ name: 'alice', content: '- sings', mode: 'append' }, dir)
+            expect(readFileSync(file(), 'utf8')).toBe(asUtf8)
+        })
+    }
 
     test('a name that carries its folder is the same note', async () => {
         await remember({ name: 'n1', folder: 'fo', content: '- one' }, dir)

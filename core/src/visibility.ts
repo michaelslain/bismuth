@@ -28,7 +28,7 @@ import { spawnSync } from 'node:child_process'
 import { closeSync, constants, existsSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs'
 import { open, readdir, realpath, stat } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, parse, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { winSegment } from './winSegment'
 import { FRONTMATTER_REGEX, parseFrontmatterData } from './frontmatter'
@@ -41,6 +41,11 @@ import { ownerTokenDenyPaths } from './ownerToken'
 import { mapWithConcurrency } from './concurrency'
 import { foldCase, nameFoldFor, type NameFold } from './diskNames'
 import { isNoFile, NO_WAIT, NOT_A_FILE, readChatVisibility, restrictedChatFiles } from '@bismuth/memory'
+
+/** What parts the names of a path. A backslash is part of a name anywhere but on Windows. */
+const SEPARATORS = sep === '/' ? '/' : /[\\/]/
+/** Where the absolute path `path`, written in `from`, starts: on Windows one without a drive is on that of `from`. */
+const rootOf = (path: string, from: string) => (/^[\\/](?![\\/])/.test(path) ? parse(resolve(from)).root : parse(path).root)
 
 export type Visibility = 'all' | 'chat-only' | 'hidden'
 /** A file's own explicit frontmatter value; `undefined` = absent = inherit. */
@@ -805,7 +810,7 @@ function linkedWorktrees(git: string, vaultRoot: string): string[] {
     return childDirs(join(git, 'worktrees')).flatMap(record =>
         // past this size the system opens nothing
         namedPaths(gitText(join(record, 'gitdir')), '').filter(p => basename(p) === '.git' && p.length <= MAX_PATH).map(dirname).flatMap(named => {
-            const tree = isAbsolute(named) && !named.split('/').includes('..') ? resolve(named) : stepTo(record, named)
+            const tree = isAbsolute(named) && !named.split(SEPARATORS).includes('..') ? resolve(named) : stepTo(record, named)
             return [...(isCheckout(tree, vaultRoot) ? [tree] : []), ...movedWith(git, tree, basename(record), isThere)]
         }),
     )
@@ -826,7 +831,7 @@ function worktreeLister(vaultRoot: string): (git: string) => string[] {
  *  has another name or was copied: a last part of its path, in one of the folders above `git`, with a `.git` for
  *  that name. Each place is asked for by name, since a folder above may hold any number of entries. */
 function movedWith(git: string, tree: string, id: string, isThere: (path: string) => boolean): string[] {
-    const names = tree.split('/').filter(Boolean).slice(-MAX_LINKS)
+    const names = tree.split(SEPARATORS).filter(Boolean).slice(-MAX_LINKS)
     const isRecord = (p: string) => basename(p) === id && basename(dirname(p)) === 'worktrees'
     const out: string[] = []
     for (let dir = dirname(git); ; dir = dirname(dir)) {
@@ -1524,8 +1529,9 @@ function closedAgain({ files, byRule, dirs, roots, mirrored }: {
 /** The real place of each link that the system follows on the way to `path`, in order. */
 function linksOn(path: string): string[] {
     const out: string[] = []
-    const left = path.split('/').filter(Boolean)
-    let at = '/'
+    const namesOf = (p: string) => p.slice(parse(p).root.length).split(SEPARATORS).filter(Boolean)
+    const left = namesOf(path)
+    let at = parse(path).root || sep
     while (left.length > 0 && out.length < MAX_LINKS) {
         const name = left.shift()!
         if (name === '.') continue
@@ -1540,8 +1546,8 @@ function linksOn(path: string): string[] {
         }
         out.push(next)
         const to = readlinkSync(next)
-        if (isAbsolute(to)) at = '/'
-        left.unshift(...to.split('/').filter(Boolean))
+        if (isAbsolute(to)) at = rootOf(to, next)
+        left.unshift(...namesOf(to))
     }
     return out
 }
@@ -1853,9 +1859,10 @@ function namedPaths(text: string, key: string): string[] {
 /** `path` from `base` one step at a time, the way the system opens it: `..` after a link leaves the
  *  folder the link leads to. */
 function stepTo(base: string, path: string): string {
-    const steps = path.split('/').filter(s => s && s !== '.')
+    const start = isAbsolute(path) ? rootOf(path, base) : ''
+    const steps = path.slice(parse(path).root.length).split(SEPARATORS).filter(s => s && s !== '.')
     if (steps.length > 1024) return resolve(base, path)
-    let at = isAbsolute(path) ? '/' : realOr(base)
+    let at = start || realOr(base)
     // how many of the last names are not there: nothing below the first of them is either
     let missing = 0
     for (const s of steps) {
@@ -2543,7 +2550,8 @@ const spelled = (paths: string[]): string[] => Array.from(new Set(paths.flatMap(
 /** `env[key]` when it is an absolute path. A relative one means something else in every folder. */
 export function envPath(env: AgentEnv, key: string): string | undefined {
     const v = env[key]?.trim()
-    return v && v.startsWith('/') ? v.replace(/(.)\/+$/, '$1') : undefined
+    if (!v || !isAbsolute(v)) return undefined
+    return process.platform === 'win32' ? resolve(v) : v.replace(/(.)\/+$/, '$1')
 }
 
 function childDirs(dir: string, keep: (name: string) => boolean = () => true): string[] {

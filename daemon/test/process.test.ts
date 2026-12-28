@@ -25,8 +25,8 @@ import {
     stopProcessesForVault,
     startProcess,
     loadProcessDefs,
-    processStart,
 } from '../src/daemon/process.ts'
+import { processStart } from '../../core/src/processStart.ts'
 import { parseFrontmatter } from '../src/lib/frontmatter.ts'
 import type { VaultContext } from '../src/lib/config.ts'
 

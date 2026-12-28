@@ -57,7 +57,9 @@ export const GIT_LOCATION_VARS = [
 // ever found under /dev/null, on Windows either. log.showSignature starts the signing program to check
 // each commit a log names. GIT_CONFIG_PARAMETERS is what `git -c` itself sets, so every git version
 // reads it, it beats the config files, and it reaches the git that git starts inside a nested repo.
-const NO_FOREIGN_PROGRAMS = "'core.hooksPath=/dev/null' 'core.fsmonitor=false' 'log.showSignature=false'"
+// core.longpaths is for Windows, where git otherwise passes over a file whose whole path is past 260
+// characters: such a note was in no backup.
+const NO_FOREIGN_PROGRAMS = "'core.hooksPath=/dev/null' 'core.fsmonitor=false' 'log.showSignature=false' 'core.longpaths=true'"
 
 /** The environment every git call in this module runs under: the caller's, minus the vars above, with
  *  the hooks and file system monitor of the repo it works in switched off, and no download of an

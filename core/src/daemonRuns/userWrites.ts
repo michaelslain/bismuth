@@ -1,16 +1,23 @@
 // core/src/daemonRuns/userWrites.ts
 // Which files the person saved from the app while a daemon run was recording. The core server and
-// the daemon are separate processes, so the notes travel through two small files under
+// the daemon are separate processes, so the notes travel through small files under
 // `<vault>/.daemon/state/` (git-ignored there): a `recording/` folder with one marker per run being
-// recorded, and `user-writes.jsonl`, appended by the server. With no run recording the server pays
-// one existence check and writes nothing.
+// recorded, and one file of notes for each process that writes, `user-writes-<pid>-<random>.jsonl`. With no run
+// recording the server pays one existence check and writes nothing.
+//
+// Each process appends to a file that it made itself. A file two of them share can be replaced by one (openAt gives a
+// file it is not sure of a copy) while the other adds a line to it, and that line is gone: an undo would then take the
+// person's save for the run's.
+//
+// Each line also goes to `user-writes.jsonl`, the one file a daemon of an earlier version reads: app and daemon are updated
+// one after the other. A reader of this version finds what that file lost in the file of the process.
 //
 // A note covers a time RANGE, from just before the write starts to just after it ends, because a
 // snapshot can land anywhere inside a save; the recorder asks which paths were being written in the
 // window between two snapshots. A path covers everything under it, and '' (the vault root) covers
 // everything: a mutation whose paths are unknown is noted that way, never skipped.
 //
-// The same file carries the windows in which a run's own file tools (Write, Edit) were open, marked
+// The same files carry the windows in which a run's own file tools (Write, Edit) were open, marked
 // with the run's id: another run recording at the same time reads them like a person's write, so a
 // call that names its files beats another run's shell call for those files.
 //
@@ -37,7 +44,9 @@ import {
     unlinkSync,
     writeFileSync,
 } from 'node:fs'
+import { randomBytes } from 'node:crypto'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { readPlainSync } from '@bismuth/memory'
 import { pidAlive } from '../daemonState'
 import { tmpKey } from '../atomicWrite'
 import { openAt } from '../checkedWrite'
@@ -55,10 +64,26 @@ export const sidecarsOf = (path: string): string[] => [`${path}.draw`, `${path}.
 const WATCH_MS = 250
 
 const RECORDING = 'recording'
-const WRITES = 'user-writes.jsonl'
+/** The notes of this process. Random, so a process that gets the id of an earlier one, or a worker of this one, makes
+ *  another. */
+const WRITES = `user-writes-${process.pid}-${randomBytes(6).toString('hex')}.jsonl`
+/** The file all processes share, for a daemon or an app of an earlier version. */
+const SHARED_WRITES = 'user-writes.jsonl'
+/** The notes of any process, and the file they share. */
+const isNotes = (name: string) => /^user-writes(-\d+-[0-9a-f]{12})?\.jsonl$/.test(name)
 const stateDir = (vault: string) => join(vault, '.daemon', 'state')
+/** Removes every process's notes, standing in the state folder. */
+function dropNotes(): void {
+    for (const name of readdirSync('.').filter(isNotes)) {
+        try {
+            rmSync(name, { force: true })
+        } catch {
+            /* a folder of that name holds no notes */
+        }
+    }
+}
+
 const recDir = (vault: string) => join(stateDir(vault), RECORDING)
-const writesFile = (vault: string) => join(stateDir(vault), WRITES)
 
 /** `a//b/`, `./a`, `x/../a` and `/a` all read as `a`; `''` and `.` are the vault root. Accents are
  *  composed, the form git reports. */
@@ -172,7 +197,7 @@ export function recordingStarted(vault: string, id: string): void {
             mkdirSync(stateDir(vault), { recursive: true })
             const made = inDaemonFolder(vault, stateDir(vault), () => {
                 // Old notes go before the marker does: once it exists, a write may be noted at any moment.
-                if (!hasMarkers(RECORDING)) rmSync(WRITES, { force: true })
+                if (!hasMarkers(RECORDING)) dropNotes()
                 mkdirSync(RECORDING, { recursive: true })
                 return inDaemonFolder(vault, RECORDING, () => {
                     rmSync(id, { force: true })
@@ -194,7 +219,7 @@ export function recordingEnded(vault: string, id: string): void {
     inDaemonFolder(vault, stateDir(vault), () => {
         try {
             rmdirSync(RECORDING) // fails while another run is still recording
-            rmSync(WRITES, { force: true })
+            dropNotes()
         } catch {
             /* another run is recording, or the folder is already gone */
         }
@@ -215,7 +240,7 @@ export function clearRecordings(vault: string): void {
         } catch {
             /* it is not there, or holds something else */
         }
-        rmSync(WRITES, { force: true })
+        dropNotes()
     })
 }
 
@@ -274,12 +299,14 @@ const noteId = () => `${process.pid}-${(counter += 1)}-${Math.random().toString(
 function append(vault: string, o: object): void {
     try {
         inDaemonFolder(vault, stateDir(vault), () => {
-            if (lstatSync(WRITES, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(WRITES)
-            const fd = openAt(WRITES, true, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND)
-            try {
-                writeFileSync(fd, `${JSON.stringify(o)}\n`)
-            } finally {
-                closeSync(fd)
+            for (const file of [WRITES, SHARED_WRITES]) {
+                if (lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(file)
+                const fd = openAt(file, true, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND)
+                try {
+                    writeFileSync(fd, `${JSON.stringify(o)}\n`)
+                } finally {
+                    closeSync(fd)
+                }
             }
         })
     } catch {
@@ -287,11 +314,11 @@ function append(vault: string, o: object): void {
     }
 }
 
-/** Which notes file is there now, or null. The last run out removes it, and the next one starts
+/** Which notes file of this process is there now, or null. The last run out removes it, and the next one starts
  *  another. */
-function notesFile(vault: string): string | null {
+function notesFile(vault: string, name = WRITES): string | null {
     try {
-        const st = statSync(writesFile(vault))
+        const st = statSync(join(stateDir(vault), name))
         return `${st.ino}:${st.birthtimeMs}`
     } catch {
         return null
@@ -321,12 +348,15 @@ export function beginUserWrite(vault: string, paths: string[]): (() => void) | u
     const b = Date.now()
     const p = notedPaths(vault, paths)
     let file: string | null = null
-    // The note is written again when the runs that were listening ended and another one started.
+    let shared: string | null = null
+    // The note is written again when the runs that were listening ended and another one started. A daemon of an earlier
+    // version then drops the shared file alone.
     const put = () => {
-        if (file !== null && file === notesFile(vault)) return
+        if (file !== null && file === notesFile(vault) && shared === notesFile(vault, SHARED_WRITES)) return
         if (file !== null && !anyRecording(vault)) return
         append(vault, { n, b, p })
         file = notesFile(vault)
+        shared = notesFile(vault, SHARED_WRITES)
     }
     put()
     const watch = setInterval(put, WATCH_MS)
@@ -391,18 +421,40 @@ export function noteUserWrite(vault: string, paths: string[]): void {
 
 type Note = { b: number; e: number; p: string[]; r?: string }
 
+const isGone = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT'
+
+/** The lines of every process's notes; those of one process are in the order it wrote them. Null when some of them
+ *  cannot be read, so nobody can say what they tell. */
+function noteLines(vault: string): string[] | null {
+    const dir = stateDir(vault)
+    let names: string[]
+    try {
+        names = readdirSync(dir)
+    } catch (e) {
+        return isGone(e) ? [] : null
+    }
+    const lines: string[] = []
+    for (const name of names.filter(isNotes)) {
+        try {
+            const path = join(dir, name)
+            // a folder or a pipe of that name holds no notes
+            if (statSync(path).isFile()) lines.push(...readPlainSync(path).split('\n'))
+        } catch (e) {
+            if (!isGone(e)) return null // gone: with the last recording
+        }
+    }
+    return lines
+}
+
 /** The notes whose range meets `fromMs`..`toMs` (inclusive). One still open counts until it ends. */
 function notesBetween(vault: string, fromMs: number, toMs: number): Note[] {
     // led out since the run began, so no save was noted: any change may be the person's
-    if (!isDaemonFolder(vault, stateDir(vault))) return [{ b: fromMs, e: toMs, p: [''] }]
-    let raw: string
-    try {
-        raw = readFileSync(writesFile(vault), 'utf8')
-    } catch {
-        return []
-    }
+    const anything = [{ b: fromMs, e: toMs, p: [''] }]
+    if (!isDaemonFolder(vault, stateDir(vault))) return anything
+    const lines = noteLines(vault)
+    if (!lines) return anything
     const notes = new Map<string, Note>()
-    for (const line of raw.split('\n')) {
+    for (const line of lines) {
         if (!line) continue
         let o: { n?: string; b?: number; e?: number; p?: string[]; r?: string }
         try {
@@ -411,9 +463,10 @@ function notesBetween(vault: string, fromMs: number, toMs: number): Note[] {
             continue // a torn last line
         }
         if (typeof o.n !== 'string') continue
-        if (typeof o.b === 'number' && Array.isArray(o.p))
-            notes.set(o.n, { b: o.b, e: Number.POSITIVE_INFINITY, p: o.p, r: o.r })
-        else if (typeof o.e === 'number') {
+        // each is there twice, and the shared file may have lost the line that ends it
+        if (typeof o.b === 'number' && Array.isArray(o.p)) {
+            if (!notes.has(o.n)) notes.set(o.n, { b: o.b, e: Number.POSITIVE_INFINITY, p: o.p, r: o.r })
+        } else if (typeof o.e === 'number') {
             const w = notes.get(o.n)
             if (w) w.e = o.e
         }

@@ -269,6 +269,12 @@ default to 30 seconds, which the parallel phase gives every test; a test that re
 hangs still fails. A chat test waiting on a backend's frames keeps the frame collector's 30-second
 default wait, since its first frame waits on the same process start.
 
+A test stops every process it starts, in `onTestFinished` or `afterAll`, so a failed test stops it too.
+As a net under that, `test:fast` and the gates stop whatever still runs in the run's own temp folder or
+with its `BISMUTH_RUN_TMPDIR`, when the run ends, is interrupted or is killed, and print
+`[test run] stopped … the tests left running` with each command (`scripts/testLeftovers.ts`). A plain
+`bun test <file>` has no such net.
+
 A test never binds a fixed port. Pass `port: 0` to `Bun.serve` or `createServer` and read
 `server.port`; use `freePort()` for a port handed to a subprocess (`core/src/server.ts --port`) or
 one that must have no listener. Two suites running at once otherwise take the same port, and a

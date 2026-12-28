@@ -41,12 +41,19 @@ function stateOf(path: string): Before {
 export class WrittenFiles {
     readonly #entries = new Map<string, Entry>()
     readonly #dirs: string[] = []
+    readonly #beforeDir?: (dir: string) => void
+
+    /** `beforeDir` hears of each folder right before it is made. */
+    constructor(beforeDir?: (dir: string) => void) {
+        this.#beforeDir = beforeDir
+    }
 
     /** Makes the folder `dir`, and those above it that are missing. */
     makeDir(dir: string): void {
         const missing: string[] = []
         for (let d = dir; !existsSync(d); d = dirname(d)) missing.push(d)
         for (const d of missing.reverse()) {
+            this.#beforeDir?.(d)
             mkdirSync(d)
             this.#dirs.push(d)
         }

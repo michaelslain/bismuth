@@ -11,7 +11,8 @@ export function removeEnvVar(name: string): void {
     try {
         const { dlopen } = createRequire(import.meta.url)('bun:ffi') as typeof import('bun:ffi')
         const lib = dlopen(
-            process.platform === 'darwin' ? 'libc.dylib' : 'libc.so.6',
+            // whole, as a Mac looks for a bare name in the working folder too
+            process.platform === 'darwin' ? '/usr/lib/libSystem.B.dylib' : 'libc.so.6',
             { unsetenv: { args: ['cstring'], returns: 'int' } },
         )
         lib.symbols.unsetenv(Buffer.from(`${name}\0`))

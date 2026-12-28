@@ -20,12 +20,14 @@
 // A run still going after HANG_MS of awake time is stopped and fails (scripts/testHang.ts), so it
 // cannot keep the other checkouts waiting.
 //
+// Processes the tests left running are stopped at the end of a run, however it ends (scripts/testLeftovers.ts).
+//
 // Used by `bun run test:fast`, scripts/gate.ts and scripts/treeGate.ts.
 //
 //   bun run scripts/fastTests.ts            # the whole fast suite
 //   bun run scripts/fastTests.ts core/ cli/ # only these workspace directories
 import { cpus, tmpdir, totalmem } from 'node:os'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import {
     awakeDeadline,
@@ -34,6 +36,7 @@ import {
     killTreeNow,
     stopHungRun,
 } from './testHang'
+import { clearRun, guardRun } from './testLeftovers'
 import {
     appendHistory,
     CORES_PER_WORKER,
@@ -386,12 +389,15 @@ export async function runPhases(
     // preload removes what each test file makes, but a worker killed as hung, or a write after its
     // sweep, would leave its folder behind; this catches those (core/test/testTmpdir.test.ts).
     const runTmp = mkdtempSync(join(tmpdir(), 'bp-'))
-    const removeRunTmp = () => {
-        try {
-            rmSync(runTmp, { recursive: true, force: true })
-        } catch {
-            /* a child still writing; a leftover folder must not fail a green run */
-        }
+    const letGuardGo = guardRun(runTmp)
+    const clear = () => {
+        const left = clearRun(runTmp)
+        letGuardGo()
+        if (left.length)
+            console.error(
+                `[test run] stopped ${left.length} process${left.length === 1 ? '' : 'es'} the tests left running:\n` +
+                    left.map(p => `  ${p.pid} ${p.command.slice(0, 200)}`).join('\n'),
+            )
     }
     // A gate ended by a signal takes its running phase with it: nothing else would stop it.
     let running: number | undefined
@@ -400,10 +406,10 @@ export async function runPhases(
     }
     const interrupted = () => {
         killRunning()
+        clear()
         letGo()
         if (holds.length) appendHistory(lock, runRecord(holds))
         holds.length = 0
-        removeRunTmp()
         process.exit(130)
     }
     // Before the lock's own handlers, so the next run starts only once these tests are gone.
@@ -492,9 +498,9 @@ export async function runPhases(
     } finally {
         for (const sig of INTERRUPTS) process.off(sig, interrupted)
         deadline.stop()
+        clear()
         letGo()
         if (holds.length) appendHistory(lock, runRecord(holds))
-        removeRunTmp()
     }
 }
 

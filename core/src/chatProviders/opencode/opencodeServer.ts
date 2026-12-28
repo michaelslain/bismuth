@@ -65,6 +65,7 @@ import {
     type Confinement,
 } from '../../agentBackends/confinement'
 import { agentSpawn, claudeSpawnEnv } from '../../claudeWhich'
+import { ownGroup, stopLeftGroups, type OwnedGroup } from '../../ownedGroup'
 import { opencodeMajor, usesBackgroundService } from './opencodeCli'
 import { withInjectedConfig } from './opencodeConfig'
 import {
@@ -264,11 +265,7 @@ export function reapIdleServers(
         if (slot.listeners.size > 0 || slot.replacing) continue
         if (slot.starting && !slot.live) continue
         if (now - slot.lastUsed < idleMs) continue
-        try {
-            slot.live?.proc.kill()
-        } catch {
-            /* already exited */
-        }
+        if (slot.live) stopServer(slot.live.proc)
         slot.live = null
         slot.starting = null
         slots.delete(id)
@@ -417,7 +414,10 @@ function watchExit(slot: Slot, handle: LiveServer): void {
 
 /** Every `opencode serve` this process started that has not exited yet, open, confined or still
  *  starting, so a stop reaches a server that has no slot handle yet. */
-const spawned = new Set<ReturnType<typeof Bun.spawn>>()
+const spawned = new Map<ReturnType<typeof Bun.spawn>, OwnedGroup>()
+
+/** Stops a server with all it started: the installed `opencode` can be a script that runs the real one. */
+const stopServer = (proc: ReturnType<typeof Bun.spawn>): void => spawned.get(proc)?.stop()
 
 /** Read a server's stderr to its end, so a full pipe never stops it, and give back the line that says
  *  why it stopped, out of its first 4,000 characters. */
@@ -466,6 +466,8 @@ function spawnAndWaitForBanner(
                     // accept it) — but Bun.spawn needs SOME existing directory; homedir() avoids coupling
                     // server startup to whichever vault happens to open a chat first.
                     cwd: homedir(),
+                    // leads a group of its own, which ends with this process (ownedGroup.ts)
+                    detached: process.platform !== 'win32',
                     stdout: 'pipe',
                     stderr: 'pipe',
                     // "chat": every session this shared server ever hosts is a chat session (the daemon has no
@@ -489,7 +491,7 @@ function spawnAndWaitForBanner(
         }
 
         const errors = readErrors(proc.stderr as ReadableStream<Uint8Array>)
-        spawned.add(proc)
+        spawned.set(proc, ownGroup(proc))
         void proc.exited.finally(() => spawned.delete(proc))
 
         let settled = false
@@ -510,11 +512,7 @@ function spawnAndWaitForBanner(
 
         const timer = setTimeout(() => {
             failed(`no address after ${STARTUP_TIMEOUT_MS / 1000} s`)
-            try {
-                proc.kill()
-            } catch {
-                /* already exited */
-            }
+            stopServer(proc)
             finish(null)
         }, STARTUP_TIMEOUT_MS)
 
@@ -574,6 +572,7 @@ function startServer(
         local,
     )
     const attempt = (async () => {
+        await stopLeftGroups().catch(e => console.error('[opencode] could not look for servers left behind', e))
         const version = usesBackgroundService(await opencodeMajor(bin)) ? 2 : 1
         const handle = await spawnAndWaitForBanner(
             bin,
@@ -617,13 +616,7 @@ function replaceServer(
         const old = slot.live
         slot.live = null
         slot.starting = null
-        if (old) {
-            try {
-                old.proc.kill()
-            } catch {
-                /* already exited */
-            }
-        }
+        if (old) stopServer(old.proc)
     })()
     const pending: Promise<void> = swap.finally(() => {
         if (slot.replacing === pending) slot.replacing = null
@@ -719,32 +712,22 @@ export function liveOpencodeServer(
 /** Pids of the `opencode serve` processes still running that this process started (tests assert
  *  that none is left behind). */
 export function runningOpencodeServerPids(): number[] {
-    return [...spawned].map(p => p.pid)
+    return [...spawned.keys()].map(p => p.pid)
 }
 
 /** Kill every slot's `opencode serve` and forget it, so the next ensure starts afresh. `bun test`
  *  never fires `process.on('exit')`, so a test that starts real servers calls this in `afterAll`. */
 export function stopAllOpencodeServers(): void {
-    for (const proc of [...spawned]) {
-        try {
-            proc.kill()
-        } catch {
-            /* already exited */
-        }
-    }
+    for (const server of spawned.values()) server.stop()
     for (const [id, slot] of [...slots]) {
-        try {
-            slot.live?.proc.kill()
-        } catch {
-            /* already exited */
-        }
         slot.live = null
         slot.starting = null
         if (id.split('\0')[1] !== OPEN_KEY) slots.delete(id)
     }
 }
 
-// Never leave an orphaned `opencode serve` running past this core process's own life.
+// Never leave an orphaned `opencode serve` running past this core process's own life. A core that is killed runs no
+// handler: ownedGroup.ts stops its servers then.
 let shuttingDown = false
 function shutdownAll(): void {
     if (shuttingDown) return

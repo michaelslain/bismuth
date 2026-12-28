@@ -32,7 +32,7 @@ describe('loadAllNotesCached', () => {
         await writeNote('a', fm, 'alpha', dir)
         await writeNote('b', fm, 'beta', dir)
         await loadAllNotesCached(dir)
-        const spy = spyOn(graph, 'parseNoteText')
+        const spy = spyOn(graph, 'parseNoteBytes')
         await loadAllNotesCached(dir)
         const calls = spy.mock.calls.length
         spy.mockRestore()
@@ -86,7 +86,7 @@ describe('loadAllNotesCached', () => {
         await writeNote('f', fm, 'in folder', dir, 'sub')
         await sameAsUncached(dir)
         clearNoteCache(dir)
-        const spy = spyOn(graph, 'parseNoteText')
+        const spy = spyOn(graph, 'parseNoteBytes')
         await loadAllNotesCached(dir)
         const calls = spy.mock.calls.length
         spy.mockRestore()

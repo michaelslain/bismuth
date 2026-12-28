@@ -1,6 +1,6 @@
 // Put back and redo of a daemon run: real scratch vaults, the real recorder builds every record.
 // Each test would fail if a person's words were lost, merged badly or overwritten.
-import { test, expect, afterEach, spyOn } from 'bun:test'
+import { test, expect, afterEach, onTestFinished, spyOn } from 'bun:test'
 import {
     existsSync,
     lstatSync,
@@ -1157,7 +1157,12 @@ test('a lock is honoured while its process renews it, and taken over once it is 
     const vault = await vaultWith({ 'a.md': 'a0' })
     const id = await recorded(vault, () => put(vault, 'a.md', 'a1'))
     const lock = join(runsDir(join(vault, '.daemon')), `${id}.lock`)
-    writeFileSync(lock, '1') // a living process that is not ours
+    const other = Bun.spawn([process.execPath, '-e', 'setInterval(() => {}, 1000)'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+    onTestFinished(async () => {
+        other.kill()
+        await other.exited
+    })
+    writeFileSync(lock, String(other.pid)) // a living process that is not ours
     await expect(undoRun(vault, id)).rejects.toMatchObject({ statusCode: 409 })
     expect(read(vault, 'a.md')).toBe('a1')
     const old = new Date(Date.now() - 11 * 60_000)

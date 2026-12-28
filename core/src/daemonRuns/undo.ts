@@ -36,7 +36,7 @@ import {
 } from 'node:fs/promises'
 import { closeSync, constants, fchmodSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, relative } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 import { renameWithRetrySync } from '../atomicWrite'
 import { atChecked, openAt, removeChecked } from '../checkedWrite'
 import { mapWithConcurrency } from '../concurrency'
@@ -570,7 +570,7 @@ async function planFiles(vault: string, files: RunFile[], blob: Blobs): Promise<
             it.cur = bytesOf(found)
             it.id = found?.id ?? null
             if (found) {
-                const spelled = relative(top, await realpath(join(it.root, ...it.segs)))
+                const spelled = relative(top, await realpath(join(it.root, ...it.segs))).split(sep).join('/')
                 if (foldName(spelled) === foldName(it.rel)) it.disk = spelled
             }
             readable.add(it)
@@ -675,7 +675,9 @@ async function writeGuardedNow(job: Job, it: Item, expected: Cur, data: Bytes): 
 function atOwnPlace<T>(it: Item, work: (at: string) => T): T {
     const segs = it.segs!
     const folder = join(realpathSync.native(it.root), ...segs.slice(0, -1))
-    return atChecked(join(it.root, ...segs), { replaces: true }, (at, stands) => {
+    // by the name the disk has: Windows gives a file that is replaced the spelling it is called by
+    const name = it.disk.slice(it.disk.lastIndexOf('/') + 1)
+    return atChecked(join(it.root, ...segs.slice(0, -1), name), { replaces: true }, (at, stands) => {
         const here = realpathSync.native(stands ? '.' : dirname(at))
         if (normalizeForCompare(here) !== normalizeForCompare(folder)) throw new Unreadable()
         return work(at)

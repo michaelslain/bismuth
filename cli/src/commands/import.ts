@@ -5,6 +5,9 @@ import type { CommandMap } from '../types'
 import { out, flag, bool, fail, positionals, requireVault } from '../args'
 import { importObsidian } from '../obsidianImport'
 
+/** Not SIGHUP, which `nohup` has the command ignore. */
+const STOP_SIGNALS = ['SIGINT', 'SIGTERM'] as const
+
 export const commands: CommandMap = {
     'import obsidian': {
         summary:
@@ -13,10 +16,18 @@ export const commands: CommandMap = {
         run: async args => {
             const [folder] = positionals(args)
             if (!folder) fail('<folder> required: the Obsidian vault to convert')
+            // stopped once, it takes back what it wrote; a second time, it ends at once
+            const stop = new AbortController()
+            const abort = () => {
+                for (const s of STOP_SIGNALS) process.off(s, abort)
+                stop.abort()
+            }
+            for (const s of STOP_SIGNALS) process.on(s, abort)
             const r = await importObsidian(folder, {
                 out: flag(args, 'out'),
                 dryRun: bool(args, 'dry-run'),
-            })
+                signal: stop.signal,
+            }).finally(() => STOP_SIGNALS.forEach(s => process.off(s, abort)))
             const { report, ...summary } = r
             out(bool(args, 'dry-run') ? { ...summary, report } : summary, args)
         },

@@ -50,6 +50,14 @@ test('budgetNotes keeps 460 matches pointers within the pointer budget, path inc
     expect(r.omitted).toBeGreaterThan(0)
 })
 
+test('budgetNotes counts a Windows path as the result writes it, each backslash twice', () => {
+    const notes = Array.from({ length: 460 }, (_, i) => note(`note-${i}`, 'michael '.repeat(200), { description: 'd'.repeat(20) }))
+    const pathOf = (name: string) => `C:\\Users\\${'a\\'.repeat(60)}${name}.md`
+    const { more } = budgetNotes(notes, undefined, { pathOf })
+    expect(more.length).toBeGreaterThan(0)
+    expect(more.reduce((sum, p) => sum + JSON.stringify(pathOf(p.name)).length, 0)).toBeLessThanOrEqual(POINTER_BUDGET_CHARS)
+})
+
 test('budgetNotes always returns the first note, cut when it alone is over budget', () => {
     const r = budgetNotes([note('huge', 'q'.repeat(50_000)), note('small', 'ok')], 9000)
     expect(r.notes).toHaveLength(1)

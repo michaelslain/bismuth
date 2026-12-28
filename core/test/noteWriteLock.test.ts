@@ -1,4 +1,7 @@
 import { expect, test } from 'bun:test'
+import { readdirSync, realpathSync, renameSync, symlinkSync } from 'node:fs'
+import { join } from 'node:path'
+import { withFileLock } from '../src/files'
 import { holdNote } from '../src/noteWriteLock'
 import { tempDir } from './helpers'
 
@@ -234,4 +237,52 @@ test('a relative path that starts like a relative vault root is not shortened', 
     expect(vaultRelative('/Users/M/', '/users/m/Notes/A.md')).toBe('Notes/A.md')
     expect(vaultRelative('C:\\V', 'c:\\v\\Notes\\A.md')).toBe('Notes/A.md')
     expect(vaultRelative('/v', '/v2/a.md')).toBe('/v2/a.md')
+})
+
+test.skipIf(process.platform === 'win32')('in a .daemon kept elsewhere as a whole, a lock is made in its folder there and nowhere else', async () => {
+    const [vault, kept, other] = ['lock-vault-', 'lock-kept-', 'lock-other-'].map(p => realpathSync(tempDir(p)))
+    symlinkSync(kept, join(vault, '.daemon'))
+    const locks = join(kept, 'locks')
+    expect(await holdNote(vault, 'a.md', async stillHeld => [readdirSync(locks).length, stillHeld()])).toEqual([1, true])
+    expect(readdirSync(locks)).toEqual([])
+
+    // one that waits, while the folder is swapped for a link that leads away
+    const waits = async () => {
+        await withFileLock(vault, '.daemon/locks/n', async () => {
+            const waiting = withFileLock(vault, '.daemon/locks/n', async () => 'held').catch(e => String(e))
+            await Bun.sleep(60)
+            renameSync(locks, join(kept, 'away'))
+            symlinkSync(other, locks)
+            expect(await waiting).toContain('was led elsewhere meanwhile')
+        })
+    }
+    await waits()
+    expect(readdirSync(other)).toEqual([])
+})
+
+test.skipIf(process.platform === 'win32')('a .daemon link that leads nowhere gets no folder made there', async () => {
+    const [vault, top] = ['lock-vault-', 'lock-top-'].map(p => realpathSync(tempDir(p)))
+    symlinkSync(join(top, 'gone'), join(vault, '.daemon'))
+    await expect(withFileLock(vault, '.daemon/locks/n', async () => 'held')).rejects.toThrow()
+    expect(readdirSync(top)).toEqual([])
+})
+
+test.skipIf(process.platform === 'win32')('a process that ends with a lock removes it in the folder it was made in alone', async () => {
+    const [vault, kept, other] = ['lock-vault-', 'lock-kept-', 'lock-other-'].map(p => realpathSync(tempDir(p)))
+    symlinkSync(kept, join(vault, '.daemon'))
+    const ended = Bun.spawnSync([
+        process.execPath,
+        '-e',
+        `const fs = require('fs')
+         const { withFileLock } = await import(${JSON.stringify(join(import.meta.dir, '../src/files.ts'))})
+         await withFileLock(${JSON.stringify(vault)}, '.daemon/locks/n', async () => {
+             const locks = ${JSON.stringify(join(kept, 'locks'))}
+             fs.copyFileSync(locks + '/.n.lock', ${JSON.stringify(join(other, '.n.lock'))})
+             fs.renameSync(locks, locks + '-away')
+             fs.symlinkSync(${JSON.stringify(other)}, locks)
+             process.exit(0)
+         })`,
+    ])
+    expect(ended.exitCode).toBe(0)
+    expect(readdirSync(other)).toEqual(['.n.lock'])
 })

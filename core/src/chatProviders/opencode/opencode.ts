@@ -94,6 +94,7 @@ import {
     type OpencodeServerHandle,
     serverSpawnEnv,
 } from './opencodeServer'
+import { killGroup, ownGroup } from '../../ownedGroup'
 import {
     OpencodeV2Error,
     type OpencodeV2Client,
@@ -738,6 +739,9 @@ export async function resolveOpencodeLocal(
     return { ok: true, local: res.kind === 'ready' ? res.local : null }
 }
 
+/** A list or a delete that takes longer than this hangs, and would run on for good. */
+const CLI_TEXT_LIMIT_MS = 60_000
+
 /** One opencode CLI invocation → stdout text (stderr ignored). Every RUN-mode open-time discovery
  *  (`models`, `debug config`) and the auth pill (`auth list`, BOTH modes) goes through here. The
  *  argv is rewritten for the installed major (opencodeCli.ts); a call with no v2 equivalent yields
@@ -760,10 +764,19 @@ async function runCliText(
         stdout: 'pipe',
         stderr: 'ignore',
         env: opencodeSpawnEnv(cwd),
+        // a group of its own: `opencode` may be a script, and what it starts holds the output open too
+        detached: process.platform !== 'win32',
     })
-    const out = await new Response(proc.stdout as ReadableStream).text()
-    await proc.exited
-    return out
+    const group = ownGroup(proc)
+    const limit = setTimeout(() => killGroup(proc.pid), CLI_TEXT_LIMIT_MS)
+    try {
+        const out = await new Response(proc.stdout as ReadableStream).text()
+        await proc.exited
+        return out
+    } finally {
+        clearTimeout(limit)
+        group.stop()
+    }
 }
 
 // Models + commands are static per opencode config — fetch once per process and reuse for every

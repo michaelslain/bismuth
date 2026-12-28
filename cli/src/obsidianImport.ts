@@ -5,7 +5,8 @@ import { existsSync, lstatSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fail } from './args'
-import { openSource, putCopy, putText, type FileTimes, type Source } from './importCopy'
+import { openSource, putCopy, putText, type Kept, type Placing, type Source } from './importCopy'
+import { ImportNotes, SEED_ENTRIES, unfinishedIn, type Unfinished } from './unfinishedImport'
 import { whyStopped } from '../../core/src/diskError'
 import { AppError } from '../../core/src/error'
 import { checkOffLimits, checkOutsideWrite, fillFolder, wouldLeave } from '../../core/src/outsideWrite'
@@ -45,7 +46,6 @@ export type ImportResult = {
     validation: { ok: boolean; failures: number }
 }
 
-const SEED_ENTRIES = new Set(['.settings', '.daemon', '.git', '.DS_Store'])
 const SKIP_TOP = new Set(['.obsidian', '.trash', '.git'])
 const isText = (p: string) => p.endsWith('.md') || p.endsWith('.base')
 
@@ -137,12 +137,36 @@ async function takeBack(target: string, written: WrittenFiles): Promise<string[]
     return left ?? []
 }
 
+/** Why nothing can be imported into `out`; undefined when it is empty, or holds only what an import that was cut off left. */
+function whyTaken(out: string, found: Unfinished, by: 'person' | 'agent'): string | undefined {
+    if (found.kind === 'left') return undefined
+    if (found.kind === 'running') return `another import into ${out} is still running. Wait for it, or stop it first`
+    // a vault Bismuth just seeded (its own `.settings`, `.daemon`, `.git`) counts as empty
+    if (!existsSync(out) || !readdirSync(out).some(n => !SEED_ENTRIES.has(n))) return undefined
+    const why = found.path && by === 'person' ? ` It holds what an import that was cut off left, and also "${found.path}", which has changed since, or which this import would not write again: it may be the copy of another folder. Nothing was removed.` : ''
+    return `output folder ${out} is not empty.${why} Pass a new or empty folder with --out <dir>, or a vault that holds only Bismuth's own .settings and .daemon`
+}
+
+/** How long an import works before it looks whether it is to stop. */
+const BREATH_MS = 50
+
+/** Waits, now and then, for the signals this process was sent, and throws once one says to stop. */
+function breather(signal?: AbortSignal): (isLast?: boolean) => Promise<void> {
+    let last = Date.now()
+    return async isLast => {
+        if (!isLast && Date.now() - last < BREATH_MS) return
+        await new Promise(r => setImmediate(r))
+        last = Date.now()
+        if (signal?.aborted) throw new Error('it was told to stop')
+    }
+}
+
 const taskCount = (files: VaultText) =>
     [...files].reduce((n, [p, t]) => n + (p.endsWith('.md') ? extractTasks(t, p).length : 0), 0)
 
 export async function importObsidian(
     srcArg: string,
-    opts: { out?: string; dryRun?: boolean; todayIso?: string } = {},
+    opts: { out?: string; dryRun?: boolean; todayIso?: string; signal?: AbortSignal } = {},
 ): Promise<ImportResult> {
     const src = resolve(srcArg)
     if (!existsSync(src) || !statSync(src).isDirectory())
@@ -151,15 +175,18 @@ export async function importObsidian(
     const rel = relative(realpathSync.native(src), realPathOfPlanned(out))
     if (rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep)))
         fail(`output ${out} is inside the source folder. Pick a --out outside ${src}`)
-    // a vault Bismuth just seeded (its own `.settings`, `.daemon`, `.git`) counts as empty
-    if (existsSync(out) && readdirSync(out).some(n => !SEED_ENTRIES.has(n)))
-        fail(`output folder ${out} is not empty. Pass a new or empty folder with --out <dir>, or a vault that holds only Bismuth's own .settings and .daemon`)
+    const channel = cliGateChannel()
+    const by = channel ? 'agent' : 'person'
+    const beside = `${out}.conversion-report.md`
+    const realOut = realPathOfPlanned(out)
+    const from = realpathSync.native(src)
+    const taken = whyTaken(out, await unfinishedIn(realOut, { by, from, report: beside }), by)
+    if (taken) fail(taken)
+    const breathe = breather(opts.signal)
 
     const items: ReportItem[] = []
     const push = (section: ReportSection, area: ReportItem['area'], path: string, detail: string) =>
         items.push({ section, area, path, detail })
-
-    const channel = cliGateChannel()
 
     // read
     const symlinks: string[] = []
@@ -182,11 +209,12 @@ export async function importObsidian(
         push('defaults', 'plugins', '.git', "the source's git history is not copied; Bismuth starts its own snapshot history in the new vault")
     push('lossy', 'settings', '', 'file creation dates are the import time; modified dates are kept')
     const files: VaultText = new Map()
-    const times = new Map<string, FileTimes>()
+    const kept = new Map<string, Kept>()
     for (const p of srcFiles) {
         if (!isText(p)) continue
-        const { text: raw, times: at } = source.read(p)
-        times.set(p, at)
+        await breathe()
+        const { text: raw, kept: at } = source.read(p)
+        kept.set(p, at)
         const text = raw.includes('\r') ? raw.replace(/\r\n?/g, '\n') : raw
         if (text !== raw) push('defaults', 'syntax', p, 'CRLF line endings converted to LF')
         files.set(p, text)
@@ -233,7 +261,6 @@ export async function importObsidian(
     // write the copy (a dry run writes only the text files and `.settings` to a scratch dir that is
     // deleted after validation)
     // beside the copy, or in it for an agent that may not write beside it unasked: the person says yes to one place
-    const beside = `${out}.conversion-report.md`
     const reportPath = !opts.dryRun && wouldLeave(beside) ? join(out, freeReportName(out, srcFiles)) : beside
     // the folder as a whole, then each file, which a link already in it could lead elsewhere, and the report
     // a settings write may also turn the dream cron on, in these
@@ -246,20 +273,47 @@ export async function importObsidian(
     }
     const target = opts.dryRun ? mkdtempSync(join(tmpdir(), 'bismuth-import-dry-')) : out
     if (opts.dryRun) fillFolder(target)
-    // a converted base has the date of the file it was made from; one with no source file has the import's
-    const timesOf = (p: string) => times.get(p) ?? times.get(p.replace(/\.jsonl$/, ''))
-    const written = new WrittenFiles()
-    const put = (path: string, write: () => void) => {
+    // a converted base has the date and the tags of the file it was made from; one with no source file has the import's date
+    const keptOf = (p: string) => kept.get(p) ?? kept.get(p.replace(/\.jsonl$/, ''))
+    const notes = opts.dryRun ? undefined : await ImportNotes.start(realOut, from, by)
+    if (notes) {
+        const left = await unfinishedIn(realOut, { by, from, writes: [...binaries, ...files.keys()], report: beside, mine: notes.file })
+        let why = whyTaken(out, left, by)
+        try {
+            if (left.kind === 'left') notes.takeBack(left)
+        } catch (e) {
+            why = `${out} still holds files of an import that was cut off, and they could not be removed: ${whyStopped(e)}`
+        }
+        if (why) {
+            notes.end()
+            fail(why)
+        }
+    }
+    const relIn = (path: string) => relative(out, path).split(sep).join('/')
+    const isInside = (rel: string) => rel !== '..' && !rel.startsWith('../')
+    const written = new WrittenFiles(dir => {
+        if (isInside(relIn(dir))) notes?.folder(relIn(dir))
+    })
+    const put = (path: string, write: (placing: Placing) => void) => {
         written.makeDir(dirname(path))
         const done = written.start(path)
-        write()
+        const rel = relIn(path)
+        write((stat, isPlaced) => {
+            if (isInside(rel)) notes?.placing(rel, stat, isPlaced)
+        })
         done()
     }
     try {
         written.makeDir(target)
         written.mayMake(['.daemon', '.daemon/locks', '.daemon/crons'].map(p => join(target, p)))
-        if (!opts.dryRun) for (const p of binaries) put(join(target, p), () => putCopy(source, p, join(target, p)))
-        for (const [p, text] of files) put(join(target, p), () => putText(join(target, p), text, timesOf(p)))
+        if (!opts.dryRun) for (const p of binaries) {
+            await breathe()
+            put(join(target, p), placing => putCopy(source, p, join(target, p), placing))
+        }
+        for (const [p, text] of files) {
+            await breathe()
+            put(join(target, p), placing => putText(join(target, p), text, keptOf(p), placing))
+        }
         await setSettingsInFile(target, mapped.settings, mapped.folderIcons, () => {
             const settled = settings.map(p => written.start(join(target, p)))
             return () => settled.forEach(done => done())
@@ -271,6 +325,7 @@ export async function importObsidian(
             push('decide', area, path, detail)
         }
         for (const [p, text] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
+            await breathe()
             const isBaseNote = p.endsWith('.md') && isBaseText(text)
             if (p.endsWith('.base.jsonl') || isBaseNote) {
                 const errs = await validateBaseText(target, p, text)
@@ -304,7 +359,8 @@ export async function importObsidian(
         const report = renderReport({ source: src, out, inventory: inv, items })
         const validation = { ok: failures.length === 0, failures: failures.length }
         if (opts.dryRun) return { out, reportPath: null, report, counts, validation }
-        put(reportPath, () => putText(reportPath, report))
+        await breathe(true)
+        put(reportPath, placing => putText(reportPath, report, undefined, placing))
         return { out, reportPath, report, counts, validation }
     } catch (e) {
         const left = opts.dryRun ? [] : await takeBack(target, written)
@@ -317,6 +373,7 @@ export async function importObsidian(
               : `. What it had written was removed again, except for ${left.join(', ')}`
         throw new AppError('IMPORT_STOPPED', `import stopped: ${whyStopped(e)}${rest}`, 500)
     } finally {
+        notes?.end()
         if (opts.dryRun) rmSync(target, { recursive: true, force: true })
     }
 }

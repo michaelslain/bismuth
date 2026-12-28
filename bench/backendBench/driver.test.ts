@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ChatFrame } from '../../core/src/chat'
 import { CHAT_BACKENDS } from '../../core/src/chatProviders/backends'
+import { stopAllOpencodeServers } from '../../core/src/chatProviders/opencode/opencodeServer'
 import { createChatDriver, historyFrames, resumeChatDriver } from './driver'
 import type { ChatDriver } from './types'
 import { startModelServer } from './mock'
@@ -20,6 +21,7 @@ run('chat driver against opencode@mock', () => {
     let vault = ''
     let server: Awaited<ReturnType<typeof startModelServer>>
     afterAll(async () => {
+        stopAllOpencodeServers()
         for (const [k, v] of Object.entries(saved))
             if (v === undefined) delete process.env[k]
             else process.env[k] = v

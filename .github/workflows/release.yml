@@ -96,7 +96,11 @@ jobs:
             ./core/test/outsideWrite.test.ts \
             ./core/test/writtenFiles.test.ts \
             ./cli/test/importCopy.test.ts \
-            ./daemon/test/ownFolder.test.ts
+            ./daemon/test/ownFolder.test.ts \
+            ./core/test/daemonRuns.undo.test.ts \
+            ./cli/test/importObsidian.test.ts \
+            ./cli/test/importKilled.test.ts \
+            ./mcp/test/memory.test.ts
           do
             bun test --timeout 30000 "$file"
           done

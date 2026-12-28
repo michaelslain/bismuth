@@ -61,11 +61,17 @@ test('no marker is made or deleted in a folder of recordings that leads out', ()
 test('a link in place of the notes is taken away, and the file it led to keeps its text', () => {
     const { vault, out, state, isUntouched } = setup()
     recordingStarted(vault, 'run')
-    symlinkSync(join(out, 'user-writes.jsonl'), join(state, 'user-writes.jsonl'))
+    noteUserWrite(vault, ['before.md'])
+    const notes = readdirSync(state).filter(n => n.startsWith('user-writes')).map(n => join(state, n))
+    expect(notes).toHaveLength(2) // its own, and the one that all share
+    for (const file of notes) {
+        rmSync(file)
+        symlinkSync(join(out, 'user-writes.jsonl'), file)
+    }
     const from = Date.now()
     beginUserWrite(vault, ['a.md'])?.()
     isUntouched()
-    expect(lstatSync(join(state, 'user-writes.jsonl')).isFile()).toBe(true)
+    for (const file of notes) expect(lstatSync(file).isFile()).toBe(true)
     expect(userWritesBetween(vault, from, Date.now())).toEqual(new Set(['a.md']))
     recordingEnded(vault, 'run')
     expect(readdirSync(state)).toEqual([])

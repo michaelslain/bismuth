@@ -4,6 +4,7 @@ import { test, expect } from 'bun:test'
 import { createHash } from 'node:crypto'
 import {
     existsSync,
+    readdirSync,
     mkdirSync,
     readFileSync,
     renameSync,
@@ -30,6 +31,12 @@ import { createServer } from '../src/server'
 import { readRunRecords } from '../src/runRegistry'
 import type { RunRecord } from '../src/daemonRuns/types'
 import { useSpawnBudget } from './spawnBudget'
+
+/** The files of notes in the state folder. */
+const notesLeft = (vault: string) => {
+    const dir = join(vault, '.daemon', 'state')
+    return existsSync(dir) ? readdirSync(dir).filter(n => n.startsWith('user-writes')) : []
+}
 
 // Every test here runs real git: 2.4 s idle at most, slower when the Mac is shared, so Bun's 5 s
 // default fails tests that work.
@@ -474,7 +481,7 @@ test('userWritesBetween: a note counts when its range meets the window; an open 
     expect(userWritesBetween(vault, Date.now() + 50, Date.now() + 100).size).toBe(0)
     expect([...userWritesBetween(vault, t0, Date.now()).values()].sort()).toEqual(['early.md', 'open.md'])
     recordingEnded(vault, 'r1')
-    expect(existsSync(join(vault, '.daemon', 'state', 'user-writes.jsonl'))).toBe(false)
+    expect(notesLeft(vault)).toEqual([])
     expect(existsSync(join(vault, '.daemon', 'state', 'recording'))).toBe(false)
 })
 
@@ -596,3 +603,34 @@ test('two calls editing one file with nobody in between join into one edit; memo
     expect(paths(r.files)).toEqual(['memory:m.md', 'vault:a.md'])
     expect(paths(r.others)).toEqual(['memory:n.md'])
 })
+
+test('processes that save at once lose none of their notes', async () => {
+    const vault = tempDir('notes-at-once-')
+    recordingStarted(vault, 'r1')
+    const module = JSON.stringify(join(import.meta.dir, '../src/daemonRuns/userWrites.ts'))
+    const from = Date.now()
+    // The first saves without a pause for as long as the other needs to find out whose file it would add to.
+    const start = (name: string, ms: number) =>
+        Bun.spawn(
+            [
+                process.execPath,
+                '-e',
+                `const { noteUserWrite } = await import(${module})
+                 let i = 0
+                 const end = Date.now() + ${ms}
+                 const save = () => noteUserWrite(${JSON.stringify(vault)}, ['${name}-' + i++ + '.md'])
+                 do save()
+                 while (Date.now() < end)
+                 console.log(i)`,
+            ],
+            { stdout: 'pipe', stderr: 'inherit' },
+        )
+    const first = start('first', 3000)
+    for (const end = Date.now() + 15_000; Date.now() < end && notesLeft(vault).length === 0; ) await Bun.sleep(5)
+    const second = start('second', 0)
+    const counts = await Promise.all([first, second].map(async p => Number(await new Response(p.stdout).text())))
+    const noted = [...userWritesBetween(vault, from, Date.now())]
+    expect(['first', 'second'].map(name => noted.filter(p => p.startsWith(name)).length)).toEqual(counts)
+    recordingEnded(vault, 'r1')
+    expect(notesLeft(vault)).toEqual([])
+}, 60_000)

@@ -590,7 +590,7 @@ Brings notes and cards over from another app. `import obsidian` makes a Bismuth 
 
 ### import obsidian
 
-`<folder>` is the Obsidian vault's own folder, not a `--vault`. The command never writes to it, never follows a symbolic link in it, and never copies its top-level `.obsidian/`, `.trash/` or `.git/` folders. It reads `.obsidian/` for settings and the plugin list. A copied file keeps its modified date; creation dates are the import time.
+`<folder>` is the Obsidian vault's own folder, not a `--vault`. The command never writes to it, never follows a symbolic link in it, and never copies its top-level `.obsidian/`, `.trash/` or `.git/` folders. It reads `.obsidian/` for settings and the plugin list. A copied file keeps its modified date and, on a Mac, its Finder tags and coloured label; creation dates are the import time.
 
 It refuses, with exit `1`, a `<folder>` that does not exist or is not a folder, an `--out` inside `<folder>`, and an `--out` that exists and is not empty. An `--out` that holds only Bismuth's own `.settings`, `.daemon`, `.git` or `.DS_Store` (the folder the app's first-run import creates) counts as empty: the command copies into it and writes settings onto its `.settings`.
 

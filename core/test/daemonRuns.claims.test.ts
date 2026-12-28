@@ -47,6 +47,12 @@ import { tmpPath } from '../src/atomicWrite'
 import type { RunRecord } from '../src/daemonRuns/types'
 import { useSpawnBudget } from './spawnBudget'
 
+/** The files of notes in the state folder. */
+const notesLeft = (vault: string) => {
+    const dir = join(vault, '.daemon', 'state')
+    return existsSync(dir) ? readdirSync(dir).filter(n => n.startsWith('user-writes')) : []
+}
+
 afterEach(restoreGit)
 
 // Every test here runs real git: 2.4 s idle at most, slower when the Mac is shared, so Bun's 5 s
@@ -246,7 +252,7 @@ test('a long write noted before any run recorded is seen by one that starts in t
         expect(names(r.others)).toEqual(['cal.md'])
     }
     end()
-    expect(existsSync(join(vault, '.daemon', 'state', 'user-writes.jsonl'))).toBe(false)
+    expect(notesLeft(vault)).toEqual([])
 })
 
 test('createMutatingHandler: a request still going when a run starts recording is noted', async () => {
@@ -572,5 +578,42 @@ test('a hook that comes after the run finished changes nothing and leaves nothin
     await run.toolStarted('2', { paths: ['a.md'] })
     await run.toolFinished('3', { paths: ['a.md'] })
     expect(await recordOf(vault, run.id)).toEqual(before)
-    expect(existsSync(join(vault, '.daemon', 'state', 'user-writes.jsonl'))).toBe(false)
+    expect(notesLeft(vault)).toEqual([])
+})
+
+test('a save is also noted in the one file a daemon of an earlier version reads', () => {
+    const vault = tempDir('bismuth-claims-')
+    recordingStarted(vault, 'run')
+    noteUserWrite(vault, ['a.md'])
+    const lines = readFileSync(join(vault, '.daemon/state/user-writes.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l))
+    expect(lines.flatMap(l => l.p ?? [])).toContain('a.md')
+    // and a line lost there leaves no save open for ever
+    writeFileSync(join(vault, '.daemon/state/user-writes.jsonl'), `${JSON.stringify(lines[0])}\n`)
+    const later = Date.now() + 60_000
+    expect([...userWritesBetween(vault, later, later)]).toEqual([])
+    recordingEnded(vault, 'run')
+    expect(notesLeft(vault)).toEqual([])
+})
+
+test('a long save is noted again when a daemon of an earlier version starts another run', () => {
+    const vault = tempDir('bismuth-claims-')
+    recordingStarted(vault, 'run')
+    const end = beginUserWrite(vault, ['a.md'])!
+    const shared = join(vault, '.daemon/state/user-writes.jsonl')
+    unlinkSync(shared) // that daemon knows this file alone
+    end()
+    const lines = readFileSync(shared, 'utf8').trim().split('\n').map(l => JSON.parse(l))
+    expect(lines.map(l => (l.p ? 'begins' : 'ends'))).toEqual(['begins', 'ends'])
+    recordingEnded(vault, 'run')
+})
+
+test.skipIf(process.platform === 'win32')('notes that cannot be read may tell of any save', () => {
+    const vault = tempDir('bismuth-claims-')
+    recordingStarted(vault, 'run')
+    const now = Date.now()
+    expect([...userWritesBetween(vault, now, now)]).toEqual([])
+    const name = 'user-writes-1-0123456789ab.jsonl'
+    symlinkSync(name, join(vault, '.daemon/state', name)) // leads to itself, so reading it fails for root too
+    expect([...userWritesBetween(vault, now, now)]).toEqual([''])
+    recordingEnded(vault, 'run')
 })

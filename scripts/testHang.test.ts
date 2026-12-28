@@ -330,3 +330,53 @@ test('a run removes the temp folder its phases wrote into, even what a phase lef
     expect(left!.startsWith(runTmp!)).toBe(true)
     expect(existsSync(runTmp!)).toBe(false)
 }, 60_000)
+
+// A test that starts a server of its own, which nothing stops: in a session of its own, so no signal to the run's group
+// and no walk down the run's tree reaches it.
+const LEAVES_A_SERVER = (pids: string, then: string) =>
+    `const c = Bun.spawn([process.execPath, '-e', 'setInterval(() => {}, 1000)'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', detached: true })
+     c.unref()
+     await Bun.sleep(200)
+     require('fs').writeFileSync(${JSON.stringify(pids)}, process.pid + ' ' + c.pid + ' ' + process.env.BISMUTH_RUN_TMPDIR)
+     ${then}`
+
+const readRun = (pids: string) => {
+    const [run, server, runTmp] = existsSync(pids) ? readFileSync(pids, 'utf8').split(' ') : []
+    return { run: Number(run), server: Number(server), runTmp }
+}
+
+test('a run stops the servers its tests left running', async () => {
+    const dir = tempDir()
+    const pids = join(dir, 'pids')
+    const script = join(dir, 'leave.ts')
+    writeFileSync(script, LEAVES_A_SERVER(pids, 'process.exit(0)'))
+    expect(await runScript(script, join(dir, 'test.lock'), [], 60_000)).toBe(true)
+    const { server, runTmp } = readRun(pids)
+    for (let i = 0; i < 100 && alive(server); i++) await Bun.sleep(50)
+    expect(alive(server)).toBe(false)
+    expect(existsSync(runTmp!)).toBe(false)
+}, 60_000)
+
+test.each(['SIGTERM', 'SIGKILL'] as const)('a gate stopped by %s leaves nothing its tests started', async signal => {
+    const dir = tempDir()
+    const pids = join(dir, 'pids')
+    const script = join(dir, 'leave.ts')
+    writeFileSync(script, LEAVES_A_SERVER(pids, 'for (;;) {}'))
+    const gate = Bun.spawn(
+        [
+            process.execPath,
+            '-e',
+            `const { runPhases } = await import(${JSON.stringify(join(import.meta.dir, 'fastTests.ts'))})
+             await runPhases([{ label: 'x', args: [${JSON.stringify(script)}] }], { label: 'x', quiet: true, lock: ${JSON.stringify(join(dir, 'test.lock'))} })`,
+        ],
+        { stdout: 'ignore', stderr: 'ignore' },
+    )
+    for (let i = 0; i < 400 && !existsSync(pids); i++) await Bun.sleep(50)
+    await Bun.sleep(100)
+    const { run, server, runTmp } = readRun(pids)
+    expect([alive(run), alive(server)]).toEqual([true, true])
+    gate.kill(signal)
+    await gate.exited
+    for (let i = 0; i < 200 && (alive(run) || alive(server) || existsSync(runTmp!)); i++) await Bun.sleep(50)
+    expect([alive(run), alive(server), existsSync(runTmp!)]).toEqual([false, false, false])
+}, 60_000)

@@ -69,7 +69,7 @@ At start the daemon also deletes `<vault>/.daemon/codex/auth.json` from every re
 | `memory/<name>.md`, `memory/<folder>/<name>.md` | markdown | The memory graph. See [memory](memory.md) |
 | `logs/activity-YYYY-MM-DD.jsonl` | JSON lines | The activity log, below |
 | `logs/runs/<id>.json` | JSON | The files one cron, page or button run changed. See [run changes](run-changes.md#how-it-works) |
-| `state/recording/`, `state/user-writes.jsonl` | marker files, JSON lines | Which runs are recording, and what you saved from the app meanwhile; empty or absent when no run is going |
+| `state/recording/`, `state/user-writes-<pid>-<id>.jsonl` | marker files, JSON lines | Which runs are recording, and what you saved from the app or a `bismuth` command meanwhile, in one file per process that saved, and all of it once more in `state/user-writes.jsonl` for a daemon of an earlier version; empty or absent when no run is going |
 | `logs/<process>.{stdout,stderr}.log` | text | A background process's output, appended |
 | `logs/.errored-chats.jsonl` | JSON lines | Agent sessions that marked themselves as errored. See [errored sessions](#errored-sessions-logserrored-chatsjsonl) |
 | `logs/sessions/<session id>.jsonl`, `logs/sessions/<session id>/` | JSON lines | A Claude daemon session's full transcript and its subagents' transcripts, written only with `daemon.keepLogs`. See [keep every log](#keep-every-log-with-daemonkeeplogs) |

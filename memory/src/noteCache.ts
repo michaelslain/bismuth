@@ -1,6 +1,6 @@
 import { constants } from 'node:fs'
 import { lstat } from 'node:fs/promises'
-import { listNotes, memoryNotePath, parseNoteRef, parseNoteText } from './graph'
+import { listNotes, memoryNotePath, parseNoteRef, parseNoteBytes } from './graph'
 import type { MemoryNote } from './graph'
 import { openPlain } from './plainFile'
 
@@ -21,7 +21,7 @@ async function readVersion(ref: string, path: string): Promise<LoadedNote | null
     if (!file) return null
     try {
         const { dev, ino, ctimeMs, mtimeMs, size } = await file.stat()
-        return { note: parseNoteText(ref, await file.readFile('utf8')), version: { dev, ino, ctimeMs, mtimeMs, size } }
+        return { note: parseNoteBytes(ref, await file.readFile()), version: { dev, ino, ctimeMs, mtimeMs, size } }
     } finally {
         await file.close()
     }

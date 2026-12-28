@@ -37,15 +37,18 @@ export async function openPlain(path: string, flags = 0): Promise<FileHandle> {
     }
 }
 
-/** The text of the file at `path`, as `readFile` gives it, a folder's error included. */
-export async function readPlain(path: string): Promise<string> {
+/** The bytes of the file at `path`, as `readFile` gives them, a folder's error included. */
+export async function readPlainBytes(path: string): Promise<Buffer> {
     const file = await openPlain(path)
     try {
-        return await file.readFile('utf8')
+        return await file.readFile()
     } finally {
         await file.close()
     }
 }
+
+/** The text of the file at `path`, as `readFile` gives it, a folder's error included. */
+export const readPlain = async (path: string): Promise<string> => (await readPlainBytes(path)).toString('utf8')
 
 /** The bytes of the file at `path`, for a caller that cannot wait. */
 export function readPlainBytesSync(path: string): Buffer {

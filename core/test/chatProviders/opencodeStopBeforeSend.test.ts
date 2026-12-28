@@ -15,7 +15,9 @@ useSpawnBudget()
 const SERVER = `
 import { appendFileSync } from 'node:fs'
 const log = process.env.FAKE_LOG
-if (process.argv[2] === '--version') { console.log('1.4.0'); process.exit(0) }
+if (process.argv[2] === '--version') console.log('1.4.0')
+// every other command, such as \`auth list\`, ends at once
+if (process.argv[2] !== 'serve') process.exit(0)
 const enc = new TextEncoder()
 const server = Bun.serve({
     port: 0,

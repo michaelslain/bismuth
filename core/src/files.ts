@@ -29,7 +29,9 @@ import { mapWithConcurrency } from './concurrency'
 import { BASE_EXT, isBasePath, readBaseConfigRaw } from './bases/baseFile'
 import { createFileAtomic, replaceFileAtomic, renameWithRetrySync } from './atomicWrite'
 import { atChecked, openAt, writeChecked } from './checkedWrite'
-import { checkOutsideWrite, worksForAgent } from './outsideWrite'
+import { checkOutsideWrite, movedMeanwhile, worksForAgent } from './outsideWrite'
+import { standIn } from './standIn'
+import { leadsTo, normalizeForCompare } from './visibility'
 import { fileKey, forgetNote, noteMoved, noteWritten } from './noteIdentity'
 import { toPosix } from './posixPath'
 import {
@@ -609,18 +611,21 @@ function takeOverLock(path: string, beforeRemove?: () => void): boolean {
     }
 }
 
-/** Locks this process holds right now, by lock file path, with the token that marks each as ours.
+/** Locks this process holds right now, by lock file path, with the token that marks each as ours and what runs in its
+ *  folder.
  *  A process that exits while holding one (a CLI command that fails with `process.exit` inside a
  *  hold) removes it on the way out, so other writers do not wait out the stale time. */
-const heldLocks = new Map<string, string>()
+const heldLocks = new Map<string, { token: string; atLock: (work: (lock: string) => void) => void }>()
 let exitHookSet = false
 function releaseHeldLocksOnExit(): void {
     if (exitHookSet) return
     exitHookSet = true
     process.on('exit', () => {
-        for (const [path, token] of heldLocks) {
+        for (const { token, atLock } of heldLocks.values()) {
             try {
-                if (readFileSync(path, 'utf8') === token) unlinkSync(path)
+                atLock(lock => {
+                    if (readFileSync(lock, 'utf8') === token) unlinkSync(lock)
+                })
             } catch {
                 /* gone meanwhile */
             }
@@ -652,12 +657,23 @@ export async function withFileLock<T>(
     const check = { replaces: true, own: true }
     const isTheirs = isInLinkedDaemon(root, path)
     if (!isTheirs) checkOutsideWrite(path, { ...check, ahead: true })
-    mkdirSync(dirname(path), { recursive: true })
+    // where the person's own link leads, and nowhere that a link put on the way there since does
+    const daemon = join(resolve(root), '.daemon')
+    const folder = isTheirs ? join(leadsTo(daemon), relative(daemon, dirname(path))) : undefined
+    if (isTheirs) statSync(daemon) // a link that leads nowhere, as to a disk that is not there, gets nothing made
+    mkdirSync(folder ?? dirname(path), { recursive: true })
+    const atLock = <R>(work: (lock: string) => R): R => {
+        if (folder === undefined) return work(path)
+        const at = normalizeForCompare(folder)
+        const done = standIn(folder, real => (normalizeForCompare(real) === at ? { result: work(basename(path)) } : undefined))
+        if (!done) throw movedMeanwhile(path)
+        return done.result
+    }
     const token = `${process.pid} ${crypto.randomUUID()}`
     const deadline = Date.now() + LOCK_WAIT_MS
     for (;;) {
         try {
-            if (isTheirs) writeFileSync(path, token, { flag: 'wx' })
+            if (isTheirs) atLock(lock => writeFileSync(lock, token, { flag: 'wx' }))
             else writeChecked(path, token, { ...check, ahead: true, flag: 'wx' })
             break
         } catch (e) {
@@ -665,11 +681,11 @@ export async function withFileLock<T>(
         }
         let stale = false
         try {
-            stale = lockIsStale(path)
+            stale = atLock(lockIsStale)
         } catch {
             /* released or taken over meanwhile: try again */
         }
-        if (stale && takeOverLock(path, beforeTakeover)) continue
+        if (stale && atLock(lock => takeOverLock(lock, beforeTakeover))) continue
         if (Date.now() > deadline) throw createError('FILE_LOCKED', `${rel} is busy: another process holds its lock`, 503)
         await new Promise(r => setTimeout(r, LOCK_POLL_MS))
     }
@@ -680,24 +696,31 @@ export async function withFileLock<T>(
             return false // gone
         }
     }
-    const stillHeld = (): boolean => {
-        if (!isOurs(path)) return false
-        try {
-            const now = new Date()
-            utimesSync(path, now, now)
-        } catch {
-            return false
-        }
+    const renew = (lock: string): boolean => {
+        if (!isOurs(lock)) return false
+        const now = new Date()
+        utimesSync(lock, now, now)
         // read again: the lock may have been taken between the first read and the renewal
-        return isOurs(path)
+        return isOurs(lock)
+    }
+    const stillHeld = (): boolean => {
+        try {
+            return atLock(renew)
+        } catch {
+            return false // the lock, or its folder, is gone
+        }
     }
     releaseHeldLocksOnExit()
-    heldLocks.set(path, token)
+    heldLocks.set(path, { token, atLock })
     try {
         return await fn(stillHeld)
     } finally {
-        if (heldLocks.get(path) === token) heldLocks.delete(path)
-        if (isOurs(path)) removeLock(path, isOurs)
+        if (heldLocks.get(path)?.token === token) heldLocks.delete(path)
+        try {
+            atLock(lock => isOurs(lock) && removeLock(lock, isOurs))
+        } catch {
+            /* its folder is gone, and the lock with it */
+        }
     }
 }
 

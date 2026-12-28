@@ -26,6 +26,9 @@ export interface NotePointer {
 const noteSize = (n: MemoryNote) =>
     n.content.length + n.name.length + JSON.stringify(n.frontmatter).length
 
+/** Characters of `text` in the JSON the caller returns: each backslash of a Windows path takes two there. */
+const writtenLength = (text: string) => JSON.stringify(text).length - 2
+
 /** Best match first: notes the ranker scores for the query's keywords, by score, then the rest
  *  (a filter-only query such as `type:person`) by most recently updated. */
 export function orderMatches(notes: MemoryNote[], keywords: string[]): MemoryNote[] {
@@ -78,7 +81,7 @@ export function budgetNotes(
                 description: noteDescription(n).slice(0, 160),
             }
             const size =
-                p.name.length + p.type.length + p.description.length + (opts.pathOf?.(p.name).length ?? 0)
+                p.name.length + p.type.length + p.description.length + writtenLength(opts.pathOf?.(p.name) ?? '')
             if (more.length >= maxPointers || pointerChars + size > pointerBudget) omitted++
             else {
                 more.push(p)
