@@ -15,7 +15,7 @@
     padding: var(--sp-4) var(--sp-5);
 }
 /* The list ModRow subgrids into: box, name (floored at 12ch so short names line up), the few words
-   on what it does (shrinks first, to an ellipsis), the hover [ open ]. As wide as its words, never
+   on what it does (shrinks first, to an ellipsis), the hover `open`. As wide as its words, never
    the pane: a row's switch and its words stay within one glance. */
 .list {
     display: grid;

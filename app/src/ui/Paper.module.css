@@ -1,0 +1,10 @@
+/* app/src/ui/Paper.module.css — the sheet behind the whole window. Sole importer: Paper.tsx.
+   It sits under every box of the page, so it shows wherever nothing paints a ground; the page's colour
+   stays the body's. Nothing here moves or repaints in a scroll: the tile is fixed to the window. */
+.sheet {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: var(--paper-layer);
+}

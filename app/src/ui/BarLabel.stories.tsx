@@ -30,7 +30,12 @@ type Story = StoryObj<typeof meta>
 
 /** One bar, one pinned width. Every tier story renders exactly this, so a difference between two
  *  of them can only be the width. */
-function Bar(props: { width: number }): JSX.Element {
+function Bar(props: {
+    width: number
+    /** Keeps the droppable control's word at every width, so it is wider than the overflow trigger
+     *  and dropping it frees room (ui/barFit.ts drops only for a net saving). */
+    keepWord?: boolean
+}): JSX.Element {
     return (
         <div style={{ width: `${props.width}px`, 'max-width': 'none' }}>
             <ViewBar
@@ -62,7 +67,7 @@ function Bar(props: { width: number }): JSX.Element {
                         data-bar-menu-label="categories"
                         data-testid="drop1-btn"
                     >
-                        <BarLabel long="categories" drop="early" />
+                        <BarLabel long="categories" drop={props.keepWord ? undefined : 'early'} />
                     </IconTextButton>
                 }
                 actions={
@@ -93,19 +98,18 @@ const visibleText = (root: Element, testid: string) =>
         .join('')
 
 /** The twin half of `id` that is actually painted at this width, or null. A one-shot command is a
- *  worded half (`[⚡ today]`) that swaps for a bare icon below its tier. */
+ *  worded half (`⚡ today`) that swaps for a bare icon below its tier. */
 const twinHalf = (root: Element, id: string) =>
     [
         root.querySelector(`[data-testid="${id}"]`),
         root.querySelector(`[data-testid="${id}-icon"]`),
     ].find(shown) ?? null
 
-/** Icon brackets are aria-hidden `[` `]` spans (IconBrackets.tsx), not pseudo-elements. A bare
- *  one-shot icon must paint none: brackets mean ON. */
-const bracketSpans = (el: Element) =>
-    [...el.querySelectorAll('[aria-hidden="true"]')].filter(
-        n => n.textContent === '[' || n.textContent === ']',
-    )
+/** A bare one-shot icon never reads as ON: it is a `normal` button with no painted block. */
+const expectBare = (el: Element) => {
+    expect(el.getAttribute('data-state')).toBe('normal')
+    expect(getComputedStyle(el).getPropertyValue('--btn-fill')).toBe('rgba(0, 0, 0, 0)')
+}
 
 /** The visible half of `id` is the worded one (`full`) or the bare one (`icon`). */
 const halfKind = (root: Element, id: string) =>
@@ -132,14 +136,14 @@ export const EarlyLabelsDropped: Story = {
     play: async ({ canvasElement }) => {
         const r = canvasElement
         expect(visibleText(r, 'drop1-btn')).toBe('')
-        // The one-shot `event` swaps to its bare twin: no word, and no bracketed off-icon.
+        // The one-shot `event` swaps to its bare twin: no word, and no painted block.
         expect(halfKind(r, 'action-btn')).toBe('icon')
-        expect(bracketSpans(twinHalf(r, 'action-btn')!)).toHaveLength(0)
+        expectBare(twinHalf(r, 'action-btn')!)
         expect(visibleText(r, 'abbr-btn')).toBe('month')
         expect(halfKind(r, 'late-btn')).toBe('full')
         // The button squares up rather than keeping text padding around nothing.
         const btn = r.querySelector<HTMLElement>('[data-testid="drop1-btn"]')!
-        // Asserted as behaviour, not a literal width (the bracket pull makes the exact figure a
+        // Asserted as behaviour, not a literal width (the exact figure is a
         // Button concern): the label is not rendered, the text padding is gone, and forcing the label
         // back on would make the button wider. A returning label fails the first check, a returning
         // padding the second; the third proves the collapse is what holds the width down.
@@ -169,21 +173,20 @@ export const LabelsAbbreviated: Story = {
 }
 
 /** TIER 3 — the late word finally goes, and the `data-bar-drop="1"` control leaves with its region
- *  once it genuinely does not fit: a control drops by FIT, not at a fixed width, so the frame is
- *  the width where the lead's rigid part plus the never-dropping action leaves no room for it
- *  (measured: it still fits at 170px, is hidden at 160px). It moves into the [≡] panel, so the bar
- *  stops paying a region gap for a control that is not there. */
+ *  once it genuinely does not fit: a control drops by FIT, not at a fixed width, and only when
+ *  hiding it frees more than the [≡] trigger costs (its word is kept here, so it does). It moves
+ *  into the [≡] panel, so the bar stops paying a region gap for a control that is not there. */
 export const LateLabelAndControlDropped: Story = {
-    render: () => <Bar width={150} />,
+    render: () => <Bar width={150} keepWord />,
     play: async ({ canvasElement }) => {
         const r = canvasElement
         // The fit rule measures after layout (a ResizeObserver), so wait for it to settle.
         await waitFor(() =>
             expect(shown(r.querySelector('[data-testid="drop1-btn"]')), 'drop1 hidden').toBe(false),
         )
-        // `today` swaps to its bare twin: the word is gone and no off-icon brackets are painted.
+        // `today` swaps to its bare twin: the word is gone and no block is painted.
         expect(halfKind(r, 'late-btn')).toBe('icon')
-        expect(bracketSpans(twinHalf(r, 'late-btn')!)).toHaveLength(0)
+        expectBare(twinHalf(r, 'late-btn')!)
         // The region wrapper goes too — otherwise `.vb-trail`'s gap survives its only child.
         expect(shown(r.querySelector('[data-testid="vb-config"]')), 'config region hidden').toBe(false)
         // The dropped control is reachable: [≡] is present.
@@ -226,7 +229,7 @@ export const BelowTheFloor: Story = {
         expect(lead.scrollWidth).toBeGreaterThan(lead.clientWidth)
         // The trailing group is never what scrolls away: + Event stays on screen.
         const action = twinHalf(canvasElement, 'action-btn') as HTMLElement
-        expect(bracketSpans(action)).toHaveLength(0)
+        expectBare(action)
         const bar = canvasElement.querySelector<HTMLElement>('[data-viewbar]')!
         expect(action.getBoundingClientRect().right).toBeLessThanOrEqual(
             bar.getBoundingClientRect().right,

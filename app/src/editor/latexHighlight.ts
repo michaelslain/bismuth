@@ -121,7 +121,7 @@ export function latexTokenDecorations(
 export const latexHighlightTheme = EditorView.theme({
     '.cm-tex-command': { color: 'var(--accent-purple)' }, // \frac, \alpha … (keyword purple)
     '.cm-tex-bracket': { color: 'var(--text-muted)' }, // { } [ ]            (punctuation grey)
-    '.cm-tex-script': { color: 'var(--teal)' }, //  ^ _                  (escape teal)
+    '.cm-tex-script': { color: 'var(--rose)' }, //  ^ _                  (escape rose)
     '.cm-tex-number': { color: 'var(--gold)' }, //  0-9                  (number gold)
     '.cm-tex-comment': { color: 'var(--text-muted)', fontStyle: 'italic' }, // % …  (comment grey)
     // `$` / `$$` delimiters — a dim color that recedes. No `--faint`-equiv color var ships,

@@ -118,12 +118,14 @@ function styles(
             // setting goes down to 0.8 — a ratio below 1 against the type, which would otherwise
             // put a heading's glyphs outside its own line box. Body prose keeps the user's chosen
             // leading whatever it is; a heading is not allowed to overflow.
-            const natural = n <= 2 ? Math.round(size * ts.lhTight) : rule
+            const natural = n <= 2 ? Math.round(size * (ts.lhHeading?.[i] ?? ts.lhTight)) : rule
             const lh = Math.max(natural, Math.ceil(size))
             // h5/h6 earn their smaller size by switching REGISTER rather than merely shrinking: MUTED
             // INK, in lowercase, the same as `.cm-h5`/`.cm-h6` in editor/livePreview.ts, so an export
             // reads like the editor it came from. Drop it and h5 becomes small body text.
-            const extra = n >= 5 ? ` color: ${p.muted};` : ''
+            // A title and a section take the heading face; ### and below stay in the text's.
+            const face = prose && n <= 2 ? ` font-family: ${p.headingFont};` : ''
+            const extra = face + (n >= 5 ? ` color: ${p.muted};` : '')
             return `  h${n} { font-size: ${size}px; font-weight: ${ts.headingWeight[i]}; line-height: ${lh}px; margin: ${rule}px 0 0;${extra} }`
         })
         .join('\n')

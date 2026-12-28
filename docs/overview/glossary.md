@@ -132,7 +132,7 @@ The table lists every term in alphabetical order, with a one-line definition and
 | tab rail | The column of open tabs, with its own toolbar; it sits on the right by default and widens on hover. | [Shell layout](../settings/layout.md) |
 | tag | A label from the `tags` frontmatter key or an inline `#tag`; each tag is a node in the graph. | [Wikilinks and tags](../vault/wikilinks-tags.md) |
 | task | A markdown checkbox line whose dates, priority and recurrence are bracketed fields, such as `[due 2026-09-14]`, or a row of a base in tasks mode. A view whose source is `tasks` lists the checkbox lines; a collection in tasks mode stores its own. | [Task syntax](../tasks/syntax.md) |
-| theme | A named set of colour tokens: `ink`, `paper`, `cathode` and `riso` are built in, and a custom theme is a `.themes/<name>.yaml` file. | [Themes](../settings/themes.md) |
+| theme | A named set of colour tokens: `ink`, `paper`, `cathode`, `riso`, `blueprint` and `chalkboard` are built in, and a custom theme is a `.themes/<name>.yaml` file. | [Themes](../settings/themes.md) |
 | toolbar | The bar on top of a region: every pane, the sidebar, the mini graph and the tab rail has one. A pane's toolbar names what the pane shows and holds its controls. | [Toolbar and commands](../settings/toolbar-commands.md) |
 | top strip | The fixed strip across the top of the window with the wordmark and, on macOS, the window buttons. | [Shell layout](../settings/layout.md) |
 | unsupported file | A file the preview cannot draw, such as `.psd`; its pane offers to open it in the default app. | [Vault structure](../vault/structure.md) |

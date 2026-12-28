@@ -13,8 +13,7 @@
 // nothing in one mode (zoom in text) stays put, disabled, and its tooltip says why; only a tool the
 // FILE can never use is left out.
 //
-// ONE DISTANCE: neighbouring controls sit ~16.5px apart, ink to ink, inside a group and between
-// groups alike. A narrow bar drops a mode's worded command first (5), then the file actions and zoom
+// SPACING: the square blocks inside a group touch, and groups stand --sp-4 apart. A narrow bar drops a mode's worded command first (5), then the file actions and zoom
 // steps (4), then dark and transcribe (3); `fit`, highlight, bookmarks and display never leave.
 // Every way of reading a file is measured with room for the most icons any of them puts before
 // dark (`.steady`), so they all drop the same tools at the same width.
@@ -131,7 +130,7 @@ const ReadingTools: Component<ReadingToolsProps> = props => {
             </div>
             <Show when={props.dark}>
                 {dark => (
-                    <ToolGroup className={styles.dark} data-bar-drop="3" data-bar-menu-label="dark pages">
+                    <ToolGroup data-bar-drop="3" data-bar-menu-label="dark pages">
                         <IconButton
                             icon="Moon"
                             label="dark pages"
@@ -147,8 +146,6 @@ const ReadingTools: Component<ReadingToolsProps> = props => {
             <Show when={props.zoom}>
                 {zoom => (
                     <PdfZoom
-                        wide
-                        class={styles.zoom}
                         menuLabel="page zoom"
                         zoom={() => zoom().zoom()}
                         unavailable={zoom().unavailable?.()}
@@ -169,20 +166,18 @@ const ReadingTools: Component<ReadingToolsProps> = props => {
                 <ToolGroup data-bar-drop="4" data-bar-menu-label="file" data-testid="preview-file-actions">
                     <IconButton
                         icon="ExternalLink"
-                        bracketRoom
                         label="Open in default app"
                         onClick={() => props.onOpenExternal?.(false)}
                     />
                     <IconButton
                         icon="FolderOpen"
-                        bracketRoom
                         label="Reveal in file manager"
                         onClick={() => props.onOpenExternal?.(true)}
                     />
                 </ToolGroup>
             </Show>
             <Show when={props.display}>
-                <ToolGroup className={styles.display}>
+                <ToolGroup>
                     <BarSettings label="display" rows={props.display ?? []} disabled={props.displayDisabled} />
                 </ToolGroup>
             </Show>

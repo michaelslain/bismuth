@@ -280,24 +280,27 @@ void (DEFAULTS satisfies SpineSettings)
 
 // `uiFont`'s and `proseFont`'s valid families live in ONE list, shared with the schema and the token
 // registry (core/src/theme/fontFamilies.ts).
-export { MONO_FONTS, PROSE_FONTS } from '../../core/src/theme/fontFamilies'
+import { MONO_FONTS } from '../../core/src/theme/fontFamilies'
+export { HEADING_FONTS, MONO_FONTS, PROSE_FONTS } from '../../core/src/theme/fontFamilies'
 
 // Font choices → full CSS font stacks. The serifs are the proportional faces for note prose +
-// chat bodies; the five Monaspace variants cover both `uiFont` (chrome + in-note mono) and, as an
+// chat bodies; the mono faces cover both `uiFont` (chrome + in-note mono) and, as an
 // alternative, `proseFont` (an all-mono editor). Each stack leads with the EXACT family its
 // @font-face declares — 'Libron' for the vendored face in global.css, else what its
 // @fontsource package declares — 'Lora Variable' for @fontsource-variable/lora, NOT 'Lora' (that
 // resolves nothing and falls silently through to Georgia; see tokens.css's own warning on the
 // same trap with CMU).
+const mono = (family: string) => `'${family}', ui-monospace, monospace`
 export const FONT_STACKS: Record<string, string> = {
     Libron: "'Libron', Georgia, serif",
+    'Brygada 1918': "'Brygada 1918', Georgia, serif",
+    Besley: "'Besley', Georgia, serif",
+    // Playpen draws the signs and Greek the hand lacks
+    'Shantell Sans': "'Shantell Sans', 'Playpen Sans', ui-rounded, sans-serif",
     'IBM Plex Serif': "'IBM Plex Serif', Georgia, serif",
     Lora: "'Lora Variable', Lora, Georgia, serif",
-    'Monaspace Xenon': "'Monaspace Xenon', ui-monospace, monospace",
-    'Monaspace Neon': "'Monaspace Neon', ui-monospace, monospace",
-    'Monaspace Argon': "'Monaspace Argon', ui-monospace, monospace",
-    'Monaspace Krypton': "'Monaspace Krypton', ui-monospace, monospace",
-    'Monaspace Radon': "'Monaspace Radon', ui-monospace, monospace",
+    'Share Tech Mono': mono('Share Tech Mono'),
+    ...Object.fromEntries(MONO_FONTS.map(f => [f, mono(f)])),
 }
 
 // Optical-size compensation per prose face → --prose-scale (see its comment in global.css's
@@ -307,14 +310,18 @@ export const FONT_STACKS: Record<string, string> = {
 //   Libron         0.97 — ink x-height 531 vs mono 517 at a 1000px em (canvas, the real files)
 //   IBM Plex Serif 1.00 — ink x-height 516 vs mono 517 at a 1000px em (canvas, the real files)
 //   Lora           1.04 — x-height 50.00 vs mono 51.75 at a 100px em (in-browser)
-// A face absent here (the Monaspace variants, as an all-mono prose choice) keeps 1.04, the value
-// every face shared before the scale became per-face.
+//   Brygada 1918, Besley 0.97: their @font-face scales them to Libron's x-height
+//   Shantell Sans  1.00: a hand, drawn at its own size
+// A face absent here (a mono, as an all-mono prose choice) keeps 0.96: as wide as the interface.
 export const PROSE_SCALES: Record<string, number> = {
     Libron: 0.97,
+    'Brygada 1918': 0.97,
+    Besley: 0.97,
+    'Shantell Sans': 1,
     'IBM Plex Serif': 1,
     Lora: 1.04,
 }
-export const DEFAULT_PROSE_SCALE = 1.04
+export const DEFAULT_PROSE_SCALE = 0.96
 
 // Monospace size inside prose, per prose face → --code-scale (code size / prose size; see
 // --code-font-size in global.css's tokens section). Measured as rendered pixels — ink x-height and
@@ -325,13 +332,17 @@ export const DEFAULT_PROSE_SCALE = 1.04
 //                         a fence. Picked by eye between the two.
 //   IBM Plex Serif 0.89 — ink parity: code/prose pangram ink 1.10 at 1.00, 1.00 at 0.89
 //   Lora           0.89 — ink parity: Xenon at 12.5px puts down 733 ink against Lora's 743 at 14.04
-// A face absent here (the Monaspace variants, as an all-mono prose choice) keeps 0.89.
+//   Brygada 1918, Besley 0.95, as Libron, whose size they share; Shantell Sans 0.92
+// A face absent here (a mono, as an all-mono prose choice) keeps 1: notes and code are one size.
 export const CODE_SCALES: Record<string, number> = {
     Libron: 0.95,
+    'Brygada 1918': 0.95,
+    Besley: 0.95,
+    'Shantell Sans': 0.92,
     'IBM Plex Serif': 0.89,
     Lora: 0.89,
 }
-export const DEFAULT_CODE_SCALE = 0.89
+export const DEFAULT_CODE_SCALE = 1
 
 // The fallback accent palette. Categories (graph nodes/clusters/tags, drawing ink
 // swatches, terminal ANSI) normally derive from the selected theme's accentPalette

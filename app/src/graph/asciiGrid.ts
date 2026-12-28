@@ -13,17 +13,35 @@
 
 import { clamp, clamp01 } from '../math'
 
-/** Cell metrics at --fs-ui (11.5px Monaspace Xenon) — global.css's `asciiGraph.css` section
- *  --cell-w / --cell-h. CELL_W is the font's own advance width at that size; CELL_H is the app's
- *  unified row unit (--row-h, owned by global.css's `ui/ui.css` section — same rhythm the sidebar
- *  tree/tabs/tables use), NOT derived from the font metric.
- *  Both the main field and the sidebar mini-graph draw on this one cell — there is no denser variant
- *  any more (killed with setDense; see AsciiGraphRenderer). Fallbacks only: the renderer reads the
- *  live --cell-h/--row-h off the host at runtime, these are just the pre-mount / test defaults. */
+/** The graph's cell and letter when the theme projects no cell of its own. CELL_W is the design's cell
+ *  and is NARROWER than the letter: every theme's mono is MONO_ADVANCE_EM wide, 7.13px at FONT_PX, and
+ *  the renderer tracks it back onto 6.3px with letterSpacing. CELL_H is the app's row unit (--row-h,
+ *  global.css), not derived from the font; the renderer reads the live --cell-h. */
 export const CELL_W = 6.3
 export const CELL_H = 18
 /** Font size that goes WITH the cell pair above. Change one, change the other, or the drawing shears. */
 export const FONT_PX = 11.5
+/** A letter's advance in em, in every mono face a theme brings. */
+export const MONO_ADVANCE_EM = 0.62
+/** The furthest a compact pane shrinks a theme that sets its own cell: it has one size of letter. */
+export const OWN_CELL_MIN_SCALE = 0.8
+
+/**
+ * The letter and cell the graph is typed in, before the compact-pane shrink. `ownCellW` is the theme's
+ * --cell-w where it is a plain length (blueprint and chalkboard: 8px), else NaN; `advanceEm` is the
+ * face's measured advance. A theme with its own cell gets the size at which one letter fills one cell.
+ * Any other keeps CELL_W and FONT_PX, and a face wider than MONO_ADVANCE_EM shrinks until its letters
+ * crowd the cell no more than the designed faces do. Neither reads --fs-ui: `appearance.uiFontSize`
+ * sizes the chrome, not the graph.
+ */
+export function gridFont(
+    ownCellW: number,
+    advanceEm: number,
+): { fontPx: number; cellW: number } {
+    const em = advanceEm > 0 ? advanceEm : MONO_ADVANCE_EM
+    if (ownCellW > 0) return { fontPx: ownCellW / em, cellW: ownCellW }
+    return { fontPx: FONT_PX * Math.min(1, MONO_ADVANCE_EM / em), cellW: CELL_W }
+}
 
 /** The field's inset, matching the reference card (GraphField.tsx uses the same numbers). */
 export const PAD_X = 8

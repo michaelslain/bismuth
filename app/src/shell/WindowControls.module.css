@@ -1,5 +1,5 @@
 /* WindowControls.module.css — scoped chrome for shell/WindowControls.tsx. Class names here are
    HASHED at build time: reachable only through the imported `styles` object. The buttons are the
    shared button family (TextButton `-` `+` and CloseButton), so they carry their own ink, hover and
-   bracket pull-in; this row only spaces them the family's `--sp-4`, ink to ink. */
+   block; this row only spaces them the family's `--sp-4`. */
 .win-controls { display: flex; align-items: center; gap: var(--sp-4); }

@@ -62,7 +62,7 @@ import type { DaemonSnapshot } from '../../../core/src/daemonGraph'
 import type { RunView } from '../../../core/src/daemonRuns/types'
 import type { DaemonPage } from '../../../core/src/daemonPages'
 import type { ActivityEvent } from '../../../core/src/daemonActivity'
-import { EXAMPLE_THEMES_FEED } from './_themeFixtures'
+import { STORYBOOK_THEMES_FEED } from './_awkwardTheme'
 import { SAVED_ERRORS } from '../feedback/_feedbackFixtures'
 import type { FeedbackError, FeedbackPayload } from '../../../core/src/feedbackContract'
 
@@ -808,7 +808,7 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
             }
             if (pathname === '/daemon/logs')
                 return structuredClone(liveLog()) as unknown as T
-            if (pathname === '/themes') return EXAMPLE_THEMES_FEED as unknown as T
+            if (pathname === '/themes') return STORYBOOK_THEMES_FEED as unknown as T
             if (pathname === '/graph') {
                 return (seed.graph ?? { nodes: [], edges: [] }) as unknown as T
             }

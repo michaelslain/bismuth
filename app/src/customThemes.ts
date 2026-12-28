@@ -8,7 +8,7 @@ import { api } from './api'
 import { sleep } from './debounce'
 import { customOverrideMap, customTokenMap, isThemePath } from '../../core/src/theme/customTheme'
 import type { ThemesFeed } from '../../core/src/theme/customTheme'
-import type { ColorTokens } from '../../core/src/theme/tokens'
+import type { ColorTokens, ThemeName } from '../../core/src/theme/tokens'
 import type { TokenMap } from '../../core/src/theme/designTokens'
 
 const EMPTY: ThemesFeed = { themes: [], invalid: [] }
@@ -43,6 +43,10 @@ export const customThemes: Accessor<Readonly<Record<string, ColorTokens>>> = () 
     }
     return cachedMap
 }
+
+/** name -> the built-in theme it extends, whose look (fonts, lines, paper) it wears. */
+export const customThemeBases = (): Readonly<Record<string, ThemeName>> =>
+    Object.fromEntries(feed().themes.map(t => [t.name, t.extends]))
 
 /** name -> the theme's non-field token overrides, projected straight onto :root. Cached per feed
  *  object like `customThemes`. */

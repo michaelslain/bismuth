@@ -712,7 +712,7 @@ const ChatTranscript: Component<ChatTranscriptProps> = props => {
                 </Show>
                 {/* Floating "Reply" on an active text selection inside a bubble. onMouseDown +
                     preventDefault keeps the selection alive so onReply quotes it before it collapses.
-                    The Popover is its surface: the bracket register paints no fill, and this floats
+                    The Popover is its surface: a button paints only its own block, and this floats
                     over the prose above the selection. It is portalled to <body>: every pane is
                     `contain: strict` (PaneLeaf.module.css), which makes the pane the containing block
                     of a `position: fixed` descendant, so viewport coordinates placed inside the pane

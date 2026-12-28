@@ -43,10 +43,10 @@ export function vegaConfig(i: DiagramInks, layout: PlotLayout): Record<string, u
         titleFontSize: size,
         titleFontWeight: 'normal',
     }
-    const [teal] = i.ramp
-    const rose = i.ramp[5]
+    const [green] = i.ramp
+    const rose = i.ramp[4]
     // Light to strong on either ground: the low end is a fill step of the theme.
-    const sequential = [i.surface2, teal]
+    const sequential = [i.surface2, green]
     return {
         background: 'transparent',
         // Flush with the text column on the left; the other sides hold what vega does not measure:
@@ -83,7 +83,7 @@ export function vegaConfig(i: DiagramInks, layout: PlotLayout): Record<string, u
             subtitleFont: i.font,
             subtitleFontSize: size,
         },
-        mark: { color: teal },
+        mark: { color: green },
         line: { strokeWidth: 1.5 },
         point: { filled: true, opacity: 0.85 },
         rule: { color: i.muted },
@@ -97,7 +97,7 @@ export function vegaConfig(i: DiagramInks, layout: PlotLayout): Record<string, u
             ordinal: sequential,
             ramp: sequential,
             heatmap: sequential,
-            diverging: [rose, i.surface2, teal],
+            diverging: [rose, i.surface2, green],
         },
     }
 }

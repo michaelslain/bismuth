@@ -209,7 +209,7 @@ const ChatHistoryPanel: Component<ChatHistoryPanelProps> = props => {
                 props.history.restoreChats(ids),
             )
     }
-    /** A row's hover `[x]`. */
+    /** A row's hover `x`. */
     const deleteProps = (sessionId: string) => ({
         onDelete: () => void removeChats({ sessionIds: [sessionId] }),
     })
@@ -319,7 +319,7 @@ const ChatHistoryPanel: Component<ChatHistoryPanelProps> = props => {
                     <Show when={!narrow()}>
                         {scope()}
                         {/* `//` splits the filter from the command, as in the chat controls row —
-                            without it `[all] [new chat]` read as one bracket run. */}
+                            without it `all` and `new chat` read as one run. */}
                         <Show when={props.onNewChat}>
                             <Text
                                 as="span"

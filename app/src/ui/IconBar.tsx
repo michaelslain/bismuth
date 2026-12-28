@@ -6,20 +6,20 @@ import iconSize from './iconSize'
 import styles from './IconBar.module.css'
 
 // The unified icon-toolbar primitive (toolbar-iconbar plan). The icon toolbars that share one
-// bracket spacing, button box, glyph size and band height compose this instead of bespoke layout
+// spacing, button box, glyph size and band height compose this instead of bespoke layout
 // CSS: the sidebar row, the tab-rail action row, the mini-graph mode switcher, the kanban column
 // header and the flashcards bar (five files today; other icon rows still hand-write their own
 // flex and are being moved onto `bare` below). It reaches its `IconButton` children through Solid
 // context only (never a class selector or `:global()`) — see iconBarContext.ts and
-// Button.module.css's `--iconbar-*` reads.
+// Button.module.css's `--iconbar-box` read.
 //
-// `bare` is the plain run of icon buttons: just the `--bar-icon-gap` between them. It sets no
-// role="toolbar", takes no label, and forces no icon size or button box on its children, so a row
-// that only wanted `display: flex; gap` composes this instead of writing the pair by hand.
+// `bare` is the plain run of icon buttons: their square blocks touch. It sets no role="toolbar",
+// takes no label, and forces no icon size or button box on its children, so a row that only wanted
+// `display: flex` composes this instead of writing it by hand.
 type IconBarCommon = {
     children: JSX.Element
-    /** 'row' (default): one flex line, var(--sp-1) between buttons (var(--bar-icon-gap) when `bare`).
-     *  'wrap': wraps onto more lines, centred, zero row gap (the collapsed tab rail's stacked icons). */
+    /** 'row' (default): one flex line, the buttons' square blocks touching.
+     *  'wrap': wraps onto more lines, centred, --sp-1 between lines (the collapsed tab rail's stacked icons). */
     layout?: 'row' | 'wrap'
     /** 'row' (default) | 'column' — stack the buttons vertically at the same gap (a map's zoom
      *  controls). A toolbar in a column also reports aria-orientation="vertical". Wins over
@@ -56,10 +56,6 @@ export type IconBarProps = (
     >
 
 const IconBar: Component<IconBarProps> = props => {
-    // `style` is destructured out (not left in `rest`) so a caller-supplied style object merges
-    // with `--iconbar-glyph` instead of a later `{...rest}` spread silently replacing the whole
-    // style attribute and losing it — Solid's JSX applies attributes in the order written, and a
-    // plain object spread would win over the explicit `style` above it.
     const [local, rest] = splitProps(props, [
         'children',
         'label',
@@ -72,18 +68,8 @@ const IconBar: Component<IconBarProps> = props => {
         'bandInset',
         'bandPadBlock',
         'class',
-        'style',
     ])
     const glyph = () => local.iconSize ?? iconSize()
-    const style = (): JSX.CSSProperties | string | undefined => {
-        if (local.bare) return local.style
-        const vars = { '--iconbar-glyph': `${glyph()}px` }
-        if (!local.style) return vars
-        if (typeof local.style === 'string') {
-            return `${local.style};--iconbar-glyph:${glyph()}px`
-        }
-        return { ...local.style, ...vars }
-    }
     // A bare bar publishes no context, so its IconButtons keep their standalone size and box.
     const column = () => local.direction === 'column'
     return (
@@ -110,7 +96,6 @@ const IconBar: Component<IconBarProps> = props => {
                 ]
                     .filter(Boolean)
                     .join(' ')}
-                style={style()}
                 {...rest}
             >
                 {local.children}

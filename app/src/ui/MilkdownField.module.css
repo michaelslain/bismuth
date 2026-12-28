@@ -62,8 +62,8 @@
 /* The SHARED content heading ramp (--fs-h1..h6 / --fw-h1..h6, global.css's tokens section), never
    em multipliers: the ramp's invariant (a heading is never smaller than the prose it heads) is
    unrepresentable in units relative to an inherited size. */
-.wysiwyg :global(.bismuth-doc-milkdown h1) { font-size: var(--fs-h1); font-weight: var(--fw-h1); line-height: var(--lh-tight); margin: var(--sp-3) 0; }
-.wysiwyg :global(.bismuth-doc-milkdown h2) { font-size: var(--fs-h2); font-weight: var(--fw-h2); line-height: var(--lh-tight); margin: var(--sp-3) 0; }
+.wysiwyg :global(.bismuth-doc-milkdown h1) { font-family: var(--heading-font); font-size: var(--fs-h1); font-weight: var(--fw-h1); line-height: var(--lh-h1); margin: var(--sp-3) 0; }
+.wysiwyg :global(.bismuth-doc-milkdown h2) { font-family: var(--heading-font); font-size: var(--fs-h2); font-weight: var(--fw-h2); line-height: var(--lh-h2); margin: var(--sp-3) 0; }
 .wysiwyg :global(.bismuth-doc-milkdown h3) { font-size: var(--fs-h3); font-weight: var(--fw-h3); line-height: var(--lh-tight); margin: var(--sp-3) 0 var(--sp-2); }
 .wysiwyg :global(.bismuth-doc-milkdown h4) { font-size: var(--fs-h4); font-weight: var(--fw-h4); line-height: var(--lh-tight); margin: var(--sp-3) 0 var(--sp-2); }
 .wysiwyg :global(.bismuth-doc-milkdown h5) { font-size: var(--fs-h5); font-weight: var(--fw-h5); line-height: var(--lh-tight); margin: var(--sp-3) 0 var(--sp-2); }

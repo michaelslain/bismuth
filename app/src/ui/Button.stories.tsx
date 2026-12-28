@@ -1,12 +1,12 @@
 // Visual spec for the base <Button> + buttonClass() variant matrix.
 //
 // Two kinds (see buttonClass.ts):
-//   • kind  — "text" (the bracket look — "[ label ]", lowercase, one size, the default) |
-//             "icon" (borderless icon button)
+//   • kind  — "text" (a quiet painted block, lowercase, one size, the default) |
+//             "icon" (a square block that is always there)
 //   • state — "normal" (standalone) | "unselected" (toggle member, off) | "selected" (toggle member, on)
 //   • size  — ignored for "text" (one size); "icon" takes "sm" | "md" | "lg" (md is the default)
 //   • danger — orthogonal destructive tone, layerable on any state
-//   • primary — orthogonal: accent + bold, no box, the view's one emphasized action
+//   • primary — orthogonal: filled with the accent, the view's one confirming action
 //
 // Button also renders `data-state` on its root (defaulting to `'normal'` when `state` is unset) —
 // the runtime hook outside stylesheets select on (`.x[data-state="selected"]`) instead of reaching
@@ -64,9 +64,10 @@ function Stack(props: { children: JSX.Element }) {
 /** Fully controllable single button. */
 export const Playground: Story = {}
 
-/** Text button (the bracket register) — the three selection states plus the danger tone. Every
- *  state renders `[ label ]` unconditionally now — there is no opt-in `bracket` prop and no
- *  size variance (the old `Bracket`/`TextSizes` stories collapse into this one). */
+/** Text button, at rest: the quiet block (`normal`), no fill (`unselected`), the accent tint
+ *  (`selected`), the danger tint, and no fill in faint ink (disabled). HOVER (not reachable from a
+ *  play, which cannot set `:hover`): the block darkens, an unselected one gains it, `danger` and
+ *  `primary` deepen their own fill. */
 export const TextStates: Story = {
     render: () => (
         <Row label="text // states">
@@ -87,9 +88,23 @@ export const TextStates: Story = {
             </Button>
         </Row>
     ),
+    play: ({ canvasElement }) => {
+        const [normal, unselected, selected, danger, disabled] = [
+            ...canvasElement.querySelectorAll('button'),
+        ]
+        const colour = (css: string) => resolved(canvasElement, css)
+        expect(fill(normal!)).toBe(colour('var(--btn-bg)'))
+        expect(fill(unselected!)).toBe(colour('transparent'))
+        expect(fill(selected!)).toBe(colour('var(--btn-bg-on)'))
+        expect(getComputedStyle(selected!).color).toBe(colour('var(--accent)'))
+        expect(getComputedStyle(danger!).color).toBe(colour('var(--danger)'))
+        expect(fill(danger!)).not.toBe(colour('transparent'))
+        expect(fill(disabled!)).toBe(colour('transparent'))
+    },
 }
 
-/** Primary — accent + bold, no box, the view's one emphasized action. Max one per view. */
+/** Primary — the accent fill with --on-accent ink, the view's one confirming action. Max one per
+ *  view. */
 export const TextPrimary: Story = {
     render: () => (
         <Row label="text // primary">
@@ -101,6 +116,11 @@ export const TextPrimary: Story = {
             </Button>
         </Row>
     ),
+    play: ({ canvasElement }) => {
+        const save = canvasElement.querySelector('button[data-primary]')!
+        expect(fill(save)).toBe(resolved(canvasElement, 'var(--accent)'))
+        expect(getComputedStyle(save).color).toBe(resolved(canvasElement, 'var(--on-accent)'))
+    },
 }
 
 /** A text button with a leading icon (Button's own `.label` gap handles spacing). */
@@ -123,8 +143,9 @@ export const TextWithIcon: Story = {
     ),
 }
 
-/** Icon button — borderless; state changes ink and brackets, never opacity (normal = bare glyph,
- *  unselected = muted ink, selected = accent ink with its brackets drawn). */
+/** Icon button: a square block that is always there, so nothing moves. At rest it is unpainted
+ *  (normal = --fg glyph, unselected = muted); HOVER paints the quiet block; `selected` is the accent
+ *  tint and accent glyph. */
 export const IconStates: Story = {
     render: () => (
         <Row label="icon // states">
@@ -145,6 +166,19 @@ export const IconStates: Story = {
             </Button>
         </Row>
     ),
+    play: ({ canvasElement }) => {
+        const colour = (css: string) => resolved(canvasElement, css)
+        const by = (title: string) => canvasElement.querySelector(`button[title="${title}"]`)!
+        for (const title of ['normal', 'unselected', 'disabled']) {
+            expect(fill(by(title))).toBe(colour('transparent'))
+        }
+        expect(fill(by('selected'))).toBe(colour('var(--btn-bg-on)'))
+        const widths = [...canvasElement.querySelectorAll('button')].map(
+            b => b.getBoundingClientRect().width,
+        )
+        for (const w of widths) expect(w).toBe(widths[0])
+        expect(widths[0]).toBeGreaterThanOrEqual(24)
+    },
 }
 
 /** Sizes (mirrors IconButton.stories.tsx's `Sizes` — `size` is ignored for `kind="text"`, so this
@@ -181,46 +215,38 @@ export const Sizes: Story = {
 // `--faint` itself (never a stand-in), and that nothing dims by opacity, so a regression in source
 // order fails here rather than looking fine.
 
-/** What `--faint` resolves to on an element in this frame, as a computed colour. Never a
+/** What a colour expression resolves to on an element in this frame, as a computed colour. Never a
  *  hardcoded stand-in. */
-function resolvedFaint(host: Element) {
+function resolved(host: Element, css: string) {
     const probe = document.createElement('span')
-    probe.style.color = 'var(--faint)'
+    probe.style.color = css
     host.appendChild(probe)
     const value = getComputedStyle(probe).color
     probe.remove()
     return value
 }
 
+/** The colour a button's block is painted in (Button.module.css `--btn-fill`, a registered
+ *  <color>, so it computes to a colour). */
+const fill = (el: Element) => getComputedStyle(el).getPropertyValue('--btn-fill')
+
 /** The disabled button in `canvasElement` is `--faint` ink alone (full opacity: a dimmed --faint
- *  falls under the 3:1 floor), brackets included; its enabled twin is NOT faint (so the assertion
+ *  falls under the 3:1 floor) with no block; its enabled twin is NOT faint (so the assertion
  *  cannot pass vacuously). */
-function expectDisabledRecipe(canvasElement: HTMLElement, minBracketSpans = 0) {
-    const faint = resolvedFaint(canvasElement)
+function expectDisabledRecipe(canvasElement: HTMLElement) {
+    const faint = resolved(canvasElement, 'var(--faint)')
     const off = canvasElement.querySelector<HTMLButtonElement>('button:disabled')!
     const on = canvasElement.querySelector<HTMLButtonElement>(
         'button:not(:disabled)',
     )!
     expect(getComputedStyle(off).color).toBe(faint)
     expect(getComputedStyle(off).opacity).toBe('1')
+    expect(fill(off)).toBe(resolved(canvasElement, 'transparent'))
     expect(getComputedStyle(on).color).not.toBe(faint)
     expect(getComputedStyle(on).opacity).toBe('1')
-    for (const part of ['::before', '::after']) {
-        if (getComputedStyle(off, part).content !== 'none') {
-            expect(getComputedStyle(off, part).color).toBe(faint)
-        }
-    }
-    let spans = 0
-    for (const b of off.querySelectorAll<HTMLElement>('[aria-hidden="true"]')) {
-        if (/^[[\]]$/.test(b.textContent ?? '')) {
-            spans++
-            expect(getComputedStyle(b).color).toBe(faint)
-        }
-    }
-    expect(spans).toBeGreaterThanOrEqual(minBracketSpans)
 }
 
-/** Disabled + selected: faint, not accent — and its brackets (drawn when selected) go faint too. */
+/** Disabled + selected: faint, not accent, and no tint. */
 export const IconDisabledSelected: Story = {
     render: () => (
         <Row label="icon // selected, enabled then disabled">
@@ -232,7 +258,7 @@ export const IconDisabledSelected: Story = {
             </Button>
         </Row>
     ),
-    play: ({ canvasElement }) => expectDisabledRecipe(canvasElement, 2),
+    play: ({ canvasElement }) => expectDisabledRecipe(canvasElement),
 }
 
 /** Disabled + unselected: faint ink — a visible step below an enabled muted one. */
@@ -286,7 +312,7 @@ export const IconDisabledNormal: Story = {
         </Row>
     ),
     play: ({ canvasElement }) => {
-        const faint = resolvedFaint(canvasElement)
+        const faint = resolved(canvasElement, 'var(--faint)')
         const buttons = [...canvasElement.querySelectorAll('button:disabled')]
         expect(buttons.length).toBe(2)
         for (const b of buttons) {
@@ -319,7 +345,7 @@ export const TextDisabledVariants: Story = {
         </Row>
     ),
     play: ({ canvasElement }) => {
-        const faint = resolvedFaint(canvasElement)
+        const faint = resolved(canvasElement, 'var(--faint)')
         const buttons = [...canvasElement.querySelectorAll('button:disabled')]
         expect(buttons.length).toBe(5)
         for (const b of buttons) {
@@ -329,7 +355,7 @@ export const TextDisabledVariants: Story = {
     },
 }
 
-/** `primary` and `selected` are both bold accent; primary alone carries a rest-state underline. */
+/** `primary` is a solid accent fill; `selected` is its tint with accent ink. */
 export const PrimaryVsSelected: Story = {
     render: () => (
         <Row label="text // selected beside primary">
@@ -342,12 +368,11 @@ export const PrimaryVsSelected: Story = {
         </Row>
     ),
     play: ({ canvasElement }) => {
-        const label = (sel: string) =>
-            getComputedStyle(
-                canvasElement.querySelector(`${sel} > span`)!,
-            ).textDecorationLine
-        expect(label('button[data-primary]')).toBe('underline')
-        expect(label('button[data-state="selected"]')).toBe('none')
+        const primary = canvasElement.querySelector('button[data-primary]')!
+        const selected = canvasElement.querySelector('button[data-state="selected"]')!
+        expect(fill(primary)).not.toBe(fill(selected))
+        expect(getComputedStyle(primary).color).not.toBe(getComputedStyle(selected).color)
+        expect(getComputedStyle(primary.querySelector(':scope > span')!).textDecorationLine).toBe('none')
     },
 }
 

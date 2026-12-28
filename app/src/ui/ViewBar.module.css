@@ -35,73 +35,25 @@
    retuning the bar rhythm meant finding and editing two different expressions that happened to
    match. They are one token now: change --h-band in global.css's `styles/tokens.css` section and
    all three move. */
-/* ── Icon rhythm inside a BAR ──────────────────────────────────────────────────────────────────
-   Every toolbar's icons sit at the same glyph-to-glyph distance as the file tree's row contents
-   (--sp-3, 6px), so the chrome reads as one rhythm instead of each bar picking its own.
-   THE GAP WAS NEVER THE MAIN TERM. A 24px icon box around a 12px glyph leaves 6px of padding a
-   side, so two icons sat 12px apart even at gap:0 — twice the row rhythm. The box has to shrink:
-   18px box = 3px a side, and with the bar's gap at 0 that lands exactly on 6px.
+/* ── Spacing inside a BAR ──────────────────────────────────────────────────────────────────────
+   A button is a painted block, so the block is the spacing: icons side by side touch (a 24px block
+   around a 12px glyph leaves the air), and worded blocks sit --bar-icon-gap apart. The token is read
+   from global.css because only `.viewbar` is a rule of this module: the sidebar and tab-rail rows
+   get theirs from ui/IconBar.
 
-   WHY THE TWO TOKENS EXIST INSTEAD OF ONE RULE HERE. Only `.viewbar` is a real global class (its
-   literal is written by ui/ViewBar.tsx). `.top-strip` is a CSS module class — a rule naming it in
-   this global file hashes to nothing and matches zero elements, silently, which is exactly the
-   trap CLAUDE.md documents. So it reads the value from here; the sidebar and tab-rail rows get
-   theirs from ui/IconBar.
-
-   TRADEOFF, recorded on purpose: 18px is under WCAG 2.5.8's 24px target minimum, and at gap:0 the
-   centres are 18px apart so the criterion's SPACING exception does not rescue it either. These are
-   mouse-first toolzones and matching the rhythm was an explicit request, but it IS a regression
-   from the 24px targets set earlier the same day — do not copy this box onto a touch surface.
-   TEXT buttons are untouched: they carry their own horizontal padding, which keeps labels apart at
-   gap:0 without needing one.
-
-   THE CRUMB IS THE ONE THING WITH NO PADDING OF ITS OWN, and gap:0 therefore ran it flush into
-   whatever followed it — the calendar's Today button, the graph's mode switcher, the chat's
-   provider picker. Every view bar in the app showed its own title touching its first control. The
-   separation is now `.vb-lead`'s own gap, which is BETWEEN REGIONS rather than on the crumb, so the
-   icon rhythm above is untouched: a bar whose crumb is followed by an icon run still measures 6px
-   glyph to glyph, and the old `.crumb { margin-right }` + `:has(+ .vbar-sp) { margin-right: 0 }`
-   pair — a margin and the rule that cancelled it — is gone with the spacer that motivated it.
-   STILL `.viewbar .crumb`, never `> .crumb`, and more so than before: the crumb now sits two levels
-   down (`.vb-lead > .vb-identity > .crumb`), three in the graph, which wraps it in a
-   `.graph-vb-wide` span. A child combinator would match nothing at all. */
-/* --bar-icon-gap / --bar-icon-size / --bar-crumb-gap MOVED to styles/tokens.css 2026-09-12 (CSS
-   modules migration Task 7) — a token, not chrome, regardless of currently having only this
-   file's own viewbar section as a reader. Values unchanged. */
-/* Button's `kind="icon"` + `size="sm"` combination is read via its `data-kind`/`data-size` hooks
-   (ds-bridges Task 1: Button.module.css's `.btn--icon`/`.btn--sm` are hashed locals now, not bare
-   global literals, so a bar reaching them by class name would match nothing), so a bar's icon
-   buttons inherit the bar's own icon-rhythm box. `.viewbar` itself needs no `:global()`: it is a
-   real hashed local, matched here inside its own module, and neither does the attribute selector —
-   CSS Modules only ever hashes class tokens.
-   `--iconbar-width` (toolbar-iconbar): an enclosing ui/IconBar sets it to `auto`, so a bracketed
-   IconBar button inside a bar (the mini-graph mode switcher, in the `facet` slot) grows to fit
-   `[` + glyph + `]` instead of being pinned to this 18px square — pinned, the brackets overflowed
-   the box both ways (it centres its content), overlapping each other and clipping the first `[`
-   against `.vb-lead`'s overflow edge. Unset everywhere else, so every other bar is unchanged. */
-/* `min-width`, not `width` (one-button Task 1, same reasoning as Button.module.css's own
-   `.btn--icon.btn--sm` comment): the icon now sits between `[`/`]` bracket glyphs, which are wider
-   than the bare 18px square this rule used to pin, so a fixed `width` clipped the brackets. */
-.viewbar [data-kind="icon"][data-size="sm"] { min-width: var(--iconbar-width, var(--bar-icon-size)); height: var(--bar-icon-size); }
-/* ONE BRACKET SIZE PER BAR (one-button fix). Outside a bar an IconButton draws its `[`/`]` at
-   --fs-body-lg with an --sp-2/--sp-1 collar, so `[<]` measured 37px and `[⚙]` 33px, while a text
-   button beside it draws its brackets at --fs-ui with no collar and an IconTextButton collapsed to
-   `[▣]` measured 25px. Three widths for one mark, in one row — and the 12px each icon button spent on
-   collar and oversized glyphs is what pushed the calendar bar's crumb and date into ellipsis at every
-   narrow tier. Inside a bar every bracketed icon now matches the text register: --fs-ui brackets,
-   no collar, so a collapsed `[▣ word]` and an `[▣]` IconButton are the same width. `button` in the
-   selector out-specifies Button.module.css's `.btn--icon.btn--sm` (two classes) whatever the load
-   order. The svg is sized by its own inline width, so only the brackets shrink. */
-/* ...EXCEPT an IconBar hosted in a bar slot (icon-brackets): an IconBar's buttons render the same
-   wherever the bar sits, so the mini-graph mode switcher in the `facet` slot matches the sidebar and
-   tab-rail toolbars (same glyph size) instead of being shrunk to this bar's register. IconBar sets
-   `--iconbar-glyph` inline on its root, inherited; outside an IconBar it is unset and the fallback
-   is this rule's own value, so every other bar is unchanged. */
-.viewbar button[data-kind="icon"] { padding: 0; font-size: var(--iconbar-glyph, var(--fs-ui)); }
+   THE CRUMB IS THE ONE THING WITH NO PADDING OF ITS OWN, so gap:0 would run it flush into the
+   first control. The separation is `.vb-lead`'s own gap, which is BETWEEN REGIONS rather than on
+   the crumb.
+   STILL `.viewbar .crumb`, never `> .crumb`: the crumb sits two levels down
+   (`.vb-lead > .vb-identity > .crumb`), three in the graph, which wraps it in a `.graph-vb-wide`
+   span. A child combinator would match nothing at all. */
+/* A bar's icon buttons keep Button's own box, --h-control square, so an icon's block and a worded
+   block beside it are one height. An IconBar hosted in a slot (the mini-graph mode switcher) sets
+   its own box through `--iconbar-box`. */
 /* `column-gap` (one-button fix): space-between only separates the two groups while there is slack.
-   A bar filled to its width put the lead's last bracket flush against the trail's first — the
-   calendar's `[d][+]` — so the two groups keep the same --sp-4 every sibling pair of bracket
-   buttons keeps, even when nothing is left over. */
+   A bar filled to its width puts the lead's last block flush against the trail's first, so the two
+   groups keep the same --sp-4 every sibling pair of worded blocks keeps, even when nothing is left
+   over. */
 /* Two flex groups, space-between. `.vb-lead` is the ONLY flexible child, which is what makes the
    old two-`flex:1`-siblings hazard unexpressable. `container-type: inline-size` + `container-name`
    are what the collapse ladder further down queries — see GraphView.module.css's header for why
@@ -118,8 +70,11 @@
 .vb-lead { display: flex; align-items: center; gap: var(--bar-crumb-gap); flex: 1 1 auto; min-width: 0; }
 .vb-trail { display: flex; align-items: center; gap: var(--bar-crumb-gap); flex: 0 0 auto; }
 .vb-identity, .vb-locus, .vb-facet, .vb-readouts, .vb-config, .vb-actions { display: flex; align-items: center; gap: var(--bar-icon-gap); min-width: 0; }
+/* Icons side by side touch: their square blocks are the spacing. A worded block keeps the region's
+   gap on both sides. */
+.vbRegion > [data-kind='icon'] + [data-kind='icon'] { margin-inline-start: calc(-1 * var(--bar-icon-gap)); }
 /* A SQUEEZED LEAD GIVES FROM THE LOCUS, NEVER THE FACET. The fit drop (below) moves a droppable
-   locus into [≡] before the lead runs out of room; this is what holds when the lead is squeezed
+   locus into ≡ before the lead runs out of room; this is what holds when the lead is squeezed
    anyway. The facet's toggle cannot shrink, so a shrinking facet region only let its buttons
    spill out of their box; rigid, the space comes from the locus. And a droppable locus element
    (the export pane's source path) shrinks to its Readout's ellipsis rather than holding its
@@ -213,7 +168,7 @@
    goes. ui/ViewBar.tsx measures the bar and ui/barFit.ts (`dropsToFit`) picks the levels to hide:
    5 first, then 4, 3, 2, 1, cumulatively, only when what is left would not otherwise fit. ViewBar sets
    `data-bar-hidden` on every element (and on a trail region left holding only hidden elements) and
-   the one rule below hides it. A hidden element is reachable through the [≡] panel (ui/BarOverflow),
+   the one rule below hides it. A hidden element is reachable through the ≡ panel (ui/BarOverflow),
    which appears only while something is hidden. The number is an ORDER, not a width: 5 is the first
    control a bar is willing to lose, 1 the last. An unmarked element never drops.
 
@@ -228,16 +183,11 @@
 /* THE ONE HIDING RULE for the fit-driven drop. Scoped to the bar, so an element ViewBar moved into
    the overflow panel (outside `.viewbar`) shows. */
 .viewbar [data-bar-hidden] { display: none !important; }
-/* ── RE-MEASURED FOR BRACKETS, 2026-09-24 (one-button fix) — the calendar day bar, content box ──
-   Every control now carries `[`/`]` and every sibling pair sits --sp-4 apart, so the table above
-   (taken against bare glyphs at a 0px gap) under-states each state by 60-100px. The word and floor
-   tiers were NOT moved — the chat bar shares them and the calendar's Narrow* stories pin which
-   state each width is in. Instead the calendar sheds more per tier: TODAY is a BarTwin (drop="late"), worded `[today]`
-   above the 480px late tier and the bare Calendar icon below it, so it never leaves the bar; the
-   late tier also drops the crumb's icon and
-   tightens the region seams. Measured, container widths:
-       584 (Narrow620)   today word + categories + short date/views     575 needed
-       444 (Narrow480)   + categories gone                               433 needed */
+/* ── The word tiers ────────────────────────────────────────────────────────────────────────────
+   The chat bar and the calendar bar share these widths, and the calendar's Narrow* stories pin
+   which state each width is in. The calendar sheds more per tier: TODAY is a BarTwin (drop="late"),
+   worded `today` above the 480px late tier and the bare Calendar icon below it, so it never leaves
+   the bar; the late tier also drops the crumb's icon and tightens the region seams. */
 @container viewbar (max-width: 800px) {
   /* WORDS, EARLY — the early words go. Every button that loses one keeps an icon that already names it and a
         `title`, so the label was a convenience rather than the only signal — and it squares up
@@ -249,11 +199,8 @@
      `> `. No extra rule is needed to close the gap `.textLabel`'s own `gap` would otherwise leave:
      `gap` only spaces RENDERED flex children, and hiding the label leaves the icon as the sole
      visible child. */
-  /* NO fixed `width` on the Button-family half (one-button fix): a collapsed IconTextButton is
-     `[` + glyph + `]`, 22.28px at --fs-ui (measured in ui-barlabel--early-labels-dropped, after the text-button bracket pull), and a fixed `width: var(--h-control)` (24px, sized for a
-     bare glyph) clipped the brackets by a pixel and made the collapsed control a different width from
-     the `[▣]` IconButton beside it. With no text padding left to remove, shrink-to-fit IS square. */
-  .viewbar [data-kind="text"]:has([data-bar-label='early']) { padding: 0; justify-content: center; }
+  /* A collapsed IconTextButton is its glyph in the same square block as the IconButton beside it. */
+  .viewbar [data-kind="text"]:has([data-bar-label='early']) { padding: 0; min-width: var(--h-control); justify-content: center; }
   /* A BarTwin whose worded half goes at this tier (ui/BarTwin.tsx): the bare IconButton takes over. */
   .viewbar [data-bar-twin='early'] > [data-bar-twin-half='full'] { display: none; }
   .viewbar [data-bar-twin='early'] > [data-bar-twin-half='icon'] { display: inline-flex; }
@@ -273,19 +220,19 @@
   /* WORDS, LATE — the late words go, the ones whose icon does not say what they say. */
   .viewbar [data-bar-label='late'] { display: none; }
   /* Same widening as the 'early' tier above — see its comment. */
-  .viewbar [data-kind="text"]:has([data-bar-label='late']) { padding: 0; justify-content: center; }
+  .viewbar [data-kind="text"]:has([data-bar-label='late']) { padding: 0; min-width: var(--h-control); justify-content: center; }
   /* BarTwin, late: see the early tier above. */
   .viewbar [data-bar-twin='late'] > [data-bar-twin-half='full'] { display: none; }
   .viewbar [data-bar-twin='late'] > [data-bar-twin-half='icon'] { display: inline-flex; }
   /* The crumb's leading icon goes with the late words (one-button fix). It is decoration — the
      title beside it names the view — and its 20px (glyph + gap) is what the calendar's crumb and date
-     need to stay whole at the 510px story once every control carries brackets. Matched by
+     need to stay whole at the 510px story. Matched by
      structure inside this module's own `.crumb`, never by the Icon's class. `!important` because
      icons/Icon.tsx writes `display: inline-flex` as an INLINE style on that wrapper, which no
      selector can out-specify. */
   .viewbar .crumb > :has(> svg) { display: none !important; }
-  /* …and the seams between regions tighten from --sp-5 to the --sp-4 every sibling pair of bracket
-     buttons already keeps. 4px a seam, but the calendar's 510px story needs every one of them. */
+  /* …and the seams between regions tighten from --sp-5 to the --sp-4 every sibling pair of worded
+     blocks keeps. 4px a seam, but the calendar's 510px story needs every one of them. */
   .viewbar .vb-lead, .viewbar .vb-trail { gap: var(--bar-icon-gap); }
 }
 @container viewbar (max-width: 430px) {

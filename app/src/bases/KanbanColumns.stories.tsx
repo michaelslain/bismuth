@@ -391,7 +391,8 @@ export const RenameColumnPartial: Story = {
             },
         }
         setTransport(transport)
-        const view = kanbanView()
+        // a pinned colour, so the rename always has one to move
+        const view = kanbanView({ groupColors: { Todo: '#e06c6c' } })
         return (
             <KanbanView
                 result={sampleViewResult(undefined, { view })}

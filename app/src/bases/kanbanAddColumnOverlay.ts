@@ -1,5 +1,5 @@
 // Where KanbanAddColumn places its name input while editing: BESIDE the trigger, which stays visible
-// as `[+]`. x belongs to the ghost's flex row (the field follows the trigger's right edge at
+// as `+`. x belongs to the ghost's flex row (the field follows the trigger's right edge at
 // --sp-2, whatever the bracket geometry), so the offset's `left` is 0; y is matched on the glyph's
 // vertical centre. Pure geometry — the component reads the three measurements off its own tree and
 // hands them here — instead of a pixel literal that silently goes stale.

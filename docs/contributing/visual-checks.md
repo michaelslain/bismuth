@@ -20,6 +20,7 @@ bun run verify --port 6312 --prefix ui-modal        # the one-shot proof for a t
 |---|---|---|
 | `bun run visual` | `bench/checkChanged.ts` | Check the stories your current diff can affect, with no baseline to maintain. The everyday check |
 | `bun run visual:all` | `bench/invariants.ts` | Run the same invariant checks over every story |
+| `bun bench/themeLayout.ts --port <n>` | `bench/themeLayout.ts` | Measure the main surfaces in every theme: clipped letters, uneven rows and buttons, lines that miss, anything past the window |
 | `bun run visual:affected` | `bench/affected.ts` | Print which stories the diff maps to |
 | `bun run play` | `bench/playCheck.ts` | Execute each story's `play()` function and grade the result |
 | `bun run verify --port <n> --prefix <p>` | `bench/verify.ts` | Prove a task: play, invariants and audit over the stories you name, one verdict |
@@ -105,6 +106,40 @@ It exits 1 on any finding or any story that rendered blank. It waits for Storybo
 `bun run visual` (`bench/checkChanged.ts`) runs it over only the stories `bench/affected.ts` maps from your diff: a `Foo.tsx` or `Foo.module.css` maps to `Foo.stories.tsx`. An edit to `global.css` checks every story, unless it changes only comments; a deleted story file maps to nothing.
 When `app/src/global.css`, `core/src/theme/tokens.ts` or `app/.storybook/preview.ts` changed, it prints that no scoping is possible and checks every story.
 `--base <ref>` diffs against another ref, and `--all` ignores the diff.
+A diff that touches `core/src/theme/`, `app/src/ui/`, `global.css`, `themes.ts`, `settingsCssVars.ts` or `customThemes.ts` also runs `bench/themeLayout.ts`, and so does `--all`; either failing fails the run.
+
+### `bench/themeLayout.ts`: does every theme hold its geometry?
+
+A theme brings its own fonts, sizes and lines, so a stylesheet that fits `ink` can break under another.
+This draws the stories of the main surfaces (app, shell, view bar, table, board, calendar, chat, note, buttons) under each built-in theme and under `awkward`, a made-up theme in `core/test/theme/fixtures/awkward.yaml`.
+
+```bash
+bun bench/themeLayout.ts --port 6312                                   # every theme, every surface
+bun bench/themeLayout.ts --port 6312 --theme awkward,ink --story bases-tableview
+```
+
+| Check | Fires on |
+|---|---|
+| `clipped` | a row-sized box cuts the letters in it |
+| `tall` | a line of text is taller than the row or box that holds it |
+| `rows` | the one-line rows of a table differ in height |
+| `buttons` | buttons side by side differ in height, or are off one centre line |
+| `edges` | cells, bars or shell columns that should share a pixel miss by a few |
+| `sideways` | something runs past the window, or a button's or cell's words past its box |
+| `blank`, `error` | a story drew nothing, or did not finish |
+
+| Flag | Default | Effect |
+|---|---|---|
+| `--port <n>`, `--base <url>` | 6006 | The Storybook to measure |
+| `--theme <names>` | every built-in and `awkward` | Themes to draw, comma-separated or repeated |
+| `--story <id>`, `--ids <ids>` | the main surfaces | Stories to draw instead |
+| `--width`, `--height` | 1280, 900 | Window size |
+| `--concurrency <n>` | from free cores and memory, at most 4 | Tabs in the one browser |
+| `--timeout <ms>` | 60000 | Per story and theme |
+| `--settle <ms>` | 700 | Wait after fonts load, before measuring |
+| `--inject <file.css>` | none | Add a stylesheet to each page, to see a check fail |
+
+It exits 1 on any fault. Contrast and token sizes are a separate check, `bismuth theme validate` ([custom themes](../guides/custom-themes.md#contrast-and-size-warnings)).
 
 ### `bench/playCheck.ts`: running `play()`
 

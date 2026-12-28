@@ -13,7 +13,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  background: var(--editor);
+  background: var(--paper-layer) var(--editor);
 }
 .column {
   box-sizing: border-box;

@@ -5,7 +5,6 @@ import {
     type ButtonState,
     type ButtonSize,
 } from './buttonClass'
-import IconBrackets, { type IconBracketsState } from './IconBrackets'
 import { useTabStop } from './tabScopeContext'
 import styles from './Button.module.css'
 
@@ -22,19 +21,11 @@ export type ButtonProps = {
     size?: ButtonSize
     /** Destructive tone. `'hover'` holds it back until the pointer is on the button. */
     danger?: boolean | 'hover'
-    /** Accent + bold, no box — the view's one emphasized action. See buttonClass.ts. */
+    /** Filled with the accent — the view's one emphasized action. See buttonClass.ts. */
     primary?: boolean
-    /** Colour for the selected state (a `var(--…)` token or a token-derived value). Sets
-     *  `--btn-accent` on the root, read by `.btn--text.btn--selected` in place of `--accent`. */
+    /** Colour for the selected state (a `var(--…)` token or a token-derived value): the block's
+     *  tint and the ink, in place of `--accent`. Sets `--btn-accent` and `data-accent` on the root. */
     accent?: string
-    /** Member of a pick-one icon group (exactly one member is ever on), or of a row of independent
-     *  icon toggles in one IconBar: the off state draws no bracket space. Icon kind only — see
-     *  buttonClass.ts. */
-    pickOne?: boolean
-    /** A standalone (`normal`) icon in a row of toggles: lays out the same unpainted brackets an
-     *  off toggle reserves (IconBrackets `reserved`), so the two share one footprint. Icon kind
-     *  only — see buttonClass.ts. */
-    bracketRoom?: boolean
     /** A `normal` icon rests at --text-muted (hover unchanged). Icon kind only; ignored when selected. */
     quiet?: boolean
 } & JSX.ButtonHTMLAttributes<HTMLButtonElement>
@@ -43,8 +34,7 @@ export type ButtonProps = {
  * Internal base button: owns the shared .btn chrome. App code should import
  * TextButton / IconButton, not this directly.
  *
- * `kind="text"` (the default) renders as `[ label ]` — the bracket look is unconditional now,
- * not an opt-in prop. `kind="icon"` is a borderless icon button, `[▣]`.
+ * `kind="text"` (the default) is a worded block; `kind="icon"` is a square block around one glyph.
  */
 function Button(props: ButtonProps) {
     const [local, rest] = splitProps(props, [
@@ -54,8 +44,6 @@ function Button(props: ButtonProps) {
         'danger',
         'primary',
         'accent',
-        'pickOne',
-        'bracketRoom',
         'quiet',
         'class',
         'tabindex',
@@ -65,17 +53,6 @@ function Button(props: ButtonProps) {
     ])
     const tabStop = useTabStop()
     const kind = () => local.kind ?? 'text'
-    // Brackets mean ON: `selected` paints them, an `unselected` toggle member reserves their space,
-    // everything else (a standalone `normal` icon, a pick-one off member) is the bare glyph — unless
-    // a `normal` icon asks for `bracketRoom`, which reserves the same space an off toggle does.
-    const brackets = (): IconBracketsState =>
-        local.state === 'selected'
-            ? 'on'
-            : local.state === 'unselected' && !local.pickOne
-              ? 'reserved'
-              : (local.state ?? 'normal') === 'normal' && local.bracketRoom
-                ? 'reserved'
-                : 'off'
     const style = (): JSX.CSSProperties | string | undefined => {
         if (!local.accent) return local.style
         if (typeof local.style === 'string') {
@@ -98,6 +75,7 @@ function Button(props: ButtonProps) {
                 local.danger === 'hover' ? 'hover' : local.danger ? '' : undefined
             }
             data-primary={local.primary ? '' : undefined}
+            data-accent={local.accent ? '' : undefined}
             class={buttonClass(
                 {
                     kind: local.kind,
@@ -105,8 +83,6 @@ function Button(props: ButtonProps) {
                     size: local.size,
                     danger: local.danger,
                     primary: local.primary,
-                    pickOne: local.pickOne,
-                    bracketRoom: local.bracketRoom,
                     quiet: local.quiet,
                     class: local.class,
                 },
@@ -118,7 +94,7 @@ function Button(props: ButtonProps) {
             {kind() === 'text' ? (
                 <span class={styles.textLabel}>{local.children}</span>
             ) : (
-                <IconBrackets state={brackets()}>{local.children}</IconBrackets>
+                local.children
             )}
         </button>
     )

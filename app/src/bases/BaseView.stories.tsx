@@ -803,9 +803,7 @@ export const FlashcardsFsrsTight: Story = {
 }
 
 /** CRAM ON, TIGHT. The same 502px pane as FlashcardsTight with a session whose cram flag is on: the
- *  icon is bracketed, `[⚡]`, because it is ON. Asserts the icon brackets
- *  are drawn (the aria-hidden spans from ui/IconBrackets.tsx, not pseudo-elements) and the
- *  pressed state is true — an off cram would draw none. */
+ *  icon's square block is tinted, because it is ON, and the pressed state is true. */
 const CRAM_PATH = 'decks/vocab-cram.md'
 saveSession(CRAM_PATH, {
     cram: true,
@@ -823,12 +821,11 @@ export const FlashcardsCramOnTight: Story = {
         const cramIcon = canvas.getByLabelText('cram')
         expect(isLaidOut(cramIcon)).toBe(true)
         expect(cramIcon.getAttribute('aria-pressed')).toBe('true')
-        const brackets = [
-            ...cramIcon.querySelectorAll<HTMLElement>('[aria-hidden="true"]'),
-        ].filter(el => /^[\[\]]$/.test((el.textContent ?? '').trim()))
-        expect(brackets.length).toBe(2)
-        for (const b of brackets) expect(isLaidOut(b)).toBe(true)
-        // The lit brackets fill room the off toggle already reserved, so the row keeps its pitch.
+        expect(cramIcon.getAttribute('data-state')).toBe('selected')
+        await waitFor(() =>
+            expect(getComputedStyle(cramIcon).getPropertyValue('--btn-fill')).not.toBe('rgba(0, 0, 0, 0)'),
+        )
+        // The tint fills the block the off toggle already had, so the row keeps its pitch.
         expectEvenIconRow(canvasElement)
     },
 }

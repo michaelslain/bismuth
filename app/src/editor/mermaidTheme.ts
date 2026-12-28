@@ -55,7 +55,7 @@ export function mermaidConfig(i: DiagramInks): Record<string, unknown> {
         sequenceNumberColor: i.ground,
         // Slices at full strength (mermaid dims them to 0.7), and the pie's type on the app's scale.
         pieOpacity: '1',
-        pieTitleTextSize: '15px',
+        pieTitleTextSize: `${Math.round(parseFloat(i.fontSize) * 1.3)}px`,
         pieSectionTextSize: i.fontSize,
         pieLegendTextSize: i.fontSize,
         pieTitleTextColor: i.fg,

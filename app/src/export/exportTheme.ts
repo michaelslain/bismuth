@@ -16,7 +16,11 @@ import { escapeAttr } from '../htmlEscape'
 import { statusColor } from '../ui/statusColors'
 import { mixColors } from './cssColor'
 import type { ChromeScale, ExportTheme, ThemePalette, PaletteToken, TypeScale } from './types'
-import { CATEGORY_SWATCHES, THEMES, DEFAULT_THEME } from '../themes'
+import { CATEGORY_SWATCHES, THEMES, DEFAULT_THEME, type ThemeName } from '../themes'
+import { fontsOf } from '../../../core/src/theme/fontFamilies'
+import { THEME_LOOKS, type ThemeLook } from '../../../core/src/theme/looks'
+import { lookMath } from './mathCss'
+import { RAMP_HUES } from '../ui/palette'
 import { semanticTokens } from '../../../core/src/theme/tokens'
 import { tokenDef } from '../../../core/src/theme/designTokens'
 import { linkedSize, rowPx, textScale } from '../../../core/src/theme/textSize'
@@ -29,16 +33,20 @@ import {
 const DARK_SCOPE = DEFAULT_THEME // "ink"
 const LIGHT_SCOPE = 'paper'
 
-const DEFAULT_FONT = '"Helvetica Neue", Helvetica, Arial, sans-serif'
-// appearance.uiFont's default, in the same shape FONT_STACKS gives it. NOT DEFAULT_FONT: that
-// is a sans-serif chrome fallback, and pointing the mono scoping at it rendered code and
-// frontmatter in Helvetica.
-const DEFAULT_MONO_FONT = "'Monaspace Xenon', ui-monospace, monospace"
+// A family as FONT_STACKS (app/src/settings.ts, which this module cannot import) writes it, for
+// every face a theme's look names. A test pins the two together.
+const FALLBACKS: Record<string, string> = {
+    Libron: 'Georgia, serif',
+    'Brygada 1918': 'Georgia, serif',
+    Besley: 'Georgia, serif',
+    'Shantell Sans': "'Playpen Sans', ui-rounded, sans-serif",
+}
+const fontStack = (family: string): string => `'${family}', ${FALLBACKS[family] ?? 'ui-monospace, monospace'}`
 
 // Mirrors global.css's `styles/tokens.css` section (--prose-font, --prose-scale) and
 // editor.lineHeight's schema default. A headless (CLI) export has no DOM to probe, so these stand
 // in for the live values — same role DEFAULT_PALETTE plays for colour.
-// appearance.proseFont's default (Libron) as FONT_STACKS writes it. A literal rather than an
+// Libron, the default theme's prose face, as FONT_STACKS writes it. A literal rather than an
 // import: app/src/settings.ts drags the Solid store and the api client in, and this module must
 // stay bun-compilable for the cli binary. app/test/settings.test.ts pins both mirrors below to
 // their sources.
@@ -103,25 +111,43 @@ function mixHex(a: string, b: string, share: number): string {
         .join('')}`
 }
 
-function paletteFromScope(theme: ExportTheme): ThemePalette {
-    const t = theme === 'light' ? THEMES[LIGHT_SCOPE] : THEMES[DARK_SCOPE]
-    // The 7-token category/status palette: accent from the resolved scope, the teal→rose
-    // ramp from the ONE fixed source (themes.ts CATEGORY_SWATCHES) so it can't drift from
-    // the drawing toolbar / gcal copies — category hues are intentionally scope-invariant.
+/** The heading ramp of a look: the app's steps, or its own title and section sizes. */
+export function lookType(look: ThemeLook, base: TypeScale = DEFAULT_TYPE_SCALE): TypeScale {
+    const own = (key: string) => parseFloat(look.sizes?.[key] ?? '')
+    const h1 = own('fs-h1')
+    const h2 = own('fs-h2')
+    if (!h1 || !h2) return base
+    return {
+        ...base,
+        stepDisplayPx: h1,
+        stepTitlePx: h2,
+        headingWeight: [own('fw-h1'), own('fw-h2'), base.headingWeight[2], base.headingWeight[3], base.headingWeight[4], base.headingWeight[5]],
+        lhHeading: [own('lh-h1') / h1, own('lh-h2') / h2],
+    }
+}
+
+/** A built-in theme's own colours and fonts, as an export draws them. */
+export function themePalette(name: ThemeName): ThemePalette {
+    const t = THEMES[name]
+    const fonts = fontsOf({}, THEME_LOOKS[name])
     const tokens: Record<PaletteToken, string> = {
         accent: t.accent,
-        ...CATEGORY_SWATCHES,
-    }
-    // A callout's word is text, so its hues are the scope's own, inked for the scope's page.
-    const hues: Record<CalloutHue, string> = {
         blue: t.categoryBlue ?? CATEGORY_SWATCHES.blue,
-        teal: t.categoryTeal ?? CATEGORY_SWATCHES.teal,
         violet: t.categoryViolet ?? CATEGORY_SWATCHES.violet,
+        green: t.categoryGreen ?? CATEGORY_SWATCHES.green,
+        gold: t.categoryGold ?? CATEGORY_SWATCHES.gold,
+        rose: t.categoryRose ?? CATEGORY_SWATCHES.rose,
+    }
+    // A callout's word is text, so its hues are inked for the theme's page.
+    const hues: Record<CalloutHue, string> = {
+        blue: tokens.blue,
+        violet: tokens.violet,
+        rose: tokens.rose,
         ...semanticTokens(t),
         'text-muted': t.neutral,
     }
     return {
-        scheme: theme,
+        scheme: t.isLight ? 'light' : 'dark',
         bg: t.background,
         fg: t.foreground,
         muted: t.neutral,
@@ -140,20 +166,22 @@ function paletteFromScope(theme: ExportTheme): ThemePalette {
                     : hues[hue],
             ]),
         ),
-        font: DEFAULT_FONT,
-        monoFont: DEFAULT_MONO_FONT,
-        proseFont: DEFAULT_PROSE_FONT,
+        font: fontStack(fonts.ui),
+        monoFont: fontStack(fonts.ui),
+        proseFont: fontStack(fonts.prose),
+        headingFont: fontStack(fonts.heading),
+        math: fonts.math ? lookMath(THEME_LOOKS[name], fontStack(fonts.math)) : undefined,
         proseLeading: DEFAULT_PROSE_LEADING,
         codeScale: CODE_SCALE,
-        type: DEFAULT_TYPE_SCALE,
+        type: lookType(THEME_LOOKS[name]),
         onAccent: t.onAccent ?? (t.isLight ? '#fff' : '#08101F'),
         chrome: chromeScale(),
     }
 }
 
 export const DEFAULT_PALETTE: Record<ExportTheme, ThemePalette> = {
-    dark: paletteFromScope('dark'),
-    light: paletteFromScope('light'),
+    dark: themePalette(DARK_SCOPE),
+    light: themePalette(LIGHT_SCOPE),
 }
 
 /** The palette to render with: a live-theme override (from the DOM) or the default. */
@@ -163,9 +191,6 @@ export function paletteFor(
 ): ThemePalette {
     return override ?? DEFAULT_PALETTE[theme]
 }
-
-// --graph-0..4 are these hues in this order (settingsCssVars).
-const GRAPH_TOKENS: PaletteToken[] = ['rose', 'violet', 'blue', 'teal', 'green']
 
 // A colour comes out of a file and goes into a style attribute, so it may be a colour and nothing else.
 const LITERAL_COLOR = /^(#[0-9a-f]{3,8}|[a-z]+|(rgb|hsl|hwb|lab|lch|oklab|oklch)a?\([\w\s.,%/+-]*\))$/i
@@ -179,7 +204,8 @@ export function resolveColor(
     if (!color) return p.accent
     const name = /^var\(--([\w-]+)\)$/.exec(color)?.[1] ?? color
     const slot = /^graph-([0-4])$/.exec(name)?.[1]
-    const token = slot ? GRAPH_TOKENS[Number(slot)]! : name
+    // the fourth slot of a stored ramp colour means teal, which reads as green (ui/palette.ts)
+    const token = name === 'teal' || slot === '3' ? 'green' : slot ? RAMP_HUES[Number(slot)]! : name
     if (Object.hasOwn(p.tokens, token)) return p.tokens[token as PaletteToken]
     return LITERAL_COLOR.test(color.trim()) ? color.trim() : p.accent
 }

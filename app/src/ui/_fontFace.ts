@@ -19,6 +19,13 @@ export function firstFamily(stack: string): string {
     return stack.split(',')[0]!.replace(/["']/g, '').trim()
 }
 
+/** `el`'s font as one shorthand, for a canvas or a measuring probe. The computed `font` itself is
+ *  empty wherever a longhand it cannot hold is set, and the app turns ligatures off everywhere. */
+export function fontOf(el: Element): string {
+    const cs = getComputedStyle(el)
+    return `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize}/${cs.lineHeight} ${cs.fontFamily}`
+}
+
 function token(name: string): string {
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 }

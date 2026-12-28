@@ -1,21 +1,11 @@
 /* app/src/ui/ZoomSteps.module.css — the `‹ 100% ›` run (ui/ZoomSteps.tsx ONLY). */
 
-/* The chevrons sit close to the number, closer than two controls ever do, so the three read as one. */
+/* The chevrons' blocks sit against the number, so the three read as one. */
 .group {
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-1);
+  gap: 0;
   flex: 0 0 auto;
-}
-
-/* `wide`: the step buttons reserve unpainted bracket room on both sides. The outer side keeps the
-   run at the bar's distance from its neighbours; the inner side is given back here. A chevron is narrower than the icons around
-   it, so 2px more of its air comes off each outer edge. */
-.wide {
-  --bracket-room: 4px;
-  --chevron-air: 2px;
-  margin-inline: calc(-1 * var(--chevron-air));
-  gap: calc(var(--sp-1) - var(--bracket-room));
 }
 
 /* The percentage: tabular digits in a `100%`-wide box so the run does not jitter as the digit count

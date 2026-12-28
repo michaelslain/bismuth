@@ -88,7 +88,7 @@ export function CardEditModal(props: {
     /** Opens the underlying note (dispatches `bismuth-open`) — supplied only for a NOTE-backed
      *  row (see mount sites: openRowEditor.tsx / KanbanCard.tsx). Absent for a stored row with
      *  no note file behind it (`canWriteStoredRow`). When given, the footer's trailing group
-     *  gains `[open note]` before `[done]`. */
+     *  gains `open note` before `done`. */
     onOpenNote?: () => void
     /** The board column this card sits in, as a picker: a kanban grouped by a writable property
      *  passes it so a card changes column without a drag. The pick moves the card when the modal

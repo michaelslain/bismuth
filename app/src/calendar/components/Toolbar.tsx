@@ -104,9 +104,9 @@ export function calendarSlots(ctx?: CalendarSlotsCtx): ViewBarSlots {
                nor the primary action, and its state is visible again the moment the pane widens. */
             <Show when={!ctx?.isTasks}>
                 {/* A worded/icon twin (ui/BarTwin.tsx): below the viewbar tier where the word goes, the
-                    bare icon takes over, so an OFF toggle never draws icon-only brackets. The wrapper
+                    bare icon takes over, so an OFF toggle is a bare square block. The wrapper
                     carries data-bar-drop, so the pair leaves the bar together, and only when the bar
-                    cannot hold it (it stays reachable from the `[≡]` menu). */}
+                    cannot hold it (it stays reachable from the `≡` menu). */}
                 <Text as="span" inherit data-bar-drop="1">
                     <BarTwin
                         drop="early"

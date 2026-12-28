@@ -1,5 +1,5 @@
-// The typed `[-] [+] [x]` titlebar buttons: TextButton `-` / `+` and the shared CloseButton, so they
-// draw the button family's brackets and spacing. They are real <button>s inside the drag-region top
+// The typed `- + x` titlebar buttons: TextButton `-` / `+` and the shared CloseButton, so they
+// draw the button family's block and spacing. They are real <button>s inside the drag-region top
 // strip; Tauri's drag script never treats a <button> as a drag target, so pressing one does not start
 // a window drag (shell/TopStrip.tsx). Each carries an aria-label: the visible text is only the glyph.
 //

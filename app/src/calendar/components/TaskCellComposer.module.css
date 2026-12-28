@@ -12,7 +12,7 @@
 .row {
     display: flex;
     align-items: baseline;
-    gap: var(--sp-1);
+    gap: var(--pair-gap);
 }
 /* min-width: 0 lets the input actually shrink inside the flex row instead of forcing the row
    (and the destination line below it, via .composer's shared width) wider than the cell. */
@@ -27,7 +27,7 @@
 .destination {
     display: flex;
     align-items: center;
-    gap: var(--sp-1);
+    gap: var(--pair-gap);
     min-width: 0;
     color: var(--text-muted);
     overflow: hidden;
@@ -68,7 +68,7 @@
     border-bottom: none;
     font-size: var(--fs-micro);
     color: var(--text-muted);
-    gap: var(--sp-1);
+    gap: var(--pair-gap);
 }
 .targetTrigger:focus, .targetTrigger:focus-within {
     border-bottom: none;

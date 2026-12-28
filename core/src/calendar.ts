@@ -724,7 +724,7 @@ export function deleteOccurrence(
 //
 // Categories live in frontmatter as [{name, color}] and are referenced from events via
 // `category` (primary) + `categories` (extra). `color` is any CSS color or a theme token
-// (accent/teal/…) — passed through unvalidated, exactly like the app. Rename/remove
+// (accent/green/…) — passed through unvalidated, exactly like the app. Rename/remove
 // CASCADE into events; every event actually changed gets a fresh `localUpdated` stamp so
 // the gcal sync (whose content signature includes `category`) treats it as a local edit
 // and resolves conflicts correctly.

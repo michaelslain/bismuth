@@ -1,7 +1,7 @@
 /* app/src/chat/ChatPresetList.module.css — the model dialog's presets section (ONE importer:
    ChatPresetList.tsx), at the top of ChatModelPicker's left column. A preset is a `ui/PickRow` in a
    `ui/ListRow` — the same pick row the connectors and models below it are, so presets and
-   connectors read as one list of things to pick, split by a soft rule. The `[x]` reveal on hover is
+   connectors read as one list of things to pick, split by a soft rule. The `x` reveal on hover is
    ListRow's own (`reveal`), not a copy of it. Lowercase text only. */
 
 .root {
@@ -16,7 +16,7 @@
 }
 
 /* The ListRow's own box takes the dialog's right gutter (ListRow adds no inline padding, and PickRow
-   carries its own left one) so the `[x]` sits clear of the column's rule. Doubled class: ListRow's own `.row { padding: 0 }` is
+   carries its own left one) so the `x` sits clear of the column's rule. Doubled class: ListRow's own `.row { padding: 0 }` is
    the same specificity, and which sheet loads later would otherwise decide. */
 .row.row {
     padding-right: var(--sp-3);

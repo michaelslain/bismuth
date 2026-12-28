@@ -1,7 +1,7 @@
 // app/src/editor/livePreview/headings.ts
 import { Decoration } from '@codemirror/view'
 import type { Range, Line } from '@codemirror/state'
-import { hide } from '../inlineEmphasis'
+import { hideHeadingMark } from '../inlineEmphasis'
 import { HEADING_RE } from './patterns'
 
 const headingLines = [1, 2, 3, 4, 5, 6].map(l =>
@@ -23,7 +23,7 @@ export function pushHeading(
     if (hm) {
         deco.push(headingLines[hm[1].length - 1].range(line.from))
         if (!onCursor)
-            deco.push(hide.range(line.from, line.from + hm[0].length))
+            deco.push(hideHeadingMark.range(line.from, line.from + hm[0].length))
         // Revealed: keep the `#`s in the mono accent face (not the serif heading).
         else deco.push(headingMark.range(line.from, line.from + hm[1].length))
     }

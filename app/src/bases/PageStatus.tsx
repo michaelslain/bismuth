@@ -1,7 +1,7 @@
 // app/src/bases/PageStatus.tsx
 // The status cell at the right end of a page's divider: which reader produced the page's text, that
-// it waits or is being read, why it failed (with `[ retry ]`), or that it was never transcribed
-// (with `[ transcribe ]`). Parts are joined with `//`.
+// it waits or is being read, why it failed (with `retry`), or that it was never transcribed
+// (with `transcribe`). Parts are joined with `//`.
 import { Show, type Component } from 'solid-js'
 import type { TranscribePageState } from '../../../core/src/transcribeJobTypes'
 import type { TranscriptEngine } from '../../../core/src/transcript'

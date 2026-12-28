@@ -71,7 +71,7 @@ function stripExt(title: string, path: string): string {
 }
 
 /** Returns the row's note path AFTER a successful rename (or the unchanged path when nothing
- *  moved), or `undefined` on failure — so a caller racing `[open note]` against a pending
+ *  moved), or `undefined` on failure — so a caller racing `open note` against a pending
  *  rename can wait on the real destination instead of dispatching the stale old path. */
 export async function commitRename(
     row: Row,
@@ -339,7 +339,7 @@ export type CreateRowOptions = RowWriteCtx & {
     folder?: string
 }
 
-/** Create ONE row — the single create path behind the bar's `[+]` and the map's `Add pin`.
+/** Create ONE row — the single create path behind the bar's `+` and the map's `Add pin`.
  *  An owned row is appended to the base file's own table; a note row is a new `Untitled` note.
  *  Returns the prospective Row (a note row's real path; an owned row's `index` is unknown until
  *  a refetch, so it is left unset). Throws on failure — the caller owns the toast. */

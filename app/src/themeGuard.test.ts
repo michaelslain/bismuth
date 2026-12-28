@@ -13,6 +13,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
+    lookOf,
     THEME_NAMES,
     resolveTheme,
     type ColorTokens,
@@ -199,8 +200,10 @@ describe('theme guard — projection contract', () => {
                 [...ref].filter(k => !keys.has(k)),
                 `${name} missing keys`,
             ).toEqual([])
+            // a theme on a cell of its own adds its sizes, by the names its look lists
+            const own = new Set(Object.keys(lookOf(name).sizes ?? {}).map(k => `--${k}`))
             expect(
-                [...keys].filter(k => !ref.has(k)),
+                [...keys].filter(k => !ref.has(k) && !own.has(k)),
                 `${name} extra keys`,
             ).toEqual([])
         }

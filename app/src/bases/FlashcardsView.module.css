@@ -51,9 +51,9 @@
 /* The spacer GROWS into free room, up to 22%, and never shrinks the card: with no free room it is
    0, and only then does the cardwrap shrink and scroll. */
 .stage::before { content: ''; flex: 1 1 0; max-height: 22%; }
-/* --bar-icon-gap — the one bracket-sibling gap, shared with the sidebar bar and IconBar groups — so
-   [hard] [good] [easy] read at the same rhythm as any other bracket row in the app. The row's
-   inset matches the cardwrap's, so [again] starts on the card's left edge. */
+/* --bar-icon-gap — the one gap between worded buttons — so `hard good easy` read at the same rhythm
+   as any other row of them. The row's inset matches the cardwrap's, so `again` starts on the card's
+   left edge. */
 .grade-row {
   flex: 0 0 auto; display: flex; justify-content: flex-start; gap: var(--bar-icon-gap);
   width: min(var(--flash-w), 100%); padding-inline: calc(var(--ascii-corner-w, 1ch) / 2); box-sizing: border-box;

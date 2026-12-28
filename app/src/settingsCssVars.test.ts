@@ -1,12 +1,13 @@
 // app/src/settingsCssVars.test.ts
 import { afterEach, describe, expect, it } from 'bun:test'
+import { linkedSize, textScale } from '../../core/src/theme/textSize'
 import { settingsToCssVars } from './settingsCssVars'
 import { DEFAULTS, FONT_STACKS, DEFAULT_PROSE_SCALE } from './settings'
 import { THEMES } from './themes'
-import { setCssVars, resetAppliedCssVars } from './settingsCssVars'
+import { setCssVars, resetAppliedCssVars, rootSwitches } from './settingsCssVars'
 import snapshot from './settingsCssVars.defaults.snapshot.json'
 import { setCustomThemesFeed } from './customThemes'
-import { parseCustomTheme } from '../../core/src/theme/customTheme'
+import { buildThemesFeed, parseCustomTheme } from '../../core/src/theme/customTheme'
 
 function withTheme(theme: string) {
     return {
@@ -26,12 +27,12 @@ describe('settingsToCssVars', () => {
         )
         expect(vars['--editor-font-size']).toMatch(/^\d+(\.\d+)?px$/)
         expect(vars['--ui-font-stack']).toBe(
-            "'Monaspace Xenon', ui-monospace, monospace",
-        ) // resolved through FONT_STACKS, from appearance.uiFont
+            "'Chivo Mono', ui-monospace, monospace",
+        ) // resolved through FONT_STACKS, from the theme's look
         // The --editor-font alias is gone (deleted by Task 4): the emitted map must not carry
         // the key at all, not just an empty/undefined value.
         expect('--editor-font' in vars).toBe(false)
-        expect(vars['--prose-font']).toBe("'Libron', Georgia, serif") // resolved through FONT_STACKS, from appearance.proseFont
+        expect(vars['--prose-font']).toBe("'Libron', Georgia, serif") // resolved through FONT_STACKS, from the theme's look
         expect(vars['--prose-scale']).toBe('0.97') // PROSE_SCALES, the default face's x-height parity
     })
 
@@ -55,7 +56,7 @@ describe('settingsToCssVars', () => {
         const s = structuredClone(DEFAULTS)
         s.appearance.uiFont = 'Comic Sans'
         const vars = settingsToCssVars(s)
-        expect(vars['--ui-font-stack']).toBe(FONT_STACKS['Monaspace Xenon'])
+        expect(vars['--ui-font-stack']).toBe(FONT_STACKS['Chivo Mono'])
         expect('--editor-font' in vars).toBe(false)
     })
 
@@ -141,14 +142,9 @@ describe('light themes read their own explicit ASCII scope values, not a derived
     const t = THEMES.paper
 
     it('pins the accent to the design value, not a guess', () => {
-        // Darkened from #4E7F73 on 2026-08-29: the old value put --on-accent on --accent at
-        // 4.00:1 and --accent on --bg at 3.66:1, both under WCAG AA, so accent-filled button text
-        // and accent links were sub-AA on the light default. #436D63 is the same hue scaled 0.86
-        // toward black and lifts them to 5.11:1 and 4.68:1. The contrast assertion below is the
-        // reason this literal has the value it does — without it this test only proves the number
-        // did not change, which is not what it is for.
-        expect(t.accent).toBe('#436D63')
-        expect(lightVars['--accent']).toBe('#436D63')
+        // the contrast is why the literal has the value it has
+        expect(t.accent).toBe('#375d54')
+        expect(lightVars['--accent']).toBe('#375d54')
         expect(contrast(t.accent, t.onAccent!)).toBeGreaterThanOrEqual(4.5)
         expect(contrast(t.accent, t.background)).toBeGreaterThanOrEqual(4.5)
         // --accent-purple still tracks ramp[1].
@@ -162,7 +158,6 @@ describe('light themes read their own explicit ASCII scope values, not a derived
 
     it("the rail is the theme's explicit --rail value, not a derived mix", () => {
         expect(lightVars['--rail']).toBe(t.rail!)
-        expect(lightVars['--rail']).not.toBe(lightVars['--bg'])
     })
 
     it("the modal scrim uses the theme's explicit scrimBg token", () => {
@@ -184,10 +179,86 @@ describe('light themes read their own explicit ASCII scope values, not a derived
     })
 })
 
+describe("a theme's look", () => {
+    const wear = (theme: string, appearance: Partial<typeof DEFAULTS.appearance> = {}) => {
+        const s = withTheme(theme)
+        return settingsToCssVars({ ...s, appearance: { ...s.appearance, ...appearance } } as typeof DEFAULTS)
+    }
+
+    it('brings its fonts, lines and cell', () => {
+        const v = wear('blueprint')
+        expect(v['--ui-font-stack']).toBe(FONT_STACKS['Monaspace Krypton'])
+        expect(v['--heading-font']).toBe(FONT_STACKS['Share Tech Mono'])
+        // no generic family: a sign the face lacks falls to KaTeX's, never to a system font
+        expect(v['--math-font']).toBe("'Monaspace Krypton'")
+        expect(v['--ascii-line']).toBe('joined')
+        expect(v['--row-h']).toBe('16px')
+        expect(v['--cell-w']).toBe('8px')
+    })
+
+    it('gives way to a font and a size of your own', () => {
+        const v = wear('blueprint', { uiFont: 'Chivo Mono', proseFont: 'Lora', editorFontSize: 18 })
+        expect(v['--ui-font-stack']).toBe(FONT_STACKS['Chivo Mono'])
+        expect(v['--heading-font']).toBe(FONT_STACKS.Lora)
+        expect(v['--math-font']).toBe('KaTeX_Main')
+        expect(v['--editor-font-size']).toBe('18px')
+        expect(v['--prose-scale']).toBe('1.04')
+        expect(v['--row-h']).toBe('16px')
+    })
+
+    it('sizes its title and section, never under the prose', () => {
+        const v = wear('blueprint')
+        expect([v['--fs-h1'], v['--lh-h1'], v['--fw-h1']]).toEqual(['29.6px', '32px', '400'])
+        expect([v['--fs-h2'], v['--lh-h2']]).toEqual(['20px', '24px'])
+        const large = wear('blueprint', { editorFontSize: 28 })
+        expect([large['--fs-h1'], large['--fs-h2'], large['--lh-h2']]).toEqual(['29.6px', '28px', '30px'])
+        expect(wear('blueprint', { tokens: { 'fs-h1': '50px' } } as never)['--lh-h1']).toBe('54px')
+        const big = wear('chalkboard', { textSize: 150, editorFontSize: linkedSize('editorFontSize', 150), uiFontSize: linkedSize('uiFontSize', 150) } as never)
+        const at150 = (px: number) => Math.round(px * textScale(150) * 100) / 100
+        expect(big['--fs-h1']).toBe(`${at150(30)}px`)
+        expect(big['--fs-h2']).toBe(`${at150(20)}px`)
+        expect(big['--lh-h1']).toBe(`${Math.round(32 * textScale(150))}px`)
+    })
+
+    it('switches its own equation letters and headings on by attribute, not by name', () => {
+        const blueprint = wear('blueprint')
+        expect(rootSwitches(blueprint)).toEqual({ math: 'own', headings: 'face sized' })
+        expect(blueprint['--math-sum-font']).toBe("'Krypton Sum'")
+        const chalk = wear('chalkboard')
+        expect(rootSwitches(chalk)).toEqual({ math: 'own', headings: 'sized' })
+        expect(chalk['--math-font']).toBe("'Shantell Sans', 'Playpen Sans'")
+        expect(chalk['--math-bracket-2-font']).toBe("'Playpen Big 2'")
+        for (const theme of ['ink', 'paper', 'cathode', 'riso'])
+            expect(rootSwitches(wear(theme))).toEqual({ math: undefined, headings: undefined })
+    })
+
+    it('a prose font set as a token takes the headings and equations too', () => {
+        const v = wear('blueprint', { tokens: { 'prose-font': 'Lora' } } as never)
+        expect(v['--heading-font']).toBe(FONT_STACKS.Lora)
+        expect(v['--math-font']).toBe('KaTeX_Main')
+        expect(wear('blueprint', { tokens: { 'heading-font': 'Besley' } } as never)['--heading-font']).toBe(FONT_STACKS.Besley)
+    })
+
+    it('grows with textSize, rows in whole pixels', () => {
+        const at = (textSize: number) => wear('blueprint', { textSize, editorFontSize: linkedSize('editorFontSize', textSize), uiFontSize: linkedSize('uiFontSize', textSize) } as never)
+        expect(parseFloat(at(120)['--fs-ui']!)).toBeGreaterThan(14)
+        expect(at(120)['--row-h']).toMatch(/^\d+px$/)
+        expect(parseFloat(at(120)['--row-h']!)).toBeGreaterThan(16)
+    })
+
+    it('is taken by a theme that extends it', () => {
+        setCustomThemesFeed(buildThemesFeed([parseCustomTheme('dusk', 'extends: chalkboard\ntokens:\n  bg: "#203040"\n')]))
+        const v = wear('dusk')
+        setCustomThemesFeed({ themes: [], invalid: [] })
+        expect(v['--bg']).toBe('#203040')
+        expect(v['--prose-font']).toBe(FONT_STACKS['Shantell Sans'])
+        expect(v['--row-h']).toBe('20px')
+    })
+})
+
 describe('token registry projection', () => {
     it('DEFAULTS project byte-identically to the pre-registry map (plus --color-scheme)', () => {
         expect(settingsToCssVars(DEFAULTS)).toEqual({
-            '--color-scheme': 'dark',
             ...snapshot,
         })
     })

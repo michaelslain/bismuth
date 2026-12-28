@@ -83,12 +83,11 @@ export const Disabled: Story = {
     ),
 }
 
-/** The three places an IconBar lives, stacked at sidebar width so they compare in one frame
- *  (icon-brackets): the sidebar toolbar band, the tab-rail action band, and an IconBar inside a
- *  ViewBar's `facet` slot (the mini-graph mode switcher). The glyph size, the bracket size, the
- *  collar and the gap must match across all three rows: an IconBar's buttons look the same
- *  wherever the bar sits. The tab-rail row is shown as the EXPANDED rail draws it (left-aligned,
- *  one line). All three bands are one ui/Band, so the first bracket of each row lands on one x. */
+/** The three places an IconBar lives, stacked at sidebar width so they compare in one frame: the
+ *  sidebar toolbar band, the tab-rail action band, and an IconBar inside a ViewBar's `facet` slot
+ *  (the mini-graph mode switcher). The glyph size and the block width must match across all three
+ *  rows: an IconBar's buttons look the same wherever the bar sits. The tab-rail row is shown as the
+ *  EXPANDED rail draws it (left-aligned, one line). */
 export const Hosts: Story = {
     render: () => (
         <div
@@ -121,19 +120,16 @@ export const Hosts: Story = {
                                 icon="Notebook"
                                 label="2nd brain"
                                 variant="selected"
-                                pickOne
                             />
                             <IconButton
                                 icon="Brain"
                                 label="3rd brain"
                                 variant="unselected"
-                                pickOne
                             />
                             <IconButton
                                 icon="Combine"
                                 label="Both brains"
                                 variant="unselected"
-                                pickOne
                             />
                         </IconBar>
                     }
@@ -143,7 +139,7 @@ export const Hosts: Story = {
     ),
 }
 
-/** The px a `--bar-icon-gap`-style token resolves to in this frame (never a hardcoded stand-in). */
+/** The px a spacing token resolves to in this frame (never a hardcoded stand-in). */
 function resolvedGap(host: Element, token: string) {
     const probe = document.createElement('span')
     probe.style.marginLeft = `var(${token})`
@@ -153,10 +149,8 @@ function resolvedGap(host: Element, token: string) {
     return value
 }
 
-/** `bare` — the plain run of icon buttons: only the `--bar-icon-gap` between them. No
- *  role="toolbar", no label, and the buttons keep their standalone size rather than the bar's
- *  toolzone box. Replaces the `display: flex; gap: var(--bar-icon-gap)` pair that eight modules
- *  hand-wrote. */
+/** `bare` — the plain run of icon buttons, their square blocks touching. No role="toolbar", no
+ *  label, and the buttons keep their standalone size rather than the bar's toolzone box. */
 export const Bare: Story = {
     render: () => (
         <IconBar bare data-bare>
@@ -171,15 +165,13 @@ export const Bare: Story = {
         expect(bar.getAttribute('aria-label')).toBeNull()
         expect(getComputedStyle(bar).display).toBe('flex')
         expect(getComputedStyle(bar).flexDirection).toBe('row')
-        expect(getComputedStyle(bar).columnGap).toBe(
-            resolvedGap(canvasElement, '--bar-icon-gap'),
-        )
+        expect(getComputedStyle(bar).columnGap).toBe('0px')
         // no forced box: a bare IconButton is not the bar's --iconbar-box square
         expect(getComputedStyle(bar).getPropertyValue('--iconbar-box')).toBe('')
     },
 }
 
-/** `direction="column"` on a toolbar — one icon per line at the bar's own gap; reports
+/** `direction="column"` on a toolbar — one icon per line, --sp-1 apart so two blocks never touch; reports
  *  aria-orientation="vertical" (a map's zoom controls). */
 export const Column: Story = {
     render: () => (
@@ -215,48 +207,28 @@ export const BareColumn: Story = {
         expect(bar.getAttribute('role')).toBeNull()
         expect(getComputedStyle(bar).flexDirection).toBe('column')
         expect(getComputedStyle(bar).rowGap).toBe(
-            resolvedGap(canvasElement, '--bar-icon-gap'),
+            resolvedGap(canvasElement, '--sp-1'),
         )
     },
 }
 
-/** Ink to ink across a selected member's bracket: the bracket's outer ink to the neighbouring bare
- *  glyph's art is 8px, the air worded siblings keep. Measured from the aria-hidden
- *  bracket spans (canvas text metrics for the glyph's ink) and the svg art's bbox, never pixels. */
-export const GlyphGap: Story = {
+/** The blocks touch: each button is one --h-control square block and starts where its neighbour
+ *  ends, so the block is the spacing and a selected member's tint sits flush beside a bare glyph. */
+export const BlocksTouch: Story = {
     render: () => (
-        <div>
-            <IconBar label="Glyph gap" data-glyphs>
-                <IconButton icon="Search" label="Search" variant="unselected" />
-                <IconButton icon="Inbox" label="Inbox" variant="selected" />
-                <IconButton icon="Settings" label="Settings" variant="unselected" />
-            </IconBar>
-        </div>
+        <IconBar label="Blocks" data-blocks>
+            <IconButton icon="Search" label="Search" variant="unselected" />
+            <IconButton icon="Inbox" label="Inbox" variant="selected" />
+            <IconButton icon="Settings" label="Settings" variant="unselected" />
+        </IconBar>
     ),
     play: ({ canvasElement }) => {
-        const bracketInk = (el: Element) => {
-            const cs = getComputedStyle(el)
-            const ctx = document.createElement('canvas').getContext('2d')!
-            ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`
-            const m = ctx.measureText(el.textContent!.trim())
-            const r = el.getBoundingClientRect()
-            return [r.left - m.actualBoundingBoxLeft, r.left + m.actualBoundingBoxRight]
-        }
-        const artInk = (svg: SVGSVGElement) => {
-            const b = svg.getBBox()
-            const r = svg.getBoundingClientRect()
-            const k = r.width / svg.viewBox.baseVal.width
-            return [r.left + b.x * k, r.left + (b.x + b.width) * k]
-        }
-        const brackets = (host: Element) =>
-            [...host.querySelectorAll('[aria-hidden="true"]')].filter(e =>
-                /^[[\]]$/.test(e.textContent!.trim()),
-            )
-        const glyphs = canvasElement.querySelector('[data-glyphs]')!
-        const svgs = [...glyphs.querySelectorAll('svg')] as SVGSVGElement[]
-        const [open, close] = [brackets(glyphs)[2], brackets(glyphs)[3]]
-        const before = bracketInk(open)[0] - artInk(svgs[0])[1]
-        const after = artInk(svgs[2])[0] - bracketInk(close)[1]
-        for (const gap of [before, after]) expect(Math.abs(gap - 8)).toBeLessThan(0.75)
+        const boxes = [...canvasElement.querySelectorAll('[data-blocks] button')].map(b =>
+            b.getBoundingClientRect(),
+        )
+        boxes.slice(1).forEach((b, i) => {
+            expect(Math.abs(b.left - boxes[i]!.right)).toBeLessThan(0.5)
+            expect(b.width).toBe(boxes[i]!.width)
+        })
     },
 }

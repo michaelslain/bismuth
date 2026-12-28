@@ -1,5 +1,5 @@
-// Visual spec for <IconTextButton> — a text <Button> with a leading icon, rendered as the
-// bracket register: `[ icon label ]`.
+// Visual spec for <IconTextButton> — a text <Button> with a leading icon: icon and label in one
+// painted block.
 //
 // Props: icon (required), iconSize (default 12), variant ("normal" default | "selected"
 // | "unselected"), danger, primary, plus native <button> attributes. Labels must be
@@ -45,7 +45,8 @@ type Story = StoryObj<typeof meta>
 /** Fully controllable single button. */
 export const Playground: Story = {}
 
-/** `[✓ approve]` in every state — the three selection states, plus danger + disabled. */
+/** `✓ approve` in every state: the three selection states, plus danger + disabled (hover darkens
+ *  the block, as on a plain text button). */
 export const States: Story = {
     render: () => (
         <Row>
@@ -88,11 +89,11 @@ function BarFrame(props: { w: string; children: JSX.Element }) {
     )
 }
 
-/** The collapse ladder (one-button Task 1) squares an `IconTextButton` to the same `[▣]` box as a
+/** The collapse ladder (one-button Task 1) squares an `IconTextButton` to the same square box as a
  *  plain `IconButton` beside it, once its word tier fires — see ViewBar.module.css's ladder. 900px
  *  keeps every label ("categories", "event", "today"): the bar's content box is well above the
- *  800px tier where "early" words drop. At 510px, both "categories" and "today" collapse to `[▣]`,
- *  matching the native `IconButton` `[⚙]` next to it, with no leftover gap or padding where the
+ *  800px tier where "early" words drop. At 510px, both "categories" and "today" collapse to their glyph,
+ *  matching the native `IconButton` `⚙` next to it, with no leftover gap or padding where the
  *  words used to be. */
 export const Collapse: Story = {
     render: () => (
@@ -135,8 +136,8 @@ export const Collapse: Story = {
             </BarFrame>
         </Row>
     ),
-    // The icon sits on the label's x-height centre, not the line box's centre: a lowercase word
-    // has no ascenders to speak of, so a line-box-centred icon reads high. The label's baseline
+    // The icon sits on the block's centre and the word drops --optical-nudge beside it, so the icon
+    // stands at or up to 1px above the label's x-height centre, never below it. The label's baseline
     // and x-height come from a baseline-aligned `1ex` inline probe, so bold (primary) labels measure true.
     play: async ({ canvasElement }) => {
         const buttons = [
@@ -161,7 +162,7 @@ export const Collapse: Story = {
             deltas.push(Math.round((icon - label) * 100) / 100)
         }
         expect(
-            deltas.every(d => Math.abs(d) <= 0.5),
+            deltas.every(d => d >= -1.5 && d <= 0.5),
             `icon vs x-height centre (px): ${deltas}`,
         ).toBe(true)
     },

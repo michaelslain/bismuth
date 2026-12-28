@@ -1,32 +1,20 @@
 /* app/src/ui/Button.module.css — Button.tsx's own local stylesheet.
 
-   The `.btn`/`.btn--*` family HASHED FOR REAL (ds-bridges Task 1). It used to stay a `:global()`
-   re-export bridge because `buttonClass.ts` emitted these as literal global strings and ~21
-   outside stylesheets reached in by that literal name. `buttonClass.ts` now takes Button.tsx's
-   own CSS-module `styles` map and looks every class up through it (see buttonClass.ts), so every
-   class below is a real hashed local — a `:global()`-only module ships no CSS at all, and this one
-   no longer needs to be a `:global()`-only module.
+   buttonClass.ts takes this module's `styles` map and looks every class up through it, so every
+   class below is a hashed local. An outside caller cannot reach them by name: it conditions its own
+   local class on Button's `data-*` hooks instead (`data-kind`, `data-state`, `data-size`,
+   `data-danger`, `data-primary`, all stamped on the root by Button.tsx). A label span an outside
+   caller builds by hand opts into the optical nudge below via `data-btn-label`.
 
-   Every outside caller that used to reach `.btn`/`.btn--*` by the bare string now conditions its
-   own local class on Button's `data-*` hooks instead (`data-kind`, `data-state`, `data-size`,
-   `data-danger`, `data-primary` — all stamped on the root by Button.tsx). ViewBar's icon-button box
-   override is the pattern to copy: `.viewbar [data-kind="icon"][data-size="sm"]`, not
-   `.viewbar :global(.btn--icon.btn--sm)`. A label span an outside caller builds by hand (not
-   through Button) opts into the optical nudge below via `data-btn-label`, not a `.btn-label` class.
+   THE BLOCK. A button is a quiet painted block, never a border and never typed marks. The box is
+   --h-control tall; the paint is the middle --btn-block of it, so two rows of buttons never touch,
+   and it never exceeds a box shorter than that. The fill is one registered colour, --btn-fill
+   (global.css), so every state sets one property and the change eases.
 
-   BRACKET RETIRED (bracket-buttons Task 1): the "[ label ]" CLI-confirm look used to be an opt-in
-   `.bracket` modifier layered on top of either register via a specificity trick. It is now simply
-   what `kind="text"` (the default kind) IS — every text button is `[ label ]`, lowercase, no
-   opt-in prop and no hidden text-transform. `ButtonKind` is exactly `'text' | 'icon'` — the old
-   `'segment'` kind (the OLD `.btn--text` look, uppercase/bordered/sized, kept for SegmentedToggle)
-   is gone; SegmentedToggle now composes `kind="text"`/`kind="icon"` like everything else. */
+   Every button is one of two KINDS (text | icon) in one of three STATES (normal | selected |
+   unselected). normal = standalone; unselected/selected = a member of a toggle or series that is
+   off/on. `danger` and `primary` are orthogonal tones; at most one primary per view. */
 
-/* ── Button ──────────────────────────────────────────────────────────────── */
-/* Every button is one of two KINDS (text | icon) in one of three STATES
-   (normal | selected | unselected). normal = standalone; unselected/selected =
-   a member of a toggle/series that is off/on. `danger` is an orthogonal tone;
-   `primary` is a second orthogonal tone — accent + bold, no box: the view's
-   one emphasized action. At most ONE .btn--primary per view. */
 .btn {
   font: inherit;
   font-family: var(--ui-font-stack);
@@ -34,305 +22,150 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--sp-2);
   line-height: var(--lh-tight);
-  /* ONE control height for every button variant. Text and icon buttons previously set neither and
-     sized themselves off their padding plus content, so a text button and an icon button sitting in
-     the same row were different heights — the most visible reason the two read as different
-     families rather than one.
-     HEIGHT, not min-height: with min-height the box still grew to whatever padding + line-height
-     summed to, so a text button measured 24.7px against an icon button's 24px — close enough to
-     look like a mistake rather than a decision, and enough to break the row rhythm when they sit
-     side by side. A fixed height makes the padding purely horizontal breathing room. */
+  /* HEIGHT, not min-height: every text and icon button in a row is one height. */
   height: var(--h-control);
+  border: none;
+  border-radius: var(--r-0);
+  background: linear-gradient(var(--btn-fill), var(--btn-fill)) center / 100% min(100%, var(--btn-block)) no-repeat;
+  /* the accent a selected button shows: its own `accent` prop colour, else the theme's */
+  --btn-tint: var(--btn-accent, var(--accent));
+  transition: --btn-fill var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
-/* ONE disabled recipe, both registers: `--faint` ink ALONE, no opacity (DESIGN.md: no state is shown
-   by opacity). Any opacity over --faint drops the control under the 3:1 UI-component floor (0.45
-   measures 1.89:1 on --bg; --faint alone is 4.53:1 against an enabled unselected --text-muted at
-   6.34:1 — a visible step, both legible). The register rules that actually WIN the colour live at
-   the END of this file (`.btn--text:disabled`, `.btn--icon:disabled`), after every variant rule of
-   equal specificity; this base line carries the shared ink + cursor. */
-.btn:disabled { color: var(--faint); cursor: not-allowed; }
-/* ── Keyboard focus ────────────────────────────────────────────────────────────
-   No focus ring on buttons: removed at the user's request (2026-09-23) — the ring read as a stray
-   "selected" outline on bracket buttons after a click or a programmatic focus. A focused button
-   has no visible indicator beyond its own hover/selected tones. `outline: none` must be stated:
-   with the app's ring gone the UA's own `:focus-visible` ring (Chrome's light-blue `auto`) shows.
-   Buttons never paint a background fill either — hover/selected are carried by ink colour alone
-   (user request, 2026-09-23). */
+/* No focus ring on buttons: removed at the user's request (2026-09-23), the ring read as a stray
+   "selected" outline after a click or a programmatic focus. `outline: none` must be stated: with
+   the app's ring gone the UA's own `:focus-visible` ring shows. */
 .btn:focus, .btn:focus-visible { outline: none; }
-/* Optical centering: in Monaspace the cap-glyph mass sits high in the em box, so
-   an all-caps label next to an icon reads as floating above the icon's center.
-   Nudge label text down 1px so the caps center on the icon. An outside caller building its own
-   label span (not through Button) opts in with `data-btn-label` on that span. */
+/* Optical centering: the cap-glyph mass sits high in the em box, so a label next to an icon reads
+   as floating above the icon's centre. An outside caller building its own label span opts in with
+   `data-btn-label` on that span. */
 .btn [data-btn-label] { position: relative; top: 1px; }
 
-/* ── text buttons: the bracket register ──────────────────────────────────────
-   Every `kind="text"` button (the default kind) renders as `[ label ]` — lowercase, borderless,
-   no uppercase transform. This IS the "bracket" look bracket-buttons Task 1 retired as an opt-in
-   `.bracket` modifier; it is now simply what kind="text" means, unconditionally. The `::before`/
-   `::after` brackets use `content: '[' / ''` (the `/ ''` empty alt text keeps the glyph out of the
-   accessible name, so `getByRole('button', { name: 'label' })` still matches on just the label).
-   There is no other text register any more — `kind="segment"` (the old uppercase/bordered look
-   kept for SegmentedToggle) is gone; SegmentedToggle composes this same `kind="text"` look. */
+/* ── text buttons: a worded block ────────────────────────────────────────── */
 .btn--text {
-  gap: 0;
-  padding: 0;
-  border: none;
-  background: transparent;
+  --btn-fill: var(--btn-bg);
+  padding: 0 var(--sp-4);
   text-transform: none;
   font-size: var(--fs-ui);
   color: var(--fg);
-  /* A label is one unit. The box is a fixed --h-control tall, so a label that breaks onto two
-     lines overflows it while `[` and `]` stay centred beside the stack (`[allow / always]` in a
-     narrow chat pane). Unwrapped, the button's min-content width is the whole label, so a row that
-     runs out of room wraps or drops the button whole instead of breaking its words. */
+  /* A label is one unit: a button that runs out of room wraps or drops whole instead of breaking
+     its words inside a box of fixed height. */
   white-space: nowrap;
 }
-.btn--text::before { content: '[' / ''; }
-.btn--text::after { content: ']' / ''; }
-/* ONE SIBLING DISTANCE, INK TO INK (icon-brackets, 2026-09-27). A `[`/`]` glyph carries ~0.175em
-   of side bearing, so two bracket buttons `--bar-icon-gap` apart used to LOOK 8px + two bearings
-   apart, and that sum scaled with each size's font (11.5 / 12 / 13.5px) — text buttons in a bar
-   measured 10.5px, toolbar icons 11.5px, standalone icons 12.5px. Pulling each bracket's OUTER
-   bearing in makes the box edge the ink edge, so the container's gap is the visible distance, one
-   number for every kind and size. The icon register's brackets carry the same pull in ui/IconBrackets.module.css. */
-.btn--text::before { margin-left: -0.175em; }
-.btn--text::after { margin-right: -0.175em; }
-.btn--text.btn--normal { color: var(--fg); }
-.btn--text.btn--unselected { color: var(--text-muted); }
-.btn--text.btn--unselected:hover:not(:disabled) { color: var(--fg); }
-.btn--text.btn--selected { color: var(--btn-accent, var(--accent)); font-weight: var(--fw-bold); }
-.btn--text.btn--primary { color: var(--accent); font-weight: var(--fw-bold); }
-/* primary vs selected: both are bold accent, and a second cue keeps them apart. `selected` is a
-   toggle member that is ON (a state a sibling can take away); `primary` is the view's one
-   emphasized action, so its label carries a rest-state underline — the same 1px / --sp-1 stroke the
-   hover rule below draws, held on permanently. No new colour; a disabled primary drops it. */
-.btn--text.btn--primary:not(:disabled) .textLabel {
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: var(--sp-1);
-}
-.btn--text.btn--danger { color: var(--danger); }
-/* disabled: see the end of this file — it must follow every variant rule of equal specificity. */
-.btn--text:not(.btn--unselected):hover:not(:disabled) .textLabel {
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: var(--sp-1);
-}
-/* primary hover: the rest underline thickens to 2px, so the hover reads on a label that is already
-   underlined (the rule above only restates what primary draws at rest). */
-.btn--text.btn--primary:hover:not(:disabled) .textLabel { text-decoration-thickness: 2px; }
-/* Named `.textLabel`, not `.label`: this repo's CSS-module hash space is short enough that a
-   second module also named `.label` (BarLabel.module.css) collided with this one under
-   bench/moduleClassCheck.ts's hash-to-module attribution, making BarLabel misreport as a dead
-   module. Renaming the local (an implementation-only identifier — nothing outside Button.tsx
-   reads it) sidesteps the collision without touching BarLabel, which is out of this task. */
-.textLabel { display: inline-flex; align-items: center; gap: var(--sp-2); }
-/* The bold face (primary, selected) has a taller line box than the regular one, so the centred
-   leading icon lands ~0.07em above the label's x-height centre; nudge it back down.
-   ui-icontextbutton--collapse measures icon vs x-height centre to within 0.5px. */
-.btn--text.btn--primary .textLabel > [aria-hidden='true'],
-.btn--text.btn--selected .textLabel > [aria-hidden='true'] { transform: translateY(calc(var(--fs-ui) * 0.07)); }
+.btn--text:hover:not(:disabled) { --btn-fill: var(--btn-bg-hover); }
+.btn--text.btn--unselected { --btn-fill: transparent; color: var(--text-muted); }
+.btn--text.btn--unselected:hover:not(:disabled) { --btn-fill: var(--btn-bg); color: var(--fg); }
+/* The gap between a leading icon and its word: 4px, and a whole cell where the small spacing steps
+   are zero. Named `.textLabel`, not `.label`: the hash space is short enough that a second module's
+   `.label` collided with this one under bench/moduleClassCheck.ts. */
+.textLabel { display: inline-flex; align-items: center; gap: calc(var(--sp-4) - var(--sp-2)); }
+/* Beside a leading icon the word drops --optical-nudge: lowercase mass with its ascenders reads
+   high, so the icon looks sunk under it. The icon itself stays on the block's centre, level with
+   the bare icons beside the button. */
+.textLabel:has(> [aria-hidden='true']) { position: relative; top: var(--optical-nudge); }
+.textLabel > [aria-hidden='true'] { position: relative; top: calc(-1 * var(--optical-nudge)); }
+/* a hand-built `data-btn-label` span inside is already carried by the drop above */
+.textLabel:has(> [aria-hidden='true']) > [data-btn-label] { top: 0; }
 
-/* ── icon buttons: brackets mean "on" ────────────────────────────────────────
-   BRACKETS = SELECTED (icon-brackets-on, 2026-10-02). An icon-only button draws `[▣]` ONLY when it
-   is the selected member of a toggle/series; a standalone (`normal`, incl. `danger`) icon button is
-   the bare glyph, and an `unselected` member keeps its brackets' SPACE (`visibility: hidden`) so a
-   group never changes width as its selection moves. This reverses 2026-09-27's always-drawn
-   brackets: bracketed icon actions sat directly above the tab rail's bare tab icons — two idioms in
-   one column — and the brackets now carry one meaning app-wide, the same one the tab rail's active
-   tab and BracketToggle's `[x]` carry. Text buttons (`[label]`) and IconTextButton (`[▣ label]`)
-   are unaffected: they are a worded command, and keep their brackets in every state.
-   The glyphs are real aria-hidden spans drawn by ui/IconBrackets (the one owner of the recipe: size,
-   cap-height trim, lift, pull-in and edge bearing, shared with the tab rail's active mark), laid out
-   here as flex siblings of the icon. Button.tsx picks their state from the variant; no rule in this
-   file styles them. `gap: 0` keeps them snug against the icon (`[▣]`, not `[ ▣ ]`). */
+/* ── icon buttons: a square block ────────────────────────────────────────── */
+/* The block is always there, painted or not, so turning a toggle on moves nothing. */
 .btn--icon {
-  gap: 0;
-  border: none;
-  background: transparent;
-  color: var(--fg);
-  /* No collar on a toggle member (icon-brackets, 2026-09-27): its brackets — drawn or reserved —
-     are the edge, exactly as on a text button, so siblings sit --bar-icon-gap apart bracket ink to
-     bracket ink. A bare standalone button gets --sp-1 of side room instead (`.btn--normal` below),
-     so its hit area does not shrink to the glyph's own width. */
+  min-width: var(--h-control);
   padding: 0;
-  border-radius: var(--r-0);
-  /* ONE BRACKET SIZE (icon-brackets, 2026-09-27): the brackets draw at the icon size — the app's one
-     `appearance.iconSize`, projected as --icon — so `[`, glyph and `]` are one scale. They used to
-     be --fs-body-lg (13.5px) standalone against the icon size (12px) in every toolbar, and a
-     standalone row read airier and heavier than a toolbar row at the same 8px gap. An IconBar's
-     own `iconSize` (stories only) still wins via --iconbar-glyph. */
-  font-size: var(--iconbar-glyph, var(--icon));
+  color: var(--fg);
+  font-size: var(--icon);
 }
-/* A TEXT-glyph icon button (IconButton `glyph`, the match-case `Aa`) carries `data-glyph`: the
-   mark is text, so `[`, `Aa` and `]` draw at the UI text size — the editor find panel's `[Aa]` —
-   not at the SVG icon size above (--icon is for SVG icons only). */
+/* A TEXT-glyph icon button (IconButton `glyph`, the match-case `Aa`) carries `data-glyph`: the mark
+   is text, so it draws at the UI text size. */
 .btn--icon[data-glyph] { font-size: var(--fs-ui); }
-/* standalone: bare glyph, a hair of side room for the hit area */
-.btn--icon.btn--normal { padding: 0 var(--sp-1); }
-/* standalone among toggles (`bracketRoom`): Button.tsx hands IconBrackets `reserved`, so the
-   unpainted brackets are the edge, exactly as on an off toggle; the side room above would make the
-   plain icon wider than its toggle neighbours. */
-.btn--icon.btn--bracket-room { padding: 0; }
-/* off toggle member: Button.tsx hands IconBrackets `reserved` — brackets laid out but not painted,
-   so selecting a sibling moves no one */
-/* PICK-ONE group member (icon-gaps, 2026-10-05): the off members draw NO bracket space. Reserving
-   it (the rule above) kept every icon still, but the eye groups `[▣]` as one unit: two off icons
-   sat ~10px apart ink to ink while the on one's bracket sat ~6px from its neighbour, so the row
-   read lopsided (the mini-graph mode switcher). In a group where exactly one member is always on,
-   the row's width is constant without the reservation; only the icons between the old and the new
-   selection slide by one bracket. A lone on/off toggle does NOT opt in: there the reserved space is
-   what keeps its neighbours from moving when it flips.
-   EVERY member then gets the same side room, so every unit edge — bracket ink for the on member,
-   glyph ink for the rest — sits one gap apart. Inside an IconBar the room is half of what the
-   square --iconbar-box leaves around the glyph (1em = the glyph size, see font-size above): a bare
-   member is that exact square, and units sit the bar's own 8px apart ink to ink. Outside a bar,
-   --sp-1. `min-width: 0` drops the toolzone square floor, which would otherwise add slack outside
-   the on member's brackets only. Three classes outrank ViewBar's `button[data-kind="icon"]`
-   padding reset (a class, an attribute and a tag). */
-.btn--icon.btn--pick-one.btn--selected,
-.btn--icon.btn--pick-one.btn--unselected {
-  padding-inline: max(var(--sp-1), calc((var(--iconbar-box, 0px) - 1em) / 2));
-  min-width: 0;
-}
-/* selected — the only state whose brackets paint; they inherit the icon's own tone (--accent).
-   No focus-visible treatment — see .btn:focus/.btn:focus-visible above: no button paints a focus
-   indicator, on any kind, mouse or keyboard. */
+.btn--icon:hover:not(:disabled) { --btn-fill: var(--btn-bg); }
 /* quiet — a command icon resting muted like the toggles beside it; declared BEFORE the hover rule
-   (same specificity) so hover still lifts it to --accent. */
+   so hover still lifts it to --accent. */
 .btn--icon.btn--normal.btn--quiet:not(:disabled) { color: var(--text-muted); }
-/* normal — standalone, full opacity; hover lifts the bare glyph to --accent (no brackets to light) */
 .btn--icon.btn--normal:hover:not(:disabled) { color: var(--accent); }
-/* None of the icon variants sets `opacity`: they used to say `opacity: 1`, which at two classes
-   outranked `.btn:disabled` and made a disabled icon button read as enabled. No state is shown by opacity; disabled is
-   `--faint` ink alone (see the end of this file). */
-/* unselected — toggle member, off: muted ink (design-pass finding: opacity is not a state signal —
-   it read as disabled, and dropped faint-bracketed icons below the 3:1 non-text contrast floor). */
+/* unselected — toggle member, off: muted ink. No state is shown by opacity. */
 .btn--icon.btn--unselected { color: var(--text-muted); }
 .btn--icon.btn--unselected:hover:not(:disabled) { color: var(--fg); }
-/* selected — toggle member, on: accent icon, no fill, so a selected icon button doesn't read as a
-   lighter tile against its container. */
-.btn--icon.btn--selected { background: transparent; color: var(--accent); }
-/* danger tone — also under the pointer, where the normal-hover accent above would otherwise win */
+
+/* ── on: the accent, tinted ──────────────────────────────────────────────── */
+.btn--text.btn--selected,
+.btn--text.btn--selected:hover:not(:disabled),
+.btn--icon.btn--selected,
+.btn--icon.btn--selected:hover:not(:disabled) {
+  --btn-fill: var(--btn-bg-on);
+  color: var(--btn-tint);
+}
+.btn--text.btn--selected { font-weight: var(--fw-bold); }
+.btn--selected[data-accent],
+.btn--selected[data-accent]:hover:not(:disabled) {
+  --btn-fill: color-mix(in srgb, var(--btn-tint) 18%, transparent);
+}
+
+/* ── danger ──────────────────────────────────────────────────────────────── */
+.btn--text.btn--danger {
+  --btn-fill: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+.btn--text.btn--danger:hover:not(:disabled) { --btn-fill: color-mix(in srgb, var(--danger) 22%, transparent); }
 .btn--icon.btn--danger,
 .btn--icon.btn--danger:hover:not(:disabled) { color: var(--danger); }
 
-/* ── icon buttons: the "toolzone" size ──────────────────────────────────────
-   .btn--icon.btn--sm is the fixed square box around a toolbar icon — the sidebar header bar,
-   the tab-rail action toolbar, and the empty-pane "new terminal" button (shell/CommandButton.tsx,
-   EmptyPane.tsx). Before 2026-08-27 (visual-unification audit §7 wave 2, §4.8 "3 incompatible
-   icon-button box models") this exact declaration was copied VERBATIM into FOUR different
-   modules' own `:global(.btn--icon)` overrides (Sidebar.module.css, TabRail.module.css,
-   EmptyPane.module.css, and GraphView.module.css's mode-icon row) because the box model lived
-   with each PARENT instead of with the button. It is now `size="sm"` on the IconButton itself —
-   pass the prop once at the call site instead of re-declaring the box in a new module every time
-   a new toolzone is added.
-   Box is derived from --icon (14px) + a 3px collar each side = 20px — unchanged from every
-   prior copy's literal, so nothing currently using this box moves; a future --icon change now
-   resizes it for free instead of needing a fourth (fifth, sixth…) copy edited by hand.
-   `opacity` is deliberately NOT set here (unlike the old copies, which all hardcoded `opacity: 1`
-   redundantly — every current consumer is always `state="normal"`, which already gets opacity 1
-   from `.btn--icon.btn--normal` above). Leaving it out means this rule never has to referee
-   against `.btn--icon.btn--selected`/`.btn--unselected` if a future toolzone button DOES carry a
-   variant — which is exactly why GraphView.module.css's copy (whose buttons ARE
-   selected/unselected) is NOT migrated onto this rule in this wave; that's a later wave's call. */
-.btn--icon.btn--sm {
-  /* 14px icon + 5px collar each side = 24px, the WCAG 2.5.8 (AA) minimum target. This was a 3px
-     collar (20px) — under the floor, and the app ships on iPad where it is a thumb target, not a
-     mouse one. The icon itself is unchanged, so nothing about the mark's optical size moves; only
-     the hit area grows, and --h-control is already 24px so the button now matches the height every
-     other control in a toolbar row already has.
-     `max(var(--h-control), …)` (one-icon-size, 2026-09-24): --icon dropped to 12px, and 12 + 10 is
-     22px — under that same floor — so the box never shrinks below --h-control whatever the setting.
-     `min-width`, not `width` (IconButton brackets task): the box used to be a fixed square, but the
-     bracket glyphs now sitting either side of the icon are wider than the icon alone, so a fixed
-     square clips them. min-width keeps the WCAG floor for a bracket-less state while letting the
-     box grow to fit `[▣]`; height stays fixed so the row rhythm with every other toolzone control
-     is unchanged.
-
-     `--iconbar-box`/`--iconbar-glyph` (toolbar-iconbar Task 1): read from an enclosing IconBar via
-     inherited custom properties, never a class selector — IconBar.module.css's `.bar` sets
-     `--iconbar-box: var(--bar-icon-size)` (18px) and IconBar.tsx sets `--iconbar-glyph` inline from
-     the bar's iconSize number. Fallbacks equal today's values exactly, so a button NOT under any
-     bar (Review Focus 3) is byte-identical to before this task. */
-  /* No width floor (icon-brackets, 2026-09-27): the brackets set the width. A 24px min-width was
-     wider than `[▣]` at --fs-body-lg, and the slack it added OUTSIDE the brackets made a standalone
-     sm button sit further from its neighbour than every other bracket button. WCAG 2.5.8 is met by
-     its spacing exception instead: siblings are --bar-icon-gap apart, so 24px circles centred on
-     ~21px-wide targets never meet. The height keeps the floor. */
-  height: var(--iconbar-box, max(var(--h-control), calc(var(--icon) + 10px)));
-  /* SQUARE inside an IconBar (rail-axis, 2026-10-03): a bare glyph is only icon + 2*--sp-1 wide
-     (16px) against an 18px --iconbar-box height, so a bar's icons repeated every 18px across but
-     every 20px down. A min-width equal to the box squares the bare button; a bracketed one is
-     wider than 18px anyway, so this only ever adds slack to a bracket-less glyph. Outside a bar
-     the fallback is 0 — no floor, as above. */
-  min-width: var(--iconbar-box, 0);
-  border-radius: var(--r-0);
+/* ── primary: the view's one confirming action, filled ───────────────────── */
+.btn.btn--primary,
+.btn.btn--primary:hover:not(:disabled) {
+  --btn-fill: var(--accent);
+  color: var(--on-accent);
+  font-weight: var(--fw-bold);
 }
-/* Muted tone for the toolzone — scoped to normal/unselected ONLY (toolbar-iconbar Task 1), not a
-   blanket `.btn--icon.btn--sm { color }`. Before this the blanket rule sat textually AFTER
-   `.btn--icon.btn--selected`/`.btn--icon.btn--danger` at equal specificity (two classes each), so
-   it silently won the cascade and any sm icon button in a selected/danger state rendered muted
-   instead of accent/danger — invisible until IconBar started defaulting IconButton to size="sm"
-   inside a bar (Acceptance 5: the selected mini-graph mode must be `--accent`). Three classes here
-   outrank the two-class `.btn--selected`/`.btn--danger` selectors regardless of source order, so
-   normal/unselected stay muted and selected keeps its accent — a normal+danger sm icon button
-   (EditDictionaryModal's delete icon) used to render muted here too; the dedicated danger rule
-   below wins it back to `--danger`.
-   `:not(:disabled)` matters for the SAME reason in the other direction: without it this selector's
-   three classes would outrank `.btn--icon:disabled`'s two, and a disabled sm icon button (state
-   defaults to "normal") would render muted instead of `--faint`. Excluding `:disabled` here lets
-   the disabled rule govern by simply not competing, rather than by winning a specificity race. */
+.btn.btn--primary:hover:not(:disabled) { --btn-fill: color-mix(in srgb, var(--accent) 86%, var(--fg)); }
+/* The bold face (primary, selected) has a taller line box than the regular one, so the centred
+   leading icon lands ~0.07em above the label's x-height centre; nudge it back down. */
+.btn--text.btn--primary .textLabel > [aria-hidden='true'],
+.btn--text.btn--selected .textLabel > [aria-hidden='true'] { transform: translateY(calc(var(--fs-ui) * 0.07)); }
+
+/* ── icon buttons: the "toolzone" size ───────────────────────────────────── */
+/* `--iconbar-box` is read from an enclosing ui/IconBar through an inherited custom property, never
+   a class selector: a bar's buttons are one bar row tall, and the block fills them. Outside a bar
+   the box is a control's height, never under the icon plus its collar. */
+.btn--icon.btn--sm {
+  height: var(--iconbar-box, max(var(--h-control), calc(var(--icon) + 10px)));
+}
+/* Muted tone for the toolzone — scoped to normal/unselected ONLY, so a selected button keeps its
+   accent. `:not(:disabled)` keeps three classes from outranking the disabled ink. */
 .btn--icon.btn--sm.btn--normal:not(:disabled),
 .btn--icon.btn--sm.btn--unselected:not(:disabled) { color: var(--text-muted); }
-/* `danger` rides alongside `state="normal"` (buttonClass.ts joins them), so the muted rule above
-   also matches a danger sm icon button and, at equal three-class specificity, wins by source order
-   — a delete icon rendered muted instead of --danger. Same specificity, declared after: wins back.
-   (A danger button is `normal` underneath, so it draws no brackets — a lone red glyph.) */
+/* `danger` rides alongside `state="normal"`, so this wins the muted rule back at equal specificity. */
 .btn--icon.btn--sm.btn--danger:not(:disabled) { color: var(--danger); }
-/* sm hover: a bare standalone glyph lifts to --accent, same as the plain size; an off toggle member
-   lifts to --fg. Danger stays danger. Four-plus classes, so these outrank the muted rule above. */
 .btn--icon.btn--sm.btn--normal:hover:not(:disabled) { color: var(--accent); }
 .btn--icon.btn--sm.btn--unselected:hover:not(:disabled) { color: var(--fg); }
 .btn--icon.btn--sm.btn--danger:hover:not(:disabled) { color: var(--danger); }
 
-/* danger held back until hover (`danger: 'hover'`, RemoveRowButton): --faint at rest, --danger under
-   the pointer. The sm pair repeats the plain pair at one more class so it outranks the three-class
-   sm muted/hover rules above regardless of source order. (It is `normal` underneath, so bare.) */
+/* danger held back until hover (`danger: 'hover'`, a list row's remove): --faint at rest, --danger
+   under the pointer. The sm pair repeats the plain pair at one more class so it outranks the
+   three-class sm rules above. */
 .btn--icon.btn--danger-hover:not(:disabled),
-.btn--icon.btn--sm.btn--danger-hover:not(:disabled) { color: var(--faint); }
-.btn--icon.btn--danger-hover:hover:not(:disabled),
-.btn--icon.btn--sm.btn--danger-hover:hover:not(:disabled) { color: var(--danger); }
-/* The text register's twin — a list row's remove `[x]` (DESIGN.md, lists in a modal): --faint at
-   rest, --danger under the pointer. `:not(:disabled)` puts the rest rule one class above
-   `.btn--text.btn--normal`, so it wins regardless of order. */
+.btn--icon.btn--sm.btn--danger-hover:not(:disabled),
 .btn--text.btn--danger-hover:not(:disabled) { color: var(--faint); }
+.btn--icon.btn--danger-hover:hover:not(:disabled),
+.btn--icon.btn--sm.btn--danger-hover:hover:not(:disabled),
 .btn--text.btn--danger-hover:hover:not(:disabled) { color: var(--danger); }
+.btn--text.btn--danger-hover:hover:not(:disabled) { --btn-fill: color-mix(in srgb, var(--danger) 22%, transparent); }
 
-/* ── icon size lg ────────────────────────────────────────────────────────────
-   `lg` used to have no rule at all, so it rendered exactly like `md`. It is a larger TARGET: the
-   box grows by --sp-4 each way and the brackets draw at 1.25x, so `[▣]` scales with the box. The
-   glyph itself stays the app's one icon size (the Icon span carries its own px size — see
-   iconSize.ts), which keeps the mark's optical size constant while the hit area and bracket grow.
-   Declared after `.btn--icon.btn--sm`, whose height/min-width it replaces only when both classes
-   are present (sm and lg are mutually exclusive in buttonClass). */
+/* ── icon size lg ────────────────────────────────────────────────────────── */
+/* A larger TARGET: box and block grow by --sp-4 each way. The glyph stays the app's one icon size
+   (see iconSize.ts). */
 .btn--icon.btn--lg {
-  font-size: calc(var(--iconbar-glyph, var(--icon)) * 1.25);
   height: calc(var(--h-control) + var(--sp-4));
   min-width: calc(var(--h-control) + var(--sp-4));
+  background-size: 100% calc(var(--btn-block) + var(--sp-4));
 }
 
-/* ── disabled: ONE recipe for both registers ─────────────────────────────────
-   `--faint` ink alone, whatever the variant. This block is LAST on purpose: a
-   disabled selected / unselected / danger icon button is matched by `.btn--icon.btn--selected`
-   etc., which are two classes — the same specificity as `.btn--icon:disabled` (a class and a
-   pseudo-class) — so only source order lets disabled win, and it must follow every one of them.
-   (Every ink rule that is meant to yield to disabled above also carries `:not(:disabled)`.) The
-   brackets inherit that ink. */
-.btn--text:disabled,
-.btn--icon:disabled {
+/* ── disabled: ONE recipe ────────────────────────────────────────────────── */
+/* No block, `--faint` ink alone, whatever the variant: DESIGN.md shows no state by opacity, and any
+   opacity over --faint drops the control under the 3:1 UI floor. Three classes' weight, so it beats
+   every variant above; every ink rule meant to yield also carries `:not(:disabled)`. */
+.btn.btn:disabled {
+  --btn-fill: transparent;
   color: var(--faint);
   cursor: not-allowed;
 }

@@ -1,5 +1,5 @@
 // app/src/Terminal.cleanup.test.ts
-// B8/B20: TerminalTab's onMount is async and awaits document.fonts.load(...)
+// B8/B20: TerminalTab's onMount is async and awaits the font load (loadFace)
 // BEFORE creating the WebSocket / Xterm / ResizeObserver / cursor / listeners.
 // Solid only runs onCleanup callbacks registered while the owner is alive, so if
 // the tab is closed during that await, a cleanup registered AFTER the await would
@@ -43,7 +43,7 @@ describe('TerminalTab font-load cleanup (B8/B20)', () => {
 
     it('declares a disposed flag before the font-load await', () => {
         const onMountIdx = tt.indexOf('onMount(async () =>')
-        const awaitIdx = tt.indexOf('await document.fonts.load')
+        const awaitIdx = tt.indexOf('await loadFace(', onMountIdx)
         const disposedIdx = tt.indexOf('let disposed = false')
         expect(onMountIdx).toBeGreaterThan(-1)
         expect(awaitIdx).toBeGreaterThan(-1)
@@ -54,9 +54,9 @@ describe('TerminalTab font-load cleanup (B8/B20)', () => {
     })
 
     it('registers onCleanup synchronously before the await', () => {
-        const awaitIdx = tt.indexOf('await document.fonts.load')
         // Find the onCleanup registered inside onMount (the first one after onMount opens).
         const onMountIdx = tt.indexOf('onMount(async () =>')
+        const awaitIdx = tt.indexOf('await loadFace(', onMountIdx)
         const cleanupIdx = tt.indexOf('onCleanup(', onMountIdx)
         expect(cleanupIdx).toBeGreaterThan(onMountIdx)
         expect(cleanupIdx).toBeLessThan(awaitIdx)
@@ -67,7 +67,7 @@ describe('TerminalTab font-load cleanup (B8/B20)', () => {
     })
 
     it('early-returns from the post-await body when disposed', () => {
-        const awaitIdx = tt.indexOf('await document.fonts.load')
+        const awaitIdx = tt.indexOf('await loadFace(', tt.indexOf('onMount(async () =>'))
         const guardIdx = tt.indexOf('if (disposed) return', awaitIdx)
         expect(guardIdx).toBeGreaterThan(awaitIdx)
     })

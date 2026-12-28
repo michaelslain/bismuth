@@ -34,7 +34,7 @@ Use Claude Code unless you have a reason not to. It is the default, the most dee
 The chat's [model dialog](overview.md#the-model-dialog) shows one line for the connector it is on: the version on this computer, and beside it the newest one when that is newer.
 
 - **[update]** brings the provider to its newest version. It appears only when a newer one is out. The update keeps running when the dialog closes; a failure shows its reason on the line. Open chats keep the version they started with, so start a new chat to use the new one and see its models.
-- **[config]** opens the provider's own config file under its path, in the editor `.settings` opens in. The file is the one the provider reads outside Bismuth too. `[save]` refuses text Claude Code, Cline, Goose or Hermes could not load, and refuses to overwrite a file that changed since you opened it.
+- **[config]** opens the provider's own config file under its path, in the editor `.settings` opens in. The file is the one the provider reads outside Bismuth too. `save` refuses text Claude Code, Cline, Goose or Hermes could not load, and refuses to overwrite a file that changed since you opened it.
 - **[terminal]** opens a terminal tab with the provider already running.
 
 The config editor colors every provider's file and helps with it the way it helps with `.settings`: as you type it lists the settings that belong at that spot and the values one takes, each with its description and default, and it underlines an unknown name or a value that does not fit. Hover a mark to fix it. That help comes from the list of settings a provider publishes, so it depends on the provider:
@@ -50,7 +50,7 @@ The config editor colors every provider's file and helps with it the way it help
 
 Bismuth asks for the list when you open the config, and keeps the answer for a day. The request carries nothing about you or your file, and the file never leaves your computer. Offline, with no list kept, the file opens with its colors alone. A mark follows the published list, which can be behind the program, so it is advice and never stops a save.
 
-An update runs what installed the provider: Homebrew, npm or bun for a copy they manage, the provider's own update command for the rest, and a fresh download for the opencode that Bismuth itself installed. A copy inside a desktop app has no `[update]`; the line names the app that updates it.
+An update runs what installed the provider: Homebrew, npm or bun for a copy they manage, the provider's own update command for the rest, and a fresh download for the opencode that Bismuth itself installed. A copy inside a desktop app has no `update`; the line names the app that updates it.
 
 A chat on an outdated provider says so by itself: `update claude code` (or whichever provider it runs on) stands beside the model word under the message box, and a click opens the dialog. Nothing shows when the provider is up to date, could not be checked, or comes with another app that updates it.
 

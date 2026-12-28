@@ -93,7 +93,7 @@
   margin-left: var(--sp-5);
 }
 /* A row with floating actions (ui/RowActions) clears its trailing meta while they show: the time
-   and the status mark step aside, so the `[x]` sits on empty ground instead of half over them. */
+   and the status mark step aside, so the `x` sits on empty ground instead of half over them. */
 .palette-row[data-row-actions-host]:hover .palette-sub,
 .palette-row[data-row-actions-host]:hover .palette-badge,
 .palette-row[data-row-actions-host][data-selected] .palette-sub,

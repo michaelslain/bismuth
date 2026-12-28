@@ -1,1 +1,2 @@
 scripts/designSystem/gate.mjs text diff
+app/src/assets/fonts/**/LICENSE-*.txt -whitespace

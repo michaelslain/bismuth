@@ -34,8 +34,8 @@
 // both cheap and exactly the soft falloff we want.
 //
 // Colour is theme-derived, never hardcoded in a renderer: the active theme's --accent
-// (a hex colour — see settingsCssVars.ts) is parsed and used; otherwise a
-// literal CRT-phosphor teal is the last resort, for the rare case it doesn't resolve (stylesheet
+// (a hex colour — see settingsCssVars.ts) is parsed and used; otherwise
+// ink's accent is the last resort, for the rare case it doesn't resolve (stylesheet
 // not yet loaded). See bloomColor.ts for the pure, unit-tested parser — malformed input
 // falls back rather than producing a NaN channel (which paints invisible black).
 //
@@ -58,6 +58,7 @@ import {
     tintTerritory,
     type Rgb,
 } from './bloomColor'
+import { THEMES } from '../../../core/src/theme/tokens'
 import styles from './GraphAtmosphere.module.css'
 
 /** A stable indirection cell the caller creates once and passes down. `sink.current` is where
@@ -71,9 +72,8 @@ export interface BloomSink {
     last?: DensityField
 }
 
-/** CRT-phosphor teal — used only if no themed --accent
- *  resolves. Not a hue choice; a last-resort default for a broken/absent stylesheet. */
-const FALLBACK_RGB: Rgb = [150, 230, 216]
+/** Ink's accent, used only if no themed --accent resolves (a broken or absent stylesheet). */
+const FALLBACK_RGB: Rgb = parseHexColor(THEMES.ink.accent)!
 
 /** The active theme's --accent (hex); else FALLBACK_RGB. Reads computed style on `el` —
  *  caller controls when this runs (mount + theme switch only, never per frame). */

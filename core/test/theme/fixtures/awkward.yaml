@@ -1,0 +1,74 @@
+# A made-up theme, awkward on purpose: a wide face, large text, an uneven row, a light page with a pale
+# accent, and joined lines (blueprint's). Tests and Storybook read it; the app never lists it.
+label: 'Awkward'
+extends: blueprint
+tokens:
+  ui-font-stack: 'Azeret Mono'
+  prose-font: 'Azeret Mono'
+  heading-font: 'Brygada 1918'
+  fs-nano: 15px
+  fs-micro: 15px
+  fs-ui: 16px
+  fs-ui-prose: 17px
+  fs-body: 17px
+  fs-body-lg: 17px
+  fs-lead: 17px
+  editor-font-size: 19px
+  fs-h1: 34px
+  lh-h1: 41px
+  fs-h2: 23px
+  lh-h2: 29px
+  row-h: 23px
+  h-row: 23px
+  h-table-row: 37px
+  h-status: 27px
+  h-control: 27px
+  h-band: 39px
+  lh-ui: 1.4375
+  lh-tight: 1.4375
+  bg: '#fbfaf6'
+  surface-1: '#f1efe8'
+  surface-2: '#e6e3da'
+  surface-3: '#d9d6cd'
+  rail: '#fbfaf6'
+  editor: '#fbfaf6'
+  menu-bg: '#fbfaf6'
+  pop-bg: 'rgba(251,250,246,0.9)'
+  pop-bg-strong: 'rgba(251,250,246,0.96)'
+  scrim-bg: 'rgba(87,84,75,0.32)'
+  overlay-bg: 'rgba(87,84,75,0.32)'
+  hover-bg: 'rgba(38,37,31,0.06)'
+  border: '#b9b4a6'
+  border-soft: '#d3d0c6'
+  term-bg: '#26251f'
+  color-scheme: 'light'
+  fg: '#26251f'
+  text-muted: '#57544b'
+  faint: '#6a665c'
+  term-fg: '#fbfaf6'
+  label-halo: '#fbfaf6'
+  on-accent: '#fbfaf6'
+  on-scrim: '#fbfaf6'
+  accent: '#a9d8e6'
+  accent-soft: 'rgba(169,216,230,0.14)'
+  graph-0: '#85405d'
+  graph-1: '#5c4c80'
+  graph-2: '#3f527f'
+  graph-3: '#6f4d08'
+  graph-4: '#3f5c2a'
+  graph-bg: '#fbfaf6'
+  graph-edge: '#959185'
+  node-cold: '#a4a19a'
+  node-self: '#26251f'
+  vignette-edge: '#fbfaf6'
+  teal: '#3f5c2a'
+  blue: '#3f527f'
+  violet: '#5c4c80'
+  green: '#3f5c2a'
+  gold: '#6f4d08'
+  rose: '#85405d'
+  danger: '#8a3828'
+  success: '#3f5c2a'
+  warning: '#6f4d08'
+  glow-accent: '0 0 0 1px rgba(169,216,230,0.16)'
+  glow-text: 'none'

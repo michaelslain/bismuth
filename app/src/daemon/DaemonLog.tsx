@@ -2,7 +2,7 @@
 // The activity log list: one DaemonLogRow per event, grouped under day labels (logDays.ts), newest
 // first as `events` already arrives (api.daemonLogs()). A row's line unfolds its detail (one open at
 // a time, kept open across re-polls by logDetail.ts's `eventKey`); from there the row acts on the
-// log file the event lives in: `[ open ]` it, `[ copy path ]`, or `[ delete ]` the entry. With a
+// log file the event lives in: `open` it, `copy path`, or `delete` the entry. With a
 // `runs` source an opened row of a recorded run shows what the run changed, and its put back
 // (DaemonLogRow, RunChanges).
 import { createMemo, createSignal, For, Show } from 'solid-js'
@@ -18,11 +18,11 @@ import styles from './DaemonLog.module.css'
 
 export type DaemonLogProps = {
     events: ActivityEvent[]
-    /** Opens a vault path — here an event's log file. Omitted → no `[ open ]`. */
+    /** Opens a vault path — here an event's log file. Omitted → no `open`. */
     onOpen?: (path: string) => void
-    /** Copies an event's log file path (vault-relative). Omitted → no `[ copy path ]`. */
+    /** Copies an event's log file path (vault-relative). Omitted → no `copy path`. */
     onCopyPath?: (path: string) => void
-    /** Removes one event from its log file. Omitted → no `[ delete ]`. */
+    /** Removes one event from its log file. Omitted → no `delete`. */
     onDelete?: (e: ActivityEvent) => Promise<void>
     /** Where an opened row's run (its recorded changes) is read from and put back through. Omitted
      *  → no changes block. The same `onOpen` opens a changed file. */

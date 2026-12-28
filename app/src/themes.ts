@@ -11,7 +11,8 @@ import {
     resolveAppearance as coreResolveAppearance,
 } from '../../core/src/theme/tokens'
 import type { TokenMap } from '../../core/src/theme/designTokens'
-import { customThemes } from './customThemes'
+import { THEME_LOOKS, type ThemeLook } from '../../core/src/theme/looks'
+import { customThemeBases, customThemes } from './customThemes'
 
 export type {
     ColorTokens,
@@ -43,3 +44,9 @@ export const resolveAppearance = (a: {
     tokens?: TokenMap
 }) =>
     coreResolveAppearance(a, customThemes())
+
+/** The fonts, lines, paper and sizes of theme `name`: its own, or those of the theme it extends. */
+export const lookOf = (name: string): ThemeLook => {
+    const base = customThemeBases()[name] ?? name
+    return Object.hasOwn(THEME_LOOKS, base) ? THEME_LOOKS[base as keyof typeof THEME_LOOKS] : THEME_LOOKS.ink
+}

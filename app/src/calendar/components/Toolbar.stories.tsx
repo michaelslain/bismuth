@@ -87,8 +87,7 @@ const categoryTwins = (root: Element) => [
 const categoryWord = (root: Element) =>
     categoryTwins(root)
         .filter(shown)
-        // The aria-hidden `[` `]` icon brackets of an unselected twin are layout, not the word.
-        .map(n => (n.textContent ?? '').replace(/[\[\]]/g, '').trim())
+        .map(n => (n.textContent ?? '').trim())
         .join('')
 
 /** TODAY is a `BarTwin` (`drop="late"`): worded `[today]` above the 480px late tier, the bare
@@ -127,11 +126,10 @@ export const Default: Story = {
             todayWord: 'today',
             categoriesShown: true,
         })
-        // The bar's one action is a bracket ICON button, titled "New event" — not the retired
-        // "[ + event ]" text control. `aria-label`/`title` both come from IconButton's `label`
-        // prop (see IconButton.tsx), and its only visible content is the icon SVG: the bracket
-        // glyphs are ::before/::after CSS content, so a stray "event" text label would show up
-        // in textContent even though it never appears in the accessible name.
+        // The bar's one action is an ICON button, titled "New event" — not a "+ event" text control.
+        // `aria-label`/`title` both come from IconButton's `label` prop (see IconButton.tsx), and its
+        // only visible content is the icon SVG, so a stray "event" text label would show up in
+        // textContent even though it never appears in the accessible name.
         const addEvent = canvasElement.querySelector<HTMLButtonElement>(
             '[aria-label="New event"]',
         )!
@@ -244,7 +242,7 @@ export const Narrow510: Story = {
  *  control still fits and the crumb and date are still whole. 430, one tier down, is the actual
  *  floor — that is where `.vb-lead` starts scrolling and gains a fade mask. Categories is droppable
  *  but it still FITS here (the bar drops by fit, not by a fixed width), so it stays and there is no
- *  [≡]; Narrow365ViewToggleWhole is the narrowest width it fits whole.
+ *  [≡]; Narrow390ViewToggleWhole is the narrowest width it fits whole.
  *  This story is why the tiers were re-cut against the DAY label rather than the month one: at 460
  *  the crumb read "Calend…" and the date "Mon 12 J…" while every numeric check still passed, since
  *  the regions were correctly sized and it was their children being eaten. */
@@ -286,7 +284,7 @@ export const Narrow480LateWords: Story = {
     },
 }
 
-/** BELOW THE FLOOR — 260px (the segments fit whole down to 365, see Narrow365ViewToggleWhole; the
+/** BELOW THE FLOOR — 260px (the segments fit whole down to 390, see Narrow390ViewToggleWhole; the
  *  identity crumb goes first). A pane has no minimum width, so this state is always reachable and has
  *  to be designed rather than avoided: the leading group scrolls, and its right edge fades so the
  *  cut reads as "more this way" instead of as a sliced button. The date never scrolls away first,
@@ -311,17 +309,17 @@ export const Narrow340BelowFloor: Story = {
     },
 }
 
-/** THE VIEW TOGGLE WHOLE at the narrowest width the calendar bar still fits — 365px (a 341px
- *  container). Before BarTwin the today control was `[today]` down to the drop-3 tier and then
- *  nothing, and the bar drew its toggle as `[m] [w] [` — the lead scrolled and the last two
+/** THE VIEW TOGGLE WHOLE at the narrowest width the calendar bar still fits — 390px (a 366px
+ *  container). Before BarTwin the today control was worded down to the drop-3 tier and then
+ *  nothing, and the bar cut its toggle off after the second segment: the lead scrolled and the last two
  *  segments were cut off. Today is a twin now (ui/BarTwin.tsx): below the late tier it is the bare
  *  `Calendar` icon, which is what buys the room. Asserts the rendered geometry, not the markup:
  *  every segment's box lies inside the lead's visible box (a segment clipped to its first glyph
  *  fails this), and the today control is the icon half. */
-export const Narrow365ViewToggleWhole: Story = {
+export const Narrow390ViewToggleWhole: Story = {
     render: () => {
         setState(new Date(2026, 0, 12), 'day', false)
-        return <InBaseBar width={365} />
+        return <InBaseBar width={390} />
     },
     play: async ({ canvasElement }) => {
         await settled()
@@ -427,11 +425,11 @@ export const Narrow340ViewInPanel: Story = {
     },
 }
 
-/** 260px: the same drop, narrower. The view toggle lives in the panel; the date nav stays. */
-export const Narrow260ViewInPanel: Story = {
+/** 280px: the same drop, narrower. The view toggle lives in the panel; the date nav stays. */
+export const Narrow280ViewInPanel: Story = {
     render: () => {
         setState(new Date(2026, 0, 12), 'day', false)
-        return <InBaseBar width={260} />
+        return <InBaseBar width={280} />
     },
     play: async ({ canvasElement }) => {
         await expectViewInPanel(canvasElement)

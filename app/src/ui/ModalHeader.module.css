@@ -21,8 +21,8 @@
     border-top: var(--rule);
 }
 .rule-lead {
-    flex: 0 0 calc(var(--sp-6) - var(--sp-2));
-    margin-right: var(--sp-2);
+    flex: 0 0 calc(var(--sp-6) - var(--pair-gap));
+    margin-right: var(--pair-gap);
 }
 .rule-fill {
     /* Basis at the same width as the lead/trail segments, then free to grow — the flexible
@@ -30,11 +30,11 @@
        doesn't need. */
     flex: 1 1 var(--sp-4);
     min-width: var(--sp-4);
-    margin: 0 var(--sp-2);
+    margin: 0 var(--pair-gap);
 }
 .rule-trail {
-    flex: 0 0 calc(var(--sp-6) - var(--sp-2));
-    margin-left: var(--sp-2);
+    flex: 0 0 calc(var(--sp-6) - var(--pair-gap));
+    margin-left: var(--pair-gap);
 }
 
 .title {
@@ -59,7 +59,7 @@
 
 .sep {
     flex: 0 0 auto;
-    margin-left: var(--sp-2);
+    margin-left: var(--pair-gap);
     color: var(--faint);
     font-family: var(--ui-font-stack);
     font-size: var(--fs-ui);
@@ -74,7 +74,7 @@
     flex: 1000 1 0;
     max-width: max-content;
     min-width: 0;
-    margin-left: var(--sp-2);
+    margin-left: var(--pair-gap);
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -86,7 +86,7 @@
 .close {
     flex: 0 0 auto;
 }
-/* The close is a TextButton (`[x]`, a letter, not an icon), whose own height is --h-control; the
+/* The close is a TextButton (`x`, a letter, not an icon), whose own height is --h-control; the
    header row is --row-h, so the close is sized to the row it sits in. Scoped through this
    component's own `.close` class on the element it renders — no reach into Button's globals. */
 .modal-head .close {

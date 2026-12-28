@@ -117,6 +117,12 @@
     "type": {
       "kind": "enum",
       "values": [
+        "Anonymous Pro",
+        "Azeret Mono",
+        "Besley",
+        "Brygada 1918",
+        "Chivo Mono",
+        "IBM Plex Mono",
         "IBM Plex Serif",
         "Libron",
         "Lora",
@@ -124,10 +130,12 @@
         "Monaspace Krypton",
         "Monaspace Neon",
         "Monaspace Radon",
-        "Monaspace Xenon"
+        "Monaspace Xenon",
+        "Shantell Sans",
+        "theme"
       ]
     },
-    "default": "Libron",
+    "default": "theme",
     "min": null,
     "max": null,
     "required": false
@@ -164,7 +172,9 @@
     "type": {
       "kind": "enum",
       "values": [
+        "blueprint",
         "cathode",
+        "chalkboard",
         "ink",
         "paper",
         "riso"
@@ -304,6 +314,46 @@
     "max": null,
     "required": false
   },
+  "appearance.tokens.btn-bg": {
+    "type": {
+      "kind": "token",
+      "token": "btn-bg"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.btn-bg-hover": {
+    "type": {
+      "kind": "token",
+      "token": "btn-bg-hover"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.btn-bg-on": {
+    "type": {
+      "kind": "token",
+      "token": "btn-bg-on"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.btn-block": {
+    "type": {
+      "kind": "token",
+      "token": "btn-block"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "appearance.tokens.callout-abstract": {
     "type": {
       "kind": "token",
@@ -434,6 +484,26 @@
     "max": null,
     "required": false
   },
+  "appearance.tokens.card-gap": {
+    "type": {
+      "kind": "token",
+      "token": "card-gap"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.card-lead": {
+    "type": {
+      "kind": "token",
+      "token": "card-lead"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "appearance.tokens.chat-column": {
     "type": {
       "kind": "token",
@@ -448,6 +518,16 @@
     "type": {
       "kind": "token",
       "token": "code-bg"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.code-row": {
+    "type": {
+      "kind": "token",
+      "token": "code-row"
     },
     "default": null,
     "min": null,
@@ -1144,6 +1224,36 @@
     "max": null,
     "required": false
   },
+  "appearance.tokens.h-status": {
+    "type": {
+      "kind": "token",
+      "token": "h-status"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.h-table-row": {
+    "type": {
+      "kind": "token",
+      "token": "h-table-row"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.heading-font": {
+    "type": {
+      "kind": "token",
+      "token": "heading-font"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "appearance.tokens.hover-bg": {
     "type": {
       "kind": "token",
@@ -1244,6 +1354,26 @@
     "max": null,
     "required": false
   },
+  "appearance.tokens.lh-h1": {
+    "type": {
+      "kind": "token",
+      "token": "lh-h1"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.lh-h2": {
+    "type": {
+      "kind": "token",
+      "token": "lh-h2"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "appearance.tokens.lh-prose": {
     "type": {
       "kind": "token",
@@ -1304,6 +1434,16 @@
     "max": null,
     "required": false
   },
+  "appearance.tokens.list-lead": {
+    "type": {
+      "kind": "token",
+      "token": "list-lead"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "appearance.tokens.list-max-h": {
     "type": {
       "kind": "token",
@@ -1338,6 +1478,116 @@
     "type": {
       "kind": "token",
       "token": "map-sea"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.math-bracket-1-font": {
+    "type": {
+      "kind": "token",
+      "token": "math-bracket-1-font"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.math-bracket-1-margin": {
+    "type": {
+      "kind": "token",
+      "token": "math-bracket-1-margin"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.math-bracket-1-shift": {
+    "type": {
+      "kind": "token",
+      "token": "math-bracket-1-shift"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.math-bracket-2-font": {
+    "type": {
+      "kind": "token",
+      "token": "math-bracket-2-font"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.math-bracket-2-margin": {
+    "type": {
+      "kind": "token",
+      "token": "math-bracket-2-margin"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.math-bracket-2-shift": {
+    "type": {
+      "kind": "token",
+      "token": "math-bracket-2-shift"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.math-display-size": {
+    "type": {
+      "kind": "token",
+      "token": "math-display-size"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.math-inline-pad": {
+    "type": {
+      "kind": "token",
+      "token": "math-inline-pad"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.math-size": {
+    "type": {
+      "kind": "token",
+      "token": "math-size"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.math-sum-font": {
+    "type": {
+      "kind": "token",
+      "token": "math-sum-font"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.math-sum-shift": {
+    "type": {
+      "kind": "token",
+      "token": "math-sum-shift"
     },
     "default": null,
     "min": null,
@@ -1454,10 +1704,40 @@
     "max": null,
     "required": false
   },
+  "appearance.tokens.pair-gap": {
+    "type": {
+      "kind": "token",
+      "token": "pair-gap"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "appearance.tokens.panel": {
     "type": {
       "kind": "token",
       "token": "panel"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.paper-grain": {
+    "type": {
+      "kind": "token",
+      "token": "paper-grain"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "appearance.tokens.paper-line": {
+    "type": {
+      "kind": "token",
+      "token": "paper-line"
     },
     "default": null,
     "min": null,
@@ -2178,14 +2458,19 @@
     "type": {
       "kind": "enum",
       "values": [
+        "Anonymous Pro",
+        "Azeret Mono",
+        "Chivo Mono",
+        "IBM Plex Mono",
         "Monaspace Argon",
         "Monaspace Krypton",
         "Monaspace Neon",
         "Monaspace Radon",
-        "Monaspace Xenon"
+        "Monaspace Xenon",
+        "theme"
       ]
     },
-    "default": "Monaspace Xenon",
+    "default": "theme",
     "min": null,
     "max": null,
     "required": false
@@ -2244,7 +2529,7 @@
   },
   "calendar.defaultCategoryColor": {
     "type": "string",
-    "default": "#8296C6",
+    "default": "#8fa3d3",
     "min": null,
     "max": null,
     "required": false

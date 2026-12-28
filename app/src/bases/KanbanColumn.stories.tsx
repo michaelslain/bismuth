@@ -2,6 +2,7 @@
 // add-card composer. Cards come from the shared board fixture run through the real query engine;
 // the composer story holds real state (createSignal) and asserts the add it dispatches.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
+import { fontOf } from '../ui/_fontFace'
 import { createSignal } from 'solid-js'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import KanbanColumn, { type KanbanColumnProps } from './KanbanColumn'
@@ -19,14 +20,14 @@ const rowsById = new Map(todo.rows.map(r => [rowId(r), r]))
 
 const base: KanbanColumnProps = {
     columnKey: 'Todo',
-    color: 'var(--graph-1)',
+    color: 'var(--violet)',
     hasOverride: false,
     palette: [
-        'var(--graph-0)',
-        'var(--graph-1)',
-        'var(--graph-2)',
-        'var(--graph-3)',
-        'var(--graph-4)',
+        'var(--rose)',
+        'var(--violet)',
+        'var(--blue)',
+        'var(--gold)',
+        'var(--green)',
     ],
     editable: true,
     actions: true,
@@ -265,7 +266,7 @@ export const ComposerOpen: Story = {
         // field's content box.
         const cs = getComputedStyle(input)
         const ruler = document.createElement('span')
-        ruler.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${cs.font}`
+        ruler.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${fontOf(input)}`
         ruler.textContent = input.getAttribute('placeholder')
         document.body.appendChild(ruler)
         const textWidth = ruler.getBoundingClientRect().width

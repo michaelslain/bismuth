@@ -58,16 +58,17 @@
     outline: none;
 }
 
-/* Trailing adornments (count, chevrons, Aa, close, esc Kbd) — a separate flex group. Chips in here
-   are ChipToggle's bracket look, so the between-chip gap uses --sp-4, the same sibling gap every
-   other bracket-button family (SegmentedToggle, ExportView's .fopts) uses — --sp-2 read as no wider
-   than the bracket's own internal padding and the chips ran together as one bracket run. */
+/* Trailing adornments (count, chevrons, Aa, close, esc Kbd) — a separate flex group. Worded blocks
+   stand --sp-4 apart, like every other row of them; icons' square blocks touch. */
 .search-bar-trailing {
     display: flex;
     align-items: center;
     flex: none;
     gap: var(--sp-4);
-    margin-left: var(--sp-2);
+    margin-left: var(--pair-gap);
+}
+.search-bar-trailing > [data-kind='icon'] + [data-kind='icon'] {
+    margin-left: calc(-1 * var(--sp-4));
 }
 
 /* ── Densities ──

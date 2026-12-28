@@ -348,7 +348,7 @@ export function MapView(props: {
         return undefined
     }
 
-    // Add pin: create a NEW row at (lat, lng) through the same path the bar's `[+]` uses, then
+    // Add pin: create a NEW row at (lat, lng) through the same path the bar's `+` uses, then
     // open the row editor on it so the person names it and fills its properties.
     async function createPin(lat: number, lng: number): Promise<void> {
         const basePath = props.basePath
@@ -365,7 +365,7 @@ export function MapView(props: {
                 folder: siblingFolder(),
             })
             await props.onChange?.()
-            // Same filter check as the bar's `[+]` (AddRowAction): report, never prevent.
+            // Same filter check as the bar's `+` (AddRowAction): report, never prevent.
             const visible = newTaskVisible(
                 props.config,
                 props.ownsRows ? { ...created, index: 0 } : created,
@@ -392,7 +392,7 @@ export function MapView(props: {
         }
     }
 
-    // The row editor (title + properties, with `[open note]`) — what a pin's click opens.
+    // The row editor (title + properties, with `open note`) — what a pin's click opens.
     const rowEditor = useRowEditor({
         config: () => props.config,
         view: () => props.result.view,

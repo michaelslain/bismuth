@@ -12,9 +12,9 @@ import {
     applyColorTokens,
     nonFieldTokens,
     parseTokenMap,
-    type TokenDef,
     type TokenMap,
 } from './designTokens'
+import { checkTheme, contrastRatio, fieldValue } from './themeChecks'
 import {
     THEMES,
     THEME_NAMES,
@@ -73,39 +73,7 @@ export function isThemePath(rel: string): boolean {
     return themeNameFromPath(rel) !== null
 }
 
-function rgbOf(c: string): [number, number, number] | null {
-    const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c)
-    if (hex) {
-        let h = hex[1]
-        if (h.length === 3) h = h.replace(/./g, ch => ch + ch)
-        return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)) as [
-            number,
-            number,
-            number,
-        ]
-    }
-    const fn = /^rgb\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*\)$/i.exec(c)
-    if (fn) return [Number(fn[1]), Number(fn[2]), Number(fn[3])]
-    return null
-}
-
-function luminance([r, g, b]: [number, number, number]): number {
-    const lin = (v: number) => {
-        const s = v / 255
-        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
-    }
-    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
-}
-
-/** WCAG contrast ratio; null if either side is not an opaque hex / rgb(). */
-export function contrastRatio(a: string, b: string): number | null {
-    const ca = rgbOf(a)
-    const cb = rgbOf(b)
-    if (!ca || !cb) return null
-    const la = luminance(ca)
-    const lb = luminance(cb)
-    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
-}
+export { contrastRatio }
 
 /** The first run's top-level keys → their v2 token key, for the migration warning. */
 export const LEGACY_THEME_KEYS: Readonly<Record<string, string>> = {
@@ -185,18 +153,7 @@ export function parseCustomTheme(name: string, yamlText: string): ParsedTheme {
     if (diagnostics.some(d => d.severity === 'error')) return { name, diagnostics }
 
     const colors = applyColorTokens(THEMES[base], tokens)
-    const warnBelow = (fg: string, bg: string, key: string, bgKey: string, min: number) => {
-        const r = contrastRatio(fg, bg)
-        if (r !== null && r < min)
-            add(
-                key,
-                'warning',
-                `low contrast against ${bgKey}: ${r.toFixed(2)}:1 (aim for ${min}:1)`,
-            )
-    }
-    warnBelow(colors.foreground, colors.background, 'fg', 'bg', 4.5)
-    warnBelow(colors.neutral, colors.background, 'text-muted', 'bg', 3)
-    warnBelow(colors.onAccent ?? '', colors.accent, 'on-accent', 'accent', 4.5)
+    for (const f of checkTheme({ extends: base, tokens, colors })) add(f.field, 'warning', f.problem)
     return {
         name,
         theme: { name, label, extends: base, tokens, colors },
@@ -234,15 +191,6 @@ export function customOverrideMap(feed: ThemesFeed): Record<string, TokenMap> {
 }
 
 const q = (s: string) => `'${s.replace(/'/g, "''")}'`
-
-/** The value a ColorTokens carries for a field token, as a token string; undefined if absent. */
-function fieldValue(def: TokenDef, full: ColorTokens): string | undefined {
-    if (def.field === 'isLight') return full.isLight ? 'light' : 'dark'
-    if (def.field === 'accentPalette')
-        return def.index === undefined ? undefined : full.accentPalette[def.index]
-    const v = (full as unknown as Record<string, unknown>)[def.field as string]
-    return typeof v === 'string' ? v : undefined
-}
 
 /** Minimal file when `full` is absent; with `full`, every token (field tokens live, the rest
  *  commented out at their registry default). Every string value is quoted. */

@@ -9,6 +9,7 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { onCleanup } from 'solid-js'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { KanbanView } from './KanbanView'
+import { PALETTE_NAMES } from './kanbanPalette'
 import {
     SAMPLE_ROWS,
     sampleBaseConfig,
@@ -38,8 +39,6 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-// The ColorChip labels each palette entry by its token (`var(--graph-1)` reads `graph-1`).
-const PALETTE_NAMES = [0, 1, 2, 3, 4].map(n => `graph-${n}`)
 
 const noop = () => {}
 
@@ -262,8 +261,8 @@ let colorPickerPickAndDismissCalls: { path: string; body: unknown }[] = []
 
 /** The column colour picker — `ui/ColorChip`: a swatch laid over the header's StatusDot opens a
  *  palette popover that is PORTALED (not a descendant of `canvasElement`), so queries for it go
- *  through `body`, not `canvas`. It lists an `auto` entry plus the five graph colours, each
- *  labelled by its token (`graph-1`). Needs `basePath` (`editable()`) for the trigger to exist.
+ *  through `body`, not `canvas`. It lists an `auto` entry plus the theme's five hues, each
+ *  labelled by its name (`violet`). Needs `basePath` (`editable()`) for the trigger to exist.
  *  The first column ("Doing" — the data's own first-seen status value, no `groupOrder` pins it)
  *  has no override set, so no swatch shows the `selected` ring — only `auto` reads pressed.
  *
@@ -337,7 +336,7 @@ export const ColorPickerPickAndDismiss: Story = {
 
         await userEvent.click(dot)
         await body.findByTestId('category-palette')
-        const violet = body.getByRole('button', { name: 'graph-1' })
+        const violet = body.getByRole('button', { name: 'violet' })
 
         // Picking a swatch calls the real setter and closes the popover. The first column here
         // (no explicit `groupOrder`) is "Doing" — the data's own first-seen status value, not
@@ -349,7 +348,7 @@ export const ColorPickerPickAndDismiss: Story = {
             body: {
                 path: 'stories/kanban-demo.md',
                 key: 'groupColors',
-                value: { Doing: 'var(--graph-1)' },
+                value: { Doing: 'var(--violet)' },
             },
         })
         await waitFor(() =>

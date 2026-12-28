@@ -118,7 +118,7 @@ They override framework habits, and most violations compile, render and pass tes
 - **`ViewBar` is every pane's toolbar** (graph, bases, chat, previews), with six named
   slots: `identity` `locus` `facet` lead, `readouts` `config` `actions` trail. A base layout
   returns `ViewBarSlots` instead of stacking its own bar. A control drops only when the bar
-  cannot hold it, into the bar's `[≡]` panel: opt in with `data-bar-drop` + `data-bar-menu-label`;
+  cannot hold it, into the bar's `≡` panel: opt in with `data-bar-drop` + `data-bar-menu-label`;
   words shorten with `<BarLabel long short drop>` (`ui/barDropLevels.test.ts`).
 - **Pure logic lives in plain `.ts` modules** with no framework imports.
 - **Design from `design/catalogue.md`**, the committed list of every `ui/` component. The gate

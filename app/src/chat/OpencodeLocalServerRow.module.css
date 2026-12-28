@@ -28,9 +28,9 @@
 .note {
     text-align: left;
 }
-/* `[connect]` and `[connecting]` share one box (12ch: the longer word plus both brackets), so the
-   key field beside it does not jump while the request is out. */
+/* `connect` and `connecting` share one box (the longer word plus the block's sides), so the key field
+   beside it does not jump while the request is out. */
 .connect {
-    min-width: 12ch;
+    min-width: calc(10ch + 2 * var(--sp-4));
     justify-content: center;
 }

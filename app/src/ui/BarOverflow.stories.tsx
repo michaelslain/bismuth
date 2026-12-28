@@ -46,7 +46,7 @@ function Posed(props: { startOpen: boolean }) {
     )
 }
 
-/** Only the trigger: a glyph with the unpainted bracket footprint of every other bar icon. */
+/** Only the trigger: a glyph in the same square block as every other bar icon. */
 export const Closed: Story = {
     render: () => <Posed startOpen={false} />,
     play: async ({ canvasElement }) => {

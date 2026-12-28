@@ -516,7 +516,7 @@ describe('mono scoping and embedded faces', () => {
         const rule = /pre, pre code, code,[\s\S]*?\{[^}]*\}/.exec(css)?.[0] ?? ''
         expect(rule).toContain('.fmatter')
         expect(rule).toContain('.bismuth-tag')
-        expect(rule).toMatch(/font-family:\s*'Monaspace Xenon'/)
+        expect(rule).toMatch(/font-family:\s*'Chivo Mono'/)
         // The mono SIZE too: --code-font-size, a step below the prose (10pt body here).
         const body = (10 * 96) / 72
         const size = Number(/font-size:\s*([\d.]+)px/.exec(rule)?.[1])

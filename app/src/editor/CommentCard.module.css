@@ -59,7 +59,7 @@
     flex: none;
     display: inline-flex;
     align-items: center;
-    gap: var(--sp-2);
+    gap: var(--pair-gap);
     height: var(--prose-row);
     margin-left: auto;
 }

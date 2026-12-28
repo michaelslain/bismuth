@@ -67,7 +67,7 @@ test('no groups: nothing to hide whether it fits or not, never a crash', () => {
 })
 
 test('net saving: a level no wider than the trigger is not hidden for it', () => {
-    // 24 freed, 30 charged: hiding would swap a control for a wider [≡]
+    // 24 freed, 30 charged: hiding would swap a control for a wider ≡
     const one = { fixed: 100, groups: [{ level: 4 as const, width: 24 }], trigger: 30 }
     expect(dropsToFit({ ...one, available: 110 }).hiddenLevels).toEqual([])
     expect(dropsToFit({ ...one, available: 0 }).hiddenLevels).toEqual([])

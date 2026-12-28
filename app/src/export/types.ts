@@ -2,6 +2,7 @@
 import type { Row, SourceSpec } from '../../../core/src/bases/types'
 import type { InkBox } from '../../../core/src/drawing/model'
 import type { PaletteTokenName } from '../ui/palette'
+import type { MathVars } from './mathCss'
 
 export type ExportFormat = 'html' | 'pdf' | 'md' | 'png' | 'csv'
 
@@ -43,6 +44,9 @@ export interface ThemePalette {
     // leading the editor is actually showing. A base's visual export keeps `font` above, because
     // that is what those surfaces use in the app. Headless callers get DEFAULT_PALETTE's values.
     proseFont: string // --prose-font (the proportional note face)
+    headingFont: string // --heading-font: a note's title and its level 1 and 2 headings
+    // A theme's own equation letters (export/mathCss.ts); absent, KaTeX's.
+    math?: MathVars
     // The MONO face, and — like `font` above — driven by --ui-font-stack (appearance.uiFont).
     // This used to be a SEPARATE token (--editor-font / appearance.editorFont) from `font`
     // above, before the two settings were collapsed into the one appearance.uiFont; monoFont
@@ -120,6 +124,8 @@ export interface TypeScale {
     headingWeight: [number, number, number, number, number, number]
     /** --lh-tight: the ratio h1/h2 use instead of the prose leading. */
     lhTight: number
+    /** The line of h1 and of h2 as a ratio of their size, in a theme that sizes its own. */
+    lhHeading?: [number, number]
 }
 
 /** The app's ramp, applied to whatever body size a document is actually set in. Mirrors

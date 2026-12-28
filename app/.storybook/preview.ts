@@ -31,20 +31,21 @@ import { DEFAULTS } from '../../core/src/schema/settingsSchema'
 import { THEME_NAMES, THEME_LABELS } from '../../core/src/theme/tokens'
 import type { Settings } from '../src/settings'
 import { setCustomThemesFeed } from '../src/customThemes'
-import { EXAMPLE_THEMES_FEED } from '../src/ui/_themeFixtures'
+import { STORYBOOK_THEMES_FEED } from '../src/ui/_awkwardTheme'
 
-// The example custom theme (dusk) from the real parser, registered BEFORE the first projection so
-// the Theme toolbar's `dusk` entry resolves through the same path the app uses for a vault theme.
-setCustomThemesFeed(EXAMPLE_THEMES_FEED)
+// The custom themes (dusk, and the awkward one) from the real parser, registered BEFORE the first
+// projection so their Theme toolbar entries resolve through the same path the app uses for a vault theme.
+setCustomThemesFeed(STORYBOOK_THEMES_FEED)
 
 /** Project one theme's palette onto :root, exactly as App.tsx does at runtime. */
-const applyTheme = (theme: string, tokens: Record<string, string> = {}) =>
+const applyTheme = (theme: string, tokens: Record<string, string> = {}) => {
     setCssVars(
         settingsToCssVars({
             ...DEFAULTS,
             appearance: { ...(DEFAULTS as any).appearance, theme, tokens },
         } as unknown as Settings),
     )
+}
 
 applyTheme((DEFAULTS as any).appearance.theme)
 
@@ -63,7 +64,7 @@ applyTheme((DEFAULTS as any).appearance.theme)
 // Mirrors `.app-shell`'s own declaration in shell/AppFrame.module.css. Global, so no story has to re-solve it — the
 // same reason the theme tokens and the fake transport are installed here rather than per story.
 const appFont = document.createElement('style')
-appFont.textContent = `body { font: var(--fs-ui, 11.5px)/var(--row-h, 18px) var(--ui-font-stack, "Monaspace Xenon", ui-monospace, monospace); }`
+appFont.textContent = `body { font: var(--fs-ui, 11.5px)/var(--row-h, 18px) var(--ui-font-stack, ui-monospace, monospace); }`
 document.head.appendChild(appFont)
 
 // ── Backend seam ──────────────────────────────────────────────────────────────
@@ -115,9 +116,19 @@ const uninstallSmoothWheel = installSmoothWheel()
 // As app/src/index.tsx does: a web link opens a new tab instead of replacing the story.
 installExternalLinkGuard(url => void openExternalUrl(url))
 
+// The paper under the page, as the app's shell mounts it (shell/AppFrame.tsx); the toolbar's theme
+// decides it. A story that mounts its own sets `parameters.paper: 'own'`.
+import Paper from '../src/ui/Paper'
+import type { PaperKind } from '../src/ui/paperTiles'
+import { lookOf } from '../src/themes'
+import { createSignal } from 'solid-js'
+const [paper, setPaper] = createSignal<PaperKind>('none')
+const disposePaper = render(() => createComponent(Paper, { get kind() { return paper() } }), document.createElement('div'))
+
 // Vite keeps ONE dispose callback per module (a second call replaces the first), so every
 // cleanup of this file goes in this one.
 import.meta.hot?.dispose(() => {
+    disposePaper()
     disposeTooltipHost()
     tooltipRoot.remove()
     uninstallSmoothWheel()
@@ -146,7 +157,7 @@ const preview: Preview = {
                         value: name,
                         title: THEME_LABELS[name],
                     })),
-                    ...EXAMPLE_THEMES_FEED.themes.map(t => ({
+                    ...STORYBOOK_THEMES_FEED.themes.map(t => ({
                         value: t.name,
                         title: t.label,
                     })),
@@ -163,6 +174,7 @@ const preview: Preview = {
             // `parameters.tokens` is the story's `appearance.tokens` override (the registry seam);
             // a story without it projects none, so setCssVars removes a previous story's overrides.
             applyTheme(context.globals.theme, context.parameters.tokens)
+            setPaper(context.parameters.paper === 'own' ? 'none' : lookOf(context.globals.theme).paper)
             return Story()
         },
     ],

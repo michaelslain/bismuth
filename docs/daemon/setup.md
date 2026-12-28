@@ -97,7 +97,7 @@ The daemon files an inbox page when something needs you. It shows at the top of 
 2. Read the page. Its body is the draft the daemon acts on; to change it, say what to change at the reply prompt under it, and the daemon rewrites it.
 3. Press one of the buttons at the bottom. An approve button makes the daemon act on the page in a fresh session; a dismiss button closes the page without involving the daemon. The page shows `working…` until the daemon finishes, then a result.
 
-A page that fails keeps its buttons, so pressing again retries. The `[ archive ]` control on an inbox row deletes a page without answering it. Resolved pages are removed after `daemon.inboxRetentionDays` days. [Pages](pages.md) has the file format and the full lifecycle.
+A page that fails keeps its buttons, so pressing again retries. The `archive` control on an inbox row deletes a page without answering it. Resolved pages are removed after `daemon.inboxRetentionDays` days. [Pages](pages.md) has the file format and the full lifecycle.
 
 ## What the daemon writes in your vault
 

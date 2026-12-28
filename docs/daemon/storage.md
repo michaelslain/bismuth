@@ -126,7 +126,7 @@ The activity log is the daemon's history: every cron, inbox page and button run,
 | `daemon` | `cron-retired` | `reconcileSeeds` renamed a merged cron to `.disabled` |
 | `doctor` | `repair` | The doctor applied one repair. `outcome` is `success` or `failed`; `detail` is the finding id, what the repair did, the backup commit for a destructive one, and the first warning of a failed one, joined with ` // ` |
 
-Read it with `bismuth daemon logs --vault <vault>` (flags `--limit`, `--kind`, `--name`, `--since`), or `GET /daemon/logs`. Files older than 30 days, and the run records beside them, are deleted when a vault's brain starts, unless the vault sets [`daemon.keepLogs`](#keep-every-log-with-daemonkeeplogs). The daemon only appends, so a crash costs at most a truncated last line, and a full disk never fails a cron. A log row's `[x]` or `[ delete ]` on the daemon log page removes one entry by rewriting its day file; the rewrite starts over when the daemon appended meanwhile, so no new line is lost.
+Read it with `bismuth daemon logs --vault <vault>` (flags `--limit`, `--kind`, `--name`, `--since`), or `GET /daemon/logs`. Files older than 30 days, and the run records beside them, are deleted when a vault's brain starts, unless the vault sets [`daemon.keepLogs`](#keep-every-log-with-daemonkeeplogs). The daemon only appends, so a crash costs at most a truncated last line, and a full disk never fails a cron. A log row's `x` or `delete` on the daemon log page removes one entry by rewriting its day file; the rewrite starts over when the daemon appended meanwhile, so no new line is lost.
 
 ## Keep every log with `daemon.keepLogs`
 

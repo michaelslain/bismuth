@@ -78,8 +78,8 @@
 /* The SHARED content heading ramp (--fs-h1..h6 / --fw-h1..h6, global.css's `styles/tokens.css`
    section). Setting nothing is not neutral: a card's h1-h3 would fall through to the BROWSER's
    default multipliers, a fourth heading scale nobody chose. */
-.card-md :global(h1) { font-size: var(--fs-h1); font-weight: var(--fw-h1); line-height: var(--lh-tight); }
-.card-md :global(h2) { font-size: var(--fs-h2); font-weight: var(--fw-h2); line-height: var(--lh-tight); }
+.card-md :global(h1) { font-family: var(--heading-font); font-size: var(--fs-h1); font-weight: var(--fw-h1); line-height: var(--lh-h1); }
+.card-md :global(h2) { font-family: var(--heading-font); font-size: var(--fs-h2); font-weight: var(--fw-h2); line-height: var(--lh-h2); }
 .card-md :global(h3) { font-size: var(--fs-h3); font-weight: var(--fw-h3); line-height: var(--lh-tight); }
 .card-md :global(h4) { font-size: var(--fs-h4); font-weight: var(--fw-h4); line-height: var(--lh-tight); }
 .card-md :global(h5) { font-size: var(--fs-h5); font-weight: var(--fw-h5); line-height: var(--lh-tight); }
@@ -89,8 +89,7 @@
 .card-md ul, .card-md ol { text-align: left; margin: var(--sp-3) 0; padding-left: var(--sp-7); display: flex; flex-direction: column; gap: var(--sp-5); }
 .card-md li { margin: 0; }
 .card-md li::marker { color: var(--text-muted); }
-/* Headings are part of the prose face too (they inherit .card-md's --prose-font), only their margin
-   is card-specific. */
+/* The margin of a heading is the card's own. */
 .card-md h1, .card-md h2, .card-md h3 { margin: var(--sp-2) 0 var(--sp-4); }
 .card-md strong { font-weight: var(--fw-bold); color: var(--fg); }
 .card-md em { font-style: italic; }

@@ -57,7 +57,7 @@ export type UpdateRun = {
     cancel: () => Promise<void>
     /** Join a run the backend reports in flight that this window did not start. */
     adopt: (p: UpdateProgress) => void
-    /** Bring the progress toast back after its dismiss [x] took it away. */
+    /** Bring the progress toast back after its dismiss `x` took it away. */
     showToast: () => void
 }
 

@@ -12,6 +12,7 @@ import { removeDictionaryWord } from '../editor/harper'
 import MenuHost from './_MenuHost'
 import TextInput from './TextInput'
 import { TabScopeContext } from './tabScopeContext'
+import { fontOf } from './_fontFace'
 
 const meta = {
     title: 'UI/TextInput',
@@ -294,7 +295,7 @@ function rightClickLetter(el: HTMLInputElement, at: number) {
     const box = el.getBoundingClientRect()
     const cs = getComputedStyle(el)
     const pen = document.createElement('canvas').getContext('2d')!
-    pen.font = cs.font
+    pen.font = fontOf(el)
     const x = box.left + parseFloat(cs.paddingLeft) + pen.measureText(el.value.slice(0, at)).width
     fireEvent.contextMenu(el, { clientX: x, clientY: box.top + box.height / 2 })
 }

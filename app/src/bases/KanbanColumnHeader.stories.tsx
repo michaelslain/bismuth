@@ -9,16 +9,16 @@ import KanbanColumnHeader, {
 } from './KanbanColumnHeader'
 
 const PALETTE = [
-    'var(--graph-0)',
-    'var(--graph-1)',
-    'var(--graph-2)',
-    'var(--graph-3)',
-    'var(--graph-4)',
+    'var(--rose)',
+    'var(--violet)',
+    'var(--blue)',
+    'var(--gold)',
+    'var(--green)',
 ]
 
 const base: KanbanColumnHeaderProps = {
     columnKey: 'Doing',
-    color: 'var(--graph-2)',
+    color: 'var(--blue)',
     hasOverride: false,
     palette: PALETTE,
     editable: true,
@@ -44,7 +44,7 @@ const meta = {
         Story => (
             <div
                 data-kbcol="Doing"
-                style={{ '--kb-col-color': 'var(--graph-2)', width: '260px' }}
+                style={{ '--kb-col-color': 'var(--blue)', width: '260px' }}
             >
                 <Story />
             </div>
@@ -155,7 +155,7 @@ export const PickColor: Story = {
         return (
             <KanbanColumnHeader
                 {...base}
-                color={color() ?? 'var(--graph-2)'}
+                color={color() ?? 'var(--blue)'}
                 hasOverride={color() !== null}
                 pickerOpen={open()}
                 onTogglePicker={() => setOpen(o => !o)}
@@ -174,7 +174,7 @@ export const PickColor: Story = {
         )
         const auto = await body.findByRole('button', { name: 'auto' })
         expect(auto).toHaveAttribute('aria-pressed', 'true')
-        await userEvent.click(body.getByRole('button', { name: 'graph-1' }))
+        await userEvent.click(body.getByRole('button', { name: 'violet' }))
         await waitFor(() =>
             expect(body.queryByRole('button', { name: 'auto' })).toBeNull(),
         )
@@ -184,7 +184,7 @@ export const PickColor: Story = {
         expect(
             await body.findByRole('button', { name: 'auto' }),
         ).toHaveAttribute('aria-pressed', 'false')
-        expect(body.getByRole('button', { name: 'graph-1' })).toHaveAttribute(
+        expect(body.getByRole('button', { name: 'violet' })).toHaveAttribute(
             'aria-pressed',
             'true',
         )

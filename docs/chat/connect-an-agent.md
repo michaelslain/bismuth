@@ -38,7 +38,7 @@ The four ways differ in where the agent runs and in what visibility restrictions
 3. Open a chat. Press `Mod+Shift+C`, or run **New chat** from the command palette.
 4. Send a message, such as `which notes link to my home note?`. The reply streams into the transcript, and tool calls appear as chips with their results.
 
-No Claude Code and no other agent? The chat shows a setup screen with `[set up free agent]`, which installs opencode on free models with no account. See [opencode providers](opencode-providers.md).
+No Claude Code and no other agent? The chat shows a setup screen with `set up free agent`, which installs opencode on free models with no account. See [opencode providers](opencode-providers.md).
 To use another installed agent instead, open the model dialog from the model word under the composer and pick its connector, or set `chat.provider` in `.settings` ([backends](backends.md)).
 
 ## Verify that the chat can use Bismuth's tools
@@ -81,7 +81,7 @@ Three things to know before you rely on it:
 
 - `bismuth backends` shows `· claude  not installed`: Bismuth did not find the binary on its search path. Install Claude Code, or add its directory to your login shell's `PATH`, then reopen the chat.
 - The chat shows `<agent> isn't installed`: The tab's backend has no binary. Use the switch row on that screen, or set `chat.provider` to an installed backend.
-- The model list lacks a model you expect: An older version of the agent does not list the newest models. Open the model dialog, press `[update]`, then start a new chat ([update a provider](backends.md#how-do-i-update-configure-or-open-a-provider)).
+- The model list lacks a model you expect: An older version of the agent does not list the newest models. Open the model dialog, press `update`, then start a new chat ([update a provider](backends.md#how-do-i-update-configure-or-open-a-provider)).
 - The chat shows a refusal about hidden notes: Bismuth cannot hold that agent to the vault's hidden files. Pick [an agent it can hold](../vault/visibility.md#which-ai-backends-can-honour-hidden-notes), or remove the restriction.
 - `/mcp` lists no `bismuth` server: The chat has no Bismuth tools; see the verify step above.
 - `bismuth relay list` is empty: The `claude` you ran is not from an app terminal tab, or it ran before the relay loaded. Start `claude` again in a Bismuth terminal.

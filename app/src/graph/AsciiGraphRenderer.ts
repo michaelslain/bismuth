@@ -45,6 +45,8 @@
 import { parseCssColor } from '../color/parseHex'
 import type { GraphData, GraphNode } from '../../../core/src/graph'
 import { nodeVisualState } from '../../../core/src/daemonViz'
+import { THEMES } from '../../../core/src/theme/tokens'
+import { THEME_LOOKS } from '../../../core/src/theme/looks'
 import {
     clusterLabelAlpha,
     clusterLabelBudget,
@@ -186,6 +188,8 @@ import {
     CELL_H,
     CELL_W,
     FONT_PX,
+    OWN_CELL_MIN_SCALE,
+    gridFont,
     LAYER_NODE,
     LAYER_NOISE,
     PAD_X,
@@ -328,20 +332,12 @@ const HIT_RADIUS_CELLS = 2 // cells searched outward from the cursor for a node
 // ported onto this field's camera/culling instead of drawn as grid characters.
 // EDGE_DIM_ALPHA is its own constant (NOT the node DIM_ALPHA above, 0.28 — a past bug reused it and
 // made a dimmed edge read BRIGHTER than an in-focus depth band in 3D) — CanvasGraphRenderer.ts:847/851
-// dims non-focus/non-incident edges to `op * 0.05`; --graph-edge already bakes `op` in (see
-// deriveEdgeBaseAlpha()'s derivation below), so the faithful multiplier here is bare 0.05.
+// dims non-focus/non-incident edges to `op * 0.05`; `op` here is the theme's edge weight
+// (deriveEdgeBaseAlpha()), already multiplied in, so the faithful multiplier is bare 0.05.
 export const EDGE_DIM_ALPHA = 0.05
 // `EDGE_BASE_ALPHA_FALLBACK` is the pre-first-restyle() default for the per-theme `edgeBaseAlpha`
-// instance field (see deriveEdgeBaseAlpha() + readTokens()) — NOT a fixed "1" for every theme. Measured
-// (see AsciiGraphRenderer.test.ts "edge base alpha"): a flat alpha of 1 is correct on ink/cathode (their
-// --graph-edge token already composites close to the original CanvasGraphRenderer's neutral-at-opacity
-// weight — ink ratio ~0.92, cathode ~1.0, both cheaply within rounding of "no attenuation needed") but
-// is badly wrong on paper/riso, where the original's LIGHT-theme dampening (a 45%-toward-background
-// colour mix at a lower 0.2 opacity — GraphView.tsx buildConfig()) made the original's line far
-// fainter than --graph-edge stroked at full alpha (paper needs ~0.47, riso ~0.34 — see
-// deriveEdgeBaseAlpha()'s doc comment for the derivation). So this is NOT "the single knob to nudge if
-// lines read heavy/faint" any more — it is a computed-once-per-theme value; nudge deriveEdgeBaseAlpha
-// (or its inputs, --graph-edge/--text-muted/--graph-bg) instead.
+// instance field: the theme's own value is computed by deriveEdgeBaseAlpha() in readTokens(). If lines
+// read heavy or faint, nudge EDGE_WEIGHT (or a theme's --graph-edge), not this.
 const EDGE_BASE_ALPHA_FALLBACK = 1
 export const EDGE_W_GAIN = 0.4,
     EDGE_W_MIN = 0.08,
@@ -372,18 +368,17 @@ const COLOR_VARS = [
     '--accent',
     '--graph-edge',
 ]
+// Ink's own, for a host where no theme has been projected (a test, the frame before settings load).
+const INK = THEMES.ink
 const COLOR_FALLBACK = [
-    '#f0509b',
-    '#9b53e8',
-    '#3f6bf0',
-    '#27c7d9',
-    '#43d49a',
-    '#e8e8ee',
-    '#9aa0b4',
-    '#6b7086',
-    '#3f6bf0',
-    '#3C4048',
+    ...INK.accentPalette,
+    INK.foreground,
+    INK.neutral,
+    INK.faint!,
+    INK.accent,
+    INK.graphEdge!,
 ]
+const FONT_FALLBACK = `"${THEME_LOOKS.ink.uiFont}", ui-monospace, monospace`
 const RAMP = [C_G0, C_G1, C_G2, C_G3, C_G4]
 // COMMUNITY COLOUR SLOTS (see rebuildCommunityColors()/colorLevelsFor/restyle + rasterize's colour
 // block, and clusterVisual.ts's buildColorSlots): every (hierarchy level, community) pair gets its
@@ -415,35 +410,19 @@ const EMPTY_COMMUNITY_SET: ReadonlySet<number> = new Set<number>()
 type RGB = [number, number, number]
 const rgbDist = (a: RGB, b: RGB) =>
     Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
-const mixRGB = (a: RGB, b: RGB, t: number): RGB => [
-    a[0] + (b[0] - a[0]) * t,
-    a[1] + (b[1] - a[1]) * t,
-    a[2] + (b[2] - a[2]) * t,
-]
-/** Standard (ungamma-corrected — plenty precise for a light/dark call, not colour-managed output)
- *  sRGB relative luminance, 0..255 scale. Used only to classify a resolved background as light or
- *  dark from its ACTUAL colour, never a theme name — see deriveEdgeBaseAlpha(). */
-const srgbLuminance = (c: RGB) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+/** How much of the muted text's distance from the ground an edge stands off it: enough to follow a
+ *  line, well under any node (which is a hue at full strength). */
+export const EDGE_WEIGHT = 0.38
 
 /**
- * The per-theme scalar `strokeEdges()` multiplies onto its --graph-edge stroke so the composited
- * result MATCHES the pre-redesign CanvasGraphRenderer's edge weight for the theme currently resolved
- * — not a flat "1" (see EDGE_BASE_ALPHA_FALLBACK's comment for why that was wrong on light themes).
+ * The per-theme scalar `strokeEdges()` multiplies onto its --graph-edge stroke, so an edge stands off
+ * the ground by the same share of the theme's muted ink (`--text-muted`) in every theme, whatever
+ * colour --graph-edge is.
  *
- * GraphView.tsx's buildConfig() is the fidelity reference: dark scopes stroke the theme's raw neutral
- * (`--text-muted`) colour at `edgeOpacity` 0.32; light scopes first blend neutral 45% toward the
- * background (a raw grey line reads far heavier on a pale canvas than a dark one) and stroke at a
- * lower 0.2 — see its `ap.isLight` branch. "Light" here is derived from the resolved background's OWN
- * luminance (srgbLuminance), not a theme-name lookup, so this is one formula for any theme, present or
- * future — never a per-theme branch.
- *
- * Canvas src-over compositing is LINEAR in alpha (composite = bg + alpha*(fg-bg)), so the visual
- * "distance from background" a stroke produces is directly proportional to alpha. That makes solving
- * for the equivalent alpha one division: the original's composited distance (at ITS colour+opacity)
- * divided by --graph-edge's distance from the SAME background at alpha 1. Clamped to [0,1] — a theme
- * whose --graph-edge is already fainter than the original's target needs no attenuation (>1 would mean
- * "boost it past full alpha", which a plain stroke can't do and shouldn't need to: 1 is already a very
- * close match on the two themes measured that way — see the test).
+ * Canvas src-over compositing is LINEAR in alpha (composite = bg + alpha*(fg-bg)), so the distance from
+ * the background a stroke produces is proportional to alpha, and the alpha is one division: the wanted
+ * distance over --graph-edge's distance from the same background at alpha 1. Clamped to [0,1]: a
+ * --graph-edge already fainter than that draws at full strength.
  */
 export function deriveEdgeBaseAlpha(
     neutralCss: string,
@@ -454,13 +433,9 @@ export function deriveEdgeBaseAlpha(
         bg = parseCssColor(bgCss),
         edge = parseCssColor(edgeCss)
     if (!neutral || !bg || !edge) return EDGE_BASE_ALPHA_FALLBACK
-    const isLight = srgbLuminance(bg) > 127.5
-    const origColor = isLight ? mixRGB(neutral, bg, 0.45) : neutral
-    const origOpacity = isLight ? 0.2 : 0.32
-    const origDist = rgbDist(origColor, bg) * origOpacity
     const edgeDist = rgbDist(edge, bg)
     if (edgeDist <= 0) return EDGE_BASE_ALPHA_FALLBACK
-    return Math.max(0, Math.min(1, origDist / edgeDist))
+    return Math.max(0, Math.min(1, (rgbDist(neutral, bg) * EDGE_WEIGHT) / edgeDist))
 }
 
 /**
@@ -1020,12 +995,14 @@ export class AsciiGraphRenderer implements GraphRenderer {
 
     // theme tokens
     private colors: string[] = [...COLOR_FALLBACK]
-    private groundColor = '#0b0c11'
+    private groundColor = INK.background
     // Per-theme edge-stroke alpha (see deriveEdgeBaseAlpha()) — recomputed in readTokens() whenever the
     // theme's colour tokens are (re-)read, from THIS renderer's own resolved --text-muted/--graph-bg/
     // --graph-edge, never a per-theme-name branch.
     private edgeBaseAlpha = EDGE_BASE_ALPHA_FALLBACK
-    private fontStack = '"Monaspace Xenon", ui-monospace, monospace'
+    private fontStack = FONT_FALLBACK
+    // The theme's --cell-w where it is a length of its own, else NaN (asciiGrid.ts gridFont).
+    private ownCellW = NaN
     private cellW = CELL_W
     private cellH = CELL_H
     private fontPx = FONT_PX
@@ -1111,6 +1088,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
         window.addEventListener('focus', this.onWakeCheck)
         window.addEventListener('pageshow', this.onWakeCheck)
         document.addEventListener('visibilitychange', this.onWakeCheck)
+        document.fonts?.addEventListener?.('loadingdone', this.onFonts)
 
         this.viewport.addEventListener('pointerdown', this.onPointerDown)
         window.addEventListener('pointermove', this.onPointerMove)
@@ -1173,6 +1151,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
         window.removeEventListener('focus', this.onWakeCheck)
         window.removeEventListener('pageshow', this.onWakeCheck)
         document.removeEventListener('visibilitychange', this.onWakeCheck)
+        document.fonts?.removeEventListener?.('loadingdone', this.onFonts)
         this.viewport?.removeEventListener('pointerdown', this.onPointerDown)
         window.removeEventListener('pointermove', this.onPointerMove)
         window.removeEventListener('pointerup', this.onPointerUp)
@@ -1785,7 +1764,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
         // gradient string is not a valid fillStyle — fall back to the flat page background there.
         const gb = read('--graph-bg', '')
         this.groundColor =
-            gb && !gb.includes('gradient') ? gb : read('--bg', '#0b0c11')
+            gb && !gb.includes('gradient') ? gb : read('--bg', INK.background)
         // Recompute the per-theme edge-stroke alpha from the SAME resolved tokens above (neutral/ground/
         // edge) — see deriveEdgeBaseAlpha()'s doc comment. A gradient ground (falls through to `groundColor`
         // above) still parses fine here: `read("--bg", ...)` already resolved to a flat colour in that case.
@@ -1802,7 +1781,28 @@ export class AsciiGraphRenderer implements GraphRenderer {
         // == cell height, so this is the ONLY thing that ever changes the row pitch — never the font size.
         const rowH = parseFloat(read('--cell-h', `${CELL_H}px`))
         if (Number.isFinite(rowH) && rowH > 0) this.baseCellH = rowH
+        // A theme with a cell of its own projects a length here; global.css's own value is a calc(),
+        // which parses to NaN.
+        this.ownCellW = parseFloat(read('--cell-w', ''))
         this.applyFont()
+        this.loadFace()
+    }
+
+    /** A theme's face may still be on its way: canvas types in a fallback until it arrives, and never
+     *  draws again by itself. */
+    private loadFace() {
+        const fonts = typeof document === 'undefined' ? undefined : document.fonts
+        if (!fonts?.load) return
+        const spec = `${FONT_PX}px ${this.fontStack}`
+        if (!fonts.check(spec)) fonts.load(spec).then(this.onFonts, () => {})
+    }
+
+    /** A face arrived: measure it, and type the field and its names again. */
+    private onFonts = () => {
+        if (!this.viewport?.isConnected) return
+        this.measure()
+        this.fit()
+        this.dirty = true
     }
 
     /**
@@ -1815,14 +1815,16 @@ export class AsciiGraphRenderer implements GraphRenderer {
     private applyFont() {
         const ctx = this.ctx
         if (!ctx) return
-        // Compact-pane shrink (see `sizeScale`'s field doc): scale the font WITH the cell width below,
-        // so the two never drift apart — a mismatched pair is exactly what shears text off the grid.
-        this.fontPx = FONT_PX * this.sizeScale
-        ctx.font = `${this.fontPx}px ${this.fontStack}`
         const ls = ctx as CanvasRenderingContext2D & { letterSpacing?: string }
-        const want = CELL_W * this.sizeScale
         const supported = typeof ls.letterSpacing === 'string'
         if (supported) ls.letterSpacing = '0px'
+        ctx.font = `${FONT_PX}px ${this.fontStack}`
+        const grid = gridFont(this.ownCellW, ctx.measureText('0'.repeat(64)).width / 64 / FONT_PX)
+        // Compact-pane shrink (see `sizeScale`'s field doc): scale the font WITH the cell width below,
+        // so the two never drift apart — a mismatched pair is exactly what shears text off the grid.
+        this.fontPx = grid.fontPx * this.sizeScale
+        ctx.font = `${this.fontPx}px ${this.fontStack}`
+        const want = grid.cellW * this.sizeScale
         const natural = ctx.measureText('0'.repeat(64)).width / 64
         if (supported && natural > 0) {
             ls.letterSpacing = `${(want - natural).toFixed(4)}px`
@@ -2006,7 +2008,10 @@ export class AsciiGraphRenderer implements GraphRenderer {
         // the dolly keyed off it) is derived from the cell width, so a shrunk cell retuned the camera
         // ceiling with the pane size. fit() now feeds that ladder `ladderCellW()` — the UNSCALED cell —
         // so 3D shrinks its glyphs in a small pane exactly like 2D without touching the camera.
-        this.sizeScale = compactScale(this.W, this.H)
+        this.sizeScale = Math.max(
+            this.ownCellW > 0 ? OWN_CELL_MIN_SCALE : 0,
+            compactScale(this.W, this.H),
+        )
         this.cellH = this.baseCellH * this.sizeScale
         this.dpr = this.targetDpr(this.W, this.H)
         // Only touch the backing store when it actually changes: assigning canvas.width/height CLEARS

@@ -1,4 +1,5 @@
 // core/test/schema/settingsSchema.test.ts
+import { MONO_FONTS, PROSE_FONTS, THEME_FONT } from '../../src/theme/fontFamilies'
 import { test, expect } from 'bun:test'
 import { SETTINGS_SCHEMA, DEFAULTS } from '../../src/schema/settingsSchema'
 import { validateDocument } from '../../src/schema/validate'
@@ -84,7 +85,7 @@ test('appearance.theme is the Bismuth theme enum defaulting to ink', () => {
     const appearance = objectFields(SETTINGS_SCHEMA.appearance)
     expect(appearance.theme.type).toEqual({
         kind: 'enum',
-        values: ['ink', 'paper', 'cathode', 'riso'],
+        values: ['ink', 'paper', 'cathode', 'riso', 'blueprint', 'chalkboard'],
     })
     expect(appearance.theme.default).toBe('ink')
     expect(appearance.theme.doc).toBeTruthy()
@@ -123,37 +124,22 @@ test('appearance has exactly two font-family settings: uiFont and proseFont (edi
     expect(appearance.proseFont).toBeDefined()
 })
 
-test('uiFont enum carries the MONO_FONTS list', () => {
+test('uiFont enum is the theme\'s own font, then MONO_FONTS', () => {
     const appearance = objectFields(SETTINGS_SCHEMA.appearance)
     expect(appearance.uiFont.type).toEqual({
         kind: 'enum',
-        values: [
-            'Monaspace Xenon',
-            'Monaspace Neon',
-            'Monaspace Argon',
-            'Monaspace Krypton',
-            'Monaspace Radon',
-        ],
+        values: [THEME_FONT, ...MONO_FONTS],
     })
-    expect(appearance.uiFont.default).toBe('Monaspace Xenon')
+    expect(appearance.uiFont.default).toBe(THEME_FONT)
 })
 
-test('proseFont enum carries the three serifs plus the MONO_FONTS list', () => {
+test('proseFont enum is the theme\'s own font, then PROSE_FONTS', () => {
     const appearance = objectFields(SETTINGS_SCHEMA.appearance)
     expect(appearance.proseFont.type).toEqual({
         kind: 'enum',
-        values: [
-            'Libron',
-            'IBM Plex Serif',
-            'Lora',
-            'Monaspace Xenon',
-            'Monaspace Neon',
-            'Monaspace Argon',
-            'Monaspace Krypton',
-            'Monaspace Radon',
-        ],
+        values: [THEME_FONT, ...PROSE_FONTS],
     })
-    expect(appearance.proseFont.default).toBe('Libron')
+    expect(appearance.proseFont.default).toBe(THEME_FONT)
 })
 
 test('graph.graphLabelHubCount is a bounded number with a default', () => {

@@ -8,8 +8,8 @@ It drives the same `opencode serve` process every opencode chat shares ([Chat pr
 ## What can the manager do?
 
 - Local servers. The top of the manager lists every local model server opencode reaches, one row each: `lm studio // 127.0.0.1:1234 // 5 models`. A server opencode finds by itself, the [local model](local-models.md) from `.settings` and the servers you connect here all appear. Without a cloud provider the list reads `no cloud providers connected`.
-- Connect a server. Under the local rows, type a server address (and a key if it wants one) and press `[connect]`. Bismuth asks the address which server it is (LM Studio, Ollama, llama.cpp, vLLM, or any OpenAI-compatible one). If it answers, it is saved in `.settings` as `chat.opencodeServers` and the row appears with a note `found 4 models // saved`. If nothing answers the note reads `nothing answered at <url>`; an address opencode already reaches reads `already connected as <name>`. Nothing is written to opencode's own config.
-- Remove a server. A saved row shows `[x]` on hover; pressing it asks `[remove] [cancel]` on the row, and `[remove]` deletes the entry from `.settings`. Servers opencode finds by itself have no `[x]`.
+- Connect a server. Under the local rows, type a server address (and a key if it wants one) and press `connect`. Bismuth asks the address which server it is (LM Studio, Ollama, llama.cpp, vLLM, or any OpenAI-compatible one). If it answers, it is saved in `.settings` as `chat.opencodeServers` and the row appears with a note `found 4 models // saved`. If nothing answers the note reads `nothing answered at <url>`; an address opencode already reaches reads `already connected as <name>`. Nothing is written to opencode's own config.
+- Remove a server. A saved row shows `x` on hover; pressing it asks `remove` or `cancel` on the row, and `remove` deletes the entry from `.settings`. Servers opencode finds by itself have no `x`.
 - Connected. One row per provider opencode reports as connected, with how: `api key`, `oauth` or `env` (an environment variable the server inherited).
 - Add a provider. A filterable list of every provider that is not connected yet. With nothing typed it leads with the popular providers (anthropic, openai, openrouter, github copilot, google, groq, xai, deepseek), then the rest by name. An API-key provider takes a pasted key; an OAuth provider opens its sign-in page.
 - API key. The key goes to `POST /opencode/auth`, core hands it to opencode (`auth.set` on opencode 1, the integration's key connect on opencode 2), and opencode writes it to its own credential store. Bismuth never persists it, logs it, or echoes it back: an error from opencode is scrubbed of the key before it reaches the response.
@@ -20,7 +20,7 @@ Route shapes, status codes and error bodies are in the [HTTP reference](../api/h
 
 ## Can I chat for free without an account?
 
-Yes. opencode's Zen service offers a rotating roster of free models that answer without a sign-in, so you can chat with no coding agent installed. On the chat setup screen, `[set up free agent]` downloads opencode into `~/.bismuth/agents/bin` and makes Zen Free (rotating) the default model.
+Yes. opencode's Zen service offers a rotating roster of free models that answer without a sign-in, so you can chat with no coding agent installed. On the chat setup screen, `set up free agent` downloads opencode into `~/.bismuth/agents/bin` and makes Zen Free (rotating) the default model.
 `bismuth backends setup-free` does the same from a shell.
 
 Some free models keep prompts, and the setup screen says so. opencode controls which models are free and can change that at any time; if a free turn is answered with a 401, it appears as a normal turn error.
@@ -32,7 +32,7 @@ The routes answer `409 { error: "opencode-missing" }` when the `opencode` binary
 
 ## How do I disconnect a provider?
 
-The manager has no disconnect button for cloud providers (a local server has its own `[x]`). Disconnecting, custom providers, and any provider that needs several prompts go through `opencode auth login` and `opencode auth logout` in a terminal; the manager's footer opens a terminal tab or copies the command.
+The manager has no disconnect button for cloud providers (a local server has its own `x`). Disconnecting, custom providers, and any provider that needs several prompts go through `opencode auth login` and `opencode auth logout` in a terminal; the manager's footer opens a terminal tab or copies the command.
 On opencode 2 that includes a sign-in that asks a question first (an enterprise URL, a cloud project or profile): the manager offers only the methods it can start without one, and a provider with none is not listed.
 Credentials written that way show up the next time the manager opens.
 

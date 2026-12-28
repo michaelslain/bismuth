@@ -6,7 +6,7 @@
 // terminal (ProviderBar), its models, its effort levels, and
 // — for opencode only — the provider manager (OpencodeProviderManager). Picking a preset moves the
 // connector ▸ too, and the right column then shows the model and effort it set. Every pick — connector, model, effort —
-// applies at once and keeps the dialog open; only `[x]`, Esc or the backdrop close it.
+// applies at once and keeps the dialog open; only `x`, Esc or the backdrop close it.
 //
 // A FormModal: it portals itself over the scrim, owns Esc / backdrop dismiss, the focus trap and
 // the `model // <connector>` header. There is no footer — nothing to confirm, a pick applies at once.

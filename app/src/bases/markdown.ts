@@ -391,7 +391,7 @@ function wikilinksToAnchors(src: string): string {
 }
 
 // Obsidian `#tags` aren't standard markdown either, so marked would emit them verbatim.
-// Wrap them in a styled span (teal mono, mirroring the editor's `.cm-tag`) so a card /
+// Wrap them in a styled span (accent mono, mirroring the editor's `.cm-tag`) so a card /
 // transclusion shows tags the same way a note does. Runs AFTER wikilinksToAnchors (which
 // strips a `[[Note#Section]]` anchor first, so its `#Section` isn't wrapped) and BEFORE
 // marked — same raw-source pass + in-code caveat as wikilinksToAnchors. `#` must follow

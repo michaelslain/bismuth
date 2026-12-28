@@ -7,7 +7,7 @@
     height: var(--row-h);
     /* as much as the underline takes below, so the word stays on the line's baseline */
     padding: var(--optical-nudge) 0 0;
-    gap: var(--sp-2);
+    gap: var(--pair-gap);
     font: inherit;
     line-height: inherit;
     color: inherit;

@@ -157,7 +157,7 @@ If the daemon had already written `done` or `failed` by the time you mark it, th
 
 ## Archive and clean up
 
-The `[ archive ]` control on an inbox row deletes the page and its status file, whatever its state, except while it is `working`. A page archived while pending is never answered; the vault's snapshots can restore it. Pages are also removed on their own: a page that is `done`, `failed` or `dismissed` is deleted when it is older than `daemon.inboxRetentionDays` (default 7, range 1 to 90), checked whenever the inbox is read. Where `.daemon/pages` is a link to a folder outside the vault, only a page with `type: daemon-page` is.
+The `archive` control on an inbox row deletes the page and its status file, whatever its state, except while it is `working`. A page archived while pending is never answered; the vault's snapshots can restore it. Pages are also removed on their own: a page that is `done`, `failed` or `dismissed` is deleted when it is older than `daemon.inboxRetentionDays` (default 7, range 1 to 90), checked whenever the inbox is read. Where `.daemon/pages` is a link to a folder outside the vault, only a page with `type: daemon-page` is.
 
 ## How it works
 

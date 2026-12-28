@@ -15,14 +15,14 @@ export type ChartDrillProps = {
     /** Whether a drill row opens its note. Undefined (no write target/opener) leaves the rows as
      *  a plain list that selects nothing — see Review Focus #5. */
     onOpen?: (path: string) => void
-    /** Closes the drill — clicking `[ clear ]`, or clicking the same bucket again. */
+    /** Closes the drill — clicking `clear`, or clicking the same bucket again. */
     onClear: () => void
     class?: string
 }
 
 /**
  * The list of notes behind a clicked chart bucket, opened under a chart's body: a header
- * `<title> // N notes` plus `[ clear ]`, then the notes as an `AsciiTree` — the one tree primitive
+ * `<title> // N notes` plus `clear`, then the notes as an `AsciiTree` — the one tree primitive
  * the app draws connectors with, so the `|--` / `` `-- `` prefix, the row pitch and the keyboard
  * path are not rebuilt here. A row opens its note through `openNote` (the same `bismuth-open`
  * event `NoteLink` rides) when a write target exists; without one the rows are still readable.

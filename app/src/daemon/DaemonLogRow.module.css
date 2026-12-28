@@ -11,7 +11,7 @@
 }
 /* 2px of block padding on the 18px line: a console read, not a table. No hover fill — buttons
    never paint a background; the pointer cursor and the unfolding detail are the affordance. */
-/* The line, and the hover `[x]` (ui/RowActions) floating over its end. */
+/* The line, and the hover `x` (ui/RowActions) floating over its end. */
 .line-row {
     display: flex;
     align-items: baseline;
@@ -123,7 +123,7 @@
     overflow-wrap: anywhere;
     user-select: text;
 }
-/* The log file the event lives in — what `[ open ]` and `[ copy path ]` act on. */
+/* The log file the event lives in — what `open` and `copy path` act on. */
 .path {
     overflow-wrap: anywhere;
     user-select: text;

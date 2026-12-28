@@ -4,14 +4,14 @@
     /* The box's one vertical rhythm value: the padding above and below the text inside the field
        (the chat's CodeMirror theme and InboxReplyField read it) and the amount the send control
        lifts by to sit level with the last line. */
-    --chat-composer-line-pad: var(--sp-2);
+    --chat-composer-line-pad: round(calc(var(--sp-3) * 2 / 3), 1px);
     position: relative;
     display: flex;
     align-items: flex-end;
     gap: var(--sp-3);
     width: 100%;
     box-sizing: border-box;
-    padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-5);
+    padding: var(--chat-composer-line-pad) var(--sp-3) var(--chat-composer-line-pad) var(--sp-5);
     background: none;
     /* The `--chat-*` borders carry a tinted chat's colour (ChatView.module.css); outside a chat the
        plain tokens apply. */

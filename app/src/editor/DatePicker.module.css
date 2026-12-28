@@ -27,7 +27,7 @@
     box-shadow: none;
 }
 
-/* under the grid: the typed time (datetime only) on the left, `[clear]` on the right */
+/* under the grid: the typed time (datetime only) on the left, `clear` on the right */
 .foot {
     display: flex;
     align-items: center;

@@ -28,11 +28,11 @@ import {
 } from '@codemirror/autocomplete'
 import { taskDescStart } from './editor/taskComplete'
 import {
-    settings,
     setSettings,
     mergeServerSettings,
     CODE_SCALES,
     DEFAULT_CODE_SCALE,
+    settings,
 } from './settings'
 import { reconcile, unwrap } from 'solid-js/store'
 import { setCssVars, settingsToCssVars } from './settingsCssVars'
@@ -59,6 +59,7 @@ import {
     expectBoundToUiFont,
     expectFamilyReallyLoaded,
     codeFontPx,
+    firstFamily
 } from './ui/_fontFace'
 import { CONTENT_PAD_BOTTOM, SCROLL_PAD_VAR } from './editor/drawScrollSpace'
 import {
@@ -609,7 +610,7 @@ export const MixedTypography: Story = {
         // ...and that size is the prose face's measured code scale (settings.ts CODE_SCALES), so
         // code reads at the size of the sentence it sits in rather than a fixed step under it.
         await expect(codePx / parseFloat(scroller.fontSize)).toBeCloseTo(
-            CODE_SCALES[settings.appearance.proseFont] ?? DEFAULT_CODE_SCALE,
+            CODE_SCALES[firstFamily(getComputedStyle(document.documentElement).getPropertyValue('--prose-font'))] ?? DEFAULT_CODE_SCALE,
             2,
         )
         // The two fences are ONE style: a frontmatter `---` row and a code ```lang row open (and
@@ -650,7 +651,9 @@ export const MixedTypography: Story = {
         )
         expectProseFace(canvasElement.querySelector('.cm-h1') as HTMLElement)
         await expectFamilyReallyLoaded('Libron')
-        await expect(styleOf(codeLine)!.fontFamily).toMatch(/Monaspace/)
+        await expect(firstFamily(styleOf(codeLine)!.fontFamily)).toBe(
+            firstFamily(getComputedStyle(document.documentElement).getPropertyValue('--ui-font-stack')),
+        )
         // Tables are PROSE. Asserted against --prose-font rather than a literal family name — see
         // the story doc comment above.
         const tableCell = canvasElement.querySelector(
@@ -3536,9 +3539,9 @@ export const FindPanelOpen: Story = {
     },
 }
 
-/** The find bar with match-case ON: the case toggle reads `[Aa]` in accent (its brackets are laid
- *  out but unpainted while off, so the flip moves nothing). Turned on by clicking the toggle, the
- *  way a person does. */
+/** The find bar with match-case ON: the case toggle takes the accent tint on the square block it
+ *  already had, so the flip moves nothing. Turned on by clicking the toggle, the way a person
+ *  does. */
 export const FindPanelCaseOn: Story = {
     render: () => {
         setTransport(fakeTransport({ files: { 'Find Case.md': DEFAULT_TEXT } }))
@@ -3578,16 +3581,13 @@ export const FindPanelCaseOn: Story = {
 
         await expect(caseBtn.textContent).toBe('Aa')
         await expect(caseBtn.getAttribute('aria-pressed')).toBe('false')
-        await expect(getComputedStyle(caseBtn, '::before').visibility).toBe(
-            'hidden',
-        )
+        const fill = () => getComputedStyle(caseBtn).getPropertyValue('--btn-fill')
+        const width = caseBtn.getBoundingClientRect().width
+        await expect(fill()).toBe('rgba(0, 0, 0, 0)')
         caseBtn.click()
         await expect(caseBtn.getAttribute('aria-pressed')).toBe('true')
-        for (const pseudo of ['::before', '::after']) {
-            await expect(getComputedStyle(caseBtn, pseudo).visibility).toBe(
-                'visible',
-            )
-        }
+        await waitFor(() => expect(fill()).not.toBe('rgba(0, 0, 0, 0)'))
+        await expect(caseBtn.getBoundingClientRect().width).toBe(width)
         // Shoot the at-rest state, not a focus ring.
         caseBtn.blur()
     },
@@ -3746,7 +3746,7 @@ export const FindPanelAskRefused: Story = {
 }
 
 const EXTENDED_TABLE_TEXT = [
-    'A table extended horizontally: its toolbar keeps `[∞]` showing with the pointer away.',
+    'A table extended horizontally: its toolbar keeps the tinted `∞` showing with the pointer away.',
     '',
     '| file | what changed | status |',
     '| --- | --- | --- |',
@@ -3756,7 +3756,7 @@ const EXTENDED_TABLE_TEXT = [
 ].join('\n')
 
 /** An extended (`∞`) table with the pointer away from it: the toolbar stays at full opacity and
- *  draws `[∞]` in accent, so the table's state reads without a hover. Extended by pressing the
+ *  draws `∞` on the accent tint, so the table's state reads without a hover. Extended by pressing the
  *  toggle; the play reads the toolbar's computed opacity. */
 export const TableToolbarExtendedAtRest: Story = {
     render: () => {
@@ -3820,10 +3820,10 @@ export const TableToolbarExtendedAtRest: Story = {
         const br = toolbar.getBoundingClientRect()
         await expect(br.left).toBeGreaterThanOrEqual(tr.left - 1)
         await expect(br.right).toBeLessThanOrEqual(tr.right + 1)
+        // on: the accent-tinted block, no typed marks
+        await expect(getComputedStyle(btn).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
         for (const pseudo of ['::before', '::after']) {
-            await expect(getComputedStyle(btn, pseudo).visibility).toBe(
-                'visible',
-            )
+            await expect(getComputedStyle(btn, pseudo).content).toBe('none')
         }
     },
 }
@@ -4678,5 +4678,75 @@ export const SmoothScroll: Story = {
         // glide only moves it along).
         await waitFor(() => expect(isGliding(scroller)).toBe(false), { timeout: 3000 })
         scroller.scrollTop = 0
+    },
+}
+
+const THEME_SIGNS_TEXT = String.raw`# Energy functions
+
+A state has one number, $E(s)$, with $\sum_{i} s_i \theta_i$, a root $\sqrt{N}$, a half $\frac{1}{2}$ and $\int_0^1 x\,dx$.
+
+## Storing a pattern
+
+$$E = -\tfrac{1}{2} \sum_{i,j} w_{ij}\, s_i s_j + \int_0^\infty e^{-x^2}\,dx - \frac{\sqrt{\pi}}{2}$$
+
+$$\left( \sum_{k=1}^{n} \frac{a_k}{1 + \frac{b_k}{c}} \right)^2 \le \left[ \prod_{j} \sqrt{1 + x_j^2} \right] \oint_C \sqrt{\frac{f}{g}}$$
+
+$$A = \begin{pmatrix} a & b \\ c & d \end{pmatrix} \begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix} \left\{ \lim_{n \to \infty} \max_{x \in \Omega} \alpha\beta\gamma \right\} \left\lfloor \frac{x}{y} \right\rfloor$$
+
+$$\Big( \sum_j w_{ij} s_j \Big) \bigg[ \frac{1}{2} \bigg] \mathbb{R}, \mathcal{L}, \nabla \cdot \vec{E} \neq \partial_t \rho \approx \infty$$
+
+### Third level
+
+#### Fourth level
+
+Text under it.
+`
+
+const THEME_SIGNS_REPLY = String.raw`## The update rule
+
+Each unit flips toward $\sum_j w_{ij} s_j - \theta_i$.
+
+# Why it settles
+
+The energy only falls.`
+
+/** A note and a chat reply with every kind of heading and the signs equations are set from: the
+ *  headings take the theme's heading face, and the equations its math face where it has one. */
+export const ThemeSigns: Story = {
+    render: () => {
+        setTransport(fakeTransport({ files: { 'Energy functions.md': THEME_SIGNS_TEXT } }))
+        return (
+            <div style={{ height: '760px', width: '100%', display: 'flex', gap: '16px' }}>
+                <div style={{ flex: '1', 'min-width': '0' }}>
+                    <Editor
+                        path="Energy functions.md"
+                        initialText={THEME_SIGNS_TEXT}
+                        onSaved={noop}
+                        noteNames={() => NOTE_NAMES}
+                        memoryNames={() => MEMORY_NAMES}
+                        tagNames={() => TAG_NAMES}
+                    />
+                </div>
+                <div style={{ width: '320px' }}>
+                    <ChatTextBubble text={THEME_SIGNS_REPLY} role="assistant" />
+                </div>
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await waitFor(() => {
+            if (canvasElement.querySelectorAll('.katex').length < 8)
+                throw new Error('math not rendered yet')
+            return true
+        })
+        await document.fonts.ready
+        const root = getComputedStyle(document.documentElement)
+        const family = (stack: string) => stack.split(',')[0]!.replace(/['"]/g, '').trim()
+        const h1 = canvasElement.querySelector<HTMLElement>('.cm-h1')!
+        await expect(family(getComputedStyle(h1).fontFamily)).toBe(family(root.getPropertyValue('--heading-font')))
+        const own = root.getPropertyValue('--math-font').trim() !== 'KaTeX_Main'
+        await expect(document.documentElement.dataset.math).toBe(own ? 'own' : undefined)
+        const math = canvasElement.querySelector<HTMLElement>('.katex')!
+        await expect(family(getComputedStyle(math).fontFamily)).toBe(family(root.getPropertyValue('--math-font')))
     },
 }

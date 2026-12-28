@@ -20,7 +20,7 @@ tokens:
   graph-0: '#D98CB3'
   graph-1: '#B39DFF'
   graph-2: '#7FA2E8'
-  graph-3: '#74C2C0'
+  graph-3: '#E0C27A'
   graph-4: '#9CCB8E'
 
   # structural surfaces

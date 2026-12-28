@@ -41,8 +41,8 @@ export const inlineTheme: ThemeSpec = {
     // frontmatter, tables) on it in case a future theme reintroduces the mismatch.
     // Inline code + the same inline-code marks rendered inside a table cell (which
     // hold a native <code>): byte-identical styling, so they share one rule.
-    // Inline code + code blocks read the user's chosen UI font (var(--ui-font-stack), not the
-    // fixed Xenon-only MONO_FONT) on --surface-2, per the ASCII redesign's flat register.
+    // Inline code + code blocks read the interface font (--ui-font-stack) on
+    // --surface-2, with no border.
     // SIZE lives in global.css (--fs-rel-code), with every other mono-in-prose size.
     '.cm-inline-code, .cm-table-rendered code': {
         'font-family': 'var(--ui-font-stack)',
@@ -73,10 +73,8 @@ export const inlineTheme: ThemeSpec = {
     // ui/Tag, the chat transcript, the Milkdown chip and the in-table chip use (global.css's
     // `.bismuth-tag`), so a #tag reads identically on every surface and in every theme (the
     // user's call, 2026-09-03; --accent rather than a fixed hue so the four themes each keep
-    // their own tag colour). --ui-font-stack rather than the MONO_FONT literal so
-    // appearance.uiFont still governs it, per the family-list note in global.css's CodeMirror
-    // theming section; the token's default IS MONO_FONT's stack, so this is a no-op under default
-    // settings. The SIZE comes from that section's size list (a class that sets font-family
+    // their own tag colour).
+    // The SIZE comes from that section's size list (a class that sets font-family
     // inline here needs an entry there — see that comment).
     '.cm-tag': {
         color: 'var(--accent)',
@@ -84,7 +82,7 @@ export const inlineTheme: ThemeSpec = {
     },
     // `~slug` memory refs read VIOLET: they are links (they navigate, so they keep .cm-wikilink's
     // pointer + soft underline) but they point at the THIRD brain, not a vault note — blue stays
-    // "vault link", teal stays "tag". Declared after .cm-wikilink so the hue override wins on
+    // "vault link", the accent stays "tag". Declared after .cm-wikilink so the hue override wins on
     // source order (both are single-class selectors).
     '.cm-memory-ref': {
         color: 'var(--violet)',
@@ -104,7 +102,7 @@ export const inlineTheme: ThemeSpec = {
         cursor: 'help',
     },
     '.cm-footnote-label': {
-        'margin-right': 'var(--sp-2)',
+        'margin-right': 'var(--pair-gap)',
     },
     '.cm-footnote-def': {
         color: 'var(--text-muted)',

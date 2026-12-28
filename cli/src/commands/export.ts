@@ -4,10 +4,10 @@
 // pdf/png of notes/bases/sheets drive real headless Chrome over CDP
 // (core/src/render/htmlRaster.ts) against the exact HTML the browser exporter itself
 // produces, so there is no fidelity gap against what the app shows. Drawings go straight
-// through the headless core renderer (core/src/drawing/export.ts). PROSE LEADING and the
-// HEADING SCALE both track the vault's own editor.lineHeight/appearance.editorFontSize (see
-// buildPaletteOverride below), so a note's typography matches the app; colour and body font
-// still fall back to DEFAULT_PALETTE, since there is no DOM here to resolve the live theme from.
+// through the headless core renderer (core/src/drawing/export.ts). The type
+// (faces, leading, heading scale) is the vault's own, theme and settings both (see
+// buildPaletteOverride below), so a note's typography matches the app; colour
+// still falls back to DEFAULT_PALETTE, since there is no DOM here to resolve the live theme from.
 import { isAbsolute } from 'node:path'
 import type { CommandMap } from '../types'
 import { flag, bool, positionals, requireVault, fail, out } from '../args'
@@ -25,23 +25,16 @@ import { katexInlineCss } from '../katexCss'
 import { docFontInlineCss } from '../docFontCss'
 import { renderExport } from '../../../app/src/export/exporters'
 import { defaultExportOptions } from '../../../app/src/export/options'
-import {
-    DEFAULT_PALETTE,
-    PROSE_SCALE,
-    CODE_SCALE,
-    chromeScale,
-} from '../../../app/src/export/exportTheme'
+import { DEFAULT_PALETTE } from '../../../app/src/export/exportTheme'
+import { paletteOfSettings } from '../../../app/src/export/settingsPalette'
+import { settingsOf } from '../../../app/src/settingsOfFile'
+import { setCustomThemesFeed } from '../../../app/src/customThemes'
 import { readSettings } from '../../../core/src/settings'
 import { writeChecked } from '../../../core/src/checkedWrite'
+import { buildThemesFeed } from '../../../core/src/theme/customTheme'
+import { readCustomTheme } from '../../../core/src/theme/themeFiles'
+import { isBuiltinTheme } from '../../../core/src/theme/tokens'
 import { checkOutsideWrite } from '../../../core/src/outsideWrite'
-import { followTextSize, rowPx, textSizeOf } from '../../../core/src/theme/textSize'
-import {
-    FONT_STACKS,
-    PROSE_SCALES,
-    DEFAULT_PROSE_SCALE,
-    CODE_SCALES,
-    DEFAULT_CODE_SCALE,
-} from '../../../app/src/settings'
 import type {
     ExportFormat,
     ExportDeps,
@@ -51,68 +44,19 @@ import type {
     ThemePalette,
 } from '../../../app/src/export/types'
 
-// The schema default (core/src/schema/settingsSchema.ts) for a vault with no .settings, or with
-// this key unset. Not imported from DEFAULTS there: it's derived as a generic
-// Record<string, unknown>, so every field read off it is untyped — a literal fallback here is
-// both simpler and doesn't need widening back to number at every use.
-const DEFAULT_LINE_HEIGHT = 1.25 // editor.lineHeight
-
-// Read the vault's editor.lineHeight + effective appearance.editorFontSize (its own, else the one
-// appearance.textSize gives, as the app's settings feed resolves it) and turn them into the
-// same proseLeading RATIO the live app computes in resolvePalette.ts's DOM probe. Colour and body
-// font are NOT resolved here — there is no DOM headlessly, so those fields keep DEFAULT_PALETTE's
-// values and the fidelity gap there remains (see this file's header comment).
+// The document's own colours in the vault's type: its theme's fonts and sizes (a custom theme's own ones
+// included), then what its settings and tokens change. Colour is NOT resolved here, so those fields keep
+// DEFAULT_PALETTE's values and the fidelity gap there remains (see this file's header comment).
 async function buildPaletteOverride(
     vault: string,
     theme: 'dark' | 'light',
 ): Promise<ThemePalette> {
-    const settings = await readSettings(vault)
-    const data = (settings?.data ?? {}) as {
-        editor?: { lineHeight?: number }
-        appearance?: {
-            editorFontSize?: number
-            uiFont?: string
-            proseFont?: string
-            monoScale?: number
-        }
-    }
-    const lineHeight = data.editor?.lineHeight ?? DEFAULT_LINE_HEIGHT
-    const sizes: Record<string, unknown> = { ...data.appearance }
-    followTextSize(data.appearance, sizes)
-    const editorFontSize = sizes.editorFontSize as number
-    const proseFont = data.appearance?.proseFont
-    // The face's own optical scale, as settingsCssVars.ts projects it for the app; PROSE_SCALE
-    // (the default face's) when the vault leaves proseFont unset.
-    const proseScale = proseFont
-        ? (PROSE_SCALES[proseFont] ?? DEFAULT_PROSE_SCALE)
-        : PROSE_SCALE
-    const percent = textSizeOf(data.appearance)
-    const proseLeading = (rowPx(percent) * lineHeight) / (editorFontSize * proseScale)
-    // The vault's own FACES, resolved the same way settingsCssVars.ts resolves them for the app:
-    // a name out of FONT_STACKS, or the raw string when the user named a face the map does not
-    // carry. appearance.uiFont is the one mono face — both the chrome face a base/calendar
-    // export uses and the face everything outside prose returns to. Reading it is the point of
-    // the exercise — an export should follow the vault rather than a constant chosen here.
-    const stack = (name: string | undefined, dflt: string): string =>
-        name ? (FONT_STACKS[name] ?? name) : dflt
-    // The heading SCALE needs no vault input: it is the app's fixed design steps, and the ramp is
-    // applied to the document's own body size inside the template.
-    return {
-        ...DEFAULT_PALETTE[theme],
-        proseLeading,
-        chrome: chromeScale(percent, sizes.uiFontSize as number, proseScale),
-        // the face's --code-scale times appearance.monoScale, as settingsCssVars.ts projects it;
-        // CODE_SCALE (the default face's) when the vault leaves proseFont unset.
-        codeScale:
-            (proseFont ? (CODE_SCALES[proseFont] ?? DEFAULT_CODE_SCALE) : CODE_SCALE) *
-            (data.appearance?.monoScale ?? 1),
-        monoFont: stack(
-            data.appearance?.uiFont,
-            DEFAULT_PALETTE[theme].monoFont,
-        ),
-        font: stack(data.appearance?.uiFont, DEFAULT_PALETTE[theme].font),
-        proseFont: stack(proseFont, DEFAULT_PALETTE[theme].proseFont),
-    }
+    const settings = settingsOf((await readSettings(vault))?.data ?? {})
+    const custom = isBuiltinTheme(settings.appearance.theme)
+        ? null
+        : await readCustomTheme(vault, settings.appearance.theme)
+    setCustomThemesFeed(buildThemesFeed(custom ? [custom] : []))
+    return paletteOfSettings(settings, DEFAULT_PALETTE[theme])
 }
 
 const RENDER_MODES: readonly RenderMode[] = ['data', 'visual']

@@ -24,7 +24,7 @@
   top: 0;
   min-width: 100%;
   min-height: 100%;
-  background: var(--editor);
+  background: var(--paper-layer) var(--editor);
 }
 
 /* The image's ScratchTextLayer + PageInk, over the same stage as the host above: the body's box at

@@ -8,7 +8,7 @@ export type TagProps = {
 } & Omit<JSX.HTMLAttributes<HTMLSpanElement>, 'class' | 'children'>
 
 /** One `#tag`, drawn the way a tag reads everywhere a value is shown (a table cell, a card's
- *  meta row): teal, in the UI face, never wrapping mid-tag. Plain text — no chip, no box. */
+ *  meta row): the accent, in the UI face, never wrapping mid-tag. Plain text — no chip, no box. */
 const Tag: Component<TagProps> = props => {
     const [local, rest] = splitProps(props, ['name', 'class'])
     return (

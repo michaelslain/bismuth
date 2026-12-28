@@ -1,5 +1,5 @@
 // Visual spec for <TextButton> — the thin, labels-only wrapper over the base
-// <Button kind="text">: the default app button, always rendered `[ label ]`. Enforces
+// <Button kind="text">: the default app button, a label in a quiet painted block. Enforces
 // lowercase labels (dev warns on non-lowercase input) and exposes only `variant`
 // (selection state) + `danger` + `primary` — everything else is layout the caller
 // supplies via `style`. `size`/`bracket` are deprecated and ignored.
@@ -47,10 +47,9 @@ function Row(props: { children: JSX.Element }) {
 /** Fully controllable single button. */
 export const Playground: Story = {}
 
-/** The three selection states. `play` proves the bracket look on the normal button: zero
- *  internal gap/padding/border (the `[`/`]` glyphs ARE the visual frame), a `::before` content
- *  containing `[`, and an accessible name of just the label text (the bracket glyphs use
- *  `content: '[' / ''`, so they don't leak into the accessible name). */
+/** The three selection states. `play` proves the block look on the normal button: 8px sides, no
+ *  border, no underline, no generated glyphs, and an accessible name of just the label text. Hover
+ *  darkens the block (an unselected one gains it). */
 export const States: Story = {
     render: () => (
         <Row>
@@ -63,10 +62,13 @@ export const States: Story = {
         const canvas = within(canvasElement)
         const btn = canvas.getByRole('button', { name: 'normal' })
         const style = getComputedStyle(btn)
-        expect(style.columnGap).toBe('0px')
-        expect(style.paddingLeft).toBe('0px')
+        expect(style.paddingLeft).toBe(
+            getComputedStyle(document.documentElement).getPropertyValue('--sp-4').trim(),
+        )
         expect(style.borderTopWidth).toBe('0px')
-        expect(getComputedStyle(btn, '::before').content).toContain('[')
+        expect(style.textDecorationLine).toBe('none')
+        expect(getComputedStyle(btn, '::before').content).toBe('none')
+        expect(getComputedStyle(btn, '::after').content).toBe('none')
     },
 }
 
@@ -104,7 +106,7 @@ export const ModalFooter: Story = {
     ),
 }
 
-/** Primary — accent + bold, no box, the view's one emphasized action. Max one per view. */
+/** Primary — filled with the accent, the view's one confirming action. Max one per view. */
 export const Primary: Story = {
     render: () => (
         <Row>
@@ -133,9 +135,9 @@ export const Accent: Story = {
     },
 }
 
-/** `quiet`: a one-shot command in a bar. At rest it is muted ink (the icons' tone) with `[ ]` laid
- *  out but unpainted; hover paints the brackets and lifts the ink to paper; it never changes width.
- *  A disabled quiet button keeps the --faint recipe, and `quiet` beside `selected` is ignored. */
+/** `quiet`: a one-shot command in a bar. At rest it is muted ink (the icons' tone) with no block;
+ *  hover paints it and lifts the ink to paper; it never changes width. A disabled quiet button
+ *  keeps the --faint recipe, and `quiet` beside `selected` is ignored. */
 export const Quiet: Story = {
     render: () => (
         <Row>
@@ -161,11 +163,10 @@ export const Quiet: Story = {
             return c
         }
         const [plain, quiet] = canvas.getAllByRole('button', { name: 'fit' })
+        const fill = (el: Element) => getComputedStyle(el).getPropertyValue('--btn-fill')
         expect(getComputedStyle(quiet).color).toBe(color('var(--text-muted)'))
-        expect(getComputedStyle(quiet, '::before').visibility).toBe('hidden')
-        expect(getComputedStyle(quiet, '::after').visibility).toBe('hidden')
-        // the bracket room is still laid out: hovering paints the brackets and moves nothing
-        expect(getComputedStyle(quiet, '::before').content).toContain('[')
+        expect(fill(quiet)).toBe(color('transparent'))
+        // the box is the same as a plain button's: hovering paints it and moves nothing
         const rest = quiet.getBoundingClientRect().width
         expect(rest).toBe(plain.getBoundingClientRect().width)
         await userEvent.hover(quiet)
@@ -174,14 +175,14 @@ export const Quiet: Story = {
         expect(getComputedStyle(reset).color).toBe(color('var(--faint)'))
         const on = canvas.getByRole('button', { name: 'on' })
         expect(getComputedStyle(on).color).toBe(color('var(--accent)'))
-        expect(getComputedStyle(on, '::before').visibility).toBe('visible')
+        expect(fill(on)).toBe(color('var(--btn-bg-on)'))
     },
 }
 
 /** Labels stay on one line in a row that runs out of room. A 150px wrapping row (the chat
  *  permission card's `allow / allow always / deny`) moves a button that does not fit to the next
  *  line whole; a 150px row that cannot wrap lets it run past the edge rather than break it. `play`
- *  fails if any label breaks onto a second line inside its brackets: every button keeps the one
+ *  fails if any label breaks onto a second line inside its block: every button keeps the one
  *  control height and its label's text sits on one line. */
 export const NarrowRows: Story = {
     render: () => (

@@ -1,0 +1,26 @@
+/* The design system page: story kit, not app UI. */
+.page { max-width: 1344px; margin: 0 auto; padding: calc(2 * var(--sp-6)) calc(2 * var(--sp-6)) calc(4 * var(--sp-6)); color: var(--fg); }
+.index { display: flex; flex-wrap: wrap; gap: 0 var(--sp-6); margin-top: var(--sp-6); }
+.index a { color: var(--text-muted); text-decoration: none; }
+.index a:hover { color: var(--accent); }
+.section { padding-top: calc(2 * var(--sp-7)); }
+.group { padding-top: var(--sp-7); }
+.row { display: grid; grid-template-columns: 176px minmax(0, 1fr); gap: var(--sp-6); padding: var(--sp-6) 0; border-top: var(--rule-soft); }
+.states { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-7) calc(2 * var(--sp-6)); min-width: 0; }
+.state { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; max-width: 100%; }
+/* holds a story's fixed or absolute parts in its own box */
+.stage { position: relative; contain: layout; max-width: 100%; overflow: clip; overflow-clip-margin: 24px; }
+.wide { flex-basis: 100%; }
+.wide .stage { width: 100%; }
+.frame { display: block; border: var(--rule-soft); background: var(--bg); max-width: 100%; }
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(296px, 1fr)); gap: var(--sp-4) var(--sp-7); }
+.token { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 0 var(--sp-4); align-items: center; min-width: 0; }
+.swatch { width: 48px; height: 32px; border: 1px solid var(--border); }
+.facts { display: grid; grid-template-columns: minmax(0, 264px) minmax(0, 224px) minmax(0, 1fr); gap: var(--sp-2) var(--sp-6); align-items: center; }
+.bar { height: 8px; background: var(--accent); max-width: 100%; }
+.pairs { display: grid; grid-template-columns: repeat(auto-fill, minmax(296px, 1fr)); gap: var(--sp-4) var(--sp-7); }
+.pair { padding: var(--sp-2) var(--sp-4); border: var(--rule-soft); display: flex; justify-content: space-between; gap: var(--sp-4); }
+.glyphs { overflow-wrap: anywhere; }
+.fonts { display: grid; grid-template-columns: repeat(auto-fit, minmax(296px, 1fr)); gap: var(--sp-7) calc(2 * var(--sp-6)); }
+.about { margin-top: var(--sp-4); }
+.frame:not([data-ready]) { visibility: hidden; }

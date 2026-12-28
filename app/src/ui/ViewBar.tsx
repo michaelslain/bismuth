@@ -109,7 +109,7 @@ export type ViewBarProps = ViewBarSlots & {
     /** The title is cut before a level 1 element leaves the bar (a reader's page number stays beside a
      *  long file name). Otherwise everything droppable leaves before a title gives up a character. */
     titleYields?: boolean
-    /** Puts [≡] before the trail's controls, not after: they are anchored to the right edge, so none
+    /** Puts ≡ before the trail's controls, not after: they are anchored to the right edge, so none
      *  of them moves when it comes and goes. Its room is kept even while it is absent, so a bar whose
      *  controls change drops a level at one width whether or not another level has already gone. */
     overflowFirst?: boolean
@@ -200,7 +200,7 @@ function ViewBar(props: ViewBarProps) {
     // FIT-DRIVEN DROP (ui/barFit.ts). The bar is measured with every droppable element shown, the
     // pure `dropsToFit` picks the levels to hide, and ViewBar stamps `data-bar-hidden` on those
     // elements. Widths are natural (measured shown), so un-hiding is stable: a width always maps to
-    // the same result and nothing flip-flops at a threshold. [≡] (BarOverflow) exists only while
+    // the same result and nothing flip-flops at a threshold. ≡ (BarOverflow) exists only while
     // something is hidden. Skipped while the panel is open, because the dropped elements are then
     // living inside it.
     let trail!: HTMLDivElement
@@ -220,7 +220,7 @@ function ViewBar(props: ViewBarProps) {
             return w > 0 ? w + gap : undefined
         }
         /** The lead at its natural width, titles whole. Droppable controls leave before a title
-         *  gives up a character: a dropped control is one click away in [≡], a cut title is simply
+         *  gives up a character: a dropped control is one click away in ≡, a cut title is simply
          *  gone (a chart query block cut its base name to "Score His…" beside four pickers that
          *  could have dropped). Once nothing is left to drop, the title's own ellipsis absorbs the
          *  rest. A consumer's clamp (`min-width` on the lead) still wins. */
@@ -428,7 +428,7 @@ function ViewBar(props: ViewBarProps) {
                         {actions()}
                     </div>
                 </Show>
-                {/* [≡]: only while a droppable element is hidden (or being measured). Before the pane's
+                {/* ≡: only while a droppable element is hidden (or being measured). Before the pane's
                     [×], which stays the trail's outermost control. */}
                 <Show when={!props.overflowFirst}>{overflow()}</Show>
                 {/* The pane's [×]: last in the trail, after the primary action, and never on the

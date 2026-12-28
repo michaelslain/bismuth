@@ -12,6 +12,7 @@ import type { PlacedTask } from '../taskPlacement'
 import { EMPTY_FILE } from '../../../../core/src/bases/types'
 import { fallbackCalendarState, requestTaskFocus } from '../state'
 import { taskKey } from '../taskChipKeys'
+import { fontOf } from '../../ui/_fontFace'
 
 const meta = {
     title: 'Calendar/Components/TaskChip',
@@ -289,7 +290,7 @@ export const CarriedNarrowColumn: Story = {
         probe.textContent = '0'
         probe.style.visibility = 'hidden'
         probe.style.position = 'absolute'
-        probe.style.font = getComputedStyle(title).font
+        probe.style.font = fontOf(title)
         document.body.appendChild(probe)
         const charWidth = probe.getBoundingClientRect().width
         probe.remove()

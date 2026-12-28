@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import {
     EDGE_KEYS,
+    dashLength,
     edgeAttrs,
     edgeSelector,
     dashOffset,
@@ -9,11 +10,17 @@ import {
     fitTiles,
     glyphOrigin,
     installKey,
+    joinedGeometry,
+    readInk,
     spriteGlyphs,
     spriteVar,
+    strokeRects,
     tileCacheKey,
     tileGeometry,
+    typedGlyphs,
     verticalDash,
+    type PaintedInk,
+    type Rect,
 } from './asciiGlyphTiles'
 
 describe('edgesKey', () => {
@@ -49,6 +56,11 @@ describe('spriteGlyphs', () => {
 })
 
 describe('tileCacheKey', () => {
+    test('changes with the line style, so a theme switch redraws', () => {
+        const dashed = tileCacheKey('A', 12, 18, 2, 1)
+        expect(tileCacheKey('A', 12, 18, 2, 1, 'dashed')).toBe(dashed)
+        expect(tileCacheKey('A', 12, 18, 2, 1, 'joined')).not.toBe(dashed)
+    })
     test('changes with font, size, cell height, dpr and dash pitch only', () => {
         const k = tileCacheKey('"Monaspace Xenon", monospace', 11.5, 18, 2)
         expect(tileCacheKey('"Monaspace Xenon", monospace', 11.5, 18, 2)).toBe(k)
@@ -220,5 +232,158 @@ describe('AsciiCellEdges.module.css', () => {
         for (const k of EDGE_KEYS)
             expect(css).toContain(`.edges${edgeSelector(k)} { -webkit-mask-box-image-source: var(${spriteVar(k)},`)
         expect(css.split('\n').filter(l => l.startsWith('.edges[')).length).toBe(EDGE_KEYS.length)
+    })
+})
+
+// faces at the sizes and device scales a frame is drawn at, with cells that are not whole pixels
+const CHS = [6, 6.9, 7.13, 8, 9.6]
+const DPRS = [1, 1.25, 1.5, 1.8, 2, 3]
+
+const touches = (a: Rect, b: Rect) =>
+    a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+const inked = (rects: Rect[], x: number, y: number) =>
+    rects.some(([rx, ry, w, h]) => x >= rx && x < rx + w && y >= ry && y < ry + h)
+const span = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i)
+
+describe('joinedGeometry', () => {
+    test('a corner is one cell each way and a dash fills its pitch, in whole even device pixels', () => {
+        for (const ch of CHS)
+            for (const dpr of DPRS)
+                for (const tiles of [1, 2]) {
+                    const g = joinedGeometry(ch, dpr, tiles)
+                    expect(g.dash).toBe(g.pitch)
+                    expect(g.gap).toBe(0)
+                    expect(g.dashV).toBe(g.pitch)
+                    expect(g.dashVOffset).toBe(0)
+                    expect(g.cx % 2).toBe(0)
+                    expect(g.cy).toBe(g.cx)
+                    expect(Math.abs(g.cx - Math.round(ch) * dpr)).toBeLessThanOrEqual(1)
+                }
+    })
+})
+
+describe('strokeRects (the joined style)', () => {
+    const cases = CHS.flatMap(ch => DPRS.flatMap(dpr => [1, 2].map(tiles => ({ dpr, g: joinedGeometry(ch, dpr, tiles) }))))
+    test('every drawn side is one unbroken line from corner tile to corner tile', () => {
+        for (const { dpr, g } of cases) {
+            const t = Math.max(1, Math.round(dpr))
+            const W = 2 * g.cx + g.pitch
+            const H = 2 * g.cy + g.pitch
+            for (const key of EDGE_KEYS) {
+                const [top, right, bottom, left] = key.split('').map(Number)
+                const rects = strokeRects(key, g, dpr)
+                const run = (y: number) => span(g.cx, W - g.cx).every(x => inked(rects, x, y))
+                const bar = (x: number) => span(g.cy, H - g.cy).every(y => inked(rects, x, y))
+                // a line starts ON the host's edge: the sprite's corner is the tile's centre
+                if (top === 1) expect(run(g.cy / 2)).toBe(true)
+                if (bottom === 1) expect(run(H - g.cy / 2)).toBe(true)
+                const under = Math.min(2 * t, g.cy / 2 - t)
+                if (top === 2) expect([run(g.cy / 2 - t), run(g.cy / 2 + under)]).toEqual([true, true])
+                if (bottom === 2) expect([run(H - g.cy / 2 - t), run(H - g.cy / 2 + under)]).toEqual([true, true])
+                if (left) expect(bar(g.cx / 2)).toBe(true)
+                // the right line ENDS on the host's edge, inside the last cell
+                if (right) expect(bar(W - g.cx / 2 - t)).toBe(true)
+                if (right) expect(inked(rects, W - g.cx / 2, g.cy + 1)).toBe(false)
+            }
+        }
+    })
+    test('a side with no corner at its end runs over the cell edge, where a neighbour takes over', () => {
+        for (const { dpr, g } of cases) {
+            const t = Math.max(1, Math.round(dpr))
+            const W = 2 * g.cx + g.pitch
+            const H = 2 * g.cy + g.pitch
+            const columns = strokeRects('0001', g, dpr)
+            expect([columns[0]![1], columns[0]![1] + columns[0]![3]]).toEqual([g.cy / 2, H - g.cy / 2 + t])
+            const rows = strokeRects('1000', g, dpr)
+            expect([rows[0]![0], rows[0]![0] + rows[0]![2]]).toEqual([g.cx / 2, W - g.cx / 2 + t])
+        }
+    })
+    test('corners meet: at every corner the horizontal line crosses the vertical one', () => {
+        for (const { dpr, g } of cases) {
+            const W = 2 * g.cx + g.pitch
+            const H = 2 * g.cy + g.pitch
+            for (const key of EDGE_KEYS) {
+                const [top, right, bottom, left] = key.split('').map(Number)
+                const rects = strokeRects(key, g, dpr)
+                const wide = rects.filter(r => r[2] > r[3])
+                const tall = rects.filter(r => r[3] > r[2])
+                for (const [hz, vt, x, y] of [[top, left, 0, 0], [top, right, W - g.cx, 0], [bottom, left, 0, H - g.cy], [bottom, right, W - g.cx, H - g.cy]] as const) {
+                    if (!hz || !vt) continue
+                    const inTile = (r: Rect) => touches(r, [x, y, g.cx, g.cy])
+                    const across = wide.filter(inTile)
+                    const down = tall.filter(inTile)
+                    expect(across.length).toBe(hz)
+                    expect(down.length).toBe(1)
+                    for (const a of across) expect(touches(a, down[0]!)).toBe(true)
+                }
+            }
+        }
+    })
+    test('nothing leaves the sprite', () => {
+        for (const { dpr, g } of cases)
+            for (const key of EDGE_KEYS)
+                for (const [x, y, w, h] of strokeRects(key, g, dpr)) {
+                    expect(Math.min(x, y)).toBeGreaterThanOrEqual(0)
+                    expect(x + w).toBeLessThanOrEqual(2 * g.cx + g.pitch)
+                    expect(y + h).toBeLessThanOrEqual(2 * g.cy + g.pitch)
+                }
+    })
+})
+
+/** A glyph as rows of `#`, painted into a 20 x 20 pixel field with its origin at 5, 12. */
+const paint = (rows: string[], alpha = 255) =>
+    readInk((x, y) => (rows[y - 4]?.[x - 6] === '#' ? alpha : 0), 20, 20, 5, 12)
+
+const PLUS = ['..#..', '..#..', '#####', '..#..', '..#..']
+const PIPE = ['#', '#', '#', '#', '#', '#', '#', '#']
+const EQUALS = ['#####', '.....', '#####']
+
+describe('readInk', () => {
+    test('the box from the origin and baseline, and where the crossbar and stem are in it', () => {
+        expect(paint(PLUS)).toEqual({ left: 1, top: -8, w: 5, h: 5, stem: 2.5, bar: 2.5, stemLen: 5, barLen: 5, pieces: 1 })
+    })
+    test('a crossbar off the middle of its `+` is found where it is', () => {
+        const ink = paint(['..#..', '#####', '..#..', '..#..', '..#..'])
+        expect(ink.bar).toBe(1.5)
+        expect(ink.stem).toBe(2.5)
+    })
+    test('a broken bar is in two pieces', () => {
+        expect(paint(['#', '#', '#', '.', '.', '#', '#', '#']).pieces).toBe(2)
+    })
+    test('a face too thin for half alpha is still read', () => {
+        expect(paint(PLUS, 90).w).toBe(5)
+    })
+    test('a glyph that paints nothing is all zero', () => {
+        expect(paint(['.']).w).toBe(0)
+        expect(paint(['.']).stemLen).toBe(0)
+    })
+})
+
+describe('typedGlyphs (which of a face\'s glyphs can type a frame)', () => {
+    const none = paint(['.'])
+    test('a plain face types all of its own', () => {
+        expect(typedGlyphs(paint(PLUS), paint(PIPE), paint(EQUALS), 7)).toEqual({ plus: true, pipe: true, heavy: true })
+    })
+    test('a missing glyph is drawn', () => {
+        expect(typedGlyphs(none, none, none, 7)).toEqual({ plus: false, pipe: false, heavy: false })
+    })
+    test('a `+` far wider than its cell is drawn, so it cannot push a frame out of its box', () => {
+        const wide: PaintedInk = { ...paint(PLUS), w: 12, barLen: 12 }
+        expect(typedGlyphs(wide, paint(PIPE), paint(EQUALS), 7).plus).toBe(false)
+    })
+    test('a `+` with no stem to meet a side is drawn', () => {
+        expect(typedGlyphs(paint(['#####', '.....', '.....', '.....']), paint(PIPE), paint(EQUALS), 7).plus).toBe(false)
+    })
+    test('a broken bar is drawn whole, and a one-line `=` as two', () => {
+        const typed = typedGlyphs(paint(PLUS), paint(['#', '#', '.', '#', '#']), paint(['#####']), 7)
+        expect(typed).toEqual({ plus: true, pipe: false, heavy: false })
+    })
+})
+
+describe('dashLength', () => {
+    test('the `-` ink, held between half a cell and a whole one', () => {
+        expect(dashLength(5, 7)).toBe(5)
+        expect(dashLength(0, 7)).toBe(4)
+        expect(dashLength(14, 7)).toBe(7)
     })
 })

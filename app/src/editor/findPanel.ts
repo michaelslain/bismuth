@@ -187,8 +187,8 @@ export function nextMatchFrom(
 // THIRD-PARTY-DOM EXEMPTION: this bar is a CodeMirror panel built with raw DOM, so it cannot
 // compose the Solid button family (ui/IconButton, ui/CloseButton). It mirrors their look instead,
 // one control at a time, in global.css's find section: prev/next are a bare `normal` IconButton,
-// `Aa` is an `unselected`/`selected` toggle (`[Aa]` only when on, its bracket space reserved when
-// off), close is CloseButton's `[x]`. The preview twin, preview/CodeFindBar.tsx, composes the real
+// `Aa` is an `unselected`/`selected` toggle (tinted only when on),
+// close is CloseButton's `x`. The preview twin, preview/CodeFindBar.tsx, composes the real
 // components. Inline icons: the registry renders Solid components, so we inline the same paths.
 const ICONS = {
     prev: '<path d="m18 15-6-6-6 6"/>',
@@ -254,7 +254,7 @@ function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefined, gui
     const nextBtn = iconButton(ICONS.next)
 
     // A toggle: `aria-pressed` is both its state for assistive tech and the CSS hook that paints
-    // the `[` `]` (global.css `.bismuth-find-case`), so the two can never disagree.
+    // the tint (global.css `.bismuth-find-case`), so the two can never disagree.
     const caseBtn = document.createElement('button')
     caseBtn.type = 'button'
     caseBtn.tabIndex = -1
@@ -265,8 +265,7 @@ function createFindPanel(view: EditorView, askFor?: () => OnAsk | undefined, gui
     const setCasePressed = (on: boolean) =>
         caseBtn.setAttribute('aria-pressed', on ? 'true' : 'false')
 
-    // CloseButton's `[x]`: the letter in a label span (the hover underline draws under it alone),
-    // the brackets generated around it.
+    // CloseButton's `x`: the letter in a label span, in the quiet worded block.
     const closeBtn = document.createElement('button')
     closeBtn.type = 'button'
     closeBtn.tabIndex = -1

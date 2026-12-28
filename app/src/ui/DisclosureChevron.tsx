@@ -1,5 +1,5 @@
 // The one disclosure chevron: a bare `ChevronRight` that turns a quarter turn when open. A
-// disclosure is not an on/off toggle, so it never draws brackets at any state.
+// disclosure is not an on/off toggle, so it never draws a block at any state.
 import { Show, type Component } from 'solid-js'
 import { Icon } from '../icons/Icon'
 import PlainButton from './PlainButton'

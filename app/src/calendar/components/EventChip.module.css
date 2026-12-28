@@ -35,7 +35,7 @@
    Regular weight at the prose size: Libron ships only 400 and 700, and a bold serif dominates the cell
    beside the mono time, so the hierarchy comes from --fg against the muted time instead. */
 .event-chip-title { font-weight: var(--fw-regular); font-size: var(--fs-ui-prose); white-space: normal; line-height: var(--lh-snug); word-break: break-word; flex-shrink: 0; }
-.event-chip-meta { display: flex; align-items: center; gap: var(--sp-2); overflow: hidden; flex-shrink: 1; min-height: 0; }
+.event-chip-meta { display: flex; align-items: center; gap: var(--pair-gap); overflow: hidden; flex-shrink: 1; min-height: 0; }
 /* line-height must be set explicitly: the app shell (shell/AppFrame.module.css) sets an ABSOLUTE `line-height: var(--row-h)`
    (18px), so any descendant that doesn't override it inherits 18px regardless of its own
    font-size. At --fs-micro (10.5px) that is a ratio of ~1.71, which made a wrapped two-line
@@ -51,7 +51,7 @@
 /* A 2+ category event's dots, one per category (StatusDot — DESIGN.md: a colour is a dot, never a
    swatch), at the head row's trailing edge, centred on its first line. In flow and unshrinkable,
    so they take their room from the time (whose end drops) instead of overlapping it. */
-.event-chip-dots { display: flex; align-items: center; gap: var(--sp-2); flex-shrink: 0; margin-left: auto; height: calc(var(--fs-micro) * 1.3); }
+.event-chip-dots { display: flex; align-items: center; gap: var(--pair-gap); flex-shrink: 0; margin-left: auto; height: calc(var(--fs-micro) * 1.3); }
 .event-chip-head[data-untimed] .event-chip-dots { height: calc(var(--fs-ui-prose) * 1.3); }
 
 /* ---- in-grid: the chip fills an absolutely-positioned time-grid slot ---- */
@@ -80,7 +80,7 @@
 /* Baseline-aligned (the mono time and serif title share one baseline, not one centre line), with
    the single line centred in the slot via align-content — hence the wrap, which never fires: the
    title is flex-basis 0 and shrinks. */
-.event-chip.in-grid.compact { flex-direction: row; flex-wrap: wrap; align-content: center; align-items: baseline; gap: var(--sp-2); padding: 0 var(--sp-3); }
+.event-chip.in-grid.compact { flex-direction: row; flex-wrap: wrap; align-content: center; align-items: baseline; gap: var(--pair-gap); padding: 0 var(--sp-3); }
 .event-chip.in-grid.compact .event-chip-head { display: contents; }
 .event-chip.in-grid.compact .event-chip-time { flex: none; }
 .event-chip.in-grid.compact .event-chip-title { flex: 1; min-width: 0; font-size: inherit; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-bottom: 0.25em; margin-bottom: -0.25em; }

@@ -1,7 +1,7 @@
 // app/src/bases/CheckPopover.tsx
 // The popup a transcript check's warning glyph opens: the strip of the scan the line came from, the
-// text that was read, why it is flagged, and the two ways out: `[ looks right ]` clears the check,
-// `[ retype ]` selects the line so typing replaces it (which clears it too).
+// text that was read, why it is flagged, and the two ways out: `looks right` clears the check,
+// `retype` selects the line so typing replaces it (which clears it too).
 import { Show, type Component, type JSX } from 'solid-js'
 import type { TranscriptCheck } from '../../../core/src/transcript'
 import AnchoredPopover from '../ui/AnchoredPopover'

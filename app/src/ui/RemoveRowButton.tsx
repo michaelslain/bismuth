@@ -9,7 +9,7 @@ export type RemoveRowButtonProps = {
     disabled?: boolean
 }
 
-/** The `[x]` that removes one row from an editable list (a property, a category, a card field).
+/** The `x` that removes one row from an editable list (a property, a category, a card field).
  *  `--faint` at rest and `--danger` on hover (DESIGN.md, lists in a modal): repeated down a list, a
  *  red mark on every row reads as a column of errors; the tone marks the row about to go. */
 const RemoveRowButton: Component<RemoveRowButtonProps> = props => (

@@ -30,6 +30,7 @@ import { localLayoutInput } from './graph/localLayoutInput'
 import { settings, DEFAULT_ACCENT_PALETTE } from './settings'
 import { paletteToInts, hexToInt as hexToIntT } from './themeColors'
 import { resolveAppearance } from './themes'
+import { createThemeKey } from './graph/themeKey'
 import { customThemeOverrides } from './customThemes'
 import { GraphSearch, type SearchItem } from './GraphSearch'
 import SegmentedToggle from './ui/SegmentedToggle'
@@ -290,7 +291,11 @@ export function GraphView(props: {
     // canvas background = Ink (background). No separate graph palette/colors anymore.
     // Extracted into its own function (rather than inlined in the effect below) so mountRenderer can
     // push a full config the moment it mounts, without duplicating the settings -> GraphConfig mapping.
+    // The canvas reads the theme's variables off :root: push again once a new theme is on them.
+    const themeKey = createThemeKey()
+
     const buildConfig = (): GraphConfig => {
+        themeKey()
         const gs = settings.graph
         const ap = resolveAppearance(settings.appearance)
         // A token edit / theme override changes the CSS vars the canvas reads: track both.
@@ -521,10 +526,9 @@ export function GraphView(props: {
                 other icon toolbar in the app (sidebar row, tab-rail actions) — same box, glyph size and
                 gap, sized by one setting. No `band` here: this bar sits inside the ViewBar's `facet`
                 slot, which already supplies the band. It is deliberately NOT a <SegmentedToggle> here:
-                an icon rendered as a bracket toggle would read as a mystery `[icon]` chip rather than a
-                plain icon button — the one control in the sidebar that didn't look like the sidebar. The
-                full-pane graph keeps the real segmented control, where the labels are words and the
-                bracket read is right. */}
+                an icon rendered as a segmented control would read as one mystery chip rather than
+                plain icon buttons — the one control in the sidebar that didn't look like the sidebar. The
+                full-pane graph keeps the real segmented control, where the labels are words. */}
                             {/* Hidden outright (not just disabled) when there's only one brain-mode option to pick
                 from — the daemon-off default — since a permanently-selected single-option control
                 does nothing. See modeOptions() above. */}
@@ -560,9 +564,6 @@ export function GraphView(props: {
                                                     // explanatory form matters more here than on the text
                                                     // switcher, not less.
                                                     label={MODE_HINT[id]}
-                                                    // Pick-one: exactly one mode is ever on, so the off
-                                                    // modes draw no bracket space and the gaps stay even.
-                                                    pickOne
                                                     variant={
                                                         props.mode === id
                                                             ? 'selected'
@@ -621,20 +622,17 @@ export function GraphView(props: {
                            settings govern this view?" — a config, trailing. [clusters] is the same shared
                            toggle as the full pane's layer toggles (graph/graphLayers.ts), so flipping it
                            here flips it there too. Both are ICONS so the 266px bar holds no words but the
-                           one [3d] switch (DESIGN.md, "A view bar stays short"): three bubbles for named
+                           one 3d switch (DESIGN.md, "A view bar stays short"): three bubbles for named
                            groups, a crosshair for narrowing to the open note. The accessible names stay
                            "clusters" and "local"; the tooltip carries the explanation. LOCAL stays apart
                            from the brain-mode icons because it is a different kind of choice: those pick
                            WHICH graph, this narrows the current one to the open note. Both sit in an
                            <IconBar>, like the mode switcher, so they take its button box, glyph size and
-                           gap. They are independent toggles but pass `pickOne`: reserved bracket room put
-                           two off icons twice as far apart as the modes beside them (DESIGN.md, Toggles),
-                           so an off one draws none and its neighbour slides one bracket when it flips. */
+                           gap. */
                         props.mini ? (
                             <IconBar label="Graph lenses">
                                 <IconButton
                                     icon="CirclesThree"
-                                    pickOne
                                     label="clusters"
                                     variant={graphClusters() ? 'selected' : 'unselected'}
                                     title={
@@ -646,7 +644,6 @@ export function GraphView(props: {
                                 />
                                 <IconButton
                                     icon="Crosshair"
-                                    pickOne
                                     label="local"
                                     variant={localOn() ? 'selected' : 'unselected'}
                                     title={

@@ -1,8 +1,8 @@
 // app/src/ui/ColorChip.tsx
 // A colour swatch chip with an attached palette popover. Any caller that shows a stored colour
 // and lets it be repicked from a palette uses this: the calendar's categories (the 7 theme
-// tokens, stored by name) and Kanban's column colours (5 raw `var(--graph-N)` values plus an
-// `auto` entry). `onPick` hands back the palette entry verbatim, so each caller stores whatever
+// tokens, stored by name) and Kanban's column colours (the theme's five hues as `var(--hue)`
+// plus an `auto` entry). `onPick` hands back the palette entry verbatim, so each caller stores whatever
 // shape its palette holds. The popover is an `AnchoredPopover`, which places it, flips it at a
 // viewport edge and dismisses it on Escape or an outside press.
 import { type Component, For, type JSX, Show } from 'solid-js'
@@ -11,7 +11,7 @@ import ChipToggle from './ChipToggle'
 import PlainButton from './PlainButton'
 import Popover from './Popover'
 import Swatch from './Swatch'
-import { PALETTE_TOKENS, resolvePaletteColor } from './palette'
+import { PALETTE_TOKENS, resolvePaletteColor, swatchKey } from './palette'
 import styles from './ColorChip.module.css'
 
 export type ColorChipProps = {
@@ -47,7 +47,7 @@ const ColorChip: Component<ColorChipProps> = props => {
     let wrapEl: HTMLDivElement | undefined
     const isSelected = (entry: string) =>
         !props.auto?.selected &&
-        resolvePaletteColor(props.color) === resolvePaletteColor(entry)
+        swatchKey(props.color) === swatchKey(entry)
 
     return (
         <div

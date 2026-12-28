@@ -189,7 +189,7 @@ export function flashcardsSlots(state: FlashcardsBarState): ViewBarSlots {
             </div>
         ),
         readouts: (
-            /* Drops when the bar cannot hold it, reachable from [≡]. It is the widest control in the
+            /* Drops when the bar cannot hold it, reachable from ≡. It is the widest control in the
                bar (~173px) and a recap rather than something you act on: every number in it is
                still on screen at the end of the session. Level 1 is the narrowest tier and so the
                last to go. It also abbreviates on the way down (BarLabel), taking the tally from
@@ -249,9 +249,6 @@ export function flashcardsSlots(state: FlashcardsBarState): ViewBarSlots {
         ),
         actions: (
             <>
-                {/* Bare icons at every width: `bracketRoom` and the off toggles reserve the same
-                    unpainted brackets as the host's gear and source icons after them, so the row
-                    keeps one pitch and nothing moves when a toggle lights. */}
                 <IconButton
                     icon="Zap"
                     label="cram"
@@ -272,7 +269,6 @@ export function flashcardsSlots(state: FlashcardsBarState): ViewBarSlots {
                         icon="Layers"
                         label="cards"
                         title="Cards: browse, add, edit and delete every card in this deck"
-                        bracketRoom
                         quiet
                         onClick={() => state.onCards()}
                     />
@@ -907,7 +903,7 @@ export function FlashcardsView(props: {
             }
             setRevealed(false)
             // The next card often takes the same queue key, so its card is not remounted and focus
-            // would stay on `[x]`: the next Space would delete again instead of revealing.
+            // would stay on `x`: the next Space would delete again instead of revealing.
             requestAnimationFrame(() =>
                 stageEl?.querySelector<HTMLElement>('[data-flip-card]')?.focus(),
             )

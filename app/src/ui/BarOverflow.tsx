@@ -1,5 +1,5 @@
 // app/src/ui/BarOverflow.tsx
-// The view bar's [≡] trigger and its panel. ViewBar mounts it as the trail's last control only when
+// The view bar's ≡ trigger and its panel. ViewBar mounts it as the trail's last control only when
 // at least one droppable element does not fit, and hands over exactly those elements.
 //
 // THE PANEL SHOWS THE SAME LIVE CONTROLS, NOT COPIES. While the panel is open each dropped element

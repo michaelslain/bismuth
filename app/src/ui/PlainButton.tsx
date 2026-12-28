@@ -11,7 +11,7 @@ export type PlainButtonProps = Omit<
  * An unstyled `<button>` — always `type="button"`, with a reset that removes every native
  * button chrome (appearance, background, border, padding, margin, font, color, alignment,
  * cursor). Everything visual comes from the caller's `class`. Distinct from
- * TextButton/IconButton (`.btn` chrome + lowercase bracket labels) and OptionRow (a fixed two-line
+ * TextButton/IconButton (`.btn` chrome + lowercase labels) and OptionRow (a fixed two-line
  * choice row) — this is for a caller that already owns its own look and only wants a real
  * `<button>` underneath it (click semantics, keyboard focus, `disabled`).
  */

@@ -39,7 +39,7 @@ function Host(props: { initial: string; mondayFirst?: boolean }) {
     )
 }
 
-/** A picked day `[20]` beside today (17, accent, no brackets), August 2026, Sunday first. */
+/** A picked day (20, on the accent tint) beside today (17, accent ink), August 2026, Sunday first. */
 export const Picked: Story = {
     render: () => <Host initial="2026-08-20" />,
     play: async ({ canvasElement }) => {
@@ -59,7 +59,7 @@ export const Picked: Story = {
     },
 }
 
-/** Nothing picked: the grid opens on today's month with no brackets anywhere. */
+/** Nothing picked: the grid opens on today's month with no day tinted. */
 export const Empty: Story = {
     render: () => <Host initial="" />,
     play: async ({ canvasElement }) => {

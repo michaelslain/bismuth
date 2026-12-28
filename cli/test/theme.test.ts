@@ -44,9 +44,9 @@ test('create -> validate -> use -> settings get', async () => {
     const l = await run(v, 'theme', 'list')
     expect(l.json.active).toBe('dusk')
     expect(l.json.themes.map((t: any) => t.name)).toEqual([
-        'ink', 'paper', 'cathode', 'riso', 'dusk',
+        'ink', 'paper', 'cathode', 'riso', 'blueprint', 'chalkboard', 'dusk',
     ])
-    expect(l.json.themes[4]).toMatchObject({ label: 'Dusk', extends: 'ink', valid: true, tokens: 0 })
+    expect(l.json.themes.at(-1)).toMatchObject({ label: 'Dusk', extends: 'ink', valid: true, tokens: 0 })
     expect(l.json.configured).toBe('dusk')
 })
 
@@ -161,4 +161,20 @@ test('validate: stderr lines, built-in name exits 1', async () => {
     expect(r.code).toBe(1)
     expect(r.err).toContain('bad: accent: not a color: purple-ish')
     expect((await run(v, 'theme', 'validate', 'ink')).code).toBe(1)
+})
+
+test('validate: weak contrast and a short row are warnings, so it exits 0', async () => {
+    const v = makeVault({
+        '.settings': '# s\n',
+        '.themes/weak.yaml': "tokens:\n  term-fg: '#333333'\n  h-control: 12px\n",
+    })
+    const r = await run(v, 'theme', 'validate', 'weak')
+    expect(r.code).toBe(0)
+    expect(r.json.ok).toBe(true)
+    expect(r.json.results[0].diagnostics.map((d: any) => [d.severity, d.field])).toEqual([
+        ['warning', 'term-fg'],
+        ['warning', 'h-control'],
+    ])
+    expect(r.json.results[0].diagnostics[0].message).toContain('on term-bg')
+    expect((await run(v, 'theme', 'use', 'weak')).code).toBe(0)
 })

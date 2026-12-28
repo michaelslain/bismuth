@@ -28,6 +28,7 @@ const FIXED_OK: Record<string, string> = {
         'the graph floater is mounted by App over its host',
     'ui/AnchoredPopover.module.css': 'AnchoredPopover renders through <Portal>',
     'ui/Modal.module.css': 'Modal renders through <Portal>',
+    'ui/Paper.module.css': 'the paper is mounted once by AppFrame, behind the panes',
     'ui/ToastHost.module.css': 'the toast host is mounted once by App',
     'ui/TooltipHost.module.css': 'the tooltip host renders through <Portal>',
 }

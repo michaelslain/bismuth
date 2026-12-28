@@ -91,15 +91,7 @@ export const Full: Story = {
         const steps = canvasElement.querySelector('[data-testid="draw-zoom-steps"]')!
         expect(steps.textContent).toContain('100%')
         expect(canvasElement.querySelector('[aria-label="Zoom in"]')).not.toBeNull()
-        // Selected size dot: >= 1px of air between the dot's ink and each bracket's ink, at every size.
-        const inkOf = (el: Element) => {
-            const cs = getComputedStyle(el)
-            const ctx = document.createElement('canvas').getContext('2d')!
-            ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`
-            const m = ctx.measureText(el.textContent!.trim())
-            const r = el.getBoundingClientRect()
-            return [r.left - m.actualBoundingBoxLeft, r.left + m.actualBoundingBoxRight]
-        }
+        // Selected size dot: >= 1px of air between the dot and each side of its block, at every size.
         const sizeButtons = [...canvasElement.querySelectorAll<HTMLElement>('button')].filter(
             b => b.getAttribute('data-tooltip')?.startsWith('Size ') && b.querySelector('svg > circle'),
         )
@@ -107,11 +99,9 @@ export const Full: Story = {
         for (const b of sizeButtons) {
             b.click()
             const dot = b.querySelector('circle')!.getBoundingClientRect()
-            const [open, close] = [...b.querySelectorAll('[aria-hidden="true"]')].filter(e =>
-                /^[[\]]$/.test(e.textContent!.trim()),
-            )
-            expect(dot.left - inkOf(open)[1]).toBeGreaterThanOrEqual(1)
-            expect(inkOf(close)[0] - dot.right).toBeGreaterThanOrEqual(1)
+            const box = b.getBoundingClientRect()
+            expect(dot.left - box.left).toBeGreaterThanOrEqual(1)
+            expect(box.right - dot.right).toBeGreaterThanOrEqual(1)
         }
         const resetZoom = canvasElement.querySelector<HTMLElement>(
             '[aria-label="Reset zoom"]',
@@ -127,8 +117,8 @@ export const Full: Story = {
                 `group border-right (${g.getAttribute('class')})`,
             ).toBe(0)
         }
-        // `‹ 100% ›` is drawn tight and even, and `reset` stands off it by the tool group's gap, glyph
-        // art to glyph art: an svg's art is its getBBox mapped to the screen, a label's is its canvas ink.
+        // `‹ 100% ›` is even, glyph art to glyph art: an svg's art is its getBBox mapped to the screen, a
+        // label's is its canvas ink.
         const art = (el: Element) => {
             const svg = el.querySelector('svg')
             if (svg && el.tagName === 'BUTTON') {
@@ -153,30 +143,24 @@ export const Full: Story = {
         const label = [...steps.querySelectorAll('span')].find(
             e => !e.childElementCount && /%$/.test(e.textContent!),
         )!
-        const [before, after, reset] = gapsOf([
+        const [before, after] = gapsOf([
             canvasElement.querySelector('[aria-label="Zoom out"]')!,
             label,
             canvasElement.querySelector('[aria-label="Zoom in"]')!,
-            resetZoom,
         ])
-        const toolGaps = gapsOf(
-            ['Pen', 'Highlighter', 'Eraser'].map(
-                n => canvasElement.querySelector(`[aria-label="${n}"]`)!,
-            ),
-        )
-        const toolMedian = [...toolGaps].sort((a, b) => a - b)[1]!
-        const said = `zoom ink gaps ${JSON.stringify([before, after, reset])} vs tool gaps ${JSON.stringify(toolGaps)}`
-        expect(Math.abs(before! - after!), said).toBeLessThanOrEqual(1.5)
-        expect(Math.max(before!, after!), said).toBeLessThan(toolMedian * 0.75)
-        expect(Math.abs(reset! - toolMedian), said).toBeLessThanOrEqual(1)
-        // The size dots: dot art to dot art, the group's mean ink gap matches the tool group's mean.
-        const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
-        const dots = sizeButtons.map(b => b.querySelector('circle')!.getBoundingClientRect())
-        const dotGaps = dots.slice(1).map((r, i) => r.left - dots[i]!.right)
-        expect(
-            Math.abs(mean(dotGaps) - mean(toolGaps)),
-            `size dot ink gaps ${JSON.stringify(dotGaps)} vs tool gaps ${JSON.stringify(toolGaps)}`,
-        ).toBeLessThanOrEqual(1)
+        expect(Math.abs(before! - after!), `zoom ink gaps ${before} ${after}`).toBeLessThanOrEqual(1.5)
+        // THE BLOCKS TOUCH: tools, size dots, and `reset` after `+` each start where the neighbour ends.
+        const boxGaps = (els: Element[]) =>
+            els.slice(1).map((e, i) => e.getBoundingClientRect().left - els[i]!.getBoundingClientRect().right)
+        const tools = ['Pen', 'Highlighter', 'Eraser'].map(n => canvasElement.querySelector(`[aria-label="${n}"]`)!)
+        const runs = {
+            tools: boxGaps(tools),
+            sizes: boxGaps(sizeButtons),
+            reset: boxGaps([canvasElement.querySelector('[aria-label="Zoom in"]')!, resetZoom]),
+        }
+        for (const [name, gaps] of Object.entries(runs)) {
+            for (const g of gaps) expect(Math.abs(g), `${name} box gaps ${JSON.stringify(gaps)}`).toBeLessThanOrEqual(0.5)
+        }
         // Import, undo and redo are commands resting at the same muted ink as the (unselected) tool
         // icons beside them, not at full --text.
         const restColor = (sel: string) =>

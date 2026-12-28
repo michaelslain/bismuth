@@ -42,12 +42,12 @@ type Story = StoryObj<typeof meta>
 /** Fully controllable single icon button. */
 export const Playground: Story = {}
 
-/** The three selection states, plus danger + disabled. Brackets mean "on": only `selected` draws
- *  `[▣]`; `normal`/danger are bare glyphs (accent on hover); `unselected` reserves its brackets'
- *  space without painting them. */
+/** The three selection states, plus danger + disabled, each in the same square block. Only
+ *  `selected` is painted at rest (accent tint and glyph); hover paints the quiet block on the
+ *  others, in the accent ink (`normal`, danger) or paper (`unselected`). */
 export const States: Story = {
     render: () => (
-        <Row wrap={false} gap="var(--bar-icon-gap)">
+        <Row wrap={false} gap="0">
             <IconButton icon="Star" label="Star (normal)" variant="normal" />
             <IconButton
                 icon="Star"
@@ -69,7 +69,7 @@ export const States: Story = {
  *  to --accent). Compared against a plain `normal` icon at --fg and an unselected toggle member. */
 export const Quiet: Story = {
     render: () => (
-        <Row wrap={false} gap="var(--bar-icon-gap)">
+        <Row wrap={false} gap="0">
             <IconButton icon="Undo2" label="Undo (plain)" />
             <IconButton icon="Undo2" label="Undo (quiet)" quiet />
             <IconButton icon="Star" label="Star (unselected)" variant="unselected" />
@@ -89,7 +89,7 @@ export const Quiet: Story = {
 /** Sizes (shares Button's sm/md/lg scale). */
 export const Sizes: Story = {
     render: () => (
-        <Row wrap={false} gap="var(--bar-icon-gap)">
+        <Row wrap={false} gap="0">
             <IconButton icon="Search" label="Search (sm)" size="sm" />
             <IconButton icon="Search" label="Search (md)" size="md" />
             <IconButton icon="Search" label="Search (lg)" size="lg" />
@@ -100,7 +100,7 @@ export const Sizes: Story = {
 /** Custom icon pixel size (default 12 — an exact 0.5 scale of the 24×24 pixel-icon grid). */
 export const IconSize: Story = {
     render: () => (
-        <Row wrap={false} gap="var(--bar-icon-gap)">
+        <Row wrap={false} gap="0">
             <IconButton
                 icon="Settings"
                 label="Settings (12px, current default)"
@@ -124,7 +124,7 @@ export const NoFocusRing: Story = {
     render: () => (
         // buttons are Tab stops only inside a form scope
         <TabScopeContext.Provider value={true}>
-            <Row wrap={false} gap="var(--bar-icon-gap)">
+            <Row wrap={false} gap="0">
                 <IconButton icon="Star" label="Star" />
                 <IconButton icon="Settings" label="Settings" />
             </Row>
@@ -148,13 +148,13 @@ export const NoFocusRing: Story = {
 }
 
 /** A row as used in a view-bar / toolbar: BaseView's Source toggle (on), a plain action, and the
- *  shared `[x]` for close. */
+ *  shared `x` for close. */
 export const ToolbarGroup: Story = {
     render: () => (
         <Row
             label="typical toolbar group"
             wrap={false}
-            gap="var(--bar-icon-gap)"
+            gap="0"
         >
             <IconButton icon="Code" label="Source" variant="selected" />
             <IconButton icon="Settings" label="Settings" />
@@ -164,8 +164,7 @@ export const ToolbarGroup: Story = {
 }
 
 /** The same states in a toolbar (an IconBar) and standalone, stacked so they compare column by
- *  column: one bracket size, one ink-to-ink gap, whatever the host. Only the invisible hit height
- *  differs (the bar's 18px box against 24px standalone). */
+ *  column: one block width, one pitch, whatever the host. */
 export const ToolbarAndStandalone: Story = {
     render: () => {
         const set = () => (
@@ -188,7 +187,7 @@ export const ToolbarAndStandalone: Story = {
         return (
             <Row column gap="10px">
                 <IconBar label="Toolbar">{set()}</IconBar>
-                <Row wrap={false} gap="var(--bar-icon-gap)">
+                <Row wrap={false} gap="0">
                     {set()}
                 </Row>
             </Row>
@@ -198,22 +197,17 @@ export const ToolbarAndStandalone: Story = {
 
 const TOOLS = ['Pencil', 'Eraser', 'Square', 'Box']
 
-/** A toggle group (the drawing dock's stacked shape) with the selection in two different places.
- *  Only the on member draws `[▣]`; the off members hold their brackets' space, so both rows are the
- *  SAME width and every icon keeps its column — moving the selection never shifts a sibling. This
- *  is the default, and what a lone on/off toggle and a column-aligned stack want. `PickOneGroup`
- *  below is the opt-out. `play` measures it. */
+/** A toggle group (the drawing dock's stacked shape) with the selection in two different places,
+ *  free-standing and in an IconBar. Every member is the same square block, on or off, so the rows
+ *  are one width, the blocks touch and moving the selection never shifts a sibling. `play`
+ *  measures it. */
 export const ToggleGroupWidth: Story = {
     render: () => (
         <Row column gap="10px">
             {[0, 2].map(on => (
                 <div
                     data-testid="group"
-                    style={{
-                        display: 'inline-flex',
-                        gap: 'var(--bar-icon-gap)',
-                        'align-self': 'flex-start',
-                    }}
+                    style={{ display: 'inline-flex', 'align-self': 'flex-start' }}
                 >
                     {TOOLS.map((icon, i) => (
                         <IconButton
@@ -224,73 +218,12 @@ export const ToggleGroupWidth: Story = {
                     ))}
                 </div>
             ))}
-        </Row>
-    ),
-    play: async ({ canvasElement }) => {
-        const groups = [
-            ...canvasElement.querySelectorAll<HTMLElement>(
-                '[data-testid="group"]',
-            ),
-        ]
-        expect(groups.length).toBe(2)
-        const [a, b] = groups.map(g => g.getBoundingClientRect().width)
-        expect(Math.abs(a! - b!)).toBeLessThan(0.5)
-    },
-}
-
-/** Ink edges of each unit in a row: the on member's bracket ink sits at its content edge (box minus
- *  side room), an off member's at its glyph. */
-const unitGaps = (group: Element): number[] => {
-    const units = [...group.querySelectorAll('button')].map(b => {
-        if (b.getAttribute('data-state') === 'selected') {
-            const r = b.getBoundingClientRect()
-            const cs = getComputedStyle(b)
-            return {
-                l: r.left + parseFloat(cs.paddingLeft),
-                r: r.right - parseFloat(cs.paddingRight),
-            }
-        }
-        const r = b.querySelector('svg, img')!.getBoundingClientRect()
-        return { l: r.left, r: r.right }
-    })
-    return units.slice(1).map((u, i) => u.l - units[i]!.r)
-}
-
-/** `pickOne`: the same group, where exactly one member is always on. The off members draw NO
- *  bracket space, so `[▣]` sits the same gap from its neighbours as two bare glyphs do — reserving
- *  it left ~10px between two off icons against ~6px beside the on one's bracket. The rows stay
- *  the SAME width (one member is always bracketed); only the icons between the two selections
- *  slide. Inside an IconBar (bottom row) the off members are the bar's 18px square. `play`
- *  measures both: every unit gap equal, every row one width. */
-export const PickOneGroup: Story = {
-    render: () => (
-        <Row column gap="10px">
             {[0, 2].map(on => (
-                <div
-                    data-testid="group"
-                    style={{
-                        display: 'inline-flex',
-                        gap: 'var(--bar-icon-gap)',
-                        'align-self': 'flex-start',
-                    }}
-                >
+                <IconBar label="Toggle bar" data-testid="bar">
                     {TOOLS.map((icon, i) => (
                         <IconButton
                             {...{ icon }}
                             label={icon}
-                            pickOne
-                            variant={i === on ? 'selected' : 'unselected'}
-                        />
-                    ))}
-                </div>
-            ))}
-            {[0, 2].map(on => (
-                <IconBar label="Pick-one bar" data-testid="bar">
-                    {TOOLS.map((icon, i) => (
-                        <IconButton
-                            {...{ icon }}
-                            label={icon}
-                            pickOne
                             variant={i === on ? 'selected' : 'unselected'}
                         />
                     ))}
@@ -307,10 +240,11 @@ export const PickOneGroup: Story = {
             ]
             expect(rows.length).toBe(2)
             for (const row of rows) {
-                const gaps = unitGaps(row)
-                expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThanOrEqual(
-                    0.5,
-                )
+                const boxes = [...row.querySelectorAll('button')].map(b => b.getBoundingClientRect())
+                boxes.slice(1).forEach((b, i) => {
+                    expect(Math.abs(b.left - boxes[i]!.right)).toBeLessThan(0.5)
+                    expect(b.width).toBe(boxes[i]!.width)
+                })
             }
             const [a, b] = rows.map(r => r.getBoundingClientRect().width)
             expect(Math.abs(a! - b!)).toBeLessThan(0.5)
@@ -323,7 +257,7 @@ export const PickOneGroup: Story = {
  *  and in Storybook's preview), not from this component. `play` pins the attribute contract. */
 export const Tooltip: Story = {
     render: () => (
-        <Row wrap={false} gap="var(--bar-icon-gap)">
+        <Row wrap={false} gap="0">
             <IconButton icon="Star" label="Star" />
             <IconButton icon="Search" label="Search" title="Search (Mod+F)" />
             <IconButton icon="Search" label="Find in note" keybinding="find" />

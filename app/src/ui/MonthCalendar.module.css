@@ -1,7 +1,7 @@
 /* app/src/ui/MonthCalendar.module.css — MonthCalendar.tsx is the sole importer.
-   Inherits its host's font (the popover's chrome mono). Every day is the same 4ch box, so the
-   grid never reflows as brackets come and go: the brackets hang off the number, absolutely
-   placed, and paint only on the picked day (accent) and on hover / keyboard focus (--faint). */
+   Inherits its host's font (the popover's chrome mono). Every day is the same 4ch box and the
+   states only fill it, so the grid never reflows: the quiet block under the pointer or keyboard
+   focus, the accent tint on the picked day. */
 
 .root {
     display: flex;
@@ -46,24 +46,7 @@
     color: var(--fg);
     cursor: pointer;
     outline: none;
-}
-
-.num {
-    position: relative;
-}
-
-.day .num::before,
-.day .num::after {
-    position: absolute;
-    color: transparent;
-}
-.day .num::before {
-    content: '[' / '';
-    right: 100%;
-}
-.day .num::after {
-    content: ']' / '';
-    left: 100%;
+    transition: background-color var(--dur-fast) var(--ease);
 }
 
 .outside {
@@ -74,30 +57,21 @@
     color: var(--text-muted);
 }
 
-/* today: the accent ink, no brackets — "where you are", not "what is picked" */
+/* today: the accent ink, no block — "where you are", not "what is picked" */
 .today {
     color: var(--accent);
 }
 
-.day:hover .num::before,
-.day:hover .num::after,
-.day:focus-visible .num::before,
-.day:focus-visible .num::after {
-    color: var(--faint);
+.day:hover,
+.day:focus-visible {
+    background-color: var(--btn-bg);
 }
 
-/* picked: `[20]` in the accent, bold — a selected ChipToggle's recipe */
+/* picked: an accent-tinted block, bold — a selected ChipToggle's recipe */
 .selected,
 .selected:hover,
 .selected:focus-visible {
+    background-color: var(--btn-bg-on);
     color: var(--accent);
     font-weight: var(--fw-bold);
-}
-.selected .num::before,
-.selected .num::after,
-.selected:hover .num::before,
-.selected:hover .num::after,
-.selected:focus-visible .num::before,
-.selected:focus-visible .num::after {
-    color: var(--accent);
 }

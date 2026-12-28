@@ -13,7 +13,7 @@
 // Colour defaults are the `ink` theme's. They are literals here (not read from tokens.ts) precisely
 // because of the type-only import; the pin test asserts each equals what the projection emits.
 import type { ColorTokens } from './tokens'
-import { MONO_FONTS, PROSE_FONTS } from './fontFamilies'
+import { HEADING_FONTS, MATH_FONTS, MONO_FONTS, PROSE_FONTS } from './fontFamilies'
 
 export type TokenKind =
     | 'color'
@@ -26,6 +26,8 @@ export type TokenKind =
     | 'gradient'
     | 'font-mono'
     | 'font-prose'
+    | 'font-heading'
+    | 'font-math'
     | 'scheme'
 
 export type TokenGroup =
@@ -99,82 +101,84 @@ const grp =
 
 const surface = grp('surface')
 const SURFACE: TokenDef[] = [
-    surface('bg', 'color', '#15161A', 'Canvas behind everything.', { field: 'background' }),
-    surface('surface-1', 'color', '#20222A', 'First raised surface: cards, panels.', { field: 'surface' }),
-    surface('surface-2', 'color', '#272A33', 'Second raised surface: inputs, wells.', { field: 'surface2' }),
-    surface('surface-3', 'color', '#31353F', 'Third raised surface: pressed and selected fills.', { field: 'surface3' }),
-    surface('code-bg', 'color', 'color-mix(in srgb, var(--surface-1) 55%, var(--editor))', 'Code block and frontmatter fill: a step under surface-1, toward the note pane.'),
-    surface('fence-ink', 'color', 'color-mix(in srgb, var(--fg) 30%, transparent)', 'Fence text: a code block\'s language label and the frontmatter and closing fence rows.'),
-    surface('panel', 'color', '#20222A', 'Panel fill (same as surface-1 in every built-in theme).'),
-    surface('rail', 'color', '#101116', 'Sidebar and top strip, a notch under the canvas.', { field: 'rail' }),
-    surface('editor', 'color', '#121317', 'Main note pane.', { field: 'editor' }),
-    surface('menu-bg', 'color', '#0B0B0D', 'Menus and dropdown lists: well under the rail on dark themes, the canvas on light.', { field: 'menuBg' }),
-    surface('pop-bg', 'color', 'rgba(18,19,23,.88)', 'Floating cards: legends, graph cards, pickers.', { field: 'popBg' }),
-    surface('pop-bg-strong', 'color', 'rgba(18,19,23,.94)', 'Floating cards that must stay legible over busy content.', { field: 'popBgStrong' }),
-    surface('scrim-bg', 'color', 'rgba(10,11,14,.6)', 'Veil behind command, quick and template overlays.', { field: 'scrimBg' }),
-    surface('overlay-bg', 'color', 'rgba(10,11,14,.6)', 'Backdrop behind modals.', { field: 'overlayBg' }),
-    surface('hover-bg', 'color', 'rgba(232,227,214,.05)', 'Hover tint on rows and buttons.', { field: 'hoverBg' }),
-    surface('border', 'color', '#3A3E4A', 'The standard line between regions.', { field: 'border' }),
-    surface('border-soft', 'color', '#282B34', 'A hairline one notch softer than border.', { field: 'borderSoft' }),
-    surface('term-bg', 'color', '#101116', 'Terminal background (a dark panel in every theme).', { field: 'termBg' }),
+    surface('bg', 'color', '#141519', 'Canvas behind everything.', { field: 'background' }),
+    surface('surface-1', 'color', '#1e2027', 'First raised surface: cards, panels.', { field: 'surface' }),
+    surface('surface-2', 'color', '#2a2d36', 'Second raised surface: inputs, wells.', { field: 'surface2' }),
+    surface('surface-3', 'color', '#373a41', 'Third raised surface: pressed and selected fills.', { field: 'surface3' }),
+    surface('code-bg', 'color', 'var(--surface-1)', 'Code block and frontmatter fill.'),
+    surface('fence-ink', 'color', 'var(--faint)', 'Fence text: a code block\'s language label and the frontmatter and closing fence rows.'),
+    surface('panel', 'color', '#1e2027', 'Panel fill (same as surface-1 in every built-in theme).'),
+    surface('rail', 'color', '#141519', 'Sidebar and top strip, a notch under the canvas.', { field: 'rail' }),
+    surface('editor', 'color', '#141519', 'Main note pane.', { field: 'editor' }),
+    surface('menu-bg', 'color', '#141519', 'Menus and dropdown lists: well under the rail on dark themes, the canvas on light.', { field: 'menuBg' }),
+    surface('pop-bg', 'color', 'rgba(20,21,25,0.9)', 'Floating cards: legends, graph cards, pickers.', { field: 'popBg' }),
+    surface('pop-bg-strong', 'color', 'rgba(20,21,25,0.96)', 'Floating cards that must stay legible over busy content.', { field: 'popBgStrong' }),
+    surface('scrim-bg', 'color', 'rgba(20,21,25,0.66)', 'Veil behind command, quick and template overlays.', { field: 'scrimBg' }),
+    surface('overlay-bg', 'color', 'rgba(20,21,25,0.66)', 'Backdrop behind modals.', { field: 'overlayBg' }),
+    surface('hover-bg', 'color', 'rgba(232,227,214,0.06)', 'Hover tint on rows and buttons.', { field: 'hoverBg' }),
+    surface('border', 'color', '#3f4350', 'The standard line between regions.', { field: 'border' }),
+    surface('border-soft', 'color', '#2e313a', 'A hairline one notch softer than border.', { field: 'borderSoft' }),
+    surface('term-bg', 'color', '#141519', 'Terminal background (a dark panel in every theme).', { field: 'termBg' }),
     surface('color-scheme', 'scheme', 'dark', 'light or dark: the browser color-scheme and the light/dark branch of derived surfaces.', { field: 'isLight' }),
     surface('skeleton-ink', 'color', 'color-mix(in srgb, var(--faint) 22%, transparent)', 'Loading placeholder ink: the bars and blocks of a skeleton.'),
     surface('skeleton-ink-faint', 'color', 'color-mix(in srgb, var(--faint) 16%, transparent)', 'The quieter second step of placeholder ink, for a skeleton\'s secondary blocks.'),
-    surface('table-edge', 'color', 'color-mix(in srgb, var(--faint) 70%, var(--border))', 'Table grid ink: the typed edges of every table, at least 3:1 against the pane in every built-in theme.'),
+    surface('table-edge', 'color', 'color-mix(in srgb, var(--faint) 60%, var(--border))', 'Table grid ink: the typed edges of every table, at least 3:1 against the pane in every built-in theme.'),
+    surface('paper-line', 'color', 'color-mix(in srgb, var(--blue) 5%, transparent)', 'The lines of a grid paper, in a theme whose page is ruled.'),
+    surface('paper-grain', 'color', 'color-mix(in srgb, var(--fg) 82%, var(--green))', 'The ink of a grain paper, such as a board\'s; the noise sets how much of it each pixel takes.'),
 ]
 
 const text = grp('text')
 const TEXT: TokenDef[] = [
-    text('fg', 'color', '#E8E3D6', 'Primary text.', { field: 'foreground' }),
-    text('text-muted', 'color', '#9C998E', 'Secondary text and graph edges.', { field: 'neutral' }),
-    text('faint', 'color', '#827F78', 'Tertiary and disabled text.', { field: 'faint' }),
-    text('term-fg', 'color', '#C9C4B6', 'Terminal text.', { field: 'termFg' }),
-    text('label-halo', 'color', '#15161A', 'Halo behind graph labels.', { field: 'labelHalo' }),
-    text('on-accent', 'color', '#15161A', 'Text on a solid accent fill.', { field: 'onAccent' }),
-    text('on-scrim', 'color', '#fff', 'Text over a photo scrim; white in every theme.', { field: 'onScrim' }),
+    text('fg', 'color', '#e8e3d6', 'Primary text.', { field: 'foreground' }),
+    text('text-muted', 'color', '#a5a297', 'Secondary text and graph edges.', { field: 'neutral' }),
+    text('faint', 'color', '#8e8b83', 'Tertiary and disabled text.', { field: 'faint' }),
+    text('term-fg', 'color', '#e8e3d6', 'Terminal text.', { field: 'termFg' }),
+    text('label-halo', 'color', '#141519', 'Halo behind graph labels.', { field: 'labelHalo' }),
+    text('on-accent', 'color', '#141519', 'Text on a solid accent fill.', { field: 'onAccent' }),
+    text('on-scrim', 'color', '#e8e3d6', 'Text over a photo scrim.', { field: 'onScrim' }),
 ]
 
 const accent = grp('accent')
 const ACCENT: TokenDef[] = [
-    accent('accent', 'color', '#93BDB0', 'The one accent: focus, selection, links, primary buttons.', { field: 'accent' }),
-    accent('accent-soft', 'color', 'rgba(147,189,176,0.12)', 'Accent tint behind a selected tab or row.', { field: 'accentSoft' }),
-    accent('accent-purple', 'color', '#A190C4', 'Editor syntax and task accent; the graph ramp violet.'),
-    accent('grad', 'gradient', 'linear-gradient(120deg, #C98CA8, #A190C4, #8296C6, #83B4AE, #A3BE8C, #CBB27E)', 'The iridescent gradient on the wordmark and hero marks.'),
-    accent('selection', 'color', 'color-mix(in srgb, var(--accent) 38%, transparent)', 'Text selection highlight.'),
+    accent('accent', 'color', '#93bdb0', 'The one accent: focus, selection, links, primary buttons.', { field: 'accent' }),
+    accent('accent-soft', 'color', 'rgba(147,189,176,0.14)', 'Accent tint behind a selected tab or row.', { field: 'accentSoft' }),
+    accent('accent-purple', 'color', '#ab9acd', 'Editor syntax and task accent; the graph ramp violet.'),
+    accent('grad', 'gradient', 'linear-gradient(90deg, #ce93ae, #ab9acd, #8fa3d3, #a3be8c, #cbb27e, #ce93ae)', 'The iridescent gradient on the wordmark and hero marks.'),
+    accent('selection', 'color', 'color-mix(in srgb, var(--accent) 28%, transparent)', 'Text selection highlight.'),
 ]
 
 const graph = grp('graph')
 const GRAPH: TokenDef[] = [
-    graph('graph-0', 'color', '#C98CA8', 'Graph node ramp, slot 0 (rose).', { field: 'accentPalette', index: 0 }),
-    graph('graph-1', 'color', '#A190C4', 'Graph node ramp, slot 1 (violet).', { field: 'accentPalette', index: 1 }),
-    graph('graph-2', 'color', '#8296C6', 'Graph node ramp, slot 2 (blue).', { field: 'accentPalette', index: 2 }),
-    graph('graph-3', 'color', '#83B4AE', 'Graph node ramp, slot 3 (teal).', { field: 'accentPalette', index: 3 }),
-    graph('graph-4', 'color', '#A3BE8C', 'Graph node ramp, slot 4 (green).', { field: 'accentPalette', index: 4 }),
-    graph('graph-bg', 'color', '#121317', 'Graph canvas ground.', { field: 'graphBg' }),
-    graph('graph-edge', 'color', '#3C4048', 'Graph edges.', { field: 'graphEdge' }),
-    graph('node-cold', 'color', '#4A4E58', 'Graph nodes with no hue: untagged and far.', { field: 'nodeCold' }),
-    graph('node-self', 'color', '#E8E3D6', 'The open note in the local graph.', { field: 'nodeSelf' }),
-    graph('vignette-edge', 'color', '#0D0E11', 'Graph depth vignette, at the edge.', { field: 'vignetteEdge' }),
-    graph('map-sea', 'color', '#272A33', 'Bases offline map: water.'),
-    graph('map-land', 'color', '#20222A', 'Bases offline map: land.'),
-    graph('map-coast', 'color', 'color-mix(in srgb, #93BDB0 45%, #20222A)', 'Bases offline map: coastline.'),
+    graph('graph-0', 'color', '#ce93ae', 'Graph node ramp, slot 0 (rose).', { field: 'accentPalette', index: 0 }),
+    graph('graph-1', 'color', '#ab9acd', 'Graph node ramp, slot 1 (violet).', { field: 'accentPalette', index: 1 }),
+    graph('graph-2', 'color', '#8fa3d3', 'Graph node ramp, slot 2 (blue).', { field: 'accentPalette', index: 2 }),
+    graph('graph-3', 'color', '#cbb27e', 'Graph node ramp, slot 3 (gold).', { field: 'accentPalette', index: 3 }),
+    graph('graph-4', 'color', '#a3be8c', 'Graph node ramp, slot 4 (green).', { field: 'accentPalette', index: 4 }),
+    graph('graph-bg', 'color', '#141519', 'Graph canvas ground.', { field: 'graphBg' }),
+    graph('graph-edge', 'color', '#636367', 'Graph edges.', { field: 'graphEdge' }),
+    graph('node-cold', 'color', '#5d5c59', 'Graph nodes with no hue: untagged and far.', { field: 'nodeCold' }),
+    graph('node-self', 'color', '#e8e3d6', 'The open note in the local graph.', { field: 'nodeSelf' }),
+    graph('vignette-edge', 'color', '#141519', 'Graph depth vignette, at the edge.', { field: 'vignetteEdge' }),
+    graph('map-sea', 'color', 'var(--bg)', 'Bases offline map: water.'),
+    graph('map-land', 'color', 'var(--surface-2)', 'Bases offline map: land.'),
+    graph('map-coast', 'color', 'var(--border)', 'Bases offline map: coastline.'),
 ]
 
 const category = grp('category')
 const CATEGORY: TokenDef[] = [
-    category('teal', 'color', '#83B4AE', 'Category hue: statuses, event categories, map pins, chart series.', { field: 'categoryTeal' }),
-    category('blue', 'color', '#8296C6', 'Category hue: blue.', { field: 'categoryBlue' }),
-    category('violet', 'color', '#A190C4', 'Category hue: violet.', { field: 'categoryViolet' }),
-    category('green', 'color', '#A3BE8C', 'Category hue: green.', { field: 'categoryGreen' }),
-    category('gold', 'color', '#CBB27E', 'Category hue: gold.', { field: 'categoryGold' }),
-    category('rose', 'color', '#C98CA8', 'Category hue: rose.', { field: 'categoryRose' }),
+    category('teal', 'color', '#a3be8c', 'A locked fold arrow and a teal badge. The same as green in the built-in themes; a color saved as teal paints green.', { field: 'categoryTeal' }),
+    category('blue', 'color', '#8fa3d3', 'Category hue: blue.', { field: 'categoryBlue' }),
+    category('violet', 'color', '#ab9acd', 'Category hue: violet.', { field: 'categoryViolet' }),
+    category('green', 'color', '#a3be8c', 'Category hue: green.', { field: 'categoryGreen' }),
+    category('gold', 'color', '#cbb27e', 'Category hue: gold.', { field: 'categoryGold' }),
+    category('rose', 'color', '#ce93ae', 'Category hue: rose.', { field: 'categoryRose' }),
 ]
 
 const semantic = grp('semantic')
 const SEMANTIC: TokenDef[] = [
-    semantic('danger', 'color', '#C87F72', 'Destructive actions and errors.', { field: 'danger' }),
-    semantic('success', 'color', '#A3BE8C', 'Success and done.', { field: 'success' }),
-    semantic('warning', 'color', '#CBB27E', 'Caution.', { field: 'warning' }),
+    semantic('danger', 'color', '#d28b7e', 'Destructive actions and errors.', { field: 'danger' }),
+    semantic('success', 'color', '#a3be8c', 'Success and done.', { field: 'success' }),
+    semantic('warning', 'color', '#cbb27e', 'Caution.', { field: 'warning' }),
 ]
 
 const state = grp('state')
@@ -183,6 +187,9 @@ const STATE: TokenDef[] = [
     state('state-active-bg', 'color', 'color-mix(in srgb, var(--fg) 14%, transparent)', 'Row or button being pressed: the one pressed fill for list rows and chips.'),
     state('state-selected-bg', 'color', 'var(--accent-soft)', 'Selected row or tab fill.'),
     state('state-selected-fg', 'color', 'var(--accent)', 'Selected row or tab text. (no consumer yet)'),
+    state('btn-bg', 'color', 'color-mix(in srgb, var(--fg) 9%, transparent)', 'The quiet block of a button: a worded button at rest, an icon or unselected button under the pointer.'),
+    state('btn-bg-hover', 'color', 'color-mix(in srgb, var(--fg) 17%, transparent)', 'A worded button under the pointer.'),
+    state('btn-bg-on', 'color', 'color-mix(in srgb, var(--accent) 16%, transparent)', 'The tint of a button or picked day that is on.'),
     state('state-focus-ring', 'shadow', 'inset 0 0 0 1px var(--accent)', 'Keyboard focus drawn inside a control. (no consumer yet)'),
     state('state-disabled-op', 'number', '0.45', 'The one sanctioned opacity-as-state: it dims the sidebar toolbar while the switcher is active (`shell/AppFrame.module.css`), a whole non-interactive region. The text of a disabled control is still `--faint` ink alone, because any opacity over `--faint` falls under the 3:1 UI floor. No other state is shown by opacity.'),
     state('focus-ring', 'border', '2px solid var(--accent)', 'Keyboard focus outline.'),
@@ -191,7 +198,7 @@ const STATE: TokenDef[] = [
 
 const effect = grp('effect')
 const EFFECT: TokenDef[] = [
-    effect('glow-accent', 'shadow', '0 0 0 1px rgba(147,189,176,0.14)', 'Accent bloom; only cathode really glows.', { field: 'glowAccent' }),
+    effect('glow-accent', 'shadow', '0 0 0 1px rgba(147,189,176,0.16)', 'Accent bloom; only cathode really glows.', { field: 'glowAccent' }),
     effect('glow-text', 'shadow', 'none', 'Text bloom; only cathode uses it.', { field: 'glowText' }),
     effect('shadow-hard', 'color', 'rgba(0,0,0,.45)', 'The flat shadow colour that lift composites against.'),
     effect('lift', 'shadow', '2px 2px 0 var(--shadow-hard)', 'Hard-offset drop shadow under menus, popups and cards.'),
@@ -212,7 +219,7 @@ const EFFECT: TokenDef[] = [
 const callout = grp('callout')
 const CALLOUTS: TokenDef[] = [
     callout('callout-note', 'color', 'color-mix(in srgb, var(--blue) 70%, light-dark(var(--fg), var(--blue)))', 'The word a [!note] callout is marked with.'),
-    callout('callout-tip', 'color', 'color-mix(in srgb, var(--teal) 70%, light-dark(var(--fg), var(--teal)))', 'The word a [!tip] callout is marked with.'),
+    callout('callout-tip', 'color', 'color-mix(in srgb, var(--rose) 70%, light-dark(var(--fg), var(--rose)))', 'The word a [!tip] callout is marked with.'),
     callout('callout-success', 'color', 'color-mix(in srgb, var(--success) 70%, light-dark(var(--fg), var(--success)))', 'The word a [!success] callout is marked with.'),
     callout('callout-question', 'color', 'color-mix(in srgb, var(--violet) 70%, light-dark(var(--fg), var(--violet)))', 'The word a [!question] callout is marked with.'),
     callout('callout-warning', 'color', 'color-mix(in srgb, var(--warning) 70%, light-dark(var(--fg), var(--warning)))', 'The word a [!warning] callout is marked with.'),
@@ -221,15 +228,19 @@ const CALLOUTS: TokenDef[] = [
     callout('callout-bug', 'color', 'color-mix(in srgb, var(--danger) 70%, light-dark(var(--fg), var(--danger)))', 'The word a [!bug] callout is marked with.'),
     callout('callout-example', 'color', 'color-mix(in srgb, var(--violet) 70%, light-dark(var(--fg), var(--violet)))', 'The word a [!example] callout is marked with.'),
     callout('callout-quote', 'color', 'color-mix(in srgb, var(--text-muted) 70%, light-dark(var(--fg), var(--text-muted)))', 'The word a [!quote] callout is marked with.'),
-    callout('callout-abstract', 'color', 'color-mix(in srgb, var(--teal) 70%, light-dark(var(--fg), var(--teal)))', 'The word a [!abstract] callout is marked with.'),
+    callout('callout-abstract', 'color', 'color-mix(in srgb, var(--rose) 70%, light-dark(var(--fg), var(--rose)))', 'The word a [!abstract] callout is marked with.'),
     callout('callout-todo', 'color', 'color-mix(in srgb, var(--blue) 70%, light-dark(var(--fg), var(--blue)))', 'The word a [!todo] callout is marked with.'),
     callout('callout-important', 'color', 'color-mix(in srgb, var(--warning) 70%, light-dark(var(--fg), var(--warning)))', 'The word a [!important] callout is marked with.'),
 ]
 
 const font = grp('font')
 const FONT: TokenDef[] = [
-    font('ui-font-stack', 'font-mono', 'Monaspace Xenon', 'UI + mono font family (all chrome, code, frontmatter, math, tags). Also set by appearance.uiFont.', { setting: 'appearance.uiFont' }),
-    font('prose-font', 'font-prose', 'Libron', 'Prose font family (note body, headings, tables, chat). Also set by appearance.proseFont.', { setting: 'appearance.proseFont' }),
+    font('ui-font-stack', 'font-mono', 'Chivo Mono', 'UI + mono font family (all chrome, code, frontmatter, tags). Each built-in theme brings its own. Also set by appearance.uiFont.', { setting: 'appearance.uiFont' }),
+    font('prose-font', 'font-prose', 'Libron', 'Prose font family (note body, tables, chat). Each built-in theme brings its own. Also set by appearance.proseFont.', { setting: 'appearance.proseFont' }),
+    font('heading-font', 'font-heading', 'Libron', 'Font family of note titles and of level 1 and 2 headings. Follows prose-font unless set.'),
+    font('math-sum-font', 'font-math', 'KaTeX_Size2', 'Face of the big ∑, ∏ and ∫ of a theme with its own equation letters.'),
+    font('math-bracket-1-font', 'font-math', 'KaTeX_Size1', 'Face of the first size of big bracket in a theme with its own equation letters.'),
+    font('math-bracket-2-font', 'font-math', 'KaTeX_Size2', 'Face of the second size of big bracket in a theme with its own equation letters.'),
     font('prose-scale', 'number', '0.97', 'Size correction measured for the prose face, so prose reads at one optical size.'),
     font('mono-scale', 'number', '1', 'Optical-size factor for the mono font, 0.6 to 1. Also set by appearance.monoScale.', { setting: 'appearance.monoScale' }),
     font('glyph-scale', 'number', '1.25', 'Size of glyph art relative to its cell.'),
@@ -257,6 +268,8 @@ const TYPE_SCALE: TokenDef[] = [
     typeScale('fs-h5', 'length', 'min(var(--fs-body), var(--editor-font-size))', 'Note heading 5.'),
     typeScale('fs-h6', 'length', 'min(var(--fs-body), var(--editor-font-size))', 'Note heading 6.'),
     typeScale('editor-font-size', 'length', '13.5px', 'Note prose size, 11 to 28px. Also set by appearance.editorFontSize.', { setting: 'appearance.editorFontSize' }),
+    typeScale('math-size', 'length', '1.21em', 'Size of equations beside their text, in a theme with its own equation letters.'),
+    typeScale('math-display-size', 'length', '1.21em', 'Size of an equation on its own line, in a theme with its own equation letters.'),
 ]
 
 const weight = grp('weight')
@@ -275,6 +288,8 @@ const WEIGHT: TokenDef[] = [
 const lineHeight = grp('line-height')
 const LINE_HEIGHT: TokenDef[] = [
     lineHeight('lh-tight', 'number', '1.4', 'Tight line height.'),
+    lineHeight('lh-h1', 'length', 'calc(var(--lh-tight) * 1em)', 'Line of a note title and of a level 1 heading.'),
+    lineHeight('lh-h2', 'length', 'calc(var(--lh-tight) * 1em)', 'Line of a level 2 heading.'),
     lineHeight('lh-snug', 'number', '1.3', 'Dense prose titles in cards and chips.'),
     lineHeight('lh-display', 'number', '1.02', 'Hero display steps.'),
     lineHeight('lh-ui', 'number', '1.7', 'Chrome line height.'),
@@ -293,7 +308,7 @@ const SPACING: TokenDef[] = [
     spacing('sp-6', 'length', '16px', 'Spacing step 6.'),
     spacing('sp-7', 'length', '24px', 'Spacing step 7.'),
     spacing('optical-nudge', 'length', '1px', 'One-pixel nudge that centres glyphs optically.'),
-    spacing('bar-icon-gap', 'length', 'var(--sp-4)', 'Gap between icons in a toolbar.'),
+    spacing('bar-icon-gap', 'length', 'var(--sp-4)', 'Gap between worded controls side by side; icons in a toolbar touch.'),
     spacing('bar-crumb-gap', 'length', 'var(--sp-5)', 'Gap between breadcrumbs in a toolbar.'),
 ]
 
@@ -302,6 +317,14 @@ const SIZE: TokenDef[] = [
     size('row-h', 'length', '18px', 'The app row unit: tree rows, tabs, prose lines land on it.'),
     size('h-row', 'length', '18px', 'Height of a list row.'),
     size('h-control', 'length', '24px', 'Height of a button or field.'),
+    size('btn-block', 'length', 'min(calc(var(--h-control) - 2 * var(--sp-1)), calc(var(--row-h) + var(--sp-1)))', 'Painted height of a button inside its control: 20px in a 24px one, never more than a row where the small spacing steps are zero.'),
+    size('code-row', 'length', 'calc(var(--row-h) * var(--prose-line-height))', 'Height of a line of a code block in a note.'),
+    size('pair-gap', 'length', 'var(--sp-2)', 'Space between a glyph and its words, and between stacked pills.'),
+    size('h-table-row', 'length', 'round(calc(var(--row-h) * 16 / 9), 1px)', 'Height of one row of a typed table and of the calendar head row, the same in every font.'),
+    size('h-status', 'length', 'var(--row-h)', 'Height of the one-line band at the foot of a surface.'),
+    size('list-lead', 'length', '0px', 'Air between a bar and the first row of the list under it.'),
+    size('card-gap', 'length', '2ch', 'Space between two cards of a board; at 0 they share a line.'),
+    size('card-lead', 'length', 'var(--card-gap)', 'Space from a board column head to its first card.'),
     size('h-band', 'length', '36px', 'Height of a header band.'),
     size('inset-traffic-lights', 'length', '78px', 'Start inset of a band that clears the macOS traffic lights (Band inset).'),
     size('note-column', 'length', '620px', 'Reading width of a note.'),
@@ -315,6 +338,12 @@ const SIZE: TokenDef[] = [
     size('icon', 'length', '12px', 'Size of every icon, 11 to 20px. Also set by appearance.iconSize.', { setting: 'appearance.iconSize' }),
     size('bar-icon-size', 'length', '18px', 'Size of icons in a toolbar.'),
     size('ascii-dash-pitch', 'number', '2', 'Cells between dashes of an ASCII dashed line.'),
+    size('math-sum-shift', 'length', '0em', 'How far down the big ∑ of math-sum-font sits.'),
+    size('math-bracket-1-shift', 'length', '0em', 'How far down the first size of big bracket sits.'),
+    size('math-bracket-2-shift', 'length', '0em', 'How far down the second size of big bracket sits.'),
+    size('math-bracket-1-margin', 'length', '0em', 'Space either side of the first size of big bracket; negative draws its contents closer.'),
+    size('math-bracket-2-margin', 'length', '0em', 'Space either side of the second size of big bracket; negative draws its contents closer.'),
+    size('math-inline-pad', 'length', '0px', 'Space either side of an equation inside a line of a note.'),
 ]
 
 const radius = grp('radius')
@@ -556,7 +585,7 @@ function isColorMix(s: string): boolean {
 function isWellFormedMath(flat: string): boolean {
     const text = flat.trim()
     const toks: string[] = []
-    const re = /\s*(calc|min|max|clamp|0|[+\-*/(),])/y
+    const re = /\s*(calc|min|max|clamp|round|0|[+\-*/(),])/y
     let at = 0
     while (at < text.length) {
         re.lastIndex = at
@@ -575,6 +604,7 @@ function runParse(toks: string[]): boolean {
         min: [1, Infinity],
         max: [1, Infinity],
         clamp: [3, 3],
+        round: [1, 2],
     }
     // expr := term (('+' | '-') term)* ; term := factor (('*' | '/') factor)*
     const expr = (): boolean => {
@@ -624,10 +654,10 @@ function runParse(toks: string[]): boolean {
     return FN_ARGS[toks[0] ?? ''] !== undefined && factor() && i === toks.length
 }
 
-/** `calc|min|max|clamp(...)` over numbers with `units`, and registered vars. Checks the operands
+/** `calc|min|max|clamp|round(...)` over numbers with `units`, and registered vars. Checks the operands
  *  and units first, then that the formula is structurally well formed. */
 function isMath(s: string, unit: string, accept: readonly TokenKind[]): boolean {
-    if (!/^(?:calc|min|max|clamp)\(/.test(s) || !balanced(s)) return false
+    if (!/^(?:calc|min|max|clamp|round)\(/.test(s) || !balanced(s)) return false
     let ok = true
     const flat = s
         .replace(/var\(\s*--([a-z0-9-]+)\s*\)/g, (_, k: string) => {
@@ -692,8 +722,14 @@ const KIND_WORDS: Record<TokenKind, string> = {
     gradient: 'a gradient: linear-gradient(120deg, #c98ca8, #8296c6)',
     'font-mono': `a mono font: ${MONO_FONTS.join(', ')}`,
     'font-prose': `a prose font: ${PROSE_FONTS.join(', ')}`,
+    'font-heading': `a heading font: ${HEADING_FONTS.join(', ')}`,
+    'font-math': `a big-sign font: ${MATH_FONTS.join(', ')}`,
     scheme: 'a color scheme: light or dark',
 }
+
+/** A token's value as its custom property holds it: a big-sign face's name is quoted. */
+export const cssValue = (key: string, value: string): string =>
+    tokenDef(key)?.kind === 'font-math' ? `'${value}'` : value
 
 /** What a kind accepts, for error messages: `a length: 6px, 0.5em, or a number of px`. */
 export function describeKind(kind: TokenKind): string {
@@ -772,6 +808,14 @@ export function checkTokenValue(def: TokenDef, raw: unknown): TokenCheck {
                 : bad()
         case 'font-prose':
             return typeof raw === 'string' && PROSE_FONTS.includes(raw)
+                ? ok(raw)
+                : bad()
+        case 'font-heading':
+            return typeof raw === 'string' && HEADING_FONTS.includes(raw)
+                ? ok(raw)
+                : bad()
+        case 'font-math':
+            return typeof raw === 'string' && MATH_FONTS.includes(raw)
                 ? ok(raw)
                 : bad()
         case 'scheme':
@@ -881,6 +925,8 @@ export function applyColorTokens(
         } else if (def.field === 'isLight') out.isLight = r.value === 'light'
         else (out as unknown as Record<string, string>)[def.field] = r.value
     }
+    // a ramp of its own makes the rainbow too
+    if (out.accentPalette.some((c, i) => c !== base.accentPalette[i])) delete out.rainbow
     return out
 }
 
@@ -943,6 +989,7 @@ export const UNREGISTERED_ROOT_VARS: Readonly<Record<string, string>> = {
     '--code-font-size': 'constraint formula: prose size times code scale times mono scale; set those instead',
     '--fs-rel-code': 'constraint formula: 1em times code scale times mono scale; set those instead',
     '--prose-row': 'constraint formula: the row unit times the prose line height; set those instead',
+    '--paper-layer': 'runtime: the paper\'s background layer, painted by ui/Paper from --paper-line or --paper-grain',
     '--sidebar-width': 'layout preference: .settings (appearance.sidebarWidth) owns it, and a theme would fight the drag',
     '--sidebar-graph-height': 'layout preference: .settings (appearance.sidebarGraphHeight) owns it',
     '--tab-rail-width': 'layout preference: .settings (appearance.tabRailWidth) owns it, set by dragging',
@@ -954,6 +1001,11 @@ export const UNREGISTERED_ROOT_VARS: Readonly<Record<string, string>> = {
     '--kanban-col-min': 'layout preference: .settings (ui.kanbanColumnMinWidth) owns it',
     '--kanban-col-max': 'layout preference: .settings (ui.kanbanColumnMaxWidth) owns it',
     '--map-min-height': 'layout preference: .settings (ui.mapMinHeight) owns it',
+    '--math-font': 'follows the prose font: a theme gives equations their letters, and a prose font of your own sets them',
+    '--ascii-line': 'the built-in theme decides: dashed or joined strokes; extend a theme to take its lines',
+    '--h2-mark': 'the built-in theme decides: the marks drawn before a section heading; extend a theme to take them',
+    '--h3-mark': 'follows --h2-mark',
+    '--ascii-repeat': 'constraint formula: follows --ascii-line',
     '--popover-font': 'alias of --ui-font-stack: a font stack is set through the font token, not per surface',
 }
 

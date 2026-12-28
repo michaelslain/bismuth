@@ -2,7 +2,7 @@
    readout in the status bar's row: it inherits the bar's size and --text-muted colour and adds nothing
    of its own (no separator, no box), so the bar's own `gap` is the only spacing between readouts. */
 .status-segment {
-  display: inline-flex; align-items: center; gap: var(--sp-2); white-space: nowrap;
+  display: inline-flex; align-items: center; gap: var(--pair-gap); white-space: nowrap;
 }
 /* A clickable segment: same look at rest (its tone, else the bar's colour via `inherit`), pointer
    plus --fg on hover — the location readout's affordance. The tone arrives as a custom property

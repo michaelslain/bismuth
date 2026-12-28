@@ -3,7 +3,9 @@
 // `:root` custom properties that follow. Field tokens (colours read through ColorTokens) are
 // NOT handled here — they arrive through resolveAppearance. Everything else projects straight
 // onto :root, so a token edit retargets the live app with no component change.
-import { tokenDef, type TokenMap } from '../../core/src/theme/designTokens'
+import { cssValue, tokenDef, type TokenMap } from '../../core/src/theme/designTokens'
+import { fontsOf } from '../../core/src/theme/fontFamilies'
+import type { ThemeLook } from '../../core/src/theme/looks'
 import {
     FONT_STACKS,
     PROSE_SCALES,
@@ -26,6 +28,12 @@ export function tokenOverride(
     const theme = themeOverrides[s.appearance.theme]
     if (theme && Object.hasOwn(theme, key)) return theme[key]
     return undefined
+}
+
+/** The prose family on screen: a token's, else the picked one, else the theme's. */
+export function proseFamily(s: Settings, themeOverrides: ThemeOverrides, look: ThemeLook): string {
+    const token = tokenOverride(s, themeOverrides, 'prose-font')
+    return token !== undefined && token in FONT_STACKS ? token : fontsOf(s.appearance, look).prose
 }
 
 /** px number from a length override ('16px' → 16), else undefined; em/rem/%/calc → undefined (caller keeps its default). */
@@ -55,6 +63,9 @@ export function overrideVars(
             const stack = FONT_STACKS[value]
             if (stack) {
                 out['--prose-font'] = stack
+                if (!('heading-font' in merged)) out['--heading-font'] = stack
+                // a prose font of your own sets the equations too
+                out['--math-font'] = 'KaTeX_Main'
                 if (!('prose-scale' in merged))
                     out['--prose-scale'] = String(
                         PROSE_SCALES[value] ?? DEFAULT_PROSE_SCALE,
@@ -64,7 +75,10 @@ export function overrideVars(
                         CODE_SCALES[value] ?? DEFAULT_CODE_SCALE,
                     )
             }
-        } else out[`--${key}`] = value
+        } else if (key === 'heading-font') {
+            const stack = FONT_STACKS[value]
+            if (stack) out['--heading-font'] = stack
+        } else out[`--${key}`] = cssValue(key, value)
     }
     return out
 }

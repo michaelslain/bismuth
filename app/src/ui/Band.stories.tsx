@@ -223,7 +223,7 @@ export const Compact: Story = {
     },
 }
 
-/** Its two composers stacked in one column: the first bracket of each starts on the same x. */
+/** Its two composers stacked in one column: the first glyph of each starts on the same x. */
 export const Composers: Story = {
     render: () => (
         <div style={{ width: '280px' }}>

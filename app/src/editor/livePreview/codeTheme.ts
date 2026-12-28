@@ -7,8 +7,8 @@ export const codeTheme: ThemeSpec = {
     // Code blocks: monospace text; the container chrome (flat surface) comes
     // from `.cm-block-mid` (always co-applied — see the `blockTopRule` comment near the top of the
     // file), not from this rule.
-    // NO line-height OF ITS OWN — it inherits the scroller's row rhythm, which is what the
-    // frontmatter panel and rendered tables already do. A local `1.5` put code-block rows at
+    // Its line is --code-row: the scroller's own row, as the frontmatter panel and rendered tables have,
+    // except in a theme drawn on cells, whose code sits on the rows of the names beside it. A local `1.5` put code-block rows at
     // 20.25px inside a document whose every other row is 27px, so a fence read as a cramped
     // patch pasted into the note rather than as part of it. Denser leading for code is a
     // reasonable idea in the abstract; it is the wrong one HERE, because these rows sit
@@ -16,6 +16,7 @@ export const codeTheme: ThemeSpec = {
     // SIZE lives in global.css's size-reset list (--code-font-size), shared with frontmatter.
     '.cm-codeblock': {
         'font-family': 'var(--ui-font-stack)',
+        'line-height': 'var(--code-row)',
     },
     // In-block line numbers (`.cm-code-numbered`) are styled by `codeLineNumberTheme`
     // (codeLineNumbers.ts), shared with the ```query source view. Positioned relative to the

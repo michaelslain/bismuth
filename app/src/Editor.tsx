@@ -227,7 +227,8 @@ const editorTheme = EditorView.theme({
     // dedicated paper tone, distinct from the app's --bg chrome), not a transparent pass-through.
     // Prose ink, face, size and row come from noteProseTheme (shared with read-only note views).
     '&': {
-        backgroundColor: 'var(--editor)',
+        // the theme's paper, if it has one, on the editor's ground (ui/Paper)
+        background: 'var(--paper-layer) var(--editor)',
         height: '100%',
     },
     // Center the gutter + content TOGETHER (justify-content on the flex scroller) rather
@@ -2732,6 +2733,7 @@ export function Editor(props: {
         const a = settings.appearance
         const e = settings.editor
         void [
+            a.theme, // brings its own fonts and row height
             a.proseFont,
             a.uiFont,
             a.editorFontSize,

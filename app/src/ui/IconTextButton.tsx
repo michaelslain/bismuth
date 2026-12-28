@@ -19,7 +19,7 @@ export type IconTextButtonProps = {
     variant?: IconTextButtonVariant
     /** Destructive tone — orthogonal to variant. */
     danger?: boolean
-    /** Accent + bold, no box — the view's one emphasized action. At most one per view. */
+    /** Filled with the accent — the view's one emphasized action. At most one per view. */
     primary?: boolean
     /** The catalog keybinding that does what this button does; TooltipHost shows its live combo. */
     keybinding?: KeybindingId
@@ -31,8 +31,8 @@ export type IconTextButtonProps = {
 /**
  * Icon + text button — the combination of IconButton and TextButton. Shares the
  * `.btn` family chrome (so it gets the app Monaspace font and hover/selected states),
- * with a leading icon, rendered as `[ icon label ]` — the same bracket register as
- * TextButton wraps both in `.label`, whose gap spaces them.
+ * with a leading icon: one worded block, as TextButton's, wrapping both in a label span whose gap
+ * spaces them.
  *
  * Labels are lowercase (same rule as TextButton) — pass already-lowercase text.
  */

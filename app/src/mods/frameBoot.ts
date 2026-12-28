@@ -119,7 +119,7 @@ window.addEventListener('message', e => {
         if (scheme) document.documentElement.style.colorScheme = scheme
     } else if (m.t === 'fonts') {
         for (const f of m.faces) {
-            const face = new FontFace(f.family, f.data, { weight: f.weight, style: f.style })
+            const face = new FontFace(f.family, f.data, f.descriptors)
             document.fonts.add(face)
             void face.load()
         }

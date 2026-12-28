@@ -125,7 +125,7 @@
     );
 }
 
-/* Floating "Reply" anchored to a text selection inside a message bubble — a `[reply]` TextButton
+/* Floating "Reply" anchored to a text selection inside a message bubble — a `reply` TextButton
    on a Popover surface, which supplies the opaque fill, hairline and lift so the label never reads
    against the prose behind it. Fixed to the viewport (positioned from the selection's client rect),
    nudged above it. This class is placement plus the panel inset Popover leaves to its caller. */

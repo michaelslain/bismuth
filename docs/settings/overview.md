@@ -75,7 +75,7 @@ Some actions in the app write `.settings` directly, one key at a time:
 
 | I want to | Go to |
 |---|---|
-| Pick a theme or a font | [Themes and fonts](themes.md) |
+| Pick one of the six themes, or a font over the theme's own | [Themes and fonts](themes.md) |
 | Override one colour, size or radius | [Design tokens](tokens.md) |
 | Move the sidebar or tab rail, hide the status bar | [Shell layout](layout.md) |
 | Change the bottom bar | [Status bar and home page](status-bar.md) |

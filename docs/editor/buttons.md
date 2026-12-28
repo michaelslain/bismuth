@@ -11,7 +11,7 @@ A ` ```button ` fence puts clickable buttons in a note or a chat reply. A button
   command: open-inbox
 ```
 
-The fence holds one button (a YAML mapping) or a row of buttons (a YAML list). Each button is drawn as a bracket chip with its label in lowercase: `[open inbox] [summarize this week]`. A `primary` button always sits last in its row.
+The fence holds one button (a YAML mapping) or a row of buttons (a YAML list). Each button is drawn with its label in lowercase, such as `open inbox` and `summarize this week`. A `primary` button always sits last in its row.
 
 ## Button keys
 
@@ -45,9 +45,9 @@ In the editor the fence is drawn as the row in place of the source. Double-click
 
 ## Confirm before running
 
-A `prompt` or `send` button in a note asks before it acts the first time, because anyone can put text in a note. The status line becomes `run this?` followed by the whole prompt, in a box that scrolls once it passes six lines, then a muted `<model> // <timeout>s` line such as `haiku // 300s`, then `[run]` and `[cancel]`. A send button shows `send this?`, its whole text, and `[send]` `[cancel]`, with no model line.
+A `prompt` or `send` button in a note asks before it acts the first time, because anyone can put text in a note. The status line becomes `run this?` followed by the whole prompt, in a box that scrolls once it passes six lines, then a muted `<model> // <timeout>s` line such as `haiku // 300s`, then `run` and `cancel`. A send button shows `send this?`, its whole text, and `send` `cancel`, with no model line.
 
-`[cancel]` or Escape restores the row. `[run]` acts and remembers that button on this device, so it does not ask again. Changing its text, its action, its model or its timeout asks again.
+`cancel` or Escape restores the row. `run` acts and remembers that button on this device, so it does not ask again. Changing its text, its action, its model or its timeout asks again.
 
 Buttons in a chat and `command` buttons never ask.
 

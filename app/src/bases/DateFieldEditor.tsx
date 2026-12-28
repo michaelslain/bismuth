@@ -1,7 +1,7 @@
 // app/src/bases/DateFieldEditor.tsx
 // A date property as ONE input-height control: a FormControl trigger (the same `.ui-input`
 // chrome TextInput/Select use) showing the value or a muted placeholder, which opens the app's
-// DatePicker (editor/DatePicker.tsx: a month grid, a typed time, `[clear]`) anchored under the trigger by `<AnchoredPopover>`.
+// DatePicker (editor/DatePicker.tsx: a month grid, a typed time, `clear`) anchored under the trigger by `<AnchoredPopover>`.
 //
 // Why not ui/Popover: Popover is only the floating SURFACE (border + --lift), with no anchoring,
 // and DatePicker already paints that surface itself (`.bismuth-popover`) — wrapping it would
@@ -24,7 +24,7 @@ export type DateFieldEditorProps = {
     value: unknown
     onCommit: (value: unknown) => void
     placeholder?: string
-    /** The field must hold a date (an event's day): the picker offers no `[clear]`. */
+    /** The field must hold a date (an event's day): the picker offers no `clear`. */
     required?: boolean
     className?: string
     /** Fired when the popover closes WITHOUT a pick (Escape or a click away), so a host that

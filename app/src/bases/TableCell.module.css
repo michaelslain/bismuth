@@ -3,7 +3,7 @@
 .cell {
     display: block;
     width: 100%;
-    min-height: 1.4em;
+    min-height: var(--row-h);
     font: inherit;
     color: inherit;
     text-align: left;
@@ -32,7 +32,7 @@
        it: a control is taller than a line of text (--h-control), and letting it size the slot grew
        the whole row by up to 6px the moment a cell opened. The control overflows the slot evenly
        instead — into the cell's own padding — so the row never moves. */
-    height: 1.4em;
+    height: var(--row-h);
     display: flex;
     align-items: center;
 }

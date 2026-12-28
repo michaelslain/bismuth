@@ -203,7 +203,7 @@ describe('calendarHtml — output shape', () => {
     })
 
     test('resolves a category NAME to its frontmatter color', () => {
-        // category "Work" -> color token "blue" -> concrete hex #8296C6 (no var()/color-mix).
+        // category "Work" -> color token "blue" -> concrete hex #8fa3d3 (no var()/color-mix).
         const rows = [
             row({ title: 'Standup', date: '2026-06-16', category: 'Work' }),
         ]
@@ -214,7 +214,7 @@ describe('calendarHtml — output shape', () => {
             DARK,
             [{ name: 'Work', color: 'blue' }],
         )
-        expect(body).toContain('#8296C6')
+        expect(body).toContain('#8fa3d3')
     })
 
     test('an unmapped category is an outlined event, as in the app (never a raw category name as a color)', () => {
@@ -273,7 +273,7 @@ describe('calendarHtml — the app\'s look', () => {
     })
     test('an event in two categories splits its frame and names both with a dot', () => {
         const { body } = draw([at('09:00', '10:00', { categories: ['Work', 'Focus'] })])
-        expect(body).toContain('linear-gradient(90deg, #8296C6 0%, #8296C6 50%, rgb(10, 20, 30) 50%, rgb(10, 20, 30) 100%)')
+        expect(body).toContain('linear-gradient(90deg, #8fa3d3 0%, #8fa3d3 50%, rgb(10, 20, 30) 50%, rgb(10, 20, 30) 100%)')
         expect(body.match(/class="exp-cal-dot"/g)).toHaveLength(2)
     })
     test('the time reads as the app writes it, and a half-hour block drops it', () => {

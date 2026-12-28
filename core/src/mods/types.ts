@@ -242,7 +242,8 @@ export type ModApi = {
 
 // ---- host <-> frame ----
 
-export type ModFontFace = { family: string; weight: string; style: string; data: ArrayBuffer }
+/** A face as the app's stylesheet declares it: `descriptors` are its own FontFace descriptors. */
+export type ModFontFace = { family: string; descriptors: Record<string, string>; data: ArrayBuffer }
 export type HostToFrame =
     | { t: 'content'; html: string; css: string }
     | { t: 'theme'; vars: Record<string, string> }

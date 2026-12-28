@@ -1,5 +1,5 @@
 // app/src/chat/OpencodeLocalServerRow.tsx
-// The provider manager's "connect a server" row: a server address, an optional key and `[connect]`.
+// The provider manager's "connect a server" row: a server address, an optional key and `connect`.
 // Pressing it asks core to probe the address (`api.opencodeAddServer`): a server that answers is saved
 // in `.settings` and the row clears itself with a note `found N models // saved`; nothing answering or
 // a server opencode already reaches leaves the inputs as typed and says so in the note. While the

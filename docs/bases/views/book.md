@@ -83,7 +83,7 @@ While you read a flipped book, `text` with `flip` or `pages` with `flip`, the vi
 
 ## Add pages
 
-Drop images or PDFs onto the book, or pick them with the `+` (add pages) in the view bar or `[ + pages ]` on the empty book. Each file is copied into the vault's attachment folder (the `attachments:` settings choose where) and gets a row at the end, in the order dropped. Other file types are skipped with the toast `only images and PDFs can be pages`.
+Drop images or PDFs onto the book, or pick them with the `+` (add pages) in the view bar or `+ pages` on the empty book. Each file is copied into the vault's attachment folder (the `attachments:` settings choose where) and gets a row at the end, in the order dropped. Other file types are skipped with the toast `only images and PDFs can be pages`.
 
 A book with a `source:` takes its pages from that source, so dropping files onto it adds nothing and shows a toast saying so.
 
@@ -91,9 +91,9 @@ A book with a `source:` takes its pages from that source, so dropping files onto
 
 The page sorter adds, moves and removes pages. Open it with the grid icon (`edit pages`) in the view bar; it shows every page as a thumbnail with its number under it.
 
-- Drag a page to move it. The page dims, a tag naming it rides under the pointer, and an accent line marks where it lands; dropping on the `[+]` tile puts it last. Holding it near the top or bottom edge scrolls the pages, and Escape puts it back.
-- Hover a page and press its `[x]` to remove it. The `undo` on the toast that follows puts it back.
-- The `[+]` tile after the last page picks images and PDFs to add at the end; dropping files between two pages adds them there.
+- Drag a page to move it. The page dims, a tag naming it rides under the pointer, and an accent line marks where it lands; dropping on the `+` tile puts it last. Holding it near the top or bottom edge scrolls the pages, and Escape puts it back.
+- Hover a page and press its `x` to remove it. The `undo` on the toast that follows puts it back.
+- The `+` tile after the last page picks images and PDFs to add at the end; dropping files between two pages adds them there.
 - `+ blank page` adds an empty page, on a PDF read on its own.
 - `merge a new version`, on a PDF read on its own, picks a newer copy of the PDF: every page takes the newer picture and keeps your marks, pages written on since are tagged `updated` and new ones `new`. The `merge by` row of the display panel picks whether the algorithm or ai matches the pages. [Merge a newer version of a PDF](../../vault/pdf-merge.md) describes the merge.
 
@@ -103,7 +103,7 @@ On a PDF read on its own, `save` rewrites the PDF itself: one tile is one PDF pa
 
 ## Transcription
 
-A page's text is its transcription. With `transcription.auto` on, the default, opening a book reads every page that has no text, and so does adding pages; a failure there is silent and the page keeps its `[ transcribe ]` cell. With `transcription.auto` off, nothing runs until a button below is clicked.
+A page's text is its transcription. With `transcription.auto` on, the default, opening a book reads every page that has no text, and so does adding pages; a failure there is silent and the page keeps its `transcribe` cell. With `transcription.auto` off, nothing runs until a button below is clicked.
 
 A transcript lives in the page file's companion note (`<file>.<ext>.md`), between markers, so keyword search and semantic search find it. The companion note is described in [companion notes](../../vault/frontmatter.md#companion-notes-frontmatter-for-binary-files-imagespdfs); engines, options and the `bismuth transcribe` command are in [Transcribe pages and handwritten scans](../../vault/transcription.md).
 
@@ -117,7 +117,7 @@ When any page already has text, the menu asks first (`replace the text of 59 pag
 
 ### Progress and cancel
 
-While a run goes, the readout beside the title reads `3/12 // transcribing 4 of 12 // about 2 min left`, with `[ cancel ]` after it. The scrolled viewer of a single PDF or image shows the same progress and `[ cancel ]` after its page number. Both counts are pages of the same book. Before the first page finishes the estimate is absent, and under a minute reads `under a minute left`. `[ cancel ]` stops the run at once and shows the toast `stopped transcribing <file name>`; pages already read keep their text, the rest return to `not transcribed`.
+While a run goes, the readout beside the title reads `3/12 // transcribing 4 of 12 // about 2 min left`, with `cancel` after it. The scrolled viewer of a single PDF or image shows the same progress and `cancel` after its page number. Both counts are pages of the same book. Before the first page finishes the estimate is absent, and under a minute reads `under a minute left`. `cancel` stops the run at once and shows the toast `stopped transcribing <file name>`; pages already read keep their text, the rest return to `not transcribed`.
 
 Each page's divider shows its own status at the right end:
 
@@ -126,8 +126,8 @@ Each page's divider shows its own status at the right end:
 | read | the reader that produced the text: `on-device`, `math reader` or `ai` |
 | waiting | `queued` |
 | being read | `reading // math reader` (the reader at work) |
-| failed | `failed // <reason>` in red, then `[ retry ]` |
-| no text, no run | `not transcribed`, then `[ transcribe ]` |
+| failed | `failed // <reason>` in red, then `retry` |
+| no text, no run | `not transcribed`, then `transcribe` |
 
 A page whose text goes away after a run read it (its companion note deleted, or its text removed from outside the book) shows `not transcribed` again, not the reader that read it.
 
@@ -135,7 +135,7 @@ A page that is waiting or being read shows `no text yet` where its text will app
 
 ### Math
 
-A run that finds pages that look like math, with `transcription.math` at `ask` (the default), keeps their fast on-device text and asks as soon as the first one is found, while the other pages keep reading. The dialog is titled `page transcriber`, opens with `this page has math` (or `3 pages have math`, the count growing as the run finds more) and asks how you want them transcribed, then lists the three readers as a table, best first, each row giving where it runs, how long the pages take and how good the result is: `read it properly` (your ai, about 15 s a page, best) re-reads those pages with the ai backend; `math reader` (this Mac, about 15 s a page, good) re-reads them with the math reader, or an ai backend where it is missing; `go fast` (on-device, instant, rough), `[x]` or Escape keeps the text there. The choice covers the whole run, including math pages found later. Opening a book also looks at pages the on-device reader transcribed earlier: once a session, those whose stored text looks like math join the same prompt (with `transcription.math` at `careful` or `ai` they are re-read without asking, and at `fast` they are left). With `make this the default` ticked, the choice is saved as `transcription.math` and the prompt stops appearing: `ai` for read it properly, `careful` for math reader, `fast` for go fast. When the math reader is not installed yet, a line under the table says `first time only: the math reader downloads 1.2 GB`, and only `math reader` installs it first while the readout ends with `// setting up the math reader`; see [Install Marker](../../vault/transcription.md#install-marker).
+A run that finds pages that look like math, with `transcription.math` at `ask` (the default), keeps their fast on-device text and asks as soon as the first one is found, while the other pages keep reading. The dialog is titled `page transcriber`, opens with `this page has math` (or `3 pages have math`, the count growing as the run finds more) and asks how you want them transcribed, then lists the three readers as a table, best first, each row giving where it runs, how long the pages take and how good the result is: `read it properly` (your ai, about 15 s a page, best) re-reads those pages with the ai backend; `math reader` (this Mac, about 15 s a page, good) re-reads them with the math reader, or an ai backend where it is missing; `go fast` (on-device, instant, rough), `x` or Escape keeps the text there. The choice covers the whole run, including math pages found later. Opening a book also looks at pages the on-device reader transcribed earlier: once a session, those whose stored text looks like math join the same prompt (with `transcription.math` at `careful` or `ai` they are re-read without asking, and at `fast` they are left). With `make this the default` ticked, the choice is saved as `transcription.math` and the prompt stops appearing: `ai` for read it properly, `careful` for math reader, `fast` for go fast. When the math reader is not installed yet, a line under the table says `first time only: the math reader downloads 1.2 GB`, and only `math reader` installs it first while the readout ends with `// setting up the math reader`; see [Install Marker](../../vault/transcription.md#install-marker).
 
 ### The page menu
 
@@ -201,7 +201,7 @@ The moon icon (`dark pages`) in the view bar draws every page dark: white paper 
 
 A PDF or image zooms to 800% wherever it is read in preview: the scrolled PDF view, the image tab, the in-note PDF embed, and the reader's flipped `pages` and `side by side`. The view bar carries `‹ 100% › fit`, where 100% is fit width and `fit` returns to it. `+` disables at 800%, and `−` at the surface's smallest zoom: 25% for a scrolled PDF and an embed, fit width for an image, flipped pages and `side by side`.
 
-Pinch and Ctrl/Cmd+wheel zoom around the pointer, so the point under it stays put. In flipped `pages` and `side by side`, zoom enlarges the page picture and the pane pans on both axes. In a narrow pane the steps move into the bar's `[≡]` menu as `page zoom`; `fit` stays on the bar.
+Pinch and Ctrl/Cmd+wheel zoom around the pointer, so the point under it stays put. In flipped `pages` and `side by side`, zoom enlarges the page picture and the pane pans on both axes. In a narrow pane the steps move into the bar's `≡` menu as `page zoom`; `fit` stays on the bar.
 
 `text` mode has no page zoom (its `text size` row sets the type), and neither does a book base's `pages` with `scroll`: the zoom controls stay in their place, disabled, with the reason as their tooltip. Switching between modes of one file keeps its zoom. A PDF or image opened on its own returns to the zoom it was left at when it reopens, and an in-note embed's zoom is not saved.
 
@@ -263,7 +263,7 @@ Opening the book again extracts only chapters that have no text, so hand edits a
 
 ## Bookmarks
 
-The bookmark icon in the view bar opens the bookmarks panel on the right. Its header has a `+` that bookmarks the page on screen (in `pages` mode, the left page of a spread), labelled `Page 12` after its place in the book. Every bookmark in the book is listed in page order. Click a row to jump to its page, double-click or use the pencil to rename it, and use the hover `[x]` to delete it. A jump in `text` or `side by side` mode scrolls to that page's section.
+The bookmark icon in the view bar opens the bookmarks panel on the right. Its header has a `+` that bookmarks the page on screen (in `pages` mode, the left page of a spread), labelled `Page 12` after its place in the book. Every bookmark in the book is listed in page order. Click a row to jump to its page, double-click or use the pencil to rename it, and use the hover `x` to delete it. A jump in `text` or `side by side` mode scrolls to that page's section.
 
 Bookmarks are stored where the PDF preview keeps them, in the page file's `<file>.draw` sidecar (page 0 for an image, the PDF page for a PDF). A bookmark added on a PDF page shows in that PDF's preview panel, and one made in the preview shows in the book.
 

@@ -1,6 +1,6 @@
 // app/src/AnkiImportModal.tsx
 // "Import from Anki": choose an .apkg or .colpkg, see which decks it holds and what comes with them,
-// pick the folder, import. Opened by the `import-anki` command (the [+] menu, the palette, the File
+// pick the folder, import. Opened by the `import-anki` command (the `+` menu, the palette, the File
 // menu) and by dropping a package on the file tree. Choosing a file runs core's import as a dry run,
 // so the list shown is exactly what the import button then writes.
 import { createSignal, For, onCleanup, onMount, Show, type Component } from 'solid-js'

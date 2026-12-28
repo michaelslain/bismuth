@@ -11,7 +11,7 @@ import TranscribeProgress, { type TranscribeProgressProps } from '../bases/Trans
 export type ReadingPlaceProps = {
     /** The page readout, or an image's size. */
     place?: JSX.Element
-    /** The place's row in the bar's `[≡]` panel. */
+    /** The place's row in the bar's `≡` panel. */
     menuLabel?: string
     /** An epub's chapter, before the page. */
     chapter?: string

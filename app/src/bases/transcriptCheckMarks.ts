@@ -73,7 +73,7 @@ const theme = EditorView.baseTheme({
     '.cm-tr-check': {
         display: 'inline-flex',
         verticalAlign: 'middle',
-        marginLeft: 'var(--sp-2)',
+        marginLeft: 'var(--pair-gap)',
         cursor: 'pointer',
         borderRadius: 'var(--r-mark)',
     },

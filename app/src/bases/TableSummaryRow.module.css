@@ -10,7 +10,7 @@
   /* the gutter is `.clip`'s; the UA's 1px cell padding would make every row 2px taller than one
      typed row and push its vertical run to the wrong whole number of `|` */
   padding: 0;
-  height: max(var(--ascii-row-h, var(--h-control)), var(--h-control));
+  height: var(--h-table-row);
   font-weight: var(--fw-medium);
   color: var(--text-muted);
   white-space: nowrap;
@@ -18,7 +18,7 @@
   min-width: 0;
 }
 .clip {
-  padding: calc((max(var(--ascii-row-h, var(--h-control)), var(--h-control)) - var(--cell-h)) / 2) var(--ascii-tile-w, 1ch);
+  padding: calc((var(--h-table-row) - var(--cell-h)) / 2) var(--ascii-tile-w, 1ch);
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;

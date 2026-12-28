@@ -38,10 +38,10 @@ Theme, logo mark, fonts, sizes and the text cursor. The theme is the single sour
 
 | Key | Type | Default | Bounds / values | Effect |
 |---|---|---|---|---|
-| `theme` | enum | `ink` | `ink`, `paper`, `cathode`, `riso`, or a custom theme name | Colour theme for the whole app and the graph. |
+| `theme` | enum | `ink` | `ink`, `paper`, `cathode`, `riso`, `blueprint`, `chalkboard`, or a custom theme name | Colours, fonts, lines and paper for the whole app and the graph. |
 | `icon` | enum | `crystal-lit` | `crystal-lit`, `crystal`, `node-b`, `square-funnel`, `nested-diamonds`, `pinwheel`, `node-crystal`, `lattice`, `diamond-bloom`, `node-diamond`, `octagon-bloom`, `spin-cross`, `tri-bloom`, `radial-graph`, `node-rings` | App logo mark: the browser tab's icon and the macOS dock icon ([Themes](themes.md#pick-the-logo-mark)). |
-| `uiFont` | enum | `Monaspace Xenon` | `Monaspace Xenon`, `Monaspace Neon`, `Monaspace Argon`, `Monaspace Krypton`, `Monaspace Radon` | Monospace face for all chrome, code, frontmatter, math, in-note tags and config buffers. |
-| `proseFont` | enum | `Libron` | `Libron`, `IBM Plex Serif`, `Lora`, or any `uiFont` value | Face for note body text, headings, tables, chat messages and the chat composer. A Monaspace value gives an all-mono editor. |
+| `uiFont` | enum | `theme` | `theme`, or a [mono family](themes.md#pick-fonts) | Monospace face for all chrome, code, frontmatter, in-note tags and config buffers. `theme` is the theme's own. |
+| `proseFont` | enum | `theme` | `theme`, or a [prose or mono family](themes.md#pick-fonts) | Face for note body text, headings, tables, chat messages and the chat composer. A Monaspace value gives an all-mono editor. |
 | `textSize` | number | `100` | 70 to 200 | Every text size together, in percent, and the row height with it. Interface text stops growing at 16 px while note text goes on. |
 | `editorFontSize` | number | `13.5` | 11 to 28 | Note prose size in px. Without a line of its own it is 13.5 px at the `textSize` percent. |
 | `uiFontSize` | number | `11.5` | 11 to 16 | Chrome text size in px (sidebar, tabs, menus). The character grid's cell width follows it. Without a line of its own it is 11.5 px at the `textSize` percent. |
@@ -62,7 +62,7 @@ Theme, logo mark, fonts, sizes and the text cursor. The theme is the single sour
 ```yaml
 appearance:
   theme: cathode
-  uiFont: Monaspace Xenon
+  uiFont: Monaspace Neon
   tokens:
     accent: '#ff6b6b'
     r-card: 0
@@ -174,7 +174,7 @@ Defaults for the Bases calendar view. Per-view settings are in [the calendar vie
 | `militaryTime` | boolean | `false` | | Use 24-hour time. |
 | `monthCellMinHeight` | number | `80` | 50 to 160 | Minimum day-cell height in month view, in px. |
 | `timeGutterWidth` | number | `50` | 40 to 80 | Width of the hour-label gutter in week and day views, in px. |
-| `defaultCategoryColor` | string | `#8296C6` | hex colour | Colour given to a newly created event category. |
+| `defaultCategoryColor` | string | `#8fa3d3` | hex colour | Colour given to a newly created event category. |
 
 ```yaml
 calendar:
@@ -463,11 +463,11 @@ Each `presets` item has four string fields:
 | `model` | Model id as the backend reports it. Empty uses the backend's default. |
 | `effort` | Reasoning effort the model supports, such as `low` or `high`. Empty uses the model's default. |
 
-The dialog's `[+ save]` appends a preset and `[x]` removes one. Applying a preset on another backend starts a new conversation, as any backend switch does.
+The dialog's `+ save` appends a preset and `x` removes one. Applying a preset on another backend starts a new conversation, as any backend switch does.
 
-Each `opencodeServers` entry has `id` (the provider id, `local-<name>`), `name` (LM Studio, Ollama…), `url` (for example `http://192.168.1.20:1234`) and `apiKey` (empty when the server ignores one). The manager's `[connect]` adds an entry and the row's `[x]` removes it; see [opencode providers](../chat/opencode-providers.md).
+Each `opencodeServers` entry has `id` (the provider id, `local-<name>`), `name` (LM Studio, Ollama…), `url` (for example `http://192.168.1.20:1234`) and `apiKey` (empty when the server ignores one). The manager's `connect` adds an entry and the row's `x` removes it; see [opencode providers](../chat/opencode-providers.md).
 
-The MCP warning's `[never show again]` adds every server that is down at that moment to `mutedMcpServers`. A muted server never raises the warning; any server not in the list still does when it goes down. Remove a name to be warned about it again.
+The MCP warning's `never show again` adds every server that is down at that moment to `mutedMcpServers`. A muted server never raises the warning; any server not in the list still does when it goes down. Remove a name to be warned about it again.
 
 ```yaml
 chat:

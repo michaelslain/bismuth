@@ -10,6 +10,8 @@ import type { Range } from '@codemirror/state'
 
 /** Off-cursor markdown delimiters (e.g. the `**` around bold) — display:none via CSS. */
 export const hide = Decoration.mark({ class: 'cm-hidden-syntax' })
+/** The hidden `#`s of a heading, by a name of their own: a theme can draw them faint in their place. */
+export const hideHeadingMark = Decoration.mark({ class: 'cm-hidden-syntax cm-hidden-heading-mark' })
 /** On-cursor (revealed) delimiters — dim Monaspace instead of the prose serif. */
 export const syntaxMark = Decoration.mark({ class: 'cm-syntax-mark' })
 export const strong = Decoration.mark({ class: 'cm-strong' })

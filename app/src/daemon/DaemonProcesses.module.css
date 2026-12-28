@@ -5,7 +5,7 @@
    schedule absorbs slack in DaemonCrons.module.css) and ellipsizes under pressure via
    DaemonRow.module.css's own `.name`; status stays tight (`max-content`).
 
-   Every row carries an `actions` cell (`[ off ]`/`[ on ]`, or `[ delete ] [ cancel ]` while
+   Every row carries an `actions` cell (`off`/`on`, or `delete` `cancel` while
    confirming), so the same overlay idiom as DaemonCrons.module.css applies: the actions cell is
    pulled out of grid flow and pinned to the row's right edge, the status word hides under it on
    hover/focus, and the status keeps its own `--sp-4` right inset as the row's rightmost content.

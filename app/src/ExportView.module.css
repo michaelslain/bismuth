@@ -30,7 +30,7 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  background: var(--editor);
+  background: var(--paper-layer) var(--editor);
   padding: var(--sp-7);
   display: flex;
   align-items: flex-start;
@@ -99,7 +99,7 @@
   --label-col: calc(var(--cell-w) * 12);
   min-height: 0;
   border-left: var(--rule-soft);
-  background: var(--rail);
+  background: var(--paper-layer) var(--rail);
   display: flex;
   flex-direction: column;
   overflow: auto;
@@ -156,7 +156,7 @@
 /* ---- Calendar start day ------------------------------------------------ */
 .path-row {
   display: flex;
-  gap: var(--sp-2);
+  gap: var(--pair-gap);
   align-items: stretch;
 }
 .path-input {

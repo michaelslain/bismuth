@@ -1,3 +1,4 @@
 /* DayGutter.module.css — was `.time-gutter`. It draws no line of its own: the first day column's
    typed `|` is the gutter/grid boundary. */
-.gutter { width: var(--time-gutter-width, 54px); flex-shrink: 0; }
+/* Never narrower than an hour's label (`12 PM`) in large letters, or it wraps onto a second line. */
+.gutter { width: max(var(--time-gutter-width, 54px), 6ch); flex-shrink: 0; }

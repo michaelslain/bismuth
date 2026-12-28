@@ -16,7 +16,7 @@ export type GradeButtonProps = {
 }
 
 /**
- * One flashcard grade: the `[ label ]` button with its keybinding typed quietly underneath, so
+ * One flashcard grade: the `label` button with its keybinding typed quietly underneath, so
  * the row teaches its own shortcuts. The key is a hint, not a second control — hidden from
  * assistive tech, since the button's title already names the key.
  */

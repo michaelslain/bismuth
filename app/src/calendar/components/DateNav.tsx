@@ -52,7 +52,7 @@ export function DateNav(props: DateNavProps) {
                 control, but clicking the thing that tells you where you are is still the natural
                 way back too. Both label lengths render and CSS picks one — see rangeLabel(). This
                 is a READOUT (the current range), not a command, so it stays a PlainButton — the
-                Button family's bracket look is for commands only. */}
+                Button family's painted block is for commands only. */}
             <PlainButton
                 class={styles.range}
                 title="Jump to today"

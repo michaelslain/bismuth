@@ -64,20 +64,39 @@ export const livePreview = [
         },
         // Headings sit off the fixed type scale (ASCII redesign), not em-multipliers off the
         // note title's serif-era size — a modest ramp, weight 500/600, no tracking.
+        // A title and a section take the theme's heading face (the prose face where it has none);
+        // ### and below stay in the text's.
         '.cm-h1': {
+            'font-family': 'var(--heading-font)',
             'font-size': 'var(--fs-h1)',
             'font-weight': 'var(--fw-h1)',
-            'line-height': 'var(--lh-tight)',
+            'line-height': 'var(--lh-h1)',
         },
         '.cm-h2': {
+            'font-family': 'var(--heading-font)',
             'font-size': 'var(--fs-h2)',
             'font-weight': 'var(--fw-h2)',
-            'line-height': 'var(--lh-tight)',
+            'line-height': 'var(--lh-h2)',
         },
+        // CodeMirror's 1em image beside a widget sits on the baseline, and in a heading face set on a
+        // line close to its own size that pushes the line taller than it is: a theme that sizes its
+        // own headings takes the height away.
+        ':root[data-headings~="sized"] & :is(.cm-h1, .cm-h2) .cm-widgetBuffer': { height: '0' },
         '.cm-h3': {
             'font-size': 'var(--fs-h3)',
             'font-weight': 'var(--fw-h3)',
         },
+        // A theme can keep a section's marks in view, faint, until the caret brings back the typed ones
+        // in the same place.
+        ':is(.cm-h2, .cm-h3):has(.cm-hidden-heading-mark)::before': {
+            color: 'var(--faint)',
+            'font-family': 'var(--ui-font-stack)',
+            'font-size': 'var(--fs-ui)',
+            'font-weight': 'var(--fw-regular)',
+            'white-space': 'pre',
+        },
+        '.cm-h2:has(.cm-hidden-heading-mark)::before': { content: 'var(--h2-mark)' },
+        '.cm-h3:has(.cm-hidden-heading-mark)::before': { content: 'var(--h3-mark)' },
         '.cm-h4': {
             'font-size': 'var(--fs-h4)',
             'font-weight': 'var(--fw-h4)',

@@ -421,8 +421,8 @@ export const BelowFloorLeadFits: Story = {
                 }
                 config={
                     <IconBar label="Graph lenses">
-                        <IconButton icon="CirclesThree" label="clusters" variant="selected" pickOne />
-                        <IconButton icon="Crosshair" label="local" variant="unselected" pickOne />
+                        <IconButton icon="CirclesThree" label="clusters" variant="selected" />
+                        <IconButton icon="Crosshair" label="local" variant="unselected" />
                     </IconBar>
                 }
             />
@@ -601,7 +601,7 @@ function ManyControlsBar(props: { w: string; sm?: boolean }) {
                         data-bar-drop="2"
                         data-bar-menu-label="file"
                     >
-                        <div style={{ display: 'flex', 'align-items': 'center' }}>
+                        <div style={{ display: 'flex', 'align-items': 'center', gap: 'var(--sp-4)' }}>
                         <TextButton>to-markdown</TextButton>
                         <TextButton>open</TextButton>
                         <TextButton>reveal</TextButton>

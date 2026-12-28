@@ -19,7 +19,7 @@ mock.module('./univerSheet', () => ({
                 book.cell = undefined
                 return sleep(1).then(() => type(cell, book))
             },
-            setDark: () => {},
+            retheme: () => {},
             dispose: () => {
                 book.gone = true
                 book.change() // freeing a workbook runs commands too

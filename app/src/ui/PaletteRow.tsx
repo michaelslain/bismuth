@@ -30,7 +30,7 @@ export type PaletteRowProps = {
      *  a caller that always passes one (even an empty one) keeps every row's time column aligned. */
     badge?: JSX.Element
     /** Controls floating over the row's trailing end while it is hovered or selected (a delete
-     *  `[x]`), through ui/RowActions: they take no width, so the row's text runs full width at rest.
+     *  `x`), through ui/RowActions: they take no width, so the row's text runs full width at rest.
      *  Their clicks never reach `onPick`. */
     actions?: JSX.Element
     /** Right-aligned secondary text (a folder, a kind). */

@@ -1,7 +1,7 @@
 // app/src/feedback/FeedbackDraftForm.tsx — FeedbackDraftForm.tsx is the ONLY importer of
 // FeedbackDraftForm.module.css. The editable feedback draft: title, body, an optional reply-to, the
 // switch that attaches the device's recent saved errors (shown in full once on), and the one
-// `[ send ]`. With no saved errors the switch is not drawn. Owns no state — the draft and the send status are the host's (FeedbackPage),
+// `send`. With no saved errors the switch is not drawn. Owns no state — the draft and the send status are the host's (FeedbackPage),
 // so the interview's finished draft lands in the same form the user writes into.
 import { Match, Show, Switch, type Component } from 'solid-js'
 import SettingsField from '../ui/SettingsField'

@@ -95,7 +95,7 @@
    hover via color-mix on the background token itself, rather than a hardcoded rgba, so a theme's
    own scrim tone still drives the hover state. */
 /* The remove control is an IconButton now (button-family migration) — this class is PLACEMENT
-   ONLY, pinning it to the thumbnail's top-right corner. The look (bracket glyph, colour, hover)
+   ONLY, pinning it to the thumbnail's top-right corner. The look (glyph, colour, hover)
    comes entirely from IconButton's own props (`size="sm"` on the call site), never from a rule
    here. */
 .attachment-remove {

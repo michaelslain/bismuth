@@ -48,7 +48,7 @@
     -webkit-mask-box-image-slice: var(--ascii-slice-y, 1) var(--ascii-slice-x, 1);
     -webkit-mask-box-image-width: var(--ascii-tile-h, var(--cell-h)) var(--ascii-corner-w, 1ch);
     -webkit-mask-box-image-outset: 0;
-    -webkit-mask-box-image-repeat: round;
+    -webkit-mask-box-image-repeat: var(--ascii-repeat, round);
 }
 
 .firm {
@@ -76,11 +76,12 @@
     background: transparent;
     pointer-events: none;
 }
-/* No `top` edge: the cell above types that boundary, so its own glyph overhang is not this cell's to
-   hide — the ring starts at the host's top and paints no top band. Otherwise it would sit on the
-   header above's heavy `=` and halve it. */
+/* No `top` edge: the cell above types that boundary, so what hangs below it (the header's heavy `=`
+   and the ends of its sides, half a tile into this cell) is not this cell's to hide. The ring paints
+   no top band and its sides start below that half tile, where this cell's own sides start; from any
+   higher it cuts the header's lines and leaves a break at every column. */
 .backdropNoTop {
-    top: 0;
+    top: calc(var(--ascii-tile-h, var(--cell-h)) / 2);
     border-top-width: 0;
 }
 .backdropNoBottom {
@@ -175,14 +176,20 @@
         mask-repeat: no-repeat round;
         mask-position: left top, right top;
     }
+    .edges:not([data-edges~='top'])::after { top: var(--ascii-side-end, var(--th)); }
+    .edges:not([data-edges~='bottom'])::after { bottom: var(--ascii-side-end, var(--th)); }
     .edges[data-edges~='top'] { --t: var(--ascii-tile-dash, var(--none)); }
     .edges[data-edges~='bottom'] { --b: var(--ascii-tile-dash, var(--none)); }
     .edges[data-heavy~='top'] { --t: var(--ascii-tile-heavy, var(--none)); }
     .edges[data-heavy~='bottom'] { --b: var(--ascii-tile-heavy, var(--none)); }
     .edges[data-edges~='left'] { --l: var(--ascii-tile-pipe, var(--none)); }
-    .edges[data-edges~='right'] { --r: var(--ascii-tile-pipe, var(--none)); }
+    .edges[data-edges~='right'] { --r: var(--ascii-tile-pipe-r, var(--ascii-tile-pipe, var(--none))); }
     .edges[data-edges~='top'][data-edges~='left'] { --tl: var(--ascii-tile-plus, var(--none)); }
-    .edges[data-edges~='top'][data-edges~='right'] { --tr: var(--ascii-tile-plus, var(--none)); }
+    .edges[data-edges~='top'][data-edges~='right'] { --tr: var(--ascii-tile-plus-r, var(--ascii-tile-plus, var(--none))); }
     .edges[data-edges~='bottom'][data-edges~='left'] { --bl: var(--ascii-tile-plus, var(--none)); }
-    .edges[data-edges~='bottom'][data-edges~='right'] { --br: var(--ascii-tile-plus, var(--none)); }
+    .edges[data-edges~='bottom'][data-edges~='right'] { --br: var(--ascii-tile-plus-r, var(--ascii-tile-plus, var(--none))); }
+    .edges[data-heavy~='top'][data-edges~='left'] { --tl: var(--ascii-tile-heavy-l, var(--ascii-tile-plus, var(--none))); }
+    .edges[data-heavy~='top'][data-edges~='right'] { --tr: var(--ascii-tile-heavy-r, var(--ascii-tile-plus, var(--none))); }
+    .edges[data-heavy~='bottom'][data-edges~='left'] { --bl: var(--ascii-tile-heavy-l, var(--ascii-tile-plus, var(--none))); }
+    .edges[data-heavy~='bottom'][data-edges~='right'] { --br: var(--ascii-tile-heavy-r, var(--ascii-tile-plus, var(--none))); }
 }

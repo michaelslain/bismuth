@@ -15,7 +15,7 @@ export type IconButtonVariant = ButtonState
 export type IconButtonProps = {
     /** icon name (any casing / Li-Lu legacy). Must resolve to an icon — not a literal glyph or emoji. */
     icon?: string
-    /** Text glyph drawn in place of the icon (the match-case `Aa`): same bracket recipe, in the
+    /** Text glyph drawn in place of the icon (the match-case `Aa`): same block, in the
      *  surrounding text font and size. Give `icon` or `glyph`, not both. */
     glyph?: string
     /** Required accessible label — sets aria-label and the hover name (`data-tooltip`, shown by TooltipHost). */
@@ -25,15 +25,6 @@ export type IconButtonProps = {
     /** Destructive tone — orthogonal to variant. `'hover'`: `--faint` at rest, `--danger` on hover. */
     danger?: boolean | 'hover'
     size?: ButtonSize
-    /** Member of a pick-one group (exactly one member is ever `selected`), or of a row of
-     *  independent toggles side by side in one IconBar (the mini graph's lenses): an `unselected`
-     *  member draws no bracket space, so the gaps around a `[▣]` match the gaps between bare glyphs.
-     *  Leave it off for a lone on/off toggle — there the reserved space keeps neighbours still. */
-    pickOne?: boolean
-    /** A standalone (`normal`) icon sitting in a row of toggles (the preview bar): reserves the
-     *  same unpainted `[ ]` an off toggle does, so both have one footprint and the row's gaps do
-     *  not depend on which kind of icon sits where. Paints nothing. */
-    bracketRoom?: boolean
     /** A command icon (undo, import) in a row of toggles: rests at --text-muted like its neighbours,
      *  hover unchanged. Mirrors TextButton's `quiet`; ignored on a selected button. */
     quiet?: boolean
@@ -41,8 +32,8 @@ export type IconButtonProps = {
     iconSize?: number
     /** The catalog keybinding that does what this button does; TooltipHost shows its live combo. */
     keybinding?: KeybindingId
-    /** A CSS colour for the glyph alone (the highlighter drawn in its current colour); the brackets
-     *  keep their state's ink, and a disabled button drops the tint for the one disabled ink. */
+    /** A CSS colour for the glyph alone (the highlighter drawn in its current colour); the block
+     *  keeps its state's tint, and a disabled button drops the tint for the one disabled ink. */
     tint?: string
 } & Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, 'aria-label'>
 

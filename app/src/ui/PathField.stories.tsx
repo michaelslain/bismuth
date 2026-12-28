@@ -39,7 +39,7 @@ export const Empty: Story = {
 }
 
 /** Filled, and a long path: the input shrinks (min-width 0), the button never does. The path ends
- *  in an ellipsis and stops a full bracket gap short of `[browse]`. */
+ *  in an ellipsis and stops a full gap short of `browse`. */
 export const LongPath: Story = {
     render: () => {
         const [v, setV] = createSignal(

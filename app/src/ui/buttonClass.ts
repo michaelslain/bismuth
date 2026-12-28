@@ -1,24 +1,18 @@
 // pure class-string composition for the ui/ button family.
 //
 // Buttons have two axes:
-//   • kind  — "text" (the "[ label ]" bracket look, lowercase, one size) |
-//             "icon" (a borderless icon button)
+//   • kind  — "text" (a worded block, lowercase, one size) |
+//             "icon" (a square block around one glyph)
 //   • state — the selection role of the button:
 //       "normal"     standalone button, not part of any group (default)
-//       "unselected" a member of a toggle/series that is currently OFF (de-emphasized)
-//       "selected"   a member that is currently ON (accent-highlighted)
-//     For icon buttons, "normal" looks like "unselected" but at full opacity.
+//       "unselected" a member of a toggle/series that is currently OFF (no block at rest)
+//       "selected"   a member that is currently ON (accent-tinted block)
+//     For icon buttons, "normal" looks like "unselected" but in full ink.
 // `danger` is an orthogonal tone (destructive actions) layered on any state. `danger: 'hover'`
-// is the same tone held back until hover — a remove `[x]` repeated down a list, where a red mark
+// is the same tone held back until hover — a remove `x` repeated down a list, where a red mark
 // on every row at rest reads as ten errors rather than ten rows.
-// `primary` is a second orthogonal tone: accent + bold, no box — the view's one
-// emphasized action (max one per view; text buttons only).
-// `pickOne` marks an icon button as a member of a PICK-ONE group (exactly one member is ever on):
-// its off state draws no bracket space, so `[▣]` and the bare `▣` units sit one gap apart — see
-// `.btn--pick-one` in Button.module.css. Ignored for `kind: 'text'`, whose brackets always paint.
-// `bracketRoom` gives a standalone (`normal`) icon button the unpainted bracket space an off toggle
-// reserves, so a plain icon in a row of toggles has the toggle's footprint — see
-// `.btn--bracket-room`. Icon kind only.
+// `primary` is a second orthogonal tone: filled with the accent — the view's one
+// emphasized action (max one per view).
 // `size` is ignored for `kind: 'text'` — every text button renders at one size
 // (--fs-ui). `icon` still takes sm/md/lg.
 export type ButtonKind = 'text' | 'icon'
@@ -44,13 +38,9 @@ export function buttonClass(
         state?: ButtonState
         size?: ButtonSize
         danger?: boolean | 'hover'
-        /** Accent + bold, no box — the view's one emphasized action.
+        /** Filled with the accent — the view's one emphasized action.
          *  Orthogonal to `state`/`danger`, same as those. At most one per view. */
         primary?: boolean
-        /** Member of a pick-one icon group — see the header. Icon kind only. */
-        pickOne?: boolean
-        /** A `normal` icon reserving an off toggle's bracket space — see the header. Icon kind only. */
-        bracketRoom?: boolean
         /** Muted ink at rest for a `normal` icon (a command in a row of toggles). Icon kind only. */
         quiet?: boolean
         class?: string
@@ -71,8 +61,6 @@ export function buttonClass(
               ? cls['btn--danger']
               : '',
         opts.primary ? cls['btn--primary'] : '',
-        opts.pickOne && kind === 'icon' ? cls['btn--pick-one'] : '',
-        opts.bracketRoom && kind === 'icon' ? cls['btn--bracket-room'] : '',
         opts.quiet && kind === 'icon' && (opts.state ?? 'normal') === 'normal'
             ? cls['btn--quiet']
             : '',

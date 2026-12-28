@@ -53,7 +53,7 @@
     padding: var(--sp-1) 0;
 }
 /* The `[`'s side bearing (DESIGN.md's ~0.175em) is pulled out, so its ink starts on the question's
-   left edge, as a text button's bracket does. */
+   left edge. */
 .chat-question-mark {
     margin-left: -0.175em;
 }

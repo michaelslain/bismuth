@@ -108,8 +108,8 @@
     pointer-events: none;
 }
 /* NATIVE, NOT A CHIP. The control is a plain `IconButton` exactly as every other icon action in
-   the chrome draws it: a bare glyph, muted at rest and `--fg` on hover (ui/Button), no box, no
-   border, no brackets — brackets mean "selected" app-wide, and this is an action, not a state. The
+   the chrome draws it: a bare glyph, muted at rest and `--fg` on hover (ui/Button), no resting
+   fill, no border — a tinted block means "selected" app-wide, and this is an action, not a state. The
    one thing it gets here is `--bg` behind it, borderless, so a line of note text running under the
    editor's edge never shows through the glyph. An earlier boxed tab (`--surface-2` + `--rule`)
    read as a widget from another app; nothing else in the chrome is a raised square. */

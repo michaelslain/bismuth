@@ -60,7 +60,7 @@ const OpencodeProviderManager: Component<
         pushToast(`Connected ${name}`)
         void load()
     }
-    // The saved server whose `[x]` was pressed, awaiting `[remove]` / `[cancel]` on its row.
+    // The saved server whose `x` was pressed, awaiting `remove` / `cancel` on its row.
     const [asking, setAsking] = createSignal<string | null>(null)
     const remove = async (id: string) => {
         setAsking(null)

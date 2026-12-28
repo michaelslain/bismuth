@@ -59,7 +59,7 @@ The keys with no Obsidian counterpart are `keybindings`, `appearance.*`, `toolba
 - `attachments.folder` values Obsidian cannot express, and `attachments.onDrop` and `attachments.naming` (Obsidian's pasted-image naming is its own setting).
 - `dailyNotes` entries beyond `[0]`, and every entry's `id`, `label` and `icon`. Obsidian has one daily-note config, so list each dropped entry (id, folder, fileName, template) in the report.
 - `statusBar`, `homePage`, `vault.backupOnSave` and the `properties` registry: reported as dropped.
-- Hotkeys, themes, fonts and CSS snippets: Bismuth's `appearance.theme` (`ink`, `paper`, `cathode`, `riso`) has no Obsidian theme equivalent.
+- Hotkeys, themes, fonts and CSS snippets: Bismuth's `appearance.theme` (`ink`, `paper`, `cathode`, `riso`, `blueprint`, `chalkboard`) has no Obsidian theme equivalent.
 - All Bismuth state outside the notes: `.trash/` contents, git history, daemon runtime.
 
 ## Validate

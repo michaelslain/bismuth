@@ -9,16 +9,9 @@
   column-gap: var(--bar-crumb-gap);
 }
 /* One gap at every width: ViewBar changes the trail's own at its floor tier, which would move the
-   tools against the [≡] and [×] after them. */
+   tools against the ≡ and × after them. */
 .bar .trail {
   gap: var(--bar-icon-gap);
-}
-/* The [≡] trigger is an `IconButton size="sm"`, which ui/ViewBar.module.css boxes at the bar icon
-   size (18px); the tools here are the default --h-control box, so it takes theirs. */
-.trail [data-bar-overflow][data-kind='icon'][data-size='sm'] {
-  /* It leads the tools and has no ink-inset trim of its own, so its gap to the first ToolGroup reads wide. */
-  margin-inline-end: calc(-1 * var(--ink-air, 1px));
-  height: var(--h-control);
 }
 .lead {
   flex-shrink: 1000;

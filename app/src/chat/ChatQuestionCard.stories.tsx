@@ -87,7 +87,7 @@ export const SingleSelect: Story = {
 }
 
 /** Multi-select stages picks; submit enables once a pick is staged. Also proves the vocabulary:
- *  the head line is lowercase (no CSS uppercase transform), the option rows carry no fill or border (a plain list, not boxed slabs), and Submit/Skip render as bracket buttons — the same idiom + component
+ *  the head line is lowercase (no CSS uppercase transform), the option rows carry no fill or border (a plain list, not boxed slabs), and Submit/Skip render as worded buttons — the same idiom + component
  *  ChatPermissionCard's "[allow]"/"[deny]" uses. */
 export const MultiSelect: Story = {
     render: () => (
@@ -117,16 +117,14 @@ export const MultiSelect: Story = {
         await expect(getComputedStyle(root).backgroundColor).toBe('rgba(0, 0, 0, 0)')
         await expect(getComputedStyle(root).borderLeftStyle).toBe('none')
 
-        // Stage a pick so Submit/Skip render, then confirm the bracket wrap.
+        // Stage a pick so Submit/Skip render, then confirm the button look: a painted block, no marks.
         await userEvent.click(canvas.getByText('ChatToolRow'))
         const submit = canvas.getByRole('button', { name: 'submit' })
         await expect(getComputedStyle(submit).textTransform).toBe('none')
-        await expect(
-            getComputedStyle(submit, '::before').content,
-        ).toContain('[')
-        await expect(
-            getComputedStyle(submit, '::after').content,
-        ).toContain(']')
+        await expect(getComputedStyle(submit, '::before').content).toBe('none')
+        // `submit` waits for every question; `skip` is live, a quiet block
+        const skip = canvas.getByRole('button', { name: 'skip' })
+        await expect(getComputedStyle(skip).getPropertyValue('--btn-fill')).not.toBe('rgba(0, 0, 0, 0)')
     },
 }
 

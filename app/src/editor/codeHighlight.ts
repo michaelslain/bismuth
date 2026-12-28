@@ -63,7 +63,7 @@ export const codeHighlightStyle = HighlightStyle.define([
         ],
         color: 'var(--text-muted)',
     },
-    { tag: [t.regexp, t.escape, t.special(t.character)], color: 'var(--teal)' },
+    { tag: [t.regexp, t.escape, t.special(t.character)], color: 'var(--rose)' },
     {
         tag: [t.meta, t.annotation, t.processingInstruction],
         color: 'var(--text-muted)',

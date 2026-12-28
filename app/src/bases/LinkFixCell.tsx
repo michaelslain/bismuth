@@ -16,8 +16,8 @@ export type LinkFixCellProps = {
 
 /**
  * The `fix` cell of a broken-and-lonely-notes row: the fix as a sentence and the buttons that
- * act on it, visible without hovering. `link to Kant [ accept ] [ refuse ]`, `no fix yet
- * [ ignore ]`, `leave as it is [ ignore ]`, and `ignored [ restore ]` once ignored. A press
+ * act on it, visible without hovering. `link to Kant `accept` `refuse``, `no fix yet
+ * `ignore``, `leave as it is `ignore``, and `ignored `restore`` once ignored. A press
  * disables both buttons while it runs and, after a success, until the row changes or leaves the
  * base through the refetch the server's write triggers.
  */

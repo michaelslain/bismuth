@@ -1,33 +1,32 @@
 // app/src/Terminal.tsx
 // Mounts an xterm.js terminal and connects it to the backend WebSocket PTY.
-import { onMount, onCleanup, createEffect, createSignal } from 'solid-js'
+import { onMount, onCleanup, createEffect, createMemo, createSignal } from 'solid-js'
 import { Terminal as Xterm, type ITheme } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
 import { backoffDelay } from './debounce'
-import { settings } from './settings'
-import { resolveAppearance } from './themes'
+import { DEFAULTS, settings } from './settings'
+import { lookOf, resolveAppearance } from './themes'
+import { themeEpoch } from './themeEpoch'
 import { customThemeOverrides } from './customThemes'
 import { socketUrl } from './api'
 import { clearTerminalStart, terminalStart } from './terminalStart'
 import { uploadDroppedFile } from './terminalDrop'
 import { pointInDropRect, type NativeDragDetail } from './nativeDrop'
-import { ensureContrast } from './terminalAnsi'
+import { ansiColors, ensureContrast } from './terminalAnsi'
 import { terminalLineHeight } from './terminalMetrics'
 import { terminalLinkHandler, terminalWebLinkActivate } from './terminalLinks'
 import { openExternalUrl } from './appWindow'
 import DropCue from './ui/DropCue'
 
 // --- ANSI palette, DERIVED from the live theme tokens (never hand-authored) -------------
-// xterm.js wants 16 named colors. Rather than author 64 hex values across the four ASCII
-// scopes, the base 8 map onto tokens that already exist and the bright 8 are each base
-// mixed 70% toward --fg — every scope themes its terminal for free, and a token edit moves
-// the terminal with it. See bismuth-design/ascii-extended/PORTING.md §1a / README's ANSI section.
+// xterm.js wants 16 named colors: terminalAnsi.ts's ansiColors maps them onto the theme's tokens, so
+// every theme colours its terminal for free and a token edit moves the terminal with it.
 
 // Resolve a CSS custom property against the app root. tokens.ts values are literal
-// colors, so this is a plain read — no color-mix resolution needed for the base 8.
+// colors, so this is a plain read.
 function cssVar(name: string): string {
     return getComputedStyle(document.documentElement)
         .getPropertyValue(name)
@@ -35,7 +34,7 @@ function cssVar(name: string): string {
 }
 
 // color-mix() can't be read back off a custom property directly — resolve it through a
-// throwaway probe element (computed style always returns a concrete rgb()/rgba() color).
+// throwaway probe element (computed style always returns a concrete color).
 function mixToward(color: string, toward: string, pct = 70): string {
     const el = document.createElement('span')
     el.style.color = `color-mix(in srgb, ${color} ${pct}%, ${toward})`
@@ -144,59 +143,72 @@ function cachedExtendedAnsi(baseHex: string[]): string[] {
 // re-called by TerminalTab's createEffect on every theme/font change, so a scope switch
 // moves the terminal with everything else — nothing here is hand-picked per scope.
 function buildTerminalTheme(): ITheme {
-    const fg = cssVar('--fg')
     const termBg = cssVar('--term-bg')
     const termFg = cssVar('--term-fg')
-    const base = {
-        // Derived for MINIMUM CONTRAST against the terminal's own ground, the way the bright eight are
-        // derived by mixing toward ink: `--rail` IS `--term-bg` in ink and cathode, so black text was
-        // 1.00:1 against its background and invisible. See terminalAnsi.ts.
-        black: ensureContrast(cssVar('--rail'), termFg, termBg),
-        red: cssVar('--danger'),
-        green: cssVar('--green'),
-        yellow: cssVar('--gold'),
-        blue: cssVar('--blue'),
-        magenta: cssVar('--violet'),
-        cyan: cssVar('--teal'),
-        white: termFg,
-    }
+    const ansi = ansiColors(cssVar)
     return {
         background: termBg,
         foreground: termFg,
         // Native cursor stays fully invisible — .xterm-custom-cursor (global.css's `Terminal.css` section) draws the
         // actual caret, since xterm's native cursor can't CSS-transition between cells.
-        // cursorAccent = fg keeps the underlying character rendering in its normal color.
+        // cursorAccent = the terminal's ink keeps the underlying character in its normal color.
         cursor: 'rgba(0,0,0,0)',
-        cursorAccent: fg,
+        cursorAccent: termFg,
         // The app-wide --selection tint (accent 38%), resolved to a concrete colour for xterm.
-        selectionBackground: mixToward(cssVar('--accent'), 'transparent', 38),
-        ...base,
-        brightBlack: cssVar('--faint'),
-        brightRed: mixToward(base.red, fg),
-        brightGreen: mixToward(base.green, fg),
-        brightYellow: mixToward(base.yellow, fg),
-        brightBlue: mixToward(base.blue, fg),
-        brightMagenta: mixToward(base.magenta, fg),
-        brightCyan: mixToward(base.cyan, fg),
-        brightWhite: fg,
+        selectionBackground: mixToward(terminalAccent(), 'transparent', 38),
+        ...ansi,
         extendedAnsi: cachedExtendedAnsi([
-            base.red,
-            base.green,
-            base.yellow,
-            base.blue,
-            base.magenta,
-            base.cyan,
+            ansi.red,
+            ansi.green,
+            ansi.yellow,
+            ansi.blue,
+            ansi.magenta,
+            ansi.cyan,
         ]),
     }
 }
 
-// Resolve the terminal's font family from the user's chosen UI face
+/** The tokens the terminal is drawn from: its colours, face, letter size and row. */
+const THEME_VARS = [
+    '--term-bg',
+    '--term-fg',
+    '--danger',
+    '--green',
+    '--gold',
+    '--blue',
+    '--violet',
+    '--faint',
+    '--accent',
+    '--ui-font-stack',
+    '--code-font-size',
+    '--row-h',
+    '--prose-line-height',
+]
+
+// The accent as it reads on the terminal's ground: a light theme's is a deep ink, and the terminal is
+// dark. 3:1 is the floor for a mark that is not text.
+function terminalAccent(): string {
+    return ensureContrast(cssVar('--accent'), cssVar('--term-fg'), cssVar('--term-bg'), 3)
+}
+
+// Resolve the terminal's font family from the UI face in force, the theme's or the person's own
 // (appearance.uiFont → --ui-font-stack), keeping the Nerd Font icon fallbacks many
 // shell prompts/TUIs rely on (a plain face swap wouldn't carry those).
 function resolvedFontFamily(): string {
     const stack = cssVar('--ui-font-stack')
-    const primary = stack.split(',')[0]?.trim() || "'Monaspace Xenon'"
+    const primary = stack.split(',')[0]?.trim() || "'Chivo Mono'"
     return `${primary}, 'FiraCode Nerd Font', 'Symbols Nerd Font', 'MesloLGS NF', 'JetBrainsMono Nerd Font', ui-monospace, 'Menlo', monospace`
+}
+
+/** Waits for the family's first face: xterm measures its cell when the option is set, so a face that
+ *  arrives later would be typed on the fallback's cell. */
+async function loadFace(fontFamily: string): Promise<void> {
+    const primary = fontFamily.split(',')[0]?.trim() || "'Chivo Mono'"
+    try {
+        await document.fonts.load(`13px ${primary}`)
+    } catch {
+        /* font load failed; we'll render with fallback */
+    }
 }
 
 // Fix 3: Hoist TextEncoder to module scope — avoids a per-keystroke allocation.
@@ -376,16 +388,21 @@ export function TerminalTab(props: {
         if (!term || !container) return
         const cs = getComputedStyle(container)
         const fontSize = parseFloat(cs.fontSize)
-        const row = parseFloat(cs.lineHeight)
+        // A theme on its own cell types a terminal row on the app's row, not on a note's line, until
+        // the person asks for a line height of their own.
+        const onRows =
+            !!lookOf(settings.appearance.theme).sizes?.['row-h'] &&
+            settings.editor.lineHeight === DEFAULTS.editor.lineHeight
+        const row = parseFloat(onRows ? cssVar('--row-h') : cs.lineHeight)
         if (!(fontSize > 0) || !(row > 0)) return
         term.options.fontSize = fontSize
         term.options.lineHeight = 1
         const glyphRow = getRowsEl()?.firstElementChild?.getBoundingClientRect().height ?? 0
         // A full-screen program (opencode, vim) keeps the font's own row: see terminalMetrics.ts.
-        const lh = terminalLineHeight(
-            row,
-            glyphRow,
-            term.buffer.active.type === 'alternate',
+        // xterm refuses a multiplier under 1, so a face taller than the row keeps its own height
+        const lh = Math.max(
+            1,
+            terminalLineHeight(row, glyphRow, term.buffer.active.type === 'alternate'),
         )
         if (lh !== 1) term.options.lineHeight = lh
         fit?.fit()
@@ -448,10 +465,32 @@ export function TerminalTab(props: {
         })
     })
 
-    // Re-derive the ANSI theme + face on every scope/font change, not only at mount — a
-    // scope switch (or a UI-font change in .settings) must move the running terminal with
-    // it. Also owned by the component's reactive context so it auto-disposes on cleanup.
+    // Moves when a projection of the settings changes something the terminal is drawn from.
+    const themeKey = createMemo(() => {
+        themeEpoch()
+        return THEME_VARS.map(cssVar).join('|')
+    })
+
+    const restyle = async (): Promise<void> => {
+        if (!term) return
+        await loadFace(resolvedFontFamily())
+        try {
+            // read again: a second switch can land while the face loads
+            term.options.fontFamily = resolvedFontFamily()
+            term.options.theme = buildTerminalTheme()
+            if (cursorEl) cursorEl.style.background = terminalAccent()
+            applyTextMetrics()
+            recomputeCursorMetrics()
+        } catch {
+            /* ignore during teardown */
+        }
+    }
+
+    // Re-derive the ANSI theme, face and row on every theme or font change, not only at mount — a
+    // switch in .settings must move the running terminal with it. Also owned by the component's
+    // reactive context so it auto-disposes on cleanup.
     createEffect(() => {
+        themeKey() // track: the theme's colours, face and sizes, once they are on :root
         settings.appearance.theme // track
         settings.appearance.uiFont // track
         // track: the four leaves --code-font-size and --prose-row are computed from
@@ -463,21 +502,8 @@ export function TerminalTab(props: {
         void Object.values(settings.appearance.tokens ?? {}) // track every token value: a token edit repaints the xterm theme
         customThemeOverrides() // track: so does a theme file's non-colour override
         if (!term) return // onMount hasn't completed yet — skip silently
-        // buildTerminalTheme reads CSS vars, so defer until App.tsx's projection effect has run.
-        queueMicrotask(() => {
-            try {
-                if (term) term.options.theme = buildTerminalTheme()
-                applyTextMetrics()
-            } catch {
-                /* ignore during teardown */
-            }
-        })
-        try {
-            term.options.fontFamily = resolvedFontFamily()
-            recomputeCursorMetrics()
-        } catch {
-            /* ignore during teardown */
-        }
+        // restyle reads CSS vars, so defer until App.tsx's projection effect has run.
+        queueMicrotask(() => void restyle())
     })
 
     onMount(async () => {
@@ -639,14 +665,7 @@ export function TerminalTab(props: {
         // xterm.js measures font metrics at construction time. If the active face hasn't
         // loaded yet, the grid is sized for the fallback font and characters drift out of
         // their cells. Wait for the actual (user-chosen) face to be ready.
-        const fontFamily = resolvedFontFamily()
-        const primaryFace =
-            fontFamily.split(',')[0]?.trim() || "'Monaspace Xenon'"
-        try {
-            await document.fonts.load(`13px ${primaryFace}`)
-        } catch {
-            /* font load failed; we'll render with fallback */
-        }
+        await loadFace(resolvedFontFamily())
 
         // B8/B20: If the tab was closed during the await above, the synchronous
         // onCleanup has already run — bail out so we don't open a WebSocket / Xterm
@@ -662,7 +681,7 @@ export function TerminalTab(props: {
             cursorStyle: 'bar',
             letterSpacing: 0,
             allowTransparency: false,
-            fontFamily,
+            fontFamily: resolvedFontFamily(),
             fontSize: parseFloat(getComputedStyle(container).fontSize) || 13,
             lineHeight: 1,
             theme: buildTerminalTheme(),
@@ -693,6 +712,7 @@ export function TerminalTab(props: {
         // `Terminal.css` section), the same bar every editor draws.
         cursorEl = document.createElement('div')
         cursorEl.className = 'xterm-custom-cursor'
+        cursorEl.style.background = terminalAccent()
         container.appendChild(cursorEl)
 
         // Reposition the cursor overlay. Runs on EVERY xterm render, so it must do NO

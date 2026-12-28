@@ -44,8 +44,7 @@
    holds no controls), and with no outline rule Chrome painted its default blue rounded ring around
    the whole dialog. Nothing draws focus in this app (DESIGN.md's focus rule). */
 .asc-modal {
-  background-color: var(--bg);
-  background-image: linear-gradient(var(--pop-bg-strong), var(--pop-bg-strong));
+  background: var(--paper-layer), linear-gradient(var(--pop-bg-strong), var(--pop-bg-strong)) var(--bg);
   border: var(--rule);
   border-radius: var(--r-0);
   outline: none;

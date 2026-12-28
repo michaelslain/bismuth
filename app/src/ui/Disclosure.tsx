@@ -19,7 +19,7 @@ export type DisclosureProps = {
     /** What the button shows after the chevron — a label, or a row of parts. */
     summary: JSX.Element
     /** A control that sits at the END of the head line, OUTSIDE the toggle button — an eye, a
-     *  remove `[x]`. Beside the button, never inside it, so it is not part of the disclosure's
+     *  remove `x`. Beside the button, never inside it, so it is not part of the disclosure's
      *  accessible name and a click on it never toggles. */
     trailing?: JSX.Element
     /** The body; mounted while open and for the length of the collapse. */

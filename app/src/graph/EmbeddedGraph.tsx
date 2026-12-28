@@ -63,6 +63,7 @@ import {
 } from '../../../core/src/graphBlock'
 import { settings } from '../settings'
 import { resolveAppearance } from '../themes'
+import { createThemeKey } from './themeKey'
 import SegmentedToggle from '../ui/SegmentedToggle'
 import IconButton from '../ui/IconButton'
 import IconTextButton from '../ui/IconTextButton'
@@ -180,7 +181,9 @@ export function EmbeddedGraph(props: {
 
     // Live theme + graph settings (see embeddedGraphConfig in embeddedGraphRender.ts for the
     // derivation + the two deliberate divergences from the knowledge graph's contract).
+    const themeKey = createThemeKey()
     createEffect(() => {
+        themeKey()
         renderer.setConfig(
             embeddedGraphConfig(
                 settings.graph,
@@ -276,7 +279,6 @@ export function EmbeddedGraph(props: {
                                 onChange={v => setDirected(v === 'dir')}
                                 size="sm"
                                 look="icon"
-                                pickOne
                                 options={[
                                     {
                                         id: 'dir',
@@ -307,7 +309,6 @@ export function EmbeddedGraph(props: {
                     onChange={setDim}
                     size="sm"
                     look="icon"
-                    pickOne
                     options={[
                         {
                             id: '2d',

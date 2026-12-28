@@ -1,6 +1,6 @@
 // app/src/ui/ListRow.tsx
 // One row of a RowList: an optional leading control (a swatch, a mark), the main content, and an
-// optional trailing control (a remove `[x]`, an `[+ add]`). Non-interactive itself — its slots
+// optional trailing control (a remove `x`, an `+ add`). Non-interactive itself — its slots
 // hold the real controls — so a row can carry several buttons without nesting one in another.
 //
 // The metrics are the app's list row, taken from daemon/DaemonRow: `--row-h` plus `--sp-1` either
@@ -8,7 +8,7 @@
 // first glyph sits on the modal's content edge, no hover fill (clickable rows never paint a
 // background — user decision 2026-09-23; `pressed` is the one exception, ruling 4 of the
 // design-system improve run). `reveal` hides the trailing control until the row is
-// hovered or holds focus, as DaemonRow does with `[run]`. Three rows that must line up — the
+// hovered or holds focus, as DaemonRow does with `run`. Three rows that must line up — the
 // category rows and the add row under them — line up because they are the same component, not
 // because three stylesheets agree.
 import { children, Show, type Component, type JSX } from 'solid-js'

@@ -4,7 +4,7 @@
 // Opening picked the chat (quickAskState: the one remembered for this note, or a fresh one) and App
 // retains it; once its session exists this sets the quick-ask instruction and the SESSION-LOCAL
 // `default` permission mode, so the agent asks before editing. Everything typed goes through the
-// chat's own composer. `[ apply ]` (trusted click only) flushes the note's unsaved buffer, switches
+// chat's own composer. `apply` (trusted click only) flushes the note's unsaved buffer, switches
 // the session to `acceptEdits` and sends the apply message — the daemon edits the file itself and
 // the editor reloads it; the mode returns to `default` once that turn ends. Closing releases the
 // session (App's retention disposes it) and forgets a chat nobody wrote in. Must not import App.tsx.

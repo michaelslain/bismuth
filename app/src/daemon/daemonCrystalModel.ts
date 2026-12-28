@@ -58,9 +58,9 @@ export type CrystalLine = {
 }
 
 /** Terrace count and the step to the next one, on the far (left) and near (top) sides. A larger
- *  crystal gets more terraces, never thicker lines. */
+ *  crystal gets wider steps, never thicker lines. */
 function terraces(px: number): { count: number; far: number; near: number } {
-    if (px >= 60) return { count: 8, far: 9, near: 4 }
+    if (px >= 60) return { count: 4, far: 18, near: 8 }
     return { count: px >= 20 ? 4 : 3, far: 3, near: 2 }
 }
 

@@ -5,7 +5,7 @@
  * one file per UTC day; see daemon/src/lib/activityLog.ts). Core reads it, and writes it in two
  * places: appendActivity (`doctor`, one event per repair the doctor applies, so a repair shows up
  * beside the daemon's events in the log page and `bismuth daemon logs`) and deleteActivityEntry
- * (the log page's `[ delete ]` on a log row). Appending a whole line is the daemon's own write
+ * (the log page's `delete` on a log row). Appending a whole line is the daemon's own write
  * discipline, so the writers never corrupt each other.
  *
  * NEVER THROWS, like every other reader in this family: a missing dir, an unreadable file, a

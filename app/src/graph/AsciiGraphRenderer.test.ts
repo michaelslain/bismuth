@@ -19,6 +19,7 @@ import {
     EDGE_W_GAIN,
     EDGE_W_MAX,
     deriveEdgeBaseAlpha,
+    EDGE_WEIGHT,
     safeDepthBand,
     trimSegmentForClearance,
 } from './AsciiGraphRenderer'
@@ -42,7 +43,8 @@ import {
     type LodNodeInput,
 } from './lod'
 import { parseHexColor, type Rgb } from './bloomColor'
-import { THEMES } from '../../../core/src/theme/tokens'
+import { THEMES, THEME_NAMES } from '../../../core/src/theme/tokens'
+import { contrastRatio, parseColor } from '../terminalAnsi'
 import type { GraphData, GraphNode } from '../../../core/src/graph'
 import type { GraphConfig } from './graphRenderer'
 
@@ -555,7 +557,7 @@ const strokeSegs = () => ctx.strokes.flatMap(s => s.segs)
 // The fallback --graph-0..4 tokens (COLOR_FALLBACK's first 5 entries in AsciiGraphRenderer.ts) —
 // happy-dom resolves no CSS vars, so this is the exact palette rebuildCommunityColors() passes to
 // buildColorSlots() in every test in this file. Declared before nodeRuns() (below), which depends on it.
-const RAMP_FALLBACK = ['#f0509b', '#9b53e8', '#3f6bf0', '#27c7d9', '#43d49a']
+const RAMP_FALLBACK = THEMES.ink.accentPalette
 // happy-dom resolves no CSS vars, so the renderer falls back to its literal token table. Community
 // colours are no longer one of a fixed 5-entry ramp (buildColorSlots ranks-and-boosts against the
 // --graph-0..4 tokens, so the actual hex a community lands on is a saturation/lightness-boosted, and
@@ -565,15 +567,9 @@ const RAMP_FALLBACK = ['#f0509b', '#9b53e8', '#3f6bf0', '#27c7d9', '#43d49a']
 // The reason is ADMISSION, not exclusion: a blacklist of the five fixed roles (self/muted/faint/
 // accent/edge) admits ANY other stray colour — e.g. a regression that mis-painted an accent or self
 // glyph — as if it were a real community node run, which is the direction that lets a broken
-// renderer pass. It does NOT also under-admit: an earlier version of this comment claimed the
-// blacklist "accidentally excludes #3f6bf0, which is both --accent's fallback and --graph-2's",
-// hiding legitimate glyphs. That is false, and measuring it is one line: buildColorSlots
-// saturation/lightness-boosts every token before emitting it, so --graph-2's #3f6bf0 comes out as
-// #5078f1, and this fixture's three community colours (#f261a5, #a45cf2, #5078f1) have ZERO overlap
-// with the five fixed UI colours. No glyph was ever being hidden. sampleGraph() gives its three
-// communities (ids 0/1/2) an exact 8-member size TIE, so buildColorSlots ranks them by id ascending
-// — ids 0/1/2 -> ranks 0/1/2, all within the palette's first cycle (3 < 5, no hue rotation yet) — a
-// small, closed, exactly-computable set.
+// renderer pass. sampleGraph() gives its three communities (ids 0/1/2) an exact 8-member size TIE,
+// so buildColorSlots ranks them by id ascending — ids 0/1/2 -> ranks 0/1/2, all within the palette's
+// first cycle (3 < 5, no hue rotation yet) — a small, closed, exactly-computable set.
 const SAMPLE_GRAPH_COMMUNITY_COLORS = new Set(
     buildColorSlots(
         new Map([
@@ -6434,7 +6430,7 @@ describe('pan anchoring — the raster is WORLD-anchored, not screen-anchored (t
 // These cover the adversarial-review fixes to strokeEdges()/its bucket classification: the pure
 // helpers get direct unit tests (no DOM needed); the DOM-dependent ones reuse mountRenderer() above.
 
-describe('vector-edge fidelity — deriveEdgeBaseAlpha (a flat EDGE_BASE_ALPHA=1 was wrong on light themes)', () => {
+describe('edge weight — deriveEdgeBaseAlpha', () => {
     // The SAME background strokeEdges() actually composites onto — readTokens() prefers --graph-bg
     // (ColorTokens.graphBg) over --bg when present, exactly like this helper.
     const alphaFor = (name: keyof typeof THEMES) => {
@@ -6445,37 +6441,40 @@ describe('vector-edge fidelity — deriveEdgeBaseAlpha (a flat EDGE_BASE_ALPHA=1
             t.graphEdge ?? t.neutral,
         )
     }
+    /** WCAG contrast on the graph's ground of an edge as painted, and of the faintest node hue. */
+    const painted = (name: keyof typeof THEMES) => {
+        const t = THEMES[name]
+        const bg = parseColor(t.graphBg!)!
+        const edge = parseColor(t.graphEdge!)!
+        const a = alphaFor(name)
+        const mixed = edge.map((v, i) => v * a + bg[i]! * (1 - a)) as [number, number, number]
+        return {
+            edge: contrastRatio(mixed, bg),
+            node: Math.min(...t.accentPalette.map(c => contrastRatio(parseColor(c)!, bg))),
+        }
+    }
 
-    it("keeps ~full strength on the two DARK ascii themes (ink, cathode) — --graph-edge already composites close to the original's neutral-at-opacity weight", () => {
-        expect(alphaFor('ink')).toBeCloseTo(0.92, 2)
-        expect(alphaFor('cathode')).toBe(1) // raw ratio computes slightly ABOVE 1 (~1.06) — clamped
+    it('pins the alpha each theme strokes its edges at', () => {
+        expect(alphaFor('ink')).toBeCloseTo(0.67, 2)
+        expect(alphaFor('paper')).toBeCloseTo(0.65, 2)
+        expect(alphaFor('cathode')).toBeCloseTo(0.7, 2)
+        expect(alphaFor('riso')).toBeCloseTo(0.58, 2)
+        expect(alphaFor('blueprint')).toBeCloseTo(0.59, 2)
+        expect(alphaFor('chalkboard')).toBeCloseTo(0.61, 2)
     })
 
-    it('attenuates the two LIGHT ascii themes (paper, riso) — the original dampened light-theme lines far more (a colour mix toward background + a lower opacity) than a flat alpha of 1 would', () => {
-        const paper = alphaFor('paper'),
-            riso = alphaFor('riso')
-        // Re-blessed 2026-08-29 when paper/riso `neutral` was darkened to clear WCAG AA
-        // (core/src/theme/tokens.ts — --text-muted was 3.90-4.26:1 on the light surfaces). A darker
-        // neutral composites closer to its background, so the derived alpha rises slightly. The
-        // BEHAVIOURAL claim below (both well under 0.6, i.e. far below the dark themes' ~1) is what
-        // this test exists to protect and is unchanged; these two numbers are just the current
-        // values, and re-blessing them is only legitimate because the assertions after them still
-        // fail if the attenuation itself ever regresses.
-        expect(paper).toBeCloseTo(0.51, 2)
-        expect(riso).toBeCloseTo(0.38, 2)
-        // Both meaningfully below the dark themes' ~1 — this gap is exactly the bug finding #3 fixes.
-        expect(paper).toBeLessThan(0.6)
-        expect(riso).toBeLessThan(0.6)
-    })
+    for (const name of THEME_NAMES)
+        it(`${name}: an edge reads on the ground and stays weaker than every node`, () => {
+            const { edge, node } = painted(name)
+            expect(edge).toBeGreaterThan(1.6)
+            expect(edge).toBeLessThan(node / 2)
+        })
 
-    it("classifies light/dark from the resolved background's OWN luminance, not a theme-name lookup — a hypothetical future light theme gets the same dampening with no code change", () => {
-        const hypotheticalLightTheme = deriveEdgeBaseAlpha(
-            '#665544',
-            '#f0ede6',
-            '#c8c0b0',
-        )
-        expect(hypotheticalLightTheme).toBeGreaterThan(0)
-        expect(hypotheticalLightTheme).toBeLessThan(1)
+    it('stands a light theme off its ground by the same share of the muted ink as a dark one', () => {
+        const dark = deriveEdgeBaseAlpha('#808080', '#000000', '#404040')
+        const light = deriveEdgeBaseAlpha('#7f7f7f', '#ffffff', '#bfbfbf')
+        expect(dark).toBeCloseTo(EDGE_WEIGHT * 2, 2)
+        expect(light).toBeCloseTo(dark, 2)
     })
 
     it('clamps to [0,1] and never NaNs, even on unparsuable or fully degenerate input', () => {

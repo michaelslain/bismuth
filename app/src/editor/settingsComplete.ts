@@ -53,7 +53,7 @@ import {
 } from '../keybindings'
 import { tokenDef } from '../../../core/src/theme/designTokens'
 import { themeTokenValue } from './themeTokenValue'
-import { MONO_FONTS, PROSE_FONTS } from '../../../core/src/theme/fontFamilies'
+import { HEADING_FONTS, MATH_FONTS, MONO_FONTS, PROSE_FONTS } from '../../../core/src/theme/fontFamilies'
 import { setGalleryOpen } from '../ui/gallery/galleryState'
 import { recordError } from '../recordError'
 
@@ -204,6 +204,10 @@ function tokenValueOptions(key: string, text: string): string[] {
             return [...MONO_FONTS]
         case 'font-prose':
             return [...PROSE_FONTS]
+        case 'font-heading':
+            return [...HEADING_FONTS]
+        case 'font-math':
+            return [...MATH_FONTS]
         case 'scheme':
             return ['light', 'dark']
         case 'easing':

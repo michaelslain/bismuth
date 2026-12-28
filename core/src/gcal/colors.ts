@@ -1,6 +1,6 @@
 // core/src/gcal/colors.ts
 // Map a Bismuth category color → the nearest Google Calendar EVENT color. A category color
-// is a THEME TOKEN ("accent"/"teal"/"blue"/"violet"/"green"/"gold"/"rose") or a custom hex
+// is a THEME TOKEN ("accent"/"blue"/"violet"/"green"/"gold"/"rose", and `teal`, which is green) or a custom hex
 // (app/src/calendar/categoryColor.ts). We resolve tokens to their hex (the fixed category
 // swatch ramp; `accent` is per-theme) then snap to the nearest of Google's 11 event colors —
 // which works with the calendar.events scope (colorId is just an event field). Pure + tested.
@@ -28,7 +28,8 @@ const EVENT_COLORS: Record<string, string> = {
 }
 
 // Fixed Bismuth category swatch tokens → hex. Sourced from tokens.ts. `accent` is per-theme.
-const SWATCH_HEX: Record<string, string> = { ...CATEGORY_SWATCHES }
+// `teal` is in saved calendars and reads as green, so it maps to green's Google colour.
+const SWATCH_HEX: Record<string, string> = { ...CATEGORY_SWATCHES, teal: CATEGORY_SWATCHES.green }
 
 // Per-theme `--accent` hex, derived from THEMES (tokens.ts). Resolves the `accent` category token.
 const THEME_ACCENT: Record<string, string> = THEME_ACCENTS

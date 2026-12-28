@@ -11,21 +11,20 @@ export type TextButtonProps = {
     /** "normal" (standalone, default) | "selected" | "unselected" (toggle/series member). */
     variant?: TextButtonVariant
     /** Destructive tone (e.g. Delete) — orthogonal to variant. `'hover'` holds it back: --faint at
-     *  rest, --danger under the pointer (a list row's remove `[x]`). */
+     *  rest, --danger under the pointer (a list row's remove `x`). */
     danger?: boolean | 'hover'
-    /** Accent + bold, no box — the view's one emphasized action. At most one per view. */
+    /** Filled with the accent — the view's one emphasized action. At most one per view. */
     primary?: boolean
-    /** Colour for the selected state (a `var(--…)` token) — pre-registered for bracket-toggles Task 1. */
+    /** Colour for the selected state (a `var(--…)` token). */
     accent?: string
-    /** A one-shot command in a bar (`fit`, the dock's `reset`): muted ink at rest like the bar's
-     *  icons, its `[ ]` reserved but unpainted, brackets + paper ink under hover / keyboard focus.
-     *  Never combined with `variant="selected"` (a selected toggle already paints its brackets, so
-     *  `quiet` is ignored there). */
+    /** A one-shot command in a bar (`fit`, the dock's `reset`): at rest muted ink and no block,
+     *  like the bar's icons; block and full ink under hover or keyboard focus. Never combined with
+     *  `variant="selected"` (`quiet` is ignored there). */
     quiet?: boolean
 } & JSX.ButtonHTMLAttributes<HTMLButtonElement>
 
 /**
- * Text-label button. The default app button — always renders `[ label ]`.
+ * Text-label button. The default app button: a worded block.
  *
  * Standardization rules this component enforces:
  *  • Labels are lowercase — pass already-lowercase text (no hidden CSS

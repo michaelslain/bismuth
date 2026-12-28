@@ -48,7 +48,7 @@ export type PropertyDisplayProps = {
  * view shares, so a declared type looks the same in Table, List, Cards and Kanban.
  *
  * Branch order: a blank checkbox-typed value (unchecked `[ ]`) -> any other blank (the em dash) ->
- * declared number (through its format) -> declared multiselect (a bracket chip per value) ->
+ * declared number (through its format) -> declared multiselect (a chip per value) ->
  * declared boolean (`[ ]` / `[x]`) -> declared markdown (a block, or one line when
  * `inline`) -> everything else is the heuristic renderers + `renderValue` (status dots, `#tags`, stars, links, dates…),
  * so an UNDECLARED value keeps the look it always had (status / tags / rating heuristics first).
@@ -88,7 +88,7 @@ const PropertyDisplay: Component<PropertyDisplayProps> = props => {
                 </Text>
             )
         }
-        // A declared multiselect `tags` column is still tags: `#tag`, not bracket chips.
+        // A declared multiselect `tags` column is still tags: `#tag`, not value chips.
         if (kind === 'multiselect' && isTagColumn(props.id))
             return renderTags(v, props.dense)
         if (kind === 'multiselect') {

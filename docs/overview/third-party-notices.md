@@ -1,22 +1,49 @@
 # Third-party notices
 
-Bismuth bundles assets made by others: a font, an icon set and the map's coastlines. Ordinary open-source dependencies stay under their package licenses and are not listed here.
+Bismuth bundles assets made by others: fonts, an icon set and the map's coastlines. Ordinary open-source dependencies stay under their package licenses and are not listed here.
 
 | Asset | Used for | License |
 |---|---|---|
-| [Libron](#libron) | the default note prose face | SIL Open Font License 1.1 |
+| [Libron](#libron) | the note prose face of the `ink` theme | SIL Open Font License 1.1 |
+| [Theme fonts](#theme-fonts) | the faces the themes and the font settings name | SIL Open Font License 1.1 |
 | [Phosphor Icons](#phosphor-icons) | every interface icon | MIT |
 | [Natural Earth](#natural-earth) | the map layout's coasts and lakes | public domain |
 
 ## Libron
 
-Libron is the default note prose face (`appearance.proseFont: Libron`). It is bundled because it is not published to npm.
+Libron is the note prose face of the `ink` theme, and `appearance.proseFont: Libron` picks it for any theme. It is bundled because it is not published to npm.
 
 - **Source**: <https://github.com/nicoverbruggen/libron>, release `v0.30`, asset `Libron_Web.zip` (the four static WOFF2 cuts: Regular, Italic, Bold, BoldItalic)
 - **Copyright**: Libron © 2026 Nico Verbruggen, derived from Readerly © 2026 Nico Verbruggen and Newsreader © 2020 The Newsreader Project Authors; Reserved Font Name Libron
 - **License**: SIL Open Font License 1.1. The full text is vendored at `app/src/assets/fonts/libron/LICENSE-libron.txt`.
 
 **Changes made.** None. The four files in `app/src/assets/fonts/libron/` are the release's WOFF2 files byte for byte, under their upstream names. `global.css` declares them as family `'Libron'`, and an export embeds the same files (`app/src/export/docFontCss.ts`, `cli/src/docFontCss.ts`).
+
+## Theme fonts
+
+The faces a theme or a font setting names, bundled so the app and its exports draw them offline.
+
+| Family | Folder in `app/src/assets/fonts/` | Copyright |
+|---|---|---|
+| Chivo Mono | `chivo-mono/` | The Chivo Project Authors |
+| Anonymous Pro | `anonymous-pro/` | Mark Simonson; Reserved Font Name Anonymous Pro |
+| Overpass Mono (the `#` of Anonymous Pro) | `overpass-mono/` | The Overpass Project Authors |
+| IBM Plex Mono | `ibm-plex-mono/` | IBM Corp.; Reserved Font Name Plex |
+| Azeret Mono | `azeret-mono/` | The Azeret Project Authors |
+| Monaspace Krypton | `monaspace-krypton/` | GitHub; Reserved Font Name Monaspace |
+| Monaspace Radon | `monaspace-radon/` | GitHub; Reserved Font Name Monaspace |
+| Brygada 1918 | `brygada-1918/` | The Brygada 1918 Project Authors |
+| Besley | `besley/` | The Besley Project Authors |
+| Shantell Sans | `shantell-sans/` | The Shantell Sans Project Authors |
+| Share Tech Mono | `share-tech-mono/` | Carrois Type Design; Reserved Font Name Share |
+| Playpen Sans | `playpen-sans/` | The Playpen Sans Project Authors |
+
+- **Source**: the WOFF2 files of the `@fontsource/<folder>` npm package of each family
+- **License**: SIL Open Font License 1.1. Each folder holds its family's licence text as `LICENSE-<folder>.txt`.
+
+**Changes made.** The files are the packages' files byte for byte. `global.css` declares them with metric overrides (size, ascent, descent, line gap) that give the monos one cell width and the prose faces one x-height, and with ligatures off in the monos. An export embeds the same files (`app/src/export/fontFaceCss.ts`).
+
+IBM Plex Serif, Lora and Monaspace Xenon, Neon and Argon come from their `@fontsource` packages as ordinary dependencies.
 
 ## Phosphor Icons
 

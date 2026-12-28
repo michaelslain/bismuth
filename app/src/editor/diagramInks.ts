@@ -31,7 +31,7 @@ export type DiagramInks = {
     surface: string
     /** Second fill step (notes, alternate nodes). */
     surface2: string
-    /** The six category hues, teal → rose. */
+    /** The six hues: green, blue, violet, gold, rose, red. */
     ramp: string[]
     font: string
     fontSize: string
@@ -48,8 +48,8 @@ export const DEFAULT_INKS: DiagramInks = {
     border: INK.border,
     surface: INK.surface,
     surface2: INK.surface2,
-    ramp: [C.teal, C.blue, C.violet, C.green, C.gold, C.rose],
-    font: "'Monaspace Xenon', ui-monospace, monospace",
+    ramp: [C.green, C.blue, C.violet, C.gold, C.rose, INK.danger!],
+    font: "'Chivo Mono', ui-monospace, monospace",
     fontSize: '12px',
 }
 
@@ -76,7 +76,8 @@ function luminance(hex: string): number | null {
     return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
 }
 
-const RAMP_TOKENS = ['--teal', '--blue', '--violet', '--green', '--gold', '--rose']
+// `--teal` is green, so the sixth series takes the theme's red.
+const RAMP_TOKENS = ['--green', '--blue', '--violet', '--gold', '--rose', '--danger']
 
 /** The inks from a computed style: `get('--fg')` and so on, as `getPropertyValue` returns them. */
 export function inksFromStyle(get: (name: string) => string): DiagramInks {
@@ -109,14 +110,19 @@ export type PaletteInks = {
     border: string
     cell: string
     head: string
-    tokens: Partial<Record<'teal' | 'blue' | 'violet' | 'green' | 'gold' | 'rose', string>>
+    tokens: Partial<Record<'blue' | 'violet' | 'green' | 'gold' | 'rose', string>>
+    /** Its `danger` word is the theme's red. */
+    callouts?: Record<string, string>
     monoFont: string
 }
 
 /** The inks for an exported document, from its resolved palette. */
 export function inksFromPalette(p: PaletteInks): DiagramInks {
     const d = DEFAULT_INKS
-    const keys = ['teal', 'blue', 'violet', 'green', 'gold', 'rose'] as const
+    const hues = [
+        ...(['green', 'blue', 'violet', 'gold', 'rose'] as const).map(k => p.tokens[k]),
+        p.callouts?.danger,
+    ]
     return {
         dark: p.scheme === 'dark',
         ground: colour(p.bg, d.ground),
@@ -125,7 +131,7 @@ export function inksFromPalette(p: PaletteInks): DiagramInks {
         border: colour(p.border, d.border),
         surface: colour(p.cell, d.surface),
         surface2: colour(p.head, d.surface2),
-        ramp: keys.map((k, i) => colour(p.tokens[k], d.ramp[i]!)),
+        ramp: hues.map((c, i) => colour(c, d.ramp[i]!)),
         font: p.monoFont || d.font,
         fontSize: d.fontSize,
     }

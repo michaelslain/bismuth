@@ -1,0 +1,3 @@
+.panel { box-sizing: border-box; height: 100vh; padding: var(--sp-6); display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; overflow: hidden; }
+.small { display: flex; align-items: center; gap: var(--sp-7, 24px); }
+.note { font-family: var(--prose-font); font-size: var(--prose-font-size); }

@@ -1,40 +1,46 @@
 /* app/src/ui/IconBar.module.css — IconBar.tsx's own local stylesheet.
 
-   Row/band/wrap layout only. IconBar reaches its IconButton children through inherited custom
-   properties (`--iconbar-glyph`, set inline from the JS iconSize number; `--iconbar-box`, set
-   here) that Button.module.css reads with fallbacks equal to
-   today's values — never a class selector or `:global()` into a child it does not own.
-   `--iconbar-width: auto` is read by ViewBar.module.css, whose own rule otherwise pins every small
-   icon button in a view bar to an 18px square — too narrow for the brackets, so an IconBar placed
-   in a ViewBar slot (the mini-graph switcher) painted `[`/`]` over its icons and its neighbours. */
+   Row/band/wrap layout only. IconBar reaches its IconButton children through an inherited custom
+   property (`--iconbar-box`, set here) that Button.module.css reads with a fallback — never a class
+   selector or `:global()` into a child it does not own.
+
+   The buttons in a row TOUCH: each is a square block, so the block is the spacing. Lines that stack
+   (a wrapped or column bar) keep --sp-1 between them, so two rows of blocks never touch. */
 
 .bar {
     display: flex;
     align-items: center;
-    /* 18px box + --sp-1 = a 20px pitch, the tab rail's row pitch (--row-h + its list gap), both directions */
-    gap: var(--sp-1);
+    gap: 0;
     --iconbar-box: var(--bar-icon-size);
-    --iconbar-width: auto;
 }
 
-/* The band box (height, side padding, hairline) is ui/Band's, not declared here: `band` renders
-   through that component, the same one ViewBar renders through, so the two bands cannot drift. */
+/* The band box (height, hairline) is ui/Band's, not declared here: `band` renders through that
+   component, the same one ViewBar renders through, so the two bands cannot drift. */
 
 .wrap {
     flex-flow: row wrap;
     justify-content: center;
+    row-gap: var(--sp-1);
+}
+/* A wrapping bar is the collapsed tab rail's stack. A block is --h-control wide around a glyph the
+   rail's rows place --bar-icon-size wide, so each button stands half the difference back and the
+   glyphs keep the rows' axis; the band's own padding (and its `rail` nudge) is left alone. */
+.wrap > * {
+    position: relative;
+    left: calc((var(--bar-icon-size) - var(--h-control)) / 2);
 }
 
-/* `bare`: a plain run of icon buttons — the gap and nothing else. No `--iconbar-box`/`--iconbar-width`,
-   so the children keep their standalone box; this is the one definition of the pair that eight
-   modules used to hand-write as `display: flex; gap: var(--bar-icon-gap)`. */
+/* `bare`: a plain run of icon buttons, touching, and nothing else. No `--iconbar-box`, so the
+   children keep their standalone box; this is the one definition of the run that modules used to
+   write by hand. */
 .bare {
     display: flex;
     align-items: center;
-    gap: var(--bar-icon-gap);
+    gap: 0;
 }
 
 /* `direction="column"` — declared after `.wrap` so a column never inherits wrap's row flow. */
 .column {
     flex-flow: column nowrap;
+    gap: var(--sp-1);
 }

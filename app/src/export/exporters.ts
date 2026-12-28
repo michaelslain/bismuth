@@ -15,6 +15,7 @@ import { snapshotToHtmlTable } from './sheetHtml'
 import { formatsFor, ext, stemName } from './formats'
 import { defaultExportOptions } from './options'
 import { paletteFor } from './exportTheme'
+import { mathCss, mathFaces } from './mathCss'
 import { parseFrontmatter } from '../../../core/src/frontmatter'
 import { isBaseText } from '../../../core/src/bases/baseFile'
 import { stripFrontmatter } from '../bases/cardBodySplit'
@@ -212,11 +213,18 @@ async function wrapBody(
     // for headless consumers (the cli binary).
     // Document faces first: they are unconditional (every note has prose), where the maths faces
     // ride on whether the note actually rendered any.
+    const hasMath = body.includes('class="katex')
+    const math = hasMath ? palette.math : undefined
+    const stack = [
+        ...new Set([palette.proseFont, palette.monoFont, prose ? palette.headingFont : '', math ? mathFaces(math) : '']),
+    ]
+        .filter(Boolean)
+        .join(', ')
     const docFonts = deps.docFontCss
-        ? `<style>${await deps.docFontCss(`${palette.proseFont}, ${palette.monoFont}`, body)}</style>`
+        ? `<style>${await deps.docFontCss(stack, body)}</style>`
         : ''
-    const katex = body.includes('class="katex')
-        ? `<style>${await deps.katexCss()}</style>`
+    const katex = hasMath
+        ? `<style>${await deps.katexCss()}${math ? `\n${mathCss(math)}` : ''}</style>`
         : ''
     const view = extraCss ? `<style>${extraCss}</style>` : ''
     // `fontSizePt` is passed only by the PDF path (the user's chosen body size); other formats

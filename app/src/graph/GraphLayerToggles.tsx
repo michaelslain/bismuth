@@ -1,4 +1,4 @@
-// The graph's display layer as an on/off bracket button: [clusters] (notes read as named
+// The graph's display layer as an on/off worded button: `clusters` (notes read as named
 // community groups — zoomed-out masses in 2D, group names in 3D — vs every note drawn and named at
 // every zoom). Presentational — GraphView owns the state (graph/graphLayers.ts) and passes it in.
 // The gradient (bloom + vignette) is no longer a button here; it is the `graph.gradient` setting.

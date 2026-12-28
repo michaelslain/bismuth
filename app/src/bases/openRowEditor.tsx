@@ -68,7 +68,7 @@ export function openRowEditor(opts: {
         titleCol,
     )
 
-    // Every write goes through one writer, so `[open note]` and delete see the latest path.
+    // Every write goes through one writer, so `open note` and delete see the latest path.
     const writer = createRowWriter({
         row: () => row,
         titleCol,

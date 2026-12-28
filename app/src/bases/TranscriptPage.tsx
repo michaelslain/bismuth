@@ -53,7 +53,7 @@ export type TranscriptPageProps = {
     /** lines flagged for review: a glyph after each (yellow unsure, red garbled); an empty `line`
      *  flags the whole page, shown in the divider */
     checks?: TranscriptCheck[]
-    /** the reader pressed `[ looks right ]` on a check (its `line`, '' for the whole page) */
+    /** the reader pressed `looks right` on a check (its `line`, '' for the whole page) */
     onApprove?: (line: string) => void
     /** the scan strip a flagged line came from, for its popup */
     crop?: (line: string) => JSX.Element | undefined

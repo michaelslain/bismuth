@@ -1,6 +1,6 @@
 # Feedback
 
-Feedback sends what you think of Bismuth to its developer, either written by hand or drawn out by a short interview with your daemon. Nothing leaves your machine until you press `[ send ]`, and the developer's address never appears in the app or the repo.
+Feedback sends what you think of Bismuth to its developer, either written by hand or drawn out by a short interview with your daemon. Nothing leaves your machine until you press `send`, and the developer's address never appears in the app or the repo.
 
 ```bash
 bismuth feedback send --title "Graph pans slowly" --body "Panning stutters in a big vault."
@@ -10,10 +10,10 @@ bismuth feedback send --title "Graph pans slowly" --body "Panning stutters in a 
 
 Run **Give feedback…** from the command palette or a toolbar button. It opens the feedback page, whose bar toggles between `write` and `interview`.
 
-- **write** is a form: a one-line title, the feedback itself, an optional `reply to` (an email or a handle, if you want an answer), and, when this device has saved errors, an `errors` switch (see [Attach your recent errors](#attach-your-recent-errors)). `[ send ]` stays disabled until the title and the feedback are filled in, and the line beside it says what is missing.
-- **interview** starts with `[ start interview ]`. Your daemon asks (when the daemon is off, the agent the chat runs on, such as Claude Code, opencode or Codex, asks under its own name) one short question at a time about what you use Bismuth for, what works, and what gets in your way. After about five answers, or when you say you are done, it writes a draft. The page then switches to the draft's review: the same form, filled in, where you edit it and press `[ send ]`. `[ back to interview ]` goes back to the conversation, which offers `[ open draft ]` to return. Ask for changes and it writes a new draft, which replaces the title and body and opens the review again; your `reply to` is kept.
+- **write** is a form: a one-line title, the feedback itself, an optional `reply to` (an email or a handle, if you want an answer), and, when this device has saved errors, an `errors` switch (see [Attach your recent errors](#attach-your-recent-errors)). `send` stays disabled until the title and the feedback are filled in, and the line beside it says what is missing.
+- **interview** starts with `start interview`. Your daemon asks (when the daemon is off, the agent the chat runs on, such as Claude Code, opencode or Codex, asks under its own name) one short question at a time about what you use Bismuth for, what works, and what gets in your way. After about five answers, or when you say you are done, it writes a draft. The page then switches to the draft's review: the same form, filled in, where you edit it and press `send`. `back to interview` goes back to the conversation, which offers `open draft` to return. Ask for changes and it writes a new draft, which replaces the title and body and opens the review again; your `reply to` is kept.
 
-After a send the form reads `sent // thank you`, with `[ write another ]` to clear it and turn the errors switch back off. A failed send shows the error in place and keeps the draft, so pressing `[ send ]` again retries.
+After a send the form reads `sent // thank you`, with `write another` to clear it and turn the errors switch back off. A failed send shows the error in place and keeps the draft, so pressing `send` again retries.
 
 The interview is an ordinary chat session that asks before using any tool. Closing the feedback tab ends it, and reopening the page starts a fresh one.
 
@@ -44,7 +44,7 @@ A submission carries the kind (`written` or `interview`), the title, the body, t
 | Message | Meaning | What to do |
 |---|---|---|
 | `feedback is not set up in this build (no relay address)` | This build has no feedback relay address | Set `BISMUTH_FEEDBACK_URL` to a running relay's `/feedback` URL |
-| `too many feedback submissions, try again later` | The relay accepts five submissions per hour from one address | Wait, then press `[ send ]` again |
+| `too many feedback submissions, try again later` | The relay accepts five submissions per hour from one address | Wait, then press `send` again |
 | `could not reach the feedback relay: …` | The network or the relay is down | Check your connection and retry |
 | `feedback service is not configured` | The relay is running without its email settings | The relay's operator sets `RESEND_API_KEY` and `FEEDBACK_TO` |
 
@@ -56,6 +56,6 @@ Attached errors come from `feedbackErrors` in `core/src/appErrors.ts`, served to
 
 The relay address is `DEFAULT_FEEDBACK_ENDPOINT` in core, overridden by the `BISMUTH_FEEDBACK_URL` environment variable.
 
-The interview is a chat session with a fresh id per start (`feedbackInterviewState.ts`), retained by `App` while a feedback tab is open. Pressing `[ start interview ]` owes that chat an opening turn, which `feedbackKickoff.ts` sends once, when the session is connected and idle, even if the page is remounted while it waits. Its standing instruction rides each turn's editor-context preamble. The page watches the transcript for the newest complete ` ```feedback ` fence (first line `title: …`, then the body) and copies it into the form.
+The interview is a chat session with a fresh id per start (`feedbackInterviewState.ts`), retained by `App` while a feedback tab is open. Pressing `start interview` owes that chat an opening turn, which `feedbackKickoff.ts` sends once, when the session is connected and idle, even if the page is remounted while it waits. Its standing instruction rides each turn's editor-context preamble. The page watches the transcript for the newest complete ` ```feedback ` fence (first line `title: …`, then the body) and copies it into the form.
 
 Source: `core/src/feedback.ts`, `core/src/feedbackContract.ts`, `core/src/appErrors.ts`, `core/src/appBuild.ts`, `core/src/routes/system.ts`, `cli/src/commands/feedback.ts`, `app/src/feedback/`, `services/feedback/`

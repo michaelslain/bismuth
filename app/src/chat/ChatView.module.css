@@ -11,7 +11,7 @@
   min-height: 0;
   width: 100%;
   box-sizing: border-box;
-  background: var(--bg);
+  background: var(--paper-layer) var(--bg);
   color: var(--fg);
   position: relative;
   /* Surface tokens localised so a tinted chat can blend them against --chat-tint instead of leaving

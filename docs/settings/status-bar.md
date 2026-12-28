@@ -62,7 +62,7 @@ An item with none of them, or with an unknown `builtin`, is dropped silently and
 | `run` | string | | A shell command; its first output line is `{output}`. Needs your approval. |
 | `every` | number of seconds | `60`, minimum `5` | How often a `run:` command re-runs. |
 | `align` | `left`, `right` | `right`; `location` and `connection` default `left` | Which end of the bar. |
-| `tone` | `faint`, `muted`, `fg`, `accent`, `warning`, `danger`, `success`, `teal`, `blue`, `violet`, `green`, `gold`, `rose` | `faint` | Text colour, always a theme token and never a hex. |
+| `tone` | `faint`, `muted`, `fg`, `accent`, `warning`, `danger`, `success`, `teal`, `blue`, `violet`, `green`, `gold`, `rose` | `faint` | Text colour, always a theme token and never a hex. `teal` paints green in the built-in themes. |
 | `command` | command id | | Command to run when the segment is clicked. `bismuth app commands` lists ids. |
 | `tooltip` | string | | Hover text. |
 | `icon` | icon name or emoji | | Shown before the text. |
@@ -159,7 +159,7 @@ A command from `.settings` never runs on its own, because a cloned or downloaded
 - Approval is exact. It is per machine, per vault and per command text. Changing one character makes the command untrusted again.
 - Approval covers the command text only, not any script it calls. A trusted `./status.sh` runs whatever that file says later.
 - Some commands can never be approved. A command containing a line break or a bidirectional-text control character is refused.
-- An agent cannot approve for you. AI sessions are refused by the CLI, and so is the raw API route `status-bar/trust`, including disguised paths such as `./status-bar/trust`. Tell the user: "click `[ allow ]` in the bottom bar and confirm."
+- An agent cannot approve for you. AI sessions are refused by the CLI, and so is the raw API route `status-bar/trust`, including disguised paths such as `./status-bar/trust`. Tell the user: "click `allow` in the bottom bar and confirm."
 
 Approvals are stored in `~/.bismuth/trusted-commands.json` (override the path with `BISMUTH_TRUST_FILE`), as a map from the vault's real path to a list of SHA-256 hashes of approved command texts. To revoke one, delete its hash, or the vault's entry, from that file.
 

@@ -17,11 +17,12 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Plain: Story = {
-    // Catches: the bracket glyphs missing (the chip reading as bare text).
+    // Catches: the fill missing (the chip reading as bare text), or typed marks coming back.
     play: async ({ canvasElement }) => {
         const chip = within(canvasElement).getByText('research')
-        expect(getComputedStyle(chip, '::before').content.startsWith('"["')).toBe(true)
-        expect(getComputedStyle(chip, '::after').content.startsWith('"]"')).toBe(true)
+        expect(getComputedStyle(chip).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
+        expect(getComputedStyle(chip, '::before').content).toBe('none')
+        expect(getComputedStyle(chip, '::after').content).toBe('none')
     },
 }
 

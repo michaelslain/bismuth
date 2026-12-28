@@ -18,7 +18,7 @@ export const Icons: Story = {
     render: () => (
         <ToolGroup>
             <IconButton icon="Pencil" label="Draw" variant="unselected" />
-            <IconButton icon="ExternalLink" label="Open" bracketRoom />
+            <IconButton icon="ExternalLink" label="Open" />
         </ToolGroup>
     ),
     play: async ({ canvasElement }) => {

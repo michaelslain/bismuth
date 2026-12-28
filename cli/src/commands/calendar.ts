@@ -470,7 +470,7 @@ export const commands: CommandMap = {
 
     'calendar category add': {
         summary:
-            'Add a category (--color = any CSS color or a theme token like accent/teal)',
+            'Add a category (--color = any CSS color or a theme token like accent/green)',
         usage: "<basePath> <name> [--color '#b00020']",
         run: async args => {
             const vault = requireVault(args)

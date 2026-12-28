@@ -9,9 +9,10 @@
 // in isolation and is safe to import from the backend, the CLI, and the browser alike.
 //
 // What lives here:
-//   • ColorTokens type + the 4 ASCII-redesign themes' token values + THEME_NAMES/LABELS/DEFAULT.
-//     ("ink" default dark, "paper" light, "cathode" phosphor-terminal, "riso" cream+indigo.)
-//   • CATEGORY_SWATCHES / ACCENT_RAMP — the fixed teal→rose category ramp that was
+//   • ColorTokens type + each theme's fourteen colours (palette.ts mixes the rest) + THEME_NAMES/LABELS/DEFAULT.
+//     ("ink" default dark, "paper" light, "cathode" phosphor-terminal, "riso" cream+indigo,
+//     "blueprint" navy drafting paper, "chalkboard" green board.)
+//   • CATEGORY_SWATCHES / ACCENT_RAMP — the fixed blue→rose category ramp that was
 //     hand-copied into the drawing toolbar, export theme, gcal, and global.css's `App.css`
 //     section's fallbacks.
 //   • THEME_ACCENTS — per-theme accent hex (replaces gcal's hand-mirrored copy).
@@ -20,6 +21,7 @@
 //     literals).
 
 import { applyColorTokens } from './designTokens'
+import { colorsFromPalette, type Palette, type PaletteOptions } from './palette'
 
 /** The resolved color tokens every consumer reads. `neutral` is the edge/muted grey;
  *  `accentPalette` is the graph node ramp. Everything past `accentPalette` is optional:
@@ -61,6 +63,7 @@ export interface ColorTokens {
     glowAccent?: string // --glow-accent (bloom is a theme decision — only cathode glows)
     glowText?: string // --glow-text
     accentSoft?: string // --accent-soft
+    rainbow?: string[] // --grad's stops
     onAccent?: string // --on-accent
     onScrim?: string // --on-scrim (always-legible foreground over an arbitrary-photo scrim)
 
@@ -83,7 +86,7 @@ export interface ColorTokens {
 }
 
 /** Ordered theme names; the first (`ink`) is the default. */
-export const THEME_NAMES = ['ink', 'paper', 'cathode', 'riso'] as const
+export const THEME_NAMES = ['ink', 'paper', 'cathode', 'riso', 'blueprint', 'chalkboard'] as const
 
 export type ThemeName = (typeof THEME_NAMES)[number]
 
@@ -96,21 +99,21 @@ export const THEME_LABELS: Record<ThemeName, string> = {
     paper: 'Paper',
     cathode: 'Cathode',
     riso: 'Riso',
+    blueprint: 'Blueprint',
+    chalkboard: 'Chalkboard',
 }
 
-/** The fixed category swatch ramp — the six named `--<token>` hues (teal→rose) a
- *  category color may reference. This is the ONE ramp that was hand-copied (and left to
+/** The fixed category swatch ramp — the named `--<token>` hues a category color may
+ *  reference, each once (`teal` reads as green). This is the ONE ramp that was hand-copied (and left to
  *  drift) into the drawing toolbar, the export theme, gcal's color map, and global.css's
  *  `App.css` section's :root fallbacks. Every one of those now sources it from here. Values are
- *  the `.ink`
- *  scope's category hues (bismuth-design/ascii/design-system/tokens/colors.css). */
+ *  the `.ink` scope's category hues. */
 export const CATEGORY_SWATCHES = {
-    teal: '#83B4AE',
-    blue: '#8296C6',
-    violet: '#A190C4',
-    green: '#A3BE8C',
-    gold: '#CBB27E',
-    rose: '#C98CA8',
+    blue: '#8fa3d3',
+    violet: '#ab9acd',
+    green: '#a3be8c',
+    gold: '#cbb27e',
+    rose: '#ce93ae',
 } as const
 
 export type CategorySwatchName = keyof typeof CATEGORY_SWATCHES
@@ -154,10 +157,9 @@ export const PDF_HIGHLIGHT_COLORS: readonly { c: string; name: string; hex: stri
     { c: '#FFA94D', name: 'orange', hex: '#FFA94D' },
 ]
 
-/** The six category swatch hexes in canonical token order (teal, blue, violet, green,
+/** The category swatch hexes in canonical token order (blue, violet, green,
  *  gold, rose). The single source for the "accent ramp" literal. */
 export const ACCENT_RAMP: readonly string[] = [
-    CATEGORY_SWATCHES.teal,
     CATEGORY_SWATCHES.blue,
     CATEGORY_SWATCHES.violet,
     CATEGORY_SWATCHES.green,
@@ -165,186 +167,53 @@ export const ACCENT_RAMP: readonly string[] = [
     CATEGORY_SWATCHES.rose,
 ]
 
-/** Theme name → full color tokens. Values are transcribed verbatim, per scope, from
- *  bismuth-design/ascii/design-system/tokens/colors.css (:root/.ink, .paper, .cathode, .riso).
- *  accentPalette = [--graph-0, --graph-1, --graph-2, --graph-3, --graph-4] in that
- *  order (rose, violet, blue, teal, green). --accent-purple is NOT its own field: it
- *  equals accentPalette[1] in every scope, so the existing settingsCssVars derivation
- *  (palette[1]) covers it without a dedicated token. */
-export const THEMES: Record<ThemeName, ColorTokens> = {
+/** Every theme's fourteen colours. */
+export const PALETTES: Record<ThemeName, Palette> = {
     ink: {
-        background: '#15161A',
-        foreground: '#E8E3D6',
-        neutral: '#9C998E',
-        accent: '#93BDB0',
-        border: '#3A3E4A',
-        surface: '#20222A',
-        surface2: '#272A33',
-        accentPalette: ['#C98CA8', '#A190C4', '#8296C6', '#83B4AE', '#A3BE8C'],
-        rail: '#101116',
-        editor: '#121317',
-        surface3: '#31353F',
-        borderSoft: '#282B34',
-        faint: '#827F78',
-        hoverBg: 'rgba(232,227,214,.05)',
-        menuBg: '#0B0B0D',
-        popBg: 'rgba(18,19,23,.88)',
-        popBgStrong: 'rgba(18,19,23,.94)',
-        scrimBg: 'rgba(10,11,14,.6)',
-        overlayBg: 'rgba(10,11,14,.6)',
-        labelHalo: '#15161A',
-        graphBg: '#121317',
-        graphEdge: '#3C4048',
-        nodeCold: '#4A4E58',
-        nodeSelf: '#E8E3D6',
-        vignetteEdge: '#0D0E11',
-        termBg: '#101116',
-        termFg: '#C9C4B6',
-        glowAccent: '0 0 0 1px rgba(147,189,176,0.14)',
-        glowText: 'none',
-        accentSoft: 'rgba(147,189,176,0.12)',
-        onAccent: '#15161A',
-        onScrim: '#fff',
-        categoryTeal: CATEGORY_SWATCHES.teal,
-        categoryBlue: CATEGORY_SWATCHES.blue,
-        categoryViolet: CATEGORY_SWATCHES.violet,
-        categoryGreen: CATEGORY_SWATCHES.green,
-        categoryGold: CATEGORY_SWATCHES.gold,
-        categoryRose: CATEGORY_SWATCHES.rose,
-        danger: '#C87F72',
-        success: '#A3BE8C',
-        warning: '#CBB27E',
+        page: '#141519', panel: '#1e2027', raised: '#2a2d36', line: '#3f4350',
+        text: '#e8e3d6', muted: '#a5a297', faint: '#8e8b83', accent: '#93bdb0',
+        red: '#d28b7e', gold: '#cbb27e', green: '#a3be8c', blue: '#8fa3d3', violet: '#ab9acd', pink: '#ce93ae',
     },
     paper: {
-        background: '#E9E6E0',
-        foreground: '#2E2C29',
-        neutral: '#64605A',
-        accent: '#436D63',
-        border: '#C4BEB3',
-        surface: '#EFEDE8',
-        surface2: '#E1DDD5',
-        accentPalette: ['#A85C7A', '#7A6AA0', '#5A6E9E', '#4E8079', '#6E8A55'],
-        isLight: true,
-        rail: '#E3E0D9',
-        editor: '#F2F0EB',
-        surface3: '#D3CEC5',
-        borderSoft: '#D8D3C9',
-        faint: '#6A6761',
-        hoverBg: 'rgba(46,44,41,.05)',
-        popBg: 'rgba(242,240,235,.9)',
-        popBgStrong: 'rgba(242,240,235,.96)',
-        scrimBg: 'rgba(90,86,78,.3)',
-        overlayBg: 'rgba(90,86,78,.3)',
-        labelHalo: '#F2F0EB',
-        graphBg: '#E1DDD5',
-        graphEdge: '#C9C3B7',
-        nodeCold: '#B6B0A4',
-        nodeSelf: '#2E2C29',
-        vignetteEdge: '#D8D3C9',
-        termBg: '#2E2C29',
-        termFg: '#E9E6E0',
-        glowAccent: '0 0 0 1px rgba(67,109,99,0.16)',
-        glowText: 'none',
-        accentSoft: 'rgba(67,109,99,0.12)',
-        onAccent: '#F2F0EB',
-        onScrim: '#fff',
-        categoryTeal: '#4E8079',
-        categoryBlue: '#5A6E9E',
-        categoryViolet: '#7A6AA0',
-        categoryGreen: '#5E7F4B',
-        categoryGold: '#A07F3C',
-        categoryRose: '#A85C7A',
-        danger: '#933D2D',
-        success: '#5E7F4B',
-        warning: '#854A00',
+        page: '#f0ede7', panel: '#e7e3db', raised: '#dcd7cd', line: '#c0b9ad',
+        text: '#2e2c29', muted: '#57534d', faint: '#69645c', accent: '#375d54',
+        red: '#8a3828', gold: '#6f4d08', green: '#46632f', blue: '#475a8a', violet: '#655588', pink: '#8a4461',
     },
     cathode: {
-        background: '#05070A',
-        foreground: '#DDF3EA',
-        neutral: '#6FA69A',
-        accent: '#35F0E0',
-        border: '#1B3A38',
-        surface: '#0C1116',
-        surface2: '#121A20',
-        accentPalette: ['#FF5AA8', '#A96BFF', '#5A82F5', '#35E8E0', '#5CFA8A'],
-        rail: '#020304',
-        editor: '#04070A',
-        surface3: '#18242B',
-        borderSoft: '#112524',
-        faint: '#637D78',
-        hoverBg: 'rgba(53,240,224,.07)',
-        popBg: 'rgba(4,7,10,.82)',
-        popBgStrong: 'rgba(4,7,10,.9)',
-        scrimBg: 'rgba(0,0,0,.66)',
-        overlayBg: 'rgba(0,0,0,.66)',
-        labelHalo: '#05070A',
-        graphBg: '#04070A',
-        graphEdge: '#1B3A38',
-        nodeCold: '#24504B',
-        nodeSelf: '#DDF3EA',
-        vignetteEdge: '#020405',
-        termBg: '#020304',
-        termFg: '#9FE6D8',
-        // The one scope with bloom.
-        glowAccent: '0 0 12px rgba(53,240,224,.35)',
-        glowText: '0 0 8px rgba(53,240,224,.28)',
-        accentSoft: 'rgba(53,240,224,0.12)',
-        onAccent: '#05070A',
-        onScrim: '#fff',
-        categoryTeal: '#35E8E0',
-        categoryBlue: '#5A82F5',
-        categoryViolet: '#A96BFF',
-        categoryGreen: '#5CFA8A',
-        categoryGold: '#FFC23D',
-        categoryRose: '#FF4FA3',
-        danger: '#FF6B5A',
-        success: '#5CFA8A',
-        warning: '#FFC23D',
+        page: '#05070a', panel: '#0c1217', raised: '#15202a', line: '#1f4441',
+        text: '#ddf3ea', muted: '#7db3a7', faint: '#6d8f88', accent: '#35f0e0',
+        red: '#ff6b5a', gold: '#ffc23d', green: '#5cfa8a', blue: '#7397ff', violet: '#b581ff', pink: '#ff66ae',
     },
     riso: {
-        background: '#EAE4D4',
-        foreground: '#22285E',
-        neutral: '#55587E',
-        accent: '#2E36A8',
-        border: '#B9AE92',
-        surface: '#E3DCC8',
-        surface2: '#DBD3BC',
-        accentPalette: ['#C0387A', '#6B4FA8', '#2E36A8', '#2F7F86', '#5E8A3C'],
-        isLight: true,
-        rail: '#E1DACA',
-        editor: '#F1ECDF',
-        surface3: '#CFC5AA',
-        borderSoft: '#CFC6AE',
-        faint: '#69665F',
-        hoverBg: 'rgba(34,40,94,.06)',
-        popBg: 'rgba(241,236,223,.92)',
-        popBgStrong: 'rgba(241,236,223,.97)',
-        scrimBg: 'rgba(60,58,74,.28)',
-        overlayBg: 'rgba(60,58,74,.28)',
-        labelHalo: '#F1ECDF',
-        graphBg: '#DBD3BC',
-        graphEdge: '#BCB39A',
-        nodeCold: '#AFA68E',
-        nodeSelf: '#22285E',
-        vignetteEdge: '#CFC6AE',
-        termBg: '#22285E',
-        termFg: '#EAE4D4',
-        glowAccent: '0 0 0 1px rgba(46,54,168,.18)',
-        glowText: 'none',
-        accentSoft: 'rgba(46,54,168,0.12)',
-        onAccent: '#F1ECDF',
-        onScrim: '#fff',
-        categoryTeal: '#2F7F86',
-        categoryBlue: '#2E36A8',
-        categoryViolet: '#6B4FA8',
-        categoryGreen: '#5E8A3C',
-        categoryGold: '#A97928',
-        categoryRose: '#C0387A',
-        danger: '#9C261C',
-        success: '#4F7A34',
-        warning: '#7E4300',
+        page: '#ede7d8', panel: '#e3dbc7', raised: '#d8cfb8', line: '#b5aa8d',
+        text: '#22285e', muted: '#494c74', faint: '#5f5d71', accent: '#2e36a8',
+        red: '#96241a', gold: '#734200', green: '#41662a', blue: '#2f5490', violet: '#63489e', pink: '#9f2963',
+    },
+    blueprint: {
+        page: '#151c49', panel: '#1e2554', raised: '#2d3566', line: '#515a92',
+        text: '#f0ead9', muted: '#aeb5dc', faint: '#959fd8', accent: '#8fdcff',
+        red: '#f2a093', gold: '#efd488', green: '#bfe39a', blue: '#9db6ff', violet: '#c3aef2', pink: '#f0a5c8',
+    },
+    chalkboard: {
+        page: '#194539', panel: '#255044', raised: '#396255', line: '#688d80',
+        text: '#f4f2ea', muted: '#dfe8e1', faint: '#c3d4c9', accent: '#fdec9a',
+        red: '#f8bfae', gold: '#f0d27c', green: '#c3dd94', blue: '#b3cdf2', violet: '#d3c2f0', pink: '#f3b6c4',
     },
 }
+
+/** Green and gold dark enough to read on paper turn to mud in a gradient, so the light themes' rainbows leave
+ *  them out and run there and back. */
+const THEME_OPTIONS: Partial<Record<ThemeName, PaletteOptions>> = {
+    paper: { isLight: true, rainbow: ['#c0296a', '#8443c4', '#3560d0', '#0a7379', '#3560d0', '#8443c4', '#c0296a'] },
+    cathode: { glow: true },
+    riso: { isLight: true, rainbow: ['#bb3818', '#c61f58', '#8b36a8', '#2e36a8', '#8b36a8', '#c61f58', '#bb3818'] },
+}
+
+/** Theme name → full color tokens, mixed from its palette. accentPalette is the graph ramp:
+ *  pink, violet, blue, gold, green. */
+export const THEMES = Object.fromEntries(
+    THEME_NAMES.map(n => [n, colorsFromPalette(PALETTES[n], THEME_OPTIONS[n])]),
+) as Record<ThemeName, ColorTokens>
 
 /** Per-theme `--accent` hex, derived from THEMES so it can never drift. Replaces the
  *  hand-mirrored table gcal/colors.ts used to resolve the `accent` category token. */
@@ -355,7 +224,7 @@ export const THEME_ACCENTS: Record<ThemeName, string> = Object.fromEntries(
 // ── Semantic status colors ────────────────────────────────────────────────────
 // Invariant across a theme's hue but tuned per light/dark for legibility. Projected
 // by settingsCssVars as --danger/--success/--warning so components stop hardcoding
-// reds/greens. All four themes also set danger/success/warning explicitly on their
+// reds/greens. Every theme also sets danger/success/warning explicitly on their
 // own ColorTokens (semanticTokens() prefers those); these are the fallback pair for
 // any future theme that omits them — ink's values (dark) and paper's (light).
 export interface SemanticTokens {
@@ -365,15 +234,15 @@ export interface SemanticTokens {
 }
 /** Dark fallback — the `.ink` scope's values. */
 export const SEMANTIC_DARK: SemanticTokens = {
-    danger: '#C87F72',
-    success: '#A3BE8C',
-    warning: '#CBB27E',
+    danger: PALETTES.ink.red,
+    success: PALETTES.ink.green,
+    warning: PALETTES.ink.gold,
 }
 /** Light fallback — the `.paper` scope's values. */
 export const SEMANTIC_LIGHT: SemanticTokens = {
-    danger: '#933D2D',
-    success: '#5E7F4B',
-    warning: '#854A00',
+    danger: PALETTES.paper.red,
+    success: PALETTES.paper.green,
+    warning: PALETTES.paper.gold,
 }
 
 // ── Elevation shadow color ─────────────────────────────────────────────────────
@@ -395,7 +264,7 @@ export const SHADOW_LIGHT: ShadowTokens = {
     hard: 'rgba(16, 24, 40, .35)',
 }
 
-/** True for the four built-in theme names (a custom theme may never shadow one). */
+/** True for the built-in theme names (a custom theme may never shadow one). */
 export function isBuiltinTheme(name: string): name is ThemeName {
     return (THEME_NAMES as readonly string[]).includes(name)
 }

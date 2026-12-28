@@ -32,7 +32,7 @@
   /* the gutter is `.clip`'s; the UA's 1px cell padding would make every row 2px taller than one
      typed row and push its vertical run to the wrong whole number of `|` */
   padding: 0;
-  height: max(var(--ascii-row-h, var(--h-control)), var(--h-control));
+  height: var(--h-table-row);
   color: var(--fg);
   white-space: nowrap;
   vertical-align: middle;
@@ -51,7 +51,7 @@
   /* the inset: ~1ch from the `|` centre across, and the rest of the row split evenly above and
      below the text line — so the text sits the same short distance from all four lines, and the
      clip still spans the whole row (an open editor overflows into it, never past it) */
-  padding: calc((max(var(--ascii-row-h, var(--h-control)), var(--h-control)) - var(--cell-h)) / 2) var(--ascii-tile-w, 1ch);
+  padding: calc((var(--h-table-row) - var(--cell-h)) / 2) var(--ascii-tile-w, 1ch);
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;

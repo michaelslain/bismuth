@@ -11,7 +11,7 @@ export type GroupHeaderProps = {
     count?: number
     /** CSS colour for the dot and the label. Default: the status colour for a known label
      *  (reading / to read / finished / abandoned …), else neutral `--text-muted`. An unknown
-     *  group does NOT borrow the accent — two unrelated groups would otherwise share one teal and
+     *  group does NOT borrow the accent — two unrelated groups would otherwise share one hue and
      *  read as the same group. */
     color?: string
     /** The leading StatusDot. Default true. When false its 6px slot is still reserved, so a

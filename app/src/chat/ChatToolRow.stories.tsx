@@ -5,6 +5,7 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent, within } from 'storybook/test'
 import ChatToolRow from './ChatToolRow'
 import type { ToolPart } from './chatTranscriptLogic'
+import { fontOf } from '../ui/_fontFace'
 
 const meta = {
     title: 'Chat/ChatToolRow',
@@ -28,7 +29,7 @@ const expectOneCentreLine = async (root: HTMLElement, words: string[]) => {
         return r.y + r.height / 2
     }
     const probe = document.createElement('span')
-    probe.style.cssText = `display:block;height:1cap;font:${getComputedStyle(line).font}`
+    probe.style.cssText = `display:block;height:1cap;font:${fontOf(line)}`
     root.appendChild(probe)
     const cap = probe.getBoundingClientRect().height
     probe.remove()

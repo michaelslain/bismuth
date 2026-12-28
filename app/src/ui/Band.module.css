@@ -60,11 +60,11 @@
 .pad-block {
   padding-block: var(--sp-4);
 }
-/* `compact`: exactly one text row tall — the status bar's --row-h line instead of a --h-band header. A
+/* `compact`: one line tall (--h-status) — the status bar instead of a --h-band header. A
    fixed `height` (the line is meant to be that tall, however tall its text's own line-height is), with
    `min-height: 0` releasing `.band`'s --h-band floor. Declared after `.band` in this one file, so it wins
    by source order inside the module rather than by a second component's rule racing it. */
 .compact {
-  height: var(--row-h);
+  height: var(--h-status);
   min-height: 0;
 }

@@ -14,7 +14,7 @@ bismuth relay list      # from another tab: the session and its subagents appear
 
 Run the **Open Terminal** command from the command palette, or press `` Mod+` `` or `Mod+J` (the `terminal` keybinding; rebind it under `keybindings` in `.settings`). The tab starts a login shell in the vault directory, using `$SHELL`, else `/bin/sh` (PowerShell on Windows).
 
-- With an AI provider running. Press `[terminal]` in a chat's model dialog, or run `bismuth backends open <id>`; the tab starts that provider by itself ([open a provider](../chat/backends.md#how-do-i-update-configure-or-open-a-provider)). Reopening the app gives the tab a plain shell.
+- With an AI provider running. Press `terminal` in a chat's model dialog, or run `bismuth backends open <id>`; the tab starts that provider by itself ([open a provider](../chat/backends.md#how-do-i-update-configure-or-open-a-provider)). Reopening the app gives the tab a plain shell.
 - Reload and reconnect. Reloading the window or a network drop keeps the shell running. The tab reattaches to the same process for 30 seconds, with its working directory and environment intact.
 - Closing. Closing the tab, or exiting the shell, ends the process. When the shell exits, the tab closes itself, unless the shell died within 750 ms of connecting; then the tab stays open showing `[process exited]` so a startup error stays readable.
 - Dropping files. Drag a file from the file tree or the OS onto a terminal to insert its shell-quoted path at the prompt, followed by a space. See [draggables](../overview/draggables.md).
@@ -61,7 +61,7 @@ A terminal's text is the same size and row height as code in a note: [`appearanc
 A full-screen program (one on the terminal's alternate screen: opencode, vim, htop) gets rows exactly one font high instead, and its block and box-drawing characters are drawn as solid shapes on the GPU, so a logo built from blocks and a box edged with `┃` join with no gaps. The terminal returns to the note's row height when the program exits.
 
 Colors follow the active theme: the terminal reads `--term-bg` and `--term-fg` (falling back to `--bg` and `--fg`) and builds the 16-color ANSI palette from the theme's accent palette.
-The text cursor is the app-wide cursor ([`appearance`](../settings/reference.md#appearance) `cursorWidth`, `cursorGlideMs`, `cursorBlinkSeconds`). The font stack starts with Monaspace Xenon, then common Nerd Font faces, then the system monospace.
+The text cursor is the app-wide cursor ([`appearance`](../settings/reference.md#appearance) `cursorWidth`, `cursorGlideMs`, `cursorBlinkSeconds`). The font stack starts with the interface font (the theme's, or `appearance.uiFont`), then common Nerd Font faces, then the system monospace.
 
 ## What happens when I click a link?
 

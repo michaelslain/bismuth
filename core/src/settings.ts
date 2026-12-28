@@ -291,6 +291,9 @@ function hasComment(node: unknown): boolean {
  *  a dump the old value is no more the user's choice than today's default is. */
 const SEEDED_DEFAULTS: Readonly<Record<string, unknown>> = {
     'ui.paletteTopOffset': '12vh',
+    'appearance.uiFont': 'Monaspace Xenon',
+    'appearance.proseFont': 'Libron',
+    'calendar.defaultCategoryColor': '#8296C6',
 }
 
 /** Paths of every schema leaf present in `map` still at its schema default, today's or the one it was

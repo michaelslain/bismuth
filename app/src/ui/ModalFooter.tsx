@@ -8,7 +8,7 @@
 // inline style in QueryBuilder and a `.set-reset-btn` class in CalendarSettings doing the same
 // thing two different ways. Both are now the leading slot's own gap.
 //
-// No `esc` keybind hint: every modal ends in a real dismiss button ([cancel] / [close] / [done]),
+// No `esc` keybind hint: every modal ends in a real dismiss button (`cancel` / `close` / `done`),
 // which is what a person reads; the keybind stays rebindable in .settings without the footer
 // having to know its label.
 import { Show, type Component, type JSX } from 'solid-js'

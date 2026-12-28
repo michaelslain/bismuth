@@ -5,7 +5,7 @@ A calendar is a base drawn with the calendar layout. An events calendar is a col
 A calendar is a `<name>.base.jsonl` file. Line 1 is the config object; every later line is one event. `Calendar.base.jsonl`:
 
 ```json
-{"type":"base","view":"calendar","categories":[{"name":"Work","color":"teal"},{"name":"Personal","color":"#e06c75"}]}
+{"type":"base","view":"calendar","categories":[{"name":"Work","color":"green"},{"name":"Personal","color":"#e06c75"}]}
 {"id":"a1","title":"Standup","date":"2026-05-04","startTime":"09:00","endTime":"09:30","category":"Work","recurrence":"{\"type\":\"weekly\",\"daysOfWeek\":[1,2,3,4,5],\"startDate\":\"2026-05-04\",\"seriesId\":\"s1\"}"}
 {"id":"b2","title":"Dentist","date":"2026-05-04","startTime":"14:00","category":"Personal"}
 ```
@@ -117,10 +117,10 @@ Deleting "this and following" just sets `endDate` to the day before.
 A category is a name and a colour, declared in the `categories` list of the base's config (line 1 of a `.base.jsonl` file, the frontmatter of a markdown calendar). An event refers to a category by name in `category`, or by several names in `categories`.
 
 ```json
-{"type":"base","view":"calendar","categories":[{"name":"Work","color":"teal"},{"name":"Personal","color":"#e06c75"}]}
+{"type":"base","view":"calendar","categories":[{"name":"Work","color":"green"},{"name":"Personal","color":"#e06c75"}]}
 ```
 
-A `color` is either a palette token or any CSS colour. The tokens are `accent`, `teal`, `blue`, `violet`, `green`, `gold` and `rose`. Store the token rather than a hex value and the category recolours itself when the theme changes.
+A `color` is either a palette token or any CSS colour. The tokens are `accent`, `blue`, `violet`, `green`, `gold` and `rose`; a stored `teal` paints green. Store the token rather than a hex value and the category recolours itself when the theme changes.
 
 - **Chips.** An event chip draws a frame and a faint wash in its category colour. An event with several categories keeps one wash and splits its frame into one band per category, up to three, then shows `+n` for the rest. An event whose category is not declared in `categories` draws as an outline with no fill.
 - **Rename.** Renaming a category renames it on every event that uses it, in both `category` and `categories`.

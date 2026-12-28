@@ -72,23 +72,16 @@
 .tab-rail-row:hover { color: var(--fg); }
 .tab-rail-row:active { background: var(--state-active-bg); }
 /* LEFT RAIL: the 1px border is on the rail's right, so the icon column needs one more pixel on its
-   left to stay at the same x as on the right rail. Read off the rail root's own `data-rail-side`. The label
-   margin, the close-X anchor (`right: 10px`, the row's own padding) and the active brackets are all
-   row-relative and need no mirroring. */
+   left to stay at the same x as on the right rail. Read off the rail root's own `data-rail-side`. The
+   close-X anchor (`right: 10px`, the row's own padding) is row-relative and needs no
+   mirroring. */
 [data-rail-side='left'] .tab-rail-row { margin-left: calc(5px + 1px); }
 
-/* Active tab: accent text + accent BRACKETS around its icon (icon-brackets-on, 2026-10-02) — the
-   app's one "this is on" mark, the same `[▣]` a selected icon button draws. It replaced an
-   accent-soft fill + a 2px left bar: the rail's action buttons above sat bracketed while the tabs
-   below were bare, two idioms in one column; brackets now mean "on" everywhere.
-   The brackets are ui/IconBrackets, `anchored`: the one recipe (face, size, cap-height trim, lift,
-   pull-in) lives in that component's stylesheet, shared with the icon button, so the two read as one
-   mark. They HANG outside the icon's own box, in the row's 10px padding, so the active icon stays on
-   the exact axis the inactive icons share and nothing moves when the active tab changes. Only the
-   ink is set here: accent, whatever tint the icon itself carries. A pinned tab's pin is a bare
-   `normal` IconButton (one "on" mark per row), so an active pinned tab shows only this one. */
-.tab-rail-row.active { color: var(--accent); }
-.tab-rail-brackets { color: var(--accent); }
+/* Active tab: a filled row and accent ink, as the open file is in the tree (shell/FileTree). The
+   icon stays on the axis the inactive icons share, so nothing moves when the active tab changes. A
+   pinned tab's pin is a bare `normal` IconButton (one "on" mark per row). */
+.tab-rail-row.active,
+.tab-rail-row.active:active { background: var(--state-selected-bg); color: var(--accent); }
 .tab-rail-icon { flex: 0 0 auto; color: var(--faint); }
 .tab-rail-row:hover .tab-rail-icon { color: var(--fg); }
 .tab-rail-row.active .tab-rail-icon { color: var(--accent); }
@@ -117,11 +110,6 @@
    module split. */
 [data-tab-rail]:not([data-hover-off]):hover .tab-rail-label, [data-tab-rail]:focus-within .tab-rail-label,
 [data-tab-rail][data-rail-pinned] .tab-rail-label { flex-grow: 1; visibility: visible; opacity: 1; transition: opacity calc(0.16s * var(--motion-scale)) var(--ease-std), visibility 0s; }
-/* Revealed labels sit 0.6em off their icon on EVERY row, so the active icon's `]` (drawn outside the
-   icon, see above) never touches its name and all names keep one column. Only when revealed: a
-   collapsed label is 0 wide, and a margin there would overflow the 46px rail. */
-[data-tab-rail]:not([data-hover-off]):hover .tab-rail-label, [data-tab-rail]:focus-within .tab-rail-label,
-[data-tab-rail][data-rail-pinned] .tab-rail-label { margin-left: 0.6em; }
 /* Restores the row's real gap the moment the rail is expanded — every row gets this, not just a
    hovered one, exactly like the label reveal above (an expanded rail is never short on width, so
    there is nothing left to protect by keeping this at 0). */

@@ -12,7 +12,8 @@ import {
 } from '../../core/src/theme/designTokens'
 import { settingsToCssVars } from './settingsCssVars'
 import { DEFAULTS } from './settings'
-import { resolveAppearance } from './themes'
+import { fontsOf } from '../../core/src/theme/fontFamilies'
+import { lookOf, resolveAppearance } from './themes'
 
 const CSS = readFileSync(
     join(dirname(fileURLToPath(import.meta.url)), 'global.css'),
@@ -79,16 +80,18 @@ describe('token registry pin', () => {
         const wrong: string[] = []
         for (const d of DESIGN_TOKENS) {
             const p = projected[`--${d.key}`]
-            if (p === undefined || d.kind === 'font-mono' || d.kind === 'font-prose')
+            if (p === undefined || d.kind.startsWith('font-'))
                 continue
             if (norm(p) !== d.default) wrong.push(`${d.key}: projected ${p} != default ${d.default}`)
         }
         expect(wrong).toEqual([])
     })
 
-    it('a font token defaults to the schema default family', () => {
-        expect(tokenDef('ui-font-stack')?.default).toBe(DEFAULTS.appearance.uiFont)
-        expect(tokenDef('prose-font')?.default).toBe(DEFAULTS.appearance.proseFont)
+    it('a font token defaults to the default theme’s family', () => {
+        const fonts = fontsOf(DEFAULTS.appearance, lookOf(DEFAULTS.appearance.theme))
+        expect(tokenDef('ui-font-stack')?.default).toBe(fonts.ui)
+        expect(tokenDef('prose-font')?.default).toBe(fonts.prose)
+        expect(tokenDef('heading-font')?.default).toBe(fonts.heading)
     })
 
     it('every field token is projected, so its default is pinned to ink', () => {
@@ -102,6 +105,6 @@ describe('token registry pin', () => {
         expect(
             resolveAppearance({ theme: 'ink', tokens: { accent: '#ff0000' } }).accent,
         ).toBe('#ff0000')
-        expect(resolveAppearance({ theme: 'ink' }).accent).toBe('#93BDB0')
+        expect(resolveAppearance({ theme: 'ink' }).accent).toBe('#93bdb0')
     })
 })

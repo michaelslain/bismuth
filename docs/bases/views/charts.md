@@ -253,7 +253,7 @@ A heatmap inside a ```` ```query ```` block with `of: [[Base]]`, or written as a
 A bar, line or heatmap chart has a readout line above it and a drill list below it.
 At rest the readout gives the chart's caption and its peak, such as `sum of priority by week of due // peak 3 (Jul 1)`; while you hover a bucket it shows that bucket, such as `Jul 20 // 3 // 2 notes`.
 
-Clicking a bucket opens the drill list: a `<label> // N notes` header with a `[ clear ]` button, then one link per note behind the bucket. Clicking the same bucket again or `[ clear ]` closes it, and the list scrolls past 12 rows.
+Clicking a bucket opens the drill list: a `<label> // N notes` header with a `clear` button, then one link per note behind the bucket. Clicking the same bucket again or `clear` closes it, and the list scrolls past 12 rows.
 
 ## Change a chart's axes from the toolbar
 

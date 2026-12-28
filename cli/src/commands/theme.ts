@@ -234,7 +234,7 @@ export const commands: CommandMap = {
     },
     'theme validate': {
         summary:
-            'Validate one custom theme, or every file in .themes/; exit 1 on any error (warnings pass)',
+            'Validate one custom theme, or every file in .themes/: warns of weak contrast and rows too small for their text; exit 1 on any error (warnings pass)',
         usage: '[<name>]',
         run: async args => {
             const vault = requireVault(args)

@@ -10,9 +10,9 @@ bismuth export Sketch.draw                          # Sketch.draw.png, no vault 
 
 ## Export a file from the app
 
-Open the file you want, then run **Export current file…** (Mod+Shift+P, or File > Export…). An export page opens in a tab beside your work. Its toolbar names the file and holds the format toggle and `[export]`. Below the bar, a live preview of the page sits on the left and the options on the right. Change an option and the preview updates; nothing is written until you export.
+Open the file you want, then run **Export current file…** (Mod+Shift+P, or File > Export…). An export page opens in a tab beside your work. Its toolbar names the file and holds the format toggle and `export`. Below the bar, a live preview of the page sits on the left and the options on the right. Change an option and the preview updates; nothing is written until you export.
 
-The options run in the order you decide them: how the file looks, what goes in, then where it goes. The last line names exactly what the export writes, such as `writes roadmap.pdf → Downloads`, next to a second `[export]`.
+The options run in the order you decide them: how the file looks, what goes in, then where it goes. The last line names exactly what the export writes, such as `writes roadmap.pdf → Downloads`, next to a second `export`.
 
 | Option | When it appears | What it does |
 |---|---|---|
@@ -58,7 +58,7 @@ A sheet exports its first worksheet only, as a plain table of raw cell values. F
 | `list`, `bullets` | A list |
 | `table`, `tree`, `map`, `bar`, `line`, `stat`, `heatmap`, `flashcards` | The flat data table |
 
-A board's column heading and cards take the colour pinned to the column. A column with none pinned takes its status colour (`to read`, `doing`, `done` and the like), and the accent otherwise; on the board in the app, such a column takes a colour from the graph ramp instead.
+A board's column heading and cards take the colour pinned to the column. A column with none pinned takes its status colour (`to read`, `doing`, `done` and the like), and the accent otherwise; on the board in the app, such a column takes one of the theme's five hues instead.
 
 The export page starts in `visual` for calendar, cards, kanban, list and bullets bases, and in `data` for the rest. Once you choose a content mode, opening another file resets it to that file's default.
 
@@ -141,7 +141,7 @@ A `.draw` file needs no vault; with `--vault`, a relative path is read inside th
 
 PNG and PDF of a note, base or sheet run a real headless Chrome that Bismuth launches for each call. That Chrome must be at `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` on macOS, or `Google\Chrome\Application\chrome.exe` under `%ProgramFiles%` on Windows. There is no setting or `PATH` lookup for another copy. Without it the export fails at launch with `chrome debugger port never opened`. The other formats, and PNG and PDF of a `.draw`, need no Chrome.
 
-An exported note's typography follows the vault's `.settings`: prose leading from `editor.lineHeight` and `appearance.editorFontSize`, and the faces from `appearance.uiFont` and `appearance.proseFont`. Colours come from a fixed default palette, because there is no running theme to read. Every flag is also listed in the [CLI reference](../cli/reference.md).
+An exported note's typography follows the vault's `.settings`: prose leading from `editor.lineHeight` and `appearance.editorFontSize`, and the faces from `appearance.uiFont` and `appearance.proseFont`, or the selected theme's own where they say `theme`. Colours come from a fixed default palette, because there is no running theme to read. Every flag is also listed in the [CLI reference](../cli/reference.md).
 
 ## How it works
 
@@ -231,7 +231,7 @@ Headless exports have no DOM to probe. `buildPaletteOverride(vault, theme)` read
 
 ### Font embedding
 
-An exported document is standalone, so the faces must travel inside it. Otherwise a missing family name falls silently through the font stack to Georgia. `fontFaceCss.ts` holds the shared `DocFace` type and `faceCss()`, and `facesFor()` keeps the default mono, Monaspace Xenon, and every other family the document's font stacks name. IBM Plex Serif and Lora come as one file per script, so of those it keeps the latin files and the files of the scripts the document has letters in; Cyrillic, Polish or Vietnamese text is drawn in the note's own face. A PNG is drawn with the app window's fonts, so `windowFonts.ts` loads the same files there first. The browser embedder `docFontCss.ts` pulls the faces in as base64 through Vite's `?inline`. The CLI twin `cli/src/docFontCss.ts` imports the same font files with Bun's `with { type: 'file' }` so they are inlined into the compiled binary at build time, and reads them with `Bun.file().arrayBuffer()`, which makes its `docFontInlineCss()` async. That difference is why `exporters.ts` takes `docFontCss` as an injected dependency. The CLI inlines KaTeX the same way (`cli/src/katexCss.ts`).
+An exported document is standalone, so the faces must travel inside it. Otherwise a missing family name falls silently through the font stack to Georgia. `fontFaceCss.ts` holds the shared `DocFace` type and `faceCss()`, and `facesFor()` keeps the default mono, Chivo Mono, and every other family the document's font stacks name. IBM Plex Serif and Lora come as one file per script, so of those it keeps the latin files and the files of the scripts the document has letters in; Cyrillic, Polish or Vietnamese text is drawn in the note's own face. A PNG is drawn with the app window's fonts, so `windowFonts.ts` loads the same files there first. The browser embedder `docFontCss.ts` pulls the faces in as base64 through Vite's `?inline`. The CLI twin `cli/src/docFontCss.ts` imports the same font files with Bun's `with { type: 'file' }` so they are inlined into the compiled binary at build time, and reads them with `Bun.file().arrayBuffer()`, which makes its `docFontInlineCss()` async. That difference is why `exporters.ts` takes `docFontCss` as an injected dependency. The CLI inlines KaTeX the same way (`cli/src/katexCss.ts`).
 
 ### Colour safety for the rasteriser
 

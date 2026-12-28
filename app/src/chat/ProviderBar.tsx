@@ -1,7 +1,7 @@
 // app/src/chat/ProviderBar.tsx
 // The model dialog's line about the connector it shows, above that connector's models: which version
 // is on this computer and whether a newer one is out, then `[update]` (only when one is), `[config]`
-// (its own config file, in ProviderConfigEditor) and `[terminal]` (a terminal tab already running it).
+// (its own config file, in ProviderConfigEditor) and `terminal` (a terminal tab already running it).
 //
 // The installed version shows first; the newest one is looked up after, only for the connector on
 // screen. An update runs in the backend, so it goes on when the dialog closes and shows here again when
@@ -23,7 +23,7 @@ import { versionNote, versionText } from './providerVersion'
 export type ProviderBarProps = {
     /** The connector's backend id. */
     provider: string
-    /** `[terminal]` leaves the dialog for the new tab. */
+    /** `terminal` leaves the dialog for the new tab. */
     onClose: () => void
     /** How often a running update is asked about. */
     pollMs?: number

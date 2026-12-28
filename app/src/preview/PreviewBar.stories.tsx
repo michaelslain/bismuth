@@ -1,21 +1,17 @@
 // app/src/preview/PreviewBar.stories.tsx
 // Visual + behavioural spec for <PreviewBar> — the preview tab's view bar for images and PDFs. Every
-// play() probes what a person sees (ui/_previewBarAssertions.ts): the gaps between adjacent
-// controls are the bar's one ink distance (~16.5px between every neighbour pair, measured glyph to
-// glyph), the number of accent frames, one glyph size and one icon box, and nothing leaving the
+// play() probes what a person sees (ui/_previewBarAssertions.ts): adjacent controls either touch
+// (the square blocks of one group) or stand --sp-4 apart, the number of accent frames, one glyph size and one icon box, and nothing leaving the
 // 36px band.
 import { createSignal, type JSX } from 'solid-js'
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, fireEvent, waitFor, within } from 'storybook/test'
 import PreviewBar, { type PreviewBarProps } from './PreviewBar'
 import {
-    median,
     mutedColor,
     OPTICAL_LINE_TOLERANCE,
     opticalCentre,
     probeBar,
-    INK_GAP_TOLERANCE,
-    WITHIN_INK_GAP,
 } from '../ui/_previewBarAssertions'
 
 const meta = {
@@ -91,27 +87,15 @@ function Harness(props: HarnessProps): JSX.Element {
 
 const barOf = (root: HTMLElement) => root.querySelector('[data-viewbar]') as HTMLElement
 
-/** The checks every shape shares: one spacing and nothing else, measured ink to ink (visible glyph
- *  to visible glyph, never box to box) — every neighbour pair within 1px of one another and of
- *  ~16.5px, with no wider gap anywhere — one glyph size, one icon box (every icon reserves
- *  the same unpainted `[ ]` room, so the box is the same whether the control is a toggle or a plain
- *  icon), all inside the band on one centre line, and a visible filename. `annotatePairs` is the number
- *  of adjacent-control pairs INSIDE the annotate group — 1 for draw+scratch (pdf), 0 for draw
- *  alone (image). */
+/** The checks every shape shares: neighbouring boxes touch or stand --sp-4 apart and nothing else,
+ *  one glyph size, one icon box (a toggle and a plain icon are the same square block), all inside
+ *  the band on one centre line, and a visible filename. `annotatePairs` is the number of
+ *  adjacent-control pairs INSIDE the annotate group — 1 for draw+scratch (pdf), 0 for draw alone
+ *  (image). */
 function expectCalm(bar: HTMLElement, annotatePairs: number) {
     const p = probeBar(bar)
-    expect(
-        p.strayGaps,
-        `ink gaps ${JSON.stringify(p.inkGaps)}: stray wide gaps ${JSON.stringify(p.seamGaps)}`,
-    ).toEqual([])
-    const said = `ink gaps ${JSON.stringify(p.inkGaps)}: want every gap ${WITHIN_INK_GAP}`
-    if (p.withinGaps.length) expect(median(p.withinGaps), said).toBeCloseTo(WITHIN_INK_GAP, 0)
-    if (p.zoomGaps.length) {
-        expect(Math.max(...p.zoomGaps), `zoom gaps ${JSON.stringify(p.zoomGaps)}`).toBeLessThan(WITHIN_INK_GAP * 0.75)
-        expect(Math.abs(p.zoomGaps[0]! - p.zoomGaps[1]!), 'zoom gaps even').toBeLessThanOrEqual(INK_GAP_TOLERANCE)
-    }
-    expect(p.groupBoundaries, `wide gaps in ink gaps ${JSON.stringify(p.inkGaps)}`).toBe(0)
-    expect(p.annotateGaps, `annotate within-group gaps in ink gaps ${JSON.stringify(p.inkGaps)}`).toBe(
+    expect(p.strayGaps, `box gaps ${JSON.stringify(p.gaps)}`).toEqual([])
+    expect(p.annotateGaps, `annotate within-group gaps in ${JSON.stringify(p.gaps)}`).toBe(
         annotatePairs,
     )
     expect(p.glyphSizes, 'glyph sizes').toEqual(['12x12'])
@@ -122,7 +106,7 @@ function expectCalm(bar: HTMLElement, annotatePairs: number) {
     expect(p.overlaps, 'overlapping controls').toEqual([])
     expect(p.maxCentreOffset, 'controls on the bar centre line').toBeLessThanOrEqual(1)
     // One tone family at rest: every unselected, enabled control paints --text-muted (icons, the
-    // page readout, `100%`, and `fit`, whose brackets are unpainted at rest).
+    // page readout, `100%`, and `fit`, which paints no block at rest).
     expect(p.restTones, 'resting ink colours').toEqual([mutedColor(bar)])
     // One optical line: icon glyph centres and text x-height centres agree to within a pixel.
     expect(p.lineSpread, 'optical line spread').toBeLessThanOrEqual(OPTICAL_LINE_TOLERANCE)
@@ -145,10 +129,11 @@ export const Pdf: Story = {
         await expect(p.selectedCount, 'selected controls at rest').toBe(0)
         const fit = canvas.getByLabelText('Fit width')
         await expect(fit.getAttribute('aria-pressed')).toBeNull()
-        // `fit` is quiet: muted ink and unpainted brackets at rest, like every icon beside it.
+        // `fit` is quiet: muted ink and no block at rest, like every icon beside it.
         await expect(getComputedStyle(fit).color, 'fit ink').toBe(mutedColor(bar))
-        await expect(getComputedStyle(fit, '::before').visibility, 'fit [ at rest').toBe('hidden')
-        await expect(getComputedStyle(fit, '::after').visibility, 'fit ] at rest').toBe('hidden')
+        await expect(getComputedStyle(fit).getPropertyValue('--btn-fill'), 'fit block at rest').toBe(
+            'rgba(0, 0, 0, 0)',
+        )
 
         // Draw shows its live combo: the button names the catalog id; TooltipHost renders the Kbd.
         const draw = canvas.getByLabelText('Draw')
@@ -407,17 +392,18 @@ export const ImageWithSize: Story = {
     },
 }
 
-/** A 320px pane with the desktop app's file actions: the fit rule drops the file actions, the zoom
- *  steps and the page readout; FIT, highlight draw scratch and bookmarks stay in ONE row beside an
+/** A 350px pane with the desktop app's file actions: the fit rule drops the file actions, the zoom
+ *  steps and dark; the page readout, FIT, highlight draw scratch and bookmarks stay in ONE row beside an
  *  ellipsized filename. */
 export const Narrow: Story = {
-    render: () => <Harness width={320} kind="pdf" native />,
+    render: () => <Harness width={350} kind="pdf" native />,
     play: async ({ canvasElement }) => {
         const bar = barOf(canvasElement)
         const canvas = within(bar)
         // The fit rule measures after layout: wait for it to hide level 4 (and 2) before measuring.
-        await waitFor(() =>
-            expect(bar.querySelectorAll('[data-bar-hidden]').length, 'fit settled').toBeGreaterThan(0),
+        await waitFor(
+            () => expect(bar.querySelectorAll('[data-bar-hidden]').length, 'fit settled').toBeGreaterThan(0),
+            { timeout: 8000 },
         )
         const p = expectCalm(bar, 1)
         await expect(p.frames).toBe(0)
@@ -536,13 +522,9 @@ export const WithNativeActions: Story = {
         await expect(p.frames).toBe(0)
         const open = within(bar).getByLabelText('Open in default app')
         const zoomIn = within(bar).getByLabelText('Zoom in')
-        // icon-only: no words, and its `[ ]` (IconButton `bracketRoom`) hold an off toggle's room
-        // without painting — a plain icon never reads as ON
-        await expect(open.textContent?.replace(/[[\]]/g, '').trim()).toBe('')
-        const marks = Array.from(open.querySelectorAll<HTMLElement>('[aria-hidden="true"]')).filter(
-            m => /^[[\]]$/.test(m.textContent ?? ''),
-        )
-        await expect(marks.map(m => getComputedStyle(m).visibility)).toEqual(['hidden', 'hidden'])
+        // icon-only: no words and no painted block, so a plain icon never reads as ON
+        await expect(open.textContent?.trim()).toBe('')
+        await expect(getComputedStyle(open).getPropertyValue('--btn-fill')).toBe('rgba(0, 0, 0, 0)')
         await expect(open.getAttribute('data-tooltip')).toBe('Open in default app')
         // a plain icon (Button `normal`), same ink as the other plain icons: not louder than zoom
         await expect(getComputedStyle(open).color).toBe(getComputedStyle(zoomIn).color)

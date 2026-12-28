@@ -85,8 +85,9 @@
 }
 .actions {
     flex: none;
-    /* Puts the last icon's centre under the composer's send icon. */
-    margin-right: var(--sp-2);
+    /* Puts the last icon's centre under the composer's send icon: the message box's right
+       padding and its line (ui/MessageBox.module.css). */
+    margin-right: calc(var(--sp-3) + 1px);
 }
 /* The `//` separator, before the second and later words only. One character cell each side, the same
    spacing as a typed ` // ` (the header's readouts, a reply's `2 turns // $0.03`). */
@@ -151,4 +152,8 @@
 .row.disabled [data-kind],
 .row.disabled .mode-select--armed {
     color: var(--faint);
+}
+/* an inert row paints no button block either, on or off */
+.row.disabled [data-kind] {
+    --btn-fill: transparent;
 }

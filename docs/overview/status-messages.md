@@ -133,7 +133,7 @@ The status bar renders the `statusBar:` list in `.settings`. With no `statusBar:
 | an inbox icon and a count | Daemon inbox pages awaiting review; present at zero while the daemon is on, with a gold dot when something waits. Click it to open the inbox. Hidden when the daemon is off. |
 | `daemon: off`, `daemon: not running`, `daemon: idle` or `daemon: working` | The daemon's state: turned off in `.settings`, enabled but the service is not up, idle, or running a cron or an inbox page. |
 
-A `statusBar:` list can also hold templated text, query counts and `run:` shell segments. A `run:` command a vault asks for does not execute until you approve it on this machine: until then the bar shows the truncated command as an `[ allow ]` prompt, and clicking it opens the trust dialog. See [status bar and home page](../settings/status-bar.md).
+A `statusBar:` list can also hold templated text, query counts and `run:` shell segments. A `run:` command a vault asks for does not execute until you approve it on this machine: until then the bar shows the truncated command as an `allow` prompt, and clicking it opens the trust dialog. See [status bar and home page](../settings/status-bar.md).
 
 ## What is running
 

@@ -26,6 +26,8 @@
  *   bun bench/affected.ts --files a.tsx,b.css   # an explicit list (testing, or a scripted caller)
  *   bun bench/affected.ts --prefixes            # emit --story prefixes, one per line. An empty line
  *                                                 is every story, no output at all is none
+ *   bun bench/affected.ts --themed              # print `themed` when the diff can move the geometry
+ *                                                 of a theme other than the one a story opens in
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { join, dirname, basename } from 'node:path'
@@ -91,6 +93,13 @@ for (const f of changed) {
     else files.push(f)
 }
 const appFiles = files.filter(f => f.startsWith('app/src/'))
+
+/** A theme, a token or a `ui/` primitive reaches every theme: bench/themeLayout.ts draws them all. */
+const THEMED = /^(core\/src\/theme\/|app\/src\/(ui\/|global\.css$|themes\.ts$|settingsCssVars\.ts$|customThemes\.ts$))/
+if (has('themed')) {
+    if (files.some(f => THEMED.test(f) && !/\.test\./.test(f))) console.log('themed')
+    process.exit(0)
+}
 
 /** Files whose reach is the entire catalogue. Scoping a global stylesheet or the token source to a
  *  subset would produce a green run that proves nothing. */

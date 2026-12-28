@@ -145,9 +145,8 @@ const Config: Component<{ session: ChatControlsView }> = props => {
 }
 
 /** The row's commands, icons only (DESIGN.md "A view bar stays short"), in one `IconBar` at the row's
- *  trailing edge under the composer's send button. The toggles (history, private) bracket while on;
- *  the one-shot commands reserve the same bracket room (`bracketRoom`), so every icon keeps one
- *  pitch whatever is on. */
+ *  trailing edge under the composer's send button. The toggles (history, private) tint their square
+ *  blocks while on; every icon is one block wide, so the pitch holds whatever is on. */
 const Actions: Component<{
     session: ChatControlsView
 }> = props => {
@@ -197,7 +196,6 @@ const Actions: Component<{
             <IconButton
                 icon="Plus"
                 label="new chat"
-                bracketRoom
                 data-testid="chat-new"
                 title="New chat"
                 onClick={props.session.startNewChat}

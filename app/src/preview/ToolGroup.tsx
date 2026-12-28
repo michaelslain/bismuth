@@ -1,11 +1,11 @@
 // app/src/preview/ToolGroup.tsx
 // One run of icons in the reading bar (preview/ReadingTools): the unit that leaves a narrow bar as
-// one. Tag it `data-bar-drop="N"` + `data-bar-menu-label` to let ui/ViewBar move it into `[≡]`.
+// one. Tag it `data-bar-drop="N"` + `data-bar-menu-label` to let ui/ViewBar move it into `≡`.
 import type { Component, JSX } from 'solid-js'
 import styles from './ToolGroup.module.css'
 
 export type ToolGroupProps = {
-    /** The run is words (`transcribe 3 pages`), which bring no bracket room of their own. */
+    /** The run is words (`transcribe 3 pages`): they drop onto the icons' centre line. */
     words?: boolean
     className?: string
     'data-testid'?: string

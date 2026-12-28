@@ -134,8 +134,8 @@ export const Pinned: Story = {
     },
 }
 
-/** Active AND pinned — the rail's one bracket mark wraps the row icon, and the pin glyph is bare
- *  (no brackets of its own, no `aria-pressed`). */
+/** Active AND pinned — the row is the filled one (accent ink), and the pin glyph is a plain icon
+ *  (no `aria-pressed`). */
 export const ActivePinned: Story = {
     render: () => (
         <Wrap>
@@ -147,11 +147,9 @@ export const ActivePinned: Story = {
         const pin = c.getByRole('button', { name: 'Unpin tab' })
         await waitFor(() => expect(getComputedStyle(pin).opacity).toBe('1'))
         expect(pin.hasAttribute('aria-pressed')).toBe(false)
-        const marks = Array.from(
-            canvasElement.querySelectorAll('[aria-hidden="true"]'),
-        ).filter(e => e.textContent === '[' || e.textContent === ']')
-        expect(marks.map(e => e.textContent)).toEqual(['[', ']'])
-        expect(pin.querySelector('[aria-hidden="true"]')?.textContent).not.toBe('[')
+        const row = pin.closest<HTMLElement>('[data-tab-chip]')!
+        expect(getComputedStyle(row).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
+        expect(canvasElement.textContent).not.toMatch(/[[\]]/)
     },
 }
 
@@ -235,7 +233,7 @@ export const DefaultLeft: Story = {
     ),
 }
 
-/** Active row on a left rail — brackets still hang outside the icon axis. */
+/** Active row on a left rail: the fill spans the row, the icon stays on its axis. */
 export const ActiveLeft: Story = {
     render: () => (
         <Wrap side="left">

@@ -12,15 +12,18 @@ import {
     DEFAULT_CODE_SCALE,
     DEFAULT_PROSE_SCALE,
     DEFAULT_ACCENT_PALETTE,
+    DEFAULTS,
     type Settings,
 } from './settings'
-import { resolveAppearance, semanticTokens, shadowTokens } from './themes'
+import { lookOf, resolveAppearance, semanticTokens, shadowTokens } from './themes'
 import { refreshAsciiGlyphTiles } from './ui/ascii/asciiGlyphTiles'
-import { overridePx, overrideVars } from './effectiveTokens'
+import { overridePx, overrideVars, tokenOverride } from './effectiveTokens'
 import { customThemeOverrides } from './customThemes'
 import { bumpThemeEpoch } from './themeEpoch'
-import { DESIGN_TOKENS } from '../../core/src/theme/designTokens'
-import { rowPx, textScale, textSizeOf } from '../../core/src/theme/textSize'
+import { cssValue, DESIGN_TOKENS } from '../../core/src/theme/designTokens'
+import { fontsOf, namedFaces } from '../../core/src/theme/fontFamilies'
+import type { ThemeLook } from '../../core/src/theme/looks'
+import { linkedSize, rowPx, textScale, textSizeOf } from '../../core/src/theme/textSize'
 
 /** Type-scale tokens that are intro art, so `textSize` leaves them alone. */
 const ART_SIZES = new Set(['fs-hero', 'fs-hero-xl', 'fs-wordmark-display'])
@@ -43,6 +46,53 @@ function textSizeVars(s: Settings): Record<string, string> {
     return { ...Object.fromEntries(sizes), '--row-h': `${rowPx(percent)}px` }
 }
 
+/** The width of a letter of every mono face, in em. */
+const CELL_EM = 0.62
+
+/** The sizes a theme on another cell brings, at `appearance.textSize`. A size the person set for
+ *  themselves, or the scale of a prose font of their own, stays theirs. */
+function lookSizeVars(s: Settings, look: ThemeLook, ownProse: boolean): Record<string, string> {
+    if (!look.sizes) return {}
+    const percent = textSizeOf(s.appearance)
+    const scale = textScale(percent)
+    const kept = new Set<string>()
+    if (s.appearance.editorFontSize !== linkedSize('editorFontSize', percent)) kept.add('editor-font-size')
+    if (s.appearance.uiFontSize !== linkedSize('uiFontSize', percent)) kept.add('fs-ui')
+    if (s.editor.lineHeight !== DEFAULTS.editor.lineHeight) kept.add('prose-line-height')
+    if (!ownProse) for (const k of ['prose-scale', 'code-scale', 'fs-ui-prose']) kept.add(k)
+    const out: Record<string, string> = {}
+    for (const [key, value] of Object.entries(look.sizes)) {
+        if (kept.has(key)) continue
+        const px = overridePx(value)
+        const grows = scale !== 1 && px !== undefined
+        const sized =
+            grows && /^(row-h|h-.*|lh-h\d)$/.test(key) ? `${Math.round(px * scale)}px`
+            : grows && /^(fs-|editor-font-size|cell-w)/.test(key) ? `${Math.round(px * scale * 100) / 100}px`
+            : cssValue(key, value)
+        out[`--${key}`] = sized
+    }
+    // a cell stays one letter wide under an interface size of the person's own
+    const own = overridePx(tokenOverride(s, customThemeOverrides(), 'fs-ui')) ?? (kept.has('fs-ui') ? s.appearance.uiFontSize : undefined)
+    if (own !== undefined && out['--cell-w']) out['--cell-w'] = `${Math.round(own * CELL_EM * 100) / 100}px`
+    floorHeadings(out, s)
+    return out
+}
+
+/** A theme's heading size is never under the prose it heads, nor its line under its letters: with a
+ *  large editor font or a heading size of the person's own, both grow. */
+function floorHeadings(out: Record<string, string>, s: Settings): void {
+    const set = (key: string) => overridePx(tokenOverride(s, customThemeOverrides(), key))
+    const prose = set('editor-font-size') ?? overridePx(out['--editor-font-size']) ?? s.appearance.editorFontSize
+    for (const level of [1, 2]) {
+        const size = overridePx(out[`--fs-h${level}`])
+        const line = overridePx(out[`--lh-h${level}`])
+        if (size === undefined || line === undefined) continue
+        const fs = Math.max(size, prose)
+        out[`--fs-h${level}`] = `${fs}px`
+        out[`--lh-h${level}`] = `${Math.max(line, Math.round((set(`fs-h${level}`) ?? fs) * 1.08))}px`
+    }
+}
+
 /** Pure: the full `{ "--var": "value" }` map for the given settings. DOM-free + testable.
  *  The color tokens (--bg/--fg/--border/--panel/--text-muted/surfaces/etc.) all come from
  *  the selected Bismuth theme (app/src/themes.ts), which carries the full base palette —
@@ -50,6 +100,8 @@ function textSizeVars(s: Settings): Record<string, string> {
  *  app + graph share one source of color. global.css's tokens section :root keeps only literal first-paint fallbacks. */
 export function settingsToCssVars(s: Settings): Record<string, string> {
     const a = resolveAppearance(s.appearance)
+    const look = lookOf(s.appearance.theme)
+    const fonts = fontsOf(s.appearance, look)
     const palette = a.accentPalette?.length
         ? a.accentPalette
         : DEFAULT_ACCENT_PALETTE
@@ -61,16 +113,10 @@ export function settingsToCssVars(s: Settings): Record<string, string> {
     const light = !!a.isLight
     const mix = (a1: string, p: number, a2: string) =>
         `color-mix(in srgb, ${a1} ${p}%, ${a2})`
-    // Graph ramp anchors reused as the design's named chrome accents (teal→blue→violet)
+    // Graph ramp anchors reused as the design's named chrome accents (green, blue, violet)
     // and the iridescent gradient — sourced from the palette so they re-tint per theme.
-    // accentPalette is ordered [rose, violet, blue, teal, green] (tokens.ts's own comment
-    // on THEMES, verified against every theme's literal array) — so teal is index 3 and
-    // violet is index 1, NOT the 0/3 this used to read (visual-unification audit §2.2/§4.7:
-    // that swap fed teal a rose hex and violet a teal hex the moment a theme omitted its
-    // explicit categoryTeal/categoryViolet field; masked today because all four shipped
-    // themes set every category* explicitly, so this fix changes no current rendering,
-    // only the fallback a future theme would get). blue was already correct at index 2.
-    const teal = palette[3] ?? palette[2] ?? a.accent
+    // accentPalette is ordered [pink, violet, blue, gold, green].
+    const teal = palette[4] ?? palette[2] ?? a.accent
     const blue = palette[2] ?? palette[1] ?? a.accent
     const violet = palette[1] ?? palette[0] ?? a.accent
     // Semantic status colors + the flat elevation shadow color, tuned per light/dark (source of
@@ -179,9 +225,9 @@ export function settingsToCssVars(s: Settings): Record<string, string> {
         '--term-bg': a.termBg ?? (light ? '#2B2740' : '#08090E'),
         '--term-fg': a.termFg ?? (light ? '#E3DEF2' : '#C7CCE0'),
         // Bases offline map surfaces.
-        '--map-sea': a.surface2,
-        '--map-land': a.surface,
-        '--map-coast': mix(a.accent, 45, a.surface),
+        '--map-sea': 'var(--bg)',
+        '--map-land': 'var(--surface-2)',
+        '--map-coast': 'var(--border)',
         '--accent-purple': accentPurple,
         // Accent tint background (selected tab / row) + text color on a solid accent fill.
         '--accent-soft':
@@ -199,15 +245,8 @@ export function settingsToCssVars(s: Settings): Record<string, string> {
         '--teal': a.categoryTeal ?? teal,
         '--blue': a.categoryBlue ?? blue,
         '--violet': a.categoryViolet ?? violet,
-        '--grad': (() => {
-            const g0 = palette[0] ?? a.accent,
-                g1 = palette[1] ?? a.accent,
-                g2 = palette[2] ?? a.accent
-            const g3 = palette[3] ?? a.accent,
-                g4 = palette[4] ?? a.accent
-            const gold = a.categoryGold ?? palette[4] ?? palette[3] ?? a.accent
-            return `linear-gradient(120deg, ${g0}, ${g1}, ${g2}, ${g3}, ${g4}, ${gold})`
-        })(),
+        // Along the line of the text, so the end of one round meets the start of the next at any height.
+        '--grad': `linear-gradient(90deg, ${(a.rainbow ?? [...palette, palette[0] ?? a.accent]).join(', ')})`,
         // Graph ramp exposed positionally for canvas/legend/tag consumers.
         '--graph-0': palette[0] ?? a.accent,
         '--graph-1': palette[1] ?? a.accent,
@@ -219,10 +258,8 @@ export function settingsToCssVars(s: Settings): Record<string, string> {
         // category that stores one of these tokens auto-recolors when the theme changes (only
         // custom hex colours stay fixed). A theme may still pin a specific hue via ColorTokens;
         // otherwise every swatch comes straight from the palette, for dark and light alike.
-        // green = index 4, rose = index 0 (see the accentPalette order note above the
-        // teal/blue/violet consts) — this used to read palette[1]/palette[3] (violet/teal).
         '--green': a.categoryGreen ?? palette[4] ?? palette[3] ?? a.accent,
-        '--gold': a.categoryGold ?? palette[4] ?? palette[3] ?? a.accent,
+        '--gold': a.categoryGold ?? palette[3] ?? a.accent,
         '--rose': a.categoryRose ?? palette[0] ?? a.accent,
         // Semantic status colors (SEMANTIC — distinct from the categorical --green/--rose above).
         // Destructive/success/caution affordances everywhere read these; light themes get their
@@ -240,19 +277,18 @@ export function settingsToCssVars(s: Settings): Record<string, string> {
         // ShadowTokens.hard's doc comment in core/src/theme/tokens.ts for why it isn't
         // just a fifth blurred shadow.
         '--shadow-hard': shadow.hard,
-        '--ui-font-stack':
-            FONT_STACKS[s.appearance.uiFont] ?? FONT_STACKS['Monaspace Xenon'],
-        '--prose-font':
-            FONT_STACKS[s.appearance.proseFont] ?? FONT_STACKS['Libron'],
-        '--prose-scale': String(
-            PROSE_SCALES[s.appearance.proseFont] ?? DEFAULT_PROSE_SCALE,
-        ),
-        '--code-scale': String(
-            CODE_SCALES[s.appearance.proseFont] ?? DEFAULT_CODE_SCALE,
-        ),
+        '--ui-font-stack': FONT_STACKS[fonts.ui]!,
+        '--prose-font': FONT_STACKS[fonts.prose]!,
+        '--heading-font': FONT_STACKS[fonts.heading]!,
+        '--math-font': fonts.math ? namedFaces(FONT_STACKS[fonts.math]!) : 'KaTeX_Main',
+        '--prose-scale': String(PROSE_SCALES[fonts.prose] ?? DEFAULT_PROSE_SCALE),
+        '--code-scale': String(CODE_SCALES[fonts.prose] ?? DEFAULT_CODE_SCALE),
+        '--ascii-line': look.lines,
+        '--ascii-repeat': look.lines === 'joined' ? 'stretch' : 'round',
         '--editor-font-size': s.appearance.editorFontSize + 'px',
         '--icon': s.appearance.iconSize + 'px',
-        '--sidebar-width': s.appearance.sidebarWidth + 'px',
+        // On squared paper the sidebar's edge falls on a line.
+        '--sidebar-width': (look.paper === 'grid' ? Math.round(s.appearance.sidebarWidth / 16) * 16 : s.appearance.sidebarWidth) + 'px',
         '--sidebar-graph-height': s.appearance.sidebarGraphHeight + 'px',
         '--tab-rail-width': s.appearance.tabRailWidth + 'px',
         '--fs-ui': s.appearance.uiFontSize + 'px',
@@ -270,6 +306,7 @@ export function settingsToCssVars(s: Settings): Record<string, string> {
         '--kanban-col-max': s.ui.kanbanColumnMaxWidth + 'px',
         '--map-min-height': s.ui.mapMinHeight + 'px',
         ...textSizeVars(s),
+        ...lookSizeVars(s, look, fonts.prose === look.proseFont),
         // Registry overrides (settings tokens > the theme's own), over everything above.
         ...overrideVars(s, customThemeOverrides()),
     }
@@ -283,6 +320,29 @@ let applied: Set<string> | null = null
 /** Forget the applied key set (test seam). */
 export function resetAppliedCssVars(): void {
     applied = null
+}
+
+/** The attributes on the root that stylesheets switch on, read from the projected values:
+ *  `data-math="own"` where equations have letters of their own (global.css), and `data-headings`
+ *  saying whether headings have their own `face` and their own `sized` ramp (ui/Heading). */
+export function rootSwitches(vars: Record<string, string>): { math?: string; headings?: string } {
+    const math = vars['--math-font']
+    const headings = [
+        vars['--heading-font'] !== vars['--prose-font'] && 'face',
+        '--fs-h1' in vars && 'sized',
+    ].filter(Boolean)
+    return {
+        math: math && math !== 'KaTeX_Main' ? 'own' : undefined,
+        headings: headings.length ? headings.join(' ') : undefined,
+    }
+}
+
+function setRootSwitches(vars: Record<string, string>): void {
+    const root = document.documentElement
+    for (const [name, value] of Object.entries(rootSwitches(vars))) {
+        if (value === undefined) root.removeAttribute?.(`data-${name}`)
+        else root.setAttribute?.(`data-${name}`, value)
+    }
 }
 
 /** Apply a precomputed `{ "--var": "value" }` map to the document root, removing any key the
@@ -302,6 +362,7 @@ export function setCssVars(vars: Record<string, string>): void {
     for (const k of applied) if (!(k in vars)) style.removeProperty(k)
     applied = new Set(Object.keys(vars))
     for (const [k, v] of Object.entries(vars)) style.setProperty(k, v)
+    setRootSwitches(vars)
     // color-scheme: native form controls + scrollbars follow the theme's light/dark
     const scheme = vars['--color-scheme']
     if (scheme) style.colorScheme = scheme

@@ -14,7 +14,7 @@ const tag = Decoration.mark({ class: 'cm-tag' })
 // `.bismuth-word`).
 const bismuthWord = Decoration.mark({ class: 'cm-bismuth' })
 
-/** Tint body `#tag` spans (incl. the leading `#`) in --teal. A tag is `#` at
+/** Tint body `#tag` spans (incl. the leading `#`) in the accent. A tag is `#` at
  *  start-of-line or after whitespace + a name by core's TAG_NAME_SRC (holds a letter, so `#42`
  *  stays plain). The
  *  mark only colors text and hides nothing, so the cursor-line reveal stays consistent

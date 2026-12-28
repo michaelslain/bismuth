@@ -26,7 +26,7 @@ export function popoverWidth(paneWidth: number): number {
 export const QUICK_ASK_INSTRUCTION =
     'quick ask from the editor — answer in a few short lines. do not edit, create or delete any file until the user presses apply; when you suggest a change to the note, say exactly what you would change.'
 
-/** The wire text `[ apply ]` sends. */
+/** The wire text `apply` sends. */
 export function applyMessage(notePath: string): string {
     return `apply the change you suggested to ${notePath} — edit the file directly, then reply with one line saying what changed`
 }

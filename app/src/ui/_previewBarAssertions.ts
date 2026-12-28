@@ -53,38 +53,10 @@ export function accentColor(el: HTMLElement): string {
     return c
 }
 
-/** An icon-only button of the family. Keyed on Button's `data-kind` runtime hook, never on text:
- *  ui/IconBrackets draws an icon's `[` `]` as real aria-hidden spans, so an icon button's
- *  textContent is `[]` whether those brackets paint (ON) or only hold their room (off, `bracketRoom`). */
+/** An icon-only button of the family, keyed on Button's `data-kind` runtime hook. */
 const isIconButton = (el: HTMLElement) => el.tagName === 'BUTTON' && el.dataset.kind === 'icon'
 
-/** The visible extent of one control, the thing a person measures spacing against: an icon button's
- *  glyph (its `svg` — the `[ ]` room around it is not ink, and an ON toggle's painted brackets are
- *  measured as state, not as position: the bar's rhythm is glyph to glyph whatever is selected), a
- *  lone percentage's text (a Range over its text nodes), a text button's own box (Button pulls its
- *  bracket bearing in, so its box edge is its `[` / `]` ink edge). */
-export function inkRect(el: HTMLElement): DOMRect {
-    const svg = el.querySelector('svg')
-    if (svg && isIconButton(el)) {
-        // The svg BOX is wider than the painted glyph (a library icon keeps ~1.2px of air inside its
-        // 12px box each side, and each glyph a different amount), so a box-to-box gap reads short of
-        // what a person, or a screenshot's outermost non-background pixel columns, measures. The
-        // union of the drawn shapes' own boxes is the glyph's real horizontal extent.
-        const shapes = Array.from(
-            svg.querySelectorAll<SVGGraphicsElement>('path, circle, rect, line, polyline, polygon, ellipse'),
-        ).map(n => n.getBoundingClientRect()).filter(r => r.width > 0 || r.height > 0)
-        const box = svg.getBoundingClientRect()
-        if (!shapes.length) return box
-        const left = Math.min(...shapes.map(r => r.left))
-        const right = Math.max(...shapes.map(r => r.right))
-        return new DOMRect(left, box.top, right - left, box.height)
-    }
-    // A QUIET text button (`fit`) paints no brackets at rest (its `::before` is hidden), so its ink is the label alone.
-    if (el.tagName !== 'BUTTON' || getComputedStyle(el, '::before').visibility === 'hidden') return textRange(el).getBoundingClientRect()
-    return el.getBoundingClientRect()
-}
-
-/** A Range over the element's own text nodes (never its `::before`/`::after` brackets). */
+/** A Range over the element's own text nodes. */
 function textRange(el: HTMLElement): Range {
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
     let first: Text | null = null
@@ -129,50 +101,17 @@ export function opticalCentre(el: HTMLElement): number {
 /** Every control's optical centre must sit within this many px of every other's. */
 export const OPTICAL_LINE_TOLERANCE = 1
 
-/** An ink gap at or above this is a seam the bar must not have: every control sits one distance
- *  (~16.5px, ink to ink) from its neighbour, so a gap this wide is a stray wider gap. */
-export const SEAM_INK_GAP = 22
-
-/** Every ink gap must sit this close to the median gap. */
-export const INK_GAP_TOLERANCE = 1
-
-/** The bar's one design distance, ink to ink, between every pair of neighbouring controls. Not a
- *  whole pixel, because every icon's unpainted bracket room is ui/IconBrackets' recipe in em (~4.3px
- *  a side at the bar's 11.5px icon font): icon to icon is --bar-icon-gap (8) + two rooms, less the
- *  `.tools` ink inset. Measured from screenshot pixels (outermost non-background columns of each
- *  glyph or text run): 15.5-17.5, the same distance as the drawing dock. */
-export const WITHIN_INK_GAP = 16.5
-
-export const median = (xs: number[]) => {
-    const s = [...xs].sort((a, b) => a - b)
-    if (!s.length) return 0
-    const mid = (s.length - 1) / 2
-    return (s[Math.floor(mid)]! + s[Math.ceil(mid)]!) / 2
-}
+/** How far a gap between two boxes may sit from one of the bar's two allowed distances. */
+export const GAP_TOLERANCE = 1
 
 export type BarProbe = {
-    /** Horizontal distance between the BOXES of each pair of adjacent controls (diagnostic only —
-     *  the bar's rule is about ink, below). */
+    /** Horizontal distance between the BOXES of each pair of adjacent controls. */
     gaps: number[]
-    /** Horizontal distance between the visible ink of each pair of adjacent controls, the two inside
-     *  `‹ 100% ›` left out. */
-    inkGaps: number[]
-    /** Those two: want both the same, and under the bar's distance. */
-    zoomGaps: number[]
-    /** Ink gaps below SEAM_INK_GAP: every neighbour pair, when the bar is right. */
-    withinGaps: number[]
-    /** Ink gaps at or above SEAM_INK_GAP: stray wide gaps. Want none. */
-    seamGaps: number[]
-    /** Ink gaps farther than INK_GAP_TOLERANCE from their median. Want none. */
-    unevenWithin: number[]
-    /** Gaps the bar's rule rejects, as one list: uneven gaps and stray wide ones. Want []. */
+    /** Gaps the bar's rule rejects: neither touching (a group's square blocks) nor --sp-4 (between
+     *  groups). Want []. */
     strayGaps: number[]
-    /** Stray wide-gap count. Want 0. */
-    groupBoundaries: number
-    /** Adjacent-control pairs INSIDE the annotate group (highlight/draw/scratch) — found
-     *  structurally (painted buttons under `[data-testid="preview-annotate"]`, not by gap value: its internal
-     *  gap is the same as every other group's, so a pixel probe cannot tell it apart). 2 painted buttons -> 1 gap, 3 -> 2. Each one still has to land
-     *  among the within-group ink gaps, which `strayGaps` already enforces. */
+    /** Adjacent-control pairs INSIDE the annotate group (draw/scratch), found structurally (painted
+     *  buttons under `[data-testid="preview-annotate"]`): 2 painted buttons -> 1 gap, 3 -> 2. */
     annotateGaps: number
     /** Elements in the bar painting an accent border. DESIGN.md: "states are colour and weight,
      *  nothing drawn" — under the button family a selected control draws no border/frame, so this
@@ -214,26 +153,8 @@ export function probeBar(bar: HTMLElement): BarProbe {
     const items = barItems(bar)
     const rects = items.map(el => el.getBoundingClientRect())
     const gaps = rects.slice(1).map((r, i) => Math.round((r.left - rects[i]!.right) * 10) / 10)
-    const inks = items.map(inkRect)
-    const pairs = inks
-        .slice(1)
-        .map((r, i) => Math.round((r.left - inks[i]!.right) * 10) / 10)
-    // `‹ 100% ›` is one control drawn tight: its two inner gaps are not the bar's distance
-    const inSteps = items.map(el => el.closest('[data-testid="pdf-zoom-steps"]'))
-    const tight = (i: number) => !!inSteps[i] && inSteps[i] === inSteps[i + 1]
-    const inkGaps = pairs.filter((_, i) => !tight(i))
-    const zoomGaps = pairs.filter((_, i) => tight(i))
-    const withinGaps = inkGaps.filter(g => g < SEAM_INK_GAP)
-    const seamGaps = inkGaps.filter(g => g >= SEAM_INK_GAP)
-    const uneven = (xs: number[]) => {
-        const m = median(xs)
-        return xs.filter(g => Math.abs(g - m) > INK_GAP_TOLERANCE)
-    }
-    const unevenWithin = uneven(withinGaps)
-    const strayGaps = [
-        ...unevenWithin,
-        ...seamGaps,
-    ]
+    const block = tokenPx(bar, '--sp-4')
+    const strayGaps = gaps.filter(g => Math.abs(g) > GAP_TOLERANCE && Math.abs(g - block) > GAP_TOLERANCE)
     const accent = accentColor(bar)
     const frames = Array.from(bar.querySelectorAll<HTMLElement>('*')).filter(el => {
         if (!painted(el)) return false
@@ -316,13 +237,7 @@ export function probeBar(bar: HTMLElement): BarProbe {
         restTones,
         lineSpread,
         gaps,
-        inkGaps,
-        zoomGaps,
-        withinGaps,
-        seamGaps,
-        unevenWithin,
         strayGaps,
-        groupBoundaries: seamGaps.length,
         annotateGaps: Math.max(0, annotateButtons.length - 1),
         frames,
         selectedCount,

@@ -76,7 +76,7 @@ export const Order: Story = {
         const bar = canvasElement.querySelector<HTMLElement>('[data-viewbar]')!
         await expect(names(bar)).toEqual(['Draw', 'Scratch paper', ...SHARED])
         const p = probeBar(bar)
-        await expect(p.strayGaps, `ink gaps ${JSON.stringify(p.inkGaps)}`).toEqual([])
+        await expect(p.strayGaps, `box gaps ${JSON.stringify(p.gaps)}`).toEqual([])
     },
 }
 

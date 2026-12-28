@@ -34,10 +34,16 @@
 .wordmark--body .caret {
   text-box: trim-both cap alphabetic;
 }
-/* The trimmed box ends at the baseline, cap-height (0.73em) below its top: where Sheen's mask text
-   has to sit, snapped down to a whole px like the line box. */
+/* The trimmed box ends at the baseline, one cap height below its top, in whichever font the theme
+   sets: where Sheen's mask text has to sit, snapped down to a whole px like the line box. A letter
+   taller than a capital (Courier's b) reaches over the box's top, so the sheen bleeds past it. */
 .wordmark--body .word {
-  --sheen-baseline: round(down, 0.73em, 1px);
+  --sheen-baseline: round(down, 1cap, 1px);
+  --sheen-bleed: 4px;
+}
+/* The dot of some faces' i rises over the line box, so the hero sheen bleeds past it too. */
+.wordmark--hero .word {
+  --sheen-bleed: 0.15em;
 }
 .wordmark--hero {
   --wordmark-size: var(--fs-wordmark-display);

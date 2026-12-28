@@ -21,8 +21,7 @@
     flex: 1;
     min-width: 0;
 }
-/* Sibling bracket buttons: --bar-icon-gap is the ink-to-ink distance the button family is built
-   around (a plain `gap: var(--sp-3)` left the brackets touching — see Button.module.css). */
+/* Sibling worded buttons stand --bar-icon-gap apart. */
 .buttons {
     display: flex;
     align-items: center;

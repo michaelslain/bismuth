@@ -15,7 +15,7 @@ describe('inksFromStyle', () => {
                 '--border': '#cccccc',
                 '--surface-1': '#eeeeee',
                 '--surface-2': '#dddddd',
-                '--teal': '#008080',
+                '--green': '#008080',
                 '--color-scheme': 'light',
                 '--ui-font-stack': "'Mono', monospace",
                 '--code-font-size': '11.5px',
@@ -64,7 +64,7 @@ describe('inksFromPalette', () => {
         })
         expect(i.dark).toBe(false)
         expect(i.surface).toBe('#f5f5f5')
-        expect(i.ramp[5]).toBe('#ff00aa')
+        expect(i.ramp[4]).toBe('#ff00aa')
         expect(i.font).toBe('Mono')
     })
 })

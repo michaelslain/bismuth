@@ -1,9 +1,9 @@
 // app/src/ui/statusColors.ts
-// The colour of each known status word (Reading/Doing=teal, To Read/Todo=blue, Finished=green,
+// The colour of each known status word (Reading/Doing=gold, To Read/Todo=blue, Finished=green,
 // Abandoned=rose). Apart from StatusDot so code that draws nothing (a group's colour, an export run
 // by the CLI) can read it without loading a component.
 export const STATUS_COLOR: Record<string, string> = {
-    reading: 'var(--teal)',
+    reading: 'var(--gold)',
     'to read': 'var(--blue)',
     toread: 'var(--blue)',
     finished: 'var(--green)',
@@ -12,10 +12,10 @@ export const STATUS_COLOR: Record<string, string> = {
     abandoned: 'var(--rose)',
     dropped: 'var(--rose)',
     // Task-style statuses: the same two hues as their reading-list twins (todo = not started =
-    // blue like "to read"; doing / in progress = underway = teal like "reading").
+    // blue like "to read"; doing / in progress = underway = gold like "reading").
     todo: 'var(--blue)',
-    doing: 'var(--teal)',
-    'in progress': 'var(--teal)',
+    doing: 'var(--gold)',
+    'in progress': 'var(--gold)',
 }
 
 /** The colour of a status name in any case, or undefined for a word that is no status. */

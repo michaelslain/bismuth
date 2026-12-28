@@ -17,7 +17,10 @@ import { dismissToast, pushToast, pushFailureToast } from '../ui/toastStore'
 import { matchesKeybinding } from '../keybindings'
 import { claimNativeDrop } from '../nativeDropRouting'
 import { pointInDropRect, type NativeDragDetail } from '../nativeDrop'
+import { customThemeOverrides } from '../customThemes'
+import { proseFamily } from '../effectiveTokens'
 import { FONT_STACKS, settings, setSettings } from '../settings'
+import { lookOf } from '../themes'
 import { acquireAnnotationStore, flushAnnotationStore, retireAnnotationStore, storeEpoch, whenReady } from '../preview/sharedAnnotationStore'
 import ReadingPlace from '../preview/ReadingPlace'
 import ReadingTools from '../preview/ReadingTools'
@@ -123,7 +126,7 @@ export type BookViewProps = {
     ownsRows: boolean
     onChange: () => void
     onBarSlots: (slots: ViewBarSlots | undefined) => void
-    /** The bar's add-pages button and the empty state's `[ + pages ]`. Unset until intake is wired. */
+    /** The bar's add-pages button and the empty state's `+ pages`. Unset until intake is wired. */
     onAddPages?: () => void
     /** The transcription controller; a story hands in one over a fake job client. Unset: the view makes its own. */
     transcription?: TranscriptionController
@@ -544,8 +547,8 @@ const BookView: Component<BookViewProps> = props => {
             )
         })
     })
-    /** Text mode's face: the prose font the notes are set in (`appearance.proseFont`). */
-    const family = () => FONT_STACKS[settings.appearance.proseFont] ?? FONT_STACKS['Libron'] ?? TEXT_FONT_FAMILY
+    /** Text mode's face: the prose font the notes are set in. */
+    const family = () => FONT_STACKS[proseFamily(settings, customThemeOverrides(), lookOf(settings.appearance.theme))] ?? TEXT_FONT_FAMILY
 
     const chooseLayout = (next: BookLayout) => {
         setRequested(next)
@@ -1136,7 +1139,7 @@ const BookView: Component<BookViewProps> = props => {
                 if (readAfterSaves.delete(file)) void loadTranscript(file)
             })
     }
-    /** `[ looks right ]` on a check: it goes from the page at once, then from the companion. */
+    /** `looks right` on a check: it goes from the page at once, then from the companion. */
     const approveCheck = (key: string, line: string) => {
         const l = leaves()[leafIndexOf(key)]
         if (!l) return
@@ -2351,7 +2354,7 @@ const BookView: Component<BookViewProps> = props => {
             </Show>
             <Show when={!props.files && !allEpub()}>
                 <ToolGroup data-bar-drop="4" data-bar-menu-label="add pages">
-                    <IconButton icon="Plus" bracketRoom label="add pages" onClick={addPages} />
+                    <IconButton icon="Plus" label="add pages" onClick={addPages} />
                 </ToolGroup>
             </Show>
             <Show when={canEditPages()}>

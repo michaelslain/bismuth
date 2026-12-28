@@ -20,8 +20,8 @@ export type PlaySoundButtonProps = {
  * The play button of a flashcard's sound. A second click restarts from the first sound; a change of
  * `sounds` (the card flipped to its answer) or unmounting (the card or the view left) stops what is
  * playing. A file that will not play ends the run with the app's failure toast. The button is in
- * its on state (brackets, `aria-pressed`) from the click until the last sound ends; an off toggle
- * reserves the bracket space, so its box is the same either way and the icons beside it never move.
+ * its on state (tinted, `aria-pressed`) from the click until the last sound ends; its box is the
+ * same either way, so the icons beside it never move.
  */
 const PlaySoundButton: Component<PlaySoundButtonProps> = props => {
     const [playing, setPlaying] = createSignal(false)

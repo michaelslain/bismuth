@@ -1,4 +1,5 @@
 import { test, expect } from 'bun:test'
+import { THEME_LOOKS } from '../../core/src/theme/looks'
 import {
     loadSettings,
     DEFAULTS,
@@ -33,8 +34,8 @@ test('loadSettings overlays stored values and keeps defaults for missing keys', 
     })
     const s = loadSettings(raw)
     expect(s.appearance.theme).toBe('rose-gold') // taken from storage
-    expect(s.appearance.uiFont).toBe('Monaspace Xenon') // default kept
-    expect(s.appearance.proseFont).toBe('Libron') // default kept
+    expect(s.appearance.uiFont).toBe('theme') // default kept
+    expect(s.appearance.proseFont).toBe('theme') // default kept
     expect(s.graph.spin).toBe(false) // taken from storage
     expect(s.appearance.editorFontSize).toBe(13.5) // default kept
 })
@@ -53,7 +54,8 @@ test('loadSettings ignores wrong-typed and unknown keys', () => {
 test("the headless export's prose mirrors match the default prose face", () => {
     // exportTheme.ts cannot import settings.ts (the cli binary compiles it), so it carries
     // literals — pinned here to their sources.
-    const face = DEFAULTS.appearance.proseFont
+    // the default theme's own face
+    const face = THEME_LOOKS.ink.proseFont
     expect(DEFAULT_PROSE_FONT).toBe(FONT_STACKS[face]!)
     expect(PROSE_SCALE).toBe(PROSE_SCALES[face]!)
     expect(CODE_SCALE).toBe(CODE_SCALES[face]!)

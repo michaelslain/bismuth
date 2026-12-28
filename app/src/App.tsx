@@ -353,7 +353,7 @@ const GHOST_MAX_W = 200
 // Top strip / platform titlebar (bismuth-design/ascii/README.md "Screens -> App shell"). macOS gets a
 // transparent Overlay titlebar (native traffic lights float over the strip, see lib.rs
 // build_main_window) — no typed window controls there. Windows/Linux run fully undecorated
-// (decorations(false)) and get typed `[-] [+] [x]` controls wired to the Tauri window API. A
+// (decorations(false)) and get typed `- + x` controls wired to the Tauri window API. A
 // static check (not a signal): the platform never changes mid-session.
 const IS_MAC_PLATFORM = isMacPlatform()
 
@@ -1561,7 +1561,7 @@ export default function App() {
                 ? EditorView.findFromDOM(active.closest<HTMLElement>('.cm-editor') ?? active)
                 : null
         // Only the note Editor provides notePathFacet; the chat composer, Bases fields and table
-        // cell editors are CodeMirror too, and `[ insert ]` must never write into those.
+        // cell editors are CodeMirror too, and `insert` must never write into those.
         const notePath = view?.state.facet(notePathFacet) ?? null
         if (view && view.hasFocus && notePath !== null) {
             openQuickAsk({
@@ -1580,7 +1580,7 @@ export default function App() {
             key: focusedContent(),
         })
     }
-    // `[ open in chat ]`: a chat continues in its own tab — the quick-ask popover's, under the same id.
+    // `open in chat`: a chat continues in its own tab — the quick-ask popover's, under the same id.
     // The tab is added before the popover lets go of the id, so the retained set never loses it
     // (no reconnect).
     const openChatInTab = (chatId: string) => {

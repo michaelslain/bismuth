@@ -1,15 +1,8 @@
 /* app/src/ui/ChipToggle.module.css — ChipToggle.tsx is the sole reader of the class below.
 
-   one-button Task 8: ChipToggle now composes ui/Button (`kind="text"`) instead of rendering its
-   own `<button>`, so the bracket glyphs, `--faint`/accent colouring and hover all come from
-   Button.module.css. This file no longer owns any of that look — no `.selected` rule, no
-   `.tone-<x>` rule (tone is Button's `accent` prop now, a `var(--<tone>)` token read by
-   `.btn--text.btn--selected`). chipToggleSpecificity.test.ts, which used to pin this file's own
-   selected/hover specificity (10d3966a), now asserts the delegation instead.
+   ChipToggle composes ui/Button (`kind="text"`), so the block, the muted/tinted colouring and the
+   hover all come from Button.module.css: no `.selected` or tone rule here (tone is Button's
+   `accent` prop). chipToggleSpecificity.test.ts pins the delegation.
 
-   The one rule left is layout, not look: a chip stays a single-line token, same as before this
-   task. `white-space` isn't one of the properties a class passed to a Button-family component may
-   not carry (border, fill, shadow, padding, size, transform, letter-spacing, colour — see the
-   one-button plan's Global Constraints), so it stays here rather than on Button, which has no
-   opinion on whether ITS caller's label wraps. */
+   The one rule left is layout, not look: a chip stays a single-line token. */
 .chip-toggle { white-space: nowrap; }

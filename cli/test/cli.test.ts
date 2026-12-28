@@ -914,6 +914,14 @@ test("`export --format html` sizes the leading by appearance.textSize unless the
     expect(lineHeightPxFromHtml(own)).toBe(38)
 })
 
+test("`export --format html` sets a note in the theme's own faces unless a font is picked", async () => {
+    const own = await exportNoteHtml(1.25, 'appearance:\n  theme: paper\n  proseFont: theme\n')
+    expect(own).toContain("font-family: 'Brygada 1918', Georgia, serif")
+    expect(own).toContain("'Anonymous Pro', ui-monospace, monospace")
+    const picked = await exportNoteHtml(1.25, 'appearance:\n  theme: paper\n  proseFont: Besley\n')
+    expect(picked).toContain("font-family: 'Besley', Georgia, serif")
+})
+
 // --- `note new` applies the vault's configured default template (note.ts) ---------------------
 
 test("`note new` applies the vault's configured default template when --template is omitted", async () => {

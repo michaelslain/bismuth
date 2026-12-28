@@ -10,13 +10,13 @@
    square corners, no shadow. One row at band height; a surface too narrow for it wraps whole groups
    onto further rows (never a group split, never a control outside the edge). `width: max-content`
    under the `max-width` cap hugs the row on a wide surface and lets the groups wrap on a narrow one.
-   Every control sits the same distance from its neighbour (--bar-icon-gap, inside a group and
-   between groups alike, the view bar's one gap), and there are no divider rules. Resting icons are --text-muted; the selected tool, colour, size,
-   smoothing and paper take Button's own accent-bracket state, identical to the bar's ON toggle. */
+   The controls of one group touch, square block to square block; groups sit --sp-4 apart, and there
+   are no divider rules. Resting icons are --text-muted; the selected tool, colour, size, smoothing
+   and paper take Button's own accent tint, identical to the bar's ON toggle. */
 .draw-toolbar {
   position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 5;
   display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center;
-  column-gap: var(--bar-icon-gap); row-gap: 0;
+  column-gap: var(--sp-4); row-gap: 0;
   box-sizing: border-box; min-height: var(--h-band); padding: 0 var(--sp-5);
   width: max-content; max-width: calc(100% - 24px);
   background: var(--bg); border: var(--rule-soft); border-radius: var(--r-0);
@@ -26,41 +26,20 @@
    row (paper, undo/redo, zoom). Wide, they share one line; narrow, the dock breaks between them and
    each row wraps its own groups, all left-aligned so group edges line up. `max-width: 100%` lets a
    row wrap inside the dock instead of overflowing it. */
-.draw-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; column-gap: var(--bar-icon-gap); flex: 0 0 auto; max-width: 100%; }
-/* One group: its controls --bar-icon-gap apart. Groups are at least a band row tall (minus the
-   dock's 2px hairline) so a wrapped second row keeps the band rhythm. */
-.draw-group { --ink-inset: 0px; display: flex; align-items: center; gap: calc(var(--bar-icon-gap) - 2 * var(--ink-inset)); margin-inline: calc(-1 * var(--ink-inset)); flex: 0 0 auto; min-height: calc(var(--h-band) - 2px); }
-/* Segmented rows sit --sp-4 apart by default, which is --bar-icon-gap; stated through the group's
-   own token anyway so the two cannot drift. */
-.draw-group > [data-segmented] { gap: calc(var(--bar-icon-gap) - 2 * var(--ink-inset)); }
+.draw-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; column-gap: var(--sp-4); flex: 0 0 auto; max-width: 100%; }
+/* One group: its controls touching. Groups are at least a band row tall (minus the dock's 2px
+   hairline) so a wrapped second row keeps the band rhythm. */
+.draw-group { display: flex; align-items: center; gap: 0; flex: 0 0 auto; min-height: calc(var(--h-band) - 2px); }
 /* Undo/redo and the zoom run are plain IconButtons/ZoomSteps inside `.draw-group`.
 
    The colour options compose `ui/Swatch static` instead of a hand-rolled <svg><rect>. The square
    is a 16px square, and `dotIcon` next to it draws in a 16px box too, so the colour row and the
    line-weight row below it stay on one grid without either carrying an off-scale side margin. It
    GAINS a hairline ring: the "Default ink" swatch resolves to the PAPER's ink on a PDF/page-ink
-   surface, which is near-black on this dark dock and read as an empty `[ ]` with no square in it
+   surface, which is near-black on this dark dock and read as an empty block with no square in it
    at all. The ring is `--rule` (the `--border` hairline), not `--border-soft`: this square has to
    survive sitting on its own near-black fill. */
 .draw-swatch { width: 16px; height: 16px; border: var(--rule); }
 
-/* INK COMPENSATION. A group's controls are laid out --bar-icon-gap apart, but the whitespace a glyph
-   keeps inside its own box is not the same for every glyph: library icons keep ~1.2px of air inside
-   their 12px box each side, and a colour swatch's brackets are drawn at a 16px box by ui/IconBrackets'
-   own `:not(:has(svg))` recipe (1.9px wider each side than the icon recipe). `--ink-inset` is that
-   extra air; the group closes it up (gap shrinks by two insets, and the group's outer edges trim one
-   inset each) so glyph ink lands the same distance apart in every group: --bar-icon-gap + bracket room
-   between every neighbour pair, groups included. The paper, smoothing and lasso glyphs are drawn
-   cropped to their ink, and the size dots are measured by their 16px box, so those groups carry none. */
-.draw-group-icons { --ink-inset: 1.2px; }
-.draw-group-swatch { --ink-inset: 1.9px; }
-/* The size dots sit in 16px boxes but the dot art is 5-15px across, so the box holds up to ~5px of
-   air each side; closing it by 4px puts the dot-to-dot ink gap on the dock's ~17px rhythm. */
-.draw-group-size { --ink-inset: 4px; }
-
-/* The zoom group: `‹ 100% ›` (ui/ZoomSteps, which owns its own spacing) and `reset`. The word has no
-   bracket room, so the group's gap steps up to --sp-5, less the two insets the group formula takes
-   off --bar-icon-gap: `reset` then sits the groups' ~16.5px off the `›`. */
-.draw-group-zoom { gap: calc(var(--sp-5) - 2 * var(--ink-inset)); }
 /* `reset` stands on the percentage's line (ui/ZoomSteps `.zoom`). */
 .draw-reset { position: relative; top: var(--optical-nudge); }

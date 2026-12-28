@@ -1,9 +1,9 @@
 // app/src/chat/OpencodeProviderRow.tsx
 // ONE not-yet-connected opencode provider in the credentials popover, and the whole of its own
 // connect / sign-in state machine, in place on the row:
-//   idle        name + `[ connect ]` (API key) or `[ sign in ]` (OAuth) — the provider's first method
-//   key         password input + `[ save ]` `[ cancel ]`
-//   code        `paste the code` input + `[ submit ]`     (an OAuth `code` method)
+//   idle        name + `connect` (API key) or `sign in` (OAuth) — the provider's first method
+//   key         password input + `save` `cancel`
+//   code        `paste the code` input + `submit`     (an OAuth `code` method)
 //   waiting     `waiting for sign-in…`                      (an OAuth `auto` method, until the callback)
 //   connecting  `connecting…`                               (a request is in flight)
 // A failure lands back where the person can retry, with the route's message under the row in the

@@ -12,9 +12,11 @@
    SVG text but draws nothing for a <foreignObject> mask. The <svg> sits inside the host so the
    host's font, size, tracking and custom properties cascade into the text. */
 
+/* `--sheen-bleed` lets the sheen paint past the host's top and bottom, for a host whose box is trimmed
+   tighter than its letters. */
 .sheen {
     position: absolute;
-    inset: 0;
+    inset: calc(-1 * var(--sheen-bleed, 0px)) 0;
     overflow: hidden;
     pointer-events: none;
 }
@@ -115,7 +117,7 @@
     font-variant-ligatures: inherit;
     font-kerning: inherit;
     white-space: pre;
-    transform: translateY(var(--sheen-baseline, round(0.775em, 0.5px)));
+    transform: translateY(calc(var(--sheen-baseline, round(0.775em, 0.5px)) + var(--sheen-bleed, 0px)));
 }
 
 /* The line drawing's strokes, opaque for the same reason; a line's own `opacity` dims it. */

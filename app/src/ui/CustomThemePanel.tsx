@@ -25,7 +25,7 @@ export type CustomThemePanelProps = {
     className?: string
 }
 
-const HUES = ['teal', 'blue', 'violet', 'green', 'gold', 'rose'] as const
+const HUES = ['blue', 'violet', 'green', 'gold', 'rose'] as const
 const GRAPH_SLOTS = [0, 1, 2, 3, 4] as const
 const ORDER = new Map(DESIGN_TOKENS.map((def, i) => [def.key, i]))
 
@@ -106,7 +106,7 @@ const CustomThemePanel: Component<CustomThemePanelProps> = props => {
                     </div>
                 </Section>
 
-                <Section title="category hues // 6">
+                <Section title="category hues // 5">
                     <div class={styles.row}>
                         <For each={HUES}>
                             {hue => (

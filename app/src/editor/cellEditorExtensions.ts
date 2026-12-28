@@ -100,7 +100,7 @@ export function markdownEditingExtensions(
         ]),
         // `remove: ["IndentedCode"]` keeps a 4-space-indented line prose, not a code block.
         // A markdown `\$` / `\#` escape is prose, not a code escape: retag it as plain content so
-        // codeHighlightStyle's `t.escape` teal (meant for `\n` in fenced code) never tints a
+        // codeHighlightStyle's `t.escape` hue (meant for `\n` in fenced code) never tints a
         // literal dollar or hash. livePreview hides the backslash off the caret.
         // addKeymap: false — enterKeymap below owns Enter and Backspace (see its header).
         markdown({

@@ -77,7 +77,7 @@ export const ReadOnly: Story = {
 }
 
 /** Armed: `Add pin` is selected and reads as a cancel. Real state — pressing it toggles. The story
- *  ends armed, so its resting frame shows the `[pin]` brackets. */
+ *  ends armed, so its resting frame shows the tinted `pin`. */
 export const ArmedToggle: Story = {
     args: base,
     render: args => {

@@ -6,7 +6,7 @@
    inside the calendar the graph-toggle look (borderless, muted, brighter on hover, a neutral
    highlight keyed on VBtn's `data-active` hook) — a class-free reach that caught every button in
    the subtree, VBtn's own or not. Every button in the calendar is a Button-family component now
-   (`TextButton`/`IconButton`/`IconTextButton`), which carries its own bracket look and
+   (`TextButton`/`IconButton`/`IconTextButton`), which carries its own look and
    selected/unselected state; a tag rule here would just fight those props. */
 .frame { display: flex; flex-direction: column; height: 100%; font-family: var(--ui-font-stack); }
 .frame input, .frame select, .frame textarea { font-family: var(--ui-font-stack); }

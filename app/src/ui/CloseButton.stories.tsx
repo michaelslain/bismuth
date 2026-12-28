@@ -47,8 +47,8 @@ export const DangerOnHover: Story = {
 /** Disabled — --faint, not clickable. */
 export const Disabled: Story = { args: { disabled: true } }
 
-/** Beside the controls it usually shares a row with: the `[x]` sits on the same centre line and
- *  bracket rhythm as a text action and an icon. */
+/** Beside the controls it usually shares a row with: the `x` sits on the same centre line and
+ *  block height as a text action and an icon. */
 export const InARow: Story = {
     render: () => (
         <Row>

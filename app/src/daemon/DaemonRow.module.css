@@ -98,7 +98,7 @@
 /* Hidden at rest, revealed on row hover, on KEYBOARD focus of the row or anything in it, or mid
    inline-confirm — opacity, never `visibility`/`display`, so the row's actions column keeps its
    reserved grid track (no layout shift) and a tabbed-to button stays in tab order even while
-   invisible. `:has(:focus-visible)`, not `:focus-within`: a clicked `[ off ]` keeps focus, and
+   invisible. `:has(:focus-visible)`, not `:focus-within`: a clicked `off` keeps focus, and
    `:focus-within` would hold the buttons up after the pointer leaves. */
 .actions {
     display: flex;

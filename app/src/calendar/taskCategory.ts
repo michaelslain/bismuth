@@ -103,7 +103,8 @@ export function taskCategoryColors(
         const declaredColor = declaredByName.get(name)
         if (declaredColor === undefined) continue
         colors.set(name, resolveCategoryColor(declaredColor))
-        usedTokens.add(declaredColor)
+        // a stored `teal` takes green, so no auto category is given it too
+        usedTokens.add(declaredColor === 'teal' ? 'green' : declaredColor)
     }
     for (const name of names) {
         if (colors.has(name)) continue

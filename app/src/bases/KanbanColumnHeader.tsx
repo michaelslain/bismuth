@@ -2,7 +2,7 @@
 // Cards and Bullets draw) without its count, so a lane reads as the same kind of group as theirs,
 // over the typed `=` underline that lines up with the cards' boxes. On an editable board the dot
 // is a ColorChip trigger laid over GroupHeader's reserved dot slot; while renaming, the name
-// field takes the label's place. The hover-revealed rename/delete IconBar (pencil, `[x]`) sits at the header's
+// field takes the label's place. The hover-revealed rename/delete IconBar (pencil, `x`) sits at the header's
 // right edge. Presentational: the caller owns which column is renaming / which picker is open and
 // what each action writes. The whole header is the column-drag handle, so the controls inside
 // claim their own gestures.

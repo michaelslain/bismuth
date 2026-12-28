@@ -1,6 +1,5 @@
-/* app/src/graph/GraphLayerToggles.module.css — the [clusters] layer toggle in the graph's
-   ViewBar. --sp-4 is the sibling gap every bracket-button family uses (SegmentedToggle's
-   [data-look="bracket"] rule), so a second layer button would read as one group like [2d] [3d]. */
+/* app/src/graph/GraphLayerToggles.module.css — the clusters layer toggle in the graph's ViewBar.
+   --sp-4 is the gap between worded buttons, so a second layer button stands apart from this one. */
 .toggles {
     display: inline-flex;
     align-items: center;

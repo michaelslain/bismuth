@@ -21,9 +21,9 @@
     min-height: 0;
     display: grid;
     grid-template-columns: 1fr 360px;
-    background: var(--editor);
+    background: var(--paper-layer) var(--editor);
 }
 .export-fallback-rail {
     border-left: var(--rule-soft);
-    background: var(--rail);
+    background: var(--paper-layer) var(--rail);
 }

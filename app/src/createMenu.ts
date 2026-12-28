@@ -1,5 +1,5 @@
 // app/src/createMenu.ts
-// The sidebar [+] menu's rows: what can be made or brought into the vault, then the daily notes.
+// The sidebar `+` menu's rows: what can be made or brought into the vault, then the daily notes.
 // Pure, so the app and its stories show the same menu.
 import { BASE_VIEW_KINDS } from './baseViews'
 import { keybindingForCommand } from './commandKeybindings'

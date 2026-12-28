@@ -2,11 +2,9 @@
 // Pure colour maths for the terminal's derived ANSI palette (Terminal.tsx's buildTerminalTheme) — no
 // framework or DOM imports, so it is unit-tested directly (terminalAnsi.test.ts).
 //
-// WHY THIS EXISTS. ANSI "black" used to be the `--rail` token verbatim. In ink and cathode `--rail`
-// IS the terminal ground (`--term-bg` is the same hex), so black text measured 1.00:1 against its own
-// background and was invisible (the `xterm-fg-0` flag was real, app-terminal--ansi-palette). The
-// bright eight were already derived by mixing toward a lighter ink; black is derived the same way,
-// except the mix stops at the first step that clears a contrast floor instead of at a fixed 70%.
+// Every colour is held to a contrast floor on the terminal's ground: ANSI black taken straight from a
+// ground token is 1:1 on it, and a light theme's deep hues are as faint on its dark terminal. A colour
+// is mixed toward the terminal's ink only as far as the floor asks.
 
 export type Rgb = [number, number, number]
 
@@ -84,10 +82,62 @@ export function ensureContrast(
             from[1] + (to[1] - from[1]) * t,
             from[2] + (to[2] - from[2]) * t,
         ]
-        if (contrastRatio(mixed, ground) >= min) {
-            best = mixed
+        // checked as written: rounding to whole channels can fall just short of the floor
+        const whole = mixed.map(Math.round) as Rgb
+        if (contrastRatio(whole, ground) >= min) {
+            best = whole
             break
         }
     }
     return toHex(best)
+}
+
+/** `share` (0 to 1) of `a` over `b`, as hex; `a` unchanged when either is not a parseable literal. */
+export function mixColors(a: string, share: number, b: string): string {
+    const over = parseColor(a)
+    const under = parseColor(b)
+    if (!over || !under) return a
+    return toHex([
+        over[0] * share + under[0] * (1 - share),
+        over[1] * share + under[1] * (1 - share),
+        over[2] * share + under[2] * (1 - share),
+    ])
+}
+
+/**
+ * The sixteen named ANSI colours from the theme's tokens (`read` gives a custom property's value),
+ * each at MIN_ANSI_CONTRAST or better on the terminal's ground. The terminal is dark in every theme,
+ * so a light theme's deep hues are lifted toward --term-fg until they read on it.
+ */
+export function ansiColors(read: (name: string) => string) {
+    const bg = read('--term-bg')
+    const fg = read('--term-fg')
+    const readable = (color: string) => ensureContrast(color, fg, bg)
+    const red = readable(read('--danger'))
+    const green = readable(read('--green'))
+    const yellow = readable(read('--gold'))
+    const blue = readable(read('--blue'))
+    const magenta = readable(read('--violet'))
+    // --teal is the green, so cyan is the blue and the green mixed: it has to differ from both
+    const cyan = readable(mixColors(read('--blue'), 0.5, read('--green')))
+    const bright = (color: string) => readable(mixColors(color, 0.7, fg))
+    return {
+        // the ground itself, mixed toward the ink until it can be read on the ground
+        black: readable(bg),
+        red,
+        green,
+        yellow,
+        blue,
+        magenta,
+        cyan,
+        white: fg,
+        brightBlack: readable(read('--faint')),
+        brightRed: bright(red),
+        brightGreen: bright(green),
+        brightYellow: bright(yellow),
+        brightBlue: bright(blue),
+        brightMagenta: bright(magenta),
+        brightCyan: bright(cyan),
+        brightWhite: fg,
+    }
 }

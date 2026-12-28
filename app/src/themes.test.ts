@@ -8,10 +8,10 @@ import {
 } from './themes'
 
 describe('themes registry', () => {
-    it('exposes the 4 ASCII scopes, ink first (the default)', () => {
+    it('exposes the six themes, ink first (the default)', () => {
         expect(THEME_NAMES[0]).toBe('ink')
         expect(DEFAULT_THEME).toBe('ink')
-        expect(THEME_NAMES).toEqual(['ink', 'paper', 'cathode', 'riso'])
+        expect(THEME_NAMES).toEqual(['ink', 'paper', 'cathode', 'riso', 'blueprint', 'chalkboard'])
     })
 
     it('every theme carries the full base color token set', () => {
@@ -33,9 +33,9 @@ describe('themes registry', () => {
     })
 
     it("ink holds the ASCII redesign's default values", () => {
-        expect(THEMES.ink.background).toBe('#15161A')
-        expect(THEMES.ink.accent).toBe('#93BDB0')
-        expect(THEMES.ink.surface).toBe('#20222A')
+        expect(THEMES.ink.background).toBe('#141519')
+        expect(THEMES.ink.accent).toBe('#93bdb0')
+        expect(THEMES.ink.surface).toBe('#1e2027')
     })
 })
 

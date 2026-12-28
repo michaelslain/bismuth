@@ -10,9 +10,9 @@ composed from these; a part it needs and cannot find here is added to the folder
 - `Badge`: 'sm' = --fs-micro, 'md' = --fs-ui. Omit on an 'inline' badge to inherit the ambient size.
 - `Band`: Which edge carries the --rule-soft hairline, or `none` for no hairline. Default 'bottom'.
 - `BarLabel`: The bar's collapse ladder lives ONCE, in global.css's `ui/ui.css` section, and a view opts into it by TAGGING rather
-- `BarOverflow`: The view bar's [≡] trigger and its panel. ViewBar mounts it as the trail's last control only when
+- `BarOverflow`: The view bar's ≡ trigger and its panel. ViewBar mounts it as the trail's last control only when
 - `BarSettings`: A view bar's settings button and its panel: the home for the settings a person sets once and
-- `BarTwin`: The worded `IconTextButton` (`[⚡ cram]`) shows while there is room; below its tier the bare
+- `BarTwin`: The worded `IconTextButton` (`⚡ cram`) shows while there is room; below its tier the bare
 - `BlockCopyButton`: The copy glyph a block of a note wears: a fenced code block (inside CodeHeader) and a quote
 - `BlockFrame`: Named above the content, inside the frame when there is one.
 - `BracketToggle`: The marks a box shows beyond `[ ]` / `[x]`: `[/]` under way, `[-]` cancelled (a task's), `[!]`
@@ -20,7 +20,7 @@ composed from these; a part it needs and cannot find here is added to the folder
 - `Callout`: The app's own set-apart block: a hint a page shows in its own words (Kanban without a group). The
 - `Card`: The flat bordered surface primitive — formerly the bare `.asc-card`/`.asc-card--proposal`
 - `Caret`: The brand's blinking cursor mark — a decorative `_`, deliberately NOT the text-entry cursor's
-- `ChipToggle`: Tints the SELECTED state's brackets + label to a category color instead of the default
+- `ChipToggle`: Tints the SELECTED state's block + label to a category color instead of the default
 - `CloseButton`: Accessible name and tooltip, e.g. `close tab`. The visible text is always the letter `x`.
 - `CodeBlock`: Token colours for a `language` block: the editor's code palette (editor/codeHighlight.ts), keys
 - `CodeHeader`: The one header a fenced code block wears, wherever it is read: the dim ```lang fence text on the
@@ -46,7 +46,6 @@ composed from these; a part it needs and cannot find here is added to the folder
 - `GroupHeader`: Shown exactly as written — no case transform anywhere.
 - `Heading`: h1..h6 — picks both the rendered tag and the size/weight step off the app's one
 - `IconBar`: The unified icon-toolbar primitive (toolbar-iconbar plan). The icon toolbars that share one
-- `IconBrackets`: Painted `[` `]` in the surrounding ink: the member is ON.
 - `IconButton`: Selection state — see buttonClass.ts. "normal" = standalone, full opacity.
 - `IconTextButton`: Selection state — see buttonClass.ts. "normal" = standalone button.
 - `InlineCode`: A short run of inline code inside prose — a property path, a setting key, a snippet quoted in
@@ -66,6 +65,7 @@ composed from these; a part it needs and cannot find here is added to the folder
 - `NoteProse`: Markdown shown exactly as a note shows it, read-only: a CodeMirror view running the note editor's
 - `OptionRow`: A single-choice row: an icon mark, a label, and a faint sublabel on the row's trailing edge — the
 - `PaletteRow`: THE selectable result row: icon, label (with optional fuzzy-match highlighting), optional detail
+- `Paper`: The paper under the page, mounted once by a shell: blueprint's 16px grid, a board's grain, or nothing.
 - `PathField`: A path input with a "browse" button beside it: type a path, or pick one from the native file
 - `PickRow`: The `▸`-marker pick row: ONE choice out of a list, the current one marked. Built three times
 - `PlainButton`: An unstyled `<button>` — always `type="button"`, with a reset that removes every native
@@ -101,7 +101,7 @@ composed from these; a part it needs and cannot find here is added to the folder
 - `ToastHost`: The JSX host: renders the live toast stack. Pure state + actions (pushToast/updateToast/
 - `ToggleRow`: Faint label: the thing this row names is currently off.
 - `TooltipHost`: THE hover-name bubble. Mounted ONCE per document (App.tsx; the Storybook decorator). It reads
-- `ValueChip`: CSS colour for the brackets and label. Default `--accent`.
+- `ValueChip`: CSS colour for the block and label. Default `--accent`.
 - `ViewBar`: The canonical view header used across content views (graph, bases, calendar,
 - `Wordmark`: 'body' = --fs-body (top strip), 'hero' = --fs-hero. Default 'body'.
 - `ZoomSteps`: The one zoom-step shape `‹ 100% ›`: two chevrons close around a muted percentage, read as one
@@ -118,9 +118,12 @@ composed from these; a part it needs and cannot find here is added to the folder
 
 ## app/src/ui/gallery
 
+- `DesignSystem`: Story kit: the whole design system in one theme. Tokens come from the registry and components from
 - `FontSpecimen`: The prose face this app actually ships, loaded via @fontsource-variable/lora (index.tsx) and
 - `GalleryHost`: Renders whichever gallery `openGallery()` has queued. Mount ONCE near the app root, like ToastHost.
 - `SymbolGallery`: A searchable grid of symbols (icons, emoji, …) in a modal overlay. The grid,
+- `ThemeMark`: Story kit: the iridescent bismuth on one theme's own background, at each size the app shows it.
+- `ThemeMarks`: Story kit: every theme's iridescent bismuth side by side, each in a frame wearing that theme.
 
 ## app/src/ui/popover
 

@@ -17,6 +17,10 @@
 // so only where the host's box is a whole number of pitches. Every host here is snapped to one
 // (width corner-w + n x pitch, height tile-h + m x pitch), and the typed rows of the mini grid are
 // one pitch of room, so a regression to an unsnapped host or a changed repeat fails these stories.
+//
+// Under a theme whose lines are `joined` (blueprint, chalkboard: pick one in the toolbar) there is no
+// dash to measure: the stories check instead that every drawn side of every sprite is one unbroken
+// line, corner to corner (`probeJoined`).
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { For, type JSX } from 'solid-js'
 import { expect } from 'storybook/test'
@@ -27,6 +31,8 @@ import AsciiCellEdges, {
 import { fitTiles, whenAsciiGlyphTilesInstalled } from './asciiGlyphTiles'
 import Text from '../Text'
 import { Row } from '../_storyKit'
+
+const isJoined = () => getComputedStyle(document.documentElement).getPropertyValue('--ascii-line').trim() === 'joined'
 
 /** What `mask-border-repeat: round` paints on each axis of every overlay under `root` that has both
  *  a run and a bar: it fits a WHOLE number of tiles into the run's room (the overlay's box less one
@@ -53,6 +59,8 @@ async function pitchReport(root: HTMLElement) {
 
 /** Asserts the dash pitch is the same across and down, within `tol` CSS px. */
 async function expectOnePitch(root: HTMLElement, tol: number) {
+    await whenAsciiGlyphTilesInstalled()
+    if (isJoined()) return void expect(await probeJoined(root)).toEqual([])
     const rows = await pitchReport(root)
     expect(rows.length, 'an overlay with both a run and a bar was measured').toBeGreaterThan(0)
     for (const r of rows)
@@ -105,6 +113,7 @@ function Host(props: {
 /** A snapped host paints --ascii-pitch to the pixel on both axes: assert it, exactly (0.01px). */
 const onePitchPlay: Story['play'] = async ({ canvasElement }) => {
     await expectOnePitch(canvasElement, 0.01)
+    if (isJoined()) return
     for (const r of await pitchReport(canvasElement))
         expect(r.across, `[${r.edges}] paints the token pitch, not a stretched one`).toBeCloseTo(r.pitch, 1)
 }
@@ -136,11 +145,13 @@ export const WeightsAndInks: Story = {
     render: () => (
         <Row label="rule / heavy x edge / firm / accent">
             <Host
+                width="calc(var(--ascii-corner-w, 1ch) + 14 * var(--ascii-pitch, 2ch))"
                 edges={{ edges: ['top', 'right', 'bottom', 'left'] }}
             >
                 rule edge
             </Host>
             <Host
+                width="calc(var(--ascii-corner-w, 1ch) + 14 * var(--ascii-pitch, 2ch))"
                 edges={{
                     edges: ['top', 'right', 'bottom', 'left'],
                     weight: 'heavy',
@@ -149,6 +160,7 @@ export const WeightsAndInks: Story = {
                 heavy edge
             </Host>
             <Host
+                width="calc(var(--ascii-corner-w, 1ch) + 14 * var(--ascii-pitch, 2ch))"
                 edges={{
                     edges: ['top', 'right', 'bottom', 'left'],
                     ink: 'firm',
@@ -157,6 +169,7 @@ export const WeightsAndInks: Story = {
                 rule firm
             </Host>
             <Host
+                width="calc(var(--ascii-corner-w, 1ch) + 14 * var(--ascii-pitch, 2ch))"
                 edges={{
                     edges: ['top', 'right', 'bottom', 'left'],
                     weight: 'heavy',
@@ -166,6 +179,7 @@ export const WeightsAndInks: Story = {
                 heavy firm
             </Host>
             <Host
+                width="calc(var(--ascii-corner-w, 1ch) + 14 * var(--ascii-pitch, 2ch))"
                 edges={{
                     edges: ['top', 'right', 'bottom', 'left'],
                     ink: 'accent',
@@ -371,12 +385,11 @@ function MiniGrid(props: { width: number }) {
                         {c => (
                             <div
                                 style={{
-                                    // one typed row, as the Bases table builds it: corner halves +
-                                    // one dash pitch, so a `|` dash is never stretched by `round`
+                                    // one typed row, as the Bases table builds it
                                     position: 'relative',
                                     display: 'flex',
                                     'align-items': 'center',
-                                    height: 'max(var(--ascii-row-h, var(--h-control)), var(--h-control))',
+                                    height: 'var(--h-table-row)',
                                     padding: '0 var(--ascii-tile-w, 1ch)',
                                     'box-sizing': 'border-box',
                                 }}
@@ -465,6 +478,40 @@ async function spritePixels(url: string) {
 }
 
 const urlOf = (css: string) => css.match(/url\("?([^")]+)"?\)/)?.[1] ?? ''
+/** A computed two-value pair: the browser reports `16` for `16 16`. */
+const pairOf = (css: string) => {
+    const [first, second = first] = css.split(' ')
+    return `${first} ${second}`
+}
+
+/** The joined style: in every overlay's sprite, each drawn side has a line unbroken through its middle
+ *  tile and both corner tiles it meets. Returns what is broken. */
+async function probeJoined(root: HTMLElement) {
+    const problems: string[] = []
+    for (const el of root.querySelectorAll<HTMLElement>('[data-edges]')) {
+        const cs = getComputedStyle(el)
+        if (cs.webkitMaskBoxImageRepeat !== 'stretch') problems.push(`mask repeat ${cs.webkitMaskBoxImageRepeat}, not stretch`)
+        const px = await spritePixels(urlOf(cs.webkitMaskBoxImageSource))
+        const [by, bx] = pairOf(cs.webkitMaskBoxImageSlice).split(' ').map(Number) as [number, number]
+        const cornerX = bx!, cornerY = by!
+        const inked = (x: number, y: number) => px.data[(y * px.width + x) * 4 + 3]! >= 128
+        const edges = el.dataset.edges!.split(' ')
+        for (const side of edges) {
+            const flat = side === 'top' || side === 'bottom'
+            // from the far edge of one corner's line to the other: the whole side of the host
+            const from = edges.includes(flat ? 'left' : 'top') ? (flat ? cornerX / 2 : cornerY / 2) : flat ? cornerX : cornerY
+            const to = (flat ? px.width : px.height) - (edges.includes(flat ? 'right' : 'bottom') ? (flat ? cornerX : cornerY) / 2 : flat ? cornerX : cornerY)
+            const across = flat ? (side === 'top' ? [0, cornerY] : [px.height - cornerY, px.height]) : side === 'left' ? [0, cornerX] : [px.width - cornerX, px.width]
+            const whole = Array.from({ length: across[1]! - across[0]! }, (_, i) => across[0]! + i).some(at =>
+                Array.from({ length: Math.floor(to) - Math.ceil(from) }, (_, i) => Math.ceil(from) + i).every(along =>
+                    flat ? inked(along, at) : inked(at, along),
+                ),
+            )
+            if (!whole) problems.push(`[${el.dataset.edges}] ${side} is broken`)
+        }
+    }
+    return problems
+}
 
 /** Measures every overlay in `root` against what it paints and returns what disagrees. `problems`
  *  empty means acceptance item 5 holds: each `+` ink centre is on its cell corner (x within 1px,
@@ -519,8 +566,8 @@ async function probeGrid(root: HTMLElement) {
             continue
         }
         if (cs.webkitMaskBoxImageRepeat !== 'round') problems.push(`mask repeat ${cs.webkitMaskBoxImageRepeat}, not round`)
-        if (cs.webkitMaskBoxImageSlice !== `${by} ${bx}`) problems.push(`mask slice ${cs.webkitMaskBoxImageSlice}`)
-        if (cs.webkitMaskBoxImageWidth !== `${tileH}px ${cornerW}px`) problems.push(`mask width ${cs.webkitMaskBoxImageWidth}`)
+        if (pairOf(cs.webkitMaskBoxImageSlice) !== `${by} ${bx}`) problems.push(`mask slice ${cs.webkitMaskBoxImageSlice}`)
+        if (pairOf(cs.webkitMaskBoxImageWidth) !== `${tileH}px ${cornerW}px`) problems.push(`mask width ${cs.webkitMaskBoxImageWidth}`)
 
         // the overlay overhangs its host by exactly half a corner tile on every side
         const r = el.getBoundingClientRect()
@@ -601,6 +648,12 @@ const miniGrid = (width: number): Story => ({
     render: () => <MiniGrid width={width} />,
     play: async ({ canvasElement }) => {
         const grid = canvasElement.querySelector<HTMLElement>('[data-mini-grid]')!
+        // the theme's face may still be on its way, and the tiles are drawn again when it lands:
+        // a probe across that redraw reads one install's numbers against the other's sprites
+        await document.fonts.ready
+        await new Promise(r => requestAnimationFrame(r))
+        await whenAsciiGlyphTilesInstalled()
+        if (isJoined()) return void expect(await probeJoined(grid)).toEqual([])
         const { problems, stats } = await probeGrid(grid)
         // fixed by the ownership rule for 4x3: 12 overlays, 20 `+`, 15 `|` columns, 16 runs, and
         // the header's 4 `=` underlines
@@ -610,9 +663,11 @@ const miniGrid = (width: number): Story => ({
         expect(stats.runs).toBe(16)
         expect(stats.heavy).toBe(4)
         expect(problems.join(' // '), JSON.stringify(stats)).toBe('')
-        // fluid columns stretch the across-pitch by under 1/(2n) of a dash; the rows are one
-        // pitch of room, so down is exact — within a CSS px on every typed cell
-        await expectOnePitch(grid, 1)
+        // a table row is the same height in every face (--h-table-row) and a column is fluid, so
+        // `round` stretches the dash to fill each side: under a third of a dash on both axes
+        for (const r of await pitchReport(grid))
+            for (const painted of [r.across, r.down])
+                expect(Math.abs(painted - r.pitch), `[${r.edges}] ${painted.toFixed(2)} painted for a ${r.pitch} dash pitch`).toBeLessThanOrEqual(r.pitch / 3)
     },
 })
 
@@ -642,5 +697,34 @@ export const BackdropNotBelow: Story = {
         expect(parseFloat(ring('above').borderBottomWidth), 'no bottom band').toBe(0)
         expect(parseFloat(ring('above').borderTopWidth), 'the top band stays').toBeGreaterThan(0)
         expect(parseFloat(ring('above').borderLeftWidth), 'the side bands stay').toBeGreaterThan(0)
+    },
+}
+
+/** Boxes of sizes and places that are no whole number of cells, dashes or pixels, each with its four
+ *  corners: what a fluid layout hands a frame. `heavy` types the second one's underline `=`. */
+const ODD: [w: number, h: number, x: number, y: number, heavy?: boolean][] = [
+    [101.3, 47.7, 0, 0],
+    [87.6, 33.3, 0.3, 0.6, true],
+    [160.5, 61.25, 0.5, 0.25],
+    [40.9, 40.9, 0.7, 0.9],
+    [233.4, 29.1, 0.15, 0.45],
+]
+
+export const OddBoxes: Story = {
+    render: () => (
+        <div style={{ display: 'flex', 'flex-wrap': 'wrap', 'align-items': 'flex-start', gap: 'var(--sp-7)', padding: 'var(--sp-7)', width: '420px' }}>
+            <For each={ODD}>
+                {([w, h, x, y, heavy]) => (
+                    <div style={{ position: 'relative', width: `${w}px`, height: `${h}px`, left: `${x}px`, top: `${y}px` }}>
+                        <AsciiCellEdges edges={['top', 'right', 'bottom', 'left']} edgeWeight={heavy ? { bottom: 'heavy' } : undefined} />
+                    </div>
+                )}
+            </For>
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await whenAsciiGlyphTilesInstalled()
+        if (isJoined()) await expect(await probeJoined(canvasElement)).toEqual([])
+        await expect(canvasElement.querySelectorAll('[data-edges]').length).toBe(ODD.length)
     },
 }

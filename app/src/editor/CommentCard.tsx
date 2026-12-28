@@ -25,7 +25,7 @@ export type CommentCardProps = {
     entries: CommentEntry[]
     /** The thread's number, shown as `[n]` in the gutter (the same number marks its words). */
     n?: number
-    /** A comment not yet written: the field saves it, `[x]` cancels it. */
+    /** A comment not yet written: the field saves it, `x` cancels it. */
     isNew?: boolean
     /** The thread the person is working in: unfolded, with its leader, controls and field. */
     focused?: boolean
@@ -51,7 +51,7 @@ export type CommentCardProps = {
     onReply: (text: string) => void | boolean
     onResolve?: () => void
     onEdit?: (entry: number, text: string) => void
-    /** A new comment left empty (Escape, blur or `[x]`), or the thread closed. */
+    /** A new comment left empty (Escape, blur or `x`), or the thread closed. */
     onCancel?: () => void
     noteNames?: () => NoteCandidate[]
     /** The note the comment is in, for its own `spellcheck:` key. */

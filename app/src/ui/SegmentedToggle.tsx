@@ -29,22 +29,16 @@ export type SegmentedToggleProps<T> = {
     class?: string
     /** Per-segment extra class (e.g. an underline-tab look). */
     segmentClass?: string
-    /** 'icon': every option renders as a `kind="icon"` bracket — the same square, borderless
-     *  look `IconButton` uses, `--sp-1` apart — for icon-only groups (the drawing dock's tool/
-     *  colour/size/smoothing/paper/undo-redo rows). Default (omitted, 'bracket'): each option
-     *  renders as a `kind="text"` bracket button, `--sp-4` apart — the same `[label]` control as
-     *  everywhere else in the app. `size` is honoured for `look="icon"`; Button itself ignores
-     *  it for `kind="text"`. */
+    /** 'icon': every option renders as a `kind="icon"` square block, as `IconButton` does — for
+     *  icon-only groups (the drawing dock's tool/colour/size/smoothing/paper rows). Default
+     *  (omitted, 'text'): each option renders as a `kind="text"` worded block. Either way the
+     *  segments touch. `size` is honoured for `look="icon"`; Button itself ignores it for
+     *  `kind="text"`. */
     look?: 'icon'
-    /** `look="icon"` only: the off segments draw no bracket space, so the one `[▣]` sits the same
-     *  gap from its neighbours as two bare glyphs do (see IconButton's `pickOne`). Leave it off where
-     *  a row must keep fixed columns — the drawing dock's stacked colour/size rows line up by column,
-     *  and a moving selection would shift one row against the other. */
-    pickOne?: boolean
 }
 
-/** `size` scales the whole icon cell, glyph and brackets together (one scale per step). md is the
- *  app's one icon size; lg is Button's own 1.25x step (`.btn--icon.btn--lg`), sm its reciprocal. */
+/** `size` scales an icon option's glyph. md is the app's one icon size; lg is Button's own 1.25x
+ *  step, sm its reciprocal. */
 const ICON_SCALE = { sm: 0.8, md: 1, lg: 1.25 } as const
 
 /**
@@ -53,28 +47,17 @@ const ICON_SCALE = { sm: 0.8, md: 1, lg: 1.25 } as const
  * + 2D/3D rows, the calendar view switcher, BaseView's tabs, and the drawing dock's
  * icon-only tool/colour groups.
  *
- * The default renders every option as `kind="text"` — the same `[label]` bracket button as
- * everywhere else in the app. `look="icon"` renders `kind="icon"` instead — the same square,
- * borderless bracket `IconButton` uses. Either way, selected-state colour, the brackets
- * themselves, and the no-box treatment all come from Button's own CSS
- * (`.btn--text.btn--selected` / `.btn--icon.btn--selected`, Button.module.css) — this component
- * owns none of that any more.
+ * The default renders every option as `kind="text"`, `look="icon"` as `kind="icon"`. The selected
+ * option's tinted block and ink come from Button's own CSS — this component owns none of it.
  */
 function SegmentedToggle<T>(props: SegmentedToggleProps<T>) {
     const kind = () => (props.look === 'icon' ? 'icon' : 'text')
     const scale = () => ICON_SCALE[props.size ?? 'md']
-    // The brackets read --iconbar-glyph as their font-size. lg already multiplies it by 1.25 in
-    // Button.module.css, and md is the --icon fallback, so only sm needs the variable set here.
-    const rootStyle = () =>
-        props.look === 'icon' && props.size === 'sm'
-            ? { '--iconbar-glyph': `calc(var(--icon) * ${ICON_SCALE.sm})` }
-            : undefined
     return (
         <div
             class={`${styles.segmented} ${props.class ?? ''}`}
-            data-look={props.look ?? 'bracket'}
+            data-look={props.look ?? 'text'}
             data-segmented=""
-            style={rootStyle()}
         >
             <For each={props.options}>
                 {opt => (
@@ -84,7 +67,6 @@ function SegmentedToggle<T>(props: SegmentedToggleProps<T>) {
                             opt.id === props.value ? 'selected' : 'unselected'
                         }
                         size={props.size}
-                        pickOne={props.pickOne}
                         aria-pressed={opt.id === props.value}
                         class={`${props.segmentClass ?? ''} ${opt.class ?? ''}`}
                         title={kind() === 'icon' ? undefined : opt.title}

@@ -4,6 +4,9 @@
 // from CanvasGraphRenderer and already proven, so it isn't re-tested here.
 import { describe, expect, it } from 'bun:test'
 import {
+    gridFont,
+    MONO_ADVANCE_EM,
+    FONT_PX,
     CELL_H,
     CELL_W,
     COMPACT_FLOOR_SCALE,
@@ -326,5 +329,30 @@ describe('compactScale — cell/font size shrinks in a small panel, holds steady
         const s = compactScale(94, 276)
         expect(s).toBeGreaterThan(COMPACT_FLOOR_SCALE)
         expect(s).toBeLessThan(1)
+    })
+})
+
+describe('gridFont — the letter and cell the graph is typed in', () => {
+    it('keeps the design cell and size for a theme with no cell of its own', () => {
+        expect(gridFont(NaN, MONO_ADVANCE_EM)).toEqual({ fontPx: FONT_PX, cellW: CELL_W })
+        // a narrower face has room in the cell
+        expect(gridFont(NaN, 0.55)).toEqual({ fontPx: FONT_PX, cellW: CELL_W })
+    })
+
+    it('shrinks a face wider than the themes, so its letters crowd the cell no more than theirs', () => {
+        const { fontPx, cellW } = gridFont(NaN, 0.7)
+        expect(cellW).toBe(CELL_W)
+        expect(fontPx * 0.7).toBeCloseTo(FONT_PX * MONO_ADVANCE_EM, 6)
+    })
+
+    it("puts one letter on one cell where the theme's cell is its own", () => {
+        const { fontPx, cellW } = gridFont(8, MONO_ADVANCE_EM)
+        expect(cellW).toBe(8)
+        expect(fontPx).toBeCloseTo(12.9032, 3)
+        expect(gridFont(8, 0.7).fontPx * 0.7).toBeCloseTo(8, 6)
+    })
+
+    it('takes an unmeasured face as one of the themes', () => {
+        expect(gridFont(8, 0).fontPx).toBeCloseTo(8 / MONO_ADVANCE_EM, 6)
     })
 })

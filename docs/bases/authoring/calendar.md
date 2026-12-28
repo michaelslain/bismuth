@@ -7,7 +7,7 @@ Month, week, 3-day and day grid. It draws events stored as rows in a collection,
 Line 1 is the config object; each later line is one event.
 
 ```json
-{"type":"base","view":"calendar","categories":[{"name":"Work","color":"#b00020"},{"name":"Personal","color":"teal"}]}
+{"type":"base","view":"calendar","categories":[{"name":"Work","color":"#b00020"},{"name":"Personal","color":"green"}]}
 {"id":"a1","title":"Standup","date":"2026-05-30","startTime":"09:00","category":"Work"}
 ```
 
@@ -24,7 +24,7 @@ To show the next few days of it inside a note, write a [query block with `days:`
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `mode` | `normal` or `tasks` | `normal` | `tasks` draws task rows as all-day chips and adds an inline composer to each day cell |
-| `categories` | list of `{name, color}` | none | A colour is a hex string or one of `accent`, `teal`, `blue`, `violet`, `green`, `gold`, `rose` |
+| `categories` | list of `{name, color}` | none | A colour is a hex string or one of `accent`, `blue`, `violet`, `green`, `gold`, `rose` |
 | `dateField` | string | `date` (events), unset (tasks) | Tasks: pins placement to one field and drops the `scheduled`-then-`due` fallback |
 | `startTimeField` | string | `startTime` | Rebinds the column only where the calendar is rendered from the layout's config (HTML export) |
 | `endTimeField` | string | `endTime` | Same as `startTimeField` |

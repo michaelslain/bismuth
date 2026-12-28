@@ -91,13 +91,13 @@
     height: 180px;
 }
 
-/* The add tile: a page-sized typed `+ - - +` box holding `[+]`, the shape of a page still to come. */
+/* The add tile: a page-sized typed `+ - - +` box holding `+`, the shape of a page still to come. */
 .add {
     width: 128px;
     margin: 0 auto;
 }
 
-/* The [x] sits on the page's top-right corner, not along a row's end. */
+/* The `x` sits on the page's top-right corner, not along a row's end. */
 .sheet .remove {
     top: var(--sp-2);
     bottom: auto;
@@ -116,7 +116,7 @@
     cursor: grabbing;
 }
 
-/* A page passed over mid-drag is a drop place, not a page to remove: its hover [x] stays away. */
+/* A page passed over mid-drag is a drop place, not a page to remove: its hover `x` stays away. */
 .grid[data-dragging] .remove {
     visibility: hidden;
 }

@@ -25,8 +25,8 @@ export type HeadingProps = {
      *  --fs-hero-xl (48px, steps down to --fs-hero below 980px). Both: --fw-regular, line-height
      *  1.02, text-wrap: balance. Omit for the level's own ramp step. */
     size?: HeadingSize
-    /** 'chrome' (default) emits nothing; 'prose' adds font-family: var(--prose-font). Mirrors
-     *  Text. */
+    /** 'chrome' (default) emits nothing; 'prose' is for what a person wrote and sets
+     *  font-family: var(--heading-font), the prose face unless the theme has one for titles. */
     register?: HeadingRegister
     class?: string
     children?: JSX.Element

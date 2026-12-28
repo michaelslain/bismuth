@@ -112,8 +112,8 @@ Each transcribed line a reader may have got wrong carries a warning in the book 
 
 Pressing a triangle opens a popup with the strip of the scan the line came from, the text that was read, and two buttons:
 
-- `[ looks right ]` clears the warning and keeps the text.
-- `[ retype ]` selects the line so typing replaces it. Changing a flagged line's text in any way clears its warning.
+- `looks right` clears the warning and keeps the text.
+- `retype` selects the line so typing replaces it. Changing a flagged line's text in any way clears its warning.
 
 Each engine flags lines its own way:
 

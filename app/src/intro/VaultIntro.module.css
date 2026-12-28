@@ -19,7 +19,7 @@
   container-type: size;
   background: var(--bg);
   color: var(--fg);
-  font-family: var(--ui-font-stack, "Monaspace Xenon"), ui-monospace, monospace;
+  font-family: var(--ui-font-stack, ui-monospace, monospace);
   -webkit-font-smoothing: antialiased;
 }
 .vi-root *,

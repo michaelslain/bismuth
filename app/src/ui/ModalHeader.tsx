@@ -8,8 +8,8 @@
 // bases/QueryBuilder) each hand-rolled this markup against one shared calendar/Calendar.module.css
 // — the repo's own "a shared stylesheet means a missing component" smell. The duplication had
 // already drifted: BaseSettings used a `<div role="button">` for close, which with no tabindex is
-// not keyboard focusable at all. The close control here is a CloseButton — a real TextButton reading `[x]` — the
-// letter, not an icon glyph — so it is focusable, labelled, and in the same bracket register as
+// not keyboard focusable at all. The close control here is a CloseButton — a real TextButton reading `x` — the
+// letter, not an icon glyph — so it is focusable, labelled, and in the same register as
 // every footer action.
 //
 // Redrawn for the modal-redesign (2026-09-23 plan): the old anatomy was an icon mark + Title Case

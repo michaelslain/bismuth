@@ -13,11 +13,16 @@
  * tagging: `<BarLabel drop="late">` on TODAY, a plain `<BarLabel>` on the range — which opts OUT of
  * the ladder entirely, so it survives every tier. Nothing to keep in step. */
 
+/* The chevrons' square blocks frame the date with their own air, as `‹ 100% ›` does, so the run has
+   no gap. Only TODAY's worded half stands --sp-4 off the block beside it; its icon half touches. */
 .nav {
     display: flex;
     align-items: center;
-    gap: var(--sp-4);
+    gap: 0;
     min-width: 0;
+}
+.nav > [data-bar-twin] > [data-bar-twin-half='full'] {
+    margin-inline-end: var(--sp-4);
 }
 
 /* The subject of the bar, and a secondary jump back to today. --fg, no tracking, and — like the
@@ -26,10 +31,8 @@
    source, since `monthName()`/`spanLabel()` in calendar/dates.ts are shared with non-UI callers.
    The ONLY elastic thing in the bar: flex 0 1 auto + an ellipsizing inner span make a shortened
    date the failure mode, not controls pushed out.
-   NO PADDING (one-button fix): the old `0 var(--sp-3)` kept the date off VBtn's bare chevron glyphs.
-   The chevrons are `[<]`/`[>]` now and `.nav`'s --sp-4 gap already sits between each bracket and
-   the date, so the padding was 12px of the bar's width spent twice — width the date itself needs
-   at the narrow tiers. */
+   NO PADDING: the chevron blocks on either side already keep the date off their glyphs, and padding
+   would spend width the date itself needs at the narrow tiers. */
 .nav .range {
     flex: 0 1 auto;
     min-width: 0;

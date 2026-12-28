@@ -22,7 +22,7 @@ export interface CalloutHeader {
 /** The theme colour behind a type's word: a `--<hue>` token of the active theme. */
 export type CalloutHue =
     | 'blue'
-    | 'teal'
+    | 'rose'
     | 'violet'
     | 'success'
     | 'warning'
@@ -48,7 +48,7 @@ export const calloutInk = (hue: CalloutHue): string =>
 // Canonical types → metadata. Aliases below fold onto these keys.
 export const CALLOUT_TYPES: Record<string, CalloutMeta> = {
     note: { label: 'Note', hue: 'blue' },
-    tip: { label: 'Tip', hue: 'teal' },
+    tip: { label: 'Tip', hue: 'rose' },
     success: { label: 'Success', hue: 'success' },
     question: { label: 'Question', hue: 'violet' },
     warning: { label: 'Warning', hue: 'warning' },
@@ -57,7 +57,7 @@ export const CALLOUT_TYPES: Record<string, CalloutMeta> = {
     bug: { label: 'Bug', hue: 'danger' },
     example: { label: 'Example', hue: 'violet' },
     quote: { label: 'Quote', hue: 'text-muted' },
-    abstract: { label: 'Abstract', hue: 'teal' },
+    abstract: { label: 'Abstract', hue: 'rose' },
     todo: { label: 'Todo', hue: 'blue' },
     important: { label: 'Important', hue: 'warning' },
 }

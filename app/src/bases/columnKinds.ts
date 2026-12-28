@@ -40,7 +40,7 @@ export function bareKey(id: string): string {
 export function isStatusColumn(id: string): boolean {
     return bareName(id) === 'status'
 }
-/** Heuristic: which columns are tag lists (rendered as plain teal #tags). */
+/** Heuristic: which columns are tag lists (rendered as plain accent #tags). */
 export function isTagColumn(id: string): boolean {
     const n = bareName(id)
     return n === 'tags' || n === 'tag'

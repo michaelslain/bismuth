@@ -19,7 +19,7 @@ const Live = (props: { view?: ReadView; textUnavailable?: string }) => {
     return <ReadModeSwitch view={view()} onView={setView} textUnavailable={props.textUnavailable} />
 }
 
-/** Three words; the one in use is bracketed, and a click picks another. */
+/** Three words; the one in use is tinted, and a click picks another. */
 export const Default: Story = {
     render: () => <Live />,
     play: async ({ canvasElement }) => {

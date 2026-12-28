@@ -1,26 +1,17 @@
 /* app/src/preview/ToolGroup.module.css: one run of icons in the reading bar (ToolGroup.tsx ONLY). */
 
+/* The square blocks touch: the block is the spacing. */
 .group {
-  /* INK COMPENSATION, the dock's recipe (drawing/Toolbar.module.css `.draw-group-icons`): a library
-     glyph keeps ~1.2px of air inside its own 12px box each side, so boxes --bar-icon-gap apart read
-     ~2.4px wider glyph to glyph than the gap says. The group closes that up (gap shrinks by two
-     insets) and trims one inset off each outer edge, so between groups the air is not counted twice. */
-  --ink-inset: 1.2px;
   display: inline-flex;
   align-items: center;
-  gap: calc(var(--bar-icon-gap) - 2 * var(--ink-inset));
-  /* a quarter pixel past the inset each side: the moon and bookmark glyphs keep more air than the
-     highlighter, and this centres the group-to-group gaps on the same ~16.5px */
-  margin-inline: calc(-1 * (var(--ink-inset) + 0.25px));
+  gap: 0;
   flex: 0 0 auto;
 }
 
-/* Words have no bracket room, so the plain gap would read narrower than an icon-to-icon gap. */
+/* Words drop onto the icons' centre line, as `100%` does (ui/ZoomSteps `.zoom`). */
 .words {
-  /* onto the icons' centre line, as `100%` is (ui/ZoomSteps `.zoom`) */
   position: relative;
   top: var(--bar-text-drop, var(--optical-nudge));
-  margin-inline: 0 calc(var(--sp-2) - 0.5px);
 }
 
 /* A plain icon (add pages, open, reveal) rests in the bar's one muted ink, like an off toggle:

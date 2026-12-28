@@ -52,7 +52,7 @@ With words selected, the comment attaches to all of them, over as many lines as 
 
 Where marks inside something would break it, the comment goes on all of it: a selection inside a formula, code, a link, an image, an embed or a drawing takes the whole of it, and one that starts or ends inside a table takes the whole table. Markers that start a line, such as a bullet, a `>` or a `#`, stay outside, and so does the frontmatter when you select the whole note.
 
-An empty `comment` field opens beside the line. Type the text and press Enter; Shift+Enter starts another line. Nothing is written to the note until you press Enter. `[x]` closes the field without writing, and so do Escape and a click away while the field is empty.
+An empty `comment` field opens beside the line. Type the text and press Enter; Shift+Enter starts another line. Nothing is written to the note until you press Enter. `x` closes the field without writing, and so do Escape and a click away while the field is empty.
 
 If the spot cannot hold a comment, a toast says why and no field opens. The cases are a spot in the frontmatter, a selection that takes in some of another comment's words but not all of them, the words or spot another comment is already on, and any spot after a stray `%%`, which would pair with the new comment's marks.
 
@@ -85,11 +85,11 @@ Where the thread sits depends on the pane:
 
 ## How do I reply to or resolve a comment?
 
-Open the thread and point at it: the reply field shows as its last branch. It goes away when the pointer leaves, unless the cursor is in it or it holds words you have not sent. The opening comment's line ends with a reply icon and `[x]`. On a touch screen the field always shows.
+Open the thread and point at it: the reply field shows as its last branch. It goes away when the pointer leaves, unless the cursor is in it or it holds words you have not sent. The opening comment's line ends with a reply icon and `x`. On a touch screen the field always shows.
 
 - **Reply.** Type in the `reply` field (or click the reply icon, or start typing right after opening the thread) and press Enter. Your reply is stored with a `[user]` tag.
 - **Edit an entry.** Click its text, change it, and press Enter. Shift+Enter adds a line break in a reply or an edit. Escape cancels the edit.
-- **Resolve.** Press `[x]`. The comment is removed and, for an attached comment, its words stay as plain text. Everything else in the note stays as you wrote it: the spaces around the comment, and the line it stood alone on, which is left blank. The one space that goes is the one Bismuth puts between a comment and a `%` or `==` right before it, where the marks would otherwise run together.
+- **Resolve.** Press `x`. The comment is removed and, for an attached comment, its words stay as plain text. Everything else in the note stays as you wrote it: the spaces around the comment, and the line it stood alone on, which is left blank. The one space that goes is the one Bismuth puts between a comment and a `%` or `==` right before it, where the marks would otherwise run together.
 
 Adding, replying, editing and resolving are each one undo step.
 

@@ -20,17 +20,17 @@ Recording needs the vault's local snapshots, [`vault.backupOnSave`](../overview/
 Click a finished run's row in the log to unfold it.
 
 - A file's row ends with the lines added and removed, after `new` for a file the run created or `deleted` for one it removed.
-- Click a file's row to read its diff. Green lines were added and red lines removed. `[open plan.md]` under the diff opens the file.
+- Click a file's row to read its diff. Green lines were added and red lines removed. `open plan.md` under the diff opens the file.
 - `also changed while it ran // not put back` lists files that changed during the run through your own edits in the app, or through another run. They are never part of a put back.
 - A file that is not text, such as an image, shows `not text // no preview`. It can be put back like any other.
 - A long diff ends with `the rest is not shown // open the file`.
 - `some changes could not be recorded` means git failed or was too slow at some point of the run. What is listed can still be put back.
 
-A run that is still going lists its files as they change, and gets its `[put back]` once it ends.
+A run that is still going lists its files as they change, and gets its `put back` once it ends.
 
 ## Put a run's changes back
 
-Press `[put back]` next to `4 files changed`. Every file returns to what it was before the run: edited text is restored, a deleted file returns, and a file the run created moves to the [trash](../overview/storage.md). The toast offers `[undo]`, and the run then reads `changes put back` with a `[redo]` button that brings the run's changes back.
+Press `put back` next to `4 files changed`. Every file returns to what it was before the run: edited text is restored, a deleted file returns, and a file the run created moves to the [trash](../overview/storage.md). The toast offers `undo`, and the run then reads `changes put back` with a `redo` button that brings the run's changes back.
 
 Your own later edits are kept. If you edited other lines of a file since the run, the two are merged. A file the run moved goes back to its old folder with your later edits in it. A file that cannot be put back safely stays exactly as it is, and a line under it says why:
 
@@ -64,7 +64,7 @@ bismuth daemon undo <run> --vault ~/vault --redo
 - Text you type to the daemon in its chat. Chat sessions are not runs.
 - A symlink's change is listed under `also changed while it ran` and never put back.
 
-While a run's shell command is open, a save from another program (a different editor, a sync client) cannot be told from the command's own work, so it counts as the run's. Saves made in Bismuth are always told apart, and so are a chat's edits: a file a chat writes is the chat's, and while a chat runs a shell command, nothing changed then counts as the run's. When two runs have shell commands open at once, a file changed then is listed in both. `[redo]` restores anything a put back took with it.
+While a run's shell command is open, a save from another program (a different editor, a sync client) cannot be told from the command's own work, so it counts as the run's. Saves made in Bismuth are always told apart, and so are a chat's edits: a file a chat writes is the chat's, and while a chat runs a shell command, nothing changed then counts as the run's. When two runs have shell commands open at once, a file changed then is listed in both. `redo` restores anything a put back took with it.
 
 Records are deleted with the activity log after 30 days, or kept for good with [`daemon.keepLogs`](storage.md#keep-every-log-with-daemonkeeplogs).
 

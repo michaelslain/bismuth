@@ -22,6 +22,7 @@ import {
     pickHubAnchor,
     trimDanglingWord,
 } from './clusterVisual'
+import { THEMES, THEME_NAMES } from '../../../core/src/theme/tokens'
 
 /** Independent (not imported) hue extraction for the hue-DISTANCE assertion below — `Set.size`
  *  distinctness is satisfied by a 1-unit rounding difference, which is not what "hue-rotate on wrap"
@@ -417,4 +418,15 @@ describe('pathOf — the hierarchy path callers fold into communitySizes/members
         // id 0 is a legitimate rank-0 community, not "no community".
         expect(pathOf({ community: 0 })).toEqual([0])
     })
+})
+
+describe('cluster colours over every theme', () => {
+    // --graph-0..4 are five different hues in each theme (teal is the green, and is not one of them
+    // twice), so ten communities get ten colours.
+    for (const name of THEME_NAMES)
+        it(`${name}: no two of ten clusters share a colour`, () => {
+            const sizes = new Map(Array.from({ length: 10 }, (_, i) => [i, 20 - i]))
+            const colors = [...buildColorSlots(sizes, THEMES[name].accentPalette).values()]
+            expect(new Set(colors).size).toBe(10)
+        })
 })

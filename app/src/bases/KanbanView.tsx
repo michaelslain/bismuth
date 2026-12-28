@@ -46,6 +46,7 @@ import { isRowHidden, pruneDeleted, type DeletedMap } from './kanbanDelete'
 import { type NativeDragDetail } from '../nativeDrop'
 import { claimNativeDrop } from '../nativeDropRouting'
 import { GROUP_PALETTE, autoGroupColor, claimedSlots } from './groupHue'
+import { resolvePaletteColor } from '../ui/palette'
 import { pushToast, pushFailureToast } from '../ui/ToastHost'
 import Callout from '../ui/Callout'
 import QueryEmpty from './QueryEmpty'
@@ -65,7 +66,7 @@ import {
 } from './kanbanMove'
 import styles from './KanbanView.module.css'
 
-// The active theme's graph-node ramp (`accentPalette` → --graph-0..4), a designed set of
+// The active theme's five hues (rose, violet, blue, gold, green), a designed set of
 // distinguishable-yet-cohesive colors. Used as the per-column fallback so columns vary out of
 // the box (issue: every custom column was the same accent color) AND as the picker swatches —
 // so it stays on-theme and adapts to light/dark + whichever theme is active. Lives in
@@ -169,7 +170,7 @@ export function KanbanView(props: {
 
     // Per-column color: explicit override > auto.
     function colColor(key: string): string {
-        return groupColors()[key] ?? autoColor(key)
+        return resolvePaletteColor(groupColors()[key]) || autoColor(key)
     }
 
     // The card (by rowId) currently highlighted as an IMAGE-drop target (an OS file dragged over

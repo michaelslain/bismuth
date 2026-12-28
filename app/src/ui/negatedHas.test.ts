@@ -1,5 +1,5 @@
 // A `:not(:has(…))` selector makes WebKit (the Mac app's web view) restyle the whole page whenever an
-// element its argument names is added anywhere. `.group:not(:has(svg))` in IconBrackets.module.css
+// element its argument names is added anywhere. `.group:not(:has(svg))` in an icon button's stylesheet
 // did that for every formula KaTeX drew, so each line that scrolled into a math note cost a full
 // restyle (bench/webkitPanes.ts: note scroll 6.4s → 3.2s for 160 frames once it went). Write the
 // rule positively instead: the default first, `:has(…)` putting the other values back.

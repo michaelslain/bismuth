@@ -87,7 +87,7 @@ export function placementField(row: Row, dateField?: string): string | undefined
  *  marker's click/context-menu handlers gated on nothing at all, so ticking a self-owned row's
  *  checkbox threw a 500 (`toggleTaskLine(undefined, …)` — "not a task line") instead of failing
  *  gracefully. A calendar whose base owns its rows can CREATE a task (see Toolbar.tsx's
- *  `[ + task ]`) but cannot complete one from the grid — completion rewrites a markdown line,
+ *  `+ task`) but cannot complete one from the grid — completion rewrites a markdown line,
  *  and such a row has none. See docs/bases/views/calendar.md's tasks-register section. */
 export function isTaskLine(task: PlacedTask): boolean {
     return typeof task.row.note.line === 'number' && task.field !== undefined

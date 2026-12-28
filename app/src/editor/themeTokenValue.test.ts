@@ -16,7 +16,7 @@ describe('themeTokenValue', () => {
         expect(themeTokenValue('', 'bg')).toBe(THEMES.ink.background)
     })
     it('leaves the token’s own line out, and keeps the others', () => {
-        const file = onTheme('paper', "  tokens:\n    bg: '#123456'\n    surface-1: '#abcdef'\n")
+        const file = onTheme('paper', "  tokens:\n    bg: '#123456'\n    surface-2: '#abcdef'\n")
         expect(themeTokenValue(file, 'bg')).toBe(THEMES.paper.background)
         expect(themeTokenValue(file, 'map-land').toLowerCase()).toBe('#abcdef')
     })
@@ -42,11 +42,16 @@ describe('themeTokenValue', () => {
             for (const def of DESIGN_TOKENS) {
                 const value = themeTokenValue(onTheme(theme), def.key)
                 expect(checkTokenValue(def, value).ok || `${theme} ${def.key} ${value}`).toBe(true)
-                const painted = vars[`--${def.key}`]
+                const painted = vars[`--${def.key}`]?.replace(/^var\((--[\w-]+)\)$/, (_, name: string) => vars[name]!)
                 if (painted === undefined || def.kind.startsWith('font')) continue
                 const plain = (def.field && plainMix(painted)) || painted.replace(/\s+/g, ' ').trim()
                 expect(`${theme} ${def.key} ${value}`).toBe(`${theme} ${def.key} ${plain}`)
             }
         }
     })
+})
+
+it('two tokens that name each other are read without hanging', () => {
+    const text = "appearance:\n  tokens:\n    fs-ui: 'var(--fs-body)'\n    fs-body: 'var(--fs-ui)'\n"
+    expect(typeof themeTokenValue(text, 'popover-font-size')).toBe('string')
 })

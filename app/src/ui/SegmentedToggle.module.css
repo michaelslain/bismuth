@@ -1,18 +1,8 @@
 /* app/src/ui/SegmentedToggle.tsx's own local stylesheet.
 
-   `.segmented` is SegmentedToggle's own hashed local (ds-bridges Task 2) — every outside reach
-   that used to need `:global(.segmented …)` reads the `data-segmented`/`data-look` hooks
-   SegmentedToggle.tsx's root stamps instead.
+   An outside caller reaches a segmented row through the `data-segmented`/`data-look` hooks
+   SegmentedToggle.tsx's root stamps. Every option is a `Button`, so the blocks, the selected tint
+   and the hover are Button.module.css's. This file owns only the row: the options touch, so one
+   group reads as one control. */
 
-   BRACKET TOGGLES (one-button Task 6): the OLD `segment`/`icon`/`swatch` `look`s and their
-   butted-box `[data-kind="segment"]` compounds (overlapping -1px borders, the icon look's
-   accent-soft fill, the swatch frame) are GONE. Every option is a bracket `Button` now —
-   `kind="text"` (the default, "bracket" `look`) or `kind="icon"` (`look="icon"`) — and
-   selected-state colour, the brackets themselves, and the no-box treatment all come from
-   Button's own CSS (`.btn--text.btn--selected` / `.btn--icon.btn--selected`, Button.module.css).
-   This file owns only the row's own gap: `--sp-4` (the standard bracket-sibling gap every other
-   bar uses, per DESIGN.md — sibling bracket buttons sit `--sp-4` apart, no exception for icon
-   runs) for every look, including `look="icon"`. `kind="segment"` is retired from every caller
-   outside `ui/Button*`/`ui/buttonClass*` now (Task 10 deletes the kind itself). */
-
-.segmented { display: inline-flex; align-items: center; gap: var(--sp-4); }
+.segmented { display: inline-flex; align-items: center; gap: 0; }

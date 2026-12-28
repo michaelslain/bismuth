@@ -41,7 +41,7 @@ Write a mod in this order. Run the commands from the shell inside the vault, or 
 5. Edit the entry file or `mod.json` and save. The app reloads a running mod when a file in its folder changes, with no toast and no restart.
 6. Turn it off with `bismuth mod disable <id>`.
 
-`bismuth mod list` prints every mod as JSON without its manifest: `id`, `dir`, `name`, `description`, `version`, `enabled`, `valid`, `state`, `problems`, `lastFault`, `permissions` and `adds`. `state` is `on`, `off`, `crashed` or `invalid`. The mods page (command `open-mods`, or `bismuth app run open-mods`) shows the same list, one line per mod sorted by name: a box, the name and the description, with `1 of 4 on` in its toolbar. A click on a line switches the mod on or off (`[x]` on, `[ ]` off), and its `[open]` opens the mod's `mod.json`. A crashed or invalid mod's box reads `[!]`: hovering its line swaps the description for why (`crashed: threw an error`, `invalid: 2 problems in mod.json`), its tooltip holds the full fault or every problem, and a click on an invalid mod opens its `mod.json`.
+`bismuth mod list` prints every mod as JSON without its manifest: `id`, `dir`, `name`, `description`, `version`, `enabled`, `valid`, `state`, `problems`, `lastFault`, `permissions` and `adds`. `state` is `on`, `off`, `crashed` or `invalid`. The mods page (command `open-mods`, or `bismuth app run open-mods`) shows the same list, one line per mod sorted by name: a box, the name and the description, with `1 of 4 on` in its toolbar. A click on a line switches the mod on or off (`[x]` on, `[ ]` off), and its `open` opens the mod's `mod.json`. A crashed or invalid mod's box reads `[!]`: hovering its line swaps the description for why (`crashed: threw an error`, `invalid: 2 problems in mod.json`), its tooltip holds the full fault or every problem, and a click on an invalid mod opens its `mod.json`.
 
 ## Write the manifest
 
@@ -113,7 +113,7 @@ bismuth.widget('inbox', async () => {
     const text = await bismuth.notes.read('Inbox.md').catch(() => '')
     const items = text.split('\n').filter(Boolean).slice(-3).map(l => `<li>${esc(l)}</li>`)
     return {
-        html: `<ul>${items.join('')}</ul><span data-mod-action="add">[add]</span>`,
+        html: `<ul>${items.join('')}</ul><span data-mod-action="add">add</span>`,
         css: 'span { color: var(--accent); cursor: pointer }',
     }
 })

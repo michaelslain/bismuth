@@ -1,6 +1,6 @@
 // app/src/chat/ChatHistoryModal.tsx
 // The chat history as a dialog over the chat: a FormModal (scrim, focus trap, focus restore,
-// dismiss key) with the standard `history` header — whose `[x]` is the one close — around
+// dismiss key) with the standard `history` header — whose `x` is the one close — around
 // ChatHistoryPanel. The chat underneath stays mounted — its transcript, scroll position and draft
 // are exactly where they were when the dialog closes.
 //

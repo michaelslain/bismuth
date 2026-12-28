@@ -7,7 +7,7 @@
     flex-direction: column;
     width: 100%;
 }
-/* Placement only (button-family migration) — the look (`size="sm"` box, brackets, colour) comes
+/* Placement only (button-family migration) — the look (`size="sm"` box, block, colour) comes
    from IconButton's own props at the call site; this class only nudges it off the "queued" label. */
 .chat-queued-cancel {
     margin-left: var(--sp-1);

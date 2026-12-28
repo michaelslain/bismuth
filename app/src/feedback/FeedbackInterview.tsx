@@ -1,6 +1,6 @@
 // app/src/feedback/FeedbackInterview.tsx — FeedbackInterview.tsx is the ONLY importer of
 // FeedbackInterview.module.css. The interview half of the feedback page: before it starts, one line
-// and `[ start interview ]`; once started, the shared chat/ChatSessionBody (variant "column", the
+// and `start interview`; once started, the shared chat/ChatSessionBody (variant "column", the
 // composer-aligned layout) over the interview's own session. `session` is undefined for the tick
 // between the start gesture and the registry creating it.
 import { Show, type Component } from 'solid-js'

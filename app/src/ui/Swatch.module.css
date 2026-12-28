@@ -21,8 +21,8 @@
 /* An 18px host has no room for side dashes (corner tiles are a full row tall), so the empty sm chip grows to the md box. */
 .swatch.empty.sm { width: var(--h-control); height: var(--h-control); }
 /* `.cat-chip.open` and `.cat-sw.on` were both EMPTY rules, so the selected swatch was
-   indistinguishable from the rest. An accent rim reads at this size where a border would not. */
-.swatch.selected { box-shadow: 0 0 0 var(--sp-1) var(--surface-1), 0 0 0 calc(var(--sp-1) * 1.5) var(--accent); }
+   indistinguishable from the rest. The rim is the text ink, so it shows round a swatch of the accent too. */
+.swatch.selected { box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 3px var(--fg); }
 /* Non-interactive variant (Swatch.tsx's `static` prop) — a decorative colour dot with no click
    affordance of its own. Same box; no pointer cursor or hover motion. */
 .swatch.static { cursor: default; }

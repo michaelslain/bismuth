@@ -89,7 +89,7 @@
     flex-shrink: 0;
     color: var(--danger);
 }
-/* The unfolded diff, full width of the block, with the file's own `[ open ]` under it. */
+/* The unfolded diff, full width of the block, with the file's own `open` under it. */
 .diff {
     display: flex;
     flex-direction: column;

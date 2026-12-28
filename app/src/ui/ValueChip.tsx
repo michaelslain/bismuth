@@ -4,13 +4,13 @@ import styles from './ValueChip.module.css'
 
 export type ValueChipProps = {
     children: JSX.Element
-    /** CSS colour for the brackets and label. Default `--accent`. */
+    /** CSS colour for the block and label. Default `--accent`. */
     color?: string
     class?: string
 }
 
-/** A non-interactive `[value]` bracket chip — the same look as a selected ChipToggle, for
- *  DISPLAYING a multiselect value. A `<span>`: no role, no tabindex. */
+/** A non-interactive value chip: a tinted block in its own colour, for DISPLAYING a multiselect
+ *  value. A `<span>`: no role, no tabindex. */
 const ValueChip: Component<ValueChipProps> = props => (
     <Text
         as="span"

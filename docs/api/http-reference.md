@@ -454,7 +454,7 @@ A successful change re-gates every open chat on its next turn.
     themes: {
         name: string
         label: string
-        extends: 'ink' | 'paper' | 'cathode' | 'riso'
+        extends: 'ink' | 'paper' | 'cathode' | 'riso' | 'blueprint' | 'chalkboard'
         isLight: boolean
         tokens: Record<string, string>   // the file's overrides only
         colors: ColorTokens              // the built-in plus overrides, resolved

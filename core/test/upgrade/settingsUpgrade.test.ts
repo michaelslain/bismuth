@@ -207,8 +207,8 @@ describe('upgrading an old-era settings file through reconcile', () => {
         // vault that once had "Lora" here does NOT end up with uiFont forced to a Monaspace
         // variant. uiFont/proseFont just resolve their own schema defaults, like any absent key.
         expect(appearance.editorFont).toBeUndefined()
-        expect(appearance.uiFont).toBe('Monaspace Xenon')
-        expect(appearance.proseFont).toBe('Libron')
+        expect(appearance.uiFont).toBe('theme')
+        expect(appearance.proseFont).toBe('theme')
         rmSync(vault, { recursive: true, force: true })
     })
 

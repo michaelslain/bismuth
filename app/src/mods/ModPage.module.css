@@ -11,7 +11,7 @@
     min-height: 0;
     box-sizing: border-box;
     padding: 0 var(--sp-5);
-    background: var(--bg);
+    background: var(--paper-layer) var(--bg);
 }
 
 .off {

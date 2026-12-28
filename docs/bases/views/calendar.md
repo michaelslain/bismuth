@@ -5,7 +5,7 @@ The calendar layout draws a base's rows on a month, week, 3-day or day grid. It 
 A calendar is an ordinary `type: base` file with `view: calendar`. This `Calendar.base.jsonl` is a collection of events: line 1 is the config, every later line is one event.
 
 ```json
-{"type":"base","view":"calendar","categories":[{"name":"Work","color":"#b00020"},{"name":"Personal","color":"teal"}]}
+{"type":"base","view":"calendar","categories":[{"name":"Work","color":"#b00020"},{"name":"Personal","color":"green"}]}
 {"id":"a1","title":"Standup","date":"2026-05-30","startTime":"09:00","category":"Work"}
 {"id":"b2","title":"Weekly sync","date":"2026-05-25","startTime":"14:00","endTime":"15:00","category":"Work","recurrence":"{\"type\":\"weekly\",\"daysOfWeek\":[1],\"startDate\":\"2026-05-25\",\"seriesId\":\"s1\"}"}
 ```
@@ -26,7 +26,7 @@ A calendar reads these top-level config keys: line 1 of a `.base.jsonl` file, or
 |---|---|---|---|
 | `view` | `calendar` | `table` | Picks the calendar layout |
 | `mode` | `normal` or `tasks` | `normal` | `normal` draws events; `tasks` draws task rows |
-| `categories` | list of `{name, color}` | none | Declared category names and colours; a colour is a hex string or a palette token (`accent`, `teal`, `blue`, `violet`, `green`, `gold`, `rose`) |
+| `categories` | list of `{name, color}` | none | Declared category names and colours; a colour is a hex string or a palette token (`accent`, `blue`, `violet`, `green`, `gold`, `rose`) |
 | `dateField` | string | `date` (events), unset (tasks) | Events: the date column. Tasks: pins placement to one field and turns off the `scheduled`-then-`due` fallback |
 | `startTimeField` | string | `startTime` | Events: start-time column |
 | `endTimeField` | string | `endTime` | Events: end-time column |
@@ -54,7 +54,7 @@ A calendar draws events when `mode` is absent or `normal`, and tasks when `mode:
 
 ## Move around the calendar
 
-The toolbar's grid toggle switches between month, week, 3 day and day. Each calendar base keeps its own grid and date: picking 3 day on one calendar leaves every other calendar on its own grid, and reopening a calendar or switching back to its tab brings back what it showed, until the app reloads. A calendar you have not switched shows the `defaultView` setting. The arrows step by one grid unit: a month, 7 days, 3 days or 1 day. The date between the arrows names the visible range and, when clicked, jumps to today; a **today** button beside the arrows does the same. In a narrow pane the **today** word gives way to a bare calendar icon with the same action, in a narrower pane the toolbar's title hides so the four grid buttons stay whole, and when even that is not enough the grid buttons move into the toolbar's `[≡]` menu.
+The toolbar's grid toggle switches between month, week, 3 day and day. Each calendar base keeps its own grid and date: picking 3 day on one calendar leaves every other calendar on its own grid, and reopening a calendar or switching back to its tab brings back what it showed, until the app reloads. A calendar you have not switched shows the `defaultView` setting. The arrows step by one grid unit: a month, 7 days, 3 days or 1 day. The date between the arrows names the visible range and, when clicked, jumps to today; a **today** button beside the arrows does the same. In a narrow pane the **today** word gives way to a bare calendar icon with the same action, in a narrower pane the toolbar's title hides so the four grid buttons stay whole, and when even that is not enough the grid buttons move into the toolbar's `≡` menu.
 
 A week, 3-day or day grid opens scrolled so its earliest timed event sits at the top, just under the header, as soon as that range's events load. Stepping to another range with the arrows or **today** keeps the hours where they are: the grid does not jump to each week's earliest event, and a week with more all-day events grows its all-day row without moving the hours below it. Switching the grid (week to day, say) or reopening the calendar scrolls to the earliest event again.
 
@@ -214,7 +214,7 @@ These `.settings` keys under `calendar:` change how every calendar looks. They a
 - Two events calendars visible together share the loaded events, categories and open dialogs. Each base keeps its own date and grid.
 - A tasks calendar stored in a collection whose rows lack `description` or the `scheduled` and `due` names draws nothing.
 - `taskFile` naming a note outside the base's `from:` scope writes tasks that never appear in the calendar. `bismuth base validate` reports it.
-- A palette-token category colour (`teal`) follows the app theme. A tool outside Bismuth that reads the file sees the word, not a colour.
+- A palette-token category colour (`green`) follows the app theme. A tool outside Bismuth that reads the file sees the word, not a colour.
 
 ## How it works
 

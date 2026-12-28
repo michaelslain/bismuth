@@ -6,7 +6,7 @@
    inline (see that rule's comment for why this is no longer an absolute overlay). There was a second,
    `.toolbar-badge {}`, that sat empty "as a reachable hook"; it is gone, and the badge takes no class
    from this file (`WaitingCount` owns its own look, the wrap's `gap` its placement). Every button's
-   actual toolzone box — size, glyph, brackets, hover/selected/disabled colour — comes from
+   actual toolzone box — size, glyph, block, hover/selected/disabled colour — comes from
    `ui/IconBar` (context) down through `IconButton`, not from anything in this file: this component
    never renders `.btn--icon` itself, that class lands on the `<IconButton>` it wraps.
 
@@ -17,7 +17,7 @@
 /* A toolbar button that carries a live count (the daemon inbox). INLINE ROW, NOT AN ABSOLUTE
    ANCHOR (toolbar-iconbar plan, Task 3 fix round 2 — a decision, see below for
    why two absolute-overlay attempts were abandoned). The badge is a flex sibling after the
-   button, never stacked on top of it, so it can never cover a bracket glyph — its own or a
+   button, never stacked on top of it, so it can never cover a glyph — its own or a
    neighbour's — regardless of `iconSize` (11–20) or digit count. */
 .toolbar-btn-wrap { display: inline-flex; align-items: center; gap: var(--sp-1); }
 /* The badge is `WaitingCount`, the mark the status bar's inbox readout draws; its placement is this
@@ -25,15 +25,15 @@
 
    WHY NOT AN ABSOLUTE OVERLAY (Acceptance 6, two failed rounds). Round 1 anchored the badge's
    LEFT edge just inside the wrap's right edge (`left: calc(100% - …)`); the badge's own width
-   bled past the wrap, across the `--sp-2` (4px) inter-button gap, onto the NEXT button's `[`.
+   bled past the wrap, across the `--sp-2` (4px) inter-button gap, onto the NEXT button.
    Round 2 anchored by `right`/`top` with a negative `--sp-1` inset instead, which stayed on the
-   right button but sank the badge's box DOWN into the 18px toolzone row, covering its OWN `]`.
+   right button but sank the badge's box DOWN into the 18px toolzone row, covering its OWN glyph.
    A third attempt — anchoring `bottom: 100%` to float the badge entirely above the row, so it
-   could never reach a bracket at any icon size — passed in isolation but clips in the real
+   could never reach a glyph at any icon size — passed in isolation but clips in the real
    sidebar: the toolbar row is the FIRST child of `.sidebar`, which is `overflow: hidden` with no
    padding-top, and `ui/IconBar`'s `.band` only centers ~9px of headroom above an 18px box —
    less than a count needs. Anything anchored to hang above the box gets silently trimmed by the
-   sidebar's own edge before it ever reaches a bracket.
+   sidebar's own edge before it ever reaches a glyph.
 
    So the badge is laid out IN FLOW instead (`.toolbar-btn-wrap`'s `gap: var(--sp-1)`), reading as
    "[icon] 3" rather than a corner pill. It costs row width when a badge is showing — the button

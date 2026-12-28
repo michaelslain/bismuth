@@ -5,7 +5,7 @@
 // App retains while this tab is open, and sends the opening turn once it connects. Each
 // new ```feedback draft the interviewer writes replaces the form's title + body; the reply-to the
 // user typed is kept. The device's saved errors are read once (GET /feedback/errors) for the form's
-// attach switch; they ride along only when it is on. Nothing is sent until the user presses `[ send ]`.
+// attach switch; they ride along only when it is on. Nothing is sent until the user presses `send`.
 import { createEffect, createResource, createSignal, on, untrack, type Component } from 'solid-js'
 import { createStore } from 'solid-js/store'
 import { api } from '../api'

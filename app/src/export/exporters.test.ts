@@ -676,7 +676,7 @@ describe('the embedded Libron face actually resolves (task 6)', () => {
 
         // The embedder is asked for the document's OWN stacks, so it can ship those faces only.
         expect(askedFor).toBe(
-            "'Libron', Georgia, serif, 'Monaspace Xenon', ui-monospace, monospace",
+            "'Libron', Georgia, serif, 'Chivo Mono', ui-monospace, monospace",
         )
         // Acceptance: a real @font-face block for Libron carrying a data: URI, and the
         // prose stack naming it FIRST (a browser only ever reaches Georgia if this entry misses).
@@ -784,23 +784,23 @@ console.log(JSON.stringify({ beforeRegistering, georgiaWidth, libronWidth, regis
 describe('facesNamed embeds only the families the stack names', () => {
     const families = (stack: string) => [
         ...new Set(facesNamed(DOC_FACES, stack).map(f => f.family)),
-    ]
+    ].sort()
     test('the default Libron stack ships Libron + the mono, never Plex or Lora', () => {
         expect(families("'Libron', Georgia, serif")).toEqual([
+            'Chivo Mono',
             'Libron',
-            'Monaspace Xenon',
         ])
     })
     test('the Plex stack ships Plex + the mono, never Libron or Lora', () => {
         expect(families("'IBM Plex Serif', Georgia, serif")).toEqual([
+            'Chivo Mono',
             'IBM Plex Serif',
-            'Monaspace Xenon',
         ])
     })
     test('the Lora stack ships Lora + the mono, never Plex', () => {
         expect(families("'Lora Variable', Lora, Georgia, serif")).toEqual([
+            'Chivo Mono',
             'Lora Variable',
-            'Monaspace Xenon',
         ])
     })
     test('a stack read back off the DOM with double quotes still matches', () => {
@@ -811,7 +811,7 @@ describe('facesNamed embeds only the families the stack names', () => {
     test('an all-mono prose stack ships no serif at all', () => {
         expect(
             families("'Monaspace Neon', ui-monospace, monospace"),
-        ).toEqual(['Monaspace Xenon', 'Monaspace Neon'])
+        ).toEqual(['Chivo Mono', 'Monaspace Neon'])
     })
 })
 

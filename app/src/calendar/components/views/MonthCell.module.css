@@ -11,7 +11,7 @@
    floor paints one pitch down and across. At a bare 80px the vertical run held 4.57 pitches and
    `round` stretched it to 13.2px under 14px dashes across. A taller row (content or stretch) is
    fluid and cannot snap; this only fixes the cell at rest. */
-.cell { position: relative; padding: calc((max(var(--ascii-row-h, var(--h-control)), var(--h-control)) - var(--cell-h)) / 2) var(--ascii-tile-w, 1ch); min-height: calc(var(--ascii-tile-h, 16px) + round(up, var(--month-cell-min-h, 72px) - var(--ascii-tile-h, 16px), var(--ascii-pitch, 14px))); min-width: 0; cursor: pointer; display: flex; flex-direction: column; gap: var(--sp-2); }
+.cell { position: relative; padding: calc((var(--h-table-row) - var(--cell-h)) / 2) var(--ascii-tile-w, 1ch); min-height: calc(var(--ascii-tile-h, 16px) + round(up, var(--month-cell-min-h, 72px) - var(--ascii-tile-h, 16px), var(--ascii-pitch, 14px))); min-width: 0; cursor: pointer; display: flex; flex-direction: column; gap: var(--sp-2); }
 .cell:hover { background: var(--hover-bg); }
 .cell:hover [data-add-task], .cell:focus-within [data-add-task] { opacity: 1; }
 .number { font-size: var(--fs-ui); font-weight: var(--fw-regular); color: var(--text-muted); flex-shrink: 0; }

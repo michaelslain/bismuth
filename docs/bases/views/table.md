@@ -97,10 +97,10 @@ The first column is the title cell: the value as a link that opens the note. A r
 | Bare column name | Rendering |
 |---|---|
 | `status` | A coloured dot and the status word. |
-| `tags`, `tag` | A plain teal `#tag` list. |
+| `tags`, `tag` | A plain `#tag` list in the accent. |
 | `rating`, `stars`, `score` (numeric value) | Five gold stars. |
 
-Every other cell shows the value as text: links as links, booleans as a `[ ]` or `[x]` glyph, dates as `YYYY-MM-DD`, lists joined with commas, and empty values as `—`. A blank cell in a column declared `boolean` (or `checkbox`) shows an unchecked `[ ]`, not `—`.
+Every other cell shows the value as text: links as links, booleans as a `[ ]` or `x` glyph, dates as `YYYY-MM-DD`, lists joined with commas, and empty values as `—`. A blank cell in a column declared `boolean` (or `checkbox`) shows an unchecked `[ ]`, not `—`.
 
 ## Tasks mode
 

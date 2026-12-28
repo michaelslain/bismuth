@@ -20,7 +20,7 @@
 // `.toolbar-btn-wrap`. `WithBadgeLarge` — the same badge at `iconSize` 20 (the schema's
 // upper bound) with a neighbour button on each side, proving the badge's fixed `--sp-1` corner
 // inset (not a percentage of its own size) still clears the `--sp-2` inter-button gap and never
-// touches either neighbour's bracket (Acceptance 6).
+// touches either neighbour's block (Acceptance 6).
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { CommandButton } from './CommandButton'
 import { expect } from 'storybook/test'
@@ -149,8 +149,8 @@ export const WithShortcut: Story = {
 }
 
 /** `on` undefined is a plain action (bare glyph); `true` is an on toggle or an open-menu trigger
- *  (`[+]` accent); `false` is the same control at rest (bare, bracket space reserved so nothing
- *  moves when it flips). */
+ *  (accent glyph on the tint); `false` is the same control at rest (bare, in the same square block
+ *  so nothing moves when it flips). */
 export const OnStates: Story = {
     render: () => (
         <IconBar label="Toolbar">

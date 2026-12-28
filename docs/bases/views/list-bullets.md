@@ -101,7 +101,7 @@ The dot and label take the group's status colour when the label is one of these 
 
 | Group label | Colour |
 |---|---|
-| `reading`, `doing`, `in progress` | teal |
+| `reading`, `doing`, `in progress` | gold |
 | `to read`, `toread`, `todo` | blue |
 | `finished`, `done`, `complete` | green |
 | `abandoned`, `dropped` | rose |

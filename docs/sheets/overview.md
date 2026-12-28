@@ -24,7 +24,7 @@ Right-click a folder in the file tree and choose **New Spreadsheet** to make `Un
 
 ## Edit a sheet
 
-The editor has the usual ribbon and formula bar, with cell editing, formulas, formatting, sorting and column filters. Cell text uses Monaspace Xenon, and the editor's colours follow your app theme, switching live when you change it.
+The editor has the usual ribbon and formula bar, with cell editing, formulas, formatting, sorting and column filters. Cell text uses the interface font in force when the sheet opens, and the editor's colours follow your app theme, switching live when you change it.
 
 Edits save by themselves 750 ms after you stop typing, and at once when you close the tab, or move, rename or delete the sheet or a folder it is in. Closing the tab or moving the sheet also saves what is still being typed in a cell. An edit that cannot be saved shows a message, stays in the open sheet and is tried again with the next edit; a move or a delete asked for meanwhile is refused. Quitting the desktop app or closing its window waits for the last edit too, a cell still being typed in included, for up to four seconds. If that save fails, the app or window stays open and says so; quit or close again to leave without the edit. Opening a sheet and clicking around without changing anything writes nothing.
 
@@ -67,7 +67,7 @@ The editor uses `@univerjs/presets` 0.25 and is large, so `SheetView` loads it w
 
 `mountSheet({ container, data?, onChange, dark? })` returns a `SheetHandle` with `getSnapshot()` (the active workbook's `save()`), `commitEdit()` (puts what is being typed in a cell into the workbook), `setDark(dark)` and `dispose()` (safe to call repeatedly). Univer rendered blank when it was disposed and re-created into the same node, so each mount creates a fresh child `<div class="bismuth-sheet">` inside the caller's stable container and removes it on dispose. External-reload remounts depend on this.
 
-After `createWorkbook`, every sheet gets the default cell style `{ ff: "Monaspace Xenon" }`. This happens before `onChange` is wired, so it counts as part of the baseline and is not a user edit.
+After `createWorkbook`, every sheet gets the default cell style `{ ff: <interface font> }`. This happens before `onChange` is wired, so it counts as part of the baseline and is not a user edit.
 
 ### Load, save and reload
 
@@ -84,7 +84,7 @@ After `createWorkbook`, every sheet gets the default cell style `{ ff: "Monaspac
 
 ### Theme
 
-The Univer theme is a section of `app/src/global.css`, scoped to `.bismuth-sheet`; it is global because Univer builds its own DOM. Univer's chrome reads `var(--univer-*)` properties with `!important`, so the theme overrides those variables and maps them onto Bismuth's tokens instead of fighting specificity: `--univer-primary-*` to `--accent` and mixes of it, `--univer-red-*` to `--danger`, and in dark mode (`.bismuth-sheet .univer-dark`) the gray ramp to `--rail`, `--surface-1`, `--surface-2`, `--border` and `--border-soft`. All chrome is forced to Monaspace Xenon. Cell text is drawn on Univer's canvas, so the font reaches it only through the default cell style above.
+The Univer theme is a section of `app/src/global.css`, scoped to `.bismuth-sheet`; it is global because Univer builds its own DOM. Univer's chrome reads `var(--univer-*)` properties with `!important`, so the theme overrides those variables and maps them onto Bismuth's tokens instead of fighting specificity: `--univer-primary-*` to `--accent` and mixes of it, `--univer-red-*` to `--danger`, and in dark mode (`.bismuth-sheet .univer-dark`) the gray ramp to `--rail`, `--surface-1`, `--surface-2`, `--border` and `--border-soft`. All chrome is forced to the interface font, `--ui-font-stack`. Cell text is drawn on Univer's canvas, so the font reaches it only through the default cell style above.
 
 The toolbar icons are re-skinned with Lucide glyphs through a second, generated section of `global.css`: each rule masks a stable `univerjs-icon-*-icon` class with an SVG data URI and sets `background-color: currentColor`. The section has no generator: edit an icon's rule in place.
 

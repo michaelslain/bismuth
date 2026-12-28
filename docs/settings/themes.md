@@ -1,7 +1,7 @@
 # Themes and fonts
 
-Bismuth paints the whole app, the graph and the terminal from one colour theme, and sets type in two font families: a monospace face for the interface and a proportional face for your writing.
-You choose both with three keys in `.settings`: `appearance.theme`, `appearance.uiFont` and `appearance.proseFont`.
+Bismuth paints the whole app, the graph and the terminal from one colour theme, and each theme brings its own fonts, lines and paper.
+You pick the theme with `appearance.theme` in `.settings`, and may set your own fonts over it with `appearance.uiFont` and `appearance.proseFont`.
 To change a single colour or size instead, see [design tokens](tokens.md); to build a whole theme, see the [custom themes guide](../guides/custom-themes.md).
 
 ```yaml
@@ -18,9 +18,11 @@ The app repaints as soon as you save; no reload.
 | `theme` value | Name | Light or dark | Character |
 |---|---|---|---|
 | `ink` | Ink (default) | dark | Warm paper ink on charcoal. |
-| `paper` | Paper | light | The light counterpart of Ink, with the same inks. |
-| `cathode` | Cathode | dark | A phosphor terminal: high contrast, and the only theme that glows. |
-| `riso` | Riso | light | Cream paper and indigo ink, print-flat, no glow. |
+| `paper` | Paper | light | Dark ink on warm paper. |
+| `cathode` | Cathode | dark | A phosphor terminal, and the only theme that glows. |
+| `riso` | Riso | light | Cream paper and indigo ink, print-flat. |
+| `blueprint` | Blueprint | dark | Cream ink on navy drafting paper with a square grid. |
+| `chalkboard` | Chalkboard | dark | Chalk on a green board, handwritten. |
 
 Set it by editing `.settings`, or from the shell:
 
@@ -29,21 +31,36 @@ bismuth settings set appearance.theme cathode --vault ~/vault
 ```
 
 A theme name that is not one of these, and not a valid custom theme of this vault, reads as `ink` without an error.
-A theme changes every colour in the app: surfaces, borders, text, the accent, the graph's node colours and edges, category colours for statuses and calendar events, the terminal's colours, and the native scrollbar and form-control appearance.
+A theme changes every colour in the app: surfaces, borders, text, the accent, the graph's nodes and edges, category colours for statuses and calendar events, the terminal's colours, and the native scrollbar and form-control appearance.
+It also sets the fonts, how table and card lines are drawn (dashed, or joined strokes in `blueprint` and `chalkboard`) and the paper under the page: a grid in `blueprint`, a grain in `chalkboard`, none in the others.
+`blueprint` and `chalkboard` are drawn on 8px cells, so their rows, bars and note lines differ in height from the other four.
 It does not change the graph's 2D/3D mode or any layout setting.
 
-Exports and drawing paper do not follow the theme: an exported file looks the same wherever it is opened.
+Exports and drawing paper in `dark` or `light` form use fixed themes; a note exported from the app looks like the live theme ([export](../export/overview.md)).
 
 ## Pick fonts
 
-Two keys choose the families. Every family is bundled with the app, so nothing needs installing.
+Each theme brings these fonts. Interface text and code are one monospace font.
+
+| Theme | Interface and code | Note text | Headings | Equations |
+|---|---|---|---|---|
+| `ink` | Chivo Mono | Libron | the note font | KaTeX |
+| `paper` | Anonymous Pro | Brygada 1918 | the note font | KaTeX |
+| `cathode` | IBM Plex Mono | IBM Plex Mono | the note font | KaTeX |
+| `riso` | Azeret Mono | Besley | the note font | KaTeX |
+| `blueprint` | Monaspace Krypton | Monaspace Krypton | Share Tech Mono | Monaspace Krypton |
+| `chalkboard` | Monaspace Radon | Shantell Sans | the note font | Shantell Sans |
+
+Two keys set your own over them. Every family is bundled with the app, so nothing needs installing.
 
 | Key | Used for | Values | Default |
 |---|---|---|---|
-| `appearance.uiFont` | All chrome (rail, tabs, buttons, menus, calendar chips) and the monospace parts of a note: code, inline code, frontmatter, math, in-note tags, and config buffers such as `.settings` | `Monaspace Xenon`, `Monaspace Neon`, `Monaspace Argon`, `Monaspace Krypton`, `Monaspace Radon` | `Monaspace Xenon` |
-| `appearance.proseFont` | Your writing: note body, headings and tables, chat messages and the chat composer | `Libron`, `IBM Plex Serif`, `Lora`, or any `uiFont` value | `Libron` |
+| `appearance.uiFont` | All chrome (rail, tabs, buttons, menus, calendar chips) and the monospace parts of a note: code, inline code, frontmatter, in-note tags, and config buffers such as `.settings` | `theme`, `Chivo Mono`, `Anonymous Pro`, `IBM Plex Mono`, `Azeret Mono`, `Monaspace Xenon`, `Monaspace Neon`, `Monaspace Argon`, `Monaspace Krypton`, `Monaspace Radon` | `theme` |
+| `appearance.proseFont` | Your writing: note body, headings and tables, chat messages and the chat composer | `theme`, `Libron`, `Brygada 1918`, `Besley`, `Shantell Sans`, `IBM Plex Serif`, `Lora`, or any mono family | `theme` |
 
-Set `proseFont` to a Monaspace face for an all-monospace editor. A name not in the list reads as the default, with no error. Outside the editor, text written as prose uses the prose face.
+`theme` means the selected theme's own font, so it changes when the theme does. A family you name stays in every theme.
+A `proseFont` of your own also sets the headings and the equations (in KaTeX's letters).
+Set `proseFont` to a mono family for an all-monospace editor. A name not in the list reads as the default, with no error.
 
 Related size keys, all in the [settings reference](reference.md#appearance):
 
@@ -51,10 +68,10 @@ Related size keys, all in the [settings reference](reference.md#appearance):
 - `appearance.editorFontSize` sets prose size (default 13.5 px). It follows `textSize` while the file has no line for it.
 - `appearance.uiFontSize` sets chrome text size (default 11.5 px). It follows `textSize` the same way.
 - `appearance.monoScale` scales the monospace text inside prose (default 1).
-- `editor.lineHeight` sets prose line height as a multiple of the row unit, 18 px at `textSize` 100 (default 1.25).
+- `editor.lineHeight` sets prose line height as a multiple of the row unit (default 1.25).
 
-A serif and a monospace face at the same pixel size do not look the same size. Bismuth corrects for this with a measured factor per prose face, so changing `proseFont` does not shrink or grow your notes.
-Code inside prose is sized at a fixed ratio of the prose text, so it sits at the same visual weight.
+A theme on 8px cells brings its own sizes for the lines you have not set.
+A serif and a monospace face at the same pixel size do not look the same size. Bismuth corrects for this with a factor per prose face, so changing `proseFont` does not shrink or grow your notes.
 
 ## Pick the logo mark
 
@@ -69,66 +86,55 @@ A vault can define its own themes. A custom theme is a partial override of a bui
 - File. `<vault>/.themes/<name>.yaml`, one per theme, with optional `label`, optional `extends` (a built-in, default `ink`) and a `tokens:` map. An empty file is valid and is stock `ink`.
 - Name. It matches `^[a-z0-9][a-z0-9-]{0,39}$` and cannot be a built-in name.
 - Select it. Set `appearance.theme: <name>`, or run `bismuth theme use <name>`. The schema and the editor's lint accept the name only while the theme is valid.
+- Inherited. A custom theme takes its `extends` theme's colours, fonts, lines, paper and sizes.
 - Precedence. From lowest to highest: the built-in default, the theme's `extends`, the theme's `tokens:`, then `appearance.tokens` in `.settings`. [Precedence](tokens.md#precedence) has the exceptions.
-- A broken theme shows `ink`. A file that fails validation, or a name with no file, paints `ink`, like any unknown name. `bismuth theme validate` lists the problems. Low contrast is only a warning.
+- A broken theme shows `ink`. A file that fails validation, or a name with no file, paints `ink`, like any unknown name. `bismuth theme validate` lists the problems. Low contrast and sizes that cut text are only warnings.
 - Refused files. A theme file or `.themes/` directory that is a symlink is refused, as is a file over 64 KB. A refused file reads `cannot read file: symlink refused` or `cannot read file: not a regular file`.
 
 `.themes/` and its top-level `*.yaml` files appear in the sidebar tree, like `.settings`.
 
 ## How it works
 
-`core/src/theme/tokens.ts` owns the built-in themes, so core code (Google Calendar colour mapping, drawing paper and ink, the settings schema) can import them; `app/src/themes.ts` re-exports it for the app.
-`THEME_NAMES` is the ordered list (the first, `ink`, is `DEFAULT_THEME`), `THEME_LABELS` the display names, and `THEMES` maps each name to a `ColorTokens` object.
-To read another theme's values, open `THEMES` in that file; [design tokens](tokens.md) lists the `ink` defaults of every token.
-
-A `ColorTokens` object requires background, foreground, neutral, accent, border, surface, surface2 and an `accentPalette` (the graph's node ramp: rose, violet, blue, teal, green).
-Everything else is optional: structural surfaces, graph colours, terminal colours, glow, category hues and the danger, success and warning trio. `isLight` is set on `paper` and `riso`.
-All four built-ins set every optional field explicitly; a theme that omits one gets a colour-mix derivation from `settingsToCssVars`.
+`core/src/theme/palette.ts` holds the `Palette` type: the colours a theme is written in (page, panel, raised, line, text, muted, faint, accent, red, gold, green, blue, violet, pink). `colorsFromPalette` mixes every other colour of a `ColorTokens` from them, so there is one green (`teal` holds it too). A new colour is a mix first, and a palette entry only when no mix does.
+`core/src/theme/tokens.ts` owns the built-in themes: `PALETTES`, `THEMES`, `THEME_NAMES` (the first, `ink`, is `DEFAULT_THEME`) and `THEME_LABELS`. It is in `core` so that Google Calendar colour mapping, drawing paper and the settings schema can import it; `app/src/themes.ts` re-exports it for the app.
+`core/src/theme/looks.ts` holds what a theme gives besides colour: `THEME_LOOKS` maps each name to its fonts, `lines` (`dashed` or `joined`), `paper` (`none`, `grid` or `grain`) and, for a theme on another cell, `sizes`. `lookOf(name)` in `app/src/themes.ts` gives a custom theme the look of the theme it extends.
 
 Resolution is pure and DOM-free:
 
 - `resolveTheme(name, custom?)` returns the named theme's `ColorTokens`. A built-in name always beats a custom theme of the same name; an unknown name returns `ink`.
 - `resolveAppearance(appearance, custom?)` resolves the theme, then writes the colour tokens from `appearance.tokens` over it. Tokens that are not colours go straight to `:root`.
+- `fontsOf(appearance, look)` returns the families on screen: the person's pick, else the theme's.
 - `semanticTokens` returns the theme's own danger, success and warning, or a light or dark fallback chosen by `isLight`.
 - `shadowTokens` returns one flat shadow colour, `--shadow-hard`. The depth cue itself is `--lift`, a zero-blur hard offset defined once in `global.css`.
 
-`settingsToCssVars` in `app/src/settingsCssVars.ts` turns the resolved theme and the settings into one `{ '--var': value }` map, and `applyCssVars` sets it on `document.documentElement` in one pass, together with `color-scheme`.
+`settingsToCssVars` in `app/src/settingsCssVars.ts` turns the resolved theme, its look and the settings into one `{ '--var': value }` map, and `setCssVars` sets it on `document.documentElement` in one pass, together with `color-scheme`.
 An inline script in `index.html` applies the same map from the cached settings before the app mounts, so the right theme shows on the first frame.
+The paper is drawn by `app/src/ui/Paper.tsx`, and typed lines by `app/src/ui/ascii/`.
 
-`CATEGORY_SWATCHES` (the six category hues), `ACCENT_RAMP` and `THEME_ACCENTS` in `tokens.ts` are the single source for the drawing toolbar, the export theme, the Google Calendar colour map and the first-paint fallbacks in `global.css`.
-
-Custom themes: parsing and validation are pure, in `core/src/theme/customTheme.ts`; file reads are in `core/src/theme/themeFiles.ts`.
+Custom themes: parsing and validation are pure, in `core/src/theme/customTheme.ts` and `themeChecks.ts`; file reads are in `core/src/theme/themeFiles.ts`.
 `GET /themes` returns a `ThemesFeed` of valid themes with their resolved colours, plus the invalid ones with diagnostics ([HTTP reference](../api/http-reference.md#get-themes)).
 `app/src/customThemes.ts` holds a signal fed by that route and refetched when an SSE path matches a theme file, so every caller of `resolveTheme` repaints with no reload.
 
 ### Fonts
 
-`FONT_STACKS` and `PROSE_SCALES` in `app/src/settings.ts` turn a family name into a CSS stack and an optical scale:
-
-| Family | Stack | `--prose-scale` |
-|---|---|---|
-| `Libron` | `'Libron', Georgia, serif` | `0.97` |
-| `IBM Plex Serif` | `'IBM Plex Serif', Georgia, serif` | `1` |
-| `Lora` | `'Lora Variable', Lora, Georgia, serif` | `1.04` |
-| Each Monaspace face | `'<name>', ui-monospace, monospace` | `1.04` (the default for a face with no entry) |
-
-The scales come from measured x-heights against Monaspace Xenon. `--prose-font-size` is `calc(var(--editor-font-size) * var(--prose-scale))`, never a literal.
-`--fs-ui-prose` is `calc(var(--fs-ui) * var(--prose-scale) * 1.06)`: the prose face at the chrome step, set 6% over x-height parity because a serif at matched x-height reads smaller than the mono beside it,, for your own words set inside chrome (a calendar event title, a card title), so they read at the same optical size as the mono interface around them.
-`--code-font-size` is the prose size times `--code-scale` times `--mono-scale`; `--code-scale` is measured per prose face (0.95 for Libron, 0.89 for IBM Plex Serif and Lora) so code reads at the size of the sentence around it,, and it is the one size for monospace inside prose. `font-variant-ligatures: none` is set app-wide so Monaspace's coding ligatures do not break the character grid.
-
-A stack must lead with the family name the font package actually declares. Lora's is `Lora Variable`; plain `Lora` resolves nothing and falls silently through to Georgia.
-Libron is vendored in `app/src/assets/fonts/libron/` and declared by `@font-face` in `global.css`; the Monaspace families and IBM Plex Serif come from `@fontsource` imports in `app/src/fonts.ts`, and Lora from `@fontsource-variable/lora`.
-An export embeds only the prose face its stack names (`proseFacesFor` in `app/src/export/fontFaceCss.ts`).
+`FONT_STACKS`, `PROSE_SCALES` and `CODE_SCALES` in `app/src/settings.ts` turn a family name into a CSS stack, an optical scale for prose (`--prose-scale`) and a size for mono inside prose (`--code-scale`).
+A face with no entry takes `DEFAULT_PROSE_SCALE` and `DEFAULT_CODE_SCALE`. `--prose-font-size` is `calc(var(--editor-font-size) * var(--prose-scale))`.
+`--fs-ui-prose` is the prose face at the chrome step, for your own words set inside chrome (a calendar event title, a card title).
+`--code-font-size` is the prose size times `--code-scale` times `--mono-scale`, the one size for monospace inside prose.
+A stack leads with the family name the font files declare: Lora's is `Lora Variable`.
+The faces themes name are vendored in `app/src/assets/fonts/` and declared by `@font-face` in `global.css`; `app/src/fonts.ts` imports the rest from `@fontsource` packages ([third-party notices](../overview/third-party-notices.md#theme-fonts)).
+`core/src/theme/fontMetrics.ts` holds each face's letter height, which `themeChecks.ts` sizes rows against.
 
 ### Add a built-in theme
 
 1. Add the name to `THEME_NAMES` and a display name to `THEME_LABELS` in `core/src/theme/tokens.ts`. The settings schema imports `THEME_NAMES`, so the enum follows.
-2. Add its `ColorTokens` to `THEMES`, setting every optional field. Set `isLight: true` for a light theme.
-3. Nothing changes in `settingsCssVars.ts`; its derivations are generic over the tokens.
+2. Add its palette to `PALETTES`, and `isLight`, `rainbow` or `glow` to `THEME_OPTIONS` if it needs them.
+3. Add its entry to `THEME_LOOKS` in `core/src/theme/looks.ts`.
+4. Check it: `bun bench/themeLayout.ts` draws every theme ([visual checks](../contributing/visual-checks.md)).
 
 ### Add a font
 
-Add the family to `MONO_FONTS` (extends both `uiFont` and `proseFont`) or to `PROSE_FONTS` (prose only) in `core/src/theme/fontFamilies.ts`, and add its stack to `FONT_STACKS` in `app/src/settings.ts`.
-A prose serif also needs a measured `PROSE_SCALES` entry, its `@fontsource` imports in `app/src/fonts.ts` and `app/.storybook/preview.ts`, and its files in the export embedder so exports can ship it. The schema enum, autocomplete and lint follow.
+Add the family to `MONO_FONTS` (extends both `uiFont` and `proseFont`), `PROSE_FONTS` (prose only) or `HEADING_FONTS` in `core/src/theme/fontFamilies.ts`, add its stack to `FONT_STACKS` in `app/src/settings.ts`, and its letter height to `fontMetrics.ts`.
+A prose face also needs `PROSE_SCALES` and `CODE_SCALES` entries, its `@font-face` or `@fontsource` import, and its files in the export embedder so exports can ship it. The schema enum, autocomplete and lint follow.
 
-Source: `core/src/theme/tokens.ts`, `core/src/theme/fontFamilies.ts`, `core/src/theme/customTheme.ts`, `core/src/theme/themeFiles.ts`, `core/src/schema/settingsSchema.ts`, `app/src/themes.ts`, `app/src/settings.ts`, `app/src/settingsCssVars.ts`, `app/src/customThemes.ts`, `app/src/fonts.ts`, `app/src/export/fontFaceCss.ts`
+Source: `core/src/theme/palette.ts`, `core/src/theme/tokens.ts`, `core/src/theme/looks.ts`, `core/src/theme/themeChecks.ts`, `core/src/theme/fontMetrics.ts`, `core/src/theme/fontFamilies.ts`, `core/src/theme/customTheme.ts`, `core/src/theme/themeFiles.ts`, `core/src/schema/settingsSchema.ts`, `app/src/themes.ts`, `app/src/settings.ts`, `app/src/settingsCssVars.ts`, `app/src/customThemes.ts`, `app/src/fonts.ts`, `app/src/export/fontFaceCss.ts`

@@ -20,7 +20,7 @@ import {
     THEME_NAMES as THEME_NAME_TUPLE,
 } from '../theme/tokens'
 import { MERGE_METHODS } from '../pdfMergePlan'
-import { MONO_FONTS, PROSE_FONTS } from '../theme/fontFamilies'
+import { MONO_FONTS, PROSE_FONTS, THEME_FONT } from '../theme/fontFamilies'
 import { DESIGN_TOKENS } from '../theme/designTokens'
 import {
     BACKEND_IDS,
@@ -112,7 +112,7 @@ export const SETTINGS_SCHEMA: Schema = {
         theme: {
             type: enumType(THEME_NAMES),
             default: 'ink',
-            doc: 'Bismuth color theme: ink (default) // paper // cathode // riso, or the name of a custom theme in .themes/<name>.yaml.',
+            doc: 'Bismuth color theme: ink (default) // paper // cathode // riso // blueprint // chalkboard, or the name of a custom theme in .themes/<name>.yaml.',
         },
         // Per-vault app logo mark: the favicon and the macOS dock icon. Every mark is drawn by
         // app/scripts/logoMarks.ts.
@@ -122,14 +122,14 @@ export const SETTINGS_SCHEMA: Schema = {
             doc: 'App logo mark: crystal-lit // crystal // node-b // square-funnel // nested-diamonds // pinwheel // node-crystal // lattice // diamond-bloom // node-diamond // octagon-bloom // spin-cross // tri-bloom // radial-graph // node-rings.',
         },
         uiFont: {
-            type: enumType([...MONO_FONTS]),
-            default: 'Monaspace Xenon',
-            doc: 'UI + MONO font — a Monaspace variant, used for all chrome (rail, tabs, buttons, menus, calendar chips) AND for the mono constructs inside a note: code blocks, inline code, frontmatter, math and in-note tags. Config buffers (.settings, *.yaml) render entirely in it.',
+            type: enumType([THEME_FONT, ...MONO_FONTS]),
+            default: THEME_FONT,
+            doc: 'UI + MONO font: theme (the font the theme brings) or a mono face by name, used for all chrome (rail, tabs, buttons, menus, calendar chips) AND for the mono constructs inside a note: code blocks, inline code, frontmatter, math and in-note tags. Config buffers (.settings, *.yaml) render entirely in it.',
         },
         proseFont: {
-            type: enumType([...PROSE_FONTS]),
-            default: 'Libron',
-            doc: "PROSE font — the proportional face for everything that is the user's own writing: note body text, note headings, note tables, chat message bodies and the chat composer. Libron // IBM Plex Serif // Lora // the five Monaspace variants. Set it to a Monaspace variant for an all-mono editor.",
+            type: enumType([THEME_FONT, ...PROSE_FONTS]),
+            default: THEME_FONT,
+            doc: "PROSE font: theme (the font the theme brings) or a face by name, for everything that is the user's own writing: note body text, note headings, note tables, chat message bodies and the chat composer. Set it to a mono face for an all-mono editor.",
         },
         // Every text size at once. A size with no line of its own in `.settings` follows it
         // (core/src/theme/textSize.ts); one with a line keeps its own number.
@@ -790,7 +790,7 @@ export const SETTINGS_SCHEMA: Schema = {
             doc: CHAT_PROVIDER_DOC,
         },
         // Saved provider + model + effort combinations, picked from the chat's model dialog
-        // (app/src/chat/ChatPresetList.tsx, above the connectors) — the dialog's `+ save` appends one, its `[x]`
+        // (app/src/chat/ChatPresetList.tsx, above the connectors) — the dialog's `+ save` appends one, its `x`
         // removes one. Pure list rules: app/src/chat/chatPresets.ts.
         presets: {
             type: {

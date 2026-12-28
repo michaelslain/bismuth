@@ -51,7 +51,7 @@ export type DatePickerProps = {
     onDateChange: (value: string, close: boolean) => void
     /** A whole time was entered — always closes the popover. */
     onTimeChange: (value: string) => void
-    /** Clear the value. Given → a `[clear]` action shows under the grid while a day is picked. */
+    /** Clear the value. Given → a `clear` action shows under the grid while a day is picked. */
     onClear?: () => void
     /** A relative-date row was picked (click or Enter). */
     onPick: (index: number) => void

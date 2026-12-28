@@ -2,7 +2,7 @@
 // The inbox pages waiting on the user, drawn as the first branches of the file tree below them: newest
 // first, three at most, then one line that opens the inbox for the rest, then a bare `|` that carries
 // the tree's line down to the files. A page stays until it is answered, archived or closed
-// here with its [x], which shows in the age's place; an x on the sidebar's border beside the list closes them all. Draws nothing when none is left.
+// here with its `x`, which shows in the age's place; an x on the sidebar's border beside the list closes them all. Draws nothing when none is left.
 import { createMemo, For, Show } from 'solid-js'
 import type { DaemonPage } from '../../../core/src/daemonPages'
 import { arrivalAge, newestArrivals, STATUS_COLOR } from './daemonInboxLogic'

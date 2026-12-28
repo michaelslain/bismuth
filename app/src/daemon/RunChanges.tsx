@@ -1,6 +1,6 @@
 // app/src/daemon/RunChanges.tsx
 // The changes block of an opened daemon log row: what a run did to the vault's files. A first line
-// (`4 files changed` + `[ put back ]`, or `changes put back` + `[ redo ]`), one warning line per
+// (`4 files changed` + `put back`, or `changes put back` + `redo`), one warning line per
 // file a put back left alone, then a row per file: a chevron, the path (clipped from the left, the
 // file name whole), `new` or `deleted`, `+12` `-3`. A file row unfolds its diff (several can be
 // open); files that changed while the run went, not by it, follow under a muted heading. Pure
@@ -31,11 +31,11 @@ export type RunChangesProps = {
     left?: UndoResult['left']
     /** A put back or redo is running: its button is disabled. */
     busy?: boolean
-    /** Omitted → no `[ put back ]` (a run still going). */
+    /** Omitted → no `put back` (a run still going). */
     onPutBack?: () => void
-    /** Omitted → no `[ redo ]`. */
+    /** Omitted → no `redo`. */
     onRedo?: () => void
-    /** Opens a vault path; omitted → no `[ open ]` under a diff. */
+    /** Opens a vault path; omitted → no `open` under a diff. */
     onOpen?: (path: string) => void
     class?: string
 }

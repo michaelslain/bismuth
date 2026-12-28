@@ -27,5 +27,5 @@
 .row .numrowUnit { flex: 1; }
 .row .foot { display: flex; align-items: center; gap: var(--sp-3); margin-top: var(--sp-1); }
 .row .spacer { flex: 1; }
-/* Placement only — the move up/down IconButtons draw their own brackets and disabled state. */
+/* Placement only — the move up/down IconButtons draw their own block and disabled state. */
 .row .btn { flex: 0 0 auto; }

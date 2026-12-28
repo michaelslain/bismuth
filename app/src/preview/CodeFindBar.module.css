@@ -32,7 +32,7 @@
 
 .preview-find-count {
   min-width: 30px;
-  margin: 0 var(--sp-2) 0 var(--sp-1);
+  margin: 0 var(--pair-gap) 0 var(--sp-1);
   font-size: var(--fs-ui);
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);

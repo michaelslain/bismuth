@@ -64,7 +64,7 @@
      --lift (see `.side-left` below). Held in one custom property so the expanded rule reads a single name. */
   --rail-lift: var(--lift-start);
   display: flex; flex-direction: column;
-  background: var(--rail);
+  background: var(--paper-layer) var(--rail);
   border-left: 1px solid var(--border-soft);
 
   overflow: hidden;                  /* clips labels/close-X while collapsed */
@@ -150,11 +150,10 @@
    and the left rail's one-pixel start nudge is its `inset="rail"`, both asked for by TabRail.tsx. A
    stylesheet that wrote either one would be a second writer racing the band's own rule. */
 .tab-rail-actions { flex: 0 0 auto; }
-/* ONE ICON AXIS (rail-axis, 2026-10-03): the actions pack LEFT in both states instead of centring
-   while collapsed. Band padding (--sp-5, 12px) + an 18px square button puts each glyph's left edge
-   at 15px — exactly where TabRailRow puts every tab icon (5px margin + 10px padding). Centred, the
-   stack sat 1.5px right of the tab icons in the 45px collapsed column. The active tab's brackets
-   hang outside this axis into the row padding (TabRailRow.module.css). */
+/* ONE ICON AXIS (rail-axis): the actions pack LEFT in both states instead of centring while
+   collapsed, so each glyph starts where TabRailRow puts every tab icon. IconBar's wrap layout stands
+   each square block back by its extra width. Centred, the stack sits right of
+   the tab icons in the collapsed column. */
 .tab-rail-inner > .tab-rail-actions { justify-content: flex-start; }
 /* LEFT-ALIGNED, NOWRAP ONLY WHILE EXPANDED (hover/focus-within) OR PINNED. IconBar's own
    `layout="wrap"` centres + wraps for the 46px collapsed strip; once the rail widens to 232px
@@ -168,4 +167,4 @@
 }
 
 /* The scrollable row list fills the middle. */
-.tab-rail-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: var(--sp-4) 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.tab-rail-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: max(var(--sp-4), var(--list-lead)) 0 var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-1); }

@@ -79,9 +79,7 @@ import { rectsToPages } from './preview/selectionRects'
 import { setHighlightColor } from './preview/highlightColor'
 import {
     barItems,
-    median,
     probeBar,
-    WITHIN_INK_GAP,
 } from './ui/_previewBarAssertions'
 import TextButton from './ui/TextButton'
 import { buildArticlePdf } from './preview/_articlePdf'
@@ -1974,16 +1972,17 @@ export const PdfMarginToggleSaves: Story = {
 
         // Labelled toggle, visible on-state (final review — `variant="selected"` on the old icon
         // button was a faint opacity change with no readable on-state): the OFF computed style
-        // must differ from ON in colour AND border, not just opacity.
+        // must differ from ON in colour AND block, not just opacity.
         const offStyle = getComputedStyle(marginBtn)
         const offColor = offStyle.color
-        const offBorderColor = offStyle.borderColor
+        const offFill = offStyle.getPropertyValue('--btn-fill')
 
         await fireEvent.click(marginBtn)
         await waitFor(() => expect(pressedOf(marginBtn)).toBe('true'))
         const onStyle = getComputedStyle(marginBtn)
-        await expect(onStyle.color).not.toBe(offColor)
-        await expect(onStyle.borderColor).not.toBe(offBorderColor)
+        // ink and block ease over --dur-fast, so wait for them to leave the off values
+        await waitFor(() => expect(onStyle.color).not.toBe(offColor))
+        await waitFor(() => expect(onStyle.getPropertyValue('--btn-fill')).not.toBe(offFill))
         await waitFor(
             () =>
                 expect(canvasElement.querySelectorAll('[data-pdf-margin]').length).toBe(
@@ -2604,7 +2603,7 @@ export const PdfViewBarNarrow: Story = {
             const p = probeBar(bar)
             expect(
                 p.strayGaps,
-                `${w}px: ink gaps ${JSON.stringify(p.inkGaps)}: within ${JSON.stringify(p.withinGaps)}, seams ${JSON.stringify(p.seamGaps)}`,
+                `${w}px: box gaps ${JSON.stringify(p.gaps)}`,
             ).toEqual([])
             expect(p.outside, `${w}px: controls outside the bar`).toEqual([])
             expect(p.overlaps, `${w}px: overlapping controls`).toEqual([])
@@ -2741,15 +2740,10 @@ export const PdfViewBarLayout: Story = {
         const drawBtn = canvas.getByLabelText('Draw') as HTMLButtonElement
         await waitFor(() => expect(drawBtn.disabled).toBe(false))
 
-        // One ink-to-ink spacing (~16.5px) between every pair of controls, no wider gaps, one annotate gap (draw/scratch), one glyph size, one icon box, zero frames at rest.
+        // Boxes touch within a group and stand --sp-4 apart between groups, one annotate gap (draw/scratch), one glyph size, one icon box, zero frames at rest.
         const rest = probeBar(bar)
-        expect(
-            rest.strayGaps,
-            `ink gaps ${JSON.stringify(rest.inkGaps)}: within ${JSON.stringify(rest.withinGaps)}, seams ${JSON.stringify(rest.seamGaps)}`,
-        ).toEqual([])
-        expect(median(rest.withinGaps), `within ink gaps ${JSON.stringify(rest.withinGaps)}`).toBeCloseTo(WITHIN_INK_GAP, 0)
-        expect(rest.groupBoundaries, `wide gaps in ink gaps ${JSON.stringify(rest.inkGaps)}`).toBe(0)
-        expect(rest.annotateGaps, `annotate within-group gaps in ink gaps ${JSON.stringify(rest.inkGaps)}`).toBe(1)
+        expect(rest.strayGaps, `box gaps ${JSON.stringify(rest.gaps)}`).toEqual([])
+        expect(rest.annotateGaps, `annotate within-group gaps in ${JSON.stringify(rest.gaps)}`).toBe(1)
         expect(rest.glyphSizes).toEqual(['12x12'])
         expect(rest.iconHeights, 'icon-only heights').toHaveLength(1)
         expect(rest.iconWidths.normal.length, 'normal icon widths').toBeLessThanOrEqual(1)
@@ -2794,7 +2788,7 @@ export const PdfViewBarLayout: Story = {
         const on = probeBar(bar)
         expect(on.frames, 'accent frames, scratch on').toBe(0)
         expect(on.selectedCount, 'scratch on').toBe(1)
-        expect(on.inkGaps).toEqual(rest.inkGaps)
+        expect(on.gaps).toEqual(rest.gaps)
         // put the fixture back (the store wrote a margin; turn it off again)
         await fireEvent.click(scratchBtn)
         await waitFor(() => expect(pressedOf(scratchBtn)).toBe('false'))

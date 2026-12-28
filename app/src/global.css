@@ -47,61 +47,221 @@
   src: url('./assets/fonts/libron/Libron-BoldItalic.woff2') format('woff2');
 }
 
+/* The themes' faces, vendored like Libron from the @fontsource packages of the same names (OFL-1.1, each
+   folder of app/src/assets/fonts/ holds its licence). The metric overrides make a mono letter 0.62em wide
+   and a prose x-height equal to Libron's, which every size in the app relies on. A mono's ligatures are off
+   in its face, so fi and fl keep their two cells and their dot wherever it is set. A family's catch-all file
+   (extra, symbols2) comes first, so every later file wins where both claim a letter.
+   app/src/export/fontFaceCss.ts holds the same faces for exports; a test compares the two. */
+@font-face { font-family: 'Chivo Mono'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/chivo-mono/chivo-mono-extra-400-normal.woff2') format('woff2'); unicode-range: U+2CD-3C0,U+2010-2265,U+25CA,U+27E8-27E9,U+FB01-FB02; }
+@font-face { font-family: 'Chivo Mono'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/chivo-mono/chivo-mono-latin-ext-400-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+100-130,U+132-151,U+154-17F,U+18F,U+191-192,U+197,U+19D,U+1A0-1A1,U+1AF-1B0,U+1C4-1DC,U+1E4-1E7,U+1EA-1EB,U+1FA-21B,U+22A-22D,U+230-233,U+237,U+244,U+259,U+268,U+26A,U+272,U+289,U+2B9-2BA,U+2BC,U+2C7,U+2C9,U+2DD,U+300-301,U+303-304,U+308-309,U+323,U+1E24-1E25,U+1E62-1E63,U+1E6C-1E6D,U+1E80-1E85,U+1E9E,U+1EF2-1EF9,U+2020,U+20A1,U+20A3-20A4,U+20A6-20A7,U+20A9,U+20AB,U+20AD,U+20B1-20B2,U+20B5,U+20B9-20BA,U+20BC-20BD,U+2113; }
+@font-face { font-family: 'Chivo Mono'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/chivo-mono/chivo-mono-vietnamese-400-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+102-103,U+110-111,U+128-129,U+168-169,U+1A0-1A1,U+1AF-1B0,U+300-301,U+303-304,U+306,U+308-309,U+31B,U+323,U+1EA0-1EF9,U+20AB; }
+@font-face { font-family: 'Chivo Mono'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/chivo-mono/chivo-mono-latin-400-normal.woff2') format('woff2'); unicode-range: U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+1D5-1D8,U+1DB-1DC,U+1FA-1FB,U+22A-22D,U+2BC,U+2C6,U+2DA,U+2DC,U+300-304,U+308-30A,U+323,U+1EA0-1EA1,U+1EA4-1EAD,U+1EB8-1EB9,U+1EBE-1EC7,U+1ECC-1ECD,U+1ED0-1ED9,U+2009,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2212,U+2215,U+FEFF; }
+@font-face { font-family: 'Chivo Mono'; font-style: normal; font-weight: 500 700; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/chivo-mono/chivo-mono-extra-700-normal.woff2') format('woff2'); unicode-range: U+2CD-3C0,U+2010-2265,U+25CA,U+27E8-27E9,U+FB01-FB02; }
+@font-face { font-family: 'Chivo Mono'; font-style: normal; font-weight: 500 700; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/chivo-mono/chivo-mono-latin-ext-700-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+100-130,U+132-151,U+154-17F,U+18F,U+191-192,U+197,U+19D,U+1A0-1A1,U+1AF-1B0,U+1C4-1DC,U+1E4-1E7,U+1EA-1EB,U+1FA-21B,U+22A-22D,U+230-233,U+237,U+244,U+259,U+268,U+26A,U+272,U+289,U+2B9-2BA,U+2BC,U+2C7,U+2C9,U+2DD,U+300-301,U+303-304,U+308-309,U+323,U+1E24-1E25,U+1E62-1E63,U+1E6C-1E6D,U+1E80-1E85,U+1E9E,U+1EF2-1EF9,U+2020,U+20A1,U+20A3-20A4,U+20A6-20A7,U+20A9,U+20AB,U+20AD,U+20B1-20B2,U+20B5,U+20B9-20BA,U+20BC-20BD,U+2113; }
+@font-face { font-family: 'Chivo Mono'; font-style: normal; font-weight: 500 700; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/chivo-mono/chivo-mono-vietnamese-700-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+102-103,U+110-111,U+128-129,U+168-169,U+1A0-1A1,U+1AF-1B0,U+300-301,U+303-304,U+306,U+308-309,U+31B,U+323,U+1EA0-1EF9,U+20AB; }
+@font-face { font-family: 'Chivo Mono'; font-style: normal; font-weight: 500 700; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/chivo-mono/chivo-mono-latin-700-normal.woff2') format('woff2'); unicode-range: U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+1D5-1D8,U+1DB-1DC,U+1FA-1FB,U+22A-22D,U+2BC,U+2C6,U+2DA,U+2DC,U+300-304,U+308-30A,U+323,U+1EA0-1EA1,U+1EA4-1EAD,U+1EB8-1EB9,U+1EBE-1EC7,U+1ECC-1ECD,U+1ED0-1ED9,U+2009,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2212,U+2215,U+FEFF; }
+@font-face { font-family: 'Chivo Mono'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/chivo-mono/chivo-mono-extra-400-italic.woff2') format('woff2'); unicode-range: U+2CD-3C0,U+2010-2265,U+25CA,U+27E8-27E9,U+FB01-FB02; }
+@font-face { font-family: 'Chivo Mono'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/chivo-mono/chivo-mono-latin-ext-400-italic.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+100-130,U+132-151,U+154-17F,U+18F,U+191-192,U+197,U+19D,U+1A0-1A1,U+1AF-1B0,U+1C4-1DC,U+1E4-1E7,U+1EA-1EB,U+1FA-21B,U+22A-22D,U+230-233,U+237,U+244,U+259,U+268,U+26A,U+272,U+289,U+2B9-2BA,U+2BC,U+2C7,U+2C9,U+2DD,U+300-301,U+303-304,U+308-309,U+323,U+1E24-1E25,U+1E62-1E63,U+1E6C-1E6D,U+1E80-1E85,U+1E9E,U+1EF2-1EF9,U+2020,U+20A1,U+20A3-20A4,U+20A6-20A7,U+20A9,U+20AB,U+20AD,U+20B1-20B2,U+20B5,U+20B9-20BA,U+20BC-20BD,U+2113; }
+@font-face { font-family: 'Chivo Mono'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/chivo-mono/chivo-mono-vietnamese-400-italic.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+102-103,U+110-111,U+128-129,U+168-169,U+1A0-1A1,U+1AF-1B0,U+300-301,U+303-304,U+306,U+308-309,U+31B,U+323,U+1EA0-1EF9,U+20AB; }
+@font-face { font-family: 'Chivo Mono'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/chivo-mono/chivo-mono-latin-400-italic.woff2') format('woff2'); unicode-range: U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+1D5-1D8,U+1DB-1DC,U+1FA-1FB,U+22A-22D,U+2BC,U+2C6,U+2DA,U+2DC,U+300-304,U+308-30A,U+323,U+1EA0-1EA1,U+1EA4-1EAD,U+1EB8-1EB9,U+1EBE-1EC7,U+1ECC-1ECD,U+1ED0-1ED9,U+2009,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2212,U+2215,U+FEFF; }
+@font-face { font-family: 'Anonymous Pro'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 113.6%; ascent-override: 68.9%; descent-override: 19.2%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/anonymous-pro/anonymous-pro-extra-400-normal.woff2') format('woff2'); unicode-range: U+2D8-2DB,U+2015-2713,U+E000-E007,U+F6C3,U+F8FF-F900,U+FB01-FB02; }
+@font-face { font-family: 'Anonymous Pro'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 113.6%; ascent-override: 68.9%; descent-override: 19.2%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/anonymous-pro/anonymous-pro-cyrillic-400-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+401-40C,U+40E-44F,U+451-45C,U+45E-45F,U+490-491,U+2116; }
+@font-face { font-family: 'Anonymous Pro'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 113.6%; ascent-override: 68.9%; descent-override: 19.2%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/anonymous-pro/anonymous-pro-greek-400-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+384-386,U+388-38A,U+38C,U+38E-3A1,U+3A3-3CE; }
+@font-face { font-family: 'Anonymous Pro'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 113.6%; ascent-override: 68.9%; descent-override: 19.2%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/anonymous-pro/anonymous-pro-latin-ext-400-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+100-130,U+132-151,U+154-17F,U+192,U+1FC-1FF,U+218-21B,U+2C7,U+2DD,U+1E02-1E03,U+1E0A-1E0B,U+1E1E-1E1F,U+1E40-1E41,U+1E56-1E57,U+1E60-1E61,U+1E6A-1E6B,U+1E80-1E85,U+1EF2-1EF3,U+2020; }
+@font-face { font-family: 'Anonymous Pro'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 113.6%; ascent-override: 68.9%; descent-override: 19.2%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/anonymous-pro/anonymous-pro-latin-400-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+2C6,U+2DA,U+2DC,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2039-203A,U+2044,U+20AC,U+2122,U+2212; }
+@font-face { font-family: 'Anonymous Pro'; font-style: normal; font-weight: 500 700; font-display: swap; size-adjust: 113.6%; ascent-override: 68.9%; descent-override: 19.2%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/anonymous-pro/anonymous-pro-extra-700-normal.woff2') format('woff2'); unicode-range: U+2D8-2DB,U+2015-2713,U+E000-E007,U+F6C3,U+F8FF-F900,U+FB01-FB02; }
+@font-face { font-family: 'Anonymous Pro'; font-style: normal; font-weight: 500 700; font-display: swap; size-adjust: 113.6%; ascent-override: 68.9%; descent-override: 19.2%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/anonymous-pro/anonymous-pro-cyrillic-700-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+401-40C,U+40E-44F,U+451-45C,U+45E-45F,U+490-491,U+2116; }
+@font-face { font-family: 'Anonymous Pro'; font-style: normal; font-weight: 500 700; font-display: swap; size-adjust: 113.6%; ascent-override: 68.9%; descent-override: 19.2%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/anonymous-pro/anonymous-pro-greek-700-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+384-386,U+388-38A,U+38C,U+38E-3A1,U+3A3-3CE; }
+@font-face { font-family: 'Anonymous Pro'; font-style: normal; font-weight: 500 700; font-display: swap; size-adjust: 113.6%; ascent-override: 68.9%; descent-override: 19.2%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/anonymous-pro/anonymous-pro-latin-ext-700-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+100-130,U+132-151,U+154-17F,U+192,U+1FC-1FF,U+218-21B,U+2C7,U+2DD,U+1E02-1E03,U+1E0A-1E0B,U+1E1E-1E1F,U+1E40-1E41,U+1E56-1E57,U+1E60-1E61,U+1E6A-1E6B,U+1E80-1E85,U+1EF2-1EF3,U+2020; }
+@font-face { font-family: 'Anonymous Pro'; font-style: normal; font-weight: 500 700; font-display: swap; size-adjust: 113.6%; ascent-override: 68.9%; descent-override: 19.2%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/anonymous-pro/anonymous-pro-latin-700-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+2C6,U+2DA,U+2DC,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2039-203A,U+2044,U+20AC,U+2122,U+2212; }
+@font-face { font-family: 'Anonymous Pro'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 113.6%; ascent-override: 68.9%; descent-override: 19.2%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/anonymous-pro/anonymous-pro-extra-400-italic.woff2') format('woff2'); unicode-range: U+2D8-2DB,U+2015-2713,U+E000-E007,U+F6C3,U+F8FF-F900,U+FB01-FB02; }
+@font-face { font-family: 'Anonymous Pro'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 113.6%; ascent-override: 68.9%; descent-override: 19.2%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/anonymous-pro/anonymous-pro-cyrillic-400-italic.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+401-40C,U+40E-44F,U+451-45C,U+45E-45F,U+490-491,U+2116; }
+@font-face { font-family: 'Anonymous Pro'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 113.6%; ascent-override: 68.9%; descent-override: 19.2%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/anonymous-pro/anonymous-pro-greek-400-italic.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+384-386,U+388-38A,U+38C,U+38E-3A1,U+3A3-3CE; }
+@font-face { font-family: 'Anonymous Pro'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 113.6%; ascent-override: 68.9%; descent-override: 19.2%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/anonymous-pro/anonymous-pro-latin-ext-400-italic.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+100-130,U+132-151,U+154-17F,U+192,U+1FC-1FF,U+218-21B,U+2C7,U+2DD,U+1E02-1E03,U+1E0A-1E0B,U+1E1E-1E1F,U+1E40-1E41,U+1E56-1E57,U+1E60-1E61,U+1E6A-1E6B,U+1E80-1E85,U+1EF2-1EF3,U+2020; }
+@font-face { font-family: 'Anonymous Pro'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 113.6%; ascent-override: 68.9%; descent-override: 19.2%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/anonymous-pro/anonymous-pro-latin-400-italic.woff2') format('woff2'); unicode-range: U+0,U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+2C6,U+2DA,U+2DC,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2039-203A,U+2044,U+20AC,U+2122,U+2212; }
+@font-face { font-family: 'Anonymous Pro'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 100.6%; ascent-override: 77.8%; descent-override: 21.7%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/overpass-mono/overpass-mono-latin-400-normal.woff2') format('woff2'); unicode-range: U+23; }
+@font-face { font-family: 'Anonymous Pro'; font-style: normal; font-weight: 500 700; font-display: swap; size-adjust: 100.6%; ascent-override: 77.8%; descent-override: 21.7%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/overpass-mono/overpass-mono-latin-700-normal.woff2') format('woff2'); unicode-range: U+23; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/ibm-plex-mono/ibm-plex-mono-extra-400-normal.woff2') format('woff2'); unicode-range: U+2D8-3C0,U+E3F,U+2021-2265,U+25CA-274C,U+2B0E-2B11,U+F6D7-F6D8,U+FB01-FB02; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/ibm-plex-mono/ibm-plex-mono-symbols2-400-normal.woff2') format('woff2'); unicode-range: U+0-A0,U+2500-259F; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/ibm-plex-mono/ibm-plex-mono-cyrillic-ext-400-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+472-473,U+492-49D,U+4A0-4A5,U+4AA-4AB,U+4AE-4AF,U+4B2-4B3,U+4B6-4BB,U+4C0-4C2,U+4CF-4D9,U+4DC-4DF,U+4E2-4E9,U+4EE-4F5,U+4F8-4F9,U+20B4; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/ibm-plex-mono/ibm-plex-mono-cyrillic-400-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+301,U+400-45F,U+490-491,U+4B0-4B1,U+2116; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/ibm-plex-mono/ibm-plex-mono-latin-ext-400-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+100-130,U+132-151,U+154-17F,U+18F,U+192,U+1A0-1A1,U+1AF-1B0,U+1CD-1DC,U+1FA-1FF,U+218-21B,U+237,U+259,U+2BC,U+2C7,U+2DD,U+300-301,U+303-304,U+308-309,U+323,U+1E80-1E85,U+1E9E,U+1EF2-1EF9,U+2020,U+20A1,U+20A4,U+20A6,U+20A8-20AB,U+20AD-20AE,U+20B1-20B2,U+20B4-20B5,U+20B8-20BA,U+20BD,U+20BF,U+2113; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/ibm-plex-mono/ibm-plex-mono-vietnamese-400-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+102-103,U+110-111,U+128-129,U+168-169,U+1A0-1A1,U+1AF-1B0,U+300-301,U+303-304,U+306,U+308-309,U+31B,U+323,U+1EA0-1EF9,U+20AB; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/ibm-plex-mono/ibm-plex-mono-latin-400-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+1D5-1D8,U+1DB-1DC,U+1FA-1FB,U+2BB-2BC,U+2C6,U+2DA,U+2DC,U+300-304,U+308-30A,U+323,U+1EA0-1EA1,U+1EA4-1EAD,U+1EB8-1EB9,U+1EBE-1EC7,U+1ECC-1ECD,U+1ED0-1ED9,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500 700; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/ibm-plex-mono/ibm-plex-mono-extra-700-normal.woff2') format('woff2'); unicode-range: U+2D8-3C0,U+E3F,U+2021-2265,U+25CA-274C,U+2B0E-2B11,U+F6D7-F6D8,U+FB01-FB02; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500 700; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/ibm-plex-mono/ibm-plex-mono-symbols2-700-normal.woff2') format('woff2'); unicode-range: U+0-A0,U+2500-259F; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500 700; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/ibm-plex-mono/ibm-plex-mono-cyrillic-ext-700-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+472-473,U+492-49D,U+4A0-4A5,U+4AA-4AB,U+4AE-4AF,U+4B2-4B3,U+4B6-4BB,U+4C0-4C2,U+4CF-4D9,U+4DC-4DF,U+4E2-4E9,U+4EE-4F5,U+4F8-4F9,U+20B4; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500 700; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/ibm-plex-mono/ibm-plex-mono-cyrillic-700-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+301,U+400-45F,U+490-491,U+4B0-4B1,U+2116; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500 700; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/ibm-plex-mono/ibm-plex-mono-latin-ext-700-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+100-130,U+132-151,U+154-17F,U+18F,U+192,U+1A0-1A1,U+1AF-1B0,U+1CD-1DC,U+1FA-1FF,U+218-21B,U+237,U+259,U+2BC,U+2C7,U+2DD,U+300-301,U+303-304,U+308-309,U+323,U+1E80-1E85,U+1E9E,U+1EF2-1EF9,U+2020,U+20A1,U+20A4,U+20A6,U+20A8-20AB,U+20AD-20AE,U+20B1-20B2,U+20B4-20B5,U+20B8-20BA,U+20BD,U+20BF,U+2113; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500 700; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/ibm-plex-mono/ibm-plex-mono-vietnamese-700-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+102-103,U+110-111,U+128-129,U+168-169,U+1A0-1A1,U+1AF-1B0,U+300-301,U+303-304,U+306,U+308-309,U+31B,U+323,U+1EA0-1EF9,U+20AB; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500 700; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/ibm-plex-mono/ibm-plex-mono-latin-700-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+1D5-1D8,U+1DB-1DC,U+1FA-1FB,U+2BB-2BC,U+2C6,U+2DA,U+2DC,U+300-304,U+308-30A,U+323,U+1EA0-1EA1,U+1EA4-1EAD,U+1EB8-1EB9,U+1EBE-1EC7,U+1ECC-1ECD,U+1ED0-1ED9,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/ibm-plex-mono/ibm-plex-mono-extra-400-italic.woff2') format('woff2'); unicode-range: U+2D8-3C0,U+E3F,U+2021-2265,U+25CA-274C,U+2B0E-2B11,U+F6D7-F6D8,U+FB01-FB02; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/ibm-plex-mono/ibm-plex-mono-symbols2-400-italic.woff2') format('woff2'); unicode-range: U+0-A0,U+2500-259F; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/ibm-plex-mono/ibm-plex-mono-cyrillic-ext-400-italic.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+472-473,U+492-49D,U+4A0-4A5,U+4AA-4AB,U+4AE-4AF,U+4B2-4B3,U+4B6-4BB,U+4C0-4C2,U+4CF-4D9,U+4DC-4DF,U+4E2-4E9,U+4EE-4F5,U+4F8-4F9,U+20B4; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/ibm-plex-mono/ibm-plex-mono-cyrillic-400-italic.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+301,U+400-45F,U+490-491,U+4B0-4B1,U+2116; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/ibm-plex-mono/ibm-plex-mono-latin-ext-400-italic.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+100-130,U+132-151,U+154-17F,U+18F,U+192,U+1A0-1A1,U+1AF-1B0,U+1CD-1DC,U+1FA-1FF,U+218-21B,U+237,U+259,U+2BC,U+2C7,U+2DD,U+300-301,U+303-304,U+308-309,U+323,U+1E80-1E85,U+1E9E,U+1EF2-1EF9,U+2020,U+20A1,U+20A4,U+20A6,U+20A8-20AB,U+20AD-20AE,U+20B1-20B2,U+20B4-20B5,U+20B8-20BA,U+20BD,U+20BF,U+2113; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/ibm-plex-mono/ibm-plex-mono-vietnamese-400-italic.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+102-103,U+110-111,U+128-129,U+168-169,U+1A0-1A1,U+1AF-1B0,U+300-301,U+303-304,U+306,U+308-309,U+31B,U+323,U+1EA0-1EF9,U+20AB; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 103.3%; ascent-override: 75.8%; descent-override: 21.1%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/ibm-plex-mono/ibm-plex-mono-latin-400-italic.woff2') format('woff2'); unicode-range: U+0,U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+1D5-1D8,U+1DB-1DC,U+1FA-1FB,U+2BB-2BC,U+2C6,U+2DA,U+2DC,U+300-304,U+308-30A,U+323,U+1EA0-1EA1,U+1EA4-1EAD,U+1EB8-1EB9,U+1EBE-1EC7,U+1ECC-1ECD,U+1ED0-1ED9,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: 'Azeret Mono'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 95.4%; ascent-override: 82.1%; descent-override: 22.9%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/azeret-mono/azeret-mono-extra-400-normal.woff2') format('woff2'); unicode-range: U+2D8-3C0,U+E3F,U+2011-2265,U+25CA-25CF,U+FB01-FB02; }
+@font-face { font-family: 'Azeret Mono'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 95.4%; ascent-override: 82.1%; descent-override: 22.9%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/azeret-mono/azeret-mono-latin-ext-400-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+100-130,U+132-148,U+14A-151,U+154-17E,U+192,U+1FA-1FF,U+218-21B,U+237,U+2C7,U+2DD,U+300-301,U+303-304,U+308,U+1E80-1E85,U+1E9E,U+1EF2-1EF3,U+2020,U+20BF,U+2113; }
+@font-face { font-family: 'Azeret Mono'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 95.4%; ascent-override: 82.1%; descent-override: 22.9%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/azeret-mono/azeret-mono-latin-400-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+1FA-1FB,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308,U+30A,U+2009,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF; }
+@font-face { font-family: 'Azeret Mono'; font-style: normal; font-weight: 500 700; font-display: swap; size-adjust: 95.4%; ascent-override: 82.1%; descent-override: 22.9%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/azeret-mono/azeret-mono-extra-700-normal.woff2') format('woff2'); unicode-range: U+2D8-3C0,U+E3F,U+2011-2265,U+25CA-25CF,U+FB01-FB02; }
+@font-face { font-family: 'Azeret Mono'; font-style: normal; font-weight: 500 700; font-display: swap; size-adjust: 95.4%; ascent-override: 82.1%; descent-override: 22.9%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/azeret-mono/azeret-mono-latin-ext-700-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+100-130,U+132-148,U+14A-151,U+154-17E,U+192,U+1FA-1FF,U+218-21B,U+237,U+2C7,U+2DD,U+300-301,U+303-304,U+308,U+1E80-1E85,U+1E9E,U+1EF2-1EF3,U+2020,U+20BF,U+2113; }
+@font-face { font-family: 'Azeret Mono'; font-style: normal; font-weight: 500 700; font-display: swap; size-adjust: 95.4%; ascent-override: 82.1%; descent-override: 22.9%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/azeret-mono/azeret-mono-latin-700-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+1FA-1FB,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308,U+30A,U+2009,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF; }
+@font-face { font-family: 'Azeret Mono'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 95.4%; ascent-override: 82.1%; descent-override: 22.9%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/azeret-mono/azeret-mono-extra-400-italic.woff2') format('woff2'); unicode-range: U+2D8-3C0,U+E3F,U+2011-2265,U+25CA-25CF,U+FB01-FB02; }
+@font-face { font-family: 'Azeret Mono'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 95.4%; ascent-override: 82.1%; descent-override: 22.9%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/azeret-mono/azeret-mono-latin-ext-400-italic.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+100-130,U+132-148,U+14A-151,U+154-17E,U+192,U+1FA-1FF,U+218-21B,U+237,U+2C7,U+2DD,U+300-301,U+303-304,U+308,U+1E80-1E85,U+1E9E,U+1EF2-1EF3,U+2020,U+20BF,U+2113; }
+@font-face { font-family: 'Azeret Mono'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 95.4%; ascent-override: 82.1%; descent-override: 22.9%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/azeret-mono/azeret-mono-latin-400-italic.woff2') format('woff2'); unicode-range: U+0,U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+1FA-1FB,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308,U+30A,U+2009,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF; }
+@font-face { font-family: 'Monaspace Krypton'; font-style: normal; font-weight: 400; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-krypton/monaspace-krypton-extra-400-normal.woff2') format('woff2'); unicode-range: U+100-4EF,U+E3F,U+1D2C-2E18,U+A7F2-A7F4,U+AB53,U+E0A0-E133,U+EE00-EE05,U+FE61-FF5D,U+107B2,U+1D538-1D55C,U+1D7D9,U+1F10D-1F86F,U+1FBF0-1FBF9; }
+@font-face { font-family: 'Monaspace Krypton'; font-style: normal; font-weight: 400; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-krypton/monaspace-krypton-cyrillic-400-normal.woff2') format('woff2'); unicode-range: U+20,U+A0,U+301,U+400-45F,U+490-491,U+4B0-4B1,U+2116; }
+@font-face { font-family: 'Monaspace Krypton'; font-style: normal; font-weight: 400; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-krypton/monaspace-krypton-greek-400-normal.woff2') format('woff2'); unicode-range: U+20,U+A0,U+374-375,U+37E,U+384-38A,U+38C,U+38E-3A1,U+3A3-3D0,U+3D5,U+3D7,U+3F4-3F5; }
+@font-face { font-family: 'Monaspace Krypton'; font-style: normal; font-weight: 400; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-krypton/monaspace-krypton-latin-400-normal.woff2') format('woff2'); unicode-range: U+20-7E,U+A0-FF,U+131,U+152-153,U+2BC,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308-309,U+323,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212; }
+@font-face { font-family: 'Monaspace Krypton'; font-style: normal; font-weight: 500; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-krypton/monaspace-krypton-extra-500-normal.woff2') format('woff2'); unicode-range: U+100-4EF,U+E3F,U+1D2C-2E18,U+A7F2-A7F4,U+AB53,U+E0A0-E133,U+EE00-EE05,U+FE61-FF5D,U+107B2,U+1D538-1D55C,U+1D7D9,U+1F10D-1F86F,U+1FBF0-1FBF9; }
+@font-face { font-family: 'Monaspace Krypton'; font-style: normal; font-weight: 500; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-krypton/monaspace-krypton-cyrillic-500-normal.woff2') format('woff2'); unicode-range: U+20,U+A0,U+301,U+400-45F,U+490-491,U+4B0-4B1,U+2116; }
+@font-face { font-family: 'Monaspace Krypton'; font-style: normal; font-weight: 500; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-krypton/monaspace-krypton-greek-500-normal.woff2') format('woff2'); unicode-range: U+20,U+A0,U+374-375,U+37E,U+384-38A,U+38C,U+38E-3A1,U+3A3-3D0,U+3D5,U+3D7,U+3F4-3F5; }
+@font-face { font-family: 'Monaspace Krypton'; font-style: normal; font-weight: 500; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-krypton/monaspace-krypton-latin-500-normal.woff2') format('woff2'); unicode-range: U+20-7E,U+A0-FF,U+131,U+152-153,U+2BC,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308-309,U+323,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212; }
+@font-face { font-family: 'Monaspace Krypton'; font-style: normal; font-weight: 700; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-krypton/monaspace-krypton-extra-700-normal.woff2') format('woff2'); unicode-range: U+100-4EF,U+E3F,U+1D2C-2E18,U+A7F2-A7F4,U+AB53,U+E0A0-E133,U+EE00-EE05,U+FE61-FF5D,U+107B2,U+1D538-1D55C,U+1D7D9,U+1F10D-1F86F,U+1FBF0-1FBF9; }
+@font-face { font-family: 'Monaspace Krypton'; font-style: normal; font-weight: 700; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-krypton/monaspace-krypton-cyrillic-700-normal.woff2') format('woff2'); unicode-range: U+20,U+A0,U+301,U+400-45F,U+490-491,U+4B0-4B1,U+2116; }
+@font-face { font-family: 'Monaspace Krypton'; font-style: normal; font-weight: 700; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-krypton/monaspace-krypton-greek-700-normal.woff2') format('woff2'); unicode-range: U+20,U+A0,U+374-375,U+37E,U+384-38A,U+38C,U+38E-3A1,U+3A3-3D0,U+3D5,U+3D7,U+3F4-3F5; }
+@font-face { font-family: 'Monaspace Krypton'; font-style: normal; font-weight: 700; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-krypton/monaspace-krypton-latin-700-normal.woff2') format('woff2'); unicode-range: U+20-7E,U+A0-FF,U+131,U+152-153,U+2BC,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308-309,U+323,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212; }
+@font-face { font-family: 'Monaspace Radon'; font-style: normal; font-weight: 400; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-radon/monaspace-radon-extra-400-normal.woff2') format('woff2'); unicode-range: U+100-4EF,U+E3F,U+1D2C-2E18,U+A7F2-A7F4,U+AB53,U+E0A0-E133,U+EE00-EE05,U+FE61-FF5D,U+107B2,U+1D538-1D55C,U+1D7D9,U+1F10D-1F86F,U+1FBF0-1FBF9; }
+@font-face { font-family: 'Monaspace Radon'; font-style: normal; font-weight: 400; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-radon/monaspace-radon-cyrillic-400-normal.woff2') format('woff2'); unicode-range: U+20,U+A0,U+301,U+400-45F,U+490-491,U+4B0-4B1,U+2116; }
+@font-face { font-family: 'Monaspace Radon'; font-style: normal; font-weight: 400; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-radon/monaspace-radon-greek-400-normal.woff2') format('woff2'); unicode-range: U+20,U+A0,U+374-375,U+37E,U+384-38A,U+38C,U+38E-3A1,U+3A3-3D0,U+3D5,U+3D7,U+3F4-3F5; }
+@font-face { font-family: 'Monaspace Radon'; font-style: normal; font-weight: 400; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-radon/monaspace-radon-latin-400-normal.woff2') format('woff2'); unicode-range: U+20-7E,U+A0-FF,U+131,U+152-153,U+2BC,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308-309,U+323,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212; }
+@font-face { font-family: 'Monaspace Radon'; font-style: normal; font-weight: 500; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-radon/monaspace-radon-extra-500-normal.woff2') format('woff2'); unicode-range: U+100-4EF,U+E3F,U+1D2C-2E18,U+A7F2-A7F4,U+AB53,U+E0A0-E133,U+EE00-EE05,U+FE61-FF5D,U+107B2,U+1D538-1D55C,U+1D7D9,U+1F10D-1F86F,U+1FBF0-1FBF9; }
+@font-face { font-family: 'Monaspace Radon'; font-style: normal; font-weight: 500; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-radon/monaspace-radon-cyrillic-500-normal.woff2') format('woff2'); unicode-range: U+20,U+A0,U+301,U+400-45F,U+490-491,U+4B0-4B1,U+2116; }
+@font-face { font-family: 'Monaspace Radon'; font-style: normal; font-weight: 500; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-radon/monaspace-radon-greek-500-normal.woff2') format('woff2'); unicode-range: U+20,U+A0,U+374-375,U+37E,U+384-38A,U+38C,U+38E-3A1,U+3A3-3D0,U+3D5,U+3D7,U+3F4-3F5; }
+@font-face { font-family: 'Monaspace Radon'; font-style: normal; font-weight: 500; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-radon/monaspace-radon-latin-500-normal.woff2') format('woff2'); unicode-range: U+20-7E,U+A0-FF,U+131,U+152-153,U+2BC,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308-309,U+323,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212; }
+@font-face { font-family: 'Monaspace Radon'; font-style: normal; font-weight: 700; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-radon/monaspace-radon-extra-700-normal.woff2') format('woff2'); unicode-range: U+100-4EF,U+E3F,U+1D2C-2E18,U+A7F2-A7F4,U+AB53,U+E0A0-E133,U+EE00-EE05,U+FE61-FF5D,U+107B2,U+1D538-1D55C,U+1D7D9,U+1F10D-1F86F,U+1FBF0-1FBF9; }
+@font-face { font-family: 'Monaspace Radon'; font-style: normal; font-weight: 700; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-radon/monaspace-radon-cyrillic-700-normal.woff2') format('woff2'); unicode-range: U+20,U+A0,U+301,U+400-45F,U+490-491,U+4B0-4B1,U+2116; }
+@font-face { font-family: 'Monaspace Radon'; font-style: normal; font-weight: 700; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-radon/monaspace-radon-greek-700-normal.woff2') format('woff2'); unicode-range: U+20,U+A0,U+374-375,U+37E,U+384-38A,U+38C,U+38E-3A1,U+3A3-3D0,U+3D5,U+3D7,U+3F4-3F5; }
+@font-face { font-family: 'Monaspace Radon'; font-style: normal; font-weight: 700; font-display: swap; ascent-override: 96%; descent-override: 30%; line-gap-override: 0%; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/monaspace-radon/monaspace-radon-latin-700-normal.woff2') format('woff2'); unicode-range: U+20-7E,U+A0-FF,U+131,U+152-153,U+2BC,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308-309,U+323,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212; }
+@font-face { font-family: 'Brygada 1918'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-extra-400-normal.woff2') format('woff2'); unicode-range: U+2D8-337,U+2007-2265,U+25CA-27E9,U+AB53,U+FB01-FB02,U+1D11E; }
+@font-face { font-family: 'Brygada 1918'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-cyrillic-ext-400-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+472-475,U+492-493,U+496-497,U+49A-49B,U+4A2-4A3,U+4AE-4AF,U+4B2-4B3,U+4B6-4B7,U+4BA-4BB,U+4C0,U+4CF,U+4D8-4D9,U+4E2-4E3,U+4E8-4E9,U+4EE-4EF; }
+@font-face { font-family: 'Brygada 1918'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-cyrillic-400-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+301,U+400-45F,U+490-491,U+4B0-4B1,U+2116; }
+@font-face { font-family: 'Brygada 1918'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-greek-400-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+37E,U+384-38A,U+38C,U+38E-3A1,U+3A3-3CE; }
+@font-face { font-family: 'Brygada 1918'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-latin-ext-400-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+100-130,U+134-148,U+14A-151,U+154-17E,U+188,U+18F,U+192,U+199,U+1A0-1A1,U+1A5,U+1AD,U+1AF-1B0,U+1C0-1DC,U+1E6-1E7,U+1EA-1EB,U+1FA-21B,U+22A-22D,U+230-233,U+237,U+250-268,U+26A-276,U+278-27B,U+27D-27E,U+280-284,U+288-292,U+294-295,U+298-299,U+29B-2AD,U+2B0,U+2B2,U+2B7,U+2B9-2BA,U+2BC,U+2BE-2BF,U+2C7-2CC,U+2DD,U+2E1,U+300-301,U+303-304,U+308-309,U+323,U+1D1B,U+1D6C-1D76,U+1E08-1E09,U+1E0C-1E0F,U+1E14-1E17,U+1E1C-1E1D,U+1E20-1E21,U+1E24-1E25,U+1E2A-1E2B,U+1E2E-1E2F,U+1E36-1E37,U+1E3A-1E3B,U+1E42-1E49,U+1E4C-1E53,U+1E5A-1E5B,U+1E5E-1E69,U+1E6C-1E6F,U+1E78-1E7B,U+1E80-1E85,U+1E8E-1E8F,U+1E92-1E93,U+1E97,U+1E9E,U+1EF2-1EF9,U+2020,U+20A1,U+20A3-20A4,U+20A6-20A7,U+20A9,U+20AB,U+20AD,U+20B1-20B2,U+20B5,U+20B9-20BA,U+20BC-20BD,U+2113; }
+@font-face { font-family: 'Brygada 1918'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-vietnamese-400-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+102-103,U+110-111,U+128-129,U+168-169,U+1A0-1A1,U+1AF-1B0,U+300-301,U+303-304,U+306,U+308-309,U+31B,U+323,U+1EA0-1EF9,U+20AB; }
+@font-face { font-family: 'Brygada 1918'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-latin-400-normal.woff2') format('woff2'); unicode-range: U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+1D5-1D8,U+1DB-1DC,U+1FA-1FB,U+22A-22D,U+2BB-2BC,U+2C6,U+2DA,U+2DC,U+300-304,U+308-30A,U+323,U+327,U+1E08-1E09,U+1E2E-1E2F,U+1E4C-1E4F,U+1EA0-1EA1,U+1EA4-1EAD,U+1EB8-1EB9,U+1EBE-1EC7,U+1ECC-1ECD,U+1ED0-1ED9,U+2009,U+200B,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: 'Brygada 1918'; font-style: normal; font-weight: 600; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-extra-600-normal.woff2') format('woff2'); unicode-range: U+2D8-337,U+2007-2265,U+25CA-27E9,U+AB53,U+FB01-FB02,U+1D11E; }
+@font-face { font-family: 'Brygada 1918'; font-style: normal; font-weight: 600; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-cyrillic-ext-600-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+472-475,U+492-493,U+496-497,U+49A-49B,U+4A2-4A3,U+4AE-4AF,U+4B2-4B3,U+4B6-4B7,U+4BA-4BB,U+4C0,U+4CF,U+4D8-4D9,U+4E2-4E3,U+4E8-4E9,U+4EE-4EF; }
+@font-face { font-family: 'Brygada 1918'; font-style: normal; font-weight: 600; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-cyrillic-600-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+301,U+400-45F,U+490-491,U+4B0-4B1,U+2116; }
+@font-face { font-family: 'Brygada 1918'; font-style: normal; font-weight: 600; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-greek-600-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+37E,U+384-38A,U+38C,U+38E-3A1,U+3A3-3CE; }
+@font-face { font-family: 'Brygada 1918'; font-style: normal; font-weight: 600; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-latin-ext-600-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+100-130,U+134-148,U+14A-151,U+154-17E,U+188,U+18F,U+192,U+199,U+1A0-1A1,U+1A5,U+1AD,U+1AF-1B0,U+1C0-1DC,U+1E6-1E7,U+1EA-1EB,U+1FA-21B,U+22A-22D,U+230-233,U+237,U+250-268,U+26A-276,U+278-27B,U+27D-27E,U+280-284,U+288-292,U+294-295,U+298-299,U+29B-2AD,U+2B0,U+2B2,U+2B7,U+2B9-2BA,U+2BC,U+2BE-2BF,U+2C7-2CC,U+2DD,U+2E1,U+300-301,U+303-304,U+308-309,U+323,U+1D1B,U+1D6C-1D76,U+1E08-1E09,U+1E0C-1E0F,U+1E14-1E17,U+1E1C-1E1D,U+1E20-1E21,U+1E24-1E25,U+1E2A-1E2B,U+1E2E-1E2F,U+1E36-1E37,U+1E3A-1E3B,U+1E42-1E49,U+1E4C-1E53,U+1E5A-1E5B,U+1E5E-1E69,U+1E6C-1E6F,U+1E78-1E7B,U+1E80-1E85,U+1E8E-1E8F,U+1E92-1E93,U+1E97,U+1E9E,U+1EF2-1EF9,U+2020,U+20A1,U+20A3-20A4,U+20A6-20A7,U+20A9,U+20AB,U+20AD,U+20B1-20B2,U+20B5,U+20B9-20BA,U+20BC-20BD,U+2113; }
+@font-face { font-family: 'Brygada 1918'; font-style: normal; font-weight: 600; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-vietnamese-600-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+102-103,U+110-111,U+128-129,U+168-169,U+1A0-1A1,U+1AF-1B0,U+300-301,U+303-304,U+306,U+308-309,U+31B,U+323,U+1EA0-1EF9,U+20AB; }
+@font-face { font-family: 'Brygada 1918'; font-style: normal; font-weight: 600; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-latin-600-normal.woff2') format('woff2'); unicode-range: U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+1D5-1D8,U+1DB-1DC,U+1FA-1FB,U+22A-22D,U+2BB-2BC,U+2C6,U+2DA,U+2DC,U+300-304,U+308-30A,U+323,U+327,U+1E08-1E09,U+1E2E-1E2F,U+1E4C-1E4F,U+1EA0-1EA1,U+1EA4-1EAD,U+1EB8-1EB9,U+1EBE-1EC7,U+1ECC-1ECD,U+1ED0-1ED9,U+2009,U+200B,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: 'Brygada 1918'; font-style: normal; font-weight: 700; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-extra-700-normal.woff2') format('woff2'); unicode-range: U+2D8-337,U+2007-2265,U+25CA-27E9,U+AB53,U+FB01-FB02,U+1D11E; }
+@font-face { font-family: 'Brygada 1918'; font-style: normal; font-weight: 700; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-cyrillic-ext-700-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+472-475,U+492-493,U+496-497,U+49A-49B,U+4A2-4A3,U+4AE-4AF,U+4B2-4B3,U+4B6-4B7,U+4BA-4BB,U+4C0,U+4CF,U+4D8-4D9,U+4E2-4E3,U+4E8-4E9,U+4EE-4EF; }
+@font-face { font-family: 'Brygada 1918'; font-style: normal; font-weight: 700; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-cyrillic-700-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+301,U+400-45F,U+490-491,U+4B0-4B1,U+2116; }
+@font-face { font-family: 'Brygada 1918'; font-style: normal; font-weight: 700; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-greek-700-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+37E,U+384-38A,U+38C,U+38E-3A1,U+3A3-3CE; }
+@font-face { font-family: 'Brygada 1918'; font-style: normal; font-weight: 700; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-latin-ext-700-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+100-130,U+134-148,U+14A-151,U+154-17E,U+188,U+18F,U+192,U+199,U+1A0-1A1,U+1A5,U+1AD,U+1AF-1B0,U+1C0-1DC,U+1E6-1E7,U+1EA-1EB,U+1FA-21B,U+22A-22D,U+230-233,U+237,U+250-268,U+26A-276,U+278-27B,U+27D-27E,U+280-284,U+288-292,U+294-295,U+298-299,U+29B-2AD,U+2B0,U+2B2,U+2B7,U+2B9-2BA,U+2BC,U+2BE-2BF,U+2C7-2CC,U+2DD,U+2E1,U+300-301,U+303-304,U+308-309,U+323,U+1D1B,U+1D6C-1D76,U+1E08-1E09,U+1E0C-1E0F,U+1E14-1E17,U+1E1C-1E1D,U+1E20-1E21,U+1E24-1E25,U+1E2A-1E2B,U+1E2E-1E2F,U+1E36-1E37,U+1E3A-1E3B,U+1E42-1E49,U+1E4C-1E53,U+1E5A-1E5B,U+1E5E-1E69,U+1E6C-1E6F,U+1E78-1E7B,U+1E80-1E85,U+1E8E-1E8F,U+1E92-1E93,U+1E97,U+1E9E,U+1EF2-1EF9,U+2020,U+20A1,U+20A3-20A4,U+20A6-20A7,U+20A9,U+20AB,U+20AD,U+20B1-20B2,U+20B5,U+20B9-20BA,U+20BC-20BD,U+2113; }
+@font-face { font-family: 'Brygada 1918'; font-style: normal; font-weight: 700; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-vietnamese-700-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+102-103,U+110-111,U+128-129,U+168-169,U+1A0-1A1,U+1AF-1B0,U+300-301,U+303-304,U+306,U+308-309,U+31B,U+323,U+1EA0-1EF9,U+20AB; }
+@font-face { font-family: 'Brygada 1918'; font-style: normal; font-weight: 700; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-latin-700-normal.woff2') format('woff2'); unicode-range: U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+1D5-1D8,U+1DB-1DC,U+1FA-1FB,U+22A-22D,U+2BB-2BC,U+2C6,U+2DA,U+2DC,U+300-304,U+308-30A,U+323,U+327,U+1E08-1E09,U+1E2E-1E2F,U+1E4C-1E4F,U+1EA0-1EA1,U+1EA4-1EAD,U+1EB8-1EB9,U+1EBE-1EC7,U+1ECC-1ECD,U+1ED0-1ED9,U+2009,U+200B,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: 'Brygada 1918'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-extra-400-italic.woff2') format('woff2'); unicode-range: U+2D8-337,U+2007-2265,U+25CA-27E9,U+AB53,U+FB01-FB02,U+1D11E; }
+@font-face { font-family: 'Brygada 1918'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-cyrillic-ext-400-italic.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+472-475,U+492-493,U+496-497,U+49A-49B,U+4A2-4A3,U+4AE-4AF,U+4B2-4B3,U+4B6-4B7,U+4BA-4BB,U+4C0,U+4CF,U+4D8-4D9,U+4E2-4E3,U+4E8-4E9,U+4EE-4EF; }
+@font-face { font-family: 'Brygada 1918'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-cyrillic-400-italic.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+301,U+400-45F,U+490-491,U+4B0-4B1,U+2116; }
+@font-face { font-family: 'Brygada 1918'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-greek-400-italic.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+37E,U+384-38A,U+38C,U+38E-3A1,U+3A3-3CE; }
+@font-face { font-family: 'Brygada 1918'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-latin-ext-400-italic.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+100-130,U+134-148,U+14A-151,U+154-17E,U+188,U+18F,U+192,U+199,U+1A0-1A1,U+1A5,U+1AD,U+1AF-1B0,U+1C0-1DC,U+1E6-1E7,U+1EA-1EB,U+1FA-21B,U+22A-22D,U+230-233,U+237,U+250-268,U+26A-276,U+278-27B,U+27D-27E,U+280-284,U+288-292,U+294-295,U+298-299,U+29B-2AD,U+2B0,U+2B2,U+2B7,U+2B9-2BA,U+2BC,U+2BE-2BF,U+2C7-2CC,U+2DD,U+2E1,U+300-301,U+303-304,U+308-309,U+323,U+1D1B,U+1D6C-1D76,U+1E08-1E09,U+1E0C-1E0F,U+1E14-1E17,U+1E1C-1E1D,U+1E20-1E21,U+1E24-1E25,U+1E2A-1E2B,U+1E2E-1E2F,U+1E36-1E37,U+1E3A-1E3B,U+1E42-1E49,U+1E4C-1E53,U+1E5A-1E5B,U+1E5E-1E69,U+1E6C-1E6F,U+1E78-1E7B,U+1E80-1E85,U+1E8E-1E8F,U+1E92-1E93,U+1E97,U+1E9E,U+1EF2-1EF9,U+2020,U+20A1,U+20A3-20A4,U+20A6-20A7,U+20A9,U+20AB,U+20AD,U+20B1-20B2,U+20B5,U+20B9-20BA,U+20BC-20BD,U+2113; }
+@font-face { font-family: 'Brygada 1918'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-vietnamese-400-italic.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+102-103,U+110-111,U+128-129,U+168-169,U+1A0-1A1,U+1AF-1B0,U+300-301,U+303-304,U+306,U+308-309,U+31B,U+323,U+1EA0-1EF9,U+20AB; }
+@font-face { font-family: 'Brygada 1918'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 115.4%; ascent-override: 90.1%; descent-override: 22.5%; line-gap-override: 0%; src: url('./assets/fonts/brygada-1918/brygada-1918-latin-400-italic.woff2') format('woff2'); unicode-range: U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+1D5-1D8,U+1DB-1DC,U+1FA-1FB,U+22A-22D,U+2BB-2BC,U+2C6,U+2DA,U+2DC,U+300-304,U+308-30A,U+323,U+327,U+1E08-1E09,U+1E2E-1E2F,U+1E4C-1E4F,U+1EA0-1EA1,U+1EA4-1EAD,U+1EB8-1EB9,U+1EBE-1EC7,U+1ECC-1ECD,U+1ED0-1ED9,U+2009,U+200B,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: 'Besley'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 102.1%; ascent-override: 101.8%; descent-override: 25.5%; line-gap-override: 0%; src: url('./assets/fonts/besley/besley-extra-400-normal.woff2') format('woff2'); unicode-range: U+2D8-3C0,U+2000-2265,U+25CA,U+F8E8-F8EA,U+FB00-FB04,U+FF10-FF19; }
+@font-face { font-family: 'Besley'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 102.1%; ascent-override: 101.8%; descent-override: 25.5%; line-gap-override: 0%; src: url('./assets/fonts/besley/besley-latin-ext-400-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+100-130,U+132-151,U+154-17F,U+212-213,U+218-21B,U+237,U+2DD,U+300-301,U+303-304,U+308,U+323,U+1E80-1E89,U+1E9E,U+1EF2-1EF3,U+2020; }
+@font-face { font-family: 'Besley'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 102.1%; ascent-override: 101.8%; descent-override: 25.5%; line-gap-override: 0%; src: url('./assets/fonts/besley/besley-latin-400-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308,U+323,U+2002,U+2009,U+200B,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2039-203A,U+2044,U+20AC,U+2212,U+2215; }
+@font-face { font-family: 'Besley'; font-style: normal; font-weight: 600; font-display: swap; size-adjust: 102.1%; ascent-override: 101.8%; descent-override: 25.5%; line-gap-override: 0%; src: url('./assets/fonts/besley/besley-extra-600-normal.woff2') format('woff2'); unicode-range: U+2D8-3C0,U+2000-2265,U+25CA,U+F8E8-F8EA,U+FB00-FB04,U+FF10-FF19; }
+@font-face { font-family: 'Besley'; font-style: normal; font-weight: 600; font-display: swap; size-adjust: 102.1%; ascent-override: 101.8%; descent-override: 25.5%; line-gap-override: 0%; src: url('./assets/fonts/besley/besley-latin-ext-600-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+100-130,U+132-151,U+154-17F,U+212-213,U+218-21B,U+237,U+2DD,U+300-301,U+303-304,U+308,U+323,U+1E80-1E89,U+1E9E,U+1EF2-1EF3,U+2020; }
+@font-face { font-family: 'Besley'; font-style: normal; font-weight: 600; font-display: swap; size-adjust: 102.1%; ascent-override: 101.8%; descent-override: 25.5%; line-gap-override: 0%; src: url('./assets/fonts/besley/besley-latin-600-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308,U+323,U+2002,U+2009,U+200B,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2039-203A,U+2044,U+20AC,U+2212,U+2215; }
+@font-face { font-family: 'Besley'; font-style: normal; font-weight: 700; font-display: swap; size-adjust: 102.1%; ascent-override: 101.8%; descent-override: 25.5%; line-gap-override: 0%; src: url('./assets/fonts/besley/besley-extra-700-normal.woff2') format('woff2'); unicode-range: U+2D8-3C0,U+2000-2265,U+25CA,U+F8E8-F8EA,U+FB00-FB04,U+FF10-FF19; }
+@font-face { font-family: 'Besley'; font-style: normal; font-weight: 700; font-display: swap; size-adjust: 102.1%; ascent-override: 101.8%; descent-override: 25.5%; line-gap-override: 0%; src: url('./assets/fonts/besley/besley-latin-ext-700-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+100-130,U+132-151,U+154-17F,U+212-213,U+218-21B,U+237,U+2DD,U+300-301,U+303-304,U+308,U+323,U+1E80-1E89,U+1E9E,U+1EF2-1EF3,U+2020; }
+@font-face { font-family: 'Besley'; font-style: normal; font-weight: 700; font-display: swap; size-adjust: 102.1%; ascent-override: 101.8%; descent-override: 25.5%; line-gap-override: 0%; src: url('./assets/fonts/besley/besley-latin-700-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308,U+323,U+2002,U+2009,U+200B,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2039-203A,U+2044,U+20AC,U+2212,U+2215; }
+@font-face { font-family: 'Besley'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 102.1%; ascent-override: 101.8%; descent-override: 25.5%; line-gap-override: 0%; src: url('./assets/fonts/besley/besley-extra-400-italic.woff2') format('woff2'); unicode-range: U+2D8-3C0,U+2000-2265,U+25CA,U+F8E8-F8EA,U+FB00-FB04,U+FF10-FF19; }
+@font-face { font-family: 'Besley'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 102.1%; ascent-override: 101.8%; descent-override: 25.5%; line-gap-override: 0%; src: url('./assets/fonts/besley/besley-latin-ext-400-italic.woff2') format('woff2'); unicode-range: U+0,U+D,U+20,U+A0,U+100-130,U+132-151,U+154-17F,U+212-213,U+218-21B,U+237,U+2DD,U+300-301,U+303-304,U+308,U+323,U+1E80-1E89,U+1E9E,U+1EF2-1EF3,U+2020; }
+@font-face { font-family: 'Besley'; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 102.1%; ascent-override: 101.8%; descent-override: 25.5%; line-gap-override: 0%; src: url('./assets/fonts/besley/besley-latin-400-italic.woff2') format('woff2'); unicode-range: U+0,U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308,U+323,U+2002,U+2009,U+200B,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2039-203A,U+2044,U+20AC,U+2212,U+2215; }
+@font-face { font-family: 'Shantell Sans'; font-style: normal; font-weight: 400; font-display: swap; ascent-override: 96%; descent-override: 34%; line-gap-override: 0%; src: url('./assets/fonts/shantell-sans/shantell-sans-extra-400-normal.woff2') format('woff2'); unicode-range: U+2D8-3C0,U+E3F,U+2010-27E9,U+E132-E133,U+FB00-FB04; }
+@font-face { font-family: 'Shantell Sans'; font-style: normal; font-weight: 400; font-display: swap; ascent-override: 96%; descent-override: 34%; line-gap-override: 0%; src: url('./assets/fonts/shantell-sans/shantell-sans-cyrillic-ext-400-normal.woff2') format('woff2'); unicode-range: U+20,U+A0,U+462-463,U+46A-46B,U+472-475,U+492-49D,U+4A0-4A5,U+4AA-4AB,U+4AE-4AF,U+4B2-4B3,U+4B6-4BB,U+4C0-4C2,U+4CB-4CC,U+4CF-4D9,U+4DC-4DF,U+4E2-4E9,U+4EE-4F9,U+51A-51D,U+20B4; }
+@font-face { font-family: 'Shantell Sans'; font-style: normal; font-weight: 400; font-display: swap; ascent-override: 96%; descent-override: 34%; line-gap-override: 0%; src: url('./assets/fonts/shantell-sans/shantell-sans-cyrillic-400-normal.woff2') format('woff2'); unicode-range: U+20,U+A0,U+301,U+400-45F,U+490-491,U+4B0-4B1,U+2116; }
+@font-face { font-family: 'Shantell Sans'; font-style: normal; font-weight: 400; font-display: swap; ascent-override: 96%; descent-override: 34%; line-gap-override: 0%; src: url('./assets/fonts/shantell-sans/shantell-sans-latin-ext-400-normal.woff2') format('woff2'); unicode-range: U+20,U+A0,U+100-130,U+132-148,U+14A-151,U+154-17E,U+18F,U+192,U+1A0-1A1,U+1AF-1B0,U+1C4-1CE,U+1D3-1D4,U+1E6-1E7,U+1EA-1EB,U+1FA-21B,U+22A-22D,U+230-233,U+237,U+259,U+2B9-2BA,U+2BC,U+2C7,U+2DD,U+300-301,U+303-304,U+308-309,U+323,U+1E80-1E85,U+1E9E,U+1EF2-1EF9,U+2020,U+20A1,U+20A4,U+20A6,U+20A8-20AB,U+20AD-20AE,U+20B1-20B2,U+20B4-20B5,U+20B8-20BA,U+20BC-20BF,U+2113; }
+@font-face { font-family: 'Shantell Sans'; font-style: normal; font-weight: 400; font-display: swap; ascent-override: 96%; descent-override: 34%; line-gap-override: 0%; src: url('./assets/fonts/shantell-sans/shantell-sans-vietnamese-400-normal.woff2') format('woff2'); unicode-range: U+20,U+A0,U+102-103,U+110-111,U+128-129,U+168-169,U+1A0-1A1,U+1AF-1B0,U+300-301,U+303-304,U+306,U+308-309,U+31B,U+323,U+1EA0-1EF9,U+20AB; }
+@font-face { font-family: 'Shantell Sans'; font-style: normal; font-weight: 400; font-display: swap; ascent-override: 96%; descent-override: 34%; line-gap-override: 0%; src: url('./assets/fonts/shantell-sans/shantell-sans-latin-400-normal.woff2') format('woff2'); unicode-range: U+20-7E,U+A0-FF,U+131,U+152-153,U+1FA-1FB,U+22A-22D,U+2BC,U+2C6,U+2DA,U+2DC,U+300-304,U+308-30A,U+323,U+1EA0-1EA1,U+1EA4-1EAD,U+1EB8-1EB9,U+1EBE-1EC7,U+1ECC-1ECD,U+1ED0-1ED9,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: 'Shantell Sans'; font-style: normal; font-weight: 600 700; font-display: swap; ascent-override: 96%; descent-override: 34%; line-gap-override: 0%; src: url('./assets/fonts/shantell-sans/shantell-sans-extra-700-normal.woff2') format('woff2'); unicode-range: U+2D8-3C0,U+E3F,U+2010-27E9,U+E132-E133,U+FB00-FB04; }
+@font-face { font-family: 'Shantell Sans'; font-style: normal; font-weight: 600 700; font-display: swap; ascent-override: 96%; descent-override: 34%; line-gap-override: 0%; src: url('./assets/fonts/shantell-sans/shantell-sans-cyrillic-ext-700-normal.woff2') format('woff2'); unicode-range: U+20,U+A0,U+462-463,U+46A-46B,U+472-475,U+492-49D,U+4A0-4A5,U+4AA-4AB,U+4AE-4AF,U+4B2-4B3,U+4B6-4BB,U+4C0-4C2,U+4CB-4CC,U+4CF-4D9,U+4DC-4DF,U+4E2-4E9,U+4EE-4F9,U+51A-51D,U+20B4; }
+@font-face { font-family: 'Shantell Sans'; font-style: normal; font-weight: 600 700; font-display: swap; ascent-override: 96%; descent-override: 34%; line-gap-override: 0%; src: url('./assets/fonts/shantell-sans/shantell-sans-cyrillic-700-normal.woff2') format('woff2'); unicode-range: U+20,U+A0,U+301,U+400-45F,U+490-491,U+4B0-4B1,U+2116; }
+@font-face { font-family: 'Shantell Sans'; font-style: normal; font-weight: 600 700; font-display: swap; ascent-override: 96%; descent-override: 34%; line-gap-override: 0%; src: url('./assets/fonts/shantell-sans/shantell-sans-latin-ext-700-normal.woff2') format('woff2'); unicode-range: U+20,U+A0,U+100-130,U+132-148,U+14A-151,U+154-17E,U+18F,U+192,U+1A0-1A1,U+1AF-1B0,U+1C4-1CE,U+1D3-1D4,U+1E6-1E7,U+1EA-1EB,U+1FA-21B,U+22A-22D,U+230-233,U+237,U+259,U+2B9-2BA,U+2BC,U+2C7,U+2DD,U+300-301,U+303-304,U+308-309,U+323,U+1E80-1E85,U+1E9E,U+1EF2-1EF9,U+2020,U+20A1,U+20A4,U+20A6,U+20A8-20AB,U+20AD-20AE,U+20B1-20B2,U+20B4-20B5,U+20B8-20BA,U+20BC-20BF,U+2113; }
+@font-face { font-family: 'Shantell Sans'; font-style: normal; font-weight: 600 700; font-display: swap; ascent-override: 96%; descent-override: 34%; line-gap-override: 0%; src: url('./assets/fonts/shantell-sans/shantell-sans-vietnamese-700-normal.woff2') format('woff2'); unicode-range: U+20,U+A0,U+102-103,U+110-111,U+128-129,U+168-169,U+1A0-1A1,U+1AF-1B0,U+300-301,U+303-304,U+306,U+308-309,U+31B,U+323,U+1EA0-1EF9,U+20AB; }
+@font-face { font-family: 'Shantell Sans'; font-style: normal; font-weight: 600 700; font-display: swap; ascent-override: 96%; descent-override: 34%; line-gap-override: 0%; src: url('./assets/fonts/shantell-sans/shantell-sans-latin-700-normal.woff2') format('woff2'); unicode-range: U+20-7E,U+A0-FF,U+131,U+152-153,U+1FA-1FB,U+22A-22D,U+2BC,U+2C6,U+2DA,U+2DC,U+300-304,U+308-30A,U+323,U+1EA0-1EA1,U+1EA4-1EAD,U+1EB8-1EB9,U+1EBE-1EC7,U+1ECC-1ECD,U+1ED0-1ED9,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: 'Share Tech Mono'; font-style: normal; font-weight: 400; font-display: swap; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/share-tech-mono/share-tech-mono-extra-400-normal.woff2') format('woff2'); unicode-range: U+141-3C0,U+2020-22C5,U+25AF-266B,U+FB01-FB02; }
+@font-face { font-family: 'Share Tech Mono'; font-style: normal; font-weight: 400; font-display: swap; font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0; src: url('./assets/fonts/share-tech-mono/share-tech-mono-latin-400-normal.woff2') format('woff2'); unicode-range: U+0,U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+2C6,U+2DA,U+2DC,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2039-203A,U+2044,U+20AC,U+2122,U+2212,U+2215; }
+@font-face { font-family: 'Playpen Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url('./assets/fonts/playpen-sans/playpen-sans-extra-300-normal.woff2') format('woff2'); unicode-range: U+2D8-35F,U+1DC4-1DC7,U+2021-2060,U+24B6-24D0,U+FB01-FB02; }
+@font-face { font-family: 'Playpen Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url('./assets/fonts/playpen-sans/playpen-sans-greek-300-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+374-375,U+37E,U+384-38A,U+38C,U+38E-3A1,U+3A3-3CF,U+3D7; }
+@font-face { font-family: 'Playpen Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url('./assets/fonts/playpen-sans/playpen-sans-latin-ext-300-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+100-130,U+132-148,U+14A-151,U+154-17F,U+181-183,U+186-18A,U+18E-194,U+196-199,U+19C-19D,U+19F-1A1,U+1A4-1A5,U+1A9,U+1AC-1B4,U+1B7-1B9,U+1C0-1C3,U+1CD-1DD,U+1E2-1E3,U+1E6-1E7,U+1EA-1EB,U+1EE-1F0,U+1F8-1F9,U+1FC-201,U+204-205,U+208-209,U+20C-20D,U+212-215,U+218-21B,U+226-229,U+232-233,U+237,U+241-242,U+244-245,U+248-249,U+24C-24D,U+250-251,U+253-254,U+256-257,U+259,U+25B,U+260,U+263-266,U+268-26A,U+26C,U+26F,U+271-272,U+275,U+27D-27E,U+283,U+288-28C,U+28E,U+292,U+294,U+298,U+29D,U+2B0,U+2B7,U+2BC,U+2C0,U+2C7-2C9,U+2D7,U+2DD,U+2EE,U+300-301,U+303-304,U+308-309,U+323,U+329,U+1D43,U+1D49,U+1D4B,U+1D52-1D53,U+1D58,U+1D7D,U+1DA4,U+1DB6,U+1E04-1E07,U+1E0A-1E0F,U+1E12-1E15,U+1E1A-1E1D,U+1E22-1E25,U+1E2C-1E2F,U+1E32-1E37,U+1E3C-1E3F,U+1E42-1E4F,U+1E54-1E55,U+1E5A-1E5B,U+1E5E-1E63,U+1E6A-1E75,U+1E78-1E79,U+1E7C-1E85,U+1E8A-1E8B,U+1E90-1E95,U+1E9E,U+1EF2-1EF9,U+2020,U+20A6,U+20AA-20AB,U+20AE,U+20B4,U+20B8-20BA,U+20BD,U+20BF,U+2C63-2C64,U+2C6D-2C6F,U+2C72-2C73,U+A789-A78D,U+A7AA,U+A7AD-A7AE,U+A7B2,U+A7B4-A7B7,U+A7C7-A7C8,U+A7CB; }
+@font-face { font-family: 'Playpen Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url('./assets/fonts/playpen-sans/playpen-sans-math-300-normal.woff2') format('woff2'); unicode-range: U+D,U+20-7E,U+A0,U+A7,U+AC,U+B1,U+D7,U+F7,U+302-303,U+307-308,U+312,U+315,U+326-327,U+32F-330,U+332,U+338,U+391-3A1,U+3A3-3A9,U+3B1-3C9,U+2032-2033,U+2071,U+2074,U+2126,U+2202,U+2206,U+220F,U+2211-2212,U+2215,U+2219-221A,U+221E,U+222B,U+2248,U+2260,U+2264-2265,U+25CA,U+25CC; }
+@font-face { font-family: 'Playpen Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url('./assets/fonts/playpen-sans/playpen-sans-latin-300-normal.woff2') format('woff2'); unicode-range: U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+2BB-2BC,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308-309,U+323,U+329,U+2009,U+200B,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2212,U+2215; }
+@font-face { font-family: 'Playpen Sans'; font-style: normal; font-weight: 600 700; font-display: swap; src: url('./assets/fonts/playpen-sans/playpen-sans-extra-600-normal.woff2') format('woff2'); unicode-range: U+2D8-35F,U+1DC4-1DC7,U+2021-2060,U+24B6-24D0,U+FB01-FB02; }
+@font-face { font-family: 'Playpen Sans'; font-style: normal; font-weight: 600 700; font-display: swap; src: url('./assets/fonts/playpen-sans/playpen-sans-greek-600-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+374-375,U+37E,U+384-38A,U+38C,U+38E-3A1,U+3A3-3CF,U+3D7; }
+@font-face { font-family: 'Playpen Sans'; font-style: normal; font-weight: 600 700; font-display: swap; src: url('./assets/fonts/playpen-sans/playpen-sans-latin-ext-600-normal.woff2') format('woff2'); unicode-range: U+D,U+20,U+A0,U+100-130,U+132-148,U+14A-151,U+154-17F,U+181-183,U+186-18A,U+18E-194,U+196-199,U+19C-19D,U+19F-1A1,U+1A4-1A5,U+1A9,U+1AC-1B4,U+1B7-1B9,U+1C0-1C3,U+1CD-1DD,U+1E2-1E3,U+1E6-1E7,U+1EA-1EB,U+1EE-1F0,U+1F8-1F9,U+1FC-201,U+204-205,U+208-209,U+20C-20D,U+212-215,U+218-21B,U+226-229,U+232-233,U+237,U+241-242,U+244-245,U+248-249,U+24C-24D,U+250-251,U+253-254,U+256-257,U+259,U+25B,U+260,U+263-266,U+268-26A,U+26C,U+26F,U+271-272,U+275,U+27D-27E,U+283,U+288-28C,U+28E,U+292,U+294,U+298,U+29D,U+2B0,U+2B7,U+2BC,U+2C0,U+2C7-2C9,U+2D7,U+2DD,U+2EE,U+300-301,U+303-304,U+308-309,U+323,U+329,U+1D43,U+1D49,U+1D4B,U+1D52-1D53,U+1D58,U+1D7D,U+1DA4,U+1DB6,U+1E04-1E07,U+1E0A-1E0F,U+1E12-1E15,U+1E1A-1E1D,U+1E22-1E25,U+1E2C-1E2F,U+1E32-1E37,U+1E3C-1E3F,U+1E42-1E4F,U+1E54-1E55,U+1E5A-1E5B,U+1E5E-1E63,U+1E6A-1E75,U+1E78-1E79,U+1E7C-1E85,U+1E8A-1E8B,U+1E90-1E95,U+1E9E,U+1EF2-1EF9,U+2020,U+20A6,U+20AA-20AB,U+20AE,U+20B4,U+20B8-20BA,U+20BD,U+20BF,U+2C63-2C64,U+2C6D-2C6F,U+2C72-2C73,U+A789-A78D,U+A7AA,U+A7AD-A7AE,U+A7B2,U+A7B4-A7B7,U+A7C7-A7C8,U+A7CB; }
+@font-face { font-family: 'Playpen Sans'; font-style: normal; font-weight: 600 700; font-display: swap; src: url('./assets/fonts/playpen-sans/playpen-sans-math-600-normal.woff2') format('woff2'); unicode-range: U+D,U+20-7E,U+A0,U+A7,U+AC,U+B1,U+D7,U+F7,U+302-303,U+307-308,U+312,U+315,U+326-327,U+32F-330,U+332,U+338,U+391-3A1,U+3A3-3A9,U+3B1-3C9,U+2032-2033,U+2071,U+2074,U+2126,U+2202,U+2206,U+220F,U+2211-2212,U+2215,U+2219-221A,U+221E,U+222B,U+2248,U+2260,U+2264-2265,U+25CA,U+25CC; }
+@font-face { font-family: 'Playpen Sans'; font-style: normal; font-weight: 600 700; font-display: swap; src: url('./assets/fonts/playpen-sans/playpen-sans-latin-600-normal.woff2') format('woff2'); unicode-range: U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+2BB-2BC,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308-309,U+323,U+329,U+2009,U+200B,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2212,U+2215; }
+@font-face { font-family: 'Playpen Sum'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 160%; src: url('./assets/fonts/playpen-sans/playpen-sans-math-300-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Playpen Big 1'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 120%; src: url('./assets/fonts/playpen-sans/playpen-sans-latin-300-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Playpen Big 2'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 175%; src: url('./assets/fonts/playpen-sans/playpen-sans-latin-300-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Krypton Sum'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 150%; src: url('./assets/fonts/monaspace-krypton/monaspace-krypton-extra-200-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Krypton Bracket 1'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 120%; src: url('./assets/fonts/monaspace-krypton/monaspace-krypton-latin-200-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Krypton Bracket 2'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 180%; src: url('./assets/fonts/monaspace-krypton/monaspace-krypton-latin-200-normal.woff2') format('woff2'); }
+
 :root {
   color-scheme: dark;
   /* Theme tokens are DERIVED in app/src/settingsCssVars.ts from the selected theme
      (core/src/theme/tokens.ts) and set on :root at runtime. The literals below are
      only first-paint fallbacks and MUST equal the "ink" theme (the schema default). */
-  --bg: #15161A;
+  --bg: #141519;
   --fg: #E8E3D6;
   --accent: #93BDB0;
-  --border: #3A3E4A;
-  --text-muted: #9C998E;
-  --panel: #20222A;
-  --hover-bg: rgba(232,227,214,.05);
-  --surface-1: #20222A;
-  --surface-2: #272A33;
-  --surface-3: #31353F;
-  --code-bg: color-mix(in srgb, var(--surface-1) 55%, var(--editor));
-  --fence-ink: color-mix(in srgb, var(--fg) 30%, transparent);
-  --border-soft: #282B34;
-  --faint: #827F78;
-  --rail: #101116;
-  --menu-bg: #0B0B0D;
+  --border: #3f4350;
+  --text-muted: #a5a297;
+  --panel: #1e2027;
+  --hover-bg: rgba(232,227,214,0.06);
+  --surface-1: #1e2027;
+  --surface-2: #2a2d36;
+  --surface-3: #373a41;
+  --code-bg: var(--surface-1);
+  --fence-ink: var(--faint);
+  --border-soft: #2e313a;
+  --faint: #8e8b83;
+  --rail: #141519;
+  --menu-bg: #141519;
   /* Structural surfaces that branch light/dark at runtime (settingsCssVars); the
      literals here are dark (ink) first-paint fallbacks. See LIGHT_THEMES.md Part B. */
-  --editor: #121317;
-  --pop-bg: rgba(18,19,23,.88);
-  --pop-bg-strong: rgba(18,19,23,.94);
-  --scrim-bg: rgba(10,11,14,.6);
-  --overlay-bg: rgba(10,11,14,.6);
-  --label-halo: #15161A;
-  --graph-edge: #3C4048;
-  --node-cold: #4A4E58;
+  --editor: #141519;
+  --pop-bg: rgba(20,21,25,0.9);
+  --pop-bg-strong: rgba(20,21,25,0.96);
+  --scrim-bg: rgba(20,21,25,0.66);
+  --overlay-bg: rgba(20,21,25,0.66);
+  --label-halo: #141519;
+  --graph-edge: #636367;
+  --node-cold: #5d5c59;
   --node-self: #E8E3D6;
-  --term-bg: #101116;
-  --term-fg: #C9C4B6;
-  --accent-purple: #A190C4; /* Ink violet (accentPalette[1]) */
-  --accent-soft: rgba(147,189,176,0.12);
+  --term-bg: #141519;
+  --term-fg: #e8e3d6;
+  --accent-purple: #ab9acd; /* Ink violet (accentPalette[1]) */
+  --accent-soft: rgba(147,189,176,0.14);
   /* Text-selection tint — THE one highlight colour: the note editor's focused selection, reused by
      every ::selection, every CodeMirror surface, the PDF text layer and the terminal. */
-  --selection: color-mix(in srgb, var(--accent) 38%, transparent);
-  --on-accent: #15161A;
+  --selection: color-mix(in srgb, var(--accent) 28%, transparent);
+  --on-accent: #141519;
   /* Foreground over an arbitrary-photo scrim (--scrim-bg) — always white, every theme. See
      settingsCssVars.ts's --on-scrim projection for why this isn't a light/dark derivation. */
-  --on-scrim: #fff;
-  --glow-accent: 0 0 0 1px rgba(147,189,176,0.14);
+  --on-scrim: #e8e3d6;
+  --glow-accent: 0 0 0 1px rgba(147,189,176,0.16);
   --glow-text: none;
   /* Named chrome accents + iridescent gradient (derived from the graph ramp at runtime). */
-  --teal: #83B4AE;
-  --blue: #8296C6;
-  --violet: #A190C4;
-  --grad: linear-gradient(120deg,#C98CA8,#A190C4,#8296C6,#83B4AE,#A3BE8C,#CBB27E);
+  --teal: #a3be8c;
+  --blue: #8fa3d3;
+  --violet: #ab9acd;
+  --grad: linear-gradient(90deg, #ce93ae, #ab9acd, #8fa3d3, #a3be8c, #cbb27e, #ce93ae);
   /* Category hues — Bases statuses / calendar categories / map pins / chart series.
      CATEGORICAL, kept separate from the semantic --success/--danger below. */
   --green: #A3BE8C;
   --gold: #CBB27E;
-  --rose: #C98CA8;
+  --rose: #ce93ae;
   --editor-font-size: var(--fs-lead);
   /* --icon-font-stack (the Nerd Font subset's family, with a --ui-font-stack fallback) was DELETED
      here (ds-conformance Task 8) alongside the rest of that retired icon system — nothing read the
@@ -110,7 +270,7 @@
      own at all. See docs/overview/third-party-notices.md for the removal record. */
   /* Semantic status colors + shadows — first-paint DARK (ink) fallbacks; settingsCssVars.ts
      projects the per-theme (light/dark) values at runtime from core/src/theme/tokens.ts. */
-  --danger: #C87F72;
+  --danger: #d28b7e;
   --success: #A3BE8C;
   --warning: #CBB27E;
   /* --shadow-menu/-popup/-card/-modal (the four blurred elevation shadows) were DELETED
@@ -229,6 +389,9 @@
   --fw-h4: var(--fw-medium);
   --fw-h5: var(--fw-medium);
   --fw-h6: var(--fw-medium);
+  /* the line of a title or a section; a theme with sizes of its own brings them (looks.ts) */
+  --lh-h1: calc(var(--lh-tight) * 1em);
+  --lh-h2: calc(var(--lh-tight) * 1em);
   /* Display steps above --fs-title, scoped to the vault intro's headline and the wordmark (never
      app chrome); read through ui/Heading's `size` ('hero' / 'hero-xl') and ui/Wordmark. */
   --fs-hero: 40px;
@@ -245,7 +408,7 @@
   /* the word each callout type is marked with, in the theme's own hues, mixed toward
      the text ink on a light theme, where the bare hue falls under 4.5:1 for a word that small (editor/callout.ts reads them by type) */
   --callout-note: color-mix(in srgb, var(--blue) 70%, light-dark(var(--fg), var(--blue)));
-  --callout-tip: color-mix(in srgb, var(--teal) 70%, light-dark(var(--fg), var(--teal)));
+  --callout-tip: color-mix(in srgb, var(--rose) 70%, light-dark(var(--fg), var(--rose)));
   --callout-success: color-mix(in srgb, var(--success) 70%, light-dark(var(--fg), var(--success)));
   --callout-question: color-mix(in srgb, var(--violet) 70%, light-dark(var(--fg), var(--violet)));
   --callout-warning: color-mix(in srgb, var(--warning) 70%, light-dark(var(--fg), var(--warning)));
@@ -254,7 +417,7 @@
   --callout-bug: color-mix(in srgb, var(--danger) 70%, light-dark(var(--fg), var(--danger)));
   --callout-example: color-mix(in srgb, var(--violet) 70%, light-dark(var(--fg), var(--violet)));
   --callout-quote: color-mix(in srgb, var(--text-muted) 70%, light-dark(var(--fg), var(--text-muted)));
-  --callout-abstract: color-mix(in srgb, var(--teal) 70%, light-dark(var(--fg), var(--teal)));
+  --callout-abstract: color-mix(in srgb, var(--rose) 70%, light-dark(var(--fg), var(--rose)));
   --callout-todo: color-mix(in srgb, var(--blue) 70%, light-dark(var(--fg), var(--blue)));
   --callout-important: color-mix(in srgb, var(--warning) 70%, light-dark(var(--fg), var(--warning)));
 
@@ -378,6 +541,16 @@
      existing row consumer reads until each surface is migrated. */
   --h-row: 18px;
   --h-control: 24px;
+  /* One row of a typed table, a grouped table's heads and the calendar's head row: the same height in every
+     font, so no theme's glyphs decide it. */
+  --h-table-row: round(calc(var(--row-h) * 16 / 9), 1px);
+  /* The one-line band at the foot of a surface: the app's status bar and the graph's. */
+  --h-status: var(--row-h);
+  /* Air between a bar and the first row of the list under it. */
+  --list-lead: 0px;
+  /* Between two cards of a board, and from a column's head to its first card. At 0 the cards share a line. */
+  --card-gap: 2ch;
+  --card-lead: var(--card-gap);
   /* NEW (Task 4, modal redesign, 2026-09-23). The settings-form label column width, in whole
      character cells (--cell-w, the graph's own advance width, but the only shared cell metric in
      the token layer) so a label column measures in round text units rather than an arbitrary px
@@ -420,7 +593,12 @@
      tables, query blocks, exports). Mostly --faint with a little --border, so the dashes clear the
      3:1 non-text contrast floor on --bg, --editor, --surface-1, --surface-2 and --code-bg in every
      built-in theme; --border-soft, the hairline everywhere else, measures about 1.3:1. */
-  --table-edge: color-mix(in srgb, var(--faint) 70%, var(--border));
+  --table-edge: color-mix(in srgb, var(--faint) 60%, var(--border));
+  /* The paper under the page (ui/Paper): the grid's line, the grain's ink, and the `background` layer
+     that a surface painting the page's colour lists, `none` while no paper is worn. */
+  --paper-line: color-mix(in srgb, var(--blue) 5%, transparent);
+  --paper-grain: color-mix(in srgb, var(--fg) 82%, var(--green));
+  --paper-layer: none;
 
   /* ── Icon size — ONE size for every icon in the app ("we should just have one size i feel no?";
      picked as 12px 2026-09-24). The live value is `appearance.iconSize`, projected over this by
@@ -439,6 +617,13 @@
   --state-active-bg: color-mix(in srgb, var(--fg) 14%, transparent);
   --state-selected-bg: var(--accent-soft);
   --state-selected-fg: var(--accent);
+  /* The button block (ui/Button.module.css, and the raw-DOM buttons that mirror it): the quiet fill,
+     the same block under the pointer, the tint of one that is on, and the painted height — 20px in a
+     24px control, never more than a row where the small spacing steps are zero. */
+  --btn-bg: color-mix(in srgb, var(--fg) 9%, transparent);
+  --btn-bg-hover: color-mix(in srgb, var(--fg) 17%, transparent);
+  --btn-bg-on: color-mix(in srgb, var(--accent) 16%, transparent);
+  --btn-block: min(calc(var(--h-control) - 2 * var(--sp-1)), calc(var(--row-h) + var(--sp-1)));
   --state-focus-ring: inset 0 0 0 1px var(--accent);
   --state-disabled-op: 0.45;
 
@@ -570,6 +755,10 @@
      five tree rows. Read as a LENGTH, never a ratio: a ratio would compute a different row for the
      mono at its own size, which is exactly how code once got tighter leading than the prose around it. */
   --prose-row: calc(var(--row-h) * var(--prose-line-height));
+  /* A line of a code block in a note: the prose row, or the row of the interface in a theme drawn on cells. */
+  --code-row: calc(var(--row-h) * var(--prose-line-height));
+  /* Between a glyph and its words, and between stacked pills. Never 0, also in a theme whose small steps are. */
+  --pair-gap: var(--sp-2);
 }
 
 /* Moved in from ui/ui.css (2026-09-12, CSS modules migration Task 7): these were the two `:root`
@@ -581,7 +770,29 @@
      triggers — defined once so the stack can't drift between them. This literal
      is only the first-paint fallback (before settings hydrate); at runtime
      settingsCssVars.ts overrides it from appearance.uiFont (FONT_STACKS). */
-  --ui-font-stack: "Monaspace Xenon", ui-monospace, monospace;
+  --ui-font-stack: 'Chivo Mono', ui-monospace, monospace;
+  /* titles and headings, and equations: a theme may give each its own (core/src/theme/looks.ts) */
+  --heading-font: 'Libron', Georgia, serif;
+  --math-font: KaTeX_Main;
+  /* what a theme's own equation letters need: its enlarged faces for the big signs, its sizes and where
+     those signs sit. Read only under data-math="own". */
+  --math-sum-font: KaTeX_Size2;
+  --math-bracket-1-font: KaTeX_Size1;
+  --math-bracket-2-font: KaTeX_Size2;
+  --math-size: 1.21em;
+  --math-display-size: 1.21em;
+  --math-sum-shift: 0em;
+  --math-bracket-1-shift: 0em;
+  --math-bracket-2-shift: 0em;
+  --math-bracket-1-margin: 0em;
+  --math-bracket-2-margin: 0em;
+  --math-inline-pad: 0px;
+  /* Marks drawn before a ## and ### heading while the typed ones are hidden. */
+  --h2-mark: none;
+  --h3-mark: none;
+  /* how typed lines are drawn: `dashed` glyphs or `joined` strokes */
+  --ascii-line: dashed;
+  --ascii-repeat: round;
 
   /* THE app-wide row/line unit. One number, everywhere a row repeats: a sidebar tree
      row, a tab's hit height, a graph list row, a status/top bar (as a whole multiple),
@@ -631,13 +842,17 @@
   --ascii-dash-pitch: 2;
 }
 
-/* The view-bar icon rhythm — read only within global.css's `ui/ui.css` section's `.viewbar` section today, but a
-   token rather than chrome, so it lives here regardless of how many consumers it currently has.
-   `--bar-icon-gap` was `0px` (one-button Task 1): bracket siblings now carry their own `[`/`]`
-   glyphs, so a 0 gap ran two adjacent bracket buttons together as `][` instead of `] [`. `--sp-4`
-   is the app's bracket-sibling spacing (DESIGN.md); the icon-only rhythm this token used to also
-   serve (glyph-to-glyph inside a single control, e.g. IconBar) is unaffected — that spacing comes
-   from the control's own box, not this gap. */
+/* A button's block is painted as a gradient of this one colour (ui/Button.module.css), registered
+   so a change of state eases. Not inherited: every button states its own. */
+@property --btn-fill {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+
+/* The view-bar rhythm, tokens rather than chrome so they live here. --bar-icon-gap is the distance
+   between worded controls side by side (--sp-4, DESIGN.md); icons' square blocks touch, so a run of
+   icons takes no gap at all. */
 :root { --bar-icon-gap: var(--sp-4); --bar-icon-size: 18px; --bar-crumb-gap: var(--sp-5); }
 
 /* Moved in from ui/popover/popover.css (2026-09-12, CSS modules migration Task 10): the one
@@ -730,14 +945,15 @@ button { font: inherit; }
    one drawn cursor so a plain input doesn't read as a second kind. */
 input, textarea { caret-color: var(--accent); }
 body, html, #root { margin: 0; height: 100%; }
-/* Monaspace ships coding ligatures (e.g. "->", "!="); they break the character grid
-   the whole ASCII design leans on, so they're off everywhere, app-wide. */
-body, html { font-variant-ligatures: none; }
 body { background: var(--bg); color: var(--fg); }
 /* The interface font, on body as well as the shell root (shell/AppFrame.module.css): a popover,
    menu or panel portalled to body sits outside `.app-shell`, and text there that names no family
    would otherwise fall to the browser's default serif. */
-body { font: var(--fs-ui, 11.5px)/var(--row-h, 18px) var(--ui-font-stack, "Monaspace Xenon", ui-monospace, monospace); }
+body { font: var(--fs-ui, 11.5px)/var(--row-h, 18px) var(--ui-font-stack, ui-monospace, monospace); }
+/* Monaspace ships coding ligatures (e.g. "->", "!="); they break the character grid
+   the whole ASCII design leans on, so they're off everywhere, app-wide. Every `font:` shorthand
+   turns them back on where it is set, so this is the one rule that outranks them all. */
+*, *::before, *::after { font-variant-ligatures: none !important; }
 /* No rubber-band / bounce scroll anywhere: WKWebView (Tauri on macOS/iPad) and Safari
    elastic-scroll every scroll container by default. `*` reaches every container, so no
    component module needs to repeat it. */
@@ -858,6 +1074,22 @@ body { font: var(--fs-ui, 11.5px)/var(--row-h, 18px) var(--ui-font-stack, "Monas
    equation tags / numbers sit flush right; inline math ($…$) flows with the prose. */
 .bismuth-math-display { display: block; }
 .bismuth-math-display .katex-display { margin: 0.4em 0; }
+
+/* Equations in a theme's own letters (data-math="own", settingsCssVars.ts): letters, digits and small
+   signs from --math-font, the big ∑ and the first two sizes of bracket from its enlarged faces. The
+   taller brackets and the roots stay KaTeX's. A sign a face lacks falls to KaTeX's own, never to a
+   system font. export/mathCss.ts holds the same rules for exported documents (mathCss.test.ts). */
+:root[data-math='own'] .katex { font-family: var(--math-font), KaTeX_Main; font-size: var(--math-size); }
+:root[data-math='own'] .katex-display > .katex { font-size: var(--math-display-size); }
+:root[data-math='own'] .katex :is(.mathrm, .textrm, .amsrm, .mathbf, .textbf) { font-family: var(--math-font), KaTeX_AMS; }
+:root[data-math='own'] .katex :is(.mathnormal, .mathit, .textit) { font-family: var(--math-font), KaTeX_Math; font-style: italic; }
+/* KaTeX writes each letter's italic correction on the letter; these faces are upright and need none */
+:root[data-math='own'] .katex :is(.mathnormal, .mathit, .textit) { margin-right: 0 !important; }
+:root[data-math='own'] .katex .op-symbol.small-op { font-family: var(--math-font), KaTeX_Size1; top: 0.02em !important; }
+:root[data-math='own'] .katex .op-symbol.large-op { font-family: var(--math-sum-font), KaTeX_Size2; top: var(--math-sum-shift) !important; }
+:root[data-math='own'] .katex .delimsizing.size1 { font-family: var(--math-bracket-1-font), KaTeX_Size1; position: relative; top: var(--math-bracket-1-shift); margin-inline: var(--math-bracket-1-margin); }
+:root[data-math='own'] .katex .delimsizing.size2 { font-family: var(--math-bracket-2-font), KaTeX_Size2; position: relative; top: var(--math-bracket-2-shift); margin-inline: var(--math-bracket-2-margin); }
+:root[data-math='own'] .cm-line .cm-math > .katex { padding-inline: var(--math-inline-pad); }
 
 /* Lists inside a table cell (see editor/cellList.ts): a `- item` / `1. item` run renders as a
    compact <ul>/<ol> whose bullet/number is REAL TEXT (a `.bismuth-cell-mk` span), the native
@@ -1515,7 +1747,7 @@ html[data-highlight-hover], html[data-highlight-hover] * {
 
 /* ── ASCII register: field ──────────────────────────────────────────────────
    graph/AsciiGraphRenderer.ts writes .asc-field on the graph viewport. */
-.asc-field { position: relative; overflow: hidden; background: var(--graph-bg); }
+.asc-field { position: relative; overflow: hidden; background: var(--paper-layer) var(--graph-bg); }
 
 
 /* ============================================================================
@@ -1591,7 +1823,7 @@ html[data-highlight-hover], html[data-highlight-hover] * {
   z-index: 5; /* local: lifts the bar over the editor's own layers (.cm-scroller), inside one editor — not a shell rung */
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--pair-gap);
   border: none;
   padding: var(--sp-2) var(--sp-4);
   background: var(--pop-bg-strong, var(--bg));
@@ -1642,7 +1874,7 @@ html[data-highlight-hover], html[data-highlight-hover] * {
 
 .bismuth-find-count {
   min-width: 30px;
-  margin: 0 var(--sp-2) 0 var(--sp-1);
+  margin: 0 var(--pair-gap) 0 var(--sp-1);
   font-size: var(--fs-ui);
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
@@ -1681,82 +1913,60 @@ html[data-highlight-hover], html[data-highlight-hover] * {
 
 /* The bar's controls. THIRD-PARTY-DOM EXEMPTION: editor/findPanel.ts is a CodeMirror panel built
    with raw DOM, so it cannot compose the Solid button family; each rule below MIRRORS a component's
-   recipe in ui/Button.module.css + ui/IconBrackets.module.css with the same tokens. Change those and
-   this block together. Ink only in every state: no background fill at rest, hover, press or on, and
-   no focus ring (the family's `.btn:focus` rule). */
-
-/* prev / next — a bare `normal` IconButton: the glyph at --icon, --sp-1 of side room, --fg ink that
-   lifts to --accent under the pointer. */
-.bismuth-find-btn {
+   recipe in ui/Button.module.css with the same tokens. Change those and this block together: a
+   painted block, never a border, no focus ring (the family's `.btn:focus` rule). */
+.bismuth-find-btn,
+.bismuth-find-case,
+.bismuth-find-close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   height: var(--h-control);
-  padding: 0 var(--sp-1);
   border: none;
   border-radius: var(--r-0);
-  background: transparent;
-  color: var(--fg);
+  background: linear-gradient(var(--btn-fill), var(--btn-fill)) center / 100% min(100%, var(--btn-block)) no-repeat;
   cursor: pointer;
+  transition: --btn-fill var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
-.bismuth-find-btn svg { width: var(--icon); height: var(--icon); }
-.bismuth-find-btn:hover { color: var(--accent); }
 
-/* `Aa` match case — an icon-only toggle: `unselected` (bare, --text-muted, --fg on hover) when off,
-   `selected` (`[Aa]`, --accent) when on. The brackets are the text register's generated glyphs
-   (`content: '[' / ''` keeps them out of the accessible name) with the outer bearing pulled in so
-   the box edge is the ink edge; off they are laid out but not painted (IconBrackets' `reserved`),
-   so flipping the toggle moves nothing. `Aa` is text in the brackets' own font and size, so it
-   needs none of IconBrackets' trim/lift — that recentres brackets on an SVG, not on letters.
+/* prev / next — a bare `normal` IconButton: a square block under the pointer, --fg ink that lifts
+   to --accent there. */
+.bismuth-find-btn,
+.bismuth-find-case {
+  min-width: var(--h-control);
+  padding: 0;
+}
+.bismuth-find-btn { color: var(--fg); }
+.bismuth-find-btn svg { width: var(--icon); height: var(--icon); }
+.bismuth-find-btn:hover { --btn-fill: var(--btn-bg); color: var(--accent); }
+
+/* `Aa` match case — an icon-only toggle: muted and bare when off, tinted in the accent when on.
    The hook is `aria-pressed`, which findPanel.ts sets with the state. */
 .bismuth-find-case {
-  display: inline-flex;
-  align-items: center;
-  height: var(--h-control);
-  padding: 0;
-  border: none;
-  background: transparent;
   color: var(--text-muted);
-  cursor: pointer;
   font-family: var(--ui-font-stack);
   font-size: var(--fs-ui);
   line-height: var(--lh-tight);
 }
-.bismuth-find-case::before { content: '[' / ''; margin-left: -0.175em; visibility: hidden; }
-.bismuth-find-case::after { content: ']' / ''; margin-right: -0.175em; visibility: hidden; }
-.bismuth-find-case:hover { color: var(--fg); }
-.bismuth-find-case[aria-pressed='true'] { color: var(--accent); }
-.bismuth-find-case[aria-pressed='true']::before,
-.bismuth-find-case[aria-pressed='true']::after { visibility: visible; }
+.bismuth-find-case:hover { --btn-fill: var(--btn-bg); color: var(--fg); }
+.bismuth-find-case[aria-pressed='true'] { --btn-fill: var(--btn-bg-on); color: var(--accent); }
 
-/* close — CloseButton's `[x]`, a `normal` text button: --fg ink, brackets always drawn with the
-   outer bearing pulled in, the label alone underlined under the pointer. */
+/* close — CloseButton's `x`, a `normal` text button: the quiet worded block. */
 .bismuth-find-close {
-  display: inline-flex;
-  align-items: center;
-  height: var(--h-control);
-  padding: 0;
-  border: none;
-  background: transparent;
+  --btn-fill: var(--btn-bg);
+  padding: 0 var(--sp-4);
   color: var(--fg);
-  cursor: pointer;
   font-family: var(--ui-font-stack);
   font-size: var(--fs-ui);
   line-height: var(--lh-tight);
 }
-.bismuth-find-close::before { content: '[' / ''; margin-left: -0.175em; }
-.bismuth-find-close::after { content: ']' / ''; margin-right: -0.175em; }
-.bismuth-find-close:hover .bismuth-find-close-label {
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: var(--sp-1);
-}
+.bismuth-find-close:hover { --btn-fill: var(--btn-bg-hover); }
 
-/* Sibling spacing: the bar's own gap is --sp-2 (field, count). Between the trailing controls the
-   family's sibling distance is --sp-4 box edge to box edge (SearchBar's trailing row): the two
-   chevrons' --sp-1 side room already makes it, the two bracket controls add the difference. */
-.bismuth-find-case,
-.bismuth-find-close { margin-left: calc(var(--sp-4) - var(--sp-2)); }
+/* Sibling spacing: the bar's own gap is --pair-gap (field, count). The square blocks of the chevrons and
+   `Aa` touch; the worded close stands --sp-4 off them. */
+.bismuth-find-btn + .bismuth-find-btn,
+.bismuth-find-btn + .bismuth-find-case { margin-left: calc(-1 * var(--pair-gap)); }
+.bismuth-find-close { margin-left: calc(var(--sp-4) - var(--pair-gap)); }
 
 .bismuth-find-btn:focus, .bismuth-find-btn:focus-visible,
 .bismuth-find-case:focus, .bismuth-find-case:focus-visible,
@@ -2206,9 +2416,9 @@ html[data-highlight-hover], html[data-highlight-hover] * {
   height: 100%;
   position: relative;
   box-sizing: border-box;
-  background: var(--term-bg, #08090e);
+  background: var(--paper-layer) var(--term-bg, #08090e);
   color: var(--term-fg, var(--fg));
-  font-family: var(--ui-font-stack, "Monaspace Xenon"), ui-monospace, monospace;
+  font-family: var(--ui-font-stack, ui-monospace, monospace);
   font-size: var(--code-font-size);
   line-height: var(--prose-row);
   padding: var(--sp-6) 18px;
@@ -2478,7 +2688,7 @@ html[data-highlight-hover], html[data-highlight-hover] * {
    Kbd primitive supplies the cap look. */
 .bismuth-popover-shortcut { margin-left: auto; flex-shrink: 0; padding-left: var(--sp-5); display: inline-flex; align-items: center; }
 /* Right-side chevron on a row that opens a nested submenu (label flex pushes it right). */
-.bismuth-popover-chev { display: inline-flex; flex-shrink: 0; color: var(--faint); margin-left: var(--sp-2); }
+.bismuth-popover-chev { display: inline-flex; flex-shrink: 0; color: var(--faint); margin-left: var(--pair-gap); }
 
 /* The menu divider is ui/DashRule (the typed grid's dash, whole dashes from the start edge, see
    DashRule.module.css) between two cells. Between two rows of a menu it takes one --popover-gap above
@@ -2532,7 +2742,7 @@ body:has(.bismuth-popover) [data-tooltip-bubble] { display: none; }
    aggregate readout ship in this Univer build as Tailwind utilities with build-hashed
    class names — no stable selector to hook without risking breakage on Univer's next
    internal refactor, so those are left at Univer's own chrome (recolored only insofar as
-   they read the --univer-gray-* and --univer-primary-* variable remap below, which is a
+   they read the --univer-gray-* and --univer-primary-* variable ramps below, which are a
    real theming API, not a guessed selector) rather than a name-by-name CSS override. */
 
 /* Use the app's UI face everywhere in the chrome (the single biggest cohesion win,
@@ -2540,7 +2750,7 @@ body:has(.bismuth-popover) [data-tooltip-bubble] { display: none; }
    the app). Cell text is canvas-rendered by Univer and unaffected — that's intended. */
 .bismuth-sheet,
 .bismuth-sheet * {
-  font-family: var(--ui-font-stack, "Monaspace Xenon"), ui-monospace, monospace !important;
+  font-family: var(--ui-font-stack, ui-monospace, monospace) !important;
 }
 
 .bismuth-sheet {
@@ -2597,24 +2807,42 @@ body:has(.bismuth-popover) [data-tooltip-bubble] { display: none; }
   background: var(--accent-soft) !important;
 }
 
-/* Popover / menu / dropdown / toolbar surfaces → the app surfaces. Univer uses the
-   gray-500..900 stops only for surfaces / borders / hover (never body text — that
-   reads off --fg/--faint/--text-muted via the accent/gray remap's neighbors), so
-   remapping these five tokens is safe and recolors all chrome surfaces at once, in
-   BOTH light and dark scopes (unlike the pre-ASCII version of this file, which only
-   remapped `.univer-dark` — the four ASCII scopes' `--rail`/`--surface-*`/`--border*`
-   already resolve correctly per scope, so a light scope like paper/riso now gets its
-   own warm chrome instead of Univer's default cool whites). The outer toolbar/
-   formula-bar rail is `--rail` (slightly off the editor body), raised surfaces step
-   through `--surface-1/-2`, hairlines are `--border-soft` with strong borders at
-   `--border`. */
-.bismuth-sheet {
-  --univer-gray-900: var(--rail);        /* toolbar + formula-bar outer rail (darker chrome) */
+/* Univer's grays and its white and black swap jobs between its two modes, which it marks with
+   `univer-dark` on <html>: in light the low stops are grounds and the high ones letters, in dark the
+   other way round. So the ramp is mapped once per mode, each stop to the app token of the job it does. */
+:root:not(.univer-dark) .bismuth-sheet {
+  --univer-white: var(--bg);             /* toolbar, formula input, the grid's own ground */
+  --univer-gray-50: var(--rail);
+  --univer-gray-100: var(--surface-1);   /* hover, quiet fills */
+  --univer-gray-200: var(--border-soft); /* hairlines */
+  --univer-gray-300: var(--border);
+  --univer-gray-400: var(--faint);
+  --univer-gray-500: var(--text-muted);
+  --univer-gray-600: var(--text-muted);
+  --univer-gray-700: var(--fg);
+  --univer-gray-800: var(--fg);
+  --univer-gray-900: var(--fg);          /* letters and icons */
+  --univer-black: var(--fg);
+}
+:root.univer-dark .bismuth-sheet {
+  --univer-black: var(--bg);             /* the formula input's ground */
+  --univer-gray-900: var(--rail);        /* toolbar and formula-bar rail */
   --univer-gray-800: var(--surface-1);   /* popovers, menus, dropdowns */
   --univer-gray-700: var(--surface-2);   /* inputs, subtle hover */
-  --univer-gray-600: var(--border);      /* strong borders / strong hover */
-  --univer-gray-500: var(--border-soft); /* hairline dividers between chrome rows */
+  --univer-gray-600: var(--border);      /* strong borders, strong hover */
+  --univer-gray-500: var(--border-soft); /* hairlines between chrome rows */
+  --univer-gray-400: var(--faint);
+  --univer-gray-300: var(--text-muted);
+  --univer-gray-200: var(--fg);
+  --univer-gray-100: var(--fg);
+  --univer-gray-50: var(--fg);
+  --univer-white: var(--fg);             /* letters and icons */
 }
+
+/* The formula input is a canvas Univer fills with its own white (black once inverted). Blended, that
+   ground drops out and the row's shows, while the letters keep their ink. */
+:root:not(.univer-dark) .bismuth-sheet header canvas { background: transparent !important; mix-blend-mode: multiply; }
+:root.univer-dark .bismuth-sheet header canvas { background: transparent !important; mix-blend-mode: screen; }
 
 /* The DOM formula-bar row (cell-ref box + fx toggle + formula input) sits directly
    under the toolbar. Univer builds it from utility classes (no stable semantic

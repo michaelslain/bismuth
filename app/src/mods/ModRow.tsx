@@ -1,5 +1,5 @@
 // app/src/mods/ModRow.tsx: one mod on the mods page, a row of ModsPage's list grid (it subgrids the
-// page's columns): a [ ] / [x] box, the name, a few words on what it does, and a hover [ open ] for
+// page's columns): a [ ] / [x] box, the name, a few words on what it does, and a hover `open` for
 // its mod.json. The whole row is the switch. A broken mod's box reads [!]; hovering or focusing the
 // row swaps its words for why it is not running, and its tooltip holds the full account.
 import { Show, type Component } from 'solid-js'

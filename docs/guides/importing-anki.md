@@ -1,6 +1,6 @@
 # Importing an Anki deck
 
-The Anki import turns an Anki package (`.apkg` or `.colpkg`) into flashcard bases in your vault, with every card's schedule and review history. In the app, press the sidebar's `[+]` and choose **Import from Anki…**; in a terminal, run `bismuth import anki <file>`. Reviews of the imported cards run on FSRS, from Anki's own memory estimates; see [Flashcards and spaced repetition](../flashcards/srs.md#how-are-reviews-scheduled).
+The Anki import turns an Anki package (`.apkg` or `.colpkg`) into flashcard bases in your vault, with every card's schedule and review history. In the app, press the sidebar's `+` and choose **Import from Anki…**; in a terminal, run `bismuth import anki <file>`. Reviews of the imported cards run on FSRS, from Anki's own memory estimates; see [Flashcards and spaced repetition](../flashcards/srs.md#how-are-reviews-scheduled).
 
 ```bash
 bismuth import anki ~/Downloads/Spanish.apkg --dry-run --pretty
@@ -15,10 +15,10 @@ bismuth import anki ~/Downloads/Spanish.apkg --pretty
 
 ## Import the deck in the app
 
-1. Press the sidebar's `[+]` and choose **Import from Anki…**. The command palette and the File menu have it too, and dropping the file on the sidebar's file list opens the same dialog, set to the folder you dropped it on (`Anki` when that is no folder).
-2. Press `[browse]` and pick the file you exported.
+1. Press the sidebar's `+` and choose **Import from Anki…**. The command palette and the File menu have it too, and dropping the file on the sidebar's file list opens the same dialog, set to the folder you dropped it on (`Anki` when that is no folder).
+2. Press `browse` and pick the file you exported.
 3. Read what the dialog lists: each deck with its card count, the past reviews and media that come along, and anything that does not. Nothing is written yet.
-4. Change **into folder** if you want another folder than `Anki`, then press `[import … cards]`. The first deck opens.
+4. Change **into folder** if you want another folder than `Anki`, then press `import … cards`. The first deck opens.
 5. Review the deck. Every card is scheduled with FSRS from the schedule it arrived with.
 
 The dialog needs the desktop app or the browser build. In the browser build a file above 100 MB cannot be browsed or dropped; type its full path instead.

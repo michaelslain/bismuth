@@ -1,6 +1,6 @@
 // app/src/daemon/DaemonCronsPage.tsx
 // The crons page (`::crons`): every scheduled or file-change job, with run, on/off and delete. There
-// is no "new" here: a cron comes from the templates page (`[browse templates]`) or from asking the
+// is no "new" here: a cron comes from the templates page (`browse templates`) or from asking the
 // daemon.
 import { type Component } from 'solid-js'
 import { api } from '../api'

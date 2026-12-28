@@ -38,19 +38,14 @@ describe('buttonClass', () => {
             'btn btn--icon btn--normal',
         )
     })
-    it('emits btn--pick-one for an icon button only', () => {
+    it('emits btn--quiet for a normal icon button only', () => {
+        expect(buttonClass({ kind: 'icon', quiet: true }, id)).toBe(
+            'btn btn--icon btn--normal btn--quiet',
+        )
         expect(
-            buttonClass({ kind: 'icon', state: 'unselected', pickOne: true }, id),
-        ).toBe('btn btn--icon btn--unselected btn--pick-one')
-        expect(buttonClass({ pickOne: true }, id)).toBe(
-            'btn btn--text btn--normal',
-        )
-    })
-    it('emits btn--bracket-room for an icon button only', () => {
-        expect(buttonClass({ kind: 'icon', bracketRoom: true }, id)).toBe(
-            'btn btn--icon btn--normal btn--bracket-room',
-        )
-        expect(buttonClass({ bracketRoom: true }, id)).toBe(
+            buttonClass({ kind: 'icon', state: 'selected', quiet: true }, id),
+        ).toBe('btn btn--icon btn--selected')
+        expect(buttonClass({ quiet: true }, id)).toBe(
             'btn btn--text btn--normal',
         )
     })

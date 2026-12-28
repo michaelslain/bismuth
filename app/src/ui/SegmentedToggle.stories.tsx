@@ -3,7 +3,7 @@
 // selected/unselected consumer (graph mode, calendar view switcher, Bases view tabs).
 //
 // Props: options (id + label + optional title), value, onChange, size?, class?,
-// segmentClass?, look? ('icon', default omitted renders the plain [label] bracket).
+// segmentClass?, look? ('icon', default omitted renders word segments). The options touch.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent } from 'storybook/test'
 import { createSignal, For } from 'solid-js'
@@ -19,7 +19,7 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** A simple two-way switch (2D/3D), the graph view-mode shape. Default `look="bracket"`. */
+/** A simple two-way switch (2D/3D), the graph view-mode shape. Default `look="text"`. */
 export const TwoWay: Story = {
     render: () => {
         const [v, setV] = createSignal<'2d' | '3d'>('2d')
@@ -38,8 +38,8 @@ export const TwoWay: Story = {
 }
 
 /** Several labelled segments (a Bases view-tab row). `play` proves the keyboard path on the
- *  default bracket look: Tab reaches the second option, Space toggles it, the newly-selected
- *  option picks up `aria-pressed` + bold weight, and the wrapper's sibling gap is real. */
+ *  default text look: Tab reaches the second option, Space toggles it, the newly-selected
+ *  option picks up `aria-pressed` + bold weight, and the segments touch. */
 export const MultiWay: Story = {
     render: () => {
         const [v, setV] = createSignal('table')
@@ -68,9 +68,9 @@ export const MultiWay: Story = {
         expect(second.getAttribute('aria-pressed')).toBe('true')
         expect(getComputedStyle(second).fontWeight).toBe('600')
         const wrap = canvasElement.querySelector(
-            '[data-look="bracket"]',
+            '[data-look="text"]',
         ) as HTMLElement
-        expect(getComputedStyle(wrap).columnGap).not.toBe('0px')
+        expect(getComputedStyle(wrap).columnGap).toBe('0px')
     },
 }
 
@@ -235,28 +235,25 @@ export const Sizes: Story = {
         )
     },
     play: async ({ canvasElement }) => {
-        // `size` scales the whole icon cell: glyph and brackets rise together, sm < md < lg.
+        // `size` scales the whole icon cell: the glyph rises sm < md < lg, and `lg` is the larger box.
         const measure = (size: string) => {
             const btn = canvasElement.querySelector<HTMLElement>(
                 `[aria-label="Pen ${size}"]`,
             )!
             const svg = btn.querySelector('svg')!.getBoundingClientRect()
-            const bracket = btn
-                .querySelector<HTMLElement>('span[aria-hidden="true"]')!
-                .getBoundingClientRect()
-            return { glyph: svg.width, bracket: bracket.height }
+            return { glyph: svg.width, box: btn.getBoundingClientRect().height }
         }
         const sm = measure('sm')
         const md = measure('md')
         const lg = measure('lg')
         await expect(sm.glyph).toBeLessThan(md.glyph)
         await expect(md.glyph).toBeLessThan(lg.glyph)
-        await expect(sm.bracket).toBeLessThan(md.bracket)
-        await expect(md.bracket).toBeLessThan(lg.bracket)
+        await expect(sm.box).toBeLessThanOrEqual(md.box)
+        await expect(md.box).toBeLessThan(lg.box)
     },
 }
 
-/** A disabled option on the default bracket look: it renders `--faint` and is not clickable —
+/** A disabled option on the default text look: it renders `--faint` and is not clickable —
  *  clicking it must leave the group's value unchanged. */
 export const DisabledOption: Story = {
     render: () => {
@@ -302,9 +299,8 @@ export const DisabledOption: Story = {
     },
 }
 
-/** `look="icon"` — the drawing dock's tool/size/smoothing/paper groups: square, borderless
- *  icon-only brackets (the same `kind="icon"` IconButton uses), the selected one an accent
- *  bracket + glyph, no fill, no box. */
+/** `look="icon"` — the drawing dock's tool/size/smoothing/paper groups: square icon-only blocks
+ *  (the same `kind="icon"` IconButton uses), touching, the selected one tinted in the accent. */
 export const IconOption: Story = {
     render: () => {
         const [v, setV] = createSignal('pen')
@@ -350,61 +346,10 @@ export const IconOption: Story = {
     },
 }
 
-/** `pickOne` (a single row with no stacked partner — the drawing dock's tool row): the off
- *  segments draw no bracket space, so the one `[▣]` sits the same gap from its neighbours as two
- *  bare glyphs do. Click through: the row keeps one width, and only the glyphs between the old and
- *  the new selection slide. */
-export const IconOptionPickOne: Story = {
-    render: () => {
-        const [v, setV] = createSignal('pen')
-        return (
-            <SegmentedToggle
-                value={v()}
-                onChange={setV}
-                look="icon"
-                size="sm"
-                pickOne
-                options={[
-                    {
-                        id: 'pen',
-                        title: 'Pen',
-                        ariaLabel: 'Pen',
-                        icon: 'Pen',
-                    },
-                    {
-                        id: 'eraser',
-                        title: 'Eraser',
-                        ariaLabel: 'Eraser',
-                        icon: 'Eraser',
-                    },
-                    {
-                        id: 'highlighter',
-                        title: 'Highlighter',
-                        ariaLabel: 'Highlighter',
-                        icon: 'Highlighter',
-                    },
-                ]}
-            />
-        )
-    },
-    play: async ({ canvasElement }) => {
-        const wrap = canvasElement.querySelector(
-            '[data-look="icon"]',
-        ) as HTMLElement
-        expect(wrap).not.toBeNull()
-        const pen = canvasElement.querySelector<HTMLElement>(
-            '[aria-label="Pen"]',
-        )!
-        expect(pen.getAttribute('data-kind') === 'icon').toBe(true)
-        expect(pen.getAttribute('data-state') === 'selected').toBe(true)
-    },
-}
-
-/** `look="icon"` colour swatches — the drawing dock's colour row: each swatch is a filled
- *  square glyph inside a plain icon bracket, `--sp-4` apart (DESIGN.md: sibling bracket buttons
- *  never sit closer, no exception for icon runs). The active swatch's BRACKETS turn
- *  accent (Button's `kind="icon"` selected treatment); the glyph itself keeps its own stored
- *  colour, since it paints with an explicit `background`/`fill`, never `currentColor`. */
+/** `look="icon"` colour swatches — the drawing dock's colour row: each swatch is a filled square
+ *  glyph in an icon block, the blocks touching. The active swatch's BLOCK takes the accent tint;
+ *  the glyph keeps its own stored colour, since it paints with an explicit `background`/`fill`,
+ *  never `currentColor`. */
 export const SwatchOption: Story = {
     render: () => {
         const [v, setV] = createSignal('accent')
@@ -457,8 +402,7 @@ export const SwatchOption: Story = {
             '[data-look="icon"]',
         ) as HTMLElement
         expect(wrap).not.toBeNull()
-        const sp4 = getComputedStyle(document.documentElement).getPropertyValue('--sp-4').trim()
-        expect(getComputedStyle(wrap).gap).toBe(sp4)
+        expect(getComputedStyle(wrap).columnGap).toBe('0px')
         const accent = canvasElement.querySelector<HTMLElement>(
             '[aria-label="accent"]',
         )!

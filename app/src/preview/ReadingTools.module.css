@@ -1,38 +1,16 @@
 /* app/src/preview/ReadingTools.module.css: the one run of reading tools (ReadingTools.tsx ONLY).
-   ~16.5px between every pair of neighbouring controls, measured glyph to glyph: ToolGroup owns the
-   distance between icons, this file the gap between groups and either side of the zoom run. */
+   ToolGroup owns the distance between icons (none: their blocks touch), this file the gap between
+   groups. */
 .run,
 .marks {
   display: flex;
   align-items: center;
-  gap: var(--bar-icon-gap);
+  gap: var(--sp-4);
   flex: 0 0 auto;
 }
 /* Room for four icons before dark, the most any mode has (a PDF's draw, scratch, highlight,
-   bookmarks), held only while ViewBar works out what fits. 26px is one icon and its gap. */
+   bookmarks), held only while ViewBar works out what fits: four blocks and their group gaps. */
 [data-bar-measuring] .steady {
-  --icon-step: 26px;
-  min-width: calc(4 * var(--icon-step));
+  min-width: calc(4 * var(--h-control) + 3 * var(--sp-4));
   justify-content: flex-end;
-}
-/* `fit` ends in text, which has no bracket room, so the gap after it would read narrower than an
-   icon-to-icon gap; this adds the difference back. The minus keeps a little air of its own. */
-.zoom {
-  --air: 0.9px;
-  margin-inline: calc(-1 * var(--air)) calc(var(--sp-2) - 0.5px);
-}
-/* The bar dropped the steps (hidden in place, or moved into the open `[≡]` panel), so `fit` leads the
-   group: TextButton `.quiet` pulls it toward the control before it; this adds the pull back. */
-.zoom:has(> [data-bar-hidden], > [data-kind='text']:first-child) {
-  margin-inline-start: calc(var(--sp-2) - 1px);
-}
-/* Optical trims for two glyphs that do not fill their box as the others do: the moon keeps air on its
-   left, the sliders reach their box's edge. */
-.dark {
-  --air: 2.2px;
-  margin-inline-start: calc(-1 * var(--air));
-}
-.display {
-  --air: 0.7px;
-  margin-inline-start: calc(-1 * var(--air));
 }

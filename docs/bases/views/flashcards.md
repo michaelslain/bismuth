@@ -60,7 +60,7 @@ A column key the view leaves out (`frontField`, `backField`, `dueField`, `easeFi
 
 ## Review a deck
 
-The stage shows one card at a time and a progress meter. The card is a dashed box holding the question; reveal it and the card turns over, coming back round with the answer under a `---` rule, in full ink, while the question stays above it in muted ink. Then grade it with the row under the card. The card's own actions (sound, edit, reset, `[x]` delete) sit over its top right corner.
+The stage shows one card at a time and a progress meter. The card is a dashed box holding the question; reveal it and the card turns over, coming back round with the answer under a `---` rule, in full ink, while the question stays above it in muted ink. Then grade it with the row under the card. The card's own actions (sound, edit, reset, `x` delete) sit over its top right corner.
 
 | Key | Action |
 |---|---|
@@ -72,7 +72,7 @@ The stage shows one card at a time and a progress meter. The card is a dashed bo
 
 The grade keys work only once the answer shows. All of them are rebindable keybindings (`flashcard-flip`, `flashcard-again`, `flashcard-hard`, `flashcard-good`, `flashcard-easy`); see [Keybindings](../../settings/keybindings.md). The grade buttons show the current key under each label. In a split, only the deck in the focused pane answers its keys, and none does while a dialog is open.
 
-A grade moves the card out of the queue straight away and writes its new schedule to the row. The toolbar shows your position (`n / total`) and a running **again**, **hard**, **good** and **easy** tally. Its cram, shuffle and cards controls are icons: hover one for its name, and a toggle that is on is drawn in brackets. When the queue empties, the stage shows **Deck complete**; **No cards due** means nothing is due today.
+A grade moves the card out of the queue straight away and writes its new schedule to the row. The toolbar shows your position (`n / total`) and a running **again**, **hard**, **good** and **easy** tally. Its cram, shuffle and cards controls are icons: hover one for its name, and a toggle that is on is tinted. When the queue empties, the stage shows **Deck complete**; **No cards due** means nothing is due today.
 
 Your place in a deck (position, tally, cram and shuffle state) survives switching tabs and reloading the app. It is kept per deck and per vault on this device. A review started on an earlier day starts over at the first due card; a cram carries over.
 
@@ -118,7 +118,7 @@ Three buttons sit on both faces of the card under review:
 
 - **Edit this card** opens a modal with **front** and **back** fields; saving writes the row and the card shows the new text straight away.
 - **Reset this card's progress** removes its scheduling columns, the FSRS ones and the review history included (and the `Back` companions on a bidirectional deck), so the card is new again. Front, back and every other column stay.
-- **`[delete]`** (Delete this card) removes the row at once and moves to the next card, with an **Undo** toast. The session total drops by the deleted card's remaining reviews.
+- **`delete`** (Delete this card) removes the row at once and moves to the next card, with an **Undo** toast. The session total drops by the deleted card's remaining reviews.
 
 Each of the three buttons, and grading, is ignored until the previous edit, reset or delete has reloaded the deck, so a second click never lands on a card that has already moved. One pressed right after a grade waits for that grade to reload the deck.
 

@@ -95,10 +95,13 @@ export const Default: Story = {
         await whenAsciiGlyphTilesInstalled()
         const rootCs = getComputedStyle(document.documentElement)
         const rowH = parseFloat(rootCs.getPropertyValue('--ascii-row-h'))
-        const control = parseFloat(rootCs.getPropertyValue('--h-control'))
+        const probe = canvasElement.appendChild(document.createElement('div'))
+        probe.style.height = 'var(--h-table-row)'
+        const tableRow = probe.getBoundingClientRect().height
+        probe.remove()
         expect(rowH, 'the glyph tiles are installed').toBeGreaterThan(0)
         expect(head.height).toBeGreaterThanOrEqual(rowH - 0.5)
-        expect(head.height).toBeLessThanOrEqual(Math.max(rowH, control) + 0.5)
+        expect(head.height).toBeLessThanOrEqual(tableRow + 0.5)
     },
 }
 

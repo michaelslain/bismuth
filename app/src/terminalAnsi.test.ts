@@ -1,13 +1,34 @@
 import { describe, expect, it } from 'bun:test'
-import { THEMES, THEME_NAMES } from '../../core/src/theme/tokens'
+import { THEME_NAMES } from '../../core/src/theme/tokens'
+import { DEFAULTS, type Settings } from './settings'
+import { settingsToCssVars } from './settingsCssVars'
 import {
     MIN_ANSI_CONTRAST,
+    ansiColors,
     contrastRatio,
     ensureContrast,
+    mixColors,
     parseColor,
 } from './terminalAnsi'
 
 const rgb = (c: string) => parseColor(c)!
+
+/** CIE76: how far apart two colours look. */
+function colorDistance(a: string, b: string): number {
+    const lab = (hex: string) => {
+        const [r, g, bl] = rgb(hex).map(v => {
+            const s = v / 255
+            return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+        }) as [number, number, number]
+        const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116)
+        const x = f((0.4124 * r + 0.3576 * g + 0.1805 * bl) / 0.95047)
+        const y = f(0.2126 * r + 0.7152 * g + 0.0722 * bl)
+        const z = f((0.0193 * r + 0.1192 * g + 0.9505 * bl) / 1.08883)
+        return [116 * y - 16, 500 * (x - y), 200 * (y - z)]
+    }
+    const [p, q] = [lab(a), lab(b)]
+    return Math.hypot(p[0]! - q[0]!, p[1]! - q[1]!, p[2]! - q[2]!)
+}
 
 describe('parseColor', () => {
     it('reads hex, short hex and rgb()', () => {
@@ -45,45 +66,53 @@ describe('ensureContrast', () => {
     })
 })
 
-// The proof for the invisible-black finding: ANSI black against the terminal's own ground in every
-// built-in theme, before (the raw --rail token, which is what Terminal.tsx used to hand xterm) and
-// after (what buildTerminalTheme hands it now). Printed so the numbers land in the report.
-describe('ANSI black in every theme', () => {
-    const rows = THEME_NAMES.map(name => {
-        const t = THEMES[name]
-        const bg = t.termBg ?? '#08090E'
-        const fg = t.termFg ?? '#C7CCE0'
-        const before = t.rail!
-        const after = ensureContrast(before, fg, bg)
-        return {
-            name,
-            bg,
-            before,
-            after,
-            beforeRatio: contrastRatio(rgb(before), rgb(bg)),
-            afterRatio: contrastRatio(rgb(after), rgb(bg)),
-            fgRatio: contrastRatio(rgb(fg), rgb(bg)),
-        }
+// Every named colour against the terminal's own ground, as the app projects each theme. Printed so the
+// numbers land in a report.
+describe('the sixteen ANSI colours in every theme', () => {
+    const palettes = THEME_NAMES.map(theme => {
+        const vars = settingsToCssVars({
+            ...DEFAULTS,
+            appearance: { ...DEFAULTS.appearance, theme },
+        } as Settings)
+        const bg = vars['--term-bg']!
+        const colors = ansiColors(name => vars[name]!)
+        const ratios = Object.entries(colors).map(
+            ([name, c]) => [name, contrastRatio(rgb(c), rgb(bg))] as const,
+        )
+        return { theme, bg, colors, ratios }
     })
-    it('prints the before/after table', () => {
+
+    it('prints the lowest per theme', () => {
         console.log(
-            rows
-                .map(
-                    r =>
-                        `${r.name.padEnd(8)} bg ${r.bg} black ${r.before} -> ${r.after}  ${r.beforeRatio.toFixed(2)}:1 -> ${r.afterRatio.toFixed(2)}:1  (term-fg ${r.fgRatio.toFixed(2)}:1)`,
-                )
+            palettes
+                .map(p => {
+                    const [name, ratio] = [...p.ratios].sort((a, b) => a[1] - b[1])[0]!
+                    return `${p.theme.padEnd(10)} bg ${p.bg} lowest ${ratio.toFixed(2)}:1 (${name}) cyan ${p.colors.cyan} green ${p.colors.green} blue ${p.colors.blue}`
+                })
                 .join('\n'),
         )
     })
-    it('the raw token is invisible in the themes the finding names', () => {
-        const byName = Object.fromEntries(rows.map(r => [r.name, r]))
-        expect(byName.ink.beforeRatio).toBeLessThan(1.1)
-        expect(byName.cathode.beforeRatio).toBeLessThan(1.1)
-    })
+
     for (const name of THEME_NAMES) {
-        it(`${name}: black reads at ${MIN_ANSI_CONTRAST}:1 or better`, () => {
-            const r = rows.find(x => x.name === name)!
-            expect(r.afterRatio).toBeGreaterThanOrEqual(MIN_ANSI_CONTRAST)
+        const palette = () => palettes.find(p => p.theme === name)!
+        it(`${name}: all sixteen read at ${MIN_ANSI_CONTRAST}:1 or better`, () => {
+            const p = palette()
+            expect(p.ratios).toHaveLength(16)
+            expect(p.ratios.filter(([, r]) => r < MIN_ANSI_CONTRAST)).toEqual([])
+        })
+        it(`${name}: cyan is neither the green nor the blue`, () => {
+            const { colors } = palette()
+            expect(colorDistance(colors.cyan, colors.green)).toBeGreaterThan(12)
+            expect(colorDistance(colors.cyan, colors.blue)).toBeGreaterThan(12)
+            expect(colorDistance(colors.brightCyan, colors.brightGreen)).toBeGreaterThan(8)
+            expect(colorDistance(colors.brightCyan, colors.brightBlue)).toBeGreaterThan(8)
         })
     }
+})
+
+describe('mixColors', () => {
+    it('mixes by share and leaves an unreadable colour alone', () => {
+        expect(mixColors('#000000', 0.5, '#ffffff')).toBe('#808080')
+        expect(mixColors('var(--x)', 0.5, '#ffffff')).toBe('var(--x)')
+    })
 })

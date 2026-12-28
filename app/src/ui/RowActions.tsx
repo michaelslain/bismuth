@@ -1,6 +1,6 @@
 // app/src/ui/RowActions.tsx
 // Controls that float over a row's trailing end while the row is hovered, selected or holds focus
-// in them — a delete `[x]` on a list of logs or chats. They reserve NO column: at rest the row's
+// in them — a delete `x` on a list of logs or chats. They reserve NO column: at rest the row's
 // text runs to its full width, and when they show they sit on a backing that fades in from the
 // row's ground, so the text they cover never shows through and never collides with them.
 //

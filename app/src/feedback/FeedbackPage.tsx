@@ -2,7 +2,7 @@
 // FeedbackPage.module.css. The `::feedback` page: feedback for Bismuth's developer, written by hand
 // or drawn out by an interview. A ViewBar (identity + the write | interview facet) over one centred
 // column. Write: the draft form alone. Interview: ONE thing at a time — the conversation, or the
-// review of the draft it produced (the form, with `[ back to interview ]`). Never both on one
+// review of the draft it produced (the form, with `back to interview`). Never both on one
 // screen, so the draft is never shown twice and there is only ever one place to type. Owns no state
 // and never fetches — FeedbackPageHost wires it — so every state renders in Storybook.
 import { Match, Show, Switch, type Component, type JSX } from 'solid-js'
@@ -33,7 +33,7 @@ export type FeedbackPageProps = {
     /** Interview mode: the conversation, or the review of its draft. */
     interviewView: FeedbackInterviewView
     onInterviewView: (view: FeedbackInterviewView) => void
-    /** The interviewer has written a draft — the chat view offers `[ open draft ]`. */
+    /** The interviewer has written a draft — the chat view offers `open draft`. */
     draftReady: boolean
     /** Who interviews, for the review's heading. */
     persona: string

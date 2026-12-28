@@ -8,6 +8,7 @@ import {
 } from './sheet/snapshot'
 import { onServerChange } from './serverVersion'
 import { isExternalChange } from './sheet/sync'
+import { themeEpoch } from './themeEpoch'
 import { createSheetSaver, type SheetSaver } from './sheet/sheetSaver'
 import type { SheetHandle } from './sheet/univerSheet'
 import { holdFile, type HeldFile } from './editor/moveTrail'
@@ -151,10 +152,11 @@ export function SheetView(props: { path: string; onSaved?: () => void }) {
         ),
     )
 
-    // Keep Univer's dark mode in sync with the app theme without remounting.
+    // Keep Univer in the app's theme without remounting.
     createEffect(() => {
+        themeEpoch()
         const dark = !resolveAppearance(settings.appearance).isLight
-        sheet?.handle?.setDark(dark)
+        sheet?.handle?.retheme(dark)
     })
 
     // Reload from disk when an EXTERNAL writer changes our file while we're clean.

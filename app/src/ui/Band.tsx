@@ -51,7 +51,7 @@ const Band: Component<BandProps> = props => {
             .filter(Boolean)
             .join(' ')
     return (
-        <div class={classes()} {...rest}>
+        <div class={classes()} data-band {...rest}>
             {local.children}
         </div>
     )

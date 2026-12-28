@@ -4,7 +4,7 @@
 // selectable result row, so the keyboard cursor is `data-selected` here like everywhere else
 // (this row used to carry its own `data-active` and stylesheet). The resume list and the search
 // results render this same row, so the two can never drift into different geometries. Hovering a
-// row (or arrowing to it) shows an `[x]` at its far edge that deletes the chat at once; the panel's
+// row (or arrowing to it) shows an `x` at its far edge that deletes the chat at once; the panel's
 // undo toast brings it back.
 import { Show, type Component } from 'solid-js'
 import type { ChatOrigin } from '../api'
@@ -37,7 +37,7 @@ export type ChatHistoryRowProps = {
     onClick: () => void
     /** Right-click: the panel opens the row's visibility/delete menu. */
     onContextMenu?: (e: MouseEvent) => void
-    /** The hover `[x]`: deletes this chat at once (the panel offers the undo). Omitted → no `[x]`. */
+    /** The hover `x`: deletes this chat at once (the panel offers the undo). Omitted → no `x`. */
     onDelete?: () => void
     class?: string
 }
@@ -62,7 +62,7 @@ const ChatHistoryRow: Component<ChatHistoryRowProps> = props => (
         actions={
             <Show when={props.onDelete}>
                 {onDelete => (
-                    // The plain `[x]` in full ink: it shows on one hovered or selected row at a time.
+                    // The plain `x` in full ink: it shows on one hovered or selected row at a time.
                     <CloseButton label="delete chat" onClick={() => onDelete()()} />
                 )}
             </Show>

@@ -12,13 +12,13 @@
      glyphs' own shortest row (corner halves + one `|`, --ascii-row-h), so a one-line row is its
      text line plus an equal inset; the vertical run stretches its one `|` by the difference */
   box-sizing: border-box;
-  height: max(var(--ascii-row-h, var(--h-control)), var(--h-control));
+  height: var(--h-table-row);
   z-index: 1;
   background: var(--bg);
   text-align: left;
   font-weight: var(--fw-medium);
   color: var(--text-muted);
-  padding: calc((max(var(--ascii-row-h, var(--h-control)), var(--h-control)) - var(--cell-h)) / 2) var(--ascii-tile-w, 1ch);
+  padding: calc((var(--h-table-row) - var(--cell-h)) / 2) var(--ascii-tile-w, 1ch);
   white-space: nowrap;
   font-family: var(--ui-font-stack);
   font-size: var(--fs-micro);
@@ -33,8 +33,8 @@
 /* When the pointer is in the right-edge grab zone, the whole cell shows col-resize
    (overrides the .thDrag grab cursor) so the affordance is obvious. */
 .thAtEdge, .thAtEdge:active { cursor: col-resize !important; }
-/* Visible resize handle pinned inside the right edge. A 12px strip; a 2px line inside it lights up
-   on hover so users can see where to grab. It stays wholly inside its own <th> (the next header's
+/* Visible resize handle pinned inside the right edge. A 12px strip; a 2px line inside it shows
+   while the pointer is on the header, so users can see where to grab and a table at rest has only its own lines. It stays wholly inside its own <th> (the next header's
    `backdrop` ring covers half a tile into this one, so a line centred on the boundary would be
    half hidden), its line sitting 5px in — clear of that band. */
 .thResize {
@@ -52,7 +52,7 @@
   width: 2px;
   height: 60%;
   align-self: center;
-  background: var(--border);
+  background: transparent;
   border-radius: var(--r-0);
   transition: background var(--dur) var(--ease);
 }

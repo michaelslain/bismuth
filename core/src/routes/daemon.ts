@@ -192,7 +192,7 @@ export default function daemonRoutes(
             return ok({ ok: true })
         }),
 
-        // One event out of the activity log (the log page's `[x]` on a row). The body names
+        // One event out of the activity log (the log page's `x` on a row). The body names
         // the event's day file and its identifying fields; the reply carries the removed `line` for
         // the undo. 404 when no line matches.
         'POST /daemon/logs/delete': ownerOnly(ctx, async req => {

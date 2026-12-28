@@ -21,7 +21,7 @@ export type BarFitResult = { hiddenLevels: number[] }
 
 /** Hides level 5, then 4, 3, 2, 1 cumulatively until the rest fits beside the trigger. A set only
  *  counts when it is a NET saving: the width it frees must exceed the trigger it costs, otherwise
- *  the bar trades a control for a [≡] of the same width and gains nothing. When no set both fits
+ *  the bar trades a control for a ≡ of the same width and gains nothing. When no set both fits
  *  and saves, nothing hides and the bar's own floor tiers handle the squeeze. When even all of
  *  them hidden does not fit but saves, all of them hide. */
 export function dropsToFit(input: BarFitInput): BarFitResult {

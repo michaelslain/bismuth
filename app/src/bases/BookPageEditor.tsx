@@ -67,8 +67,8 @@ export type BookPageEditorProps = {
     className?: string
 }
 
-/** The book's pages as a grid to rearrange: drag a page to move it, the hover `[x]` removes it,
- *  the `[+]` tile after the last page adds images and PDFs at the end (or drop them between pages),
+/** The book's pages as a grid to rearrange: drag a page to move it, the hover `x` removes it,
+ *  the `+` tile after the last page adds images and PDFs at the end (or drop them between pages),
  *  and nothing is written until `save`. */
 const BookPageEditor: Component<BookPageEditorProps> = props => {
     let picker: HTMLInputElement | undefined
@@ -143,7 +143,7 @@ const BookPageEditor: Component<BookPageEditorProps> = props => {
         stop()
     }
     const onPress = (e: PointerEvent, i: number) => {
-        // the page's own [x] is a button: a press there removes, never lifts
+        // the page's own `x` is a button: a press there removes, never lifts
         if (e.button !== 0 || held() || (e.target as Element).closest('button')) return
         press = { from: i, x: e.clientX, y: e.clientY, id: e.pointerId }
         window.addEventListener('pointermove', onPointerMove)

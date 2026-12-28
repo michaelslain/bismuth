@@ -105,7 +105,7 @@ describe('kanbanHtml colours', () => {
     test.each(['dark', 'light'] as const)('%s: card edge and fill take the column colour', scheme => {
         const p = paletteFor(scheme)
         painted(board('Backlog', undefined, p), resolveColor(autoGroupColor('Backlog'), p))
-        painted(board('In progress', undefined, p), p.tokens.teal)
+        painted(board('In progress', undefined, p), p.tokens.gold)
         painted(board('Done', undefined, p), p.tokens.green)
         painted(board('Backlog', { Backlog: 'rose' }, p), p.tokens.rose)
         painted(board('Done', { Done: '#aa3366' }, p), '#aa3366')

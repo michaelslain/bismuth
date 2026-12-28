@@ -41,9 +41,9 @@ const MathPrompt: Component<MathPromptProps> = props => {
     const time = () => (one() ? `about ${CAREFUL_SECONDS_PER_PAGE} s` : estimate(props.pages))
     // best first: runs on | time | quality, as aligned columns
     const readers = (): { choice: MathChoice; icon: string; label: string; cells: { text: string; ch: number }[] }[] => [
-        { choice: 'ai', icon: 'Sparkles', label: '[read it properly]', cells: [{ text: 'your ai', ch: 10 }, { text: time(), ch: 12 }, { text: 'best', ch: 5 }] },
-        { choice: 'careful', icon: 'Sigma', label: '[math reader]', cells: [{ text: 'this mac', ch: 10 }, { text: time(), ch: 12 }, { text: 'good', ch: 5 }] },
-        { choice: 'fast', icon: 'Zap', label: '[go fast]', cells: [{ text: 'on-device', ch: 10 }, { text: 'instant', ch: 12 }, { text: 'rough', ch: 5 }] },
+        { choice: 'ai', icon: 'Sparkles', label: 'read it properly', cells: [{ text: 'your ai', ch: 10 }, { text: time(), ch: 12 }, { text: 'best', ch: 5 }] },
+        { choice: 'careful', icon: 'Sigma', label: 'math reader', cells: [{ text: 'this mac', ch: 10 }, { text: time(), ch: 12 }, { text: 'good', ch: 5 }] },
+        { choice: 'fast', icon: 'Zap', label: 'go fast', cells: [{ text: 'on-device', ch: 10 }, { text: 'instant', ch: 12 }, { text: 'rough', ch: 5 }] },
     ]
     return (
         <FormModal onClose={() => choose('fast')} width={480} label="page transcriber">

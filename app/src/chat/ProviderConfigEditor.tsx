@@ -1,7 +1,7 @@
 // app/src/chat/ProviderConfigEditor.tsx
 // An ai provider's own config file over the model dialog, in the editor `.settings` opens in: colored,
 // with the provider's published settings as help. The file belongs to the provider's CLI and is read by it
-// outside Bismuth too, so it is shown whole, under its path, and nothing is written until `[save]`. A save the backend refuses (the text would not load, or the file
+// outside Bismuth too, so it is shown whole, under its path, and nothing is written until `save`. A save the backend refuses (the text would not load, or the file
 // changed since it was opened) keeps the typed text on screen beside the reason.
 import { createResource, createSignal, onMount, Show, type Component } from 'solid-js'
 import type { ProviderConfig } from '../../../core/src/agentBackends/providerConfig'

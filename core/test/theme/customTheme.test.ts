@@ -27,6 +27,8 @@ import { settingsSchemaFor } from '../../src/schema/themedSettingsSchema'
 const parseYml = (text: string, name = 'dusk') => parseCustomTheme(name, text)
 const errors = (p: ReturnType<typeof parseCustomTheme>) =>
     p.diagnostics.filter(d => d.severity === 'error')
+const notContrast = (p: ReturnType<typeof parseCustomTheme>) =>
+    p.diagnostics.filter(d => !d.message.includes('low contrast'))
 
 describe('paths + names', () => {
     it('builds and recognises theme paths', () => {
@@ -99,7 +101,7 @@ describe('parseCustomTheme v2', () => {
             {
                 field: 'extends',
                 severity: 'error',
-                message: 'extends: must be one of ink, paper, cathode, riso',
+                message: 'extends: must be one of ink, paper, cathode, riso, blueprint, chalkboard',
             },
         ])
         expect(errors(parseYml('extends: 5')).map(d => d.field)).toEqual(['extends'])
@@ -180,8 +182,9 @@ describe('contrast warnings', () => {
         expect(fields).toContain('on-accent')
         expect(p.diagnostics.every(d => d.severity === 'warning')).toBe(true)
     })
-    it('no warning when a colour is translucent (incomputable)', () => {
-        expect(parseYml("tokens:\n  on-accent: 'rgba(0,0,0,.5)'\n").diagnostics).toEqual([])
+    it('a translucent ink is measured as it lands on its ground', () => {
+        expect(parseYml("tokens:\n  on-accent: 'rgba(0,0,0,.95)'\n").diagnostics).toEqual([])
+        expect(parseYml("tokens:\n  on-accent: 'rgba(0,0,0,.2)'\n").diagnostics.map(d => d.field)).toEqual(['on-accent'])
     })
 })
 
@@ -192,7 +195,7 @@ describe('themeTemplate', () => {
         expect(text).toContain('extends: paper')
         expect(text).toContain('tokens: {}')
         const p = parseYml(text)
-        expect(p.diagnostics).toEqual([])
+        expect(notContrast(p)).toEqual([])
         expect(p.theme?.colors).toEqual({ ...THEMES.paper, isLight: true })
     })
     it('given tokens are written in registry order, quoted', () => {
@@ -206,10 +209,11 @@ describe('themeTemplate', () => {
         expect(parseYml(text).theme?.tokens).toEqual({ accent: '#7a3cff', 'r-card': '4px' })
     })
     for (const n of THEME_NAMES) {
-        it(`full ${n} round-trips with zero diagnostics`, () => {
+        // themeChecks.test.ts holds which pairs of a built-in palette are weak
+        it(`full ${n} round-trips with nothing but contrast warnings`, () => {
             const text = themeTemplate({ label: 'X', extends: n, full: THEMES[n] })
             const p = parseYml(text, 'x-' + n)
-            expect(p.diagnostics).toEqual([])
+            expect(notContrast(p)).toEqual([])
             expect(p.theme?.label).toBe('X')
             expect(p.theme?.colors).toEqual({
                 ...THEMES[n],

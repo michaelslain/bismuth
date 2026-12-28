@@ -1,8 +1,8 @@
 /* app/src/ui/ToastHost.module.css
    Fixed toast stack (ToastHost.tsx). Both selectors are fully static.
    Flat .asc-card register — pill-NOT: radius 3 (technical corners), a hairline border,
-   --surface-1 fill, --fs-ui type. An action reads as a bracket text button, the same
-   CLI-confirm register the permission/inbox row actions use.
+   --surface-1 fill, --fs-ui type. An action reads as a text button, the same
+   register the permission/inbox row actions use.
 
    Placement: horizontally the stack centres on the shell's main pane area — ToastHost.tsx sets
    `left` to that column's centre, and the 50% here is the fallback with no shell. Vertically the
@@ -21,7 +21,7 @@
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
+  gap: var(--pair-gap);
   z-index: var(--z-toast);
   align-items: center;
 }
@@ -29,8 +29,8 @@
   background: var(--surface-1);
   border: var(--rule);
   border-radius: var(--r-0);
-  /* One control row, whatever the toast holds: a message alone and a message with a [ action ] or
-     [x] (each --h-control tall) are the same height, so a stack never mixes two sizes. content-box
+  /* One control row, whatever the toast holds: a message alone and a message with an action or
+     `x` (each --h-control tall) are the same height, so a stack never mixes two sizes. content-box
      so the min-height is the row and the hairline sits outside it. */
   box-sizing: content-box;
   min-height: var(--h-control);
@@ -61,6 +61,5 @@
   border-color: var(--danger);
   color: var(--danger);
 }
-/* The action's "[ label ]" bracket look is TextButton's own default rendering
-   (ToastHost.tsx renders a plain `<TextButton>`, no bracket prop needed) instead of this file
-   reaching into ui.css's `:global(.btn--text)` to redraw the same brackets by hand. */
+/* The action's look is TextButton's own default rendering (ToastHost.tsx renders a plain
+   `<TextButton>`): this file never redraws it. */

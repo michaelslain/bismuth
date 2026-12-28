@@ -1,12 +1,13 @@
-/* app/src/ui/ValueChip.module.css — ValueChip.tsx is the sole importer. Copies the SELECTED rules
-   of `.btn--text` (ui/Button.module.css): bracket glyphs, accent ink, bold, --fs-ui. */
+/* app/src/ui/ValueChip.module.css — ValueChip.tsx is the sole importer. A tinted block in the
+   chip's own ink, bold, --fs-ui. One line tall, so it sits inside a row of any theme. */
 .value-chip {
   display: inline-flex;
   align-items: center;
   white-space: nowrap;
   font-size: var(--fs-ui);
   font-weight: var(--fw-bold);
+  line-height: var(--lh-tight);
+  padding: 0 var(--sp-4);
   color: var(--chip-color, var(--accent));
+  background: color-mix(in srgb, currentColor 16%, transparent);
 }
-.value-chip::before { content: '[' / ''; margin-left: -0.175em; }
-.value-chip::after { content: ']' / ''; margin-right: -0.175em; }

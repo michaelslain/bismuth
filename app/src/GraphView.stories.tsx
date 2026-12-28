@@ -360,10 +360,8 @@ export const MiniModeSwitcher: Story = {
             lead.getBoundingClientRect().right,
         )
 
-        // EVEN GAPS, PICK-ONE (icon-gaps). A unit is `[▣]` for the on mode and the bare glyph for
-        // the rest; with each mode selected in turn, every unit-to-unit gap is the same within
-        // half a pixel, and the row's width never changes. The on unit's edge is its box minus
-        // its side room (the bracket ink sits at the content edge); an off unit's is its glyph.
+        // THE BLOCKS TOUCH: with each mode selected in turn, every button starts where its
+        // neighbour ends and the row's width never changes.
         const group = first.closest('[role="toolbar"]') as HTMLElement
         const buttons = [...group.querySelectorAll('button')]
         const widths: number[] = []
@@ -372,20 +370,8 @@ export const MiniModeSwitcher: Story = {
             await waitFor(() =>
                 expect(button.getAttribute('data-state')).toBe('selected'),
             )
-            const units = buttons.map(b => {
-                if (b.getAttribute('data-state') === 'selected') {
-                    const r = b.getBoundingClientRect()
-                    const cs = getComputedStyle(b)
-                    return {
-                        l: r.left + parseFloat(cs.paddingLeft),
-                        r: r.right - parseFloat(cs.paddingRight),
-                    }
-                }
-                const r = b.querySelector('svg, img')!.getBoundingClientRect()
-                return { l: r.left, r: r.right }
-            })
-            const gaps = units.slice(1).map((u, i) => u.l - units[i].r)
-            expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThanOrEqual(0.5)
+            const boxes = buttons.map(b => b.getBoundingClientRect())
+            boxes.slice(1).forEach((b, i) => expect(Math.abs(b.left - boxes[i]!.right)).toBeLessThanOrEqual(0.5))
             widths.push(group.getBoundingClientRect().width)
         }
         expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(0.5)

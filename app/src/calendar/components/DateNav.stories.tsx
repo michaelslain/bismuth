@@ -205,7 +205,7 @@ export const ClickTodayJumpsToToday: Story = {
         // TODAY is a BarTwin: this first match is the worded half (icon + the word `today`), at a
         // width above the late tier, with its bare twin hidden.
         expect(today.getAttribute('data-bar-twin-half')).toBe('full')
-        expect(today.textContent?.replace(/[\[\]]/g, '').trim()).toBe('today')
+        expect(today.textContent?.trim()).toBe('today')
         today.click()
         await new Promise(r => setTimeout(r, 0))
         const now = new Date()

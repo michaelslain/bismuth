@@ -11,6 +11,7 @@ import CardBodyInner from './CardBodyInner'
 import CardCover from './CardCover'
 import { isImagePath } from '../../../core/src/fileKinds'
 import { autoGroupColor, claimedSlots } from './groupHue'
+import { resolvePaletteColor } from '../ui/palette'
 import { useRowEditor } from './useRowEditor'
 import GroupHeader from '../ui/GroupHeader'
 import QueryEmpty from './QueryEmpty'
@@ -116,8 +117,8 @@ export function CardsView(props: {
     const groupHue = (key: string): string | undefined =>
         key === ''
             ? undefined
-            : (props.result.view.groupColors?.[key] ??
-              autoGroupColor(key, claimed()))
+            : resolvePaletteColor(props.result.view.groupColors?.[key]) ||
+              autoGroupColor(key, claimed())
 
     // A stored row has no note to open, so it never gets a link.
     const linkable = (row: Row) => !Number.isInteger(row.index)

@@ -35,7 +35,7 @@
 .broken:focus-visible .trouble {
     display: inline;
 }
-/* [ open ] holds its track at rest (no layout shift) and shows on hover or when focus is inside. */
+/* `open` holds its track at rest (no layout shift) and shows on hover or when focus is inside. */
 .actions {
     visibility: hidden;
 }

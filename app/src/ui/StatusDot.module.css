@@ -3,7 +3,7 @@
    ui/StatusDot.tsx is the sole reader of every class below, and — confirmed by grepping
    `status-dot` across app/src — its only literal writer anywhere in the app, so both classes are
    fully local now: no `:global()` reach left. See .claude/plans/ui-css-ownership.md. */
-.status-text { display: inline-flex; align-items: center; gap: var(--sp-3); }
+.status-text { vertical-align: top; display: inline-flex; align-items: center; gap: var(--sp-3); }
 .status-text .status-dot { background: currentColor; }
 /* THE dot. `display: inline-block` is load-bearing: width/height do nothing on a bare inline span,
    which is how chat's own colour dot rendered nothing at all. Size is the ONE place a dot's

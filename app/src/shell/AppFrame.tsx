@@ -20,10 +20,15 @@
 // transition and the switcher override hang off the `data-has-rail` state. `railPinned` lets the frame reserve the
 // full pinned width in the grid, not just widen the overlay.
 //
+// The paper under the page (ui/Paper, the theme's) is mounted here, once for the window.
+//
 // The side/status props are optional with defaults (left / right / visible) so callers that do not
 // yet pass them render exactly as before.
 import { Show, type JSX } from 'solid-js'
 import styles from './AppFrame.module.css'
+import Paper from '../ui/Paper'
+import { settings } from '../settings'
+import { lookOf } from '../themes'
 import {
     gridTemplateAreas,
     gridTemplateColumns,
@@ -60,6 +65,7 @@ export function AppFrame(props: {
     const flag = (on: boolean) => (on ? 'true' : undefined)
     return (
         <div class={styles['app-shell']} data-app-shell="true">
+            <Paper kind={lookOf(settings.appearance.theme).paper} />
             {props.topStrip}
             <div
                 class={styles.layout}

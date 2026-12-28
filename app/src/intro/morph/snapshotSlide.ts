@@ -282,8 +282,8 @@ export function snapshotSlide(root: HTMLElement, m: SnapshotMetrics, scope?: str
         }
     }
 
-    // text: every rendered glyph (text chars and ::before/::after strings such as the bracket
-    // buttons' [ ]) with its box, then laid out line by line as runs of consecutive cells
+    // text: every rendered glyph (text chars and ::before/::after strings such as a task
+    // box's [ ]) with its box, then laid out line by line as runs of consecutive cells
     const alignCache = new Map<Element, TextAlign>()
     const alignOf = (el: Element): TextAlign => {
         let a = alignCache.get(el)

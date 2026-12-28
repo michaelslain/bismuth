@@ -34,31 +34,31 @@
   position: relative;
 }
 /* Editing state (data-editing, set by KanbanAddColumn.tsx while its input is shown). The trigger
-   stays mounted AND visible: its `selected` variant draws `[+]` in the accent, the system's
+   stays mounted AND visible: its `selected` variant tints its `+` in the accent, the system's
    "active = on". The input sits beside it in the ghost's flex row, --sp-2 from the trigger's right
    edge, and takes the width the ghost's rest footprint leaves (`flex: 1 1 0` + `min-width: 0`), so
    the swap cannot reflow the board whatever the input's own intrinsic width. KanbanAddColumn still
    sets inline `left`/`top` from kanbanAddColumnOverlay.ts; `position: relative` makes `top` a
    fine vertical nudge onto the glyph's centre and `left` (always 0) a no-op, so x is owned by the
-   flow and never goes stale when the trigger's bracket geometry changes. */
+   flow and never goes stale when the trigger's geometry changes. */
 .addField {
   position: relative;
   /* Top-anchored and zero-height: a refusal line under the input overflows downward instead of
-     re-centring the input off the `[+]`. */
+     re-centring the input off the `+`. */
   align-self: flex-start;
   height: 0;
   /* width 0 + grow: contributes nothing to the ghost's intrinsic width, then fills what is left. */
   flex: 1 1 0;
   width: 0;
   min-width: 0;
-  margin-left: var(--sp-2);
+  margin-left: var(--pair-gap);
 }
 /* Outranks KanbanColumnNameInput's own `.field { min-width: 160px }` (two classes to its one), so
    the overlay never outgrows the ghost's rest footprint. */
 .addField .nameInput { min-width: 0; }
 /* No padding here — that footprint now lives on .ghost above. .trigger only keeps a placement
    concern (nowrap, so the label never wraps under the ghost's trimmed width); everything else
-   (brackets, hover, colour, box height) is IconTextButton's own. */
+   (block, hover, colour, box height) is IconTextButton's own. */
 .trigger {
   white-space: nowrap;
 }

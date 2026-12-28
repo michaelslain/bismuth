@@ -11,6 +11,9 @@
  *   bun bench/checkChanged.ts --base main  # diff against another ref
  *   bun bench/checkChanged.ts --port N     # a Storybook that is not on 6006 (a worktree's own)
  *   bun bench/checkChanged.ts --all        # every story, ignoring the diff
+ *
+ * A diff that touches a theme, a token or a `ui/` file also runs `bench/themeLayout.ts`, which draws
+ * the main surfaces in every theme.
  */
 const ROOT = new URL('..', import.meta.url).pathname
 const argv = process.argv.slice(2)
@@ -23,12 +26,26 @@ const run = async (args: string[]) => {
     return await p.exited
 }
 
-let prefixes: string[] = []
-if (!argv.includes('--all')) {
-    const p = Bun.spawn(['bun', 'bench/affected.ts', '--prefixes', ...passthrough], { cwd: ROOT })
+/** Run bench/affected.ts and give what it printed; exit as it did when it fails. */
+const affected = async (flag: string) => {
+    const p = Bun.spawn(['bun', 'bench/affected.ts', flag, ...passthrough], { cwd: ROOT })
     const out = await new Response(p.stdout).text()
     const failed = await p.exited
     if (failed) process.exit(failed) // its error is on screen; no output must not read as nothing to check
+    return out
+}
+
+const themed = argv.includes('--all') || !!(await affected('--themed'))
+/** The invariants over `args`, then every theme when the diff reaches them; either failing fails. */
+const check = async (args: string[]): Promise<never> => {
+    const invariants = await run(['bench/invariants.ts', ...args, ...port])
+    const themes = themed ? await run(['bench/themeLayout.ts', ...port]) : 0
+    return process.exit(invariants || themes)
+}
+
+let prefixes: string[] = []
+if (!argv.includes('--all')) {
+    const out = await affected('--prefixes')
     prefixes = out.split('\n').map(s => s.trim()).filter(Boolean)
     if (!out) {
         console.error('→ the diff leaves nothing to render (deleted stories, comments in global.css)')
@@ -39,12 +56,12 @@ if (!argv.includes('--all')) {
     // into the quietest check, which is the wrong way round.
     if (!prefixes.length) {
         console.error('→ no scoping possible (global file changed, or no mapped stories) — checking EVERY story')
-        process.exit(await run(['bench/invariants.ts', ...port]))
+        await check([])
     }
     console.error(`→ ${prefixes.length} affected story prefix(es): ${prefixes.join(', ')}`)
 } else {
-    process.exit(await run(['bench/invariants.ts', ...port]))
+    await check([])
 }
 
 // ONE run (one Chrome) for every prefix, not one launch per prefix.
-process.exit(await run(['bench/invariants.ts', '--story', prefixes.join(','), ...port]))
+await check(['--story', prefixes.join(',')])

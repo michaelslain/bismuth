@@ -1,37 +1,23 @@
 // app/src/bases/groupHue.ts
-// The colour a group key gets with no explicit override: the known-status palette first, then a
-// slot of the theme's graph ramp (--graph-0..4) picked by a stable hash of the KEY, never its
+// The colour a group key gets with no explicit override: the known-status palette first, then one
+// of the theme's five hues picked by a stable hash of the KEY, never its
 // position — so reordering groups/columns never recolours them. Shared by KanbanView (column
 // colour) and CardsView (a grouped card's cover hue) so one key reads as one category everywhere.
+import { RAMP_HUES, swatchKey } from '../ui/palette'
 import { statusColor } from '../ui/statusColors'
 
-// Every theme's --graph-0..4 ramp is rose/violet/blue/teal/green in that order
-// (kanbanPalette.ts carries the matching names for the picker).
-export const GROUP_PALETTE = [
-    'var(--graph-0)',
-    'var(--graph-1)',
-    'var(--graph-2)',
-    'var(--graph-3)',
-    'var(--graph-4)',
-]
+// By name, so a picked colour is saved as its hue and not as a place in the ramp.
+export const GROUP_PALETTE = RAMP_HUES.map(hue => `var(--${hue})`)
 
-// Where each named swatch sits in GROUP_PALETTE: a status colour (`var(--teal)`) and a ramp slot
-// (`var(--graph-3)`) are the same hue in every theme, so they must count as ONE colour.
-const SWATCH_SLOT: Record<string, number> = {
-    'var(--rose)': 0,
-    'var(--violet)': 1,
-    'var(--blue)': 2,
-    'var(--teal)': 3,
-    'var(--green)': 4,
-}
-
+// A status colour (`var(--green)`), a stored token (`teal`) and a ramp slot (`var(--graph-4)`) of one
+// hue count as ONE colour.
 function slotOf(color: string): number {
-    const i = GROUP_PALETTE.indexOf(color)
-    return i >= 0 ? i : (SWATCH_SLOT[color] ?? -1)
+    const key = swatchKey(color)
+    return RAMP_HUES.findIndex(hue => key === `var(--${hue})`)
 }
 
 /** The palette slots a board's NAMED columns already own: a key with a known-status colour
- *  (`doing` = teal) or a stored override takes that swatch. An auto-coloured key never claims one,
+ *  (`doing` = gold) or a stored override takes that swatch. An auto-coloured key never claims one,
  *  so one key's colour depends only on its own hash and this set, never on the others' order. */
 export function claimedSlots(
     keys: readonly string[],

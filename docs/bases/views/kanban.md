@@ -81,8 +81,8 @@ A property named `description` with no declared type, in the base or in the vaul
 A column's colour comes from the first of these that applies:
 
 1. Its entry in `groupColors`.
-2. The status palette, for a value it knows (case-insensitive): `to read` and `todo` blue, `reading`, `doing` and `in progress` teal, `finished`, `done` and `complete` green, `abandoned` and `dropped` rose.
-3. A slot of the active theme's graph palette (`--graph-0` to `--graph-4`), picked from the column's value rather than its position, so reordering columns never recolours them. Slots already taken by a named column on the same board are skipped.
+2. The status palette, for a value it knows (case-insensitive): `to read` and `todo` blue, `reading`, `doing` and `in progress` gold, `finished`, `done` and `complete` green, `abandoned` and `dropped` rose.
+3. One of the active theme's five hues (rose, violet, blue, gold, green), picked from the column's value rather than its position, so reordering columns never recolours them. Slots already taken by a named column on the same board are skipped.
 
 Click a column's header dot to pick one of the five palette swatches, which writes `groupColors`. **auto** removes the entry.
 
@@ -96,7 +96,7 @@ Every edit below needs a saved base file. A kanban inside an embedded ` ```query
 | Reorder columns | Drag a column header | The full column list to `columns` |
 | Recolour a column | Click the header dot | `groupColors` |
 | Rename a column | Hover the column, click **Rename column** | `columns`, any `groupColors` entry, a declared select option, and every card's `groupBy` value |
-| Delete a column | Hover the column, click `[x]` (Delete column) | The value removed from `columns` and `groupColors`; each card loses its `groupBy` property |
+| Delete a column | Hover the column, click `x` (Delete column) | The value removed from `columns` and `groupColors`; each card loses its `groupBy` property |
 | Add a column | Click **Add a column** after the last column | The new value appended to `columns` |
 | Add a card | Click **Add a card** under a column, type a title, press Enter | A new note (see below) |
 | Edit a card | Click the card | Through the edit modal (see below) |

@@ -29,18 +29,18 @@
 /* Fills whatever's left of the column below its (non-shrinking) header and scrolls its OWN
    cards when the column is taller than the board — the header above stays put (it's a separate,
    non-scrolling flex sibling, not `position: sticky`, so there's no double-scroll to coordinate).
-   `--kb-gap` is the empty space between two cards, header to first card included: one
-   `--ascii-pitch`, the dash pitch the typed edges repeat at.
+   `--kb-gap` is the empty space between two cards (--card-gap: one dash pitch, or nothing where cards
+   share their line); --card-lead is the space from the header to the first card.
    A sideways wheel over the cards belongs to the board: global.css's app-wide `overscroll-behavior:
    none` would stop it at this scroller, so the board moved only while the pointer was over a header
    or a gap. A card wider than the lane (math that cannot wrap) scrolls here first, so nothing else may
    stick out: `--kb-side` holds the typed edges' overhang, half a corner tile, which is wider than
    `--ascii-tile-w` in WebKit. One spare pixel there makes every lane take the first wheel events. */
 .kanbanCards {
-  --kb-gap: var(--ascii-pitch, 2ch);
+  --kb-gap: var(--card-gap);
   display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto;
   overscroll-behavior-x: auto;
-  padding: var(--kb-gap) var(--kb-side) var(--sp-5);
+  padding: var(--card-lead) var(--kb-side) var(--sp-5);
   gap: var(--kb-gap);
 }
 /* Cards (and the drop-gap placeholders / "add card" affordance) must keep their natural height.

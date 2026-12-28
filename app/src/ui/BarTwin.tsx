@@ -1,8 +1,8 @@
 // app/src/ui/BarTwin.tsx — a view-bar command drawn as a worded/icon TWIN pair.
 //
-// The worded `IconTextButton` (`[⚡ cram]`) shows while there is room; below its tier the bare
-// `IconButton` takes over, so an OFF toggle never draws icon-only brackets (DESIGN.md "### Buttons":
-// icon brackets mean ON). The swap widths live ONCE, in ViewBar.module.css. This file only
+// The worded `IconTextButton` (`⚡ cram`) shows while there is room; below its tier the bare
+// `IconButton` takes over, its square block untinted while the toggle is off. The swap widths live
+// ONCE, in ViewBar.module.css. This file only
 // stamps the data hooks those rules read, and owns the one `active ? 'selected' : 'unselected'`
 // choice so no caller writes it.
 import type { Component } from 'solid-js'

@@ -1,5 +1,5 @@
 // app/src/buttons/ButtonRow.tsx
-// One ```button fence as a row of bracket chips (primary last), then a single status line: working,
+// One ```button fence as a row of worded buttons (primary last), then a single status line: working,
 // done / failed with its age, or the confirm prompt for an untrusted note button. Presentational:
 // the host (ButtonBlockView) owns state, polling, trust and the actual press.
 import { createEffect, For, onCleanup, Show, type Component } from 'solid-js'

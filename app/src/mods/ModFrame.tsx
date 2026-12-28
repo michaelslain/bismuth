@@ -5,7 +5,8 @@ import { type Component, createEffect, createMemo, createSignal, on, onCleanup, 
 import bootScript from './frameBoot?worker&url'
 import type { FrameToHost, HostToFrame, ModViewContent } from '../../../core/src/mods/types'
 import { FRAME_SANDBOX, frameSrcdoc } from './frameDoc'
-import { fontFaces, themeVars } from './frameTheme'
+import { themeEpoch } from '../themeEpoch'
+import { fontFaces, themeVars, uiFontStack } from './frameTheme'
 import styles from './ModFrame.module.css'
 import { isModOpenPath } from './modOpenPath'
 
@@ -92,11 +93,22 @@ const ModFrame: Component<ModFrameProps> = props => {
         if (frame) frame.srcdoc = srcdoc()
     }
 
+    // The font files of each UI font, once per boot: a theme may bring another font while the frame is open.
+    let sent = new Set<string>()
     createEffect(() => {
         if (!booted()) return
+        sent = new Set()
         post({ t: 'theme', vars: themeVars(document.documentElement) })
-        void fontFaces().then(faces => {
-            if (faces.length) post({ t: 'fonts', faces })
+    })
+    createEffect(() => {
+        themeEpoch()
+        if (!booted()) return
+        const boot = sent
+        const stack = uiFontStack()
+        if (boot.has(stack)) return
+        boot.add(stack)
+        void fontFaces(stack).then(faces => {
+            if (faces.length && boot === sent) post({ t: 'fonts', faces })
         })
     })
 

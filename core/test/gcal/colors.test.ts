@@ -12,10 +12,10 @@ test('hex → nearest Google event color', () => {
 })
 
 test('theme swatch tokens resolve to a sensible Google color', () => {
-    expect(categoryColorId('blue')).toBe('9') // #8296C6 → Blueberry
-    expect(categoryColorId('gold')).toBe('6') // #CBB27E → Tangerine
-    expect(categoryColorId('rose')).toBe('4') // #C98CA8 → Flamingo
-    expect(categoryColorId('green')).toBe('2') // #A3BE8C → Sage
+    expect(categoryColorId('blue')).toBe('1') // #8fa3d3 → Lavender
+    expect(categoryColorId('gold')).toBe('6') // #cbb27e → Tangerine
+    expect(categoryColorId('rose')).toBe('4') // #ce93ae → Flamingo
+    expect(categoryColorId('green')).toBe('2') // #a3be8c → Sage
     expect(categoryColorId('#ff2600')).toBe('11') // custom hex passes through → Tomato
     expect(categoryColorId(undefined)).toBeUndefined()
 })
@@ -89,4 +89,9 @@ test('categoryColorMap reads categories from a JSONL base config line', async ()
     expect(categoryColorMap(jsonl)).toEqual({ Exams: '11' })
     const md = `---\ntype: base\ncategories:\n  - name: Exams\n    color: '#d50000'\n---\n`
     expect(categoryColorMap(md)).toEqual({ Exams: '11' })
+})
+
+test('a stored `teal` maps to the Google colour of green, the same one every time', () => {
+    expect(categoryColorId('teal')).toBe(categoryColorId('green'))
+    expect(categoryColorId('teal')).toBeDefined()
 })

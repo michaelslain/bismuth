@@ -10,7 +10,7 @@
    `.status-daemon` beside it — at rest this must read as one more field in the field log, not as
    a control competing with the path. `line-height: 1` keeps it from growing the 18px row. */
 .status-inbox {
-  display: inline-flex; align-items: center; gap: var(--sp-2);
+  display: inline-flex; align-items: center; gap: var(--pair-gap);
   margin: 0; padding: 0 var(--sp-2); border: 0; background: none;
   font: inherit; font-size: inherit; line-height: 1;
   color: var(--text-muted); cursor: pointer;

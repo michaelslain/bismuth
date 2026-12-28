@@ -74,7 +74,7 @@ export const Default: Story = {
     },
 }
 
-/** Match case on: the toggle is the mono text `Aa` drawn `[Aa]`, no SVG. */
+/** Match case on: the toggle is the mono text `Aa` on the accent tint, no SVG. */
 export const CaseOn: Story = {
     render: () => <Harness query="return" count="1/3" matches={3} caseOn />,
     play: async ({ canvasElement }) => {
@@ -83,8 +83,8 @@ export const CaseOn: Story = {
         await expect(btn).toHaveAttribute('aria-pressed', 'true')
         await expect(btn.textContent).toContain('Aa')
         await expect(btn.querySelector('svg')).toBeNull()
-        // `[Aa]` draws at the same scale as its neighbour `[x]` (a text button, brackets generated
-        // from the button's own font): the two buttons' computed font sizes (which size the brackets) must match.
+        // `Aa` draws at the same scale as its neighbour `x` (a text button): the two buttons'
+        // computed font sizes must match.
         const close = canvas.getByLabelText('Close (esc)')
         const fs = (el: HTMLElement) => parseFloat(getComputedStyle(el).fontSize)
         await expect(Math.abs(fs(btn) - fs(close))).toBeLessThanOrEqual(1)

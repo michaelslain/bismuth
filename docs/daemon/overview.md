@@ -67,23 +67,23 @@ Each list the daemon keeps is a page of its own, so it can sit in its own tab or
 
 | Page id | Command | Rows | Actions |
 |---|---|---|---|
-| `::inbox` | **Open inbox** (`open-inbox`) | Status dot, title and age, and the first line of the text while a page waits for you | Click to open the page; `[ archive ]` on hover deletes it |
-| `::crons` | **Open crons** (`open-crons`) | Name, schedule or watched path, last result | Click to open the definition; `[ run ]`, `[ off ]` or `[ on ]`; right-click; `[browse templates]` |
-| `::services` | **Open services** (`open-services`) | One per background process, `on` or `off` | Click to open the definition; `[ off ]` or `[ on ]`; right-click |
-| `::daemon-log` | **Open daemon log** (`open-daemon-log`) | Up to 500 activity events under day labels, newest first | `[x]` on hover; click a row to unfold it |
+| `::inbox` | **Open inbox** (`open-inbox`) | Status dot, title and age, and the first line of the text while a page waits for you | Click to open the page; `archive` on hover deletes it |
+| `::crons` | **Open crons** (`open-crons`) | Name, schedule or watched path, last result | Click to open the definition; `run`, `off` or `on`; right-click; `browse templates` |
+| `::services` | **Open services** (`open-services`) | One per background process, `on` or `off` | Click to open the definition; `off` or `on`; right-click |
+| `::daemon-log` | **Open daemon log** (`open-daemon-log`) | Up to 500 activity events under day labels, newest first | `x` on hover; click a row to unfold it |
 
 The inbox also opens from the inbox button in the sidebar toolbar, the status bar's `inbox:` readout and the line under the [waiting pages in the sidebar](pages.md#how-you-are-told-a-page-exists).
 Its bar counts the pages that need you. Open pages come first (due, failed, working, then scheduled), and resolved pages follow under `resolved`. With nothing open it reads `nothing needs you`.
 
 The crons page lists enabled crons with the ones that need you, such as a failed one, first. A schedule reads in words with its day and time (`sundays at 18:00`, `weekdays at 17:00`), and disabled crons sit behind `show N disabled`.
-The row buttons show on hover, and right-click offers Run now, Enable or Disable, and Delete. A service's right-click offers Enable or Disable, and Delete. `[browse templates]` in the crons toolbar opens the [templates page](crons-and-processes.md#add-a-ready-made-cron).
+The row buttons show on hover, and right-click offers Run now, Enable or Disable, and Delete. A service's right-click offers Enable or Disable, and Delete. `browse templates` in the crons toolbar opens the [templates page](crons-and-processes.md#add-a-ready-made-cron).
 
 A log row shows the time, name and what happened, then why (the run's trigger and model, a failure's reason, a skip's reason, the run's report line), and how many files a finished run changed. The doctor's repairs appear as `doctor` rows.
-The hover `[x]` deletes the entry at once, with an undo toast.
+The hover `x` deletes the entry at once, with an undo toast.
 
-A log row unfolds to show the event's time to the second, its kind, exact duration and cause, the log file it lives in (`.daemon/logs/activity-YYYY-MM-DD.jsonl`), and any detail text the daemon wrote, such as a failed run's error. Three actions act on that log file: `[ open ]` opens it in the editor, `[ copy path ]` copies its absolute path to paste into a chat or terminal, and `[ delete ]` removes this one entry from it at once, with an undo toast that writes it back. The cron or service and the other entries stay.
+A log row unfolds to show the event's time to the second, its kind, exact duration and cause, the log file it lives in (`.daemon/logs/activity-YYYY-MM-DD.jsonl`), and any detail text the daemon wrote, such as a failed run's error. Three actions act on that log file: `open` opens it in the editor, `copy path` copies its absolute path to paste into a chat or terminal, and `delete` removes this one entry from it at once, with an undo toast that writes it back. The cron or service and the other entries stay.
 
-A finished cron, inbox page or button run also unfolds to the files it changed, each with a diff, and a `[put back]` button that undoes them all: [See and undo what a daemon run changed](run-changes.md).
+A finished cron, inbox page or button run also unfolds to the files it changed, each with a diff, and a `put back` button that undoes them all: [See and undo what a daemon run changed](run-changes.md).
 
 With the daemon off, each of these pages shows `set daemon.enabled: true in .settings to wake it`. A page whose first read fails shows `couldn't read the daemon, trying again` until a read works; a read that fails later leaves the last list up.
 

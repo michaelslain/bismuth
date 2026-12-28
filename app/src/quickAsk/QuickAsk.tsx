@@ -1,6 +1,6 @@
 // app/src/quickAsk/QuickAsk.tsx — the only importer of QuickAsk.module.css; QuickAskHost.tsx is the only importer of this component.
 // The Cmd+K popover: the chat itself, floating beside the caret. A header row (the daemon crystal + its
-// name, then `[ apply ]` once a reply exists in a note, `[ open in chat ] [ esc ]`) over the shared
+// name, then `apply` once a reply exists in a note, `open in chat` `esc`) over the shared
 // chat/ChatSessionBody in its `column` layout — the same transcript (tool rows, thinking, permission and question cards), the
 // same composer (attachments, mentions, slash commands, paste) and the same ChatControls row
 // (model // mode + icons) as the chat tab. It owns only presentation, placement and

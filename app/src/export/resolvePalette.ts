@@ -13,6 +13,7 @@
 // additionally normalized to rgb()/rgba() via cssColor.normalizeCssColor.
 import { DEFAULT_PALETTE } from './exportTheme'
 import { normalizeCssColor } from './cssColor'
+import { MATH_VARS, type MathVars } from './mathCss'
 import { PALETTE_TOKENS } from '../ui/palette'
 import { CALLOUT_TYPES, calloutInk } from '../editor/callout'
 import type { ChromeScale, ExportTheme, ThemePalette, TypeScale, PaletteToken } from './types'
@@ -80,6 +81,8 @@ export function readThemePalette(scheme: ExportTheme): ThemePalette {
         const dp = DEFAULT_PALETTE[scheme]
         const proseFont =
             rootCs.getPropertyValue('--prose-font').trim() || dp.proseFont
+        const headingFont =
+            rootCs.getPropertyValue('--heading-font').trim() || dp.headingFont
         // --ui-font-stack. Used to be --editor-font — a separate token before appearance.editorFont
         // and appearance.uiFont were collapsed into the one appearance.uiFont setting; that var is
         // gone now, so this reads the same token `font` above does. monoFont stays its own field
@@ -131,9 +134,23 @@ export function readThemePalette(scheme: ExportTheme): ThemePalette {
             return lh > 0 ? lh / 100 : dflt
         }
         const dt = dp.type
+        // A theme that sizes its own title and section (data-headings, settingsCssVars.ts).
+        const root = document.documentElement
+        const sized = root.getAttribute?.('data-headings')?.includes('sized') ?? false
+        const headingLh = (n: 1 | 2): number => {
+            const before = probe.style.fontSize
+            probe.style.fontSize = `var(--fs-h${n})`
+            probe.style.lineHeight = `var(--lh-h${n})`
+            const c = getComputedStyle(probe)
+            const r = parseFloat(c.lineHeight) / parseFloat(c.fontSize)
+            probe.style.lineHeight = ''
+            probe.style.fontSize = before
+            return r > 0 ? r : dt.lhTight
+        }
         const type: TypeScale = {
-            stepDisplayPx: px('var(--fs-display)', dt.stepDisplayPx),
-            stepTitlePx: px('var(--fs-title)', dt.stepTitlePx),
+            stepDisplayPx: px(sized ? 'var(--fs-h1)' : 'var(--fs-display)', dt.stepDisplayPx),
+            stepTitlePx: px(sized ? 'var(--fs-h2)' : 'var(--fs-title)', dt.stepTitlePx),
+            lhHeading: sized ? [headingLh(1), headingLh(2)] : undefined,
             stepBodyPx: px('var(--fs-body)', dt.stepBodyPx),
             headingWeight: [1, 2, 3, 4, 5, 6].map((n, i) =>
                 weight(`var(--fw-h${n})`, dt.headingWeight[i]),
@@ -181,6 +198,10 @@ export function readThemePalette(scheme: ExportTheme): ThemePalette {
                   }
 
         const onAccent = lit('var(--on-accent)', fallback.onAccent)
+        const math =
+            root.getAttribute?.('data-math') === 'own'
+                ? (Object.fromEntries(MATH_VARS.map(k => [k, rootCs.getPropertyValue(`--${k}`).trim()])) as MathVars)
+                : undefined
 
         probe.remove()
         return {
@@ -191,6 +212,8 @@ export function readThemePalette(scheme: ExportTheme): ThemePalette {
             callouts,
             font,
             proseFont,
+            headingFont,
+            math,
             monoFont,
             proseLeading,
             codeScale,

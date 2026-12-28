@@ -25,8 +25,8 @@ Scrolled up off the newest message, a dashed line with a `latest` button in it s
 
 A chat runs a CLI you have installed. Claude Code is the default; any other backend in the catalog works too ([backends](backends.md)). The CLI uses your own login, so Bismuth stores no API key. Because of that, a turn's cost appears in the footer only when the turn bills something, such as Claude Code on an API key or opencode on a paid model.
 
-If the chat's agent is not installed, the transcript is replaced by a three-line setup screen: a heading (`<agent> isn't installed`, or `no agent installed` for an `auto` chat with nothing installed), a row of one-click switches to every other installed agent plus `[free agent]`, and a footnote.
-`[free agent]` downloads opencode and runs it on free models with no account (about 45 MB, and prompts may be kept); see [opencode providers](opencode-providers.md).
+If the chat's agent is not installed, the transcript is replaced by a three-line setup screen: a heading (`<agent> isn't installed`, or `no agent installed` for an `auto` chat with nothing installed), a row of one-click switches to every other installed agent plus `free agent`, and a footnote.
+`free agent` downloads opencode and runs it on free models with no account (about 45 MB, and prompts may be kept); see [opencode providers](opencode-providers.md).
 A vault that restricts notes shows a different screen when the chosen backend cannot enforce the restriction ([visibility](../vault/visibility.md#per-backendper-channel-enforcement)).
 
 The default for new chats is the `chat.provider` key in `.settings`: `auto` (the default) uses the first installed backend, Claude first, or you can name one. A named backend is never swapped for another.
@@ -42,20 +42,20 @@ The controls row sits under the composer as one line: the model and mode as word
 | Permission mode | Default, Plan, Accept edits or Bypass. Shown only for backends with a mode picker |
 | Agent word | opencode only: the primary agent the conversation runs under, such as `build`, `plan` or one of your own, in the slot the permission mode takes. Click it to pick one from opencode's list, or press `Shift+Tab` in the composer |
 | History icon | Opens past conversations. Shown only for backends that can list sessions |
-| Eye-slash icon | Toggles this conversation private: it is erased when it ends. Bracketed while on. See [private conversations](#how-do-i-keep-a-conversation-private) |
+| Eye-slash icon | Toggles this conversation private: it is erased when it ends. Tinted while on. See [private conversations](#how-do-i-keep-a-conversation-private) |
 | Plus icon | Starts a fresh conversation in this tab |
 
 ### The model dialog
 
-The model dialog (titled `model // <connector>`) is the one panel for connector, model, effort and presets. Every pick applies at once and keeps the dialog open; close it with `[x]`, Escape or the backdrop.
+The model dialog (titled `model // <connector>`) is the one panel for connector, model, effort and presets. Every pick applies at once and keeps the dialog open; close it with `x`, Escape or the backdrop.
 
 - Left column. Your saved presets above the connectors (every backend not hidden from the picker). Clicking a connector switches backend and acts like **new chat**, because a conversation cannot change drivers mid-stream.
-- Provider line. Above the models, the connector's installed version, with the newest one beside it when that is newer (`2.1.290 → 2.1.316`), then `[update]`, `[config]` and `[terminal]` ([update, configure or open an AI provider](backends.md#how-do-i-update-configure-or-open-a-provider)).
+- Provider line. Above the models, the connector's installed version, with the newest one beside it when that is newer (`2.1.290 → 2.1.316`), then `update`, `config` and `terminal` ([update, configure or open an AI provider](backends.md#how-do-i-update-configure-or-open-a-provider)).
 - Right column. The connector's models, `▸` on the active one, with a `free` or `paid` badge when the backend reports one. opencode models are grouped under their provider's name. With no models reported it shows `no models reported`.
 - Effort. A toggle (low, medium, high, extra high, max) listing exactly the levels the selected model offers; it is hidden when the model offers one or none.
 - opencode providers. With the opencode connector selected, the right column also hosts provider sign-in ([opencode providers](opencode-providers.md)).
 
-A **preset** saves a connector, model and effort under a name. `[+ save]` names and saves the current combination (a same-named preset is replaced), and `[x]` on a row deletes it.
+A **preset** saves a connector, model and effort under a name. `+ save` names and saves the current combination (a same-named preset is replaced), and `x` on a row deletes it.
 Picking a preset on the same connector switches model and effort in place; on another connector it switches connector and starts a new conversation. Presets live in `.settings` as `chat.presets`, so they belong to the vault.
 
 ### Permission modes
@@ -72,7 +72,7 @@ The picker shows for the backends marked with permission modes in the [capabilit
 
 ## How do I keep a conversation private?
 
-Click the eye-slash icon in the controls row. While it is bracketed, the conversation is erased when it ends: when you close the tab, start a new chat, or open another conversation from history. Each click confirms itself with a toast, `Private: this conversation is erased when it ends` or `This conversation will be kept`, and the header shows `private` beside its readouts and an eye-slash glyph.
+Click the eye-slash icon in the controls row. While it is tinted, the conversation is erased when it ends: when you close the tab, start a new chat, or open another conversation from history. Each click confirms itself with a toast, `Private: this conversation is erased when it ends` or `This conversation will be kept`, and the header shows `private` beside its readouts and an eye-slash glyph.
 
 - Any time. The toggle can be turned on or off at any point in a conversation; what counts is whether it is on when the conversation ends. Earlier turns are erased too.
 - What is erased. The agent's own record of the conversation. Once erased it is absent from the history and `bismuth chat list` and cannot be resumed. A private conversation is never written to the daemon's memory.
@@ -98,7 +98,7 @@ The composer is a small markdown editor: live preview, `[[wikilink]]`, `#tag` an
 - Hand over a file. Drop or paste any other file from Finder and its absolute path goes into the draft; the agent reads it where it is, and nothing is copied. See [draggables](../overview/draggables.md).
 - Send while a reply streams. With Claude Code the message goes to the agent at once and shows `queued` until the agent reads it, at its next step inside the running turn or as the next turn; the reply then accounts for it. Until then the running reply keeps writing above it; once the agent reads it, it moves to that point, so everything under it answers it, and the `working` row sits under it until the answer starts. It cannot be called back, and **Stop** ends the current work but still answers a message already sent.
 - A stopped reply's muted footer line leads with `stopped` (`stopped // 2 turns`), so an answer cut off mid-sentence reads as interrupted, and the next message starts a fresh reply under it.
-  Other backends hold the message as a `queued` bubble with a cancel `[x]` and send it when the reply finishes; A held message stays through a reconnect. **Stop** restores held messages and their images into the composer.
+  Other backends hold the message as a `queued` bubble with a cancel `x` and send it when the reply finishes; A held message stays through a reconnect. **Stop** restores held messages and their images into the composer.
 - Stop while subagents run. **Stop** ends the reply but leaves every subagent it started running: on Claude Code the reply stops within a second or two, answers a message already sent, and when each subagent finishes the agent reports its result in a reply of its own, with no message from you. On opencode a running `task` subagent also keeps going and its report lands as its own reply. A message sent or queued while a subagent runs never stops it.
 
 ### What does the agent know about my open notes?
@@ -148,7 +148,7 @@ Where the popover opens is the `chat.quickAskPlacement` setting:
 
 Opening, closing and a reply growing the popover all animate, in step with the `motion-scale` [design token](../settings/tokens.md); with it at `0` or the system's reduced-motion preference on, it appears and closes at once.
 
-The popover is the chat itself, in a smaller box. The header shows the daemon's crystal and name (`chat` when the daemon is off), then `[ apply ]`, `[ open in chat ]` and `[ esc ]`. Under it are the chat tab's transcript, composer and controls row:
+The popover is the chat itself, in a smaller box. The header shows the daemon's crystal and name (`chat` when the daemon is off), then `apply`, `open in chat` and `esc`. Under it are the chat tab's transcript, composer and controls row:
 
 - **Pick the model** from the controls row under the composer (`model // mode`), exactly as in a chat tab.
 - **Watch the agent work.** Tool calls (commands, searches, reads, edits), thinking and permission or question cards appear in the transcript as they happen. A tool call's one-line row reads the agent's own description of the call when it wrote one (`Bash Run the chat tests`), else its argument (a path, a query); expanding the row shows the raw command and its result. An approval card always shows the raw command. When an agent's `bismuth` command would write [outside your vault](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault), a card asks in every permission mode and names the exact place.
@@ -159,13 +159,13 @@ The popover is the chat itself, in a smaller box. The header shows the daemon's 
 The popover grows up to a fixed height before its transcript scrolls. A click elsewhere in the app closes it; a drag that starts elsewhere does not. `Esc` closes it too, unless the composer is using `Esc` to stop a reply.
 
 - **Asking does not edit your note.** The agent is told to answer briefly and not to edit until you press apply. A backend with a mode picker is put in Default mode, so an attempted edit raises a permission card instead of running. On a backend without one, the instruction is what holds the agent back, along with any approval card the backend raises on its own.
-- **`[ apply ]`** appears for a quick ask opened in a note once there is a reply, and is pressable when the reply has finished. It saves the note's unsaved text, then asks the daemon to make the change; the daemon edits the file itself and your open editor reloads it. Anything half-typed in the composer stays there. After the apply finishes, the agent goes back to asking before it edits.
-- **`[ open in chat ]`** moves the conversation into a chat tab and keeps streaming; that note's next `Mod+K` starts a fresh quick ask. **`[ esc ]`** closes the popover.
+- **`apply`** appears for a quick ask opened in a note once there is a reply, and is pressable when the reply has finished. It saves the note's unsaved text, then asks the daemon to make the change; the daemon edits the file itself and your open editor reloads it. Anything half-typed in the composer stays there. After the apply finishes, the agent goes back to asking before it edits.
+- **`open in chat`** moves the conversation into a chat tab and keeps streaming; that note's next `Mod+K` starts a fresh quick ask. **`esc`** closes the popover.
 - **Only you can open it.** Opening starts or resumes an agent session, so an agent cannot open the popover through app control.
 
 ## What are the buttons in a reply?
 
-An agent's reply can end with a row of bracket chips such as `[open inbox] [summarize this week]`, written as a ` ```button ` fence. Pressing a `send` chip sends its text as your next message in the same conversation; a `prompt` chip runs a background job on the daemon and shows its status under the row; a `command` chip runs an app command. A fence in a message you wrote stays plain text. The syntax and every status are on the [buttons](../editor/buttons.md) page.
+An agent's reply can end with a row of buttons such as `open inbox` and `summarize this week`, written as a ` ```button ` fence. Pressing a `send` chip sends its text as your next message in the same conversation; a `prompt` chip runs a background job on the daemon and shows its status under the row; a `command` chip runs an app command. A fence in a message you wrote stays plain text. The syntax and every status are on the [buttons](../editor/buttons.md) page.
 
 ## What is the crystal over the message box?
 
@@ -194,7 +194,7 @@ A **you / daemon / all** toggle chooses whose chats to list; it resets to `you` 
 
 ## How do I hide or delete past chats?
 
-Hover a chat in the `history` dialog and press its `[x]` to delete it; an undo toast (`deleted chat: <title> [undo]`) puts it back.
+Hover a chat in the `history` dialog and press its `x` to delete it; an undo toast (`deleted chat: <title>`, with `undo`) puts it back.
 Right-click a chat for its menu: **Visibility** keeps it away from the daemon or from both AI channels ([visibility](../vault/visibility.md#how-do-i-hide-a-past-chat)), and **Delete chat** deletes it the same way.
 **Manage chats** in the dialog's header sets **Default for all chats** and holds **Delete all your chats**, **Delete all daemon chats** or **Delete every chat**, following the you / daemon / all toggle.
 
@@ -211,8 +211,8 @@ While the conversation is [private](#how-do-i-keep-a-conversation-private), the 
 
 Press the MCP warning to see which servers are down and what each reported (`failed`, `needs auth`). The panel has two actions:
 
-- `[hide]` closes the warning in every chat until the app reloads. It comes back as soon as a different server goes down.
-- `[never show again]` adds the down servers to `chat.mutedMcpServers` in `.settings` ([settings reference](../settings/reference.md#chat)). Those servers never raise the warning again; a server not in that list still does.
+- `hide` closes the warning in every chat until the app reloads. It comes back as soon as a different server goes down.
+- `never show again` adds the down servers to `chat.mutedMcpServers` in `.settings` ([settings reference](../settings/reference.md#chat)). Those servers never raise the warning again; a server not in that list still does.
 
 ## How does a reply point at lines of a note?
 
@@ -387,13 +387,13 @@ The service dedups per session, so a note shown at the prompt is not injected ag
 
 - **The body is `ChatSessionBody`.** `QuickAsk` hosts `chat/ChatSessionBody` in its `column` variant, the same body the feedback interview uses, so the transcript, composer, attachments and `ChatControls` row are the chat tab's own components. The header row and placement are the popover's.
 - **One chat per anchor key.** An anchor carries a `key`: the note path for a caret anchor, the focused leaf's content for a pane anchor. `openQuickAsk` looks the key up in the remembered list (`QuickChatEntry`, persisted under `bismuth-quick-ask-chats-v1`, capped at `QUICK_CHAT_CAP`; each window keeps its own copy as the source of truth and writes it through) and reuses that chat id, or mints `quick-<uuid>`. `App`'s retained-chat set (`chatContents`) includes `quickAskChatId()` while the popover is open, so the registry creates the `ChatSession`, which resumes the conversation from `chatSessionStore` like a reopened chat tab. `closeQuickAsk()` releases the session; `closeQuickAsk({ forget: true })`, used when no user turn was sent, also drops the list entry, the session-store entry and the provider key. An id that falls off the list is forgotten the same way.
-- **Opening is a person's act.** The session starts or resumes when the popover opens, which is safe because `quick-ask` is refused to app control; the keybinding, the command palette and the toolbar are the only ways in. `[ apply ]` also requires a trusted click.
+- **Opening is a person's act.** The session starts or resumes when the popover opens, which is safe because `quick-ask` is refused to app control; the keybinding, the command palette and the toolbar are the only ways in. `apply` also requires a trusted click.
 - **Asking is read-only on a backend with modes.** Whenever the popover's session appears, the host sets the chat's instruction line (`setChatInstruction`: answer briefly, do not edit until the user presses apply) and puts the session in `default` permission mode with `ChatSession.setPermissionModeLocal(mode)`, so an edit attempt raises the permission card even though the app default is `bypassPermissions`. `setPermissionModeLocal` sets this session's mode, which the first-manifest push and every later manifest reconcile read, and sends `set_permission_mode`, but never writes the persisted last mode that `setPermissionMode` writes and every new chat reads. Backends with `permissionModes: false` in `core/src/agentBackends/catalog.ts` have no modes, so only the `Instruction:` line applies to them.
-- **Apply.** `[ apply ]` flushes the note's unsaved buffer (`flushEditorByPath`; when it cannot be saved, a toast says nothing was applied and nothing is sent), switches the session to `acceptEdits` locally and sends the apply message through the session's draft, restoring whatever was typed; the daemon edits the file and the open editor picks the change up through its normal external-change reload. When that turn's streaming ends, the host switches the session back to `default`.
+- **Apply.** `apply` flushes the note's unsaved buffer (`flushEditorByPath`; when it cannot be saved, a toast says nothing was applied and nothing is sent), switches the session to `acceptEdits` locally and sends the apply message through the session's draft, restoring whatever was typed; the daemon edits the file and the open editor picks the change up through its normal external-change reload. When that turn's streaming ends, the host switches the session back to `default`.
 - **Placement and dismissal.** For `caret`, `popoverPlacement` picks the side of the caret from the room alone (below when `PREFERRED_ROOM` fits or below is roomier), so growth never flips it, and returns a `maxHeight` of that room capped at `MAX_HEIGHT`. For `center` and `corner`, `windowPlacement` places it against the window: `center` at the palette's width (`CENTER_MAX_WIDTH`) with its top where `ui.paletteTopOffset` puts the palette's, or on the line a centred palette's tallest top sits on; `corner` flush right with its `bottom` on the status bar (`[data-status-bar]`), so it grows upward with no position to recompute, and with no hairline on the two edges it touches. The panel is a portaled fixed layer with no backdrop. An outside press is a dismiss only when it lands in the app's own top-level layer and moves no more than `CLICK_SLOP` before release (`isClick`); presses in another portaled layer (the model menu, the history dialog) belong to that layer. `Esc` dismisses unless already `defaultPrevented` or focus sits in another layer.
 - **Drops.** The panel uses `createChatDropTarget` with `capture: true`, so its native-drop listener claims a drop on the popover before the note editor underneath. It carries `data-chat-drop="<chatId>"`; `dnd/viewDrag.ts` resolves that to a `{ kind: 'chat' }` target ahead of panes, and `App` delivers a `mention` to that chat, lighting the popover's `DropCue` while the drag is over it.
 - **Motion.** `QuickAsk` animates with the Web Animations API from the theme's motion tokens (`--dur-pop` to open, `--dur` to close, `--dur-grow` per growth step, all on `--ease`), read through `tokenMs`, which evaluates the `calc(… * var(--motion-scale))` form a custom property computes to. `enterKeyframes`/`exitKeyframes` are per placement; `growKeyframes` clips the new part away on the growing edge and reveals it each time the panel's `ResizeObserver` sees it lengthen. Closing unmounts the panel first, so an inert clone, given the last measured height and the remembered scroll positions, plays the exit and removes itself. `prefers-reduced-motion: reduce` or a zero `--motion-scale` skips every animation.
-- **Hand-off.** `[ open in chat ]` clears the instruction and adds a `::chat:<id>` tab to the active window, then `handOffQuickAsk()` clears the popover's hold on the id and drops its list entry; the session keeps its mode. The same `ChatSession` stays retained throughout, so the stream never reconnects.
+- **Hand-off.** `open in chat` clears the instruction and adds a `::chat:<id>` tab to the active window, then `handOffQuickAsk()` clears the popover's hold on the id and drops its list entry; the session keeps its mode. The same `ChatSession` stays retained throughout, so the stream never reconnects.
 
 ### Connection lifecycle
 

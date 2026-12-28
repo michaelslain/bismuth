@@ -139,9 +139,9 @@ function Modal(props: ModalProps) {
         //
         // A caller's body can mount AFTER this component does — QueryBuilder's sections sit behind
         // `createResource` + `<Show>`, GcalConnectModal's input mounts a tick late — so the first
-        // pick can see only the header's `[x]` or a footer action. A fixed re-check (this used to
+        // pick can see only the header's `x` or a footer action. A fixed re-check (this used to
         // be a second pick after two requestAnimationFrames) only covers a body that happens to
-        // land inside that window; anything gated on a fetch lands later and focus stayed on `[x]`.
+        // land inside that window; anything gated on a fetch lands later and focus stayed on `x`.
         //
         // So after the first pick, a MutationObserver on the panel re-picks whenever the panel's
         // DOM changes, for as long as focus is still exactly where THIS component last put it. It

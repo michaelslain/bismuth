@@ -1395,9 +1395,8 @@ export class TableWidget extends WidgetType {
         ): HTMLButtonElement => {
             // THIRD-PARTY-DOM EXEMPTION: this toolbar lives inside a CodeMirror widget built with raw
             // DOM, so it cannot compose ui/IconButton. It mirrors IconButton's toggle look instead:
-            // the bare glyph when off, `[glyph]` in accent when on, the brackets drawn by
-            // livePreview.ts's `.cm-table-tool` theme from `aria-pressed` (reserved when off, so
-            // nothing moves). `aria-pressed` is the one state: the CSS hook and the toggle's memory.
+            // the bare glyph when off, tinted in accent when on, painted by
+            // livePreview.ts's `.cm-table-tool` theme from `aria-pressed`. `aria-pressed` is the one state: the CSS hook and the toggle's memory.
             const btn = document.createElement('button')
             btn.type = 'button'
             btn.className = `cm-table-tool ${cls}`

@@ -86,7 +86,7 @@ export type TasksCalendarProps = {
  * `prev`, so `placeRows` can reuse unchanged rows' `PlacedTask` objects — a refetch where
  * only one row changed keeps every other chip's identity, so `<For>` doesn't remount them.
  *
- * Also owns the two things the bar's old `[ + task ]` button used to own, now that the
+ * Also owns the two things the bar's old `+ task` button used to own, now that the
  * button is gone (Toolbar.tsx): a per-cell COMPOSER (clicking a day starts writing a task
  * right there, instead of a modal-less button that wrote a blank `[scheduled <day>]` line
  * nobody could find again) and the tasks register's own SETTINGS modal (the gear used to

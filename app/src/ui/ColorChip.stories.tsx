@@ -7,6 +7,7 @@ import { createSignal } from 'solid-js'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import ColorChip from './ColorChip'
 import StatusDot from './StatusDot'
+import { RAMP_HUES } from './palette'
 
 const meta = {
     title: 'UI/ColorChip',
@@ -66,11 +67,11 @@ export const Open: Story = {
     },
 }
 
-/** Kanban's shape: five raw `var(--graph-N)` values plus an `auto` entry, holding real state.
- *  Picks graph-3, then auto, and asserts what the caller stored each time. */
+/** Kanban's shape: the theme's five hues as `var(--hue)` values plus an `auto` entry, holding real state.
+ *  Picks gold, then auto, and asserts what the caller stored each time. */
 export const GraphPaletteWithAuto: Story = {
     render: () => {
-        const graph = [1, 2, 3, 4, 5].map(n => `var(--graph-${n})`)
+        const hues = RAMP_HUES.map(hue => `var(--${hue})`)
         const [color, setColor] = createSignal<string | null>(null)
         const [open, setOpen] = createSignal(true)
         return (
@@ -78,7 +79,7 @@ export const GraphPaletteWithAuto: Story = {
                 <ColorChip
                     color={color() ?? ''}
                     open={open()}
-                    palette={graph}
+                    palette={hues}
                     auto={{
                         label: 'auto',
                         selected: color() === null,
@@ -103,15 +104,15 @@ export const GraphPaletteWithAuto: Story = {
         const panel = () =>
             document.querySelector('[data-testid="category-palette"]')
         await waitFor(() => expect(panel()).not.toBeNull())
-        expect(panel()!.querySelectorAll('button[aria-label^="graph-"]').length).toBe(5)
+        expect(panel()!.querySelectorAll('button[aria-label]').length).toBe(5)
         await userEvent.click(
-            panel()!.querySelector('button[aria-label="graph-3"]') as HTMLElement,
+            panel()!.querySelector('button[aria-label="gold"]') as HTMLElement,
         )
-        await waitFor(() => expect(stored()).toBe('var(--graph-3)'))
+        await waitFor(() => expect(stored()).toBe('var(--gold)'))
         await userEvent.click(within(canvasElement).getByLabelText('Choose colour'))
         await waitFor(() => expect(panel()).not.toBeNull())
         expect(
-            panel()!.querySelector('button[aria-label="graph-3"]'),
+            panel()!.querySelector('button[aria-label="gold"]'),
         ).toHaveAttribute('aria-pressed', 'true')
         await userEvent.click(within(panel() as HTMLElement).getByText('auto'))
         await waitFor(() => expect(stored()).toBe('auto'))
@@ -218,14 +219,14 @@ export const EmptyColor: Story = {
  *  dot toggles the palette; a pick repaints the dot. Real state, real round trip. */
 export const CustomTrigger: Story = {
     render: () => {
-        const [color, setColor] = createSignal('var(--graph-2)')
+        const [color, setColor] = createSignal('var(--blue)')
         const [open, setOpen] = createSignal(false)
         return (
             <ColorChip
                 color={color()}
                 open={open()}
                 trigger={<StatusDot color={color()} />}
-                palette={['var(--graph-1)', 'var(--graph-2)', 'var(--graph-3)']}
+                palette={['var(--violet)', 'var(--blue)', 'var(--gold)']}
                 onToggle={() => setOpen(v => !v)}
                 onPick={v => {
                     setColor(v)
@@ -250,7 +251,7 @@ export const CustomTrigger: Story = {
         await userEvent.click(
             within(
                 document.querySelector('[data-testid="category-palette"]') as HTMLElement,
-            ).getByLabelText('graph-3'),
+            ).getByLabelText('gold'),
         )
         await waitFor(() =>
             expect(

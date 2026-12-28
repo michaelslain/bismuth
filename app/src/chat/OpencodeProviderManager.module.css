@@ -50,8 +50,8 @@
     line-height: var(--lh-tight);
     border-top: var(--rule-soft);
 }
-/* `--bar-icon-gap` is the button family's ink-to-ink sibling distance; a plain `--sp-3` gap left
-   `[open terminal][copy command]` touching, because each bracket pulls its outer bearing in. */
+/* `--bar-icon-gap` is the distance between worded buttons side by side (`open terminal`,
+   `copy command`). */
 .actions {
     display: flex;
     gap: var(--bar-icon-gap);

@@ -3,8 +3,8 @@
 // the note says why it ran, why it failed or what it reported),
 // which is a button that unfolds the event's detail underneath — the second-precision time, kind,
 // exact duration and cause (logDetail.ts), the log file the event lives in, any detail text the
-// daemon wrote (error output), and actions on that log: `[ open ]` the file, `[ copy path ]`, and
-// `[ delete ]` this entry. Hovering a closed line shows an `[x]` past the duration that deletes it
+// daemon wrote (error output), and actions on that log: `open` the file, `copy path`, and
+// `delete` this entry. Hovering a closed line shows an `x` past the duration that deletes it
 // too. A delete is immediate; the caller's undo toast brings the entry back. Only the line toggles; clicks
 // inside the detail never collapse it, so its text can be selected. The actions stop their click.
 // A row of a run that recorded its changes (`event.run`, a RunSource to read it from) shows `4 files`
@@ -31,18 +31,18 @@ export type DaemonLogRowProps = {
     clock?: boolean
     expanded: boolean
     onToggle: () => void
-    /** Opens the log file this event lives in. Omitted → no `[ open ]`. */
+    /** Opens the log file this event lives in. Omitted → no `open`. */
     onOpenLog?: () => void
-    /** Copies that log file's path. Omitted → no `[ copy path ]`. */
+    /** Copies that log file's path. Omitted → no `copy path`. */
     onCopyPath?: () => void
     /** Removes this event from its log file; the row stays in its confirm state until it settles.
-     *  Omitted → no `[ delete ]`. */
+     *  Omitted → no `delete`. */
     onDelete?: () => Promise<void>
     /** Where this event's run is read from and put back through. Omitted → no changes block. */
     runs?: RunSource
-    /** The run is still going: its changes show, with no `[ put back ]`. */
+    /** The run is still going: its changes show, with no `put back`. */
     live?: boolean
-    /** Opens a changed file (vault-relative). Omitted → no `[ open ]` under a diff. */
+    /** Opens a changed file (vault-relative). Omitted → no `open` under a diff. */
     onOpenFile?: (path: string) => void
     class?: string
 }
@@ -124,8 +124,8 @@ function DaemonLogRow(props: DaemonLogRowProps) {
                         {line().duration ?? ''}
                     </Text>
                 </PlainButton>
-                {/* The hover `[x]` floats over the line's end (RowActions), taking no width, so the
-                    line runs full width at rest; an open row has the detail's own `[ delete ]`. */}
+                {/* The hover `x` floats over the line's end (RowActions), taking no width, so the
+                    line runs full width at rest; an open row has the detail's own `delete`. */}
                 <Show when={props.onDelete && !props.expanded}>
                     <RowActions>
                         <CloseButton

@@ -182,7 +182,7 @@ export function Toolbar(props: {
     // "fg"/accent are read off the LIVE active scope (settings.appearance.theme), not a
     // frozen DEFAULT_THEME snapshot, so the swatch preview follows a theme switch; the
     // three category hues are intentionally scope-INVARIANT (CATEGORY_SWATCHES is the one
-    // fixed teal→rose ramp every categorical surface in the app shares — tokens.ts).
+    // fixed blue→rose ramp every categorical surface in the app shares — tokens.ts).
     const activeTheme = () => resolveAppearance(settings.appearance)
     const SWATCHES = () => [
         { id: 'fg', name: 'Default ink' },
@@ -252,17 +252,13 @@ export function Toolbar(props: {
         // attribute, not the class — so `.draw-toolbar` itself is free to be a plain hashed
         // local, same as any other component's own root class.
         //
-        // ONE ROW OF GROUPS in the view bar's language: no divider rules, one gap
-        // (--bar-icon-gap) between every pair of controls, groups included, every icon reserving the same
-        // bracket footprint (no `pickOne`, `bracketRoom` on the plain icons). On a narrow surface
-        // the groups wrap whole.
+        // ONE ROW OF GROUPS in the view bar's language: no divider rules; the square blocks inside a
+        // group touch and groups stand --sp-4 apart. On a narrow surface the groups wrap whole.
         <div class={styles['draw-toolbar']} data-draw-toolbar>
             {/* Pen row: what the pen does. Page row: the page itself. Two rows so a wrapped dock breaks
                 between meanings and both rows share one left edge. */}
             <div class={styles['draw-row']}>
-                <div
-                    class={`${styles['draw-group']} ${styles['draw-group-icons']}`}
-                >
+                <div class={styles['draw-group']}>
                     <SegmentedToggle
                         look="icon"
                         options={toolOpts()}
@@ -274,15 +270,12 @@ export function Toolbar(props: {
                         <IconButton
                             icon="ImagePlus"
                             label="Import image"
-                            bracketRoom
                             quiet
                             onClick={() => props.onImportImage!()}
                         />
                     </Show>
                 </div>
-                <div
-                    class={`${styles['draw-group']} ${styles['draw-group-swatch']}`}
-                >
+                <div class={styles['draw-group']}>
                     <SegmentedToggle
                         look="icon"
                         options={colorOpts()}
@@ -290,9 +283,7 @@ export function Toolbar(props: {
                         onChange={c => props.setTools({ color: c })}
                     />
                 </div>
-                <div
-                    class={`${styles['draw-group']} ${styles['draw-group-size']}`}
-                >
+                <div class={styles['draw-group']}>
                     <SegmentedToggle
                         look="icon"
                         options={sizeOpts}
@@ -321,16 +312,12 @@ export function Toolbar(props: {
                         />
                     </div>
                 </Show>
-                {/* Undo/redo are two independent commands, not a toggle: plain icons that reserve the
-                bracket room, no painted brackets (brackets mean ON). */}
-                <div
-                    class={`${styles['draw-group']} ${styles['draw-group-icons']}`}
-                >
+                {/* Undo/redo are two independent commands, not a toggle: plain icons, never tinted. */}
+                <div class={styles['draw-group']}>
                     <IconButton
                         icon="Undo2"
                         label="Undo"
                         keybinding={props.inkKeys ? 'ink-undo' : undefined}
-                        bracketRoom
                         quiet
                         onClick={() => props.onUndo()}
                     />
@@ -338,7 +325,6 @@ export function Toolbar(props: {
                         icon="Redo2"
                         label="Redo"
                         keybinding={props.inkKeys ? 'ink-redo' : undefined}
-                        bracketRoom
                         quiet
                         onClick={() => props.onRedo()}
                     />
@@ -351,13 +337,10 @@ export function Toolbar(props: {
                         props.onResetZoom
                     }
                 >
-                    {/* The same `‹ 100% ›` run the PDF zoom draws, plus a bracket command for the way
-                    back (PdfZoom's `[fit]`; here it resets to 100%). */}
-                    <div
-                        class={`${styles['draw-group']} ${styles['draw-group-icons']} ${styles['draw-group-zoom']}`}
-                    >
+                    {/* The same `‹ 100% ›` run the PDF zoom draws, plus a worded command for the way
+                    back (PdfZoom's `fit`; here it resets to 100%). */}
+                    <div class={styles['draw-group']}>
                         <ZoomSteps
-                            wide
                             zoom={props.zoom!}
                             onZoomOut={() => props.onZoomOut!()}
                             onZoomIn={() => props.onZoomIn!()}

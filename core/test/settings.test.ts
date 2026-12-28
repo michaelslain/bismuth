@@ -499,8 +499,8 @@ test('reconcile leaves a new-scheme .settings file untouched', async () => {
     const before = readFileSync(join(vault, '.settings'), 'utf8')
     const merged = await serializeSettingsForFrontend(vault)
     expect((merged.appearance as any).theme).toBe('ink')
-    expect((merged.appearance as any).uiFont).toBe('Monaspace Xenon')
-    expect((merged.appearance as any).proseFont).toBe('Libron')
+    expect((merged.appearance as any).uiFont).toBe('theme')
+    expect((merged.appearance as any).proseFont).toBe('theme')
 
     await reconcileSettings(vault) // nothing to migrate, nothing to strip
     const after = readFileSync(join(vault, '.settings'), 'utf8')
@@ -586,6 +586,22 @@ describe('reconcile strips a pre-sparse materialized defaults dump, once', () =>
             const vault = await emptyVault()
             const doc = dumpDoc()
             doc.setIn(['ui', 'paletteTopOffset'], saved)
+            await writeNote(vault, '.settings', doc.toString())
+            await reconcileSettings(vault)
+            expect((await readSettings(vault))!.data ?? {}).toEqual(left)
+        }
+    })
+
+    test('the fonts a dump was seeded with are stripped, so the theme brings its own; a picked font stays', async () => {
+        for (const [saved, left] of [
+            ['Libron', {}],
+            ['Lora', { appearance: { proseFont: 'Lora' } }],
+        ] as const) {
+            const vault = await emptyVault()
+            const doc = dumpDoc()
+            doc.setIn(['appearance', 'uiFont'], 'Monaspace Xenon')
+            doc.setIn(['appearance', 'proseFont'], saved)
+            doc.setIn(['calendar', 'defaultCategoryColor'], '#8296C6')
             await writeNote(vault, '.settings', doc.toString())
             await reconcileSettings(vault)
             expect((await readSettings(vault))!.data ?? {}).toEqual(left)

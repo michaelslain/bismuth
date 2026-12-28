@@ -6,7 +6,7 @@
    DaemonRow.module.css's `.meta` for the truncation half of this. `column-gap` is uniform
    `--sp-3`, which is also the schedule→status minimum Acceptance 9 asks for.
 
-   DaemonCrons is the one list whose DaemonRow ALWAYS carries an `actions` cell (`[ run ]`,
+   DaemonCrons is the one list whose DaemonRow ALWAYS carries an `actions` cell (`run`,
    never omitted the way DaemonProcesses omits it at rest) — so `.status` is never DaemonRow's own
    `:last-child` and the `.row > :last-child { padding-right: … }` rule it relies on for its own
    right inset (DaemonRow.module.css, unedited) never reaches it. Rather than reach into that
@@ -49,7 +49,7 @@
 .cronsList > div[data-confirming] > :nth-child(4) {
     visibility: hidden;
 }
-/* Touch: DaemonRow keeps .actions always visible, so the overlay would paint [ run ] over a
+/* Touch: DaemonRow keeps .actions always visible, so the overlay would paint `run` over a
    visible status — put the actions cell back into grid flow instead. */
 @media (hover: none) {
     .cronsList {

@@ -1,8 +1,8 @@
 // app/src/daemon/DaemonProcesses.tsx
 // The services list (UI label "services"; the type underneath is DaemonProcess/`processes/`): every
-// service, attention first. Same shape as DaemonCrons.tsx minus a schedule column and `[ run ]` (a
+// service, attention first. Same shape as DaemonCrons.tsx minus a schedule column and `run` (a
 // background service has neither a cron expression nor a discrete "run it now" action), so its
-// hover action is `[ off ]`/`[ on ]` alone; see DaemonProcesses.module.css's `.list` for the
+// hover action is `off`/`on` alone; see DaemonProcesses.module.css's `.list` for the
 // narrower 4-column grid. `running` on DaemonProcess is always false (core exposes no per-process
 // liveness file it can trust), so "live" here means enabled AND the daemon process itself is up
 // (`daemonRunning`), the rule `toneFor` applies.

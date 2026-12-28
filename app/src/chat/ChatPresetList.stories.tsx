@@ -143,7 +143,7 @@ export const DeleteClearsTheRule: Story = {
     play: async ({ canvasElement }) => {
         const btn = within(canvasElement).getByLabelText('delete preset quick')
         // the ListRow root is the nearest ancestor that carries any right padding
-        let el: HTMLElement | null = btn
+        let el: HTMLElement | null = btn.parentElement
         while (el && getComputedStyle(el).paddingRight === '0px') el = el.parentElement
         await expect(el).not.toBeNull()
         const probe = document.createElement('span')

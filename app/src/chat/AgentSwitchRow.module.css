@@ -5,9 +5,8 @@
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: center;
-  /* wider than SegmentedToggle's --sp-4: each TextButton's brackets hang -0.175em outward, so a
-     smaller gap renders the siblings touching ("[claude code][gemini cli]") */
-  column-gap: var(--sp-5);
+  /* worded blocks side by side stand --sp-4 apart */
+  column-gap: var(--sp-4);
   row-gap: var(--sp-1);
   max-width: 420px;
 }

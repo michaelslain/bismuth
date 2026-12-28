@@ -5,6 +5,7 @@
     top: var(--sp-4);
     right: var(--sp-5);
     z-index: 1; /* local: over the editor's text, inside one editor */
-    background: var(--editor);
+    /* the colour only: the `background` shorthand would drop the button's painted block */
+    background-color: var(--editor);
 }
 .keys { margin-right: var(--sp-3); }

@@ -45,13 +45,6 @@ export const Default: Story = {
     },
 }
 
-/** `wide`: one step further apart, for a bar whose icons carry unpainted bracket room (the
- *  preview tab's bar). Bare, as here, the gaps read roomier than the default; inside PreviewBar
- *  they land on the bar's own glyph-to-glyph distance. */
-export const Wide: Story = {
-    args: { zoom: () => 1, onZoomBy: () => {}, onFit: () => {}, wide: true },
-}
-
 /** Zoom does nothing where the reader is: the whole run stays, disabled. */
 export const Unavailable: Story = {
     args: { zoom: () => 1.44, onZoomBy: () => {}, onFit: () => {}, unavailable: 'text has its own size, under display' },

@@ -30,6 +30,13 @@
 // The `+` ink is centred in its corner tile — the tile centre is the cell corner, so the `+` sits
 // centred on its corner; the `-`/`=` strokes share its baseline (its crossbar) and the `|` ink is
 // centred on its stem x. Every glyph draws at a whole device-pixel origin.
+//
+// A custom theme may bring any mono face, so nothing here trusts where a face puts its ink: the `+` is
+// placed by its own crossbar and stem, the runs and sides sit on those, and a glyph that cannot be a
+// frame's part (no ink, a broken bar, a `+` wider than its cell) is drawn as strokes (typedGlyphs).
+//
+// `--ascii-line: joined` types no glyph at all: every line is a stroke on the cell (strokeRects), a
+// corner is one cell each way and a run fills its pitch (joinedGeometry), so lines meet in any face.
 
 import { clamp } from '../../math'
 
@@ -93,6 +100,9 @@ export function spriteGlyphs(key: string): string[] {
     ]
 }
 
+/** How typed lines are drawn (`--ascii-line`): the face's own dashed glyphs, or unbroken strokes. */
+export type LineStyle = 'dashed' | 'joined'
+
 /** The cache key: regenerate only when one of these changes. Colour is deliberately absent. */
 export function tileCacheKey(
     fontFamily: string,
@@ -100,8 +110,9 @@ export function tileCacheKey(
     cellHPx: number,
     dpr: number,
     pitchTiles: number = DEFAULT_DASH_PITCH,
+    line: LineStyle = 'dashed',
 ): string {
-    return `${fontFamily}|${fontSizePx}|${cellHPx}|${dpr}|${pitchTiles}`
+    return `${fontFamily}|${fontSizePx}|${cellHPx}|${dpr}|${pitchTiles}|${line}`
 }
 
 /** The key an install is recorded under: the cache key, plus `|fallback` when the tiles were drawn
@@ -157,6 +168,136 @@ export function tileGeometry(chPx: number, ink: GlyphInk, dpr: number, pitchTile
         cssPitch: pitch / dpr,
     }
 }
+
+/** The joined style's geometry, in which nothing of the face but its advance counts: a corner is one
+ *  cell each way and a dash is as long as its pitch, so a run has no gap. */
+export function joinedGeometry(chPx: number, dpr: number, pitchTiles: number = DEFAULT_DASH_PITCH) {
+    const cell = Math.max(1, Math.round(chPx))
+    // tileGeometry holds a dash to its pitch, so an endless one fills it
+    return tileGeometry(cell, { dashW: Infinity, plusW: cell, plusH: cell }, dpr, pitchTiles)
+}
+
+/** A rectangle of the sprite in device px: x, y, width, height. */
+export type Rect = [number, number, number, number]
+
+/** The joined style's sprite for `key`: the same nine tiles as strokes. A line is one css pixel and
+ *  starts ON the cell's edge (the right one ends on it, inside the last cell, which may clip), a heavy
+ *  line is two of them around the edge, and a corner carries whatever runs through it. */
+export function strokeRects(key: string, g: { cx: number; cy: number; pitch: number }, dpr: number): Rect[] {
+    const [top, right, bottom, left] = key.split('').map(Number) as [number, number, number, number]
+    const t = Math.max(1, Math.round(dpr))
+    const W = 2 * g.cx + g.pitch
+    const H = 2 * g.cy + g.pitch
+    const rects: Rect[] = []
+    // a side with no corner at its end runs to the cell's edge and over the neighbour's line there:
+    // that neighbour may draw no stub back (a group's band has no column lines), and stopping short
+    // of the edge or dead on it leaves a gap at a fractional scale
+    const from = left ? 0 : g.cx / 2
+    const to = right ? W : W - g.cx / 2 + t
+    // a heavy line's lower half sits closer on a cell too small to hold two pixels of air
+    const under = Math.min(2 * t, g.cy / 2 - t)
+    const across = (y: number, weight: number) => {
+        for (const at of weight === 2 ? [y - t, y + under] : [y]) rects.push([from, at, to - from, t])
+    }
+    if (top) across(g.cy / 2, top)
+    if (bottom) across(H - g.cy / 2, bottom)
+    const y0 = top ? 0 : g.cy / 2
+    const y1 = bottom ? H : H - g.cy / 2 + t
+    if (left) rects.push([g.cx / 2, y0, t, y1 - y0])
+    if (right) rects.push([W - g.cx / 2 - t, y0, t, y1 - y0])
+    return rects
+}
+
+/** What a glyph paints, in device px. `left`/`top`: its ink box's first column / row from the draw
+ *  origin / baseline, `w`/`h` its size. `stem`/`bar`: the middle of its heaviest column / row, from the
+ *  box's left / top. `stemLen`/`barLen`: how many pixels of that column / row are inked, and `pieces`
+ *  how many separate parts that column is in. All zero when the glyph paints nothing. */
+export type PaintedInk = {
+    left: number
+    top: number
+    w: number
+    h: number
+    stem: number
+    bar: number
+    stemLen: number
+    barLen: number
+    pieces: number
+}
+
+/** Reads a painted glyph off its pixels' alpha (`width` x `height`, drawn at `ox`, `baseline`), at half
+ *  alpha and above; a face too thin to reach that anywhere is read at a sixth. */
+export function readInk(
+    alpha: (x: number, y: number) => number,
+    width: number,
+    height: number,
+    ox: number,
+    baseline: number,
+    threshold = 128,
+): PaintedInk {
+    const cols = new Array<number>(width).fill(0)
+    const rows = new Array<number>(height).fill(0)
+    let x0 = width, x1 = -1, y0 = height, y1 = -1
+    for (let y = 0; y < height; y++)
+        for (let x = 0; x < width; x++) {
+            const a = alpha(x, y)
+            if (a < threshold) continue
+            cols[x]! += a
+            rows[y]! += a
+            x0 = Math.min(x0, x); x1 = Math.max(x1, x)
+            y0 = Math.min(y0, y); y1 = Math.max(y1, y)
+        }
+    if (x1 < 0)
+        return threshold > 40
+            ? readInk(alpha, width, height, ox, baseline, 40)
+            : { left: 0, top: 0, w: 0, h: 0, stem: 0, bar: 0, stemLen: 0, barLen: 0, pieces: 0 }
+    // the middle of the lines holding at least half the heaviest one's ink, weighted by it
+    const middle = (sums: number[]) => {
+        const max = Math.max(...sums)
+        let weight = 0, at = 0
+        sums.forEach((v, i) => {
+            if (v >= max / 2) (weight += v), (at += v * (i + 0.5))
+        })
+        return at / weight
+    }
+    const stemX = cols.indexOf(Math.max(...cols))
+    const barY = rows.indexOf(Math.max(...rows))
+    let stemLen = 0, barLen = 0, pieces = 0, inked = false
+    for (let y = 0; y < height; y++) {
+        const on = alpha(stemX, y) >= threshold
+        if (on) stemLen++
+        if (on && !inked) pieces++
+        inked = on
+    }
+    for (let x = 0; x < width; x++) if (alpha(x, barY) >= threshold) barLen++
+    return {
+        left: x0 - ox,
+        top: y0 - baseline,
+        w: x1 - x0 + 1,
+        h: y1 - y0 + 1,
+        stem: middle(cols) - x0,
+        bar: middle(rows) - y0,
+        stemLen,
+        barLen,
+        pieces,
+    }
+}
+
+/** Which of a face's glyphs can type a frame on a `bw`-wide cell; the others are drawn as strokes. A
+ *  `+` is a crossbar and a stem no wider than the cell and a half, a `|` one unbroken bar no wider
+ *  than the cell, an `=` two lines. */
+export function typedGlyphs(plus: PaintedInk, pipe: PaintedInk, heavy: PaintedInk, bw: number) {
+    return {
+        plus:
+            plus.w >= 3 && plus.h >= 3 && plus.w <= bw * 1.5 && plus.h <= bw * 2 &&
+            plus.barLen >= plus.w * 0.75 && plus.stemLen >= plus.h * 0.75,
+        pipe: pipe.w > 0 && pipe.w <= bw && pipe.pieces === 1,
+        heavy: heavy.w > 0 && heavy.h <= bw * 1.5 && heavy.pieces === 2,
+    }
+}
+
+/** The `-` ink's length as a dash: at least half its cell and at most all of it, so a face with a
+ *  speck or a full-width rule for a `-` still types a dashed line. */
+export const dashLength = (inkW: number, bw: number): number => clamp(inkW, Math.ceil(bw / 2), bw)
 
 /** The `|` dash's length and offset inside its pitch-long side tile, chosen so the dash sits
  *  EXACTLY between its two `+`: the gap from the top `+` to the dash equals the gap from the dash
@@ -230,6 +371,7 @@ function readMetrics() {
         size: parseFloat(cs.fontSize),
         cellH: parseFloat(cs.height),
         pitch: pitch > 0 ? pitch : DEFAULT_DASH_PITCH,
+        line: (getComputedStyle(root).getPropertyValue('--ascii-line').trim() === 'joined' ? 'joined' : 'dashed') as LineStyle,
     }
     probe.remove()
     return out
@@ -250,8 +392,9 @@ function install(retried = false): void {
     }
     // the key records whether the face was loaded: fallback tiles are redrawn once the real face
     // arrives (its key differs), yet a permanently missing face is not redrawn on every call
-    const key = installKey(tileCacheKey(m.family, m.size, m.cellH, dpr, m.pitch), ready)
+    const key = installKey(tileCacheKey(m.family, m.size, m.cellH, dpr, m.pitch, m.line), ready)
     if (key === installedKey) return
+    const joined = m.line === 'joined'
 
     const canvas = document.createElement('canvas')
     const ctx = canvas.getContext('2d')
@@ -280,64 +423,68 @@ function install(retried = false): void {
         c.fillStyle = '#000'
     }
     setup(sctx)
-    /** `left`/`top`: the ink's first column / row relative to the draw origin / baseline. */
     const inkOf = (g: string) => {
         sctx.clearRect(0, 0, scratch.width, scratch.height)
         sctx.fillText(g, ox, baseline)
         const { data, width, height } = sctx.getImageData(0, 0, scratch.width, scratch.height)
-        let x0 = width, x1 = -1, y0 = height, y1 = -1
-        for (let y = 0; y < height; y++)
-            for (let x = 0; x < width; x++)
-                if (data[(y * width + x) * 4 + 3]! >= 128) {
-                    x0 = Math.min(x0, x); x1 = Math.max(x1, x)
-                    y0 = Math.min(y0, y); y1 = Math.max(y1, y)
-                }
-        return x1 < 0
-            ? { left: 0, top: 0, w: 0, h: 0 }
-            : { left: x0 - ox, top: y0 - baseline, w: x1 - x0 + 1, h: y1 - y0 + 1 }
+        return readInk((x, y) => data[(y * width + x) * 4 + 3]!, width, height, ox, baseline)
     }
     const plus = inkOf('+')
     const pipe = inkOf('|')
     const dash = inkOf('-')
     const heavy = inkOf('=')
-    const g = tileGeometry(ch, { dashW: dash.w / dpr, plusW: plus.w / dpr, plusH: plus.h / dpr }, dpr, m.pitch)
+    const typed = typedGlyphs(plus, pipe, heavy, bw)
+    /** One css pixel, on device pixels: every stroke drawn here is this thick. */
+    const t = Math.max(1, Math.round(dpr))
+    // a `+` that cannot be typed is two strokes as long as most of a cell, crossing in their middle
+    const arm = 2 * Math.round(bw * 0.35) + t
+    const cross = typed.plus ? plus : { ...plus, w: arm, h: arm, stem: arm / 2, bar: arm / 2 }
+    const g = joined
+        ? joinedGeometry(ch, dpr, m.pitch)
+        : tileGeometry(ch, { dashW: dashLength(dash.w, bw) / dpr, plusW: cross.w / dpr, plusH: cross.h / dpr }, dpr, m.pitch)
     const { pitch, cx, cy } = g
     const colX = [0, cx, cx + pitch]
     const rowY = [0, cy, cy + pitch]
     canvas.width = cx * 2 + pitch
     canvas.height = cy * 2 + pitch
     setup(ctx)
-    // the `+` ink centred in its corner tile; `-`/`=` share its baseline, so its crossbar
-    const plusL = Math.floor((cx - plus.w) / 2)
-    const baseY = Math.floor((cy - plus.h) / 2) - plus.top
-    // the `|` ink centred on the `+` ink's centre x (the face's `|` sits a fraction off the `+`
-    // stem at a shared origin), and on the side tile's centre y — then cropped to ONE dash
-    const pipeL = Math.round(plusL + plus.w / 2 - pipe.w / 2)
+    // the `+`'s stem and crossbar on its corner tile's centre; `-`/`=`/`|` sit on those, not on where
+    // the face would set them
+    const plusL = Math.floor(cx / 2 - cross.stem)
+    const plusT = Math.floor(cy / 2 - cross.bar)
+    const stemX = plusL + cross.stem
+    const barY = plusT + cross.bar
+    // the `|` ink centred on the `+` stem, and on the side tile's centre y — then cropped to ONE dash
+    const pipeL = Math.round(stemX - pipe.w / 2)
     const pipeY = Math.floor((pitch - pipe.h) / 2) - pipe.top
     const d0 = dashOffset(pitch, g.dash)
     const draw = (glyph: string, col: number, row: number) => {
         const x = colX[col]!
         const y = rowY[row]!
-        if (glyph === '+') return ctx.fillText('+', x + plusL - plus.left, y + baseY)
+        if (glyph === '+') {
+            if (typed.plus) return ctx.fillText('+', x + plusL - plus.left, y + plusT - plus.top)
+            ctx.fillRect(x + plusL, y + Math.round(barY - t / 2), arm, t)
+            return ctx.fillRect(x + Math.round(stemX - t / 2), y + plusT, t, arm)
+        }
+        // the `-` as one solid CSS pixel: the glyph's own antialiased stroke smears across extra
+        // half-lit rows, and every lone dashed line (ui/DashRule) is a crisp 1px
+        if (glyph === '-') return ctx.fillRect(x + d0, y + Math.round(barY - t / 2), g.dash, t)
         ctx.save()
         ctx.beginPath()
         if (glyph === '|') {
             // the font's own stem, just a dash-long piece of it: same thickness, same ink
             ctx.rect(x, y + g.dashVOffset, cx, g.dashV)
             ctx.clip()
-            ctx.fillText('|', x + pipeL - pipe.left, y + pipeY)
-        } else if (glyph === '-') {
-            // the `-` as one solid CSS pixel, centred on the glyph's stroke: the glyph's own
-            // antialiased stroke smears across extra half-lit rows, and every lone dashed line
-            // (ui/DashRule) is a crisp 1px
-            ctx.restore()
-            const t = Math.max(1, Math.round(dpr))
-            return ctx.fillRect(x + d0, y + baseY + dash.top + Math.floor((dash.h - t) / 2), g.dash, t)
+            if (typed.pipe && pipe.h >= g.dashV) ctx.fillText('|', x + pipeL - pipe.left, y + pipeY)
+            else ctx.fillRect(x + Math.round(stemX - t / 2), y + g.dashVOffset, t, g.dashV)
         } else {
             // an `=` is held to the dash's length (both strokes)
             ctx.rect(x + d0, y, g.dash, cy)
             ctx.clip()
-            ctx.fillText(glyph, x + Math.floor((pitch - heavy.w) / 2) - heavy.left, y + baseY)
+            if (typed.heavy)
+                ctx.fillText(glyph, x + Math.floor((pitch - heavy.w) / 2) - heavy.left, y + Math.round(barY - heavy.h / 2) - heavy.top)
+            else
+                for (const at of [barY - t * 1.5, barY + t * 1.5]) ctx.fillRect(x + d0, y + Math.round(at - t / 2), g.dash, t)
         }
         ctx.restore()
     }
@@ -346,14 +493,16 @@ function install(retried = false): void {
     const needsTiles = typeof CSS !== 'undefined' && !CSS.supports('-webkit-mask-box-image-source', 'none')
     for (const k of EDGE_KEYS) {
         ctx.clearRect(0, 0, canvas.width, canvas.height)
-        spriteGlyphs(k).forEach((glyph, i) => {
-            if (glyph) draw(glyph, i % 3, Math.floor(i / 3))
-        })
+        if (joined) for (const rect of strokeRects(k, g, dpr)) ctx.fillRect(...rect)
+        else
+            spriteGlyphs(k).forEach((glyph, i) => {
+                if (glyph) draw(glyph, i % 3, Math.floor(i / 3))
+            })
         root.setProperty(spriteVar(k), `url(${canvas.toDataURL('image/png')})`)
         // Engines without `-webkit-mask-box-image` (Firefox) build the nine-slice from separate mask
         // layers instead (AsciiCellEdges.module.css), so they need each glyph as its own tile: the
         // `+` corner, the `-` and `=` runs and the `|` side, cut from the sprites that hold them.
-        if (needsTiles && (k === '1111' || k === '2020')) {
+        if (needsTiles && (k === '1111' || k === '2020' || (joined && k === '2121'))) {
             const cut = (name: string, x: number, y: number, w: number, h: number) => {
                 const t = document.createElement('canvas')
                 t.width = w
@@ -365,9 +514,22 @@ function install(retried = false): void {
                 cut('plus', 0, 0, cx, cy)
                 cut('dash', cx, 0, pitch, cy)
                 cut('pipe', 0, cy, cx, pitch)
-            } else cut('heavy', cx, 0, pitch, cy)
+            } else if (k === '2020') cut('heavy', cx, 0, pitch, cy)
+            // a stroke's right side and heavy corners are their own tiles; a glyph's are the same `+`
+            if (joined && k === '1111') {
+                cut('plus-r', cx + pitch, 0, cx, cy)
+                cut('pipe-r', cx + pitch, cy, cx, pitch)
+            } else if (joined && k === '2121') {
+                cut('heavy-l', 0, 0, cx, cy)
+                cut('heavy-r', cx + pitch, 0, cx, cy)
+            }
         }
     }
+    // a glyph's right side and heavy corners are its left ones: a joined theme's must not stay behind
+    if (!joined) for (const name of ['plus-r', 'pipe-r', 'heavy-l', 'heavy-r']) root.removeProperty(`--ascii-tile-${name}`)
+    // Firefox's side layers stop at the corner tiles; joined, a side with no corner runs on to the edge
+    if (joined) root.setProperty('--ascii-side-end', `${g.cssH / 2 - 1}px`)
+    else root.removeProperty('--ascii-side-end')
     root.setProperty('--ascii-tile-w', `${g.cssW}px`)
     root.setProperty('--ascii-corner-w', `${g.cssCornerW}px`)
     root.setProperty('--ascii-tile-h', `${g.cssH}px`)

@@ -1,7 +1,7 @@
 // app/src/ui/MonthCalendar.tsx
 // A month of days to pick one from: `‹ august 2026 ›`, the weekday heads, and the whole-week grid.
-// The app's own calendar, drawn in the bracket idiom — the picked day reads `[20]` in the accent,
-// the way a selected ChipToggle reads — in place of the engine's date overlay.
+// The app's own calendar — the picked day is an accent-tinted block, the way a selected ChipToggle
+// reads — in place of the engine's date overlay.
 //
 // Days are grid cells, not buttons (the WAI-ARIA date grid): one roving tab stop, the arrows move
 // it a day or a week, PageUp/PageDown a month, the confirm/activate key picks. A press picks on
@@ -135,7 +135,7 @@ const MonthCalendar: Component<MonthCalendarProps> = props => {
                                 props.onPick(cell.iso)
                             }}
                         >
-                            <Text as="span" inherit class={styles.num}>
+                            <Text as="span" inherit>
                                 {cell.day}
                             </Text>
                         </div>

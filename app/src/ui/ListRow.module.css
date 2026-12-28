@@ -11,7 +11,7 @@
 /* opacity, never display/visibility: the trailing column keeps its width (no shift on hover) and a
    tabbed-to control stays in tab order while hidden — DaemonRow's `.actions` rule. Revealed by the
    row's hover or by focus on the TRAILING control itself — not the row's focus-within, because a
-   modal focuses its first control on open and that would show the first row's `[x]` at rest. */
+   modal focuses its first control on open and that would show the first row's `x` at rest. */
 .reveal .trailing { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .reveal:hover .trailing, .reveal .trailing:focus-within { opacity: 1; }
 /* TOUCH: no hover exists, so a control resting at opacity 0 is unreachable (bases/TaskRow had exactly

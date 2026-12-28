@@ -99,14 +99,20 @@ describe('taskCategoryColors', () => {
 
     test('a name absent from declared still gets a colour', () => {
         const colors = taskCategoryColors(['home'], [{ name: 'work', color: 'rose' }])
-        expect(colors.get('home')).toBe('var(--gold)')
+        expect(colors.get('home')).toBe('var(--blue)')
         expect(colors.has('home')).toBe(true)
     })
 
     test('undefined declared list still colours everything via auto-assignment', () => {
         const colors = taskCategoryColors(['a', 'b'], undefined)
-        expect(colors.get('a')).toBe('var(--gold)')
-        expect(colors.get('b')).toBe('var(--rose)')
+        expect(colors.get('a')).toBe('var(--blue)')
+        expect(colors.get('b')).toBe('var(--violet)')
+    })
+
+    test('a declared teal paints green, and no auto category is given green beside it', () => {
+        const colors = taskCategoryColors(['t', 'a', 'b', 'c', 'd'], [{ name: 't', color: 'teal' }])
+        expect(colors.get('t')).toBe('var(--green)')
+        expect(new Set(colors.values()).size).toBe(5)
     })
 
     test('every requested name is present in the map', () => {
@@ -130,11 +136,11 @@ describe('taskCategoryColors', () => {
         }
     })
 
-    test('specific real-world case from the design finding: six category names get six '
-        + 'distinct colours, not three', () => {
+    test('specific real-world case from the design finding: six category names get all five '
+        + 'hues, not three', () => {
         const names = ['Work', 'Personal', 'Health', 'Errands', 'Reading', 'Ideas']
         const colors = taskCategoryColors(names, undefined)
-        expect(new Set(colors.values()).size).toBe(6)
+        expect(new Set(colors.values()).size).toBe(AUTO_CATEGORY_TOKENS.length)
     })
 
     test('beyond the auto-token count, duplicates are unavoidable but every earlier name '
@@ -155,7 +161,7 @@ describe('taskCategoryColors', () => {
         // name must still get a colour of its own, INCLUDING against the pinned one.
         const names = ['Work', 'Personal', 'Health', 'Errands', 'Reading', 'Ideas']
         const colors = taskCategoryColors(names, [{ name: 'Work', color: 'gold' }])
-        expect(new Set(colors.values()).size).toBe(6)
+        expect(new Set(colors.values()).size).toBe(AUTO_CATEGORY_TOKENS.length)
         expect(colors.get('Work')).toBe('var(--gold)')
     })
 

@@ -32,7 +32,7 @@
    side padding, bottom hairline, button box and glyph size for every bar in the app, not just this
    one. Nothing in this file styles the toolbar row any more. */
 
-.sidebar { background: var(--rail); border-right: 1px solid var(--border-soft); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.sidebar { background: var(--paper-layer) var(--rail); border-right: 1px solid var(--border-soft); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 /* Children are pinned to the full sidebar width so they don't reflow/squish while
    the column animates to 0 — overflow:hidden on .sidebar clips them as it collapses,
    producing a smooth slide instead of an instant on/off. */
@@ -52,7 +52,7 @@
    The tree's leftmost painted pixel is the closing-row backtick of its ASCII prefix, which sits 1.5px
    into its character cell, and the row itself pads --sp-4: --sp-1 here puts that backtick at 11.5.
    (The tree's `|` stems sit 1.5px further right than the backtick by the glyph's own design.) */
-.sidebar-files { flex: 1; overflow: auto; padding: 0 var(--sp-1) var(--sp-4); min-height: 0; }
+.sidebar-files { flex: 1; overflow: auto; padding: var(--list-lead) var(--sp-1) var(--sp-4); min-height: 0; }
 /* The waiting inbox pages end in the tree's own `|`, and the files carry it on: no space between. */
 [data-tree-head] + .sidebar-files { --list-lead: 0px; }
 /* The toolbar's first glyph is drawn 4.5px inside its 18px button, so the button steps back by

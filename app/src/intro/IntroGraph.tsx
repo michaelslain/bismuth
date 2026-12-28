@@ -7,6 +7,7 @@ import type { GraphRenderer } from '../graph/graphRenderer'
 import type { GraphData } from '../../../core/src/graph'
 import type { ThemeName } from '../themes'
 import { applyGraphConfig } from './vaultIntroGraph'
+import { createThemeKey } from '../graph/themeKey'
 import styles from './IntroGraph.module.css'
 
 export type IntroGraphStage = 'hero'
@@ -35,7 +36,11 @@ const IntroGraph: Component<IntroGraphProps> = props => {
         renderer.setVisible(props.active)
     })
     onCleanup(() => renderer.destroy())
-    createEffect(() => mounted && applyGraphConfig(renderer, props.theme))
+    const themeKey = createThemeKey()
+    createEffect(() => {
+        themeKey()
+        if (mounted) applyGraphConfig(renderer, props.theme)
+    })
     createEffect(() => mounted && renderer.setVisible(props.active))
     return (
         <div

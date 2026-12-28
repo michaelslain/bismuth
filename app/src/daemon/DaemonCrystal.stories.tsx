@@ -52,9 +52,9 @@ export const States: Story = {
         const lags = [...all[1].querySelectorAll<HTMLElement>('[style*="--ring-lag"]')].map(r =>
             Number(r.style.getPropertyValue('--ring-lag')),
         )
-        await expect(lags.length).toBe(8)
+        await expect(lags.length).toBe(4)
         await expect(lags).toEqual([...lags].sort((a, b) => b - a))
-        await expect(new Set(lags).size).toBe(8)
+        await expect(new Set(lags).size).toBe(4)
     },
 }
 
