@@ -3,18 +3,21 @@
 .kbCardFace {
   display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0;
   /* A note's gutter, one tile wide: the card's fold triangle and its prose's task glyphs and list
-     folds hang into it, clear of the card's border. */
-  padding-left: var(--ascii-tile-w, 1ch);
+     folds hang into it, clear of the card's border. The right side takes the same tile. The top and bottom
+     add to the frame's own padding what the line boxes do not: capitals and descenders then stop as
+     far from the dashes (two tiles) as the text does from the sides. */
+  padding: var(--sp-3) var(--ascii-tile-w, 1ch) var(--sp-2);
 }
 .kbFaceEditable { cursor: pointer; }
 .kbFaceEditable:focus-visible { outline: none; }
 
 /* Card face: read-only title — DESIGN.md's register rule: what a person WROTE is prose
    (--prose-font, the prose serif via Text's `register="prose"` prop in KanbanCard.tsx). Only the
-   font-SIZE lives here (never a font-family literal in this stylesheet); weight 500, not
-   bold, so it reads as a heading without shouting. Clicking opens the modal. */
+   font-SIZE lives here (never a font-family literal in this stylesheet); bold,
+   because the title shares its size with the values below it and the prose face has no cut between
+   regular and bold. Clicking opens the modal. */
 .kbCardTitle {
-  font-size: var(--fs-ui-prose); font-weight: var(--fw-medium); color: var(--fg);
+  font-size: var(--fs-ui-prose); font-weight: var(--fw-bold); color: var(--fg);
   line-height: var(--lh-snug); overflow-wrap: anywhere;
 }
 .kbEditable { cursor: text; }
@@ -39,16 +42,12 @@
    pointer-based card drag mid-gesture). */
 .kbBlock a { -webkit-user-drag: none; }
 
-/* A property's key: its name, then a `ui/DashRule` leader running toward the card's edge: the
-   typed grid's dash at its pitch, the same as the card's own edges. Muted name. The leader is
-   right-aligned in its slot: its last dash ends within one gap of the card's content edge, and any
-   slack (the slot is not a whole number of pitches) falls at the label end. */
+/* A property's key: its muted name alone. The card's box is the only dashed line a card draws, so a
+   full board stays calm. */
 .kbKey {
-  display: flex; align-items: center; gap: 1ch; min-width: 0; overflow: hidden; white-space: nowrap;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: var(--fs-ui); line-height: var(--lh-snug); color: var(--text-muted);
 }
-.kbName { flex: none; }
-.kbLeader { flex: 1; min-width: 0; display: flex; justify-content: flex-end; overflow: hidden; }
 
 /* The card's fold triangle sits in the card's own left padding, one tile wide, instead of the
    note gutter's 22px box, which would cross the card's border. */

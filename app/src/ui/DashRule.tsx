@@ -1,7 +1,7 @@
 // app/src/ui/DashRule.tsx
 // The app's one lone dashed line: the typed grid's dash (the `-` glyph's ink length), repeated at
 // the typed grid's pitch, 1px thick, a whole number of dashes from the start edge with none cut.
-// A menu divider, a draft row's top rule and a card's label leader all render through it. A dashed BOX is a typed box (ui/ascii/AsciiCellEdges), not four of these.
+// A menu divider and a draft row's top rule both render through it. A dashed BOX is a typed box (ui/ascii/AsciiCellEdges), not four of these.
 // The element is 100% of its parent along the line (rounded down to a whole pitch) and 1px across.
 import type { Component } from 'solid-js'
 import styles from './DashRule.module.css'

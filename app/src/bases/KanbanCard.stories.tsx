@@ -9,7 +9,6 @@ import { KanbanCard } from './KanbanCard'
 import { sampleBaseConfig, SAMPLE_ROWS } from '../ui/_baseFixtures'
 import { roadmapBase } from '../ui/_roadmapBoard'
 import { cardFoldKey, setCardFolded } from './cardFold'
-import { expectGridDash } from '../ui/ascii/_dashProbe'
 
 const meta = {
     title: 'Bases/KanbanCard',
@@ -50,26 +49,23 @@ export const Default: Story = {
         />
     ),
     play: async ({ canvasElement }) => {
-        // a property's `label - - -` leader is the grid's dash
-        const rules = canvasElement.querySelectorAll<HTMLElement>('[data-dash-rule]')
-        expect(rules.length).toBeGreaterThan(0)
-        const root = getComputedStyle(document.documentElement)
-        const dash = parseFloat(root.getPropertyValue('--ascii-dash'))
-        const pitch = parseFloat(root.getPropertyValue('--ascii-pitch'))
-        for (const r of rules) {
-            await expectGridDash(r, 'label leader')
-            // the leader runs to the card's content edge: its last dash ends within one gap of it,
-            // and the rule holds whole dashes: its width plus one gap is a whole number of pitches
-            // (slack falls at the label end)
-            const rect = r.getBoundingClientRect()
-            const key = r.closest<HTMLElement>('[data-kb-key]')!.getBoundingClientRect()
-            const lastDashEnd = rect.right - (pitch - dash)
-            expect(key.right - lastDashEnd, 'last dash ends at the content edge').toBeLessThanOrEqual(
-                pitch - dash + 0.5,
-            )
-            const whole = (rect.width + pitch - dash) / pitch
-            expect(Math.abs(whole - Math.round(whole))).toBeLessThan(0.5 / pitch)
-        }
+        // each property shows its key, and draws no dashed line of its own: the card's box is the
+        // only one
+        expect(canvasElement.querySelectorAll('[data-kb-key]').length).toBe(3)
+        expect(canvasElement.querySelector('[data-dash-rule]')).toBeNull()
+        // the text keeps the same distance from both sides, and has air of its own above and below
+        const face = getComputedStyle(canvasElement.querySelector('[data-kbface]')!)
+        expect(face.paddingLeft).toBe(face.paddingRight)
+        expect(parseFloat(face.paddingLeft)).toBeGreaterThan(0)
+        expect(parseFloat(face.paddingTop)).toBeGreaterThan(0)
+        expect(parseFloat(face.paddingBottom)).toBeGreaterThan(0)
+        // the title leads the card: 600 and up draws the prose face's bold cut, below it the regular
+        // one the values use
+        const weight = (el: Element) => Number(getComputedStyle(el).fontWeight)
+        const title = canvasElement.querySelector('[data-edit-target="file.name"]')!
+        const value = canvasElement.querySelector('[data-edit-target="status"] > :last-child')!
+        expect(weight(title)).toBeGreaterThanOrEqual(600)
+        expect(weight(value)).toBeLessThan(600)
     },
 }
 

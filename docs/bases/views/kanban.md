@@ -54,15 +54,15 @@ Without `order`, a base that declares its own property list (list-form `properti
 
 ## What a card shows
 
-Each card is its own typed box, `+` at the corners, `- - -` along the top and bottom and `|` down the sides, in the ink a table's grid uses. Cards in a column sit one dash apart. A column's header is the group header every grouped layout uses without its count, `● name`: a dot and the name exactly as written, in the column colour, over a typed `=` underline. On a board it is a step larger than in a list, with the name in bold. A name too long for the column ends in `…`.
+Each card is its own typed box, `+` at the corners, `- - -` along the top and bottom and `|` down the sides, in the ink a table's grid uses. Cards in a column sit one dash apart. A card's text keeps the same distance from all four edges. A column's header is the group header every grouped layout uses without its count, `● name`: a dot and the name exactly as written, in the column colour, over a typed `=` underline. On a board it is a step larger than in a list, with the name in bold. A name too long for the column ends in `…`.
 
-A card in `mode: normal` shows the note's title, then each property from `order`, one under another: its key on a typed `- - -` rule running toward the card's right edge, and its value below across the full card width. The value renders through the property's type: a boolean as `[ ]` or `[x]`, a number in its format, and a `markdown` value as a note renders it, in the same face and spacing, with task lines as `[ ]` and `[x]`, done lines struck through, and the fold triangles a note's lists and done tasks carry. Tags show with no key.
+A card in `mode: normal` shows the note's title in bold, then each property from `order`, one under another: its key in muted text, ending in `…` when it is too long for the card, and its value below across the full card width. The value renders through the property's type: a boolean as `[ ]` or `[x]`, a number in its format, and a `markdown` value as a note renders it, in the same face and spacing, with task lines as `[ ]` and `[x]`, done lines struck through, and the fold triangles a note's lists and done tasks carry. Tags show with no key.
 
 ```text
 ▾ kanban cards read like notes
-  ticket - - - - - - - - - - - -
+  ticket
   T93
-  items  - - - - - - - - - - - -
+  items
   [ ] clean up how properties are shown on kanban cards
 ```
 
@@ -72,7 +72,7 @@ A card with any property folds: the triangle left of its title (shown while the 
 - The `groupBy` value is not repeated on the card; the column already says it.
 - On a note-backed board, `file.basename`, `title` and `note.title` in `order` name the title itself and add no second line.
 - The `order` frontmatter key that drag-and-drop writes stays hidden unless `order` lists it.
-- `hideLabels: true` drops every key and its rule; the values stay. The settings panel's **hide meta labels — show property values only** toggle sets it.
+- `hideLabels: true` drops every key; the values stay. The settings panel's **hide meta labels — show property values only** toggle sets it.
 
 A property named `description` with no declared type, in the base or in the vault's property registry, is treated as `markdown`. Declare a `type:` on it to change that.
 
