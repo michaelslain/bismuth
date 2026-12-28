@@ -155,8 +155,15 @@ function scan(md: string): Scan {
     const waiting: { mark: Range; cell: number }[] = []
     let b = 0
     let lastEnd = 0
+    // From one character that says something to the next. Going by every character, Chrome's compiler could
+    // get stuck on this function once it ran often, and the page froze for good.
+    const signs = /[`$\\]|%%/g
     let i = 0
-    while (i < md.length) {
+    for (;;) {
+        signs.lastIndex = i
+        const next = signs.exec(md)
+        if (!next) break
+        i = next.index
         while (b < blocks.length && blocks[b].to <= i) b++
         if (b < blocks.length && blocks[b].from <= i) {
             i = blocks[b].to
@@ -173,7 +180,7 @@ function scan(md: string): Scan {
             while (md[i] === '`') i++
         } else if (c === '$') {
             i += md[i + 1] === '$' ? 2 : 1
-        } else if (c === '%' && md[i + 1] === '%') {
+        } else {
             const close = md.indexOf('%%', i + 2)
             if (close === -1) break
             const cell = cellAt(md, i)
@@ -214,8 +221,6 @@ function scan(md: string): Scan {
             }
             tokens.push({ ...mark, open: false, anchored: !ends && !!comments[comments.length - 1].anchor })
             lastEnd = mark.to
-        } else {
-            i++
         }
     }
     comments.sort((x, y) => x.from - y.from)

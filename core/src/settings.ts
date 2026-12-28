@@ -25,7 +25,7 @@ import {
     isScalar,
     isSeq,
 } from 'yaml'
-import { deadSettingsLink, isDeadLink } from '@bismuth/memory'
+import { lostSettingsLink } from '@bismuth/memory'
 import { AppError } from './error'
 import { toPosix } from './posixPath'
 import { normalizeFolderKey } from './folderVisibility'
@@ -72,11 +72,11 @@ export interface ReadSettingsResult {
  * legacy shapes: a vault-root `settings.yaml`, and the interim `.settings/settings.yaml` folder
  * from an earlier build of this branch. Idempotent (no-op once a `.settings` FILE exists). Uses
  * filesystem renames so user comments/values are preserved verbatim. Best-effort throughout.
- * A `.settings` that is a link to nothing is left: it says where the settings were.
+ * A `.settings` that is a link to none is left: it says where the settings were.
  */
 export function migrateSettingsLocation(vault: string): void {
     const next = join(vault, SETTINGS_FILE) // ".settings" (a file)
-    if (isDeadLink(next)) return
+    if (lostSettingsLink(vault)) return
     // Already migrated — a `.settings` FILE exists. (Guard: an interim `.settings/` DIR also makes
     // existsSync true, so require isFile before bailing.)
     try {
@@ -244,11 +244,11 @@ export const SETTINGS_SEED = `# Only the settings you change live here; every ke
 
 /** Give the vault a `.settings` file: an older layout's file moved into place (a seed beside it would
  *  hide every setting in it), else the sparse seed. No-op if present. Throws for a link that leads to
- *  nothing: a seed written there would say that the vault hides nothing. */
+ *  no settings: a seed written there would say that the vault hides nothing. */
 export async function initializeSettings(vault: string): Promise<void> {
-    const dead = deadSettingsLink(vault)
-    if (dead !== undefined)
-        throw new AppError('EINVAL', `${toPosix(dead)} is a link that leads to nothing. Put the file it names back, or remove the link`, 409)
+    const lost = lostSettingsLink(vault)
+    if (lost)
+        throw new AppError('EINVAL', `${toPosix(lost.rel)} is a link that ${lost.problem}. Put the settings back where it leads, or remove the link`, 409)
     migrateSettingsLocation(vault)
     const full = join(vault, SETTINGS_FILE)
     if (await Bun.file(full).exists()) return
@@ -939,7 +939,7 @@ async function writeSettled(vault: string, doc: Document): Promise<void> {
 async function reconcilePass(vault: string, write: boolean): Promise<boolean> {
     migrateSettingsLocation(vault) // move a legacy root settings.yaml into .settings/ (idempotent)
     const full = join(vault, SETTINGS_FILE)
-    if (deadSettingsLink(vault) !== undefined) return false
+    if (lostSettingsLink(vault)) return false
     if (!(await Bun.file(full).exists())) {
         if (write) await initializeSettings(vault)
         return true

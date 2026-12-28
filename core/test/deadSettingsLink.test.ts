@@ -1,4 +1,4 @@
-// A `.settings` that is a link which leads to nothing: the settings were there, so what they hid cannot be told, and
+// A `.settings` that is a link which leads to nothing, to an empty file or to a folder without settings: the settings were there, so what they hid cannot be told, and
 // nothing may write a file there that says the vault hides nothing.
 import { describe, expect, test } from 'bun:test'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -26,18 +26,26 @@ function vaultWithRules(): string {
     return vault
 }
 
-const breaks: [string, (vault: string) => void][] = [
-    ['the folder the link goes up from is deleted', v => rmSync(join(v, 'way'), { recursive: true })],
-    ['that folder is a file now', v => (rmSync(join(v, 'way'), { recursive: true }), writeFileSync(join(v, 'way'), ''))],
-    ['the file is deleted', v => unlinkSync(join(v, 'rules.txt'))],
+const NOWHERE = 'leads to nothing'
+const EMPTY = 'leads to an empty file'
+const FOLDER = 'leads to a folder with no settings in it'
+const pointAt = (v: string, to: string) => (unlinkSync(join(v, '.settings')), symlinkSync(to, join(v, '.settings')))
+const breaks: [string, string, (vault: string) => void][] = [
+    ['the folder the link goes up from is deleted', NOWHERE, v => rmSync(join(v, 'way'), { recursive: true })],
+    ['that folder is a file now', NOWHERE, v => (rmSync(join(v, 'way'), { recursive: true }), writeFileSync(join(v, 'way'), ''))],
+    ['the file is deleted', NOWHERE, v => unlinkSync(join(v, 'rules.txt'))],
+    ['the file is emptied', EMPTY, v => writeFileSync(join(v, 'rules.txt'), '')],
+    ['the file holds blanks alone, as after a power cut', EMPTY, v => writeFileSync(join(v, 'rules.txt'), ' \n\0\0')],
+    ['the link leads to an empty folder', FOLDER, v => pointAt(v, 'way')],
+    ['the link leads to a folder with an empty settings.yaml', EMPTY, v => (writeFileSync(join(v, 'way/settings.yaml'), ''), pointAt(v, 'way'))],
 ]
 
-describe.each(breaks)('%s', (_, breakLink) => {
+describe.each(breaks)('%s', (_, problem, breakLink) => {
     test('what the vault hides is undetermined for every reader', async () => {
         const vault = vaultWithRules()
         expect(await readFolderVisibilityResult(vault)).toEqual({ ok: true, map: { Private: 'hidden' } })
         breakLink(vault)
-        const reason = '.settings is a link that leads to nothing'
+        const reason = `.settings is a link that ${problem}`
         expect(await readFolderVisibilityResult(vault)).toEqual({ ok: false, reason })
         expect(readFolderVisibilitySync(vault)).toEqual({ ok: false, reason })
         expect((await readChatVisibility(vault)).ok).toBe(false)
@@ -50,6 +58,8 @@ describe.each(breaks)('%s', (_, breakLink) => {
         writeFileSync(join(vault, 'settings.yaml'), 'appearance: {}\n')
         breakLink(vault)
         const hadFile = existsSync(join(vault, 'rules.txt'))
+        const hadInner = existsSync(join(vault, 'way', 'settings.yaml'))
+        const link = readlinkSync(join(vault, '.settings'))
         expect(await reconcileSettings(vault)).toBe(false)
         const writes = [
             () => initializeSettings(vault),
@@ -57,10 +67,11 @@ describe.each(breaks)('%s', (_, breakLink) => {
             () => setSettingInFile(vault, ['appearance', 'theme'], 'ink'),
             () => carryFolderRules(vault, 'Private', 'Open'),
         ]
-        for (const write of writes) expect(write()).rejects.toThrow('leads to nothing')
+        for (const write of writes) await expect(write()).rejects.toThrow(problem)
         await unsetSettingInFile(vault, ['appearance', 'theme'])
         expect(lstatSync(join(vault, '.settings')).isSymbolicLink()).toBe(true)
-        expect(readlinkSync(join(vault, '.settings'))).toBe('way/../rules.txt')
+        expect(readlinkSync(join(vault, '.settings'))).toBe(link)
+        expect(existsSync(join(vault, 'way', 'settings.yaml'))).toBe(hadInner)
         expect(existsSync(join(vault, 'rules.txt'))).toBe(hadFile)
         expect(readFileSync(join(vault, 'settings.yaml'), 'utf8')).toBe('appearance: {}\n')
     })
@@ -85,6 +96,22 @@ test('no settings at all, and an older layout in a folder, still hide nothing', 
     expect(await readFolderVisibilityResult(vault)).toEqual({ ok: true, map: {} })
     mkdirSync(join(vault, '.settings'))
     expect(await readFolderVisibilityResult(vault)).toEqual({ ok: true, map: {} })
+})
+
+test('a link to settings that name no rule, and one to a folder with older settings, are read as ever', async () => {
+    const vault = vaultWithRules()
+    writeFileSync(join(vault, 'rules.txt'), '# nothing set\n')
+    expect(readFolderVisibilitySync(vault)).toEqual({ ok: true, map: {} })
+    writeFileSync(join(vault, 'way/settings.yaml'), RULES)
+    pointAt(vault, 'way')
+    expect(await readFolderVisibilityResult(vault)).toEqual({ ok: true, map: { Private: 'hidden' } })
+    expect(await vaultSection.check(fakeCtx({ vault }))).not.toContainEqual(expect.objectContaining({ id: 'vault.settings-link' }))
+})
+
+test('an empty .settings that is no link hides nothing', () => {
+    const vault = tempDir('dead-settings-plain-')
+    writeFileSync(join(vault, '.settings'), '')
+    expect(readFolderVisibilitySync(vault)).toEqual({ ok: true, map: {} })
 })
 
 test('the doctor names the link', async () => {

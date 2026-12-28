@@ -13,7 +13,7 @@ export const SETTINGS_SHAPES = [
 ]
 
 /** Thrown by {@link readVaultSettingsDoc} in strict mode when a settings file is PRESENT but cannot
- *  be read, is a link that leads to nothing, or is not valid YAML. The message names the shape, e.g.
+ *  be read, is a link that leads to no settings, or is not valid YAML. The message names the shape, e.g.
  *  ".settings is not valid YAML (...)" or ".settings could not be read (EACCES)". */
 export class VaultSettingsParseError extends Error {
     constructor(message: string) {
@@ -23,26 +23,57 @@ export class VaultSettingsParseError extends Error {
 }
 
 /** Whether `path` is a link and there is nothing where it leads, such as after a folder on the way was deleted. */
-export function isDeadLink(path: string): boolean {
+function isDeadLink(path: string): boolean {
     return isLink(path) && !existsSync(path)
 }
 
 /** Whether `path` is a link, wherever it leads. */
 export const isLink = (path: string): boolean => entryAt(path)?.isSymbolicLink() === true
 
-/** The shape of the settings in the vault at `root` that is a link to nothing, when no settings stand before it: a value
- *  written to `.settings` would then hide that the rules are lost. */
-export function deadSettingsLink(root: string): string | undefined {
+/** Settings that a link leads away from: which shape, and where the link leads. */
+export type LostSettings = { rel: string; problem: string }
+
+/** The shape of the settings in the vault at `root` that is a link to nothing, to an empty file or to a folder that
+ *  holds none, when no settings stand before it: a value written there would then hide that the rules are lost. */
+export function lostSettingsLink(root: string): LostSettings | undefined {
     for (const rel of SETTINGS_SHAPES) {
         const path = join(root, rel)
-        if (isDeadLink(path)) return rel
         try {
-            if (docOf(rel, readFileSync(path, 'utf-8')) !== null) return undefined
-        } catch {
-            // absent, a folder or not to be read: the next shape
+            const raw = readFileSync(path, 'utf-8')
+            const lost = lostText(root, rel, raw)
+            if (lost) return lost
+            if (docOf(rel, raw) !== null) return undefined
+        } catch (e) {
+            // a loop of links is one to nothing as well
+            const lost = lostAt(root, rel, (e as NodeJS.ErrnoException)?.code) ?? (isDeadLink(path) ? { rel, problem: NOWHERE } : undefined)
+            if (lost) return lost
         }
     }
     return undefined
+}
+
+const NOWHERE = 'leads to nothing'
+
+/** What `.settings` or `settings.yaml` leads to when it is a link that a read of `rel` failed on with `code`. Asked after
+ *  the read, and not where the link leads: what was away for the read may be back by now. */
+function lostAt(root: string, rel: string, code: string | undefined): LostSettings | undefined {
+    const isFolder = code === 'EISDIR'
+    if (!isFolder && code !== 'ENOENT' && code !== 'ENOTDIR') return undefined
+    const [file, inFolder] = SETTINGS_SHAPES as [string, string]
+    // a folder may hold the interim shape, which is read next
+    if (rel === file && isFolder) return undefined
+    if (isLink(join(root, rel))) return { rel, problem: isFolder ? 'leads to a folder' : NOWHERE }
+    // ENOTDIR says that `.settings` is a file, which was read
+    return rel === inFolder && code !== 'ENOTDIR' && isLink(join(root, file)) ? { rel: file, problem: 'leads to a folder with no settings in it' } : undefined
+}
+
+/** The same for a file that was read: one with nothing in it says nothing of what the vault hides. One that the person
+ *  keeps elsewhere with no value set holds at least the comments it was made with. */
+function lostText(root: string, rel: string, raw: string): LostSettings | undefined {
+    if (!/^[\s\0]*$/.test(raw)) return undefined
+    const [file, inFolder] = SETTINGS_SHAPES as [string, string]
+    const link = [rel, ...(rel === inFolder ? [file] : [])].find(r => isLink(join(root, r)))
+    return link === undefined ? undefined : { rel: link, problem: 'leads to an empty file' }
 }
 
 /** Whether something is at `path`, a link that leads to nothing included. */
@@ -64,7 +95,8 @@ function entryAt(path: string) {
  * `strict` makes a PRESENT shape that cannot be read (EACCES, EIO…) or parsed throw
  * {@link VaultSettingsParseError} instead — for callers (the visibility walk) where "cannot read"
  * must not collapse into "nothing set". Only absent (ENOENT, ENOTDIR) and a directory (EISDIR) skip. A
- * link that leads to nothing is not absent: the settings were there, and what they hid cannot be told.
+ * link that leads to nothing, to an empty file or to a folder without settings is not absent: the settings were
+ * there, and what they hid cannot be told.
  */
 export async function readVaultSettingsDoc(
     root: string,
@@ -78,6 +110,7 @@ export async function readVaultSettingsDoc(
             skipShape(root, rel, e, opts.strict)
             continue
         }
+        if (opts.strict) refuseLost(lostText(root, rel, raw))
         const doc = docOf(rel, raw, opts.strict)
         if (doc !== null) return doc
     }
@@ -94,6 +127,7 @@ export function readVaultSettingsDocSync(root: string, opts: { strict?: boolean 
             skipShape(root, rel, e, opts.strict)
             continue
         }
+        if (opts.strict) refuseLost(lostText(root, rel, raw))
         const doc = docOf(rel, raw, opts.strict)
         if (doc !== null) return doc
     }
@@ -106,8 +140,11 @@ function skipShape(root: string, rel: string, e: unknown, strict?: boolean): voi
     const code = (e as NodeJS.ErrnoException)?.code
     if (code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'EISDIR')
         throw new VaultSettingsParseError(`${rel} could not be read (${code ?? 'unknown error'})`)
-    // not asked again where the link leads: what was away for the read may be back by now
-    if (code !== 'EISDIR' && isLink(join(root, rel))) throw new VaultSettingsParseError(`${rel} is a link that leads to nothing`)
+    refuseLost(lostAt(root, rel, code))
+}
+
+function refuseLost(lost: LostSettings | undefined): void {
+    if (lost) throw new VaultSettingsParseError(`${lost.rel} is a link that ${lost.problem}`)
 }
 
 function docOf(rel: string, raw: string, strict?: boolean): unknown | null {

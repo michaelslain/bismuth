@@ -40,7 +40,7 @@ import {
     binaryForCompanion,
 } from './fileKinds'
 import { isPageState, PAGE_STATE } from './daemonPages'
-import { isKeptOurs } from './keptFolder'
+import { assertKeptKnown, isKeptOurs, isKeptUnknown } from './keptFolder'
 import { isThroughLinkToProtected, isLinkToProtected, isStrayLink } from './strayLink'
 import { leadsTo } from './visibility'
 import { RefusedMove, renameGuarded, type BeforeRename } from './guardedRename'
@@ -840,9 +840,12 @@ const plainPath = (root: string, path: string): string => toPosix(relative(resol
  *  another place of the vault: what is carried along would be taken from there, or put there. */
 function checkPageFolders(root: string, from: string, to: string): void {
     if (!PAGE_MD_RE.test(from) && !PAGE_MD_RE.test(to)) return
-    for (const folder of ['.daemon/pages/.state', '.daemon/pages/.triggers'])
-        if (lstatSync(join(root, folder), { throwIfNoEntry: false })?.isSymbolicLink() && isStrayLink(root, folder))
-            throw createError('EINVAL', `${folder} is a link to another folder; remove the link first`, 409)
+    for (const folder of ['.daemon/pages/.state', '.daemon/pages/.triggers']) {
+        if (!lstatSync(join(root, folder), { throwIfNoEntry: false })?.isSymbolicLink()) continue
+        // a link that cannot be judged may be the person's own, and is not to be removed
+        assertKeptKnown(root, folder)
+        if (isStrayLink(root, folder)) throw createError('EINVAL', `${folder} is a link to another folder; remove the link first`, 409)
+    }
 }
 
 /** The `.trash/` path a delete of `path` will use, so a caller can re-key state to it before the move. */
@@ -961,6 +964,8 @@ function carrySidecars(
             const tAbs = join(root, t)
             // in a folder of the person's own that the state is kept in, a file of theirs may have that name
             if ([f, t].some(p => dirname(p) === PAGE_STATE && !isKeptOurs(root, PAGE_STATE, basename(p), isPageState))) continue
+            // nothing tells whose the file is, and the move would replace it
+            if (dirname(t) === PAGE_STATE && isKeptUnknown(root, PAGE_STATE) && existsSync(join(root, t))) continue
             // On a case-insensitive disk a case-only rename makes `P.pdf.draw` and `p.pdf.draw` one
             // file: the "orphan at the destination" below would be the source itself. Same file
             // (dev+ino) means rename, never evict.

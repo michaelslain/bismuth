@@ -139,8 +139,10 @@ const isText = (n: Node): n is Text => n.nodeType === 3
 
 // ── numbering, and where a comment is on the page ───────────────────────────────────────────────
 
+export type DrawnBlock = { wrap: HTMLElement; from: number; to: number }
+
 /** The widgets of an editor's own text that draw comments, each with the text it draws. */
-function drawnBlocks(view: EditorView): { wrap: HTMLElement; from: number; to: number }[] {
+export function drawnBlocks(view: EditorView): DrawnBlock[] {
     const { doc } = view.state
     const own = [...view.contentDOM.querySelectorAll<HTMLElement>('.cm-table-wrap, .cm-callout-wrap')].filter(
         w => w.closest('.cm-content') === view.contentDOM,
@@ -178,9 +180,14 @@ function cellOf(state: EditorState, pos: number): { block: TableBlock; r: number
 }
 
 /** Where a position inside a table or a callout is on the page: the `[n]` of its comment, or the cell,
- *  or the callout. Null for one in the text. */
-export function drawnPlace(view: EditorView, pos: number, n: number | undefined): DOMRect | null {
-    const block = drawnBlocks(view).find(b => pos >= b.from && pos <= b.to)
+ *  or the callout. Null for one in the text. `blocks` are the editor's, for one that asks of many places. */
+export function drawnPlace(
+    view: EditorView,
+    pos: number,
+    n: number | undefined,
+    blocks = drawnBlocks(view),
+): DOMRect | null {
+    const block = blocks.find(b => pos >= b.from && pos <= b.to)
     if (!block) return null
     const glyph = n && block.wrap.querySelector<HTMLElement>(`[data-comment-glyph="${n}"]`)
     if (glyph) return glyph.getBoundingClientRect()

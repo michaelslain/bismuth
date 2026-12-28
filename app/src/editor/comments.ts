@@ -54,7 +54,7 @@ import {
     stillThere,
     watchColumns,
 } from './columnHost'
-import { carryIds, newId } from './commentIds'
+import { carryIds, keepEntries, newId } from './commentIds'
 import {
     cardKeys,
     followReplies,
@@ -71,7 +71,7 @@ import {
 import { CARD_GAP, MARGIN_RESERVE, marginFits } from './commentStack'
 import { isShown } from './showPart'
 import { commentDecorationSpecs, inWashedCode, smallEdits, washedWords, wordEndFrom } from './commentSpecs'
-import { commentHost, drawnPlace, numberDrawnComments, type CommentHost } from './drawnComments'
+import { commentHost, drawnBlocks, drawnPlace, numberDrawnComments, type CommentHost } from './drawnComments'
 
 // A side by side column (columnsBlock.ts) draws the comments in its own text. Their numbers, the
 // cards and which card is open are the note's: a column asks the note's editor to open one, and the
@@ -81,7 +81,7 @@ import { commentHost, drawnPlace, numberDrawnComments, type CommentHost } from '
 export const commentsField = StateField.define<NoteComment[]>({
     create: state => parseComments(state.doc.toString()),
     update: (value, tr) =>
-        tr.docChanged ? parseComments(tr.state.doc.toString()) : value,
+        tr.docChanged ? keepEntries(value, parseComments(tr.state.doc.toString())) : value,
 })
 
 /** Each comment's id, in the order of `commentsField`: the same comment has the same one through every
@@ -371,7 +371,7 @@ const blockWash = layer({
             .flatMap(b => {
                 const on = spans.filter(s =>
                     b.type === BlockType.Text
-                        ? inWashedCode(state.doc, s, state.doc.lineAt(b.from).number)
+                        ? s.from <= b.to && s.to >= b.from && inWashedCode(state.doc, s, state.doc.lineAt(b.from).number)
                         : s.from <= b.from && s.to >= b.to,
                 )
                 return on.length
@@ -556,8 +556,24 @@ export type CommentLayerSnapshot = {
     tick: number
 }
 
+const sameList = <T>(a: readonly T[], b: readonly T[], same: (x: T, y: T) => boolean = (x, y) => x === y) =>
+    a.length === b.length && a.every((x, i) => same(x, b[i]))
+
+/** Whether two readings draw the same cards in the same places. Where a comment is in the text is not drawn. */
+export function sameCards(a: CommentLayerSnapshot, b: CommentLayerSnapshot): boolean {
+    const { comments, keys, tops, anchor, ...rest } = a
+    return (
+        (Object.keys(rest) as (keyof typeof rest)[]).every(k => a[k] === b[k]) &&
+        sameList(comments, b.comments, (x, y) => x.n === y.n && x.entries === y.entries) &&
+        sameList(keys, b.keys) &&
+        sameList(tops, b.tops) &&
+        (anchor === b.anchor ||
+            (!!anchor && !!b.anchor && anchor.top === b.anchor.top && anchor.left === b.anchor.left && anchor.height === b.anchor.height))
+    )
+}
+
 export type CommentLayerController = {
-    /** Calls `fn` now and on every change; returns the unsubscribe. */
+    /** Calls `fn` now and whenever what the cards draw changes; returns the unsubscribe. */
     subscribe(fn: (s: CommentLayerSnapshot) => void): () => void
     open(target: CommentTarget): void
     /** Close the open comment, or with `cancel` give up the one being written. */
@@ -802,6 +818,8 @@ function layerPlugin(mount: MountCommentLayer) {
                             // Not inside a measure cycle, where CodeMirror refuses a dispatch.
                             queueMicrotask(() => this.textMoved())
                         }
+                        // most keys move no card and change none, and each of them hears of every one
+                        if (sameCards(this.snapshot, snap)) return
                         this.snapshot = snap
                         for (const fn of this.listeners) fn(snap)
                     },
@@ -836,9 +854,10 @@ function layerPlugin(mount: MountCommentLayer) {
                 const docTop = toLayerY(view.documentTop)
                 // The top of the line holding `pos`. A block widget above the line (the note title
                 // over line 1) joins its block, so take the text line inside it.
+                const blocks = drawnBlocks(view)
                 const lineTop = (at: number, n?: number) => {
                     const { view: drawn, pos } = placeInNote(view, at)
-                    const own = drawnPlace(drawn, pos, n)
+                    const own = drawnPlace(drawn, pos, n, drawn === view ? blocks : undefined)
                     if (own) return toLayerY(own.top)
                     if (drawn !== view) return toLayerY(measured(drawn).documentTop + drawn.lineBlockAt(pos).top)
                     const block = view.lineBlockAt(pos)
