@@ -25,6 +25,7 @@ import type { UpdateProgress } from '../src/selfUpdate'
 import { signedFileName, verifyMinisign } from '../src/minisign'
 import { makeTestKey, signBytes } from './minisignHelper'
 import { tempDir } from './helpers'
+import { instantWait } from './support/instantWait'
 
 const GH = 'https://github.com/michaelslain/bismuth/releases/download/v0.2.0/'
 const ORIGIN: ReleaseOrigin = { kind: 'release', version: '0.1.0', sha: 'abc' }
@@ -429,11 +430,12 @@ test('a cancel after the signature passed but before installing still cancels', 
 test('a notice counts down, still cancellable, between the verified download and the install', async () => {
     const dir = tempDir('rel-notice-')
     const bytes = Buffer.from('#!/bin/sh\necho new\n')
-    const r = linuxRun(dir, bytes, signLinux(key, bytes), { wait: async () => {} })
+    const r = linuxRun(dir, bytes, signLinux(key, bytes), { wait: instantWait() })
     await runReleaseInstall(
         { version: '0.2.0', entry: { signature: signLinux(key, bytes), url: `${GH}a` }, report: r.c.report, notice: 3 },
         r.deps,
     )
+    expect(r.c.last()).toMatchObject({ phase: 'ready' })
     const countdown = r.c.seen.filter(p => p.relaunchIn !== undefined)
     expect(countdown.map(p => [p.phase, p.relaunchIn, p.message])).toEqual([
         ['downloading', 3, 'relaunching in 3s…'],

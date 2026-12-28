@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from '
 import { clearManifestCache, type ReleaseDeps } from '../src/releaseUpdate'
 import { makeTestKey, signBytes } from './minisignHelper'
 import { tempDir } from './helpers'
+import { instantWait } from './support/instantWait'
 import { SINGLE_COPIES } from '../../app/scripts/singleCopies'
 import { tooOldBun } from '../../app/scripts/bunVersion'
 import {
@@ -267,11 +268,11 @@ test('runPipeline with a notice counts down after the build, then relaunches', a
         },
         logPath: testLogPath('notice'),
         notice: 2,
-        wait: async () => {
+        wait: instantWait(() => {
             const p = getUpdateProgress()
             seen.push([p.phase, p.relaunchIn])
             expect(relaunched).toBe(false)
-        },
+        }),
     })
     expect(seen).toEqual([
         ['building', 2],
