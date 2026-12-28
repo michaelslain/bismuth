@@ -368,7 +368,7 @@ Setup is in [daemon setup](../daemon/setup.md) and the file formats in [crons an
 
 `create` and `delete` join all positionals into the name, so a multi-word name needs no quotes. The name is a display name; the file is its slug. `create` refuses an empty slug and an existing file.
 
-`cron run` drops a trigger file the daemon polls, so it succeeds (prints `ok`) even when the daemon is not running, and nothing happens until it is. `cron delete` refuses a cron the daemon has recorded as running.
+`cron run` drops a trigger file the daemon polls, so it succeeds (prints `ok`) even when the daemon is not running, and nothing happens until it is. While [a link leads the crons folder out of the vault](../daemon/crons-and-processes.md#when-the-crons-folder-is-a-link-out-of-the-vault) it prints `waiting: …` with the command that allows it, still exits 0, and the run starts once you allow it. `cron delete` refuses a cron the daemon has recorded as running.
 
 `daemon email` manages the mail account of the [inbox by email](../daemon/email.md) bridge.
 

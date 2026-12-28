@@ -107,8 +107,8 @@ An unhandled error in `main()` logs `Fatal error: …` and exits 1, and the serv
 
 `startVault` brings one vault online:
 
-1. Create the vault's `.daemon` directories and run `reconcileSeeds` ([seeding](crons-and-processes.md#seeded-crons-and-files)).
-2. Delete activity logs and [run records](run-changes.md#records) older than 30 days, on the first start close the runs the previous daemon died in (`closeInterruptedRuns`) and [recover stuck pages and buttons](pages.md#when-a-page-is-stuck-on-working).
+1. Put back the [definitions a cut-off run changed](crons-and-processes.md#what-a-cron-session-cannot-change) (`restoreInterrupted`). Create the vault's `.daemon` directories and run `reconcileSeeds` ([seeding](crons-and-processes.md#seeded-crons-and-files)).
+2. Delete activity logs and [run records](run-changes.md#records) older than 30 days and old `.replaced-` copies of definitions, on the first start close the runs the previous daemon died in (`closeInterruptedRuns`) and [recover stuck pages and buttons](pages.md#when-a-page-is-stuck-on-working).
 3. On the first start, kill processes left behind by a previous daemon instance (`reapOrphans`).
 4. Start the vault's enabled background processes and its trigger watcher.
 5. Start the vault's single recursive file watcher, which feeds file-change crons.

@@ -109,9 +109,13 @@ Nothing is put back or removed in a processes folder that could not be read when
 
 An edit you make to a process file while a cron runs is undone when that cron ends, and your version is the `<name>.replaced-<time>` beside it: copy it back over the file to use it. When several crons run at once, a file that changed before one of them began may be your edit: that cron leaves it alone, and one that puts the older text back keeps the changed one in the same way.
 
+The daemon deletes a `<name>.replaced-<time>` copy 30 days after it was made, or after the last change to it when that is later. It looks when a vault's brain starts and before each cron. Rename a copy to keep it. A copy whose name ends in `-keep` is never deleted.
+
+When the daemon dies while a cron runs, the definitions that run changed are put back the next time the vault's brain starts, before any process or cron of the vault does. A file you write after the daemon died stays as it is, with the earlier text beside it, and so does one you give a name that no definition had. A definition you deleted comes back, because nothing tells who deleted it, and a file you moved in with an old date is set aside. Every copy made then ends in `-keep`.
+
 ### When the crons folder is a link out of the vault
 
-The daemon starts no cron while a link leads `.daemon/crons` out of the vault, because the time of each run is saved there. It says so on a page in your [inbox](pages.md) and in its service log. Runs you ask for wait. To allow it, run `bismuth link-writes allow .daemon/crons` in the vault. The same holds for the state folders of inbox pages and buttons. With `.daemon/logs` led out, crons run, but no activity is logged and what a run changes is not recorded, so it cannot be undone. A `.daemon` that is a link as a whole works without this.
+The daemon starts no cron while a link leads `.daemon/crons` out of the vault, because the time of each run is saved there. It says so on a page in your [inbox](pages.md) and in its service log, and `bismuth doctor` lists the folder. Runs you ask for wait, and `bismuth daemon cron run` prints `waiting:` with the command below instead of `ok`. To allow it, run `bismuth link-writes allow .daemon/crons` in the vault; a run you asked for then starts by itself. The same holds for the state folders of inbox pages and buttons. A background process waits in the same way while a link leads `.daemon/processes` or `.daemon/processes/.pids` out. With `.daemon/logs` led out, crons and processes run, but no activity or process output is logged and what a run changes is not recorded, so it cannot be undone; the same holds for what a run changes with `.daemon/state` led out. A `.daemon` that is a link as a whole works without this.
 
 ## Schedule syntax
 
@@ -201,6 +205,8 @@ A schedule cron is overdue, and fires late, when it has never run (a cron with a
 
 If the daemon dies while a cron runs, the cron stays in `.running.json` and the next boot re-fires it. When its vault is off at that boot, turning the vault on clears the entry instead, and the cron's schedule and catch-up decide when it runs.
 
+A damaged state file stops no cron. A `.running.json` that cannot be read counts as empty. When `.last-fired.json` cannot be read, each cron counts as last run when that file was last saved, so its schedule and catch-up go on from there; the next run writes the file anew.
+
 ## Seeded crons and files
 
 A vault's brain starts by writing any default file that is missing, so a new vault gets the full set and an older vault gets only what it lacks. The defaults are `identity.md`, `PAGES.md` and one cron, `dream`. A file that exists is never overwritten, except that a stock `dream.md` is upgraded in place: the daemon hashes the file, and when the hash matches any earlier stock version of `dream`, it replaces the file with the current one. A `dream.md` you edited, even by one character, is left alone for good. The `enabled:` line does not count as an edit: the upgrade compares the file without it and keeps its value.
@@ -275,6 +281,10 @@ One scheduler tick every 60 seconds visits each enabled vault when this device i
 
 In-memory state is keyed `<vault root>::<file slug>`, so two vaults can each have a cron of the same name. `.last-fired.json`, `.running.json` and the activity log are keyed by display name instead. Editing `name:` by hand changes the key and orphans the cron's history, which can make an overdue-looking cron fire again at the next tick.
 
+### Definitions of a run that was cut off
+
+`guardDefinitions` holds the definitions in memory for the length of a run, and `heldDefinitions.ts` keeps the same in `held-definitions/` of the [machine directory](storage.md#machine-directory), touched every 15 seconds. `restoreInterrupted` reads what an earlier daemon left there, puts the definitions back as the end of the run would, and deletes the file. It runs before a vault's crons are read, before a run is guarded and when a brain starts; what could not be put back, such as on a drive that is away, is tried again before the next run and every 10 minutes, but not while a run goes on. A definition counts as the person's when both its times are later than 30 seconds after the last touch, or when it holds the text of a missing one under a later name. A damaged file is kept as `.damaged`, and one with a text that is nowhere else on the disk as `.kept`. `dropOldCopies` in `oldCopies.ts` deletes the copies older than `COPY_RETENTION_DAYS`.
+
 ### The file watcher
 
 Each vault has one recursive `fs.watch` (`daemon/src/daemon/fileWatch.ts`), never one per cron. It debounces raw events for 2 seconds, drops any path under `.daemon/`, re-reads the cron files, and fires each enabled file-change cron whose `watch` matches a path in the batch.
@@ -283,4 +293,4 @@ Each vault has one recursive `fs.watch` (`daemon/src/daemon/fileWatch.ts`), neve
 
 The upgrade rule depends on `PRIOR_SEED_HASHES` in `daemon/src/daemon/seeds.ts`, an append-only list of the SHA-256 of every earlier stock body of each default cron. A hash missing from the list does not raise an error: the daemon treats that stock file as customized and never upgrades it. To change `dream`, append the SHA-256 of the outgoing body to `PRIOR_SEED_HASHES.dream`, then edit `defaultCrons.ts`. Never list the current body. The hash is taken without the frontmatter `enabled:` line (`stripEnabled` in `core/src/seededCronSwitch.ts`), so a cron switched on or off still matches its stock version, and core edits that line as text (`withEnabled`) rather than through a YAML round-trip. `bun test daemon` walks the git history of `defaultCrons.ts` and fails, naming the hash to add, if any shipped body is neither current nor listed.
 
-Source: `daemon/src/daemon/{cron,definitionGuard,cronPrompt,triggers,awakeTimeout,fileWatch,incrementalCron,brainReport,nowFacts,process,defaultCrons,seeds,pages}.ts`, `daemon/src/lib/{frontmatter,config,drainTriggers,activityLog}.ts`, `core/src/backup.ts`, `core/src/daemon.ts` (`createCronFromTemplate`), `core/src/cronTemplates.ts`, `app/src/daemon/CronTemplates.tsx`, `app/src/templates/`, `core/src/seededCronSwitch.ts`, `core/src/schema/cronSchema.ts`
+Source: `daemon/src/daemon/{cron,definitionGuard,heldDefinitions,oldCopies,cronPrompt,triggers,awakeTimeout,fileWatch,incrementalCron,brainReport,nowFacts,process,defaultCrons,seeds,pages}.ts`, `daemon/src/lib/{frontmatter,config,drainTriggers,activityLog}.ts`, `core/src/backup.ts`, `core/src/daemon.ts` (`createCronFromTemplate`), `core/src/cronTemplates.ts`, `app/src/daemon/CronTemplates.tsx`, `app/src/templates/`, `core/src/seededCronSwitch.ts`, `core/src/schema/cronSchema.ts`

@@ -16,6 +16,7 @@ import { baseFormatOf, readBaseConfigRaw } from '../../bases/baseFile'
 import { writeChecked } from '../../checkedWrite'
 import { checkOutsideWrite, mayWriteAt } from '../../outsideWrite'
 import { flattenBaseViews } from '../../bases/flattenViews'
+import { allowCommand, foldersLedOut, stopsWithout } from '../../daemonFolders'
 import { listBases, listMarkdown } from '../../files'
 import { readPageFiles, unjudgedPages } from '../../daemonPages'
 import { isKeptUnknown } from '../../keptFolder'
@@ -127,6 +128,15 @@ function checkPagesFolder(vault: string): Finding[] {
             detail: '.daemon/pages leads to a folder whose files are not inbox pages, so the inbox is empty and the daemon can file nothing in it. Remove the link to have an inbox again',
         },
     ]
+}
+
+function checkDaemonFolders(vault: string): Finding[] {
+    return foldersLedOut(vault).map(rel => ({
+        id: 'vault.daemon-folder-link',
+        severity: 'warn' as const,
+        title: `${rel} is a link that leads out of the vault, so the daemon waits. To allow it, run in the vault: ${allowCommand(rel)}`,
+        detail: `${stopsWithout(rel)} If the link is not yours, delete it`,
+    }))
 }
 
 function checkRetiredKeys(vault: string): Finding[] {
@@ -474,6 +484,7 @@ export const vaultSection: DoctorSection = {
             ...checkSettingsLocation(vault),
             ...checkRetiredKeys(vault),
             ...checkPagesFolder(vault),
+            ...checkDaemonFolders(vault),
             ...checkTaskSyntax(vault, notes),
             ...checkBaseViews(vault, notes),
             ...(await checkJsonlBases(vault)),

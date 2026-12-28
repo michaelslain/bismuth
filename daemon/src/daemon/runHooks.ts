@@ -220,7 +220,7 @@ export async function beginRun(
     let inner: RunRecorder
     try {
         // the records are kept there
-        if (![ctx.logsDir, join(ctx.logsDir, 'runs')].every(dir => isOwnFolder(ctx, dir))) return unrecorded
+        if (![ctx.logsDir, join(ctx.logsDir, 'runs'), join(ctx.daemonDir, 'state'), join(ctx.daemonDir, 'state/recording')].every(dir => isOwnFolder(ctx, dir))) return unrecorded
         inner = await start(vault, opts)
     } catch (e) {
         log('start', e)

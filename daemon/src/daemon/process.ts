@@ -1,13 +1,16 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { readdir, readFile, writeFile, mkdir, unlink } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process'
-import { openSync, closeSync } from 'node:fs'
+import { closeSync, constants, existsSync, lstatSync, rmSync } from 'node:fs'
+import { openAt } from '../../../core/src/checkedWrite.ts'
+import { isDaemonFolder } from '../../../core/src/daemonFolders.ts'
 import { parseFrontmatter, frontmatterValue } from '../lib/frontmatter'
 import { isOwner } from '../lib/owner'
 import { pidAlive, readDaemonPid } from '../lib/platform'
 import { consumeTrigger, listTriggers } from '../lib/drainTriggers'
 import { logActivity, type ActivityEvent } from '../lib/activityLog'
+import { inOwnFolder, isOwnFolder, writeOwn } from '../lib/ownFolder'
 import {
     RESTART_BACKOFF_RESET_MS,
     RESTART_BACKOFF_MAX_MS,
@@ -210,6 +213,8 @@ interface ManagedProcess {
     restartTimer?: ReturnType<typeof setTimeout>
     /** A spawn is under way: `proc` is still unset. */
     spawning?: boolean
+    /** Not started, because its pid could not be recorded: a link leads the folder for that out of the vault. */
+    waiting?: boolean
     // The vault this process belongs to. Remembered so spawnProcess (called from
     // the exit-handler restart path) and stopProcess can locate the right
     // .pids/<name>.pid file + log dir without the caller threading the ctx through,
@@ -234,6 +239,12 @@ const managed = new Map<string, ManagedProcess>()
 function pidsDirFor(ctx: VaultContext): string {
     return join(ctx.processesDir, PIDS_SUBDIR)
 }
+
+/** The folders a pid file is reached through, the outer one first. */
+const pidFolders = (ctx: VaultContext) => [ctx.processesDir, pidsDirFor(ctx)]
+
+/** Whether pid files may be written, read and deleted where these folders lead now (core/src/daemonFolders.ts). */
+const arePidsOurs = (ctx: VaultContext) => isDaemonFolder(ctx.root, pidsDirFor(ctx))
 
 /** When the OS says `pid` started, as an opaque string; null when it cannot say. A reused pid has
  *  another start time, so the two together name one process. */
@@ -287,7 +298,10 @@ async function readPidFile(
     ctx: VaultContext,
     name: string,
 ): Promise<PidRecord | null> {
+    if (!arePidsOurs(ctx)) return null
     const file = join(pidsDirFor(ctx), `${name}.pid`)
+    // a read of a pipe would wait for good
+    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return null
     const pid = readDaemonPid(file)
     if (!pid) return null
     const text = await readFile(file, 'utf-8').catch(() => '')
@@ -301,17 +315,19 @@ async function writePidFile(
 ): Promise<void> {
     const start = await processStart(pid)
     const dir = pidsDirFor(ctx)
-    await mkdir(dir, { recursive: true })
-    await writeFile(
+    writeOwn(
+        ctx,
+        dir,
         join(dir, `${name}.pid`),
         start ? `${pid}\n${start}` : String(pid),
-        'utf-8',
     )
 }
 
 async function removePidFile(ctx: VaultContext, name: string): Promise<void> {
+    const dir = pidsDirFor(ctx)
     try {
-        await unlink(join(pidsDirFor(ctx), `${name}.pid`))
+        if (existsSync(dir) && arePidsOurs(ctx))
+            inOwnFolder(ctx, dir, () => rmSync(`${name}.pid`, { force: true }))
     } catch {}
 }
 
@@ -580,8 +596,30 @@ async function spawnProcess(mp: ManagedProcess): Promise<void> {
     }
 }
 
+/** The file that takes what `def` prints, open to be added to. A process runs without it where it cannot be opened, such
+ *  as in a folder that a link leads out of the vault, or with a link in its own place. */
+function openLog(ctx: VaultContext, def: ProcessDef, stream: 'stdout' | 'stderr'): number | 'ignore' {
+    const name = `${def.file}.${stream}.log`
+    try {
+        return inOwnFolder(ctx, ctx.logsDir, () =>
+            openAt(name, true, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND),
+        )
+    } catch (err) {
+        console.error(`[process:${ctx.name}] The ${stream} of "${def.name}" is not kept: ${err}`)
+        return 'ignore'
+    }
+}
+
 async function spawnChild(mp: ManagedProcess): Promise<void> {
     const { def, ctx } = mp
+
+    // With no record of its pid, a daemon that starts after a crash would run a second copy beside it.
+    // processProcessTriggers tries again.
+    mp.waiting = !pidFolders(ctx).every(dir => isOwnFolder(ctx, dir))
+    if (mp.waiting) {
+        mp.lastError = 'waits: a link leads the folder of its pid file out of the vault'
+        return
+    }
 
     // Before forking: a previous daemon's child of this def may still be running, and a second
     // copy would run beside it.
@@ -590,11 +628,11 @@ async function spawnChild(mp: ManagedProcess): Promise<void> {
     // Stopped while the above was awaited.
     if (mp.stopping) return
 
-    const stdoutPath = join(ctx.logsDir, `${def.file}.stdout.log`)
-    const stderrPath = join(ctx.logsDir, `${def.file}.stderr.log`)
-
-    const stdoutFd = openSync(stdoutPath, 'a')
-    const stderrFd = openSync(stderrPath, 'a')
+    const stdoutFd = openLog(ctx, def, 'stdout')
+    const stderrFd = openLog(ctx, def, 'stderr')
+    const closeLogs = () => {
+        for (const fd of [stdoutFd, stderrFd]) if (fd !== 'ignore') closeSync(fd)
+    }
 
     mp.lastError = null
     try {
@@ -605,15 +643,13 @@ async function spawnChild(mp: ManagedProcess): Promise<void> {
             detached: true,
         })
     } catch (err) {
-        closeSync(stdoutFd)
-        closeSync(stderrFd)
+        closeLogs()
         markSpawnFailed(mp, err)
         return
     }
 
     // Parent's copies of the fds — child inherited its own via spawn
-    closeSync(stdoutFd)
-    closeSync(stderrFd)
+    closeLogs()
 
     mp.proc.unref()
     mp.lastStart = Date.now()
@@ -1079,6 +1115,15 @@ function isRunning(ctx: VaultContext, name: string): boolean {
  * the loop.
  */
 export async function processProcessTriggers(ctx: VaultContext): Promise<void> {
+    for (const mp of managed.values())
+        if (mp.waiting && !mp.stopping && !mp.proc && mp.ctx.root === ctx.root && arePidsOurs(ctx)) {
+            // It may have been changed, turned off or deleted since. One that is missing may still be moved back.
+            const loaded = await loadProcessDef(mp.def.file, ctx)
+            if (!loaded.ok) continue
+            mp.waiting = false
+            if (registerDef(loaded.def, ctx).def.enabled) await spawnProcess(mp)
+        }
+
     const triggers = await listTriggers(ctx.processTriggerDir, isOwner)
 
     for (const name of triggers) {

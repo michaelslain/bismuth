@@ -28,6 +28,7 @@ The daemon keeps its state in two places: one machine directory shared by every 
 | `vaults.json` | JSON array of absolute vault paths | The vaults the daemon may serve |
 | `vaults-seen.json` | `{ "<vault path>": "<ISO>" }` | When each vault was last in use |
 | `codex/<id>/` | Codex's own state and sessions | `CODEX_HOME` for one vault's daemon on the Codex backend; `<id>` is derived from the vault path |
+| `held-definitions/<vault hash>/<time>-<id>.json` | JSON | The cron and process definitions as they were when a running cron began, so a run that is cut off [is undone at the next start](crons-and-processes.md#what-a-cron-session-cannot-change). Deleted when the run ends, or kept as `.kept` when it holds a text that is nowhere else |
 | `logs/bismuth-daemon.{stdout,stderr}.log` | text | The service's output |
 | `logs/vault-registry.log` | text | A line each time a vault is dropped from `vaults.json`, or the list is found damaged |
 | `.claude-bot-migrated` | vault path | The vault that received a copy of a standalone `~/.claude-bot` brain; see [migrating](../overview/migrating.md) |
@@ -53,6 +54,7 @@ At start the daemon also deletes `<vault>/.daemon/codex/auth.json` from every re
 | `crons/.running.json` | `{ "<name>": { "startedAt" } }` | Crons running now |
 | `crons/.triggers/<name>` | empty file named for the cron | A pending "run now" request |
 | `processes/<name>.md` | frontmatter | One background process |
+| `crons/<name>.md.replaced-<time>`, `processes/<name>.md.replaced-<time>` | the replaced file | A definition as a cron run left it, [kept for 30 days](crons-and-processes.md#what-a-cron-session-cannot-change), or until you delete it when the name ends in `-keep` |
 | `processes/.pids/<name>.pid` | two lines | The child's pid and start time, so the next daemon can kill only a process it started |
 | `processes/.triggers/<name>` | empty file | A pending "reconcile this process" request |
 | `pages/<slug>.md` | frontmatter plus body | One inbox page. See [pages](pages.md) |

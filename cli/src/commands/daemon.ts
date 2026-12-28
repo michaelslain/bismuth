@@ -22,6 +22,7 @@ import {
     deleteProcess,
     createCronFromTemplate,
 } from '../../../core/src/daemon'
+import { allowCommand, isDaemonFolder } from '../../../core/src/daemonFolders'
 import { CRON_TEMPLATES } from '../../../core/src/cronTemplates'
 import { viewRecord } from '../../../core/src/daemonRuns/view'
 import { undoRun, redoRun } from '../../../core/src/daemonRuns/undo'
@@ -65,6 +66,14 @@ const daemonSetup: CommandMap[string] = {
         if (result.ok || result.unavailable) out(result, args)
         else outFailing(result, args)
     },
+}
+
+const CRONS = '.daemon/crons'
+
+/** What to say of a requested run that does not start yet, because the daemon runs no cron in this vault. */
+function cronsWait(vault: string): string | undefined {
+    if (isDaemonFolder(vault, join(vault, CRONS))) return undefined
+    return `waiting: ${CRONS} is a link that leads out of the vault, and the daemon runs no cron there until you allow it. Run in the vault: ${allowCommand(CRONS)}. The run you asked for then starts by itself.`
 }
 
 export const commands: CommandMap = {
@@ -348,8 +357,9 @@ export const commands: CommandMap = {
             const [name] = positionals(args)
             if (name === undefined)
                 fail('usage: daemon cron run <name> --vault <dir>')
-            runCron(name, vaultDaemonDir(requireVault(args)))
-            out('ok', args)
+            const vault = requireVault(args)
+            runCron(name, vaultDaemonDir(vault))
+            out(cronsWait(vault) ?? 'ok', args)
         },
     },
     'daemon process toggle': {

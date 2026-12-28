@@ -157,6 +157,9 @@ export const RESTART_BACKOFF_MAX_MS = 60_000
  *  rather than tuning this window: the setting exists so a whole history is there to debug. */
 export const ACTIVITY_RETENTION_DAYS = 30
 
+/** How many days a `.replaced-` copy of a cron or process file stays (daemon/oldCopies.ts). */
+export const COPY_RETENTION_DAYS = 30
+
 // ── Platform service names ──────────────────────────────────────────────────
 
 /** BISMUTH_DAEMON_LABEL overrides it, like BISMUTH_DAEMON_DIR does the machine dir, so a probe of a

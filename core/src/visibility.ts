@@ -2374,7 +2374,8 @@ export function claudeSandboxDenyRead(
  * hidden since. It lies outside every vault, so the walk finds none of it. In order: the run records,
  * the note summaries, the PDF page texts, the meaning-search vectors of notes, chats and memory (keyed
  * by path or name), the ai cluster names (written from note titles), the graph layouts (their node ids
- * name tags), the calendar sync state (event titles and descriptions), the doctor's backups of the
+ * name tags), the calendar sync state (event titles and descriptions), the cron and process
+ * definitions that a running cron found, the doctor's backups of the
  * files it rewrites, the error log (an error can quote the line it failed on) and the places outside a vault the
  * person let agents write to. The app reads them; no
  * command in the sandboxed shell needs one.
@@ -2388,6 +2389,7 @@ export function machineDenyPaths(): string[] {
             ...['vault-vectors', 'chat-vectors', 'recall', 'cluster-names'].map(dir => bismuthHome('cache', dir)),
             process.env.BISMUTH_LAYOUT_CACHE_DIR || bismuthHome('layout-cache'),
             process.env.BISMUTH_GCAL_DIR || bismuthHome('gcal'),
+            join(process.env.BISMUTH_DAEMON_DIR || bismuthHome('daemon'), 'held-definitions'),
             bismuthHome('doctor-backups'),
             bismuthHome('logs', 'app-errors.jsonl'),
             outsideWritesFile(),
