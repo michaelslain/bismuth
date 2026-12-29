@@ -18,13 +18,15 @@ import {
     DAEMON_PAGE_RE,
     type PageAction,
 } from '../../../core/src/daemonPages'
-import { fileRestrictedNow } from '../../../core/src/visibility'
+import { buildDenyPaths, fileRestrictedNow, hasSecondName, isDeniedPath } from '../../../core/src/visibility'
 import { agentChannel } from '../../../core/src/visibilityFilter'
 
 /** Whether an agent that runs this may not see the page at `path`; never for the person's own hand. */
 async function isHiddenPage(vault: string, path: string): Promise<boolean> {
     const channel = agentChannel()
-    return channel !== null && fileRestrictedNow(vault, path, channel)
+    if (channel === null) return false
+    if (await fileRestrictedNow(vault, path, channel)) return true
+    return hasSecondName(join(vault, path)) && isDeniedPath(await buildDenyPaths(vault, channel), path)
 }
 
 /** The vault of a command on one page. A page hidden from the caller reads as one that is not there. */

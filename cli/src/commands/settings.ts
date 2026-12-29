@@ -35,6 +35,7 @@ import { listTree } from '../../../core/src/files'
 import { normalizeStatusBar } from '../../../core/src/statusBarItems'
 import { evaluateStatusBar, countTree } from '../../../core/src/statusBarEval'
 import { aiDenyEntries } from '../../../core/src/linkFix/rows'
+import { agentChannel, agentDenyEntries, filterTree, folderRestricted, hiddenBy } from '../../../core/src/visibilityFilter'
 import { createStatusRunner } from '../../../core/src/statusBarRun'
 import { isCommandTrusted } from '../../../core/src/statusBarTrust'
 
@@ -171,10 +172,14 @@ export const commands: CommandMap = {
             const vault = requireVault(args)
             const settings = await readSettings(vault)
             const items = normalizeStatusBar(settings?.data.statusBar)
+            const denied = await agentDenyEntries(vault)
+            const channel = agentChannel()
+            const isShut = channel ? await folderRestricted(vault, channel) : () => false
             const segments = await evaluateStatusBar(items, {
                 root: vault,
                 aiDeny: () => aiDenyEntries(vault),
-                countFiles: async () => countTree(await listTree(vault)),
+                hidden: hiddenBy(denied),
+                countFiles: async () => countTree(filterTree(await listTree(vault), denied, isShut)),
                 run: createStatusRunner({ vault }),
                 isTrusted: command => isCommandTrusted(vault, command),
             })

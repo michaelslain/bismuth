@@ -4,8 +4,8 @@ import { listNotes, memoryNotePath, parseNoteRef, parseNoteBytes } from './graph
 import type { MemoryNote } from './graph'
 import { openPlain } from './plainFile'
 
-/** Which file, in which state: size and `mtimeMs` alone are easily given to another file. */
-export type NoteVersion = { dev: number; ino: number; ctimeMs: number; mtimeMs: number; size: number }
+/** Which file, in which state: size and `mtimeMs` alone are easily given to another file. `nlink` is how many names it has. */
+export type NoteVersion = { dev: number; ino: number; nlink: number; ctimeMs: number; mtimeMs: number; size: number }
 /** A note and the very file its text came from. */
 export type LoadedNote = { note: MemoryNote; version: NoteVersion }
 
@@ -20,8 +20,8 @@ async function readVersion(ref: string, path: string): Promise<LoadedNote | null
     const file = await openPlain(path, constants.O_NOFOLLOW ?? 0).catch(() => null)
     if (!file) return null
     try {
-        const { dev, ino, ctimeMs, mtimeMs, size } = await file.stat()
-        return { note: parseNoteBytes(ref, await file.readFile()), version: { dev, ino, ctimeMs, mtimeMs, size } }
+        const { dev, ino, nlink, ctimeMs, mtimeMs, size } = await file.stat()
+        return { note: parseNoteBytes(ref, await file.readFile()), version: { dev, ino, nlink, ctimeMs, mtimeMs, size } }
     } finally {
         await file.close()
     }

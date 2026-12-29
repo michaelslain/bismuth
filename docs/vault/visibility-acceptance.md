@@ -50,6 +50,9 @@ Verified by `core/test/visibility.test.ts` on the chat channel and `core/test/vi
 | An explicit `visibility: all` inside a hidden folder exempts that file | Yes |
 | Dot-directories are walked; `.git` and `.settings` are not | Yes |
 | A hidden note's frontmatter is honoured on a non-`.md` copy, including a hard link | Yes |
+| Every name of one file is as hidden as the strictest one, across the vaults of this computer | Yes |
+| A `visibility` in UTF-16 text is read, with or without a byte order mark | Yes |
+| A path that another vault hides is refused to a session and a command that name it | Yes |
 | Frontmatter whose closing fence is past 512 bytes still parses; past 64 KiB it reads as `hidden` | Yes |
 | A drawing's `.draw.png` and `.draw.pdf` exports inherit the drawing's level; an explicit `all` still wins for itself | Yes |
 | A symlinked directory is walked; both absolute spellings are denied; a cycle ends; a symlink to a file is enforced | Yes |

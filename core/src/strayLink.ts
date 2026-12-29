@@ -259,7 +259,7 @@ function walkHidden(root: string, { askedBy, counts = () => true, onFile, except
 
 /** The vaults this machine knows besides the one at `root`. Undefined when the list of them, or one of them, cannot be
  *  read. */
-function otherVaults(root: string): string[] | undefined {
+export function otherVaults(root: string): string[] | undefined {
     const own = normalizeForCompare(leadsTo(root))
     try {
         return readRegisteredVaultRoots()
@@ -313,15 +313,17 @@ export const hiddenByOtherVault = (vault: string, real: string, counts?: (level:
 
 export type OtherVaults = {
     isHidden: (real: string, holds?: boolean) => boolean | undefined
+    /** Whether the file with the number `dev:ino` on the disk has a name in one of the hidden folders. */
+    isHiddenFile: (id: string) => boolean | undefined
     /** The real places of the hidden folders and files, none of them in another. Undefined when that cannot be told. */
     places: () => string[] | undefined
 }
 
-/** {@link hiddenByOtherVault} for many places at once: the rules are read one time. A file is asked about, or a folder
+/** {@link hiddenByOtherVault} for many places at once, by the vaults that `isMeant`: the rules are read one time. A file is asked about, or a folder
  *  that may hold a hidden file and be none, with `holds` off. */
-export function otherVaultsCheck(vault: string, counts?: (level: Visibility) => boolean): OtherVaults {
+export function otherVaultsCheck(vault: string, counts?: (level: Visibility) => boolean, isMeant: (of: string) => boolean = () => true): OtherVaults {
     const root = resolve(vault)
-    const hidden = otherVaults(root)?.map(other => rememberedHidden(other, { askedBy: root, counts }))
+    const hidden = otherVaults(root)?.filter(isMeant).map(other => rememberedHidden(other, { askedBy: root, counts }))
     const isHidden = (real: string, holds = true) => {
         const at = normalizeForCompare(real)
         if (hidden?.some(h => h !== undefined && (holds ? isAmong : isHiddenAt)(at, h))) return true
@@ -342,7 +344,37 @@ export function otherVaultsCheck(vault: string, counts?: (level: Visibility) => 
         })
         return outer.map(p => p.slice(0, -1))
     }
-    return { isHidden, places }
+    let ids: { found: Set<string> | undefined } | undefined
+    const isHiddenFile = (id: string) => (ids ??= { found: rememberedIds(root, counts) }).found?.has(id)
+    return { isHidden, isHiddenFile, places }
+}
+
+const rememberedFiles = new Map<string, { basis: string; until: number; found: Set<string> | undefined }>()
+
+/** The number on the disk of each file in the hidden folders of the vaults besides the one at `root`, remembered as
+ *  {@link rememberedHidden} is. */
+function rememberedIds(root: string, counts: (level: Visibility) => boolean = () => true): Set<string> | undefined {
+    const rules = otherVaults(root)?.map(of => ({ of, read: readFolderVisibilitySync(of) }))
+    if (!rules?.every(({ read }) => read.ok)) return undefined
+    const meant = rules.flatMap(({ of, read }) => (read.ok ? Object.entries(read.map) : []).filter(([, level]) => counts(level)).map(([folder]) => [of, folder, leadsTo(join(of, folder))]))
+    if (meant.length === 0) return new Set()
+    const basis = JSON.stringify(meant)
+    const key = JSON.stringify([root, counts('chat-only')])
+    const last = rememberedFiles.get(key)
+    if (last && last.basis === basis && Date.now() < last.until) return last.found
+    const found = fileIds([...new Set(meant.map(([of]) => of!))].map(of => ({ of, walk: { askedBy: root, counts } })))
+    rememberedFiles.set(key, { basis, until: Date.now() + (found ? REMEMBER_MS : REMEMBER_UNKNOWN_MS), found })
+    return found
+}
+
+/** The number on the disk, as `dev:ino`, of each file in the hidden folders of `vaults`. Undefined when one cannot be told. */
+function fileIds(vaults: { of: string; walk: HiddenWalk }[]): Set<string> | undefined {
+    const ids = new Set<string>()
+    const onFile = (path: string) => {
+        const at = unlessGone(() => lstatSync(path, { bigint: true }), undefined)
+        if (at) ids.add(`${at.dev}:${at.ino}`)
+    }
+    return vaults.every(({ of, walk }) => hiddenPlaces(of, { ...walk, onFile }) !== undefined) ? ids : undefined
 }
 
 /** Tells of a folder outside `vault` whether another vault hides it from `channel`. `unsure`: the answer where that cannot be told. */
@@ -360,19 +392,12 @@ export function hiddenOutsideCheck(vault: string, channel: VisibilityChannel): (
  *  `inbox`, where the file was found, does not count. The hidden folders are walked once, at the first question. */
 export function hiddenNameCheck(vault: string, inbox: string): (file: { dev: bigint; ino: bigint }) => boolean | undefined {
     const root = resolve(vault)
-    const idOf = (file: { dev: bigint; ino: bigint }) => `${file.dev}:${file.ino}`
     const collect = (): Set<string> | undefined => {
         const others = otherVaults(root)
-        const ids = new Set<string>()
-        const onFile = (path: string) => {
-            const at = unlessGone(() => lstatSync(path, { bigint: true }), undefined)
-            if (at) ids.add(idOf(at))
-        }
-        const isKnown = others !== undefined && [root, ...others].every(of => hiddenPlaces(of, { onFile, except: inbox, ...(of !== root && { askedBy: root }) }) !== undefined)
-        return isKnown ? ids : undefined
+        return others && fileIds([root, ...others].map(of => ({ of, walk: { except: inbox, ...(of !== root && { askedBy: root }) } })))
     }
     let ids: { found: Set<string> | undefined } | undefined
-    return file => (ids ??= { found: collect() }).found?.has(idOf(file))
+    return file => (ids ??= { found: collect() }).found?.has(`${file.dev}:${file.ino}`)
 }
 
 /** Whether `real`, a real place, is in a protected file or folder of `vault` or of another vault. */
@@ -502,9 +527,29 @@ export function landsOnProtected(vault: string, landing: string, places: () => s
 /** Whether `path` is in a `.daemon` that the person keeps elsewhere as a whole, with no other link on the way. One that leads
  *  to a hidden folder is not theirs. */
 export function isInLinkedDaemon(root: string, path: string): boolean {
+    return linkedDaemonKind(root, path) === 'own'
+}
+
+/** {@link isInLinkedDaemon} for a lock file. While what another vault hides cannot be told, the folder of locks of such a
+ *  `.daemon` still takes one, when it holds nothing but locks: a lock says only which process holds it. */
+export function isLockInLinkedDaemon(root: string, path: string): boolean {
+    const kind = linkedDaemonKind(root, path)
+    if (kind !== 'unknown') return kind === 'own'
+    const folder = leadsTo(dirname(path))
+    try {
+        return basename(folder) === 'locks' && readdirSync(folder).every(name => LOCK_NAME.test(name) || name === '.DS_Store')
+    } catch {
+        return false
+    }
+}
+
+/** A lock, or one that is being taken away. */
+const LOCK_NAME = /^\..+\.lock(\.|$)/
+
+function linkedDaemonKind(root: string, path: string): PlaceKind | undefined {
     const daemon = join(root, '.daemon')
     const rel = relative(daemon, path)
-    if (rel.startsWith('..') || isAbsolute(rel) || !lstatSync(daemon, { throwIfNoEntry: false })?.isSymbolicLink()) return false
+    if (rel.startsWith('..') || isAbsolute(rel) || !lstatSync(daemon, { throwIfNoEntry: false })?.isSymbolicLink()) return undefined
     const real = leadsTo(dirname(path))
-    return real === join(leadsTo(daemon), dirname(rel)) && daemonPlaceKind(root, real) === 'own'
+    return real === join(leadsTo(daemon), dirname(rel)) ? daemonPlaceKind(root, real) : undefined
 }

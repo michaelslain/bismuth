@@ -1,5 +1,6 @@
 // The memory notes an agent may be shown. A memory note is hidden by its own `visibility`; this adds the notes a link in
-// place of the graph, or of a folder on the way to it, leads to in a hidden folder. Every reader that hands memory to an
+// place of the graph, or of a folder on the way to it, leads to in a hidden folder, and a note that is one file with a
+// hidden one. Every reader that hands memory to an
 // agent loads it here: the brain, recall in a prompt, `ask`, the brain report, the now facts and the recall tools.
 import { lstatSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -9,7 +10,7 @@ import type { MemoryNote } from '@bismuth/memory'
 import { readFolderVisibilitySync } from './folderVisibility'
 import { readHere, standIn } from './standIn'
 import { isProtectedPlace } from './strayLink'
-import { buildDenyPaths, changedElsewhere, leadsTo, normalizeForCompare } from './visibility'
+import { buildDenyPaths, changedElsewhere, isDeniedPath, leadsTo, normalizeForCompare } from './visibility'
 import type { DenyEntry, VisibilityChannel } from './visibility'
 import { closedPlaceCheck } from './visibilityCliGate'
 
@@ -70,12 +71,16 @@ export async function loadShownMemory(dir: string, channel: VisibilityChannel): 
         })
         if (!read) continue
         const real = leadsTo(graph)
-        // only a link can lead the graph to notes that are hidden by more than their own level
+        // only a link can lead the graph to notes that are hidden by more than their own level, or a second name of the file
         const isOwn = isSamePlace(real, own)
         const isClosed = isOwn ? () => false : await closedCheck(vault, channel, real, read)
         const isShut = (at: string) => !isOwn && (isClosed(at) || isProtectedPlace(vault, at))
         const found = foundIn(real, read)
         if (found.length < read.length && i < TRIES) continue
+        if (isOwn && found.some(n => n.version.nlink > 1)) {
+            const denied = await buildDenyPaths(vault, channel)
+            return shownFrom(real, found.filter(({ note, version }) => version.nlink === 1 || !isDeniedPath(denied, join('.daemon/memory', folderOf(note.name), fileOf(note.name)))))
+        }
         return shownFrom(real, found.filter(({ note }) => !isShut(join(real, folderOf(note.name), fileOf(note.name)))))
     }
 }

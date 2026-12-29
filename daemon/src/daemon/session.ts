@@ -14,6 +14,7 @@ import { agentShellEnv } from '../../../core/src/agentEnvFile.ts'
 import { BACKEND_LIST } from '../../../core/src/agentBackends/catalog.ts'
 import {
     buildDenyPaths,
+    withOtherVaults,
     sessionAllowWrite,
     sandboxFailIfUnavailable,
     type DenyEntry,
@@ -31,7 +32,7 @@ import { buildDaemonPersona, DAEMON_PERSONA_CHANNELS } from './persona.ts'
 import { armSessionTimeout } from './awakeTimeout.ts'
 import { recorderHooks, type HooksForQuery } from './runHooks.ts'
 import { claudeHoldsFolders, closedByClaudeSettings } from '../../../core/src/claudeSettings.ts'
-import { guardWrites } from '../../../core/src/agentWriteGuard.ts'
+import { guardSearches, guardWrites } from '../../../core/src/agentWriteGuard.ts'
 import { holdHidden, writeReach } from '../../../core/src/agentWriteReach.ts'
 import { claudeRules, READ_ONLY_SHELL_NOTE } from '../../../core/src/claudeRules.ts'
 import type { RunRecorder } from '../../../core/src/daemonRuns/recorder.ts'
@@ -397,6 +398,13 @@ export function buildQueryOptions(
         // The sandbox holds the shell alone. The file tools are held to the same places here.
         const reach = writeReach(ctx.root, denyEntries, { sources: options.settingSources })
         options.hooks = guardWrites(rules.readOnlyShell ? holdHidden(reach, denyEntries) : reach, options.hooks as HooksForQuery | undefined)
+    } else {
+        // Nothing of its own to hide: the rules for what the other vaults of this machine hide are all it gets.
+        const { deny } = claudeRules(denyEntries, ctx.root, { claudeBin: tools.claudeBin })
+        if (deny.length > 0) {
+            options.managedSettings = { permissions: { deny } }
+            options.hooks = guardSearches(denyEntries, options.hooks as HooksForQuery | undefined)
+        }
     }
 
     return options
@@ -431,7 +439,7 @@ export async function sendMessage(
     // survives bypassPermissions and that sandbox.filesystem.denyRead blocks a Bash cat/grep on
     // macOS. Passed into buildQueryOptions (which folds it into managedSettings/sandbox/
     // disallowedTools) + into the advisory system-prompt appendix.
-    const denyEntries = await buildDenyPaths(ctx.root, 'daemon')
+    const denyEntries = await withOtherVaults(await buildDenyPaths(ctx.root, 'daemon'), ctx.root, 'daemon')
 
     // Backend choice passes through the visibility-gate guardrail (see resolveDaemonBackend).
     // `ctx.backend` is settings.daemon.backend as read by registry.ts's readDaemonSettings — a

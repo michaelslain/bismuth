@@ -1266,6 +1266,42 @@ async function aroundOwnVault(
     return undefined
 }
 
+/**
+ * The argument of a command that names a place outside the vaults it works in, `roots`, that another vault of this
+ * machine hides from `channel`: by itself or through a link, there already or to be made. A path counts from the working
+ * directory and from each of `roots`, and a name that is none there only where the working directory has it. The other
+ * vaults are read only when an argument leads outside. One whose rules cannot be read is closed whole.
+ */
+async function hiddenByOtherVault(args: string[], roots: string[], channel: VisibilityChannel): Promise<string | undefined> {
+    const command = (args[0] ?? '').toLowerCase()
+    if (command === 'history') return undefined
+    const own = roots.map(place)
+    const isIn = (at: string, folder: string) => at === folder || at.startsWith(folder.endsWith('/') ? folder : `${folder}/`)
+    const placesOf = (p: string) => {
+        const inRoots = roots.flatMap(r => openedFrom(r, p, command))
+        const isNamed = isAbsolute(p) || /(^|[\\/])\.\.([\\/]|$)/.test(p) || FROM_WORKING_DIR.has(command)
+        const here = isNamed || !inRoots.some(isEntry) ? openedFrom(process.cwd(), p, command).filter(o => isNamed || isEntry(o)) : []
+        return [...inRoots, ...here].map(leadsTo).filter(real => !own.some(o => isIn(normalizeForCompare(real), o)))
+    }
+    const outside = pathsIn(args, command).map(p => ({ p, places: placesOf(p) })).filter(o => o.places.length > 0)
+    if (outside.length === 0) return undefined
+    let registered: string[]
+    try {
+        registered = readRegisteredVaultRoots()
+    } catch (e) {
+        throw new Error(`this computer's list of vaults cannot be read, so nothing tells which vaults are on this computer: ${e instanceof Error ? e.message : String(e)}`)
+    }
+    const known = [...registered, ...readRunRecords().map(r => r.vault)].filter(v => existsSync(v)).map(realOrResolved)
+    for (const vault of new Set(known)) {
+        const top = place(vault)
+        if (own.includes(top)) continue
+        const isClosed = await closedPlaceCheck(vault, channel).catch(() => (real: string) => isIn(normalizeForCompare(real), top))
+        const hit = outside.find(o => o.places.some(real => isClosed(real)))
+        if (hit) return hit.p
+    }
+    return undefined
+}
+
 /** Shared resolve-then-decide core for both entry points below. Never throws — any failure REFUSES,
  *  because a gate that opens when it malfunctions is not a gate. Returns `{allowed: true}`
  *  immediately when no vault is configured: with no vault there is nothing to protect, and refusing
@@ -1294,6 +1330,9 @@ async function resolveAndDecide(
             const hit = await ownPlaceClosed(args, root, channel)
             if (hit !== undefined) return { allowed: false, reason: `Refused: "${hit}" leads to files that are off-limits to AI sessions.` }
         }
+        const elsewhere = safe ? undefined : await hiddenByOtherVault(args, roots, channel)
+        if (elsewhere !== undefined)
+            return { allowed: false, reason: `Refused: "${elsewhere}" is or leads to what another vault on this computer marks off-limits to AI sessions. Do not try to reach it another way.` }
         for (const root of roots) {
             const vault = enclosingVault(root)
             if (vault !== undefined) {

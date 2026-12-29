@@ -2,7 +2,10 @@
 // Holds a session's file tools to where its shell may write (agentWriteReach.ts), as a hook before each tool
 // call: a session may run with its permission prompts off, and Claude Code's deny rules cannot say "everywhere
 // but here". The hook runs for a subagent's calls too.
+import { homedir } from 'node:os'
+import { isAbsolute, join } from 'node:path'
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
+import { holdsHiddenOfOthers, type DenyEntry } from './visibility'
 import { hiddenRefusal, learnCalledSkill, toolWriteRefusal, WORKTREE_REFUSAL, worktreeRefusal, type WriteReach } from './agentWriteReach'
 
 export type SessionHooks = NonNullable<Options['hooks']>
@@ -59,4 +62,28 @@ export function guardWrites(
         throw new Error(WORKTREE_REFUSAL)
     }
     return { ...hooks, WorktreeCreate: [{ hooks: [noWorktree] }], PreToolUse: [{ ...before[0], hooks: [guard(before.flatMap(m => m.hooks))] }] }
+}
+
+/** The folders a search may look in: the one it names, or else the working folder, and where a pattern for file names
+ *  leads from there. One that leads up again behind a wildcard may lead anywhere. */
+function searchedFolders(tool: string | undefined, { path, pattern }: { path?: unknown; pattern?: unknown }, cwd: string): string[] {
+    const from = (at: string, folder: string) => at === '~' || at.startsWith('~/') ? join(homedir(), at.slice(1)) : isAbsolute(at) ? at : join(folder, at)
+    const named = typeof path === 'string' ? Array.from(new Set([path, path.trim()])).map(p => from(p, cwd)) : [from('', cwd)]
+    if (tool !== 'Glob' || typeof pattern !== 'string') return named
+    const plain = pattern.trim().split(/[*?[{\\]/, 1)[0]!
+    const rest = pattern.trim().slice(plain.length)
+    if (/\.\.|[{,][/~]/.test(rest)) return ['/']
+    return [...named, ...named.map(folder => from(rest ? plain.slice(0, plain.lastIndexOf('/') + 1) : plain, folder))]
+}
+
+/** `hooks` with a search of a folder that is, or holds, what another vault hides refused first: a search returns lines of
+ *  every file below its folder, and a rule for one file does not stop that. `entries` are of `withOtherVaults`. A vault
+ *  that hides something itself has no search tools at all. */
+export function guardSearches(entries: DenyEntry[], hooks: SessionHooks = {}): SessionHooks {
+    const guard: PreToolUse = async input => {
+        const { tool_name, tool_input, cwd = '' } = input as unknown as { tool_name?: string; tool_input?: { path?: unknown; pattern?: unknown }; cwd?: string }
+        if (!searchedFolders(tool_name, tool_input ?? {}, cwd).some(folder => holdsHiddenOfOthers(entries, folder))) return {}
+        return answer('deny', 'This folder holds files that another vault on this computer hides from AI sessions. Search a folder without them.')
+    }
+    return { ...hooks, PreToolUse: [{ matcher: 'Grep|Glob', hooks: [guard] }, ...(hooks.PreToolUse ?? [])] }
 }

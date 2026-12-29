@@ -1,4 +1,5 @@
 import { test, expect, describe, afterEach, mock } from 'bun:test'
+import { realpathSync } from 'node:fs'
 import { readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -712,6 +713,25 @@ describe("spawnChatQuery wiring (does the real call site actually use buildChatS
             expect((await beyond).behavior).toBe('deny')
             const managed = captured?.managedSettings as { permissions: { deny: string[] } }
             expect(ruled(managed.permissions.deny, 'Read', `${process.env.BISMUTH_RUN_DIR}/v.json`)).toBe(true)
+
+            // a vault that hides nothing is kept from what another one hides, with no sandbox and all its tools
+            const open = tempDir('bismuth-chat-open-')
+            const second = newChatId()
+            const priorDaemon = process.env.BISMUTH_DAEMON_DIR
+            process.env.BISMUTH_DAEMON_DIR = tempDir('bismuth-chat-daemon-')
+            try {
+                await writeFile(join(process.env.BISMUTH_DAEMON_DIR, 'vaults.json'), JSON.stringify([open, vault]))
+                await openSession(second, open, () => {})
+                const { deny } = (captured?.managedSettings as typeof managed).permissions
+                expect(ruled(deny, 'Read', join(realpathSync(vault), 'secret.md'))).toBe(true)
+                expect([captured?.sandbox, captured?.disallowedTools]).toEqual([undefined, []])
+                const use = captured?.canUseTool as (tool: string, input: object, opts: object) => Promise<{ behavior: string }>
+                expect((await use('Read', { file_path: join(vault, 'secret.md') }, {})).behavior).toBe('deny')
+            } finally {
+                closeChat(second)
+                if (priorDaemon === undefined) delete process.env.BISMUTH_DAEMON_DIR
+                else process.env.BISMUTH_DAEMON_DIR = priorDaemon
+            }
         } finally {
             closeChat(chatId)
             mock.module('@anthropic-ai/claude-agent-sdk', () => originalExports)

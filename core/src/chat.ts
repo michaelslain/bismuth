@@ -17,6 +17,7 @@ import {
 } from './chatProviders/privateErase'
 import {
     buildDenyPaths,
+    withOtherVaults,
     changedElsewhere,
     noSandboxRefusal,
     type DenyEntry,
@@ -413,11 +414,11 @@ export async function openSession(
     )
 }
 
-/** What a session in `cwd` is kept from: this vault's hidden files, or for a turn held to other vaults
+/** What a session in `cwd` is kept from: this vault's hidden files and those of the other vaults here, or for a turn held to other vaults
  *  (confinement.ts's `holdTurn`) all of theirs. */
 async function sessionDenyEntries(cwd: string): Promise<DenyEntry[]> {
     const hold = turnHold(cwd)
-    if (!hold) return buildDenyPaths(cwd, 'chat')
+    if (!hold) return withOtherVaults(await buildDenyPaths(cwd, 'chat'), cwd, 'chat')
     return (await Promise.all(hold.vaults.map(v => buildDenyPaths(v, hold.channel)))).flat()
 }
 

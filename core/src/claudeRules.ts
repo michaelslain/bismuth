@@ -4,7 +4,7 @@
 // several for each path, so a vault with hundreds of notes hidden one by one may leave no room for the command.
 // This picks lists that fit there.
 import { claudeRepeatsRules } from './claudeSettings'
-import { bothSpellings, buildAgentDeny, claudeSandboxDenyRead, early, bracketsOpen, SANDBOX_PATTERN, sandboxDenyWrite, type DenyEntry } from './visibility'
+import { bothSpellings, buildAgentDeny, claudeSandboxDenyRead, early, bracketsOpen, hidesAnything, SANDBOX_PATTERN, sandboxDenyWrite, type DenyEntry } from './visibility'
 
 export type ClaudeRules = {
     /** `managedSettings.permissions.deny` */
@@ -78,6 +78,8 @@ export function claudeRules(
     const denyRead = claudeSandboxDenyRead(entries, vaultRoot, platform)
     const denyWrite = sandboxDenyWrite(entries, vaultRoot, platform, readOnly)
     const all = { deny, denyRead, denyWrite, readOnlyShell: false }
+    // no sandbox to fit, only what other vaults hide
+    if (!hidesAnything(entries)) return all
     if (platform !== 'darwin' || repeatedRulesSize([...deny.map(pathOf), ...denyRead, ...denyWrite]) <= ROOM || !repeats()) return all
 
     const reads = deny.filter(r => r.startsWith('Read('))

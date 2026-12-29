@@ -1,5 +1,5 @@
 import { test as bunTest, expect, describe } from 'bun:test'
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { makeVault } from '../../core/test/helpers'
 import { setCronEnabled } from '../../core/src/daemon'
@@ -58,6 +58,14 @@ describe('the inbox of a vault with a link in it', () => {
         const r = await runCli(['page', 'list', '--vault', vault], { channel: 'daemon' })
         expect(r.code, r.stderr).toBe(0)
         expect(JSON.parse(r.stdout).map((p: { slug: string }) => p.slug)).toEqual(['real'])
+        expect(r.stdout).not.toContain(SECRET)
+    })
+
+    test('page list leaves out a page that is a second name of a hidden note', async () => {
+        const vault = vaultWith('', { '.daemon/pages/real.md': page('real') })
+        linkSync(join(vault, 'Private/secret.md'), join(vault, '.daemon/pages/planted.md'))
+        const r = await runCli(['page', 'list', '--vault', vault], { channel: 'daemon' })
+        expect(JSON.parse(r.stdout).map((p: { slug: string }) => p.slug), r.stderr).toEqual(['real'])
         expect(r.stdout).not.toContain(SECRET)
     })
 

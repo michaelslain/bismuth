@@ -1,4 +1,5 @@
 import { test, expect } from 'bun:test'
+import { realpathSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,8 +16,9 @@ import { DEFAULT_DAEMON_IDENTITY } from '../src/daemon/persona.ts'
 import { buildCodexEnv } from '../src/daemon/codexSession.ts'
 import type { VaultContext } from '../src/lib/config.ts'
 import { ownerTokenDenyPath } from '../../core/src/ownerToken.ts'
-import { claudeSandboxDenyRead } from '../../core/src/visibility.ts'
+import { buildDenyPaths, claudeSandboxDenyRead, withOtherVaults } from '../../core/src/visibility.ts'
 import { holds, ruled } from '../../core/test/support/agentRules.ts'
+import { tempDir } from '../../core/test/tempDirs.ts'
 import {
     BISMUTH_BIN_DIR,
     HOST_CLAUDE_SESSION_VARS,
@@ -208,6 +210,26 @@ test('buildQueryOptions: a restricted vault disables Grep and Glob but keeps bis
     expect(o.disallowedTools).toEqual(['Grep', 'Glob', 'EnterWorktree'])
     const open = buildQueryOptions(ctx, undefined, undefined, { persona: 'x' }, [])
     expect(open.disallowedTools).toBeUndefined()
+})
+
+test('buildQueryOptions: a vault that hides nothing gets rules for what another vault hides, and no sandbox', async () => {
+    const prior = process.env.BISMUTH_DAEMON_DIR
+    process.env.BISMUTH_DAEMON_DIR = tempDir('others-daemon-')
+    try {
+        const root = realpathSync(tempDir('own-'))
+        const other = realpathSync(tempDir('other-'))
+        writeFileSync(join(other, 's.md'), '---\nvisibility: hidden\n---\nx')
+        writeFileSync(join(process.env.BISMUTH_DAEMON_DIR, 'vaults.json'), JSON.stringify([root, other]))
+        const denied = await withOtherVaults(await buildDenyPaths(root, 'daemon'), root, 'daemon')
+        const o = buildQueryOptions({ ...ctx, root }, undefined, undefined, { persona: 'x' }, denied)
+        const { permissions } = o.managedSettings as { permissions: { deny: string[] } }
+        expect(ruled(permissions.deny, 'Read', join(other, 's.md'))).toBe(true)
+        expect([o.sandbox, o.disallowedTools]).toEqual([undefined, undefined])
+        expect(o.hooks?.PreToolUse?.[0]?.matcher).toBe('Grep|Glob')
+    } finally {
+        if (prior === undefined) delete process.env.BISMUTH_DAEMON_DIR
+        else process.env.BISMUTH_DAEMON_DIR = prior
+    }
 })
 
 test('buildQueryOptions: a restricted vault denies the file tools the folder of owner tokens', () => {

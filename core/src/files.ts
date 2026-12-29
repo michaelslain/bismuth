@@ -47,7 +47,7 @@ import {
 } from './fileKinds'
 import { isPageState, PAGE_STATE } from './daemonPages'
 import { assertKeptKnown, isKeptOurs, isKeptUnknown } from './keptFolder'
-import { isInLinkedDaemon, isThroughLinkToProtected, isLinkToProtected, isStrayLink } from './strayLink'
+import { isLockInLinkedDaemon, isThroughLinkToProtected, isLinkToProtected, isStrayLink } from './strayLink'
 import { RefusedMove, renameGuarded, type BeforeRename } from './guardedRename'
 
 /** Resolve a vault-relative path to an absolute path, throwing if it escapes the vault root. */
@@ -673,7 +673,7 @@ export async function withFileLock<T>(
     const path = join(dirname(target), `.${basename(target)}.lock`)
     // a yes to the write the lock is for does not cover a folder of locks that leads out of the vault
     const check = { replaces: true, own: true }
-    const isTheirs = isInLinkedDaemon(root, path)
+    const isTheirs = isLockInLinkedDaemon(root, path)
     if (!isTheirs) checkOutsideWrite(path, { ...check, ahead: true })
     // where the person's own link leads, and nowhere that a link put on the way there since does
     const daemon = join(resolve(root), '.daemon')

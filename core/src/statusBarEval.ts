@@ -2,7 +2,7 @@
 import type { Row } from './bases/types'
 import { buildVaultRows } from './basesData'
 import { buildTaskRows } from './bases/tasksData'
-import { resolveSource, resolveRefPath, resolveBaseRows } from './bases/source'
+import { resolveSource, resolveRefPath, resolveBaseRows, visibleRows } from './bases/source'
 import { parseBaseFile } from './bases/parse'
 import { runView, toContext } from './bases/query'
 import { getFileAccess } from './fileAccess'
@@ -43,6 +43,8 @@ export type StatusEvalDeps = {
     vaultTasks?: (paths?: string[]) => Promise<Row[]>
     /** What no ai may read, for a `links` query's fix and reason; absent, those columns read as withheld. */
     aiDeny?: () => Promise<DenyEntry[]>
+    /** The paths kept from the agent who asks: no count holds them or their rows. Absent for the person. */
+    hidden?: (path: string) => boolean
     countFiles: () => Promise<{ files: number; folders: number; notes: number }>
     run: (command: string, every: number) => Promise<StatusRunResult>
     isTrusted: (command: string) => boolean
@@ -78,11 +80,12 @@ async function queryCount(
     deps: StatusEvalDeps,
     today: string,
 ): Promise<number> {
-    const ctx = { root: deps.root, today, vaultRows: deps.vaultRows, vaultTasks: deps.vaultTasks, aiDeny: deps.aiDeny }
+    const ctx = { root: deps.root, today, vaultRows: deps.vaultRows, vaultTasks: deps.vaultTasks, aiDeny: deps.aiDeny, hidden: deps.hidden }
     if (q.source === 'base') {
         if (!q.ref) return 0
         // what the base SHOWS (its own filters applied), not its source rows
-        const path = await resolveRefPath(deps.root, q.ref)
+        const path = await resolveRefPath(deps.root, q.ref, deps.hidden)
+        if (deps.hidden?.(path)) return 0
         const text = await (await getFileAccess()).readNote(deps.root, path)
         const { config } = parseBaseFile(text, { name: fileBasename(path), path })
         const rows = await resolveBaseRows(path, ctx)
@@ -109,8 +112,8 @@ export async function evaluateStatusBar(
 ): Promise<StatusSegment[]> {
     const today = deps.today ?? todayISO()
     const counts = once(deps.countFiles)
-    const rows = once(() => (deps.vaultRows ?? (() => buildVaultRows(deps.root)))())
-    const tasks = once(() => (deps.vaultTasks ?? (() => buildTaskRows(deps.root)))())
+    const rows = once(async () => visibleRows(await (deps.vaultRows ?? (() => buildVaultRows(deps.root)))(), deps.hidden))
+    const tasks = once(async () => (await (deps.vaultTasks ?? (() => buildTaskRows(deps.root)))()).filter(r => !deps.hidden?.(r.file.path)))
 
     const statVars = async (tokens: Set<string>): Promise<StatusVars> => {
         const vars: StatusVars = {}

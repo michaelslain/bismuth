@@ -48,7 +48,7 @@ import { recordNotifierPath } from './notifierPointer'
 import { syncOpenAtLogin } from './openAtLogin'
 import { error, withCors, type Handler, type RouteContext } from './routes/context'
 import { readDeniedIn, vaultRealRel, writeDeniedPath } from './readDenied'
-import { fileRestrictedNow, inTrash, textRestricted } from './visibility'
+import { fileRestrictedNow, hasSecondName, inTrash, isInInnerVault, textRestricted } from './visibility'
 import { folderRestricted } from './visibilityFilter'
 import { isOwnerWriteArea, normalizeVaultRel } from './writeGate'
 import { default as agentsRoutes } from './routes/agents'
@@ -495,13 +495,14 @@ export function createServer(cfg: CoreConfig) {
             const rel = normalizeVaultRel(p)
             if (vaultRealRel(cfg.vault, p) === rel && !inTrash(rel) && !/^\.daemon(\/|$)/i.test(rel)) {
                 if (await fileRestrictedNow(cfg.vault, rel, channel, read)) return true
+                if (hasSecondName(join(cfg.vault, rel)) || isInInnerVault(cfg.vault, rel)) linked.push(p)
                 continue
             }
             if (typeof read === 'string' && (await textRestricted(rel, channel, read))) return true
             if (read === true && !existsSync(join(cfg.vault, p))) return true
             linked.push(p)
         }
-        // a link, the trash and the daemon's folder take their level from other files: one new list for them all
+        // a link, a second name, a vault in this one, the trash and the daemon's folder take their level from other files: one new list for them all
         if (linked.length === 0) return false
         const now = await denyEntriesAfterRead(req)
         return linked.some(p => readDeniedIn(cfg.vault, now, p))

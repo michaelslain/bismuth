@@ -57,10 +57,22 @@ A hand edit of a note's own level, a `bismuth prop set` run, and a note moved in
 
 A folder that one of your vaults hides stays hidden from the agents of your other vaults when a link there leads to it. With `Private: hidden` in the vault `Work`, a link in the vault `Home` to `Work/Private`, to a folder in it or to one note of it is closed to the agents of `Home`, and what is made there later is closed too. The levels are the same: a `chat-only` folder is open to a chat of `Home` and closed to its daemon.
 
+An agent of `Home` that names a path in `Work` by itself, with no link, is refused too where `Work` hides it, by a rule or by the note's own `visibility`:
+
+- `bismuth` commands and `bismuth_cli` refuse it.
+- The file tools of a Claude chat and of the daemon refuse it, and so do their searches of a folder that holds a hidden note.
+- The sandbox that a vault with hidden notes of its own gives its sessions closes it to the shell and to the other chat backends.
+
+What counts as hidden there:
+
 - Bismuth knows the vaults listed in `vaults.json` in its daemon folder.
 - The trash of a vault that hides something counts as hidden. So does a folder outside both vaults that a link in a hidden folder leads to: a link to it that worked before is closed once the other vault hides that folder.
 - A link to a single file is closed as well when a file beside it with the same name before the first dot has a `visibility` that hides it, such as the drawing that a picture was exported from.
 - A note with `visibility: all` of its own is open there as well.
+- The rules of a session have to fit in one command. Where another vault hides many single files, the folders they are in are closed to the session in their place, and where even that is too much, no session starts. Hide a folder in place of single notes to keep the rest open.
+- A chat that is open takes up a changed folder rule of another vault at its next message. A `visibility` set in a single note there counts from the next chat on.
+- A vault inside another one keeps what it hides when an agent works in the outer one. While `vaults.json` cannot be read, each inner folder with a `.settings` or a `settings.yaml` of its own is closed whole.
+- A vault whose rules cannot be read is closed whole to a path that an agent of another vault names. While `vaults.json` cannot be read, no Claude chat or daemon run starts, and an agent's command that names a path outside its vault is refused.
 - While the `.settings` or a hidden folder of another vault cannot be read, every link that leads outside this vault is closed to agents, and so is any new file that a command of theirs would make outside, because nothing tells what is hidden.
 
 ## How does inheritance work?
@@ -83,6 +95,8 @@ These silent traps all fail toward more restriction:
 
 - A `visibility:` value that is not exactly `all`, `chat-only` or `hidden` (`Hidden`, a list, a number) reads as `hidden`.
 - A closed frontmatter block whose YAML does not parse, and whose text contains the word `visibility`, reads as `hidden`. A broken block that never mentions `visibility`, such as `reference: [site](https://example.com)` (a markdown link is not valid YAML), carries no rule and inherits.
+- A file with more than one name on the disk (a hard link) is as hidden under each name as under the strictest one, a name in the trash or in a hidden folder of [another vault](#what-another-vault-hides) included. While what another vault hides cannot be read, a file is hidden when this vault does not hold all of its names. To show the file, give it its own `visibility: all`.
+- A note saved as UTF-16 has its `visibility` read like any other.
 - A `.base.jsonl` file whose line 1 is not valid JSON, is not a JSON object or is longer than 64 KiB reads as `hidden`, even when the file holds no `visibility` key. So does one that opens with `---` and holds no closed frontmatter block. A base file with nothing in it, as a note with nothing in it, carries no value and inherits. A line 1 without `visibility` inherits as usual, and a `visibility` value that is not exactly `all`, `chat-only` or `hidden` reads as `hidden`.
 - A `folderVisibility` entry with another value, such as `hiden`, or a `folderVisibility` that is not a map, makes the vault unavailable to AI sessions until you fix the file.
 
@@ -249,7 +263,7 @@ Why each refused command stays refused:
 - `export` follows embeds and base sources, so a hidden note could be pulled in by an embed.
 - `chat` holds session transcripts, which have no single path to filter.
 - `folder-visibility`, `chat visibility`, `settings set` and `settings unset` rewrite the rules; a session that could clear a folder's `hidden` could read what it guarded. They are refused when the vault restricts anything for either channel, so a chat's `bismuth` commands cannot lift a `chat-only` rule that guards a folder from the daemon. A chat in a vault that hides nothing from chats runs with no sandbox, so its own shell could still edit `.settings`.
-- `settings status-bar` runs shell output and counts notes by a filter, neither of which can be filtered.
+- `settings status-bar` prints the output of shell commands, which cannot be filtered. Its counts leave hidden notes and bases out.
 - `update` rebuilds the installed app with owner-level rights.
 - `summary build` runs an AI turn over many notes and stores what it writes.
 
@@ -468,10 +482,10 @@ A file's value is stored in its frontmatter (line 1 for a `.base.jsonl` base), w
 A folder's value is stored in `.settings` under `folderVisibility`, written by `POST /folder-visibility` (`setFolderVisibility` in `core/src/settings.ts`).
 Every visibility check reads the folder and chat rules through `readVaultSettingsDoc` (`memory/src/vaultSettings.ts`): the `.settings` file, else a `.settings/settings.yaml` folder, else a vault-root `settings.yaml`, first readable wins. A vault the app has not opened since its settings moved is therefore read the same by core, the CLI and the daemon. A shape that is present but does not parse makes the vault undetermined (`readFolderVisibilityResult` in `core/src/folderVisibility.ts`), and so does one that is a link leading to nothing, as when a folder on its way is missing, to an empty file or to a folder with no settings in it (`lostSettingsLink`). A linked file that holds only comments sets nothing, and hides nothing. Bismuth writes no settings through such a link, since a new file there would say that nothing is hidden (`initializeSettings` in `core/src/settings.ts`).
 A write through those routes re-gates open chats through `invalidateChatVisibility()`, and so does a change of `folderVisibility` or `chatVisibility` that the watcher finds in `.settings` (`followRules` in `core/src/server/invalidation.ts`).
-The rules of another vault have no watcher here: before each message, `changedElsewhere` (`core/src/visibility.ts`) asks again about the places outside that the chat's list was made from, and the remembered lists for requests and recall ask the same.
+The rules of another vault have no watcher here: before each message, `changedElsewhere` (`core/src/visibility.ts`) compares the folder rules of the other vaults and asks again about the places outside that the chat's list was made from, and the remembered lists for requests and recall ask the same.
 A folder's move carries its rules in `moveEntrySynced` (`core/src/gcal/moveSynced.ts`) through `carryFolderRules` (`core/src/movedFolderRules.ts`): the rules are written under the new path before the folder moves and taken off the old path after it, so a crash between the two leaves the folder hidden. A rule already under the new path belongs to a deleted folder, and it never loosens what moves in: the stricter level stays. A rule that cannot be written stops the move with `409 RULE_NOT_MOVED`; an icon or a property set that cannot be written stays on the old path. `POST /move` and `POST /restore` refuse an agent's request for a folder that holds a rule hiding it from that channel, an empty folder included.
 `GET /tree` stamps each entry with its resolved `visibility` and its `ownVisibility`; the sidebar badge and the enforcement gate call the same resolver, so the badge cannot disagree with what is enforced.
-Memory notes under `.daemon/memory` carry their own `visibility` field (`memory/src/graph.ts`), have no folder cascade, and are gated by that field alone.
+Memory notes under `.daemon/memory` carry their own `visibility` field (`memory/src/graph.ts`), have no folder cascade, and are gated by that field alone. A second name of a hidden file is the exception: `loadShownMemory` (`core/src/shownMemory.ts`) leaves it out.
 
 `buildDenyPaths(root, channel)` resolves every file's level and returns the restricted subset as `DenyEntry` objects (`rel`, `abs`, and `aliases` for other absolute spellings).
 Entries are per file, so an explicit `all` inside a hidden folder is honoured by emitting no entry.
@@ -553,7 +567,10 @@ A per-backend lock is useless beside an open window. These surfaces leak on ever
   A file link in a hidden folder does not hide the visible file of the vault it leads to.
   A file outside the vault is as hidden as the strictest path that leads to it: a visible link beside a hidden one does not open it, because an agent can make such a link. A hidden link in the trash still counts, until the trash is emptied. To show the file, give it its own `visibility: all`.
   A place outside that [another vault hides](#what-another-vault-hides) is taken as if a rule of this vault hid the linked folder (`hiddenElsewhere` in `core/src/visibility.ts`, `otherVaultsCheck` in `core/src/strayLink.ts`), a linked `.daemon/memory` included. What a link deep in a hidden folder of the other vault leads to is remembered for a few seconds. The folders that the walk passes by, `.git`, a `.settings` below the top, `.daemon/logs/runs` and `.daemon/state`, are looked through for links that lead outside alone. A folder in them that you own and that cannot be opened makes the vault undetermined, as an ordinary folder does. A folder of another user that can be passed through and not listed is closed by itself, and so are `.daemon/logs/runs` and `.daemon/state` when they cannot be opened. A link there to a folder that holds the vault too, such as the root of the disk, is not looked through: all that other vaults hide is closed where it is.
+  A path with no link to it is the business of `withOtherVaults`, which gives a session's list the lists of the other vaults without making entries of them, and folds many paths into the folders they are in: counts, the refusal of a backend and the sandbox go by what the vault itself hides. For a command it is `hiddenByOtherVault` in `core/src/visibilityCliGate.ts`.
   `readDeniedPath` (`core/src/readDenied.ts`) also checks each read as the file system resolves it, on every platform, which covers a link made after the rules were read.
+- Hard links.
+  The walk notes the device and inode number of each file with more than one name, and `applyFileNames` (`core/src/visibility.ts`) gives all names the strictest level. Names it did not find are looked for among all that the other vaults hide (`hiddenFilesOfOthers`, remembered for a few seconds). The app's server takes a file with a second name (`hasSecondName`) from a list made after the read.
 - MCP tool coverage.
   The MCP `bismuth_cli` tool and the raw CLI share one gate.
   Every spawner sets `BISMUTH_MCP_CHANNEL`, and an unset value defaults to `daemon`.
@@ -614,6 +631,7 @@ For a restricted vault, `spawnChatQuery` in `core/src/chat/spawn.ts` and `buildQ
   - A chat may also write Claude Code's plans and its notes on the project (`plans` and `projects/<vault>/memory` in the Claude Code config folder, or the folder `autoMemoryDirectory` names), and nothing else there.
   - A chat in the mode that asks before each write asks about these writes too, even after an "always allow". In every other mode they are refused.
 - `hooks.PreToolUse` (chat and daemon, `worktreeRefusal`): no agent is started with `isolation: "worktree"`, in the call or in the agent's own file. `hooks.WorktreeCreate` refuses the worktrees no tool call shows, those that a workflow asks for. A `WorktreeCreate` hook in your own Claude Code settings, or in a plugin that is on, would make its worktree all the same, so with one there no workflow starts (`core/src/claudeWorktrees.ts`).
+- `managedSettings` and a `PreToolUse` check of `Grep` and `Glob` (`guardSearches` in `core/src/agentWriteGuard.ts`) keep a session from what another vault on this computer hides, also when its own vault hides nothing.
 - `sandbox.failIfUnavailable`: `true` whenever anything is restricted, so a sandbox that cannot start refuses the session instead of running it unprotected. An unrestricted vault omits the whole sandbox block.
 - `sandbox.allowUnsandboxedCommands: false`: the model cannot switch its sandbox off with the Bash tool's `dangerouslyDisableSandbox` parameter.
 - `disallowedTools` (`TOOLS_OFF_WHEN_HIDING`): `Grep`, `Glob` and `EnterWorktree`, set only when the vault restricts at least one note. An unrestricted vault disallows nothing. `bismuth_cli` is never disallowed.

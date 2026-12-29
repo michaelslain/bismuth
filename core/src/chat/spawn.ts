@@ -17,7 +17,7 @@ import { claudeHoldsFolders, closedByClaudeSettings, type SettingSource } from '
 import { chatWriteReach, holdHidden } from '../agentWriteReach'
 import { claudeRules, READ_ONLY_SHELL_NOTE, type ClaudeRules } from '../claudeRules'
 import { skillsAtStart, skillsFromElsewhere } from '../sessionSkills'
-import { guardWrites, refusalFor, type SessionHooks } from '../agentWriteGuard'
+import { guardSearches, guardWrites, refusalFor, type SessionHooks } from '../agentWriteGuard'
 import {
     sessionAllowWrite,
     TOOLS_OFF_WHEN_HIDING,
@@ -216,7 +216,7 @@ export function spawnChatQuery(
     const disallowedTools = hidesAnything(denyEntries) ? [...TOOLS_OFF_WHEN_HIDING] : []
     // The sandbox holds the shell alone. The file tools are held to the same places here, and no agent is
     // started in a worktree. In the one mode that asks before a write, the person decides about each.
-    const guard: SessionHooks = reach ? guardWrites(reach, {}, mode => mode === 'default') : {}
+    const guard: SessionHooks = reach ? guardWrites(reach, {}, mode => mode === 'default') : rules.deny.length > 0 ? guardSearches(denyEntries) : {}
     // Only a sandboxed shell needs it: an open one reads the run registry like any other CLI call.
     const held = turnHold(session.cwd) !== undefined
     const appAccess = hidesAnything(denyEntries) && !held
@@ -365,13 +365,10 @@ export function spawnChatQuery(
                 // sandbox itself is now built by buildChatSandboxOption (Task 9), which additionally sets
                 // `allowUnsandboxedCommands: false` — see its doc comment for why (stops the model turning
                 // its own sandbox off via the Bash tool's `dangerouslyDisableSandbox` parameter).
+                // A vault that hides nothing itself still gets the rules for what other vaults hide.
+                ...(rules.deny.length > 0 ? { managedSettings: { permissions: { deny: rules.deny } } } : {}),
                 ...(hidesAnything(denyEntries)
                     ? {
-                          managedSettings: {
-                              permissions: {
-                                  deny: rules.deny,
-                              },
-                          },
                           ...(held
                               ? {}
                               : {
@@ -550,7 +547,7 @@ export function spawnChatQuery(
                               ],
                           },
                       }
-                    : hidesAnything(denyEntries)
+                    : rules.deny.length > 0
                       ? { hooks: guard }
                       : {}),
                 disallowedTools,

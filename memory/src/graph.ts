@@ -4,6 +4,7 @@ import { toPosix } from './posixPath'
 import { mkdir as fsMkdir, stat, unlink } from 'fs/promises'
 import { todayISO } from './dates'
 import { readPlainBytes, readPlainBytesSync } from './plainFile'
+import { decodeText } from './textDecode'
 import { replaceFile } from './replaceFile'
 
 // The memory dir is always supplied explicitly: the daemon passes the active vault's
@@ -500,18 +501,8 @@ export async function readNote(
     return parseNoteBytes(toPosix(relative(dir, path)).replace(/\.md$/, ''), readPlainBytesSync(path))
 }
 
-/** The text of a note's bytes, without the mark some programs start a file with, which would hide the frontmatter
- *  behind it: UTF-8, or UTF-16 in either byte order where the mark says so. */
-function textOf(bytes: Buffer): string {
-    const mark = bytes.length >= 2 ? bytes.readUInt16BE(0) : 0
-    if (mark === 0xfffe) return bytes.toString('utf16le', 2)
-    // a cut off last byte is no letter, and `swap16` takes whole ones alone
-    if (mark === 0xfeff) return Buffer.from(bytes.subarray(2, bytes.length - (bytes.length % 2))).swap16().toString('utf16le')
-    return bytes.toString('utf8').replace(/^\uFEFF/, '')
-}
-
 /** The note `name`, folder-prefixed, as the bytes of its file say. */
-export const parseNoteBytes = (name: string, bytes: Buffer): MemoryNote => parseNoteFile(name, textOf(bytes))
+export const parseNoteBytes = (name: string, bytes: Buffer): MemoryNote => parseNoteFile(name, decodeText(bytes))
 
 const isFileAt = (path: string): Promise<boolean> => stat(path).then(at => at.isFile(), () => false)
 
@@ -561,7 +552,7 @@ export async function writeNote(
     await ensureDir(dir)
     const ref = resolveRef(name, folder)
     const path = notePath(dir, ref.name, ref.folder)
-    const old = await readPlainBytes(path).then(textOf, e => {
+    const old = await readPlainBytes(path).then(decodeText, e => {
         if ((e as NodeJS.ErrnoException).code === 'ENOENT') return ''
         throw e
     })

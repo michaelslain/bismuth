@@ -20,10 +20,12 @@ import {
     hiddenCounts,
     hidesAnything,
     isVisibleToChannel,
+    otherVaultsOf,
     realOr,
     resolveDenyPlan,
     vaultWriteProtectedPaths,
     visibilityRefusalMessage,
+    withOtherVaults,
     type AgentEnv,
     type DenyEntry,
     type VisibilityChannel,
@@ -271,7 +273,9 @@ export async function resolveConfinement(
                         "Bismuth couldn't read this vault's visibility settings, so this chat wasn't started rather " +
                         `than risk running without them (${plan.reason}). Check the vault's \`.settings\` file, then try again.`,
                 }
-            if (hidesAnything(plan.entries)) plans.push({ vault, entries: plan.entries })
+            if (!hidesAnything(plan.entries)) continue
+            // its sandbox closes what the other vaults here hide too. A held turn has the lists of its vaults
+            plans.push({ vault, entries: vault === cwd ? await withOtherVaults(plan.entries, vault, channel) : plan.entries })
         }
         if (plans.length === 0) return { kind: 'open' }
         const { notes, chats } = hiddenCounts(plans.flatMap(p => p.entries))
@@ -303,11 +307,11 @@ export async function resolveConfinement(
         }
         if (gate === 'native' && backendId === 'codex') {
             // Codex holds no rule below such a folder, whatever its version (codexRules covers a file name).
-            const globbed = [cwd, ...plans.map(p => p.vault)].find(p => CODEX_GLOB.test(p))
+            const globbed = [cwd, ...plans.flatMap(p => [p.vault, ...otherVaultsOf(p.entries)])].find(p => CODEX_GLOB.test(p))
             if (globbed)
                 return refuse(
-                    "Codex can't keep them hidden when the vault's folder path contains [, ], * or ?. " +
-                        `This vault is at ${globbed}: rename that folder, or use another agent`,
+                    "Codex can't keep them hidden when a vault's folder path contains [, ], * or ?. " +
+                        `One is at ${globbed}: rename that folder, or use another agent`,
                 )
             // Codex's own sandbox writes only inside the vault and opens no socket or port, so of the
             // rules about other programs it needs just the files it could read a password from.
