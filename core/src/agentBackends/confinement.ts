@@ -156,6 +156,14 @@ function prove(id: string, paths: string[]): void {
 /** Well under macOS's 1 MiB limit on a command line plus its environment. */
 const CODEX_ARGS_MAX = 500_000
 
+/** The longest one argument of a program may be on Linux, its closing byte included (MAX_ARG_STRLEN). The rules are
+ *  one argument, and codex hands them on to its own sandbox as one, so no way of passing them gets past it. */
+const LINUX_ARG_MAX = 131_072
+
+/** Whether codex can be given these `args` at all. */
+export const codexRulesFit = (args: string[], platform: NodeJS.Platform = process.platform): boolean =>
+    args.join('').length <= CODEX_ARGS_MAX && (platform !== 'linux' || args.every(a => Buffer.byteLength(a) < LINUX_ARG_MAX))
+
 /** Above this many paths, a codex sandbox that does not start is taken to be out of room for them. */
 const CODEX_MANY = 200
 
@@ -316,8 +324,8 @@ export async function resolveConfinement(
             // Codex's own sandbox writes only inside the vault and opens no socket or port, so of the
             // rules about other programs it needs just the files it could read a password from.
             const args = codexConfinementArgs([...denyPaths, ...secrets], vaultWriteProtectedPaths(cwd))
-            if (args.join('').length > CODEX_ARGS_MAX)
-                return refuse('it hides more files than Codex can be told about at once')
+            if (!codexRulesFit(args))
+                return refuse(`it hides more files than Codex can be told about at once (${denyPaths.length} hidden files and folders). Hide whole folders instead of single files, or use another agent`)
             const key = `codex:${createHash('sha256').update(args.join('\0')).digest('hex').slice(0, 16)}`
             const wrap = (a: string[]) => [
                 bin, 'sandbox', '--permission-profile', 'bismuth', ...args, '--cd', cwd, '--', ...a,

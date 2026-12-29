@@ -50,6 +50,19 @@ export function refuseFileInTheWay(dir: string, code = 'ENOTDIR'): void {
     }
 }
 
+/** `e`, or, for a system error met because a file is where one of the folders on its path would be, the words that name
+ *  that file. A read or write of a note whose folder became a file ends this way. */
+export function namedFileInTheWay(e: unknown): unknown {
+    const { code, path } = e as NodeJS.ErrnoException
+    if (code !== 'ENOTDIR' || typeof path !== 'string') return e
+    try {
+        refuseFileInTheWay(dirname(path), code)
+        return e
+    } catch (named) {
+        return named
+    }
+}
+
 /** Makes the folder at the real place `dir`, and those above it that are missing. `moved` gives the error for a folder on
  *  the way that is another by now; nothing is made in that one. */
 export function makeHeld(dir: string, moved: () => Error): void {

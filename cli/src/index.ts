@@ -3,6 +3,7 @@
 // phrase "task toggle", then a one-word command "graph"). Each group is a thin wrapper over
 // `@bismuth/core` functions — no running server required for the file-based commands (the app's
 // vault watcher picks up writes live).
+import { namedFileInTheWay } from '../../core/src/heldFolder'
 import { registry, resolveCommand } from './registry'
 import { guardLinkedWrites } from '../../core/src/linkedWrite'
 import { guardOutsideWrites } from '../../core/src/outsideWrite'
@@ -144,7 +145,8 @@ try {
     const run = () => registry[cmdKey].run(rest)
     await (agent && cmdKey !== 'serve' ? runAsking(argv, cmdKey, agent, run) : run())
     if (!process.exitCode) done?.()
-} catch (e) {
+} catch (thrown) {
+    const e = namedFileInTheWay(thrown)
     console.error(`error: ${e instanceof Error ? e.message : String(e)}`)
     process.exit(1)
 }

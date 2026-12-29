@@ -26,6 +26,7 @@ import { AGENT_PROTECTED_PATHS, VAULT_WRITE_PROTECTED_PATHS } from '../../src/vi
 import { BACKENDS } from '../../src/agentBackends/catalog'
 import {
     codexConfinementArgs,
+    codexRulesFit,
     confineArgv,
     confinementKey,
     resolveConfinement,
@@ -309,6 +310,24 @@ describe('codexConfinementArgs', () => {
 
     test('is the same for the same set in any order', () => {
         expect(codexConfinementArgs(['/b', '/a', '/b'])).toEqual(codexConfinementArgs(['/a', '/b']))
+    })
+})
+
+describe('codexRulesFit', () => {
+    const rules = (files: number) => codexConfinementArgs(Array.from({ length: files }, (_, i) => `/vault/notes/hidden-${i}.md`))
+
+    test('on linux one argument takes under 128 KiB, so longer rules are refused before codex is started', () => {
+        expect(codexRulesFit(rules(1_000), 'linux')).toBe(true)
+        expect(codexRulesFit(rules(5_000), 'linux')).toBe(false)
+        expect(codexRulesFit(['x'.repeat(131_071)], 'linux')).toBe(true)
+        expect(codexRulesFit(['x'.repeat(131_072)], 'linux')).toBe(false)
+        // bytes, not characters
+        expect(codexRulesFit(['é'.repeat(70_000)], 'linux')).toBe(false)
+    })
+
+    test('macOS has no limit on one argument, only on all of them', () => {
+        expect(codexRulesFit(rules(5_000), 'darwin')).toBe(true)
+        expect(codexRulesFit(rules(20_000), 'darwin')).toBe(false)
     })
 })
 

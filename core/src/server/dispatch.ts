@@ -2,6 +2,7 @@
 
 import { AppError } from '../error'
 import { recordServerError } from '../appErrors'
+import { namedFileInTheWay } from '../heldFolder'
 import { error, withCors, type Handler } from '../routes/context'
 import type { CoreConfig } from '../server'
 
@@ -34,7 +35,8 @@ export async function dispatchRoute(
             })
         }
         return withCors(res, req)
-    } catch (e) {
+    } catch (thrown) {
+        const e = namedFileInTheWay(thrown)
         const err =
             e instanceof AppError
                 ? e

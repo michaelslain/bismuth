@@ -28,6 +28,7 @@ import {
     setProcessEnabled,
     runCron,
     createCron,
+    createCronFromTemplate,
     createProcess,
     deleteCron,
     deleteProcess,
@@ -612,6 +613,17 @@ test('createCron caps an extremely long name to a ≤100-char slug without throw
     const result = createCron(longName, home)
     expect(result.file.length).toBeLessThanOrEqual(100)
     expect(existsSync(join(home, 'crons', `${result.file}.md`))).toBe(true)
+})
+
+test('a new cron where a file sits at .daemon/crons says so, and leaves the file alone', () => {
+    const vault = tempDir('vault-crons-file-')
+    const home = join(vault, '.daemon')
+    mkdirSync(home)
+    writeFileSync(join(home, 'crons'), 'mine')
+    const words = 'a folder is needed where the file "crons" is. rename or move the file, or choose another folder'
+    expect(() => createCron('Answer Emails', home)).toThrowError(words)
+    expect(() => createCronFromTemplate('sort-notes', home)).toThrowError(words)
+    expect(readFileSync(join(home, 'crons'), 'utf8')).toBe('mine')
 })
 
 test('createCron creating the same name twice throws a 409 EEXIST on the second call', () => {

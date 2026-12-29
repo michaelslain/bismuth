@@ -10,6 +10,7 @@ import { allowCommand, isAllowedPlace, ledTo, mayDaemonWriteIn } from './daemonF
 import { assertNoHiddenNote } from './definitionFiles'
 import { AppError } from './error'
 import { fullAutoOf } from './fullAuto'
+import { refuseFileInTheWay } from './heldFolder'
 import { assertKeptKnown, makeKeptFolder, unknownFolder } from './keptFolder'
 import { checkOutsideWrite, movedMeanwhile, worksForAgent, type CheckOptions } from './outsideWrite'
 import { readHere, standIn } from './standIn'
@@ -180,6 +181,8 @@ export function makeInOwnCrons(daemonDir: string, name: string, work: (crons: Cr
     const file = join(home, 'crons', name)
     assertOwnCrons(home)
     checkOutsideWrite(file, { ...KEEPS, replaces: true, ahead: true, ...(isInVault(home) && { vault: dirname(home) }) })
+    // a file at `.daemon` or `.daemon/crons` is named, not taken for a folder that moved
+    refuseFileInTheWay(dirname(file))
     if (isInVault(home)) makeKeptFolder(dirname(home), CRONS, name)
     else makeFolderFor(file, { ...KEEPS, replaces: true })
     if (!inOwnCrons(home, work)) throw movedMeanwhile(file)
