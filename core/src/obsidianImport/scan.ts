@@ -112,6 +112,6 @@ export function scanUnconverted(files: VaultText, ctx: ImportContext): ReportIte
 
     for (const id of ctx.config.plugins)
         if (!HANDLED_PLUGINS.has(id))
-            push('decide', 'plugins', '', `plugin ${id}: its syntax and data were left as is`)
+            push('decide', 'plugins', '', `plugin ${JSON.stringify(id)}: its syntax and data were left as is; if you miss what it did, ask the chat to make a Bismuth mod for it`)
     return items
 }

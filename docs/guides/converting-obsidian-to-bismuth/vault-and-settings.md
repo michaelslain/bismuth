@@ -22,9 +22,10 @@ A Bismuth vault is any existing folder. `.settings` (hidden YAML at the vault ro
 | math macros file (a LaTeX preamble) | `editor.mathMacros`, one string of `\newcommand`/`\def`; not mapped by the command |
 | `templates.json` `folder` | `templates.folder` (default `Templates`) |
 | `daily-notes.json` `folder`, `format`, `template` | `dailyNotes:` list item `{id, label, icon, folder, fileName, template}` |
-| `appearance.json` theme, fonts, accent colour | not mapped; Bismuth keeps its own theme (`docs/settings/themes.md`) |
+| `appearance.json` theme (`cssTheme`), light or dark (`theme`), fonts, accent colour | not mapped; [rebuilt as a custom theme](../custom-themes.md#start-from-an-obsidian-theme) when the user asks |
 | `hotkeys.json` | not mapped; `keybindings:` is a different schema (`docs/settings/keybindings.md`) |
-| plugin config, CSS snippets, community themes | nothing carries over |
+| CSS snippets | not mapped; their colours can go in the same custom theme |
+| community plugins and their config | not mapped; the part the user misses can be [rebuilt as a mod](../mods.md#start-from-an-obsidian-plugin) |
 
 Embeds resolve by file name anywhere in the vault, so `attachments.folder` decides only where new files land. Existing `![[x.png]]` embeds keep working.
 
@@ -50,7 +51,7 @@ The command copies every file in the source except the top-level `.obsidian/`, `
 | Section | Item |
 |---|---|
 | Converted | one line per written setting, and one per folder icon |
-| Lossy | file creation dates (they are the import time), `attachmentFolderPath "./sub"`, `userIgnoreFilters`, `newFileLocation`, `useMarkdownLinks`, `alwaysUpdateLinks`, `appearance.json`, CSS snippets, `hotkeys.json`, a daily-note format whose tokens Bismuth lacks or that has slashes, and a folder icon Bismuth cannot show |
+| Lossy | file creation dates (they are the import time), `attachmentFolderPath "./sub"`, `userIgnoreFilters`, `newFileLocation`, `useMarkdownLinks`, `alwaysUpdateLinks`, the look (the Obsidian theme by name, its light or dark side, the accent colour and fonts the user set), CSS snippets, `hotkeys.json`, a daily-note format whose tokens Bismuth lacks or that has slashes, and a folder icon Bismuth cannot show |
 | Defaults taken | `no .obsidian folder: settings defaults apply`, and the source's `.git` history not copied |
 | Needs a decision | each symbolic link, as `symbolic link not copied; copy what it points to into the vault by hand: "<path>"` |
 
@@ -68,7 +69,8 @@ Only symbolic links land under Needs a decision.
   ```
 - **A daily-note format that fell back to `{{date}}` or was flattened**: the template vocabulary is in `docs/templates/syntax.md`. Choose a `fileName` from it with the user and set `dailyNotes`.
 - **A folder icon the command could not map**: set one with `bismuth folder-icon "Projects" Folder --vault "$OUT"`.
-- **Hotkeys, CSS snippets, themes**: tell the user; none carries over.
+- **The Obsidian theme and CSS snippets**: name the theme to the user and offer to rebuild its look. On their yes, follow [Start from an Obsidian theme](../custom-themes.md#start-from-an-obsidian-theme). Its CSS is in the source vault, not the new one, at `.obsidian/themes/<name>/theme.css`; snippets are in `.obsidian/snippets/`.
+- **Hotkeys**: tell the user; none carries over.
 - **File creation dates**: tell the user; Bismuth has no way to set them.
 
 ## Validate

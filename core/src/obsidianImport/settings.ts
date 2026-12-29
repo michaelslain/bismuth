@@ -58,6 +58,38 @@ function bismuthIcon(name: string): string | null {
     return null
 }
 
+const SIDES = new Map([
+    ['obsidian', 'dark'],
+    ['moonstone', 'light'],
+    ['system', 'light or dark by the system'],
+])
+
+/** What appearance.json sets, in words (`theme "Minimal", dark, accent colour "#7c3aed"`), or null
+ *  when it names no theme, accent or font: there is nothing to rebuild then. Values are the source's
+ *  own text, so each is quoted on one line and cut short. */
+function describeLook(appearance: Record<string, unknown>): string | null {
+    const text = (key: string) => {
+        const v = appearance[key]
+        const line = isString(v) ? v.replace(/[\s\x85]+/g, ' ').trim() : ''
+        return line ? JSON.stringify(line.slice(0, 80)) : null
+    }
+    const name = text('cssTheme')
+    const side = isString(appearance.theme) ? SIDES.get(appearance.theme) : undefined
+    const details = (
+        [
+            ['accent colour', 'accentColor'],
+            ['interface font', 'interfaceFontFamily'],
+            ['text font', 'textFontFamily'],
+            ['monospace font', 'monospaceFontFamily'],
+        ] as const
+    ).flatMap(([label, key]) => {
+        const value = text(key)
+        return value ? [`${label} ${value}`] : []
+    })
+    if (!name && details.length === 0) return null
+    return [name ? `theme ${name}` : "Obsidian's default theme", ...(side ? [side] : []), ...details].join(', ')
+}
+
 export function mapSettings(config: ObsidianConfig): MappedSettings {
     const settings: MappedSetting[] = []
     const folderIcons: MappedFolderIcon[] = []
@@ -167,10 +199,13 @@ export function mapSettings(config: ObsidianConfig): MappedSettings {
 
     if (config.appearance) {
         const file = '.obsidian/appearance.json'
-        add('lossy', file, 'appearance.json (theme, fonts, accent colour) is not mapped: Bismuth keeps its own theme')
+        const look = describeLook(config.appearance)
+        if (look) add('lossy', file, `not brought over: ${look}; ask the chat to rebuild it as a Bismuth theme`)
+        else if (config.appearance.theme === 'moonstone')
+            add('lossy', file, 'light mode is not brought over: set appearance.theme to paper for a light app')
         const snippets = config.appearance.enabledCssSnippets
         if (Array.isArray(snippets) && snippets.length > 0) {
-            add('lossy', file, `CSS snippets ${JSON.stringify(snippets)} do not carry over`)
+            add('lossy', file, `CSS snippets ${JSON.stringify(snippets)} do not carry over: ask the chat to put their colours in a Bismuth theme`)
         }
     }
 

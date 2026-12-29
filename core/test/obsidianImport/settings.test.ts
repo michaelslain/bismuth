@@ -176,6 +176,25 @@ describe('mapSettings', () => {
         expect(r.items.every(i => i.section === 'lossy')).toBe(true)
         expect(r.items.length).toBe(6)
     })
+
+    test('the look is named and handed to the chat', () => {
+        const detail = (appearance: Record<string, unknown>) =>
+            mapSettings(cfg({ appearance })).items.map(i => i.detail)
+        expect(detail({ cssTheme: 'Minimal', theme: 'obsidian', accentColor: '#7c3aed', textFontFamily: 'Inter' })).toEqual([
+            'not brought over: theme "Minimal", dark, accent colour "#7c3aed", text font "Inter"; ask the chat to rebuild it as a Bismuth theme',
+        ])
+        expect(detail({ cssTheme: '', theme: 'moonstone', accentColor: '#ff0000' })).toEqual([
+            "not brought over: Obsidian's default theme, light, accent colour \"#ff0000\"; ask the chat to rebuild it as a Bismuth theme",
+        ])
+        expect(detail({ cssTheme: '', accentColor: '', theme: 'toString' })).toEqual([])
+        expect(detail({ cssTheme: '', theme: 'moonstone' })).toEqual([
+            'light mode is not brought over: set appearance.theme to paper for a light app',
+        ])
+        expect(detail({ cssTheme: '', theme: 'obsidian' })).toEqual([])
+        const odd = detail({ cssTheme: 'a\n# b\u2028c\x85' + 'd'.repeat(5000) })[0]
+        expect(odd).toContain('theme "a # b c ddd')
+        expect(odd.length).toBeLessThan(200)
+    })
 })
 
 test('FORMAT_TOKENS equals the token list in core/src/templates.ts', () => {

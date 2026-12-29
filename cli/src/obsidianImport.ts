@@ -256,7 +256,7 @@ export async function importObsidian(
     if (existsSync(join(src, '.obsidian', 'hotkeys.json')))
         push('lossy', 'settings', '.obsidian/hotkeys.json', 'hotkeys.json: no automatic mapping to keybindings')
     for (const f of snippets)
-        push('lossy', 'settings', `.obsidian/snippets/${f}`, 'css snippet is not imported, port its rules to a theme by hand')
+        push('lossy', 'settings', `.obsidian/snippets/${f}`, 'css snippet is not imported: ask the chat to put its colours in a Bismuth theme')
 
     // converters
     for (const step of [

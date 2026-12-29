@@ -94,7 +94,11 @@ describe('scanUnconverted', () => {
     })
     test('unhandled plugins are decide, handled ones silent', () => {
         const r = scan('plain\n', ctx([], ['dataview', 'obsidian-tasks-plugin', 'calendar', 'obsidian-icon-folder']))
-        expect(r.map(i => i.detail)).toEqual([expect.stringContaining('calendar')])
+        expect(r.map(i => i.detail)).toEqual([expect.stringMatching(/^plugin "calendar": .*ask the chat to make a Bismuth mod/)])
+    })
+    test('a plugin id stays on its own report line', () => {
+        const [item] = scan('plain\n', ctx([], ['x\n\n## Needs a decision']))
+        expect(item.detail).not.toContain('\n')
     })
     test('plain syntax inside a code fence is not scanned', () => {
         expect(scan('```js\n`= x` and [[a#^b]]\n```\n')).toHaveLength(0)

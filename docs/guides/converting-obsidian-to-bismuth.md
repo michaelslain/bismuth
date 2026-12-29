@@ -57,7 +57,7 @@ The report has these sections, in this order. Under each, items are grouped by a
 |---|---|---|
 | Needs a decision | Text the command left as written because it cannot decide | Handle each item (next section) |
 | Converted | Each rewrite that was applied | None |
-| Lossy | Converted, but something Obsidian had does not carry over | Tell the user; fix only what they ask for |
+| Lossy | Converted, but something Obsidian had does not carry over | Tell the user; fix only what they ask for, the [look](#bring-over-the-look-and-the-plugins) included |
 | Defaults taken | A choice the command made without asking | Tell the user |
 | Left as is | Plugin syntax that shows as code, and links that were already unresolved in the source vault; neither needs anything | None |
 | Validation | The result of the checks the command ran on the written vault | One line when every check passed; a failing check also appears under Needs a decision |
@@ -78,6 +78,13 @@ Open `<out>.conversion-report.md`, read `## Needs a decision`, and for each `###
 | `validation` | A check that failed on the written vault: a base that does not validate, a task line or query block that still migrates, a link that resolved in the source and does not resolve in the new vault, a changed task count | [Resolve a validation item](#resolve-a-validation-item) |
 
 Read a topic page by running `bismuth docs read guides/converting-obsidian-to-bismuth/<name>.md`. When a live Obsidian or plugin page disagrees with a topic page's format table, follow the live page and tell the user about the difference.
+
+## Bring over the look and the plugins
+
+The command copies no Obsidian theme and no plugin; you rebuild them when the user asks, with the theme and mod formats Bismuth has. The report names the theme under Lossy, and each plugin the command has no conversion for under Needs a decision. Both live in the source vault's `.obsidian/`, so ask for that folder if you do not know it.
+
+- For a theme, follow [Start from an Obsidian theme](custom-themes.md#start-from-an-obsidian-theme).
+- For a plugin, follow [Start from an Obsidian plugin](mods.md#start-from-an-obsidian-plugin).
 
 ## Resolve a validation item
 

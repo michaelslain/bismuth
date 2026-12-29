@@ -45,7 +45,7 @@ Never delete plugin syntax. Each item quotes the first line of what it found.
 - **`dataview query is not live in Bismuth`**: the text stays as an ordinary code block. Offer the user a ` ```query ` block (`docs/bases/query-block.md`) only when the query is a plain list of notes; otherwise leave it.
 - **`dataviewjs block does not run in Bismuth`** and **`inline dataview expression`**: no translation exists. Leave the text and tell the user which notes stop being live.
 - **`templater code is not expanded`**: a note outside the templates folder holds Templater code Obsidian expanded and Bismuth shows raw. Replace it with the text it produced, or tell the user which notes hold it.
-- **`plugin <id>: its syntax and data were left as is`**: tell the user that the plugin's syntax and data stay in the notes and do nothing in Bismuth.
+- **`plugin "<id>": its syntax and data were left as is`**: tell the user that the plugin's syntax and data stay in the notes and do nothing in Bismuth. Name all the plugins in one message and ask which ones they miss; make nothing before they answer. For each one they name, follow [Start from an Obsidian plugin](../mods.md#start-from-an-obsidian-plugin).
 
 ## Lossy
 
