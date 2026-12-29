@@ -127,7 +127,10 @@ export function createDenyEntries(deps: {
 
         const cached = denyPathsMemo.get(channel)
         // no version of this vault goes up with the rules of another one
-        if (cached && !changedElsewhere(await cached)) return cached
+        const isOther = cached !== undefined && (await changedElsewhere(await cached))
+        // a write in this vault may have come while that was looked at
+        if (denyPathsMemoVersion !== deps.version()) return denyEntriesForRequest(req)
+        if (cached && !isOther && denyPathsMemo.get(channel) === cached) return cached
         // another request may have started a new walk meanwhile
         const newer = denyPathsMemo.get(channel)
         if (newer && newer !== cached) return newer

@@ -43,7 +43,7 @@ async function closedCheck(vault: string, channel: VisibilityChannel, real: stri
     const rules = Object.entries(read.map).map(([folder, level]) => [folder, level, leadsTo(join(vault, folder))])
     const basis = JSON.stringify([real, rules, notes.map(n => [n.note.name, ...Object.values(n.version)])])
     const last = closedChecks.get(key)
-    if (last && last.basis === basis && Date.now() < last.until && !changedElsewhere(await last.list)) return last.check
+    if (last && last.basis === basis && Date.now() < last.until && !(await changedElsewhere(await last.list))) return last.check
     const list = buildDenyPaths(vault, channel)
     const check = closedPlaceCheck(vault, channel, () => list)
     closedChecks.set(key, { basis, until: Date.now() + REMEMBER_MS, list, check })

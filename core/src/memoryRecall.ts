@@ -1030,7 +1030,10 @@ const denyPlanFor = async (vault: string, ch: 'chat' | 'daemon'): Promise<DenyPl
     if (hit && Date.now() - hit.at < 30_000) {
         const plan = await hit.p
         // the watcher tells of this vault alone
-        if (!plan.determined || !changedElsewhere(plan.entries)) return plan
+        const isOther = plan.determined && (await changedElsewhere(plan.entries))
+        // a write in this vault may have come while that was looked at
+        if (denyPlans.get(k) !== hit) return denyPlanFor(vault, ch)
+        if (!isOther) return plan
     }
     const p = resolveDenyPlan(vault, ch)
     denyPlans.set(k, { at: Date.now(), p })

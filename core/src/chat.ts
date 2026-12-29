@@ -249,7 +249,14 @@ export async function sendMessage(
     // session would keep reading a since-hidden file. Resumes the same conversation, so history
     // survives. Messages sent while it respawns wait for the new query, in order.
     // The rules of another vault count for what this one links to, and nothing here is told of a change of those.
-    if (changedElsewhere(session.deniedEntries)) session.visibilityDirty = true
+    // Each message asks after the one before it, so they stay in order.
+    const looked = (session.lookedElsewhere ?? Promise.resolve()).then(async () => {
+        // the list of a new query is a new one
+        await session.respawning?.catch(() => {})
+        if (await changedElsewhere(session.deniedEntries)) session.visibilityDirty = true
+    })
+    session.lookedElsewhere = looked
+    await looked
     while (session.visibilityDirty || session.respawning)
         await respawnSession(session)
     // Closed or ended while it waited: the frame that said so has gone out.

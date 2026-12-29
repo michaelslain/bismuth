@@ -159,6 +159,8 @@ export interface ChatSession {
      *  sendMessage tears down + respawns query() with a fresh deny list (managedSettings/sandbox are
      *  spawn-fixed and can't be updated live, so a respawn is the only way to re-gate them). */
     visibilityDirty?: boolean
+    /** The last look at what is hidden outside the vault. A message goes on once it is done. */
+    lookedElsewhere?: Promise<void>
     /** The respawn in progress: a message sent meanwhile waits for it, so none reaches the old query. */
     respawning?: Promise<void>
     /** The conversation this session was opened on: what a respawn resumes before the CLI names it. */
