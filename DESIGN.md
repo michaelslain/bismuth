@@ -228,7 +228,8 @@ governance:
 
 Bismuth is a markdown vault whose whole interface sits on a monospace character grid. Structure that
 another product would draw as graphics is typed from plain characters: `|--` and `` `-- `` for trees,
-`[####......]` for meters, `[x]` for tasks, `. o @` for graph nodes. The note is the one place that
+`[####......]` for meters, `[x]` for tasks, `. o @` for graph nodes. A line chart is the
+exception: it is drawn (The Drawn Line Rule). The note is the one place that
 changes register: prose, note headings, note tables and chat bodies are set in the theme's prose font.
 Everything that is mechanism (code, frontmatter, tags) stays mono. The system is dense and quiet:
 three ink steps, one accent per view, hairline rules instead of shadows, square corners.
@@ -551,6 +552,12 @@ Brackets belong to what is typed, not to buttons:
 - **Meters:** `[####....]` (`AsciiMeter`).
 - **Trees** (`AsciiTree`), **charts** (`AsciiChart`), **keys** (`Kbd`: mono text at `--fs-micro`, no
   box; `⌘K`, alternatives joined with `or`), **glyph scenes** (`GlyphArt`).
+
+### Charts
+**The Drawn Line Rule.** A base's line chart is drawn by the plot library (Vega-Lite), as a plot in a
+note is. `vegaTheme.ts` gives it the theme: the interface font, axes in `--text-muted`, grid in
+`--border`, the series in `--green`. `ChartPlot` draws it at `--fs-ui`, and the picked point is a `--fg`
+dot. Bars, meters, sparklines and the heatmap are typed.
 
 ### The daemon's crystal
 The daemon is a bismuth crystal seen from above: square terraces of 1px lines in the rainbow, four

@@ -65,8 +65,8 @@ export const WithCallerClass: Story = {
     },
 }
 
-/** `bare` — the chromeless form for a caller that brings its own skin (or measures the box, as
- *  LineView does). No padding, no border, no fill — and a caller class that sets none of those
+/** `bare` — the chromeless form for a caller that brings its own skin (or measures the
+ *  box). No padding, no border, no fill — and a caller class that sets none of those
  *  inherits none of them either, which is the leak the chromed default cannot avoid. */
 export const Bare: Story = {
     args: { bare: true, class: 'caller-demo-class' },

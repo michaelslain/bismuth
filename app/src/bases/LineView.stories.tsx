@@ -1,9 +1,8 @@
-// Visual spec for <LineView> — the ASCII line-plot renderer (`asciiLine.ts`'s `buildLinePlot`
-// over `buildChartData`'s points). Same auto-detected `due`/`priority` axes as BarView's
-// default: the curated dataset's `due` column is >=50% ISO dates, so it wins the x-axis without
-// an explicit `x:`. `whenMathReady()` is the deterministic seam `play()` awaits before asserting
-// on any KaTeX output (see ui/Tex.stories.tsx) — the very first story to mount races the lazy
-// ~280KB KaTeX chunk.
+// Visual spec for <LineView>: `buildChartData`'s points drawn by the chart library (chartSpec.ts's
+// `lineSpec`). Same auto-detected `due`/`priority` axes as BarView's default: the curated dataset's
+// `due` column is >=50% ISO dates, so it wins the x-axis without an explicit `x:`.
+// `whenMathReady()` is the deterministic seam `play()` awaits before asserting on any KaTeX output
+// (see ui/Tex.stories.tsx): the first story to mount races the lazy ~280KB KaTeX chunk.
 import { createSignal, onCleanup } from 'solid-js'
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
@@ -21,21 +20,46 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
+/** The drawing, once it has landed. */
+const drawnPlot = (canvasElement: HTMLElement) =>
+    waitFor(
+        () => {
+            const el = canvasElement.querySelector<HTMLElement>('[data-chart-plot="drawn"]')
+            if (!el?.querySelector('svg')) throw new Error('chart not drawn yet')
+            return el
+        },
+        { timeout: 10_000 },
+    )
 
-/** The x-axis label line is the last row of the plot. Two date labels glued together ("Aug 10Aug 12")
- *  or one overwritten by its neighbour ("AuAug 10") both leave a lowercase letter or a digit
- *  directly against a capital — a clean axis never does, because labels sit a column apart. */
+/** The plot as the keyboard and the pointer reach it. */
+const surface = (canvasElement: HTMLElement) =>
+    canvasElement.querySelector<HTMLElement>('[data-tab-home]')!
+
+/** The words drawn in the chart that can be seen, each with its box. */
+const words = (plot: HTMLElement) =>
+    [...plot.querySelectorAll<SVGTextElement>('svg text')]
+        .filter(t => t.textContent && getComputedStyle(t).opacity !== '0')
+        .map(t => ({ text: t.textContent!, box: t.getBoundingClientRect() }))
+
+/** No two names on the date axis touch, and none is cut by the chart's edge. */
 async function expectCleanAxisLabels(canvasElement: HTMLElement) {
-    const labels = await waitFor(() => {
-        const rows = canvasElement.querySelectorAll<HTMLElement>('pre > div')
-        const last = rows[rows.length - 1]
-        if (!last || !last.textContent?.trim()) throw new Error('axis labels not mounted yet')
-        return last.textContent
+    const plot = await drawnPlot(canvasElement)
+    const edge = plot.getBoundingClientRect()
+    const dates = words(plot).filter(w => /^[A-Z][a-z]{2} \d/.test(w.text))
+    expect(dates.length).toBeGreaterThan(1)
+    dates.forEach((d, i) => {
+        expect(d.box.left, d.text).toBeGreaterThanOrEqual(edge.left - 0.5)
+        expect(d.box.right, d.text).toBeLessThanOrEqual(edge.right + 0.5)
+        if (i) expect(d.box.left, d.text).toBeGreaterThan(dates[i - 1]!.box.right)
     })
-    expect(labels).not.toMatch(/[a-z0-9][A-Z]/)
 }
 
-/** Auto-detected date x-axis (`due` + numeric y-axis (`priority`, summed). */
+const pointer = (el: Element, type: string, x: number, y: number) => {
+    const Kind = type === 'click' ? MouseEvent : PointerEvent
+    el.dispatchEvent(new Kind(type, { clientX: x, clientY: y, bubbles: true }))
+}
+
+/** Auto-detected date x-axis (`due`) + numeric y-axis (`priority`, summed). */
 export const Default: Story = {
     render: () => {
         const view = { type: 'line' as const }
@@ -107,7 +131,7 @@ export const FormulaY: Story = {
 }
 
 /** Hovering the plot moves the readout to the hovered bucket's date/value/count; clicking opens
- *  the drill list (with `[ clear ]`), clicking the same column again closes it. */
+ *  the drill list (with `[ clear ]`), clicking the same point again closes it. */
 export const HoverAndDrill: Story = {
     render: () => {
         const view = { type: 'line' as const }
@@ -120,46 +144,25 @@ export const HoverAndDrill: Story = {
     },
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
-        // ChartFrame's onGrid can fire a fresh (but value-equal) object per resize callback,
-        // which can re-render the plot's DOM — re-query the <pre> right before each dispatch
-        // rather than reusing an element captured earlier, which may already be detached.
-        const clickPlot = () => {
-            const pre = canvasElement.querySelector('pre')!
-            const rect = pre.getBoundingClientRect()
-            const x = rect.left + rect.width * 0.6
-            const y = rect.top + rect.height * 0.5
-            pre.dispatchEvent(new MouseEvent('click', { clientX: x, clientY: y, bubbles: true }))
+        const plot = await drawnPlot(canvasElement)
+        const at = () => {
+            const box = plot.getBoundingClientRect()
+            return [box.left + box.width * 0.6, box.top + box.height * 0.5] as const
         }
-        const movePlot = () => {
-            const pre = canvasElement.querySelector('pre')!
-            const rect = pre.getBoundingClientRect()
-            const x = rect.left + rect.width * 0.6
-            const y = rect.top + rect.height * 0.5
-            pre.dispatchEvent(
-                new PointerEvent('pointermove', { clientX: x, clientY: y, bubbles: true }),
-            )
-        }
+        const over = () => document.elementFromPoint(...at())!
 
-        movePlot()
-        await waitFor(() => {
-            const readout = canvasElement.querySelector('[class*="active"]')
-            expect(readout).not.toBeNull()
-        })
-
-        clickPlot()
+        pointer(over(), 'pointermove', ...at())
+        await waitFor(() => expect(canvasElement.textContent).toMatch(/Jul 20 \/\/ sum 3/))
+        pointer(over(), 'click', ...at())
         await waitFor(() => expect(canvas.getByText('clear')).toBeInTheDocument())
-
-        clickPlot()
+        pointer(over(), 'click', ...at())
         await waitFor(() => expect(canvas.queryByText('clear')).toBeNull())
     },
 }
 
-/** The plot is the box `columnAt` measures from: `indexAtX` takes `pre.getBoundingClientRect().left`
- *  as character column 0. Any padding/border on the `<pre>` (a leak from CodeBlock's default chrome)
- *  shifts every hover and click by that much — so assert the chrome is gone AND that the hover marker
- *  sits on a whole character column counted from the box's left edge, which is exactly what the
- *  pointer-to-column maths assumes. */
-export const HoverColumnAlignsWithPointer: Story = {
+/** The picked point's dot sits on the point the library drew, so what is read out is what is
+ *  pointed at. */
+export const PickedPointSitsOnTheLine: Story = {
     render: () => {
         const view = { type: 'line' as const }
         return (
@@ -170,59 +173,22 @@ export const HoverColumnAlignsWithPointer: Story = {
         )
     },
     play: async ({ canvasElement }) => {
-        const pre = await waitFor(() => {
-            const el = canvasElement.querySelector<HTMLElement>('pre')
-            if (!el) throw new Error('plot not mounted yet')
-            return el
-        })
-        const cs = getComputedStyle(pre)
-        for (const side of ['Top', 'Right', 'Bottom', 'Left'] as const) {
-            expect(cs.getPropertyValue(`padding-${side.toLowerCase()}`)).toBe('0px')
-            expect(cs.getPropertyValue(`border-${side.toLowerCase()}-width`)).toBe('0px')
+        const plot = await drawnPlot(canvasElement)
+        const middle = (el: Element) => {
+            const b = el.getBoundingClientRect()
+            return { x: b.left + b.width / 2, y: b.top + b.height / 2 }
         }
-        expect(cs.backgroundColor).toBe('rgba(0, 0, 0, 0)')
-
-        // Re-query the <pre> each time — ChartFrame's resize callback can re-render the plot's DOM.
-        const live = () => canvasElement.querySelector<HTMLElement>('pre')!
-        const rect = live().getBoundingClientRect()
-        live().dispatchEvent(
-            new PointerEvent('pointermove', {
-                clientX: rect.left + rect.width * 0.6,
-                clientY: rect.top + rect.height * 0.5,
-                bubbles: true,
-            }),
-        )
-        const marker = await waitFor(() => {
-            const el = live().querySelector<HTMLElement>('[class*="hover"]')
-            if (!el) throw new Error('hover marker not rendered yet')
-            return el
-        })
-        const left = live().getBoundingClientRect().left
-        const m = marker.getBoundingClientRect()
-        // One character cell's width is the marker's own ('@' is one monospace glyph).
-        const cell = m.width
-        expect(cell).toBeGreaterThan(0)
-        // Counted from the box's left edge, the marker starts on a whole column. A 13px padding leak
-        // lands it ~1.8 columns off the grid the pointer maths uses.
-        const cols = (m.left - left) / cell
-        expect(Math.abs(cols - Math.round(cols))).toBeLessThan(0.25)
-        // And the first character of the first row begins exactly at the box's left edge.
-        const range = document.createRange()
-        range.selectNodeContents(live().firstElementChild!)
-        expect(Math.abs(range.getBoundingClientRect().left - left)).toBeLessThan(0.5)
-        // The pointer at that marker's left edge resolves to the marker's own column.
-        live().dispatchEvent(
-            new PointerEvent('pointermove', {
-                clientX: m.left + 1,
-                clientY: rect.top + rect.height * 0.5,
-                bubbles: true,
-            }),
-        )
-        await waitFor(() => {
-            const again = live().querySelector<HTMLElement>('[class*="hover"]')
-            expect(again).not.toBeNull()
-            expect(Math.abs(again!.getBoundingClientRect().left - m.left)).toBeLessThan(0.5)
-        })
+        const points = [...plot.querySelectorAll('[aria-roledescription="point"]')]
+        expect(points.length).toBe(6)
+        for (const point of points) {
+            const p = middle(point)
+            pointer(document.elementFromPoint(p.x, p.y)!, 'pointermove', p.x, p.y)
+            await waitFor(() => {
+                const dot = middle(plot.querySelector('[data-chart-point]')!)
+                expect(Math.abs(dot.x - p.x)).toBeLessThan(1)
+                expect(Math.abs(dot.y - p.y)).toBeLessThan(1)
+            })
+        }
     },
 }
 
@@ -244,8 +210,8 @@ export const TwoPoints: Story = {
     },
 }
 
-/** 400 daily points in a normal-width pane — only the last K fit, and the readout appends
- *  `// last K of 400`. */
+/** 400 daily points in a normal-width pane: every one is on the line, the dots are left out where
+ *  they would run together, and the axis names months. */
 export const FourHundredDays: Story = {
     render: () => {
         const view = { type: 'line' as const, x: 'due', y: 'priority' }
@@ -262,15 +228,15 @@ export const FourHundredDays: Story = {
         )
     },
     play: async ({ canvasElement }) => {
-        await waitFor(() => {
-            const text = canvasElement.textContent ?? ''
-            expect(text).toMatch(/last \d+ of 400/)
-        })
+        const plot = await drawnPlot(canvasElement)
+        const line = plot.querySelector('[aria-roledescription="line mark"]')!
+        expect(line.getAttribute('d')!.match(/L/g)).toHaveLength(399)
+        expect(plot.querySelector('[aria-roledescription="point"]')).toBeNull()
+        expect(words(plot).some(w => /^[A-Z][a-z]{2} 2025$/.test(w.text))).toBe(true)
     },
 }
 
-/** Negative values — the y-axis scale spans `[min(0, min), max]`, so `0` sits mid-grid rather
- *  than at the bottom row. */
+/** Values on both sides of zero: the axis spans them all, with 0 inside it. */
 export const NegativeValues: Story = {
     render: () => {
         const view = { type: 'line' as const, x: 'due', y: 'delta' }
@@ -289,7 +255,7 @@ export const NegativeValues: Story = {
     },
 }
 
-/** A ~300px pane — columns floor at 20; the plot still renders with no horizontal overflow. */
+/** A ~300px pane: fewer dates are named, and nothing runs past the edge. */
 export const Narrow: Story = {
     render: () => {
         const view = { type: 'line' as const }
@@ -318,12 +284,12 @@ export const Empty: Story = {
     },
     play: async ({ canvasElement }) => {
         await waitFor(() => expect(canvasElement.textContent).toContain('no matches'))
-        expect(canvasElement.querySelector('pre')).toBeNull()
+        expect(canvasElement.querySelector('svg')).toBeNull()
     },
 }
 
 /** `bin: "month"` over dates six months apart — the x labels are months and the points are spaced
- *  by real calendar distance (Jan 1 to Mar 1 is two slots, Mar 1 to Jul 1 four). */
+ *  by real calendar distance. */
 export const MonthBin: Story = {
     render: () => {
         const view = { type: 'line' as const, x: 'due', y: 'amount', bin: 'month' as const }
@@ -341,8 +307,9 @@ export const MonthBin: Story = {
         )
     },
     play: async ({ canvasElement }) => {
-        await waitFor(() => expect(canvasElement.querySelector('pre')?.textContent).toMatch(/Jan/))
-        expect(canvasElement.querySelector('pre')?.textContent).toMatch(/Jul/)
+        const named = words(await drawnPlot(canvasElement)).map(w => w.text)
+        expect(named).toContain('Jan 2026')
+        expect(named).toContain('Jul 2026')
     },
 }
 
@@ -375,13 +342,12 @@ export const CategoricalX: Story = {
         )
     },
     play: async ({ canvasElement }) => {
-        await waitFor(() => expect(canvasElement.querySelector('pre')).not.toBeNull())
-        const plot = canvasElement.querySelector('pre')!.textContent ?? ''
-        expect(plot).toMatch(/[A-Za-z]{3,}/)
+        const named = words(await drawnPlot(canvasElement)).map(w => w.text)
+        expect(named).toContain('Doing')
     },
 }
 
-/** `onOpen` wired: with an opener the drill rows are note links. Activating the column with the
+/** `onOpen` wired: with an opener the drill rows are note links. Activating a point with the
  *  keyboard opens the drill, and clicking a row link fires the app-wide `bismuth-open` event —
  *  captured into state and shown, so the click is proven rather than assumed. */
 export const OnOpenWired: Story = {
@@ -403,12 +369,9 @@ export const OnOpenWired: Story = {
         )
     },
     play: async ({ canvasElement }) => {
-        const pre = await waitFor(() => {
-            const el = canvasElement.querySelector<HTMLElement>('pre')
-            if (!el) throw new Error('plot not mounted yet')
-            return el
-        })
-        pre.focus()
+        await drawnPlot(canvasElement)
+        const plot = surface(canvasElement)
+        plot.focus()
         await userEvent.keyboard('{ArrowRight}{Enter}')
         const link = await waitFor(() => {
             const el = canvasElement.querySelector<HTMLElement>('[role="treeitem"]')
@@ -420,8 +383,8 @@ export const OnOpenWired: Story = {
     },
 }
 
-/** Keyboard only: the plot takes focus, the arrows walk the hover column (the readout follows),
- *  Home/End jump to the ends, Enter opens the drill for the column and Enter again closes it.
+/** Keyboard only: the plot takes focus, the arrows walk the points (the readout follows),
+ *  Home/End jump to the ends, Enter opens the drill for the point and Enter again closes it.
  *  No pointer event is dispatched. */
 export const KeyboardReach: Story = {
     render: () => {
@@ -436,15 +399,12 @@ export const KeyboardReach: Story = {
     },
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
-        const pre = await waitFor(() => {
-            const el = canvasElement.querySelector<HTMLElement>('pre')
-            if (!el) throw new Error('plot not mounted yet')
-            return el
-        })
-        expect(pre.tabIndex).toBe(-1) // pane home: reached by Tab routing and click, never by plain DOM Tab order
-        expect(pre.hasAttribute('data-tab-home')).toBe(true)
-        pre.focus()
-        expect(document.activeElement).toBe(pre)
+        await drawnPlot(canvasElement)
+        const plot = surface(canvasElement)
+        expect(plot.tabIndex).toBe(-1) // pane home: reached by Tab routing and click, never by plain DOM Tab order
+        expect(plot.hasAttribute('data-tab-home')).toBe(true)
+        plot.focus()
+        expect(document.activeElement).toBe(plot)
 
         await userEvent.keyboard('{ArrowRight}')
         await waitFor(() => expect(canvasElement.querySelector('[class*="active"]')).not.toBeNull())
@@ -460,7 +420,7 @@ export const KeyboardReach: Story = {
     },
 }
 
-/** Space on the focused plot with no hover column is swallowed — the page must not scroll. */
+/** Space on the focused plot with no point picked is swallowed — the page must not scroll. */
 export const SpaceWithoutHoverDoesNotScroll: Story = {
     render: () => {
         const view = { type: 'line' as const }
@@ -472,19 +432,16 @@ export const SpaceWithoutHoverDoesNotScroll: Story = {
         )
     },
     play: async ({ canvasElement }) => {
-        const pre = await waitFor(() => {
-            const el = canvasElement.querySelector<HTMLElement>('pre')
-            if (!el) throw new Error('plot not mounted yet')
-            return el
-        })
-        pre.focus()
+        await drawnPlot(canvasElement)
+        const plot = surface(canvasElement)
+        plot.focus()
         const ev = new KeyboardEvent('keydown', {
             key: ' ',
             code: 'Space',
             bubbles: true,
             cancelable: true,
         })
-        pre.dispatchEvent(ev)
+        plot.dispatchEvent(ev)
         expect(ev.defaultPrevented).toBe(true)
         expect(canvasElement.textContent).not.toContain('clear')
     },

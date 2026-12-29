@@ -20,7 +20,8 @@ import { refreshVaultTree } from '../treeStore'
 import { inksFromStyle, inksKey, type DiagramInks, type DiagramLang } from './diagramInks'
 import { errorLine as mermaidErrorLine } from './mermaidError'
 import { noBase, plotBases, plotRows, type PlotRows } from './plotData'
-import { plotErrorLine, readPlotSpec } from './vegaSpec'
+import type { DrawnChart } from './vegaDraw'
+import { plotErrorLine, readPlotSpec, type PlotSpec } from './vegaSpec'
 
 export type DiagramResult = { svg: string } | { error: string }
 
@@ -147,8 +148,29 @@ export function renderDiagram(
     )
 }
 
-/** The live theme's inks, read off `:root`. */
-function currentInks(): DiagramInks {
+/** Draw a base's chart in the live theme's inks, at the size chrome is set in. `name` is the layer
+ *  whose marks are placed. Never rejects, like renderDiagram; not cached, since a chart is drawn anew
+ *  for each width its pane takes. */
+export async function renderChart(
+    spec: PlotSpec,
+    name: string,
+): Promise<DrawnChart | { error: string }> {
+    try {
+        const { drawChart, scopePlot } = await import('./vegaDraw')
+        const inks = currentInks('--fs-ui')
+        // vega keeps each width it has measured, so one taken before the font landed would stay.
+        await document.fonts.load(`${inks.fontSize} ${inks.font}`).catch(() => {})
+        const drawn = await drawChart(spec, name, inks)
+        return { ...drawn, svg: scopePlot(sanitizeHtml(drawn.svg), ++serial) }
+    } catch (err) {
+        return { error: plotErrorLine(err) }
+    }
+}
+
+/** The live theme's inks, read off `:root`, with text at the size of the token `size`. */
+function currentInks(size = '--code-font-size'): DiagramInks {
     const style = getComputedStyle(document.documentElement)
-    return inksFromStyle(name => style.getPropertyValue(name))
+    return inksFromStyle(name =>
+        style.getPropertyValue(name === '--code-font-size' ? size : name),
+    )
 }

@@ -1,6 +1,6 @@
 # The chart layouts: bar, line, stat, heatmap
 
-The four chart layouts (`bar`, `line`, `stat`, `heatmap`) are the **charts**: they summarize a base's rows into numbers or shapes, unlike the row layouts ([layouts](../overview.md#what-layouts-are-there)), which keep every row a visible, editable item. A chart turns the rows into an aggregated series: `bar` and `line` plot one value per bucket, `stat` shows big-number tiles, and `heatmap` lays days out on a calendar grid. Every chart is typed on a character grid, not drawn; for how a base and its one layout are declared, start with the [Bases overview](../overview.md).
+The four chart layouts (`bar`, `line`, `stat`, `heatmap`) are the **charts**: they summarize a base's rows into numbers or shapes, unlike the row layouts ([layouts](../overview.md#what-layouts-are-there)), which keep every row a visible, editable item. A chart turns the rows into an aggregated series: `bar` and `line` plot one value per bucket, `stat` shows big-number tiles, and `heatmap` lays days out on a calendar grid. `line` is drawn by Vega-Lite, the library behind the [plots in notes](../../editor/markdown.md#plot-data-or-a-function-with-vega-lite), in the theme's colours and fonts; the others are typed on a character grid. For how a base and its one layout are declared, start with the [Bases overview](../overview.md).
 
 ```yaml
 ---
@@ -23,7 +23,7 @@ All four layouts read the same keys and bucket rows the same way; they differ in
 | layout | draws | reach for it when |
 |---|---|---|
 | `bar` | one full-width row of `#` fill per bucket, value printed at the right; with `max:`, one [gauge](#gauges) per row | comparing categories, or a handful of periods |
-| `line` | an ASCII line plot with a y-axis gutter and a least-squares trend | reading a trend over time |
+| `line` | a line plot with both axes named and a least-squares trend | reading a trend over time |
 | `stat` | one tile per metric: the number, a this-period/last-period split, a sparkline of up to 12 bins | headline numbers |
 | `heatmap` | a week-column grid of days, intensity as a glyph, plus streak counts | a daily habit or log |
 
@@ -126,7 +126,7 @@ The value reads `42%` when `max` is 100 and `y` has no declared [unit](../proper
 
 ## Line layout
 
-The `line` layout draws the series as an ASCII plot that fills the pane: data points as `o`, connected by `-` `/` `\` `|`, with a y-axis gutter of three ticks (the maximum, the midpoint and `0`) and x labels under the baseline.
+The `line` layout draws the series as a line with a dot at each bucket, over a grid with both axes named. In a pane it takes the pane's height; in a note it is as tall as a [plot](../../editor/markdown.md#plot-data-or-a-function-with-vega-lite).
 
 ```yaml
 ---
@@ -139,10 +139,11 @@ bin: week
 ---
 ```
 
-- When x labels would collide, the plot shows every k-th label instead of overlapping them.
-- When more points exist than fit the width, the plot keeps the most recent ones and the readout adds `last K of N`.
-- A least-squares trend is drawn as `.` in the cells the data line leaves empty.
-- Pointing anywhere over the plot selects the nearest point (drawn `@`); clicking opens the [drill list](#see-the-notes-behind-a-bucket). With the plot focused, the arrow keys, Home and End move between points, and Enter or Space opens the drill.
+- On a date axis, points stand at their real distance in time, and the axis names days, Mondays, months or years, whichever fit the width. Names on a category axis turn upright when they do not fit level.
+- The value axis starts at zero unless every value is far from it, as with scores between 1200 and 1300.
+- Every point is drawn. Once they stand closer than 12 pixels, the dots are left out and only the line shows.
+- A least-squares trend is a dotted line.
+- Pointing anywhere over the plot picks the nearest point, marked by a larger dot and an upright line; clicking opens the [drill list](#see-the-notes-behind-a-bucket). With the plot focused, the arrow keys, Home and End move between points, and Enter or Space opens the drill.
 
 Under the plot, two lines of math say what each point is and what the trend is:
 
@@ -277,7 +278,9 @@ Without a pane width, the CLI's heatmap weeks run from the Monday before the fir
 
 `buildChartData(rows, view)` in `core/src/bases/chart.ts` is the one bucketing pass every chart runs: it resolves `x`/`y` (`autoX`/`autoY`, property lookup through `resolveProperty` in `query.ts`), detects a date axis, buckets with `binKey`/`binLabel` from `core/src/dates.ts`, aggregates, and sorts. Each `ChartPoint` carries `rows`, the indices of the rows behind it, which is what the drill list and the heatmap writes use. The resolved `x`, `y`, `aggregate` and `bin` come back on `ChartData` and feed the view bar's fallback values.
 
-The layouts are drawn by `BarView.tsx` (bar rows in `barRows.ts`), `LineView.tsx` (the plot in `asciiLine.ts`), `StatView.tsx` with `StatTiles.tsx`/`StatTile.tsx`/`SparklineChart.tsx`, and `HeatmapView.tsx` with `heatmapLayout.ts` (`heatmapRange`, `levelOf`/`levelEdges`, `legendRanges`, `monthLabels`, `streaks`). `ChartFrame.tsx` lays out the readout, body, footer and drill around each view, measures the body's character grid, and shows the shared empty state. `ChartDrill.tsx` is the drill list.
+The layouts are drawn by `BarView.tsx` (bar rows in `barRows.ts`), `LineView.tsx`, `StatView.tsx` with `StatTiles.tsx`/`StatTile.tsx`/`SparklineChart.tsx`, and `HeatmapView.tsx` with `heatmapLayout.ts` (`heatmapRange`, `levelOf`/`levelEdges`, `legendRanges`, `monthLabels`, `streaks`). `ChartFrame.tsx` lays out the readout, body, footer and drill around each view, measures the body's character grid for the typed ones, and shows the shared empty state. `ChartDrill.tsx` is the drill list.
+
+`LineView.tsx` turns the chart data into a Vega-Lite spec (`lineSpec` in `chartSpec.ts`) and hands it to `ChartPlot.tsx`, which measures its box and draws it through `renderChart` (`app/src/editor/diagramRender.ts`) and `drawChart` (`vegaDraw.ts`), with the same theme config (`vegaTheme.ts`) and the same closed loader as a plot in a note. The SVG takes no pointer: `drawChart` returns where each bucket's point is, and the view lays the picked point over it. `plotKeys.ts` holds the nearest point and the arrow keys.
 
 `HeatmapView` calls `buildChartData` with `bin: 'day'`, then `buildHeatmapWeeks(points, range)` snaps the range to whole Monday–Sunday columns. What a click does is `dayAction` in `heatmapWrites.ts`, and what it writes is `planSetValue`/`planToggle`, with the day's row chosen by `dayRow` (the visible rows first, then the base's stored rows); `BaseView.tsx` builds the `HeatmapWriteSeam` (origin `base` when the base, or the base a query block points at, has no `source:`) and runs the writes with `api.rowCreate`/`rowUpdate`/`rowDelete` or `api.setProperty`.
 
@@ -285,4 +288,4 @@ Stat metrics are `metricResults(rows, view, today)` in `core/src/bases/metrics.t
 
 The toolbar's pickers are `ChartConfigBar.tsx`, wired by `BaseView`'s chart config slot to the base file's config, or through `onSetKeys` to the query block. The settings panel's chart fields are `ChartFields.tsx` and the `x`/`y` entries of `baseSettingsPlan.ts`. Keys are parsed by `normalizeView` in `parse.ts`. The CLI payloads come from `base render` and `base validate` in `cli/src/commands/base.ts`.
 
-Source: `core/src/bases/chart.ts`, `core/src/bases/metrics.ts`, `core/src/bases/trend.ts`, `core/src/bases/chartLatex.ts`, `core/src/bases/chartText.ts`, `core/src/bases/parse.ts`, `app/src/bases/BarView.tsx`, `app/src/bases/LineView.tsx`, `app/src/bases/StatView.tsx`, `app/src/bases/HeatmapView.tsx`, `app/src/bases/heatmapLayout.ts`, `app/src/bases/heatmapWrites.ts`, `app/src/bases/ChartFrame.tsx`, `app/src/bases/ChartDrill.tsx`, `app/src/bases/ChartConfigBar.tsx`, `app/src/bases/BaseView.tsx`, `cli/src/commands/base.ts`
+Source: `core/src/bases/chart.ts`, `core/src/bases/metrics.ts`, `core/src/bases/trend.ts`, `core/src/bases/chartLatex.ts`, `core/src/bases/chartText.ts`, `core/src/bases/parse.ts`, `app/src/bases/BarView.tsx`, `app/src/bases/LineView.tsx`, `app/src/bases/ChartPlot.tsx`, `app/src/bases/chartSpec.ts`, `app/src/editor/vegaDraw.ts`, `app/src/bases/StatView.tsx`, `app/src/bases/HeatmapView.tsx`, `app/src/bases/heatmapLayout.ts`, `app/src/bases/heatmapWrites.ts`, `app/src/bases/ChartFrame.tsx`, `app/src/bases/ChartDrill.tsx`, `app/src/bases/ChartConfigBar.tsx`, `app/src/bases/BaseView.tsx`, `cli/src/commands/base.ts`

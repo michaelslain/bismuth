@@ -1,0 +1,24 @@
+/* ChartPlot.module.css — ChartPlot.tsx is the ONLY importer. */
+/* All the height of a pane. In a note the parent has no height of its own to take a share of, so the
+   chart falls to the floor, the height of a plot written there. */
+.plot {
+    /* a layout size that is not spacing: PLOT_HEIGHT in editor/vegaSpec.ts */
+    --chart-floor: 280px;
+    height: 100%;
+    min-height: var(--chart-floor);
+    position: relative;
+    font-size: var(--fs-ui);
+    /* A pane made narrower shows the last drawing, cut, until the next one lands. */
+    overflow: hidden;
+}
+
+/* Out of the flow, or the drawing would hold its box open at the old size. */
+.drawing { position: absolute; inset: 0 auto auto 0; width: max-content; }
+
+/* plotMath.ts lays a plot's math over the box that holds the SVG. */
+.svg { position: relative; }
+.svg :global(svg) { display: block; }
+
+.probe { position: absolute; visibility: hidden; white-space: pre; pointer-events: none; }
+
+.waiting { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }

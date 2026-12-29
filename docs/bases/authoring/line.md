@@ -1,6 +1,6 @@
 # line
 
-The `line` layout draws the series as an ASCII line plot with a y-axis gutter and a least-squares trend. Use it to read a trend over time.
+The `line` layout draws the series as a line plot with both axes named and a dotted least-squares trend. Use it to read a trend over time.
 
 ## Working example
 
@@ -31,7 +31,7 @@ bin: week
 - If `aggregate` or `bin` holds any other value, it is dropped without an error and the default applies.
 - The trend line and its math appear only on a date axis with at least 3 points that do not share one bucket; otherwise they are absent, with no error.
 - On a date axis, a row with an empty or non-date `x` is skipped, so a missing day is a gap in the buckets, not a dip to zero.
-- When more points exist than fit the pane, the plot shows only the most recent ones and the readout adds `last K of N`.
+- Every point is drawn. Once the points stand closer than 12 pixels, the dots are left out and only the line shows.
 - Values are not shown on hover tooltips; hovering a point updates the readout line above the plot.
 
 Full reference: [docs/bases/views/charts.md](../views/charts.md#line-layout)

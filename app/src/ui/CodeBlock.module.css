@@ -20,8 +20,8 @@
 }
 
 /* The box chrome — omitted entirely when the caller passes `bare`, so a caller's own class never has
-   to reset what it did not ask for (a caller that measures the element's box, like LineView's hover
-   column, would otherwise be shifted by the padding). */
+   to reset what it did not ask for (a caller that measures the element's box would otherwise be shifted
+   by the padding). */
 :where(.chrome) {
     padding: var(--sp-4) var(--sp-5);
     background: var(--code-bg);

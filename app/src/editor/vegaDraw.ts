@@ -49,6 +49,10 @@ const fluid = (svg: string): string =>
 
 type SceneNode = {
     role?: string
+    name?: string
+    x?: number
+    y?: number
+    datum?: { key?: unknown }
     items?: SceneNode[]
     bounds?: { clone: () => { expand: (d: number) => { intersects: (b: unknown) => boolean } } }
 }
@@ -84,7 +88,7 @@ async function drawWith(
     spec: PlotSpec,
     inks: DiagramInks,
     layout: PlotLayout,
-): Promise<{ svg: string; collides: boolean }> {
+): Promise<{ svg: string; collides: boolean; drawn: View }> {
     const log = errorKeeper()
     const config = vegaConfig(inks, layout)
     const { spec: compiled } = compile(spec as unknown as Parameters<typeof compile>[0], {
@@ -106,8 +110,9 @@ async function drawWith(
         const scene = view.scenegraph() as unknown as { root: SceneNode }
         const space = parseFloat(inks.fontSize) / 2
         return {
-            svg: fluid(svg.replace(/<a [^>]*>|<\/a>/g, '')),
+            svg: svg.replace(/<a [^>]*>|<\/a>/g, ''),
             collides: namesCollide(scene.root, space),
+            drawn: view,
         }
     } finally {
         view.finalize()
@@ -126,8 +131,45 @@ export async function drawPlot(source: string, inks: DiagramInks, rows?: PlotRow
         : read
     const single = isSinglePlot(spec)
     const level = await drawWith(spec, inks, { level: true, single })
-    if (!level.collides) return level.svg
-    return (await drawWith(spec, inks, { level: false, single })).svg
+    if (!level.collides) return fluid(level.svg)
+    return fluid((await drawWith(spec, inks, { level: false, single })).svg)
+}
+
+/** Where one bucket of a chart drew, in the SVG's own pixels: its point's centre, `y` NaN when it has no value. */
+export type ChartMark = { key: string; x: number; y: number }
+
+/** A chart as drawn: its SVG, each mark of the named layer, and the box the axes enclose. */
+export type DrawnChart = {
+    svg: string
+    marks: ChartMark[]
+    plot: { x: number; y: number; w: number; h: number }
+}
+
+/** The marks named `name` under `node`, placed from the corner of the outermost group. */
+function placedMarks(node: SceneNode, name: string, x = 0, y = 0): ChartMark[] {
+    return (node.items ?? []).flatMap(item => {
+        const [ix, iy] = [x + (item.x ?? 0), y + (item.y ?? 0)]
+        if (node.name === name)
+            return [{ key: String(item.datum?.key), x: ix, y: y + (item.y ?? NaN) }]
+        return placedMarks(item, name, ix, iy)
+    })
+}
+
+/** Draw a spec the app wrote (bases/chartSpec.ts), and say where each mark of its layer `name` is, so
+ *  a pointer can find it. */
+export async function drawChart(spec: PlotSpec, name: string, inks: DiagramInks): Promise<DrawnChart> {
+    const single = isSinglePlot(spec)
+    let { svg, collides, drawn } = await drawWith(spec, inks, { level: true, single })
+    if (collides) ({ svg, drawn } = await drawWith(spec, inks, { level: false, single }))
+    const pad = drawn.padding() as { left: number; top: number }
+    const origin = (drawn as unknown as { origin(): [number, number] }).origin()
+    const [x, y] = [pad.left + origin[0], pad.top + origin[1]]
+    const scene = drawn.scenegraph() as unknown as { root: SceneNode }
+    return {
+        svg,
+        marks: placedMarks(scene.root, `${name}_marks`, x, y),
+        plot: { x, y, w: drawn.width(), h: drawn.height() },
+    }
 }
 
 /** An SVG whose clip paths and gradients have ids of their own: vega numbers them from zero in every

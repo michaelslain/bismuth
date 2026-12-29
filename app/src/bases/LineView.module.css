@@ -1,23 +1,31 @@
-/* ---------- line chart (bases-line.card.html) ----------
-   A value over time, plotted on the character grid: a <pre> block built by
-   LineView's pure ascii-plot helper (asciiLine.ts). */
-.linePlot {
-  margin: 0;
-  white-space: pre;
-  overflow-wrap: normal;
-  /* No focus ring (user decision): the hover marker `@` and the readout show where the keyboard is. */
-  outline: none;
-  font-family: var(--ui-font-stack);
-  font-size: var(--fs-ui);
-  line-height: var(--cell-h);
-  /* The tick values and x-axis labels are read, so the block's own ink is muted; only structure
-     (the axis rule, the trend dots) drops to --faint. */
-  color: var(--text-muted);
-  cursor: crosshair;
+/* LineView.module.css — LineView.tsx is the ONLY importer. The plot is ChartPlot's; this lays the
+   picked point over it. */
+.line {
+    height: 100%;
+    /* No focus ring (user decision): the picked point and the readout show where the keyboard is. */
+    outline: none;
 }
-.linePlot .accent { color: var(--accent); }
-.linePlot .hover { color: var(--fg); }
-.linePlot .trend, .linePlot .axisRule { color: var(--faint); }
+
+.reach { position: absolute; inset: 0; cursor: crosshair; }
+
+/* The picked point: a hairline up the plot, and a dot larger than the ones on the line. */
+.guide {
+    position: absolute;
+    width: 1px;
+    /* above the grid's own lines, which are drawn in --border */
+    background: var(--faint);
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+.dot {
+    position: absolute;
+    width: var(--sp-4);
+    height: var(--sp-4);
+    border-radius: 50%;
+    background: var(--fg);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
 
 .footer {
   display: flex;

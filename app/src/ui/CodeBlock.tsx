@@ -40,7 +40,7 @@ export type CodeBlockProps = {
  * caller's `class` (border, padding, background, color, max-height/overflow) always wins — but a
  * zero-specificity default also LEAKS: a caller class that sets only some properties inherits the
  * rest. So the chrome is opt-out: `bare` removes it wholesale, and any caller that brings its own
- * skin (or measures the element's box, as LineView's hover column does) passes it.
+ * skin (or measures the element's box) passes it.
  */
 function CodeBlock(props: CodeBlockProps) {
     const [local, rest] = splitProps(props, [
