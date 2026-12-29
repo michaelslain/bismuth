@@ -29,6 +29,9 @@
 .chat-permission-place {
     margin: var(--sp-1) 0 var(--sp-2);
 }
+.chat-permission-hint {
+    margin-bottom: var(--sp-2);
+}
 .chat-permission-summary {
     margin-top: var(--sp-1);
 }

@@ -9,6 +9,7 @@ import type { MigrationReport } from '../taskMigrateRun'
 import type { AppConfig } from '../settings'
 import type { createStatusRunner } from '../statusBarRun'
 import type { normalizeStatusBar } from '../statusBarItems'
+import type { MutatingOptions } from '../server/mutatingHandler'
 import type { RequestChannel } from '../ownerToken'
 import type { DenyEntry, ReadAlready } from '../visibility'
 
@@ -62,6 +63,7 @@ export type RouteContext = {
         run: (req: Request, url: URL) => Promise<Response> | Response,
         pathOf?: (body: any) => string | string[] | undefined,
         gatedOf?: (paths: string[]) => string[],
+        opts?: MutatingOptions,
     ) => Handler
 }
 

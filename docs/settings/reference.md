@@ -279,6 +279,28 @@ Backend timing.
 
 ---
 
+## `agents`
+
+What holds for every agent at work in this vault: chats, terminals, the daemon and other apps that use Bismuth's tools.
+
+| Key | Type | Default | Effect |
+|---|---|---|---|
+| `fullAuto` | boolean | `false` | Agents do anything without asking you. |
+
+```yaml
+agents:
+  fullAuto: true
+```
+
+With `agents.fullAuto` off, an agent asks you before a `bismuth` command of its [writes outside the vault](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault) or [changes a background process](../daemon/crons-and-processes.md#when-an-agent-changes-a-background-process), in its chat or on a page in the inbox. With it on, nothing asks and nothing waits in the inbox, in chats and in runs nobody watches.
+
+- **What stays closed:** notes hidden from AI, the settings and process files that only their own commands may write, and the folder Bismuth keeps its own files in (`~/.bismuth`). An agent is refused there without a question to you.
+- **What it leaves alone:** the [permission mode](../chat/overview.md) of a chat. A chat starts in Bypass, and one you switch to Default still shows a prompt for each tool.
+- **Who can turn it on:** only you. Save it in Bismuth, or run `bismuth settings set agents.fullAuto true` in your own terminal. An agent can turn it off.
+- **Where it counts:** on the computer where you turned it on. An agent that writes it into the file changes nothing. After an edit in another editor agents still ask too, and the question says so: turn it off and on again in Bismuth.
+
+---
+
 ## `daemon`
 
 The vault's daemon: a background assistant that runs crons and processes, injects the vault's memory into agent sessions, and adds the 3rd-brain graph mode and the [daemon's pages](../daemon/overview.md#talk-to-the-daemon-and-see-its-state).

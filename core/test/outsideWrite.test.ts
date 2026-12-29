@@ -325,7 +325,7 @@ describe('a process that works for an agent', () => {
         expect(blockedWrite()).toBeUndefined()
         expect(refused(named)).toThrow('is outside the vault, and only the person')
         expect(blockedWrite()).toMatchObject({ write: { landing: named, place: out }, partly: true })
-        expect(blockedWrite()!.write.link).toBeUndefined()
+        expect(blockedWrite()!.write).not.toHaveProperty('link', expect.any(String))
         settleBlockedWrite(true)
         expect(refused(named)).not.toThrow()
         // the link in that folder leads elsewhere, or back into the vault

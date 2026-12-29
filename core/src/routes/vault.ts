@@ -75,6 +75,8 @@ import { docsSearchRoute } from '../docsHybrid'
 import { listFsPaths } from '../fsPaths'
 import { replaceInVault } from '../replace'
 import { beginLongUserWrite } from '../daemonRuns/userWrites'
+import { noteDefinition } from '../definitionNotes'
+import { noteSettingsSaved } from '../fullAuto'
 import { spawnVaultBackend } from '../openFolder'
 import {
     ok,
@@ -366,9 +368,13 @@ export default function vaultRoutes(
                 // a beat later and scheduling a second, identical one.
                 const endUserWrite = userWrite(req, [path])
                 markSelfWritten([path])
+                const isOwner = requestChannel(req) === 'owner'
                 try {
                     await writeNote(cfg.vault, path, contents, { mustExist: !!baseText })
+                    // what the editor had shown them before is what they changed
+                    if (isOwner && path === SETTINGS_FILE) noteSettingsSaved(cfg.vault, baseText, contents)
                     written = fileKey(resolveInVault(cfg.vault, path))
+                    if (isOwner) noteDefinition(cfg.vault, path, contents)
                 } catch (e) {
                     unmarkSelfWritten([path])
                     throw e
@@ -1097,6 +1103,8 @@ export function vaultMutatingRoutes(
                 return ok()
             },
             b => propertyFileOf(b.path) ?? undefined,
+            undefined,
+            { keysOf: b => [{ key: b.key, value: b.value }] },
         ),
 
         // Remove a single frontmatter key (e.g. resetting a note's icon to default).
@@ -1108,6 +1116,8 @@ export function vaultMutatingRoutes(
                 return ok()
             },
             b => propertyFileOf(b.path) ?? undefined,
+            undefined,
+            { keysOf: b => [{ key: b.key }] },
         ),
 
         // Batch frontmatter writes across (possibly many) notes in ONE request → ONE invalidation → ONE SSE
@@ -1127,6 +1137,8 @@ export function vaultMutatingRoutes(
                 Array.isArray(b.writes)
                     ? [...new Set((b.writes as PropertyWrite[]).map(w => propertyFileOf(w.path) ?? w.path))]
                     : undefined,
+            undefined,
+            { keysOf: (b, path) => (b.writes as PropertyWrite[]).filter(w => w.path === path).map(({ key, value }) => ({ key, value })) },
         ),
 
         'POST /folder-icon': ownerOnly(ctx, mutatingHandler(

@@ -64,24 +64,28 @@ const isSameFile = (a: BigIntStats, b: BigIntStats) => a.ino === b.ino && a.dev 
 /** The files this process found to have no name outside the vaults, or made itself. A script that can write in the vault
  *  alone gives them none later on. */
 const known = new Set<string>()
+/** The files this process found to have no other name at all, or made itself. */
+const knownAlone = new Set<string>()
 const keyOf = (file: BigIntStats) => `${file.dev}:${file.ino}:${file.birthtimeNs}`
 
 /** Whether each name of the file `file`, seen at `name` in the folder this process stands in, is in the vaults it works
  *  in. A script can give a file outside the vault a second name in it (a hard link), and what is written there would be
  *  written outside. The count of names is no proof by itself: while a name is taken away, the system still finds the file
  *  by it and already counts it out, and one that moves while the names are looked up is met twice. Each change of names
- *  sets the time of the file, so the count holds for a file that has not changed for a moment. */
-export function ownsEveryName(name: string, file = entryAt(name)): boolean {
+ *  sets the time of the file, so the count holds for a file that has not changed for a moment. With `isAlone`, whether it
+ *  has no other name at all. */
+export function ownsEveryName(name: string, file = entryAt(name), isAlone = false): boolean {
     if (!file) return false
-    if (known.has(keyOf(file))) return true
+    const found = isAlone ? knownAlone : known
+    if (found.has(keyOf(file))) return true
     for (let i = 0; i < TRIES; i++) {
         const age = Date.now() - Number(file.ctimeMs)
         if (age <= SETTLED_MS) sleepSync(Math.min(SETTLED_MS, SETTLED_MS - age) + 1)
         const now = entryAt(name)
         if (!now?.isFile() || !isSameFile(now, file)) return false
         const isUnchanged = (at: BigIntStats | undefined) => at !== undefined && isSameFile(at, now) && at.ctimeNs === now.ctimeNs
-        const isOwn = isUnchanged(file) && (now.nlink === 1n || (BigInt(namesInVaults(now)) === now.nlink && isUnchanged(entryAt(name))))
-        if (isOwn) known.add(keyOf(now))
+        const isOwn = isUnchanged(file) && (now.nlink === 1n || (!isAlone && BigInt(namesInVaults(now)) === now.nlink && isUnchanged(entryAt(name))))
+        if (isOwn) found.add(keyOf(now))
         if (isOwn || isUnchanged(file)) return isOwn
         file = now
     }
@@ -140,8 +144,8 @@ function separate(name: string, seen: BigIntStats): void {
 }
 
 /** Opens `at`, given by {@link atChecked}. Where that is a bare name, only a plain file is opened, and one that is opened
- *  for writing has no name outside the vault: it gets a file of its own first. */
-export function openAt(at: string, stands: boolean, flags: number, mode = 0o666): number {
+ *  for writing has no name outside the vault, or with `isAlone` no other name at all: it gets a file of its own first. */
+export function openAt(at: string, stands: boolean, flags: number, mode = 0o666, { isAlone = false }: { isAlone?: boolean } = {}): number {
     if (!stands) return openSync(at, flags, mode)
     const writes = (flags & (constants.O_WRONLY | constants.O_RDWR)) !== 0
     for (let i = 0; i < TRIES; i++) {
@@ -151,7 +155,9 @@ export function openAt(at: string, stands: boolean, flags: number, mode = 0o666)
             // made by this very call, so it has no other name
             try {
                 const fd = openSync(at, flags | constants.O_EXCL | NO_FOLLOW, mode)
-                known.add(keyOf(fstatSync(fd, { bigint: true })))
+                const made = keyOf(fstatSync(fd, { bigint: true }))
+                known.add(made)
+                knownAlone.add(made)
                 return fd
             } catch (e) {
                 if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || flags & constants.O_EXCL) throw e
@@ -165,7 +171,7 @@ export function openAt(at: string, stands: boolean, flags: number, mode = 0o666)
         if (fd === undefined) continue
         let isOwn = false
         try {
-            isOwn = !writes || ownsEveryName(at, seen)
+            isOwn = !writes || ownsEveryName(at, seen, isAlone)
             if (isOwn && flags & constants.O_TRUNC) ftruncateSync(fd)
         } catch (e) {
             closeSync(fd)

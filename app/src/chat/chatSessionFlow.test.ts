@@ -118,3 +118,18 @@ test('a deleted chat leaves the list at once and no older listing brings it back
 test("resuming another backend's chat leaves the setup screen", () => {
     expect(got.resumeOtherBackend).toEqual({ provider: 'codex', setupError: null })
 })
+
+test('a question on a background process waits until it is closed, answered or its turn is over', () => {
+    expect(got.processAsks).toEqual({
+        opened: ['a', 'b'],
+        closed: { waiting: ['b'], cards: ['a', 'b', 'write'], sent: false },
+        back: ['b'],
+        answered: [],
+        order: ['permission_response', 'resume'],
+        again: [],
+        next: ['d'],
+        turnOver: [],
+        before: ['a'],
+        stopped: [],
+    })
+})

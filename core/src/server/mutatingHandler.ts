@@ -1,7 +1,15 @@
 // core/src/server/mutatingHandler.ts
 
 import { watchUserWrite } from '../daemonRuns/userWrites'
+import type { SetKey } from '../definitionNotes'
 import { error, type Handler } from '../routes/context'
+
+export type MutatingOptions = {
+    /** Whether the route notes by itself which of the paths it wrote. */
+    notesOwn?: boolean
+    /** For a route that changes nothing but settings of a file: those of `path`. */
+    keysOf?: (body: any, path: string) => SetKey[]
+}
 
 /** The wrapper every mutating route runs through: marks the paths it writes as self-written, runs, then invalidates. */
 export function createMutatingHandler(deps: {
@@ -17,6 +25,9 @@ export function createMutatingHandler(deps: {
      *  (a transcription, a calendar sync), so a run that starts in the middle of it knows. Left out
      *  where nothing records what a person saved (daemon run recording). */
     userWrite?(req: Request, paths: string[]): (() => void) | undefined
+    /** Runs `run`, which writes `paths`, and notes what the person changes. `keysOf` gives the settings of a path where
+     *  nothing else is changed. */
+    noting?(req: Request, paths: string[], run: () => Promise<Response> | Response, keysOf?: (path: string) => SetKey[]): Promise<Response>
 }) {
     const { markSelfWritten, rearmSelfWritten, unmarkSelfWritten, invalidate } =
         deps
@@ -26,14 +37,16 @@ export function createMutatingHandler(deps: {
         /** The paths `refuse` is asked about, where they are not the ones written: a route that keeps
          *  a store of its own under `.daemon` names none and checks what the caller named itself. */
         gatedOf: (paths: string[]) => string[] = paths => paths,
+        { notesOwn = false, keysOf }: MutatingOptions = {},
     ): Handler {
         return async (req, url) => {
             // Tee the body so we can both read it for path extraction and pass it to run.
             const cloned = req.clone()
             let paths: string[] = []
+            let body: any
             if (pathOf) {
                 try {
-                    const body = await cloned.json()
+                    body = await cloned.json()
                     const p = pathOf(body)
                     if (typeof p === 'string') paths = [p]
                     else if (Array.isArray(p)) paths = p
@@ -59,7 +72,8 @@ export function createMutatingHandler(deps: {
                 markSelfWritten(paths)
                 let res: Response
                 try {
-                    res = await run(req, url)
+                    const work = () => run(req, url)
+                    res = await (deps.noting && !notesOwn ? deps.noting(req, paths, work, keysOf && (path => keysOf(body, path))) : work())
                 } catch (e) {
                     unmarkSelfWritten(paths)
                     throw e
@@ -79,7 +93,9 @@ export function createMutatingHandler(deps: {
                 // batch write (several paths marked together) must not resurrect one the watcher
                 // already consumed while a LATER path in the same batch was still being written.
                 if (res.status >= 400) unmarkSelfWritten(paths)
-                else rearmSelfWritten(paths)
+                else {
+                    rearmSelfWritten(paths)
+                }
                 await invalidate(...paths)
                 return res
             } finally {

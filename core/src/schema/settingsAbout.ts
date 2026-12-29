@@ -104,6 +104,8 @@ export const SETTING_ABOUT: Record<string, string> = {
         'wait after files change to reload, in milliseconds',
     'server.sseHeartbeatMs': 'how often live updates check in, in milliseconds',
 
+    'agents.fullAuto': 'let agents do anything without asking you',
+
     'daemon.enabled': 'turn on the background assistant for this vault',
     'daemon.inboxRetentionDays': 'days a finished inbox page stays listed',
     'daemon.keepLogs': "keep all of the assistant's logs for good",
@@ -242,6 +244,8 @@ export const SETTING_ALSO: Record<string, string> = {
     'layout.sidebarSide': 'left right position',
     'layout.tabRailSide': 'left right position tabs',
     'layout.closeTabsAfterDays': 'tidy clean up auto old unused manage',
+
+    'agents.fullAuto': 'permission allow bypass skip dangerously ask confirm yolo autonomous',
 
     'daemon.enabled': 'memory crons',
     'daemon.inboxRetentionDays': 'delete expire',

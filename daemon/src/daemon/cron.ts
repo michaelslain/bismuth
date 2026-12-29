@@ -1,12 +1,15 @@
 import { join } from 'node:path'
 import { readdir, readFile, stat } from 'node:fs/promises'
+import { readPlainSync } from '@bismuth/memory'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { sendMessage, composeBackendRefusalNote } from './session'
 import { beginRun, runFields } from './runHooks'
 import { guardDefinitions, restoreInterrupted } from './definitionGuard'
+import { guardLeftovers, putBackLeftovers, readPutBack } from './leftovers'
 import { dropOldCopies } from './oldCopies'
 import { parseJsonObj } from '../../../core/src/daemonState.ts'
+import { fullAutoOf } from '../../../core/src/fullAuto.ts'
 import { startRunRecorder } from '../../../core/src/daemonRuns/recorder.ts'
 import {
     BRAIN_REPORT_PLACEHOLDER,
@@ -49,6 +52,7 @@ export const cronSeams = {
     owner: isOwner,
     awakeTimeout: startAwakeTimeout,
     processRunning: hasMatchingProcesses,
+    guardLeftovers,
     waitPollMs: 5000,
 }
 
@@ -339,6 +343,7 @@ export function shouldFire(cron: CronExpression, now: Date): boolean {
 export async function loadCronJobs(ctx: VaultContext): Promise<CronJob[]> {
     // the scheduler can come to a vault before its brain has started
     restoreInterrupted(ctx.root)
+    putBackLeftovers(ctx.root)
     let files: string[]
     try {
         files = await readdir(ctx.cronsDir)
@@ -350,7 +355,7 @@ export async function loadCronJobs(ctx: VaultContext): Promise<CronJob[]> {
     for (const file of files) {
         if (!file.endsWith('.md')) continue
         try {
-            const content = await readFile(join(ctx.cronsDir, file), 'utf-8')
+            const content = readPutBack(ctx.root, () => readPlainSync(join(ctx.cronsDir, file)))
             const { frontmatter, body } = parseFrontmatter(content)
             const job = parseCronFrontmatter(
                 file.replace(/\.md$/, ''),
@@ -1339,6 +1344,7 @@ async function startJob(
             void refreshSummaries(ctx.root).catch(e => console.error(`${tag} summaries: ${e instanceof Error ? e.message : String(e)}`))
     }
 
+    fullAutoOf(ctx.root)
     // before the run is recorded, so that none of them is listed as its doing
     dropOldCopies(ctx)
     const ac = new AbortController()
@@ -1370,12 +1376,8 @@ async function startJob(
     // Only the running cron's own definition is held, not its siblings, which the person may edit
     // while this one runs. Process definitions are rarely edited, so all of them are.
     const ownCronFile = join(ctx.cronsDir, `${job.file}.md`)
-    const guard = await guardDefinitions({
-        vault: ctx.root,
-        cronFile: ownCronFile,
-        processesDir: ctx.processesDir,
-        tag,
-    })
+    const guarded = { vault: ctx.root, cronFile: ownCronFile, processesDir: ctx.processesDir, tag }
+    const guard = await guardDefinitions(guarded)
     // The recorder sees what the guard puts back as a tool call of the run's own, so it cancels the
     // edits it undoes and the files it restored are not listed. Opened lazily: a run that touched
     // no definition pays for no snapshot.
@@ -1388,7 +1390,8 @@ async function startJob(
         })
     }
     const restoreGuards = async () => {
-        await guard.restore(beforeGuardChange)
+        await guard.putRight(beforeGuardChange)
+        await cronSeams.guardLeftovers(guarded, startedAt, guard, beforeGuardChange)
         if (guardOpen) await run.recorder?.toolFinished('guard')
     }
     // The end of the run, once, on every path: the guards put things back first, then the record is
@@ -1694,6 +1697,7 @@ export function startCronScheduler(): void {
         await heartbeatDevice()
         if (!(await isOwner())) return
         await eachVault('cron-catchup', await loadEnabledVaults(), async ctx => {
+            fullAutoOf(ctx.root)
             const [jobs, lastFired] = await Promise.all([
                 loadCronJobs(ctx),
                 loadLastFired(ctx),
@@ -1731,6 +1735,8 @@ export function startCronScheduler(): void {
                 const now = new Date()
                 // One tick fans out across every enabled vault — the multiplex.
                 await eachVault('cron', await loadEnabledVaults(), async ctx => {
+                    // the person may turn it off in another editor: known here, no agent can turn it on again
+                    fullAutoOf(ctx.root)
                     const [jobs, lastFired] = await Promise.all([
                         loadCronJobs(ctx),
                         loadLastFired(ctx),

@@ -14,6 +14,7 @@ import { checkedMove, holdNote, vaultRelative } from '../../../core/src/noteWrit
 import { moveWithLinks } from '../../../core/src/linkFix/moveLinks'
 import { moveEntrySynced } from '../../../core/src/gcal/moveSynced'
 import { tellAppMoved } from '../tellAppMoved'
+import { noteOwn } from '../noteOwn'
 import { normaliseBasePath } from '../../../core/src/gcal/manifest'
 import { existsSync } from 'node:fs'
 import { claimsLegacySyncKey } from '../../../core/src/gcal/sync'
@@ -71,6 +72,7 @@ export const commands: CommandMap = {
             // A whole-note replace reads nothing, but a holder that read the old text and writes it back
             // after this would undo it: this write waits its turn.
             await holdNote(vault, path, () => writeNote(vault, path, content))
+            noteOwn(vault, path, content)
             out({ ok: true }, args)
         },
     },
@@ -99,6 +101,8 @@ export const commands: CommandMap = {
                     }),
                 { skip: hidden, agent: agentChannel() },
             )
+            noteOwn(vault, from, null)
+            noteOwn(vault, to)
             out({ ok: true, links }, args)
         },
     },
@@ -110,7 +114,9 @@ export const commands: CommandMap = {
             const vault = requireVault(args)
             const [path] = positionals(args)
             if (!path) fail('delete: <path> required')
-            out(await checkedMove(vault, [path, trashPathFor(path)], () => deleteEntry(vault, path)), args)
+            const deleted = await checkedMove(vault, [path, trashPathFor(path)], () => deleteEntry(vault, path))
+            noteOwn(vault, path, null)
+            out(deleted, args)
         },
     },
 
@@ -122,6 +128,7 @@ export const commands: CommandMap = {
             const [trashPath, to] = positionals(args)
             if (!trashPath || !to) fail('restore: <trashPath> <to> required')
             await moveSynced(vault, trashPath, to)
+            noteOwn(vault, to)
             out({ ok: true }, args)
         },
     },

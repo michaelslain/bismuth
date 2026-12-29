@@ -11,6 +11,7 @@
 // Create sessions through the registry (chatSessions.ts), which gives each its own `createRoot` so
 // the effects below have an owner and are torn down on release. The wire contract is
 // core/src/chat.ts; the behaviour here is ChatView's, copied rather than redesigned.
+import { askOf, type ChatAsk } from './chatAsk'
 import type { Accessor } from 'solid-js'
 import type {
     ChatAgentOption,
@@ -255,6 +256,10 @@ export type ChatSession = {
     /** The muted "retrying // attempt 2 of 3" line while the backend retries a failed model call;
      *  null once the next text or the result arrives (chatRetry.ts). */
     retryNote: Accessor<string | null>
+    /** The questions on a change of a background process that the agent waits for now, the oldest first. */
+    asks: Accessor<readonly ChatAsk[]>
+    /** Take one of them off without an answer: its card in the transcript still takes one. */
+    closeAsk: (id: string) => void
     models: Accessor<ChatModelOption[]>
     authProviders: Accessor<{ name: string; kind: string }[] | null>
     provider: Accessor<ChatProviderChoice>
@@ -451,6 +456,20 @@ export function createChatSession(
     )
     const [turnError, setTurnError] = createSignal<string | null>(null)
     const [retryNote, setRetryNote] = createSignal<string | null>(null)
+    const [asks, setAsks] = createSignal<readonly ChatAsk[]>([])
+    /** Taken off without an answer: nothing brings these back in the same turn, so an agent that tries again does not
+     *  open what the person closed. */
+    const closedAsks = new Set<string>()
+    const dropAsk = (id: string) => setAsks(all => all.filter(a => a.id !== id))
+    const closeAsk = (id: string) => {
+        closedAsks.add(id)
+        dropAsk(id)
+    }
+    /** The turn is over: nothing waits. */
+    const endAsks = () => {
+        closedAsks.clear()
+        setAsks([])
+    }
     const [models, setModels] = createSignal<ChatModelOption[]>([])
     const [authProviders, setAuthProviders] = createSignal<
         { name: string; kind: string }[] | null
@@ -920,6 +939,8 @@ export function createChatSession(
                 // Any model output means the retry succeeded.
                 setRetryNote(null)
                 applyFrameToTranscript(frame)
+                const ask = askOf(frame)
+                if (ask && !closedAsks.has(ask.id)) setAsks(all => [...all.filter(a => a.id !== ask.id), ask])
                 break
             case 'subagent':
                 setSubagents(list => applySubagentFrame(list, frame))
@@ -940,12 +961,21 @@ export function createChatSession(
                     if (!d.pending.length && undelivered.length)
                         releaseUndelivered()
                     undelivered = d.pending
-                    if (d.finished) setStreaming(false)
+                    if (d.finished) {
+                        setStreaming(false)
+                        endAsks()
+                    }
                     break
                 }
                 const gate = gateDone(staleDones, frame.idle)
                 staleDones = gate.stale
-                if (!gate.finished) break // the stopped turn's done — a newer turn may be running
+                if (!gate.finished) {
+                    // the stopped turn's done — a newer turn may be running
+                    if (!streaming()) endAsks()
+                    break
+                }
+                // nothing waits any more, and a yes to the card counts for the next time
+                endAsks()
                 setRetryNote(null)
                 setStreaming(false)
                 // The history a reconnect asked for would wipe a bubble sent now; it sends it.
@@ -1055,6 +1085,15 @@ export function createChatSession(
                 undelivered = []
                 setRetryNote(null)
                 setStreaming(frame.turnActive)
+                // The history ends with what still waits for an answer.
+                setAsks(held =>
+                    frame.turnActive
+                        ? frame.frames
+                              .flatMap(f => askOf(f) ?? [])
+                              .filter(a => !closedAsks.has(a.id))
+                              .map(a => held.find(h => h.id === a.id) ?? a)
+                        : [],
+                )
                 if (!frame.turnActive || midTurn()) flushQueued()
                 emitAppend(true, true)
                 break
@@ -1064,6 +1103,7 @@ export function createChatSession(
                 staleDones = gateError() // an error ends the turn with no `done`; nothing stale can still arrive
                 releaseUndelivered()
                 setStreaming(false)
+                endAsks()
                 // A session that cannot start sends no history to check against. Any other error,
                 // bar a gone session, is the server answering about what it was sent.
                 if (awaitingHistory && SETUP_CODES.includes(frame.code!))
@@ -1199,6 +1239,25 @@ export function createChatSession(
             awaitingHistory = errorBeforeHistory = false
             inDoubt = []
             setTurnError(null)
+            // Answers first: what a resume brings back is what is still unanswered.
+            if (pendingPermissions.length) {
+                const queued = pendingPermissions
+                pendingPermissions = []
+                for (const p of queued)
+                    sendJson({ type: 'permission_response', ...p })
+            }
+            if (pendingQuestionResponses.length) {
+                const queued = pendingQuestionResponses
+                pendingQuestionResponses = []
+                for (const q of queued)
+                    sendJson({
+                        type: 'question_response',
+                        id: q.id,
+                        ...(q.answers
+                            ? { answers: q.answers }
+                            : { cancelled: true }),
+                    })
+            }
             if (pendingResume) {
                 const sid = pendingResume
                 pendingResume = null
@@ -1223,24 +1282,6 @@ export function createChatSession(
                 rememberProvider(provider())
                 sendOpen()
             } else inDoubt = unconfirmed.map(t => t.id)
-            if (pendingPermissions.length) {
-                const queued = pendingPermissions
-                pendingPermissions = []
-                for (const p of queued)
-                    sendJson({ type: 'permission_response', ...p })
-            }
-            if (pendingQuestionResponses.length) {
-                const queued = pendingQuestionResponses
-                pendingQuestionResponses = []
-                for (const q of queued)
-                    sendJson({
-                        type: 'question_response',
-                        id: q.id,
-                        ...(q.answers
-                            ? { answers: q.answers }
-                            : { cancelled: true }),
-                    })
-            }
         }
         ws.onmessage = ev => {
             try {
@@ -1613,6 +1654,7 @@ export function createChatSession(
         unconfirmed = unconfirmed.map(t => ({ ...t, stopped: true }))
         setRetryNote(null)
         setStreaming(false)
+        endAsks()
         // Stop cancels the queue too; a message already sent mid-turn stays: it gets its answer.
         restoreQueued()
         setTranscript(
@@ -1643,6 +1685,7 @@ export function createChatSession(
         if (!sendJson({ type: 'permission_response', id, behavior, always })) {
             pendingPermissions.push({ id, behavior, always })
         }
+        dropAsk(id)
         setTranscript(
             produce(m => {
                 for (const item of m) {
@@ -1754,6 +1797,7 @@ export function createChatSession(
         staleDones = 0
         undelivered = []
         setTranscript([])
+        endAsks()
         setSubagents([])
         setBackgroundWork(0)
         setStreaming(false)
@@ -2142,6 +2186,8 @@ export function createChatSession(
         gateRefusal,
         turnError,
         retryNote,
+        asks,
+        closeAsk,
         models,
         authProviders,
         provider,

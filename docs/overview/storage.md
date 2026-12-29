@@ -131,7 +131,7 @@ The `BISMUTH_HOME` environment variable puts the home in another folder, and [in
 | `gcal/` | Google OAuth credentials, tokens and the sync manifest | Deleting disconnects Google Calendar |
 | `chat/models.json` | The model last used in each chat session | Yes; sessions fall back to their default model |
 | `tmp/` | Pasted files staged for chat | Yes; entries older than 24 hours are pruned at boot |
-| `outside-writes.json` | Where you let agents [write outside a vault](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault), per vault, and the questions that wait (mode `0600`) | Yes; agents ask again |
+| `outside-writes.json` | Where you let agents [write outside a vault](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault), per vault, whether you turned on [`agents.fullAuto`](../settings/reference.md#agents) there, and the questions that wait (mode `0600`) | Yes; agents ask again |
 | `moves/` | What recent moves and renames changed in the notes that link to them, one file per vault (mode `0600`), so that [moving back](../vault/wikilinks-tags.md#what-happens-to-links-when-a-note-moves-or-is-renamed) restores those links | Yes; a move back then follows links like any move |
 | `trusted-commands.json` | Approved `run:` status-bar commands per vault | Yes; each command asks for approval again |
 | `models/`, `cache/recall/` | The embedding, relevance and speech models and the memory vectors for recall | Yes; they download or recompute |

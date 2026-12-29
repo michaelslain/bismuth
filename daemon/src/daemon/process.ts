@@ -1,10 +1,11 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { readdir, readFile } from 'node:fs/promises'
+import { readPlainSync } from '@bismuth/memory'
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process'
-import { closeSync, constants, existsSync, lstatSync, rmSync } from 'node:fs'
-import { openAt } from '../../../core/src/checkedWrite.ts'
-import { isDaemonFolder } from '../../../core/src/daemonFolders.ts'
+import { closeSync, existsSync, lstatSync, rmSync } from 'node:fs'
+import { writeTrigger } from '../../../core/src/writeTrigger.ts'
+import { isDaemonFolder, openLogHere } from '../../../core/src/daemonFolders.ts'
 import { processStart } from '../../../core/src/processStart.ts'
 import { parseFrontmatter, frontmatterValue } from '../lib/frontmatter'
 import { isOwner } from '../lib/owner'
@@ -12,6 +13,8 @@ import { pidAlive, readDaemonPid } from '../lib/platform'
 import { consumeTrigger, listTriggers } from '../lib/drainTriggers'
 import { logActivity, type ActivityEvent } from '../lib/activityLog'
 import { inOwnFolder, isOwnFolder, writeOwn } from '../lib/ownFolder'
+import { putBackLeftovers, readPutBack } from './leftovers'
+import { forgetStarted, isStarted, noteStarted } from '../lib/startedProcesses'
 import {
     RESTART_BACKOFF_RESET_MS,
     RESTART_BACKOFF_MAX_MS,
@@ -144,6 +147,7 @@ function parseProcessFrontmatter(
 export async function loadProcessDefs(
     ctx: VaultContext,
 ): Promise<ProcessDef[]> {
+    putBackLeftovers(ctx.root)
     let files: string[]
     try {
         files = await readdir(ctx.processesDir)
@@ -155,10 +159,7 @@ export async function loadProcessDefs(
     for (const file of files) {
         if (!file.endsWith('.md')) continue
         try {
-            const content = await readFile(
-                join(ctx.processesDir, file),
-                'utf-8',
-            )
+            const content = readPutBack(ctx.root, () => readPlainSync(join(ctx.processesDir, file)))
             const { frontmatter } = parseFrontmatter(content)
             const def = parseProcessFrontmatter(
                 file.replace(/\.md$/, ''),
@@ -235,7 +236,9 @@ const managed = new Map<string, ManagedProcess>()
 // has no way to identify. Removed on confirmed exit.
 //
 // The record is the only thing that lets the daemon kill a process it does not hold a handle to:
-// a command line that looks like a definition may well be the user's own program.
+// a command line that looks like a definition may well be the user's own program. The file is in the
+// vault, where a script can write one too, so the daemon notes each record in its machine folder as
+// well and stops nothing for one it did not note.
 
 function pidsDirFor(ctx: VaultContext): string {
     return join(ctx.processesDir, PIDS_SUBDIR)
@@ -265,6 +268,8 @@ async function commandLine(pid: number): Promise<string | null> {
 interface PidRecord {
     pid: number
     start: string | null
+    /** The daemon wrote it: a script can leave a file here too (startedProcesses.ts). */
+    isOwn: boolean
 }
 
 async function readPidFile(
@@ -278,7 +283,7 @@ async function readPidFile(
     const pid = readDaemonPid(file)
     if (!pid) return null
     const text = await readFile(file, 'utf-8').catch(() => '')
-    return { pid, start: text.split('\n')[1]?.trim() || null }
+    return { pid, start: text.split('\n')[1]?.trim() || null, isOwn: isStarted(ctx.root, name, text) }
 }
 
 async function writePidFile(
@@ -288,15 +293,17 @@ async function writePidFile(
 ): Promise<void> {
     const start = await processStart(pid)
     const dir = pidsDirFor(ctx)
-    writeOwn(
-        ctx,
-        dir,
-        join(dir, `${name}.pid`),
-        start ? `${pid}\n${start}` : String(pid),
-    )
+    const record = start ? `${pid}\n${start}` : String(pid)
+    try {
+        noteStarted(ctx.root, name, record)
+    } catch (err) {
+        console.error(`[process:${ctx.name}] "${name}" could not be noted, so a crash of the daemon would leave it running: ${err}`)
+    }
+    writeOwn(ctx, dir, join(dir, `${name}.pid`), record)
 }
 
 async function removePidFile(ctx: VaultContext, name: string): Promise<void> {
+    forgetStarted(ctx.root, name)
     const dir = pidsDirFor(ctx)
     try {
         if (existsSync(dir) && arePidsOurs(ctx))
@@ -305,15 +312,15 @@ async function removePidFile(ctx: VaultContext, name: string): Promise<void> {
 }
 
 /** Kill the child an earlier run of `def` left behind, when its pid file shows the daemon started
- *  it: the pid's start time matches the record, or, for a record with no start time, its command
- *  line is exactly the definition's. Returns the pid it killed. */
+ *  it: the record is the daemon's own, and the pid's start time matches it, or, for a record with no
+ *  start time, its command line is exactly the definition's. Returns the pid it killed. */
 async function reapRecorded(
     ctx: VaultContext,
     def: ProcessDef,
 ): Promise<number | null> {
     const record = await readPidFile(ctx, def.file)
     if (!record || !pidAlive(record.pid)) return null
-    const { pid, start } = record
+    const { pid, start, isOwn } = record
     if (managedPids().has(pid)) {
         // A copied vault carries its source's pid file; that pid is the source vault's live child.
         console.warn(
@@ -321,9 +328,11 @@ async function reapRecorded(
         )
         return null
     }
-    const ours = start
-        ? (await processStart(pid)) === start
-        : (await commandLine(pid)) === [def.command, ...def.args].join(' ')
+    const ours =
+        isOwn &&
+        (start
+            ? (await processStart(pid)) === start
+            : (await commandLine(pid)) === [def.command, ...def.args].join(' '))
     if (!ours) {
         console.warn(
             `[process:${ctx.name}] Pid ${pid} recorded for "${def.name}" cannot be shown to be the daemon's child, not killing`,
@@ -574,9 +583,7 @@ async function spawnProcess(mp: ManagedProcess): Promise<void> {
 function openLog(ctx: VaultContext, def: ProcessDef, stream: 'stdout' | 'stderr'): number | 'ignore' {
     const name = `${def.file}.${stream}.log`
     try {
-        return inOwnFolder(ctx, ctx.logsDir, () =>
-            openAt(name, true, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND),
-        )
+        return inOwnFolder(ctx, ctx.logsDir, () => openLogHere(name))
     } catch (err) {
         console.error(`[process:${ctx.name}] The ${stream} of "${def.name}" is not kept: ${err}`)
         return 'ignore'
@@ -973,13 +980,14 @@ async function loadProcessDef(
           frontmatter: Record<string, string>
           body: string
       }
-    | { ok: false; error: string; missing?: true }
+    | { ok: false; error: string; missing?: true; isUnread?: true }
 > {
     const filePath = join(ctx.processesDir, `${name}.md`)
     let content: string
     try {
-        content = await readFile(filePath, 'utf-8')
-    } catch {
+        content = readPutBack(ctx.root, () => readPlainSync(filePath))
+    } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === undefined) return { ok: false, error: `Process "${name}" was not read: ${e}`, isUnread: true }
         return {
             ok: false,
             error: `No process definition found for "${name}"`,
@@ -1115,6 +1123,15 @@ export async function processProcessTriggers(ctx: VaultContext): Promise<void> {
         // disk so we see the fresh `enabled`). Tolerate unknown/removed defs.
         const loaded = await loadProcessDef(name, ctx)
         if (!loaded.ok) {
+            if (loaded.isUnread) {
+                // a script changes it all the time: asked again at the next look
+                try {
+                    writeTrigger(ctx.processesDir, name)
+                } catch (e) {
+                    console.warn(`[process:${ctx.name}] ${loaded.error}, and it is not tried again: ${e}`)
+                }
+                continue
+            }
             if (!loaded.missing) {
                 console.warn(
                     `[process:${ctx.name}] Trigger for "${name}" missing required "command" — skipping`,

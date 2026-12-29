@@ -150,7 +150,7 @@ describe('resume answers', () => {
         expect(sent()).toBe(TOOL_RESULT_SHOWN + 1)
     })
 
-    test("the live session's own id: history, then a replayed rebind, then the unanswered prompts", async () => {
+    test("the live session's own id: history that ends with the unanswered prompts, then a replayed rebind", async () => {
         const order: string[] = []
         const prompt = { type: 'permission', id: 'p1', toolName: 'Bash', input: {} } as ChatFrame
         CHAT_BACKENDS.cline.liveSessionId = () => 's1'
@@ -170,7 +170,8 @@ describe('resume answers', () => {
         }
         resumeSession('c1', 's1', '/v', seen, undefined, 'cline')
         await wait(50)
-        expect(order).toEqual(['history', 'rebind:true', 'permission'])
+        expect(order).toEqual(['history', 'rebind:true'])
+        expect(frames.flatMap(f => (f.type === 'history' ? f.frames.map(x => x.type) : []))).toEqual(['user-message', 'permission'])
         expect(calls).toEqual([]) // no teardown, no new session
     })
 

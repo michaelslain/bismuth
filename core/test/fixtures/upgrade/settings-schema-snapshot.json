@@ -1,4 +1,20 @@
 {
+  "agents": {
+    "type": {
+      "kind": "object"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
+  "agents.fullAuto": {
+    "type": "boolean",
+    "default": false,
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "app": {
     "type": {
       "kind": "object"

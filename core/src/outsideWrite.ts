@@ -10,7 +10,8 @@
 import { lstatSync, readdirSync, readlinkSync, realpathSync, statSync, type BigIntStats } from 'node:fs'
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import { createError } from './error'
-import { allowOnce, commandPrint, isAlwaysAllowed, takeOnce, type Command } from './outsideWriteStore'
+import { FULL_AUTO_KEY, fullAutoOf, mayWriteOutside } from './fullAuto'
+import { allowOnce, commandPrint, takeOnce, touchesOwnFolder, type Command } from './outsideWriteStore'
 import { toPosix } from './posixPath'
 import { followed, namesProtected, protectedPlaces } from './strayLink'
 import { readRegisteredVaultRoots } from './vaultRegistry'
@@ -34,6 +35,27 @@ export type OutsideWrite = {
     /** The write takes the place of the entry at `path`, so a link there is not followed. */
     replaces: boolean
 }
+
+export type ProcessAction = 'create' | 'on' | 'off' | 'delete'
+
+/** A change of one of the background processes that the daemon runs, which an agent asks for (processChange.ts). */
+export type ProcessChange = {
+    vault: string
+    /** The file that defines it, vault-relative. */
+    path: string
+    /** What a yes is for: this change of this definition as it reads now, as a key that no path can be. */
+    landing: string
+    action: ProcessAction
+    /** The name the command gave. */
+    name: string
+    /** The settings of the process in its file, as they are or, for a new one, as they will be. */
+    definition: string
+}
+
+/** What an agent's command was stopped at, for the person to be asked about. */
+export type Asked = OutsideWrite | ProcessChange
+
+export const isProcessChange = (asked: Asked): asked is ProcessChange => 'action' in asked
 
 /** As many links as a system follows at the most. */
 const MAX_LINKS = 64
@@ -154,7 +176,7 @@ type Guard = {
     filled: string[]
     /** The vaults whose list was asked what this run may reach. */
     asked: Set<string>
-    blocked?: OutsideWrite
+    blocked?: Asked
     /** Where a path must lead as long as a hold on it lasts: {@link pinLanding}. */
     pins: Map<string, Set<{ to: string }>>
     /** What was let through to be written at once, in the vault or out of it. */
@@ -357,11 +379,28 @@ function verdict(abs: string, opts: CheckOptions, kept = keptPlaces()): Verdict 
     if (out === null ? !guard!.roots.some(r => isWithin(landing, r)) : out.landing !== landing) throw movedMeanwhile(path)
     if (out === null || guard!.allowed.has(out.landing)) return passes
     // before the places that are always allowed: this run is the one a yes to one command was for, whatever lets it through
-    if (guard!.command && !guard!.asked.has(out.vault)) {
-        guard!.asked.add(out.vault)
-        for (const landing of takeOnce(out.vault, commandPrint(guard!.command()))) guard!.allowed.add(landing)
-    }
-    return guard!.allowed.has(out.landing) || isAlwaysAllowed(out.vault, out.landing) ? passes : { out }
+    takeYes(out.vault)
+    if (guard!.allowed.has(out.landing) || mayWriteOutside(out.vault, out.landing)) return passes
+    if (touchesOwnFolder(out.landing) && fullAutoOf(out.vault) === 'on')
+        throw createError('OUTSIDE_VAULT', `refused: "${toPosix(path)}" is where Bismuth keeps its own files. ${FULL_AUTO_KEY} is on, so nobody is asked, and it does not open that folder: the person can run this command themselves`, 403)
+    return { out }
+}
+
+/** Lets this run have what the person said yes to for its command in `vault`, looked up once. */
+function takeYes(vault: string): void {
+    if (!guard?.command || guard.asked.has(vault)) return
+    guard.asked.add(vault)
+    for (const landing of takeOnce(vault, commandPrint(guard.command()))) guard.allowed.add(landing)
+}
+
+/** Before an agent's command changes a background process: throws until the person has said yes to `change`. Nothing in
+ *  a process that works for the person. */
+export function checkProcessChange(change: ProcessChange): void {
+    if (!guard) return
+    takeYes(change.vault)
+    if (guard.allowed.has(change.landing) || fullAutoOf(change.vault) === 'on') return
+    guard.blocked ??= change
+    throw createError('ASKS_FIRST', `refused: "${change.path}" is a background process, and only the person can allow an agent to change it`, 403)
 }
 
 /** The refusal of a write whose place is another by now than the one that was checked. */
@@ -444,8 +483,8 @@ export function mayWriteAt(abs: string): boolean {
     }
 }
 
-/** The first write this process was refused, and whether anything had been written before it. */
-export function blockedWrite(): { write: OutsideWrite; partly: boolean } | undefined {
+/** The first write or change this process was refused, and whether anything had been written before it. */
+export function blockedWrite(): { write: Asked; partly: boolean } | undefined {
     return guard?.blocked && { write: guard.blocked, partly: guard.passed.size > 0 }
 }
 

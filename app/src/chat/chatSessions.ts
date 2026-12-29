@@ -62,6 +62,9 @@ export function chatSession(chatId: string): ChatSession | undefined {
     return live().get(chatId)
 }
 
+/** Every live session with its bare chat id. Reactive. */
+export const liveChatSessions = (): ReadonlyMap<string, ChatSession> => live()
+
 /** Hand a drop to chat `chatId`: applied now when its session is live, else queued until
  *  `retainChatSessions` creates it. A queued drop for a chat that never comes up is simply held. */
 export function deliverChatDrop(chatId: string, action: ChatDropAction): void {

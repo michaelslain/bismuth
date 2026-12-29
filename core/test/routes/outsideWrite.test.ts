@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { realpathSync, rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
+import { processChangeAt } from '../../src/definitionFiles'
 import { allowAlways, outsideWritesFile } from '../../src/outsideWriteStore'
 import { createServer } from '../../src/server'
 import { makeVault, tempDir } from '../helpers'
@@ -27,6 +28,33 @@ test('POST /outside-write answers the owner alone, and only for the place the co
         expect(await answer({ ...asks, path: join(out, 'x.md') })).toBe('allow')
         expect(await answer({ ...asks, landing: join(out, 'y.md') })).toBe('moved')
         expect(await answer({ ...asks, path: 'a.md', landing: join(realpathSync(vault), 'a.md') })).toBe('moved')
+    } finally {
+        server.stop(true)
+        rmSync(outsideWritesFile(), { force: true })
+    }
+})
+
+test('POST /process-change answers the owner alone, and only for the process as the command found it', async () => {
+    const vault = makeVault({ '.settings': '', '.daemon/processes/p.md': '---\ncommand: echo\nenabled: false\n---\n' })
+    const server = createServer({ vault, port: 0 })
+    const url = `http://localhost:${server.port}/process-change`
+    const asks = { action: 'on', name: 'p', landing: processChangeAt(vault, 'on', 'p').landing, args: ['daemon', 'process', 'toggle', 'p'], cwd: '/v', words: 3 }
+    const post = (body: unknown) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    try {
+        expect((await fetch(url, post(asks))).status).toBe(401)
+        expect((await agentFetch(url, post(asks))).status).toBe(403)
+        expect((await ownerFetch(url, post({ ...asks, action: 'start' }))).status).toBe(400)
+        expect(await (await ownerFetch(url, post(asks))).json()).toEqual({ answer: 'nobody' })
+        for (const other of [{ action: 'delete' }, { landing: 'process:on:p:0' }]) expect(await (await ownerFetch(url, post({ ...asks, ...other }))).json()).toEqual({ answer: 'moved' })
+        const set = (value: boolean) => ownerFetch(url.replace('/process-change', '/set-setting'), post({ path: ['agents', 'fullAuto'], value }))
+        expect((await set(true)).status).toBe(200)
+        expect(await (await ownerFetch(url, post(asks))).json()).toEqual({ answer: 'allow' })
+        const landing = join(realpathSync(tempDir('outside-')), 'x.md')
+        const write = { path: landing, landing, replaces: false, args: ['jot', 'x'], cwd: '/v', words: 1 }
+        const outside = async () => (await ownerFetch(url.replace('/process-change', '/outside-write'), post(write))).json()
+        expect(await outside()).toEqual({ answer: 'allow' })
+        await set(false)
+        expect(await outside()).toEqual({ answer: 'nobody' })
     } finally {
         server.stop(true)
         rmSync(outsideWritesFile(), { force: true })

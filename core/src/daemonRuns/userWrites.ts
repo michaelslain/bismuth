@@ -29,8 +29,6 @@
 // folder that leads out of the vault (daemonFolders.ts), nor through a link in place of the notes.
 
 import {
-    closeSync,
-    constants,
     existsSync,
     lstatSync,
     mkdirSync,
@@ -49,8 +47,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { readPlainSync } from '@bismuth/memory'
 import { pidAlive } from '../daemonState'
 import { tmpKey } from '../atomicWrite'
-import { openAt } from '../checkedWrite'
-import { inDaemonFolder, isDaemonFolder } from '../daemonFolders'
+import { appendHere, inDaemonFolder, isDaemonFolder } from '../daemonFolders'
 
 /** A marker that names no process stops counting as recording after this long. */
 const STALE_MS = 12 * 3_600_000
@@ -304,12 +301,7 @@ function append(vault: string, o: object): void {
     const add = () => {
         for (const file of [WRITES, SHARED_WRITES]) {
             if (lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(file)
-            const fd = openAt(file, true, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND)
-            try {
-                writeFileSync(fd, `${JSON.stringify(o)}\n`)
-            } finally {
-                closeSync(fd)
-            }
+            appendHere(file, `${JSON.stringify(o)}\n`)
         }
     }
     try {

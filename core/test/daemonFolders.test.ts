@@ -1,12 +1,12 @@
 // Nothing is written or deleted in `.daemon/state` where a link leads it, or a part of it, out of the vault.
 import { expect, test } from 'bun:test'
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { beginUserWrite, clearRecordings, noteUserWrite, othersWroteBetween, recordingEnded, recordingStarted, userWritesBetween } from '../src/daemonRuns/userWrites'
-import { foldersLedOut, isLedInside } from '../src/daemonFolders'
+import { appendHere, foldersLedOut, inDaemonFolder, isDaemonFolder, isLedInside } from '../src/daemonFolders'
 import { isInLinkedDaemon } from '../src/strayLink'
 import { machineDenyPaths } from '../src/visibility'
-import { allowAlways, outsideWritesFile } from '../src/outsideWriteStore'
+import { allowAlways, outsideWritesFile, setFullAuto } from '../src/outsideWriteStore'
 import { tempDir } from './helpers'
 
 function setup() {
@@ -116,6 +116,46 @@ test('a whole .daemon that leads to a hidden folder is not written in, and is na
     expect(isInLinkedDaemon(vault, join(daemon, 'locks/a'))).toBe(true)
 })
 
+test('full auto opens a folder outside, and no hidden one', () => {
+    const { vault, state, out } = setup()
+    const other = realpathSync(tempDir('daemon-other-'))
+    const prior = process.env.BISMUTH_DAEMON_DIR
+    process.env.BISMUTH_DAEMON_DIR = realpathSync(tempDir('daemon-machine-'))
+    try {
+        writeFileSync(join(process.env.BISMUTH_DAEMON_DIR, 'vaults.json'), JSON.stringify([vault, other]))
+        rmSync(state, { recursive: true, force: true })
+        symlinkSync(out, state)
+        expect(isDaemonFolder(vault, state)).toBe(false)
+        writeFileSync(join(vault, '.settings'), 'agents:\n  fullAuto: true\n')
+        setFullAuto(vault, true)
+        expect(isDaemonFolder(vault, state)).toBe(true)
+        // half a save of the settings says nothing of full auto: a run that began there still has the person's saves noted
+        recordingStarted(vault, 'run')
+        const settings = readFileSync(join(vault, '.settings'))
+        writeFileSync(join(vault, '.settings'), 'agents: [')
+        noteUserWrite(vault, ['b.md'])
+        expect(() => recordingStarted(vault, 'other')).toThrow('leads out of the vault')
+        writeFileSync(join(vault, '.settings'), settings)
+        expect(othersWroteBetween(vault, 'run', 0, Date.now())('b.md')).toBe(true)
+        expect(othersWroteBetween(vault, 'run', 0, Date.now())('c.md')).toBe(false)
+        writeFileSync(join(vault, '.settings'), 'agents: [')
+        recordingEnded(vault, 'run')
+        expect(readdirSync(join(out, 'recording'))).toEqual(['theirs'])
+        writeFileSync(join(vault, '.settings'), settings)
+        symlinkSync(out, join(other, 'Private'))
+        writeFileSync(join(other, '.settings'), 'folderVisibility:\n  Private: hidden\n')
+        expect(isDaemonFolder(vault, state)).toBe(false)
+        expect(foldersLedOut(vault)).toEqual(['.daemon/state'])
+        // the person's yes to the folder itself still counts
+        allowAlways(vault, out, true)
+        expect(isDaemonFolder(vault, state)).toBe(true)
+    } finally {
+        setFullAuto(vault, false)
+        if (prior === undefined) delete process.env.BISMUTH_DAEMON_DIR
+        else process.env.BISMUTH_DAEMON_DIR = prior
+    }
+})
+
 test('a save during a run is noted whatever the rules of another vault say meanwhile', () => {
     const { vault, out } = setup()
     const other = realpathSync(tempDir('daemon-other-'))
@@ -193,4 +233,19 @@ test('with a folder in place of this process\'s own notes too, any change may be
 
 test('what a running cron found is closed to agents', () => {
     expect(machineDenyPaths().some(p => p.endsWith(`${sep}held-definitions`))).toBe(true)
+})
+
+test('what is added to a file of the daemon reaches no note that has the same file, also one this process wrote before', () => {
+    const { vault } = setup()
+    const dir = join(vault, '.daemon')
+    const log = join(dir, 'log')
+    const note = join(vault, 'note.md')
+    const add = (text: string) => inDaemonFolder(vault, dir, () => appendHere('log', text))
+    writeFileSync(note, 'mine\n')
+    linkSync(note, log)
+    add('one\n')
+    expect(readFileSync(note, 'utf8')).toBe('mine\n')
+    expect(readFileSync(log, 'utf8')).toBe('mine\none\n')
+    add('two\n')
+    expect(readFileSync(log, 'utf8')).toBe('mine\none\ntwo\n')
 })

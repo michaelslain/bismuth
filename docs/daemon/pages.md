@@ -131,6 +131,10 @@ A page titled `Allow a write outside your vault?` comes from Bismuth itself. An 
 
 Only the buttons count, for a no as much as a yes: a reply in your own words, here or by email, changes nothing and is answered with that. The page shows nothing else of its conversation while it waits, nor why a run failed, because an agent could write there too. A page somebody changed has no allow button. [Agent visibility](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault) has the rest.
 
+## When an agent asks to change a background process
+
+A page titled `Allow an agent to turn on a background process?`, or to add, turn off or delete one, comes from Bismuth itself too. It shows the process, its settings with the command it runs, and the command of the agent. **allow once** runs that command again, and **don't allow** does not. A yes counts only while the process reads as the page shows it. Only the buttons count here too. [Background processes](crons-and-processes.md#when-an-agent-changes-a-background-process) has the rest. [`agents.fullAuto`](../settings/reference.md#agents) stops both kinds of question.
+
 ## Answer a page in your own words
 
 A pending page's reply box takes your answer in your own words. Type what you want, as you would say it: "yes, but tell Jane Q3 is fine", "no", "make it shorter first". Enter (the `ui-confirm` binding) or the send button sends it, and Shift+Enter starts a new line. Your reply joins the thread as the newest message, the conversation so far with each reply marked `by email` when it came by mail, and the status line shows `reading your reply…` while the daemon reads it. Then one of these happens:

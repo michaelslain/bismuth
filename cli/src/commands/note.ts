@@ -31,6 +31,7 @@ import {
     folderRestricted,
     isDeniedPath,
 } from '../../../core/src/visibilityFilter'
+import { noteOwn } from '../noteOwn'
 import { requireVisibleFile } from '../requireVisibleFile'
 import { dirname } from 'node:path'
 
@@ -46,6 +47,7 @@ async function writeFromTemplate(
         title: noteStem(rel),
     })
     await writeNote(vault, rel, text)
+    noteOwn(vault, rel, text)
 }
 
 /** `--template-folder`, else the vault's `.settings` `templates.folder` (schema default `Templates`). */
@@ -146,6 +148,7 @@ export const commands: CommandMap = {
 
             await holdNote(vault, rel, async () => {
                 createEntry(vault, rel, 'file')
+                noteOwn(vault, rel, '')
                 if (templateRaw) await writeFromTemplate(vault, templateRaw, rel)
             })
 

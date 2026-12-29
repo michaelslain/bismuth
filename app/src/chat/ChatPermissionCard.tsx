@@ -2,14 +2,18 @@
 // An inline permission prompt: allow / allow always / deny. No surface: it sits on the transcript's
 // own ground like ChatToolRow and ChatQuestionCard. Pending, it is the head line, the command as bare
 // ChatToolInput text, and the buttons. A command that would write through a link out of the vault names the
-// exact file first, in full ink, and the link that leads there (ChatOutsidePlace). Settled, it is one line, the outcome then what it was for.
+// exact file first, in full ink, and the link that leads there (ChatOutsidePlace); one that would change a background
+// process names that and what it runs (ChatProcessChange). Settled, it is one line, the outcome then what it was for.
 import { Show, type Component } from 'solid-js'
 import { Icon } from '../icons/Icon'
 import Text from '../ui/Text'
 import TextButton from '../ui/TextButton'
 import { chipSummary } from './chatToolIcon'
 import { summarizeInput } from './chatToolFormat'
+import { commandOf } from './chatAsk'
+import ChatFullAutoHint from './ChatFullAutoHint'
 import ChatOutsidePlace from './ChatOutsidePlace'
+import ChatProcessChange from './ChatProcessChange'
 import ChatToolInput from './ChatToolInput'
 import type { PermissionPart } from './chatTranscriptLogic'
 import styles from './ChatPermissionCard.module.css'
@@ -24,14 +28,20 @@ const ChatPermissionCard: Component<ChatPermissionCardProps> = props => {
     // Same echo as the tool chip, but PRE-EXISTING here rather than introduced by the naming fix:
     // the driver already names the permission by `title`, so "Allow Write foo.txt?" has always been
     // followed by a "Write foo.txt" summary. One rule, both surfaces.
+    const isOwn = () => !!(props.part.outside || props.part.process)
     const summary = () =>
-        // a yes to a write outside the vault is a yes to the whole command, so all of it can be read
-        props.part.outside
-            ? String((props.part.input as { command?: unknown }).command ?? '')
+        // a yes to Bismuth's own question is a yes to the whole command, so all of it can be read
+        isOwn()
+            ? commandOf(props.part.input)
             : chipSummary(summarizeInput(props.part.input), props.part.toolName, 160)
-    /** What a settled card names: the place that was allowed or not, else the tool's input. */
-    const settledFor = () => props.part.outside?.landing ?? summary()
-    const canAlways = () => props.part.outside?.canAlways ?? true
+    /** What a settled card names: the place or the process that was allowed or not, else the tool's input. */
+    const settledFor = () => props.part.outside?.landing ?? props.part.process?.name ?? summary()
+    // for every process there is a setting, agents.fullAuto
+    const canAlways = () => !props.part.process && (props.part.outside?.canAlways ?? true)
+    const asks = () => {
+        if (props.part.outside) return ' to write outside your vault?'
+        return props.part.process ? ` to ${props.part.process.what}?` : '?'
+    }
     const always = () => {
         const outside = props.part.outside
         if (!outside) return 'allow always'
@@ -83,7 +93,7 @@ const ChatPermissionCard: Component<ChatPermissionCardProps> = props => {
                         <Text as="span" inherit weight="bold">
                             {props.part.toolName}
                         </Text>
-                        {props.part.outside ? ' to write outside your vault?' : '?'}
+                        {asks()}
                     </Text>
                 </div>
                 <Show when={props.part.outside}>
@@ -93,6 +103,12 @@ const ChatPermissionCard: Component<ChatPermissionCardProps> = props => {
                             place={outside()}
                         />
                     )}
+                </Show>
+                <Show when={props.part.process}>
+                    {change => <ChatProcessChange class={styles['chat-permission-place']} change={change()} />}
+                </Show>
+                <Show when={props.part.isUnconfirmed}>
+                    <ChatFullAutoHint class={styles['chat-permission-hint']} />
                 </Show>
                 <Show when={summary()}>
                     <ChatToolInput

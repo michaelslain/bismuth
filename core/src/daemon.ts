@@ -17,7 +17,7 @@ import { SEEDED_CRONS, setPendingEnabled, withEnabled } from './seededCronSwitch
 // Every function tolerates missing/malformed files and NEVER throws (a daemon
 // that has never run yet, or a partially-written file, degrades to empty/null).
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import {
     readFileSync,
     writeFileSync,
@@ -31,7 +31,6 @@ import {
 } from 'node:fs'
 import { parse } from 'yaml'
 import { isLink, readPlainSync } from '@bismuth/memory'
-import { parseFrontmatter, setFrontmatterKey } from './frontmatter'
 import { isDaemonAlive, readFrontmatter, readJsonObj, VAULT_REGISTRY_TTL_MS } from './daemonState'
 import { isTempPath } from './tempPath'
 import { daemonMachineDir, normalizeVaultEntry, type VaultRegistryEntry } from './vaultRegistry'
@@ -43,7 +42,10 @@ import { writeTrigger } from './writeTrigger'
 import { SETTINGS_FILE } from './settings'
 import { AppError } from './error'
 import { atChecked, makeFolderFor, writeChecked } from './checkedWrite'
-import { checkOutsideWrite, type CheckOptions } from './outsideWrite'
+import { noteDefinition, noteEdit } from './definitionNotes'
+import { switched } from './processChange'
+import { askFirst, definitionText, existsAlready, processTemplate, resolveDaemonFile, slugOf } from './definitionFiles'
+import { checkOutsideWrite, worksForAgent, type CheckOptions } from './outsideWrite'
 
 export { daemonMachineDir, registeredVaultRoots } from './vaultRegistry'
 
@@ -773,41 +775,19 @@ export function setOwner(deviceId: string): Owner {
 // is `frontmatter.name ?? basename` (see daemonGraph.buildDaemonGraph), so we resolve the
 // backing file by matching either.
 
-/**
- * Resolve which `<dir>/<*.md>` file backs a cron/process referred to by `name`
- * (a graph node's label). Returns the file BASENAME (no extension) — the canonical
- * id the daemon keys on — or null when no file matches. Only ever returns a real
- * entry from `dir`, so callers can safely `join(dir, base + ".md")` (no traversal).
- */
-function resolveDaemonFile(dir: string, name: string): string | null {
-    let entries: string[]
-    try {
-        entries = readdirSync(dir).filter(
-            f => f.endsWith('.md') && !f.startsWith('.'),
-        )
-    } catch {
-        return null
-    }
-    // Common case: the label IS the filename.
-    if (entries.includes(`${name}.md`)) return name
-    // Otherwise match a file whose frontmatter `name` overrides its basename.
-    for (const f of entries) {
-        try {
-            const data = parseFrontmatter(
-                readPlainSync(join(dir, f)),
-            ).data
-            if (typeof data.name === 'string' && data.name === name)
-                return f.slice(0, -3)
-        } catch {
-            // unreadable file — skip
-        }
-    }
-    return null
-}
-
 /** These commands are the ones that keep the definitions of processes, which every other writer of an agent is
  *  refused (outsideWrite.ts). */
 const KEEPS: CheckOptions = { keeps: true }
+
+/** Has a cron run that ends leave this change of a definition as it is: `text` is what it reads now, null once deleted.
+ *  With `switchOf`, the person saw no more of it than its switch, and nothing else in it counts as theirs. */
+function noteChange(home: string, subdir: 'crons' | 'processes', base: string, text: string | null, switchOf?: { md: string; isOn: boolean }): void {
+    // an agent's change of a process was allowed by the person, who saw the text; that of a cron is asked of nobody
+    if (basename(home) !== '.daemon' || (subdir === 'crons' && worksForAgent())) return
+    const path = `.daemon/${subdir}/${base}.md`
+    if (switchOf && text !== null && !worksForAgent()) noteEdit(dirname(home), path, switchOf.md, text, [{ key: 'enabled', value: switchOf.isOn }])
+    else noteDefinition(dirname(home), path, text)
+}
 
 /** Flip the `enabled` frontmatter of a cron/process `*.md`, preserving the rest of the
  *  file (comments, key order, body). Returns the resolved file basename. Throws
@@ -819,21 +799,32 @@ function setEnabled(
     home: string,
 ): string {
     let base: string | null | undefined
+    let change: { md: string; text: string } | undefined
     if (subdir === 'crons')
         base = inOwnCrons(home, crons => {
             const found = resolveDaemonFile(crons.dir, name)
-            // A cron's line is edited textually so a seeded cron (dream) still hashes as stock afterwards.
-            if (found) crons.rewrite(`${found}.md`, md => withEnabled(md, enabled))
+            // Only the line is edited, so a seeded cron (dream) still hashes as stock afterwards.
+            if (found)
+                crons.rewrite(`${found}.md`, md => {
+                    change = { md, text: withEnabled(md, enabled) }
+                    return change.text
+                })
             return found
         })?.done
     else {
         base = resolveDaemonFile(join(home, subdir), name)
         const file = join(home, subdir, `${base}.md`)
         if (base) {
-            checkOutsideWrite(file, KEEPS)
-            writeChecked(file, setFrontmatterKey(readPlainSync(file), 'enabled', enabled), KEEPS)
+            checkOutsideWrite(file, { ...KEEPS, ahead: true })
+            // the text that is asked about is the one that is written
+            const md = readPlainSync(file)
+            askFirst(home, enabled ? 'on' : 'off', name, base, md)
+            // the rest of a process reads as before
+            change = { md, text: switched(md, enabled) }
+            writeChecked(file, change.text, KEEPS)
         }
     }
+    if (base && change) noteChange(home, subdir, base, change.text, { md: change.md, isOn: enabled })
     if (base) return base
     const what = subdir === 'crons' ? 'Cron' : 'Process'
     throw new AppError('ENOENT', `${what} "${name}" not found`, 404)
@@ -896,31 +887,6 @@ export function runCron(name: string, home: string): void {
 // enable/disable/run writes above, these edit the SAME shared files the daemon reads —
 // nothing here talks to a running daemon process directly.
 
-/** Lowercase, `[a-z0-9-]`-only slug: any other character becomes a dash, runs of dashes
- *  collapse to one, and leading/trailing dashes are trimmed. `''` for a name with no
- *  letters or digits at all (e.g. "!!!"). Capped at 100 chars — a filesystem-friendly ceiling
- *  well under any real path-length limit — with trailing dashes trimmed AGAIN after the cut,
- *  since slicing mid-run can leave one behind. */
-function slugify(name: string): string {
-    const slug = name
-        .toLowerCase()
-        .replace(/[^a-z0-9-]+/g, '-')
-        .replace(/-+/g, '-')
-        .replace(/^-+|-+$/g, '')
-    return slug.slice(0, 100).replace(/-+$/, '')
-}
-
-/** A cron/process definition's placeholder body: tells the user what to write, without
- *  presuming any real content. Shared by createCron/createProcess. */
-function placeholderBody(kind: 'cron' | 'process', name: string): string {
-    return kind === 'cron'
-        ? `<!-- Write what you want "${name}" to do here — this note's body is the prompt sent to\n` +
-              `     the daemon's Claude session when the cron fires. Adjust \`schedule\` above (a\n` +
-              `     5-field cron expression) and flip \`enabled: true\` when ready. -->\n`
-        : `<!-- Describe what "${name}" does here. Set \`command\` above to the shell command this\n` +
-              `     background service should run, then flip \`enabled: true\` to start it. -->\n`
-}
-
 /** Create a new cron/process definition under `<home>/<subdir>/<slug>.md`. `slug` is the
  *  kebab-cased `name` — empty (a name with no letters/digits) → `AppError("EINVAL", …, 400)`;
  *  an existing file at that slug → `AppError("EEXIST", …, 409)`. Returns the slug as `file`,
@@ -936,38 +902,25 @@ function createDaemonFile(
     subdir: 'crons' | 'processes',
     name: string,
     home: string,
-    buildFrontmatterLines: () => string[],
+    frontmatter: string[],
 ): { file: string } {
-    const slug = slugify(name)
-    if (!slug) {
-        const what = subdir === 'crons' ? 'Cron' : 'Process'
-        throw new AppError(
-            'EINVAL',
-            `${what} name "${name}" has no letters or digits to slug from`,
-            400,
-        )
-    }
-    const body = placeholderBody(subdir === 'crons' ? 'cron' : 'process', name)
-    const text = `---\n${buildFrontmatterLines().join('\n')}\n---\n\n${body}`
+    const slug = slugOf(subdir, name)
     const file = join(home, subdir, `${slug}.md`)
+    const text = definitionText(subdir, name, frontmatter)
     try {
         if (subdir === 'crons') makeInOwnCrons(home, `${slug}.md`, crons => crons.create(`${slug}.md`, text))
         else {
-            checkOutsideWrite(file, { ...KEEPS, replaces: true })
+            checkOutsideWrite(file, { ...KEEPS, replaces: true, ahead: true })
+            if (existsSync(file)) throw existsAlready(subdir, slug)
+            askFirst(home, 'create', name, slug, text)
             makeFolderFor(file, { ...KEEPS, replaces: true })
             writeChecked(file, text, { ...KEEPS, replaces: true, flag: 'wx' })
         }
     } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
-            const what = subdir === 'crons' ? 'Cron' : 'Process'
-            throw new AppError(
-                'EEXIST',
-                `${what} "${slug}" already exists`,
-                409,
-            )
-        }
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw existsAlready(subdir, slug)
         throw err
     }
+    noteChange(home, subdir, slug, text)
     return { file: slug }
 }
 
@@ -979,7 +932,7 @@ function createDaemonFile(
  *  value) even when it contains a `:`/`#`/leading space that a bare value would mangle. The
  *  file itself stays `<slug>.md` — see `createDaemonFile` for the slug/EINVAL/EEXIST contract. */
 export function createCron(name: string, home: string): { file: string } {
-    return createDaemonFile('crons', name, home, () => [
+    return createDaemonFile('crons', name, home, [
         `name: ${JSON.stringify(name.trim())}`,
         `schedule: 0 9 * * *`,
         `enabled: false`,
@@ -996,10 +949,11 @@ export function createCronFromTemplate(
 ): { file: string; name: string } {
     const t = CRON_TEMPLATES.find(c => c.id === id)
     if (!t) throw new AppError('ENOENT', `No cron template "${id}"`, 404)
+    const text = cronFileText(t, new Date())
     const write = (crons: CronFolder) => {
         if (resolveDaemonFile(crons.dir, t.name) || resolveDaemonFile(crons.dir, t.id))
             throw new AppError('EEXIST', `Cron "${t.name}" already exists`, 409)
-        crons.create(`${t.id}.md`, cronFileText(t, new Date()))
+        crons.create(`${t.id}.md`, text)
     }
     try {
         makeInOwnCrons(home, `${t.id}.md`, write)
@@ -1008,6 +962,7 @@ export function createCronFromTemplate(
             throw new AppError('EEXIST', `Cron "${t.name}" already exists`, 409)
         throw err
     }
+    noteChange(home, 'crons', t.id, text)
     return { file: t.id, name: t.name }
 }
 
@@ -1015,12 +970,7 @@ export function createCronFromTemplate(
  *  `enabled: false`. `name` is the quoted display name, same reason as `createCron`. See
  *  `createDaemonFile` for the slug/EINVAL/EEXIST contract. */
 export function createProcess(name: string, home: string): { file: string } {
-    return createDaemonFile('processes', name, home, () => [
-        `name: ${JSON.stringify(name.trim())}`,
-        `command: echo`,
-        `args: ["replace me"]`,
-        `enabled: false`,
-    ])
+    return createDaemonFile('processes', name, home, processTemplate(name))
 }
 
 /**
@@ -1031,18 +981,19 @@ export function createProcess(name: string, home: string): { file: string } {
  * backup (`.daemon/crons` is on the backup allow-list).
  */
 export function deleteCron(name: string, home: string): void {
-    const isDeleted = inOwnCrons(home, ({ dir, remove }) => {
+    const deleted = inOwnCrons(home, ({ dir, remove }) => {
         const base = resolveDaemonFile(dir, name)
-        if (!base) return false
+        if (!base) return undefined
         const data = readFrontmatter(join(dir, `${base}.md`))
         const fm = (typeof data.name === 'string' && data.name) || base
         const runningMap = readJsonObj(join(dir, '.running.json'))
         if (runningMap[fm])
             throw new AppError('EBUSY', `Cron "${name}" is running`, 409)
         remove(`${base}.md`)
-        return true
-    })
-    if (!isDeleted?.done) throw new AppError('ENOENT', `Cron "${name}" not found`, 404)
+        return base
+    })?.done
+    if (!deleted) throw new AppError('ENOENT', `Cron "${name}" not found`, 404)
+    noteChange(home, 'crons', deleted, null)
 }
 
 /**
@@ -1054,6 +1005,10 @@ export function deleteProcess(name: string, home: string): void {
     const dir = join(home, 'processes')
     const base = resolveDaemonFile(dir, name)
     if (!base) throw new AppError('ENOENT', `Process "${name}" not found`, 404)
-    atChecked(join(dir, `${base}.md`), { ...KEEPS, replaces: true }, at => unlinkSync(at))
+    const file = join(dir, `${base}.md`)
+    checkOutsideWrite(file, { ...KEEPS, replaces: true, ahead: true })
+    if (worksForAgent()) askFirst(home, 'delete', name, base, readPlainSync(file))
+    atChecked(file, { ...KEEPS, replaces: true }, at => unlinkSync(at))
+    noteChange(home, 'processes', base, null)
     writeTrigger(dir, base)
 }

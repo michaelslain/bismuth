@@ -226,6 +226,64 @@ export const OutsideAllowed: Story = {
     },
 }
 
+const processPart: PermissionPart = {
+    kind: 'permission',
+    id: 'outside-2',
+    toolName: 'bismuth daemon process toggle',
+    input: { command: "bismuth daemon process toggle 'Photo mirror'" },
+    process: {
+        action: 'on',
+        what: 'turn on a background process',
+        name: 'Photo mirror',
+        definition: 'command: rsync\nargs: ["-a", "/Volumes/Camera/", "Photos/"]\nrestart: always\nname: Photo mirror\nenabled: true',
+    },
+    answered: null,
+}
+
+/** The agent's own `bismuth` command would turn a background process on. Try it. */
+export const ProcessChange: Story = {
+    render: () => {
+        const [part, setPart] = createSignal<PermissionPart>(processPart)
+        return (
+            <div style={{ width: '600px', 'max-width': '100%' }}>
+                <ChatPermissionCard
+                    part={part()}
+                    onAnswer={(behavior, always) => setPart(p => ({ ...p, answered: { behavior, always } }))}
+                />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await expect(canvas.getByText(/command: rsync/)).toBeInTheDocument()
+        await expect(canvas.queryByRole('button', { name: /always/ })).toBeNull()
+    },
+}
+
+/** Its command is long and the pane is narrow, with the note on the setting. */
+export const ProcessChangeNarrow: Story = {
+    render: () => (
+        <div style={{ width: '320px' }}>
+            <ChatPermissionCard part={{ ...processPart, isUnconfirmed: true }} onAnswer={fn()} />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await expect(within(canvasElement).getByText(/agents still ask/)).toBeInTheDocument()
+    },
+}
+
+/** Allowed: the line names the process. */
+export const ProcessAllowed: Story = {
+    render: () => (
+        <div style={{ width: '600px', 'max-width': '100%' }}>
+            <ChatPermissionCard part={{ ...processPart, answered: { behavior: 'allow', always: false } }} onAnswer={fn()} />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await expect(within(canvasElement).getByText('Photo mirror')).toBeInTheDocument()
+    },
+}
+
 /** Already allowed. */
 export const Allowed: Story = {
     render: () => (

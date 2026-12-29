@@ -6,6 +6,7 @@
 // `list` with no path walks the vault, so the visibility gate classifies `comment` as filtered
 // (core/src/visibilityCliGate.ts) and `list` drops restricted notes through `agentDenyEntries`;
 // a path argument is also checked against the same entries so an agent cannot read a hidden note.
+import { noteOwnEdit } from '../noteOwn'
 import type { CommandMap } from '../types'
 import {
     out,
@@ -221,6 +222,11 @@ const json = (c: NoteComment) => ({
     entries: c.entries,
 })
 
+async function save(vault: string, path: string, before: string, text: string): Promise<void> {
+    await writeNote(vault, path, text)
+    noteOwnEdit(vault, path, before, text)
+}
+
 export const commands: CommandMap = {
     'comment list': {
         summary:
@@ -349,7 +355,7 @@ export const commands: CommandMap = {
                               md,
                               about ?? md.slice(0, at.from).split('\n').length,
                           )
-                await writeNote(vault, path, applyChange(md, change))
+                await save(vault, path, md, applyChange(md, change))
                 if (seen) await rememberCommentedLine(vault, seen)
                 return n
             })
@@ -369,11 +375,7 @@ export const commands: CommandMap = {
             const author = authorFlag(args)
             await holdNote(vault, path, async () => {
                 const md = await readOne(vault, path)
-                await writeNote(
-                    vault,
-                    path,
-                    applyChange(md, replyChange(md, n, text, author)),
-                )
+                await save(vault, path, md, applyChange(md, replyChange(md, n, text, author)))
             })
             out({ ok: true, path, n, author }, args)
         },
@@ -389,7 +391,7 @@ export const commands: CommandMap = {
             if (!path) fail('usage: comment resolve <path> <n>')
             await holdNote(vault, path, async () => {
                 const md = await readOne(vault, path)
-                await writeNote(vault, path, applyChange(md, resolveChange(md, n)))
+                await save(vault, path, md, applyChange(md, resolveChange(md, n)))
             })
             out({ ok: true, path, n }, args)
         },

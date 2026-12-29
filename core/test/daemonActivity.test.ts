@@ -2,7 +2,7 @@
 // core/test/daemonGraph.test.ts: a real temp dir, hand-built files, and assertions against both
 // well-formed and deliberately broken input.
 import { test, expect, beforeEach, afterEach } from 'bun:test'
-import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { linkSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { tempDir } from './helpers'
 import {
@@ -259,4 +259,24 @@ test('deleteActivityEntry refuses a file name that is not a day file', () => {
     expect(deleteActivityEntry(daemonDir, { ...ref, file: '../crons.md' })).toBeNull()
     expect(deleteActivityEntry(daemonDir, { ...ref, file: 'activity-2026-08-30.jsonl' })).toBeNull()
     expect(readFileSync(join(daemonDir, 'crons.md'), 'utf-8')).toBe(line({}) + '\n')
+})
+
+test('an event is added to no other file that a script gave the name of the log', () => {
+    const event: ActivityEvent = { ts: '2026-08-29T10:00:00.000Z', kind: 'cron', name: 'dream', event: 'finished' }
+    const top = tempDir('bismuth-activity-link-')
+    const log = join(top, '.daemon/logs/activity-2026-08-29.jsonl')
+    const mine = join(top, 'mine.md')
+    for (const link of [linkSync, symlinkSync]) {
+        mkdirSync(join(top, '.daemon/logs'), { recursive: true })
+        writeFileSync(mine, 'mine\n')
+        link(mine, log)
+        appendActivity(join(top, '.daemon'), event)
+        expect(readFileSync(mine, 'utf8')).toBe('mine\n')
+        rmSync(join(top, '.daemon'), { recursive: true })
+    }
+    mkdirSync(join(top, '.daemon'))
+    appendActivity(join(top, '.daemon'), event)
+    appendActivity(join(top, '.daemon'), event)
+    expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(2)
+    rmSync(top, { recursive: true })
 })

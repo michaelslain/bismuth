@@ -1,12 +1,14 @@
 // The daemon run routes against a real server and real recorded runs: view, put back, redo, cron
 // templates. Owner-only; an agent channel reaches none of them.
 import { test, expect, beforeAll, afterAll } from 'bun:test'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { createServer } from '../src/server'
 import { tempDir } from './helpers'
 import { commitVault } from '../src/backup'
+import { definitionNotes } from '../src/definitionNotes'
 import { startRunRecorder } from '../src/daemonRuns/recorder'
+import { undoHooks } from '../src/daemonRuns/undo'
 import { readRun, writeRun } from '../src/daemonRuns/store'
 import { recordingEnded, recordingStarted, userWritesBetween } from '../src/daemonRuns/userWrites'
 import type { RunView, UndoResult } from '../src/daemonRuns/types'
@@ -167,4 +169,68 @@ test('POST /daemon/cron/template adds the template switched on; unknown id 404, 
         expect(readFileSync(join(vault, '.daemon', 'crons', 'weekly-review.md'), 'utf8')).toContain('enabled: true')
         expect((await call('POST', '/daemon/cron/template', { id: 'weekly-review' })).status).toBe(409)
     })
+})
+
+test('a definition that a put back leaves as it is, since it was edited, is not noted as saved by the person', async () => {
+    const vault = tempDir('bismuth-run-routes-')
+    const [cron, note] = [join(vault, '.daemon/crons/c.md'), join(vault, 'n.md')]
+    mkdirSync(join(vault, '.daemon/crons'), { recursive: true })
+    writeFileSync(note, 'one\n')
+    await commitVault(vault, 'init')
+    const run = await startRunRecorder(vault, { kind: 'cron', name: 'test' })
+    await run.toolStarted('t', { paths: [cron, note] })
+    writeFileSync(cron, 'by the run\n')
+    writeFileSync(note, 'two\n')
+    await run.toolFinished('t')
+    await run.finish()
+    writeFileSync(cron, 'by a script\n')
+    await withServer(vault, async call => {
+        const { left } = (await (await call('POST', '/daemon/run/undo', { id: run.id })).json()) as UndoResult
+        expect(left.map(l => l.path)).toEqual(['.daemon/crons/c.md'])
+        expect(definitionNotes(vault, 0)).toEqual([])
+    })
+})
+
+test('a definition is noted as the text that was put back, also when a script writes it again at once', async () => {
+    const vault = tempDir('bismuth-run-routes-')
+    const process = join(vault, '.daemon/processes/p.md')
+    mkdirSync(join(vault, '.daemon/processes'), { recursive: true })
+    writeFileSync(process, 'mine\n')
+    await commitVault(vault, 'init')
+    const run = await startRunRecorder(vault, { kind: 'cron', name: 'test' })
+    await run.toolStarted('t', { paths: [process] })
+    writeFileSync(process, 'by the run\n')
+    await run.toolFinished('t')
+    await run.finish()
+    undoHooks.afterFile = async () => writeFileSync(process, 'by a script\n')
+    try {
+        await withServer(vault, async call => {
+            expect((await call('POST', '/daemon/run/undo', { id: run.id })).status).toBe(200)
+        })
+    } finally {
+        undoHooks.afterFile = undefined
+    }
+    expect(definitionNotes(vault, 0).map(n => n.changes)).toMatchObject([[{ text: 'mine\n' }]])
+})
+
+test('a rename that cannot be put back whole notes nothing as deleted', async () => {
+    const vault = tempDir('bismuth-run-routes-')
+    const [x, y] = ['x', 'y'].map(n => join(vault, `.daemon/crons/${n}.md`)) as [string, string]
+    mkdirSync(join(vault, '.daemon/crons'), { recursive: true })
+    const text = Array.from({ length: 20 }, (_, i) => `line ${i}\n`).join('')
+    writeFileSync(x, text)
+    await commitVault(vault, 'init')
+    const run = await startRunRecorder(vault, { kind: 'cron', name: 'test' })
+    await run.toolStarted('t', { paths: [x, y] })
+    renameSync(x, y)
+    writeFileSync(y, `${text}more\n`)
+    await run.toolFinished('t')
+    await run.finish()
+    rmSync(join(vault, '.trash'), { recursive: true, force: true })
+    writeFileSync(join(vault, '.trash'), 'no folder')
+    await withServer(vault, async call => {
+        const { changed } = (await (await call('POST', '/daemon/run/undo', { id: run.id })).json()) as UndoResult
+        expect(changed).toEqual([])
+    })
+    expect(definitionNotes(vault, 0)).toEqual([])
 })

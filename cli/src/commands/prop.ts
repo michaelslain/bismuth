@@ -37,6 +37,7 @@ import {
     fileExists,
     listMarkdown,
 } from '../../../core/src/files'
+import { noteOwnEdit } from '../noteOwn'
 import { holdNote } from '../../../core/src/noteWriteLock'
 import { isCompanionable, companionPathFor } from '../../../core/src/fileKinds'
 import { createError } from '../../../core/src/error'
@@ -220,6 +221,7 @@ export const commands: CommandMap = {
                 }
                 const next = setBaseConfigKey(notePath, md, key, parseValue(value))
                 await writeNote(vault, notePath, next)
+                noteOwnEdit(vault, notePath, md, next, [{ key, value: parseValue(value) }])
             })
             out({ ok: true, path: notePath }, args)
         },
@@ -248,6 +250,7 @@ export const commands: CommandMap = {
                 }
                 const next = deleteBaseConfigKey(notePath, md, key)
                 await writeNote(vault, notePath, next)
+                noteOwnEdit(vault, notePath, md, next, [{ key }])
                 return true
             })
             if (!found) {

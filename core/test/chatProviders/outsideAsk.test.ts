@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { ChatFrame } from '../../src/chat'
 import { answerOutside, askInChat, dropOutside } from '../../src/chatProviders/outsideAsk'
 import type { SessionSink } from '../../src/chatProviders/sessionSink'
+import { processChangeAt } from '../../src/definitionFiles'
 import { outsideWriteAt } from '../../src/outsideWrite'
 import { commandPrint, isAlwaysAllowed, outsideWritesFile, takeOnce } from '../../src/outsideWriteStore'
 import { makeVault, tempDir } from '../helpers'
@@ -54,7 +55,9 @@ describe('the card for a write outside the vault', () => {
         const t = setUp()
         expect(await t.ask(1)).toBe('waiting')
         expect(await t.ask(1)).toBe('waiting')
-        expect(t.frames.filter(f => f.type === 'permission')).toHaveLength(1)
+        // shown again for the second run, with one id: the chat moves the card down
+        expect(new Set(t.frames.flatMap(f => (f.type === 'permission' ? [f.id] : []))).size).toBe(1)
+        expect(t.frames.filter(f => f.type === 'permission')).toHaveLength(2)
         expect([...(t.session.prompts?.values() ?? [])]).toHaveLength(1)
         answerOutside(t.chatId, t.session, t.id(), 'allow')
         expect(takeOnce(t.write.vault, commandPrint(JOT))).toEqual([t.write.landing])
@@ -94,5 +97,22 @@ describe('the card for a write outside the vault', () => {
         expect(await answer).toBe('waiting')
         expect(isAlwaysAllowed(t.write.vault, t.write.landing)).toBe(false)
         expect(answerOutside(t.chatId, t.session, 'toolu_1', 'allow')).toBe(false)
+    })
+})
+
+describe('the card for a change of a background process', () => {
+    test('shows what the process runs, and a yes is for this once whatever the chat sends', async () => {
+        const vault = makeVault({ '.daemon/processes/p.md': '---\nname: Mirror\ncommand: rsync\nenabled: false\n---\n\nCopies.\n' })
+        const change = processChangeAt(vault, 'on', 'Mirror')
+        const frames: ChatFrame[] = []
+        const session: SessionSink = { sink: f => void frames.push(f), detached: false, buffer: [], turnActive: true }
+        const chatId = `outside-ask-${n++}`
+        const answer = askInChat({ chatId, session }, change, JOT, 'bismuth daemon process toggle', { waitMs: 5_000 })
+        expect(frames[0]).toMatchObject({ type: 'permission', process: { action: 'on', what: 'turn on a background process', name: 'Mirror', definition: 'command: rsync\nname: Mirror\nenabled: true' } })
+        expect(frames[0]).not.toHaveProperty('outside')
+        answerOutside(chatId, session, (frames[0] as { id: string }).id, 'allow', true)
+        expect(await answer).toBe('allow')
+        expect(isAlwaysAllowed(change.vault, change.landing)).toBe(false)
+        expect(takeOnce(change.vault, commandPrint(JOT))).toEqual([])
     })
 })

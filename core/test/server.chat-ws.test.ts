@@ -664,7 +664,7 @@ describeOrSkipSlow(
             await ws4.close(1000, 'done')
         }, 30_000)
 
-        test('a turn waiting on a permission survives a reload: history then the permission frame, and answering completes the turn', async () => {
+        test('a turn waiting on a permission survives a reload: the history ends with the permission frame, and answering completes the turn', async () => {
             process.env.BISMUTH_CHAT_GRACE_MS = '5000'
             process.env.FAKE_ACP_PROMPT_HOLD = 'permission'
             try {
@@ -693,16 +693,13 @@ describeOrSkipSlow(
                     provider: 'cline',
                 })
                 await ws2.waitFor(
-                    f => f.type === 'permission',
-                    'the permission frame re-sent on the new socket',
+                    f => f.type === 'history',
+                    'the history on the new socket',
                     10_000,
                 )
-                const hist = ws2.frames.findIndex(f => f.type === 'history')
-                const again = ws2.frames.findIndex(f => f.type === 'permission')
-                expect(hist).toBeGreaterThanOrEqual(0)
-                expect(again).toBeGreaterThan(hist)
-                expect(ws2.frames[again].id).toBe(perm.id)
-                expect(ws2.frames[hist].turnActive).toBe(true)
+                const hist = ws2.frames.find(f => f.type === 'history')
+                expect(hist?.turnActive).toBe(true)
+                expect((hist?.frames as unknown[]).at(-1)).toMatchObject({ type: 'permission', id: perm.id })
 
                 ws2.send({
                     type: 'permission_response',

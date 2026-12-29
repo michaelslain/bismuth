@@ -35,6 +35,7 @@ import { settings } from '../settings'
 import Popover from '../ui/Popover'
 import Text from '../ui/Text'
 import TextButton from '../ui/TextButton'
+import { modalOpen } from '../ui/modalStack'
 import { isDismissKey } from '../ui/widgetKeys'
 import type { QuickAskAnchor } from './quickAskState'
 import {
@@ -303,7 +304,7 @@ const QuickAsk: Component<QuickAskProps> = props => {
     const onPointerDown = (e: PointerEvent) => {
         press = null
         const target = e.target as Node | null
-        if (!target || panel?.contains(target)) return
+        if (!target || panel?.contains(target) || modalOpen()) return
         const appLayer = layerOf(geometry().host)
         if (appLayer && layerOf(target) !== appLayer) return
         press = { x: e.clientX, y: e.clientY }

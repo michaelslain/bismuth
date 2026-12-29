@@ -12,9 +12,11 @@
  * a malformed line degrades to fewer entries.
  */
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { makeFolderFor, writeChecked } from './checkedWrite'
+import { basename, dirname, join } from 'node:path'
+import { atChecked, makeFolderFor } from './checkedWrite'
+import { appendHere } from './daemonFolders'
 import { checkOutsideWrite } from './outsideWrite'
+import { standIn } from './standIn'
 
 export type ErroredChat = {
     ts: string
@@ -40,7 +42,10 @@ export function markErroredChat(
     if (!entry.channel) delete entry.channel
     checkOutsideWrite(erroredChatsPath(daemonDir), { ahead: true })
     makeFolderFor(erroredChatsPath(daemonDir))
-    writeChecked(erroredChatsPath(daemonDir), JSON.stringify(entry) + '\n', { flag: 'a' })
+    const text = JSON.stringify(entry) + '\n'
+    atChecked(erroredChatsPath(daemonDir), {}, (at, stands) =>
+        stands ? appendHere(at, text) : standIn(dirname(at), () => appendHere(basename(at), text)),
+    )
     return entry
 }
 

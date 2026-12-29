@@ -5,6 +5,7 @@
 // mutates a vault file directly — the app's file watcher picks up the write live —
 // mirroring server.ts's POST /tasks/toggle handler.
 import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { noteOwnEdit } from '../noteOwn'
 import type { CommandMap } from '../types'
 import { bool, fail, flag, out, positionals, requireVault } from '../args'
 import { todayISO } from '../../../core/src/dates'
@@ -117,11 +118,9 @@ export const commands: CommandMap = {
             // Read and write under one hold so an app save to this note between them is not lost.
             await holdNote(vault, file, async () => {
                 const content = await readNote(vault, file)
-                await writeNote(
-                    vault,
-                    file,
-                    applyTaskToggle(content, line - 1, status, todayISO()),
-                )
+                const next = applyTaskToggle(content, line - 1, status, todayISO())
+                await writeNote(vault, file, next)
+                noteOwnEdit(vault, file, content, next)
             })
             out('ok', args)
         },
@@ -166,8 +165,12 @@ export const commands: CommandMap = {
             for (const rel of due) {
                 try {
                     const n = await holdNote(vault, rel, async () => {
-                        const res = archiveResolvedTasks(await readNote(vault, rel))
-                        if (res.removed > 0) await writeNote(vault, rel, res.content)
+                        const before = await readNote(vault, rel)
+                        const res = archiveResolvedTasks(before)
+                        if (res.removed > 0) {
+                            await writeNote(vault, rel, res.content)
+                            noteOwnEdit(vault, rel, before, res.content)
+                        }
                         return res.removed
                     })
                     if (n > 0) {
@@ -209,8 +212,12 @@ export const commands: CommandMap = {
             for (const rel of rels) {
                 try {
                     const res = await holdNote(vault, rel, async () => {
-                        const r = migrateContent(await readNote(vault, rel))
-                        if (r.changed > 0 && !dryRun) await writeNote(vault, rel, r.content)
+                        const before = await readNote(vault, rel)
+                        const r = migrateContent(before)
+                        if (r.changed > 0 && !dryRun) {
+                            await writeNote(vault, rel, r.content)
+                            noteOwnEdit(vault, rel, before, r.content)
+                        }
                         return r
                     })
                     if (res.changed > 0) {

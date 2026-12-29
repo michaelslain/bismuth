@@ -421,5 +421,46 @@ function hit(sessionId: string) {
     await s.history.resume('cx')
     out.resumeOtherBackend = { provider: s.provider(), setupError: s.setupError() }
 }
+{
+    const s = await open('process-asks', 'claude')
+    const change = { action: 'on', what: 'turn on a background process', name: 'Mirror', definition: '' }
+    const ask = (id: string, more = {}) => ({
+        type: 'permission', id, toolName: 'Bash', input: { command: `run ${id}` }, process: change, ...more,
+    })
+    const waiting = () => s.asks().map((a: any) => a.id)
+    const cards = () =>
+        s.transcript
+            .flatMap((i: any) => i.parts ?? [])
+            .filter((p: any) => p.kind === 'permission' && !p.answered)
+            .map((p: any) => p.id)
+    await say(s, 'go')
+    sock.push(session('process-asks-1'))
+    sock.push(ask('a'), ask('b'), ask('write', { process: undefined, outside: { file: 'x', link: '' } }))
+    const opened = waiting()
+    s.closeAsk('a')
+    const closed = { waiting: waiting(), cards: cards(), sent: sock.sent.some((m: any) => m.type === 'permission_response') }
+    await reconnect()
+    sock.push({ ...history(true, 'go'), frames: [{ type: 'user-message', text: 'go' }, ask('a'), ask('b')] })
+    const back = waiting()
+    // an answer given while the socket is down goes out before the resume that brings back what waits
+    const old = sock
+    old.drop()
+    s.answerPermission('b', 'allow', false)
+    const answered = waiting()
+    while (sock === old || sock.readyState !== 1) await tick(20)
+    const order = sock.sent.map((m: any) => m.type).filter((t: string) => t === 'permission_response' || t === 'resume')
+    sock.push({ ...history(true, 'go'), frames: [{ type: 'user-message', text: 'go' }, ask('a')] })
+    sock.push(ask('a'))
+    const again = waiting()
+    sock.push(ask('d'))
+    const next = waiting()
+    sock.push({ type: 'done' })
+    const turnOver = waiting()
+    await say(s, 'more')
+    sock.push(ask('a'))
+    const before = waiting()
+    s.stop()
+    out.processAsks = { opened, closed, back, answered, order, again, next, turnOver, before, stopped: waiting() }
+}
 console.log(`RESULT ${JSON.stringify(out)}`)
 process.exit(0)

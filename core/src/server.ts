@@ -76,6 +76,7 @@ import { createInvalidation } from './server/invalidation'
 import { createDenyEntries } from './server/denyMemo'
 import { createMutatingHandler } from './server/mutatingHandler'
 import { beginUserWrite } from './daemonRuns/userWrites'
+import { notingWrites } from './definitionNotes'
 import clipRoutes from './routes/clip'
 import { startWatchers } from './server/watchers'
 import { finishOwed } from './linkFix/moveLinks'
@@ -534,6 +535,8 @@ export function createServer(cfg: CoreConfig) {
         // What a person saves from the app is never a daemon run's change (daemonRuns/recorder.ts).
         userWrite: (req, paths) =>
             requestChannel(req) === 'owner' ? beginUserWrite(cfg.vault, paths) : undefined,
+        noting: async (req, paths, run, keysOf) =>
+            requestChannel(req) === 'owner' ? notingWrites(cfg.vault, paths, run, { keysOf, isFailed: res => res.status >= 400 }) : run(),
         refuse: async (req, paths) => {
             const refused = await writeRefusedFor(req)
             return paths.some(refused) || hiddenNow(req, paths)
@@ -782,7 +785,7 @@ export function createServer(cfg: CoreConfig) {
                 server.timeout(req, 0)
             // An ai turn over many notes may say nothing for longer too, and ends at its own limit.
             // So does a question that waits for the person.
-            if (url.pathname === '/outside-write' && req.method === 'POST' && requestChannel(req) === 'owner') server.timeout(req, 0)
+            if (['/outside-write', '/process-change'].includes(url.pathname) && req.method === 'POST' && requestChannel(req) === 'owner') server.timeout(req, 0)
             if (url.pathname === '/ask' && req.method === 'POST') server.timeout(req, 0)
 
             const upgrade = handleUpgrade(req, url, server, wsDeps)

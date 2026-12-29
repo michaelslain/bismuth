@@ -15,6 +15,7 @@ function objectFields(entry: SchemaEntry): Schema {
 test('SETTINGS_SCHEMA nests the app sections, calendar, ui, server, folderIcons and properties', () => {
     expect(Object.keys(SETTINGS_SCHEMA).sort()).toEqual(
         [
+            'agents',
             'app',
             'appearance',
             'attachments',
@@ -440,6 +441,7 @@ test('DEFAULTS is the plain nested object derived from the schema', () => {
     // Structural (robust to added settings): section set + representative leaves.
     expect(Object.keys(DEFAULTS).sort()).toEqual(
         [
+            'agents',
             'app',
             'appearance',
             'attachments',

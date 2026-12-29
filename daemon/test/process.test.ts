@@ -28,6 +28,7 @@ import {
 } from '../src/daemon/process.ts'
 import { processStart } from '../../core/src/processStart.ts'
 import { parseFrontmatter } from '../src/lib/frontmatter.ts'
+import { isStarted, noteStarted } from '../src/lib/startedProcesses.ts'
 import type { VaultContext } from '../src/lib/config.ts'
 
 let processesDir: string
@@ -317,6 +318,13 @@ function logCtx(): VaultContext {
     } as unknown as VaultContext
 }
 
+/** A pid file as the daemon itself writes it. */
+function recordOf(name: string, record: string): void {
+    mkdirSync(join(processesDir, '.pids'), { recursive: true })
+    writeFileSync(join(processesDir, '.pids', `${name}.pid`), record)
+    noteStarted(processesDir, name, record)
+}
+
 async function withSleeper(
     secs: string,
     run: (sleeper: ChildProcess) => Promise<void>,
@@ -347,11 +355,10 @@ test('a pid file whose pid now belongs to another process kills nothing', async 
     const secs = `104.${process.pid}`
     const ctx2 = logCtx()
     procFile('reused', `command: sleep\nargs: ["1.${process.pid}"]\nrestart: never`)
-    mkdirSync(join(processesDir, '.pids'), { recursive: true })
     const pidFile = join(processesDir, '.pids', 'reused.pid')
     await withSleeper(secs, async users => {
         for (const record of [`${users.pid}`, `${users.pid}\nThu Jan  1 00:00:00 1970`]) {
-            writeFileSync(pidFile, record)
+            recordOf('reused', record)
             await reapOrphans(ctx2)
             await new Promise(r => setTimeout(r, 100))
             expect(alive(users)).toBe(true)
@@ -364,15 +371,31 @@ daemonTest('an orphan the daemon recorded is reaped', async () => {
     const secs = `105.${process.pid}`
     const ctx2 = logCtx()
     procFile('orphan', `command: sleep\nargs: ["${secs}"]\nrestart: never`)
-    mkdirSync(join(processesDir, '.pids'), { recursive: true })
     await withSleeper(secs, async orphan => {
-        writeFileSync(
-            join(processesDir, '.pids', 'orphan.pid'),
-            `${orphan.pid}\n${await processStart(orphan.pid!)}`,
-        )
+        recordOf('orphan', `${orphan.pid}\n${await processStart(orphan.pid!)}`)
         await reapOrphans(ctx2)
         await new Promise(r => setTimeout(r, 100))
         expect(alive(orphan)).toBe(false)
+    })
+})
+
+daemonTest('a pid file that the daemon did not write stops nothing, also with the right start time and command', async () => {
+    const secs = `109.${process.pid}`
+    const ctx2 = logCtx()
+    procFile('planted', `command: sleep\nargs: ["${secs}"]\nrestart: never`)
+    mkdirSync(join(processesDir, '.pids'), { recursive: true })
+    const pidFile = join(processesDir, '.pids', 'planted.pid')
+    await withSleeper(secs, async users => {
+        const start = await processStart(users.pid!)
+        for (const record of [`${users.pid}\n${start}`, String(users.pid)]) {
+            // the daemon started another one by that name
+            noteStarted(processesDir, 'planted', `1\n${start}`)
+            writeFileSync(pidFile, record)
+            await reapOrphans(ctx2)
+            await new Promise(r => setTimeout(r, 100))
+            expect(alive(users)).toBe(true)
+            expect(() => statSync(pidFile)).toThrow()
+        }
     })
 })
 
@@ -380,9 +403,8 @@ daemonTest('a pid file with no start time reaps the process running exactly its 
     const secs = `107.${process.pid}`
     const ctx2 = logCtx()
     procFile('dated', `command: sleep\nargs: ["${secs}"]\nrestart: never`)
-    mkdirSync(join(processesDir, '.pids'), { recursive: true })
     await withSleeper(secs, async orphan => {
-        writeFileSync(join(processesDir, '.pids', 'dated.pid'), String(orphan.pid))
+        recordOf('dated', String(orphan.pid))
         try {
             await startProcesses(ctx2)
             await new Promise(r => setTimeout(r, 300))
@@ -397,9 +419,8 @@ test('a pid file with no start time leaves a longer command alone and starts its
     const secs = `108.${process.pid}`
     const ctx2 = logCtx()
     procFile('other', `command: sleep\nargs: ["${secs}"]\nrestart: never`)
-    mkdirSync(join(processesDir, '.pids'), { recursive: true })
     await withSleeper(`${secs}1`, async users => {
-        writeFileSync(join(processesDir, '.pids', 'other.pid'), String(users.pid))
+        recordOf('other', String(users.pid))
         try {
             await startProcesses(ctx2)
             await new Promise(r => setTimeout(r, 300))
@@ -423,6 +444,7 @@ daemonTest('a started child is recorded with its start time', async () => {
         'utf-8',
     ).split('\n')
     expect(start).toBe((await processStart(Number(pid)))!)
+    expect(isStarted(processesDir, 'rec', `${pid}\n${start}`)).toBe(true)
     await stopProcessesForVault(ctx2)
 })
 

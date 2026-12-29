@@ -13,6 +13,7 @@ import {
     trustCommand,
 } from '../statusBarTrust'
 import { keepLastGood } from '../settingsSerialize'
+import { noteSettingSet } from '../fullAuto'
 import { ok, error, type Handler, type RouteContext } from './context'
 import { ownerOnly } from './ownerOnly'
 import { aiDenyEntries } from '../linkFix/rows'
@@ -124,6 +125,7 @@ export function settingsMutatingRoutes(
                         body.path as string[],
                         body.value,
                     )
+                    noteSettingSet(cfg.vault, body.path as string[], body.value)
                     return ok({ ok: true })
                 },
                 () => SETTINGS_FILE, // invalidate settings.yaml so subscribers re-hydrate

@@ -22,6 +22,7 @@ import { access, open, readdir, stat } from 'node:fs/promises'
 import type { BigIntStats, Dirent } from 'node:fs'
 import { parseFrontmatter } from './frontmatter'
 import { createError } from './error'
+import { writingDefinition } from './definitionNotes'
 import { checkPlain, NO_WAIT, openPlain } from '@bismuth/memory'
 import type { TreeEntry } from './graph'
 import { mapWithConcurrency } from './concurrency'
@@ -456,7 +457,9 @@ export async function writeNote(
     })
     const before = fileKey(full)
     const bom = !contents.startsWith('\uFEFF') && startsWithBom(full) ? '\uFEFF' : ''
+    const wrote = writingDefinition(full)
     await replaceFileAtomic(full, bom + contents, { ...opts, check: {} })
+    wrote(bom + contents)
     noteWritten(full, before)
 }
 

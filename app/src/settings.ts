@@ -136,6 +136,9 @@ export interface Settings {
         fileWatchDebounceMs: number // backend: coalesce file changes (ms)
         sseHeartbeatMs: number // backend: live-update keepalive interval (ms)
     }
+    agents: {
+        fullAuto: boolean // agents do anything without asking the person; counts only where they turned it on (core/src/fullAuto.ts)
+    }
     daemon: {
         enabled: boolean // master switch: per-vault daemon (background runtime + memory injection + 3rd-brain)
         // the daemon's NAME lives in .daemon/identity.md frontmatter, not in settings

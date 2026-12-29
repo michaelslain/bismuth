@@ -10,9 +10,11 @@
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { openAt } from '../checkedWrite'
-import { checkOutsideWrite } from '../outsideWrite'
+import { makeHeld, refuseLinkToNothing } from '../heldFolder'
+import { checkOutsideWrite, movedMeanwhile } from '../outsideWrite'
+import { isSamePlace } from '../samePlace'
 import { standIn } from '../standIn'
-import { leadsTo, normalizeForCompare, type VisibilityChannel } from '../visibility'
+import { leadsTo, type VisibilityChannel } from '../visibility'
 import { isRecord } from './values'
 
 /** The folder, by its path in the vault. */
@@ -44,8 +46,11 @@ function parsed(text: string): OwedMove | null {
  *  link leads there. A `.daemon` that is kept elsewhere as a whole is the person's arrangement. */
 function inOwed<T>(root: string, make: boolean, work: () => T): T | undefined {
     const daemon = leadsTo(join(root, '.daemon'))
-    const isAt = (real: string, ...inner: string[]) => normalizeForCompare(real) === normalizeForCompare([daemon, ...inner].join(sep))
-    if (make) mkdirSync(daemon, { recursive: true })
+    const isAt = (real: string, ...inner: string[]) => isSamePlace(real, [daemon, ...inner].join(sep))
+    if (make) {
+        refuseLinkToNothing(join(root, '.daemon'))
+        makeHeld(daemon, () => movedMeanwhile(join(root, '.daemon')))
+    }
     const enter = (names: string[], real: string, inner: string[]): T | undefined => {
         if (!isAt(real, ...inner)) return undefined
         const [name, ...rest] = names

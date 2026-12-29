@@ -592,6 +592,14 @@ export const SETTINGS_SCHEMA: Schema = {
             doc: 'Keepalive ping interval for the live-update stream (ms).',
         },
     }),
+    // What holds for every agent at work in the vault: chats, terminals and the daemon (core/src/fullAuto.ts).
+    agents: object({
+        fullAuto: {
+            type: 'boolean',
+            default: false,
+            doc: 'Let agents do anything without asking you. Off (the default): an agent asks first when a `bismuth` command of its would write outside the vault, or add, turn on, turn off or delete a background process, on a card in its chat or a page in the inbox. On: nothing asks and nothing waits. Notes hidden from AI stay hidden. Only you can turn it on, here in Bismuth or with `bismuth settings set`, and it counts on the computer where you did: an agent that writes it into the file changes nothing.',
+        },
+    }),
     // Daemon supervision. Bismuth reads/writes the daemon's shared state
     // files (device list + owner-device selection) under its home dir. The owner
     // device is the single source of truth in owner.json — NOT a setting here.

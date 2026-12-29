@@ -54,6 +54,7 @@ import { manifestKey, movedSyncPairs, readManifest } from '../gcal/manifest'
 import { deleteEntrySynced, deleteHeldEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
 import { normalizeForCompare } from '../visibility'
 import { areaRoot, gitRaw, inRuns, makeRuns, pinRun, poolSize, readBlob, readFileBlob, readRun, writeBlob, writeRun } from './store'
+import { noteDefinition } from '../definitionNotes'
 import { beginUserWrite, recordingActive } from './userWrites'
 import { vaultPathOf } from './writePaths'
 import type { LeftReason, RunFile, RunRecord, UndoResult } from './types'
@@ -898,8 +899,19 @@ async function applyAll(job: Job, items: Item[], asUser: boolean): Promise<Map<I
     if (steps.length === 0) return failed
     const end = asUser ? beginUserWrite(job.vault, writesOf(job, items)) : undefined
     let n = 0
+    // What was written and not what is there: a script that goes on may have written it again.
+    const note = (it: Item, text: Bytes | null) => {
+        if (asUser) noteDefinition(job.vault, it.rel, text)
+    }
     const wrote = async (...its: Item[]) => {
-        for (const it of its) it.done = true
+        for (const it of its) {
+            it.done = true
+            // it may be taken back, so it is noted with its mate
+            if (isTiedWrite(it)) continue
+            if (it.step.kind === 'write') note(it, it.step.target)
+            else if (it.step.kind === 'receives') note(it, it.step.from.cur)
+            else note(it, null)
+        }
         n++
         if (undoHooks.afterFile) await undoHooks.afterFile(n)
     }
@@ -920,6 +932,7 @@ async function applyAll(job: Job, items: Item[], asUser: boolean): Promise<Map<I
                     back.done = false
                 }
             }
+            if (r === 'ok' && back?.step.kind === 'write') note(back, back.step.target)
             if (r === 'ok') await wrote(it, ...(it.step.kind === 'move' ? [it.step.to] : []))
             else {
                 failed.set(it, r)

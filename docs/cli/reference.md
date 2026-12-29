@@ -375,7 +375,7 @@ Setup is in [daemon setup](../daemon/setup.md) and the file formats in [crons an
 | `daemon cron delete` | `<name...> --vault <dir>` | Deletes a cron definition. | no |
 | `daemon cron toggle` | `<name> --vault <dir> [--off]` | Sets the cron's `enabled` frontmatter. | no |
 | `daemon cron run` | `<name> --vault <dir>` | Asks the daemon to run the cron now. | no |
-| `daemon process create` | `<name...> --vault <dir>` | Creates a background process from a template, disabled. | no |
+| `daemon process create` | `<name...> --vault <dir>` | Creates a background process from a template, disabled. An agent's command [asks you first](../daemon/crons-and-processes.md#when-an-agent-changes-a-background-process), like the next two. | no |
 | `daemon process delete` | `<name...> --vault <dir>` | Deletes a process definition. | no |
 | `daemon process toggle` | `<name> --vault <dir> [--off]` | Sets the process's `enabled` frontmatter. | no |
 | `daemon email init` | none | Writes the mail-account template to `~/.bismuth/email.json`, readable by your user only. Never overwrites. | no |
@@ -857,7 +857,7 @@ Reads and writes the vault's `.settings`, and sets per-folder icons and visibili
 |---|---|---|---|
 | `settings get` | `[<key.path> \| --key <key.path>]` | Prints the merged settings with defaults filled in, or the value at one dotted path (`settings get transcription.engine`). | no |
 | `settings find` | `<words>` | Prints the settings that answer the words, best first, each with what it does, its value, its default and the values or range it takes. No match exits `1`. | no |
-| `settings set` | `<key.path> <value>` | Sets a value at a dotted path, keeping comments and key order. The value is parsed as JSON, else kept as a string. | no |
+| `settings set` | `<key.path> <value>` | Sets a value at a dotted path, keeping comments and key order. The value is parsed as JSON, else kept as a string. An agent cannot turn [`agents.fullAuto`](../settings/reference.md#agents) on. | no |
 | `settings schema` | none | Prints the vault's property and validation schema. | no |
 | `settings deny-list` | `[--channel chat\|daemon]` | Prints the visibility deny plan for a channel; default `daemon`. | no |
 | `settings status-bar` | none | Prints the evaluated segments of `statusBar:`. Runs only shell commands the owner already approved and never approves one. | no |

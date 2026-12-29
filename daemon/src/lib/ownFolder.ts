@@ -1,12 +1,11 @@
 // daemon/src/lib/ownFolder.ts
 // How the daemon writes in its folders in `<vault>/.daemon`, by the rule of core/src/daemonFolders.ts: in none that a link
 // leads out of the vault, unless the person allowed it. The person is told once of each folder it does not write in.
-import { closeSync, constants, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { basename, relative } from 'node:path'
 import { replaceHere } from '../../../core/src/atomicWrite.ts'
-import { openAt } from '../../../core/src/checkedWrite.ts'
 import { createDaemonPage } from '../../../core/src/daemonPages.ts'
-import { allowCommand, inDaemonFolder, isLedInside, mayDaemonWriteIn, stopsWithout } from '../../../core/src/daemonFolders.ts'
+import { allowCommand, appendHere, inDaemonFolder, isLedInside, mayDaemonWriteIn, stopsWithout } from '../../../core/src/daemonFolders.ts'
 import { toPosix } from '../../../core/src/posixPath.ts'
 import { leadsTo } from '../../../core/src/visibility.ts'
 import type { VaultContext } from './config'
@@ -100,12 +99,5 @@ export function writeOwn(ctx: VaultContext, dir: string, path: string, text: str
 
 /** Adds `text` to the file at `path`, in `dir`. Throws for a link there. */
 export function appendOwn(ctx: VaultContext, dir: string, path: string, text: string): void {
-    inOwnFolder(ctx, dir, () => {
-        const fd = openAt(basename(path), true, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND)
-        try {
-            writeFileSync(fd, text)
-        } finally {
-            closeSync(fd)
-        }
-    })
+    inOwnFolder(ctx, dir, () => appendHere(basename(path), text))
 }

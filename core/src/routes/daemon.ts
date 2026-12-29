@@ -413,6 +413,9 @@ export function daemonMutatingRoutes(
                                 ),
                             ),
                         () => paths,
+                        undefined,
+                        // it may leave some of them as they are
+                        { notesOwn: true },
                     )(req, url, c)
                 }),
             ]),

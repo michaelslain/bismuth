@@ -786,47 +786,85 @@ bismuth write Archive/2026/trip.md '--content=The night train leaves at 21:40.'
 \`\`\`
 `
 
+const PROCESS_PATH = '.daemon/pages/allow-process-0f1e2d3c4b5a.md'
+const PROCESS_TEXT = `---
+type: daemon-page
+title: Allow an agent to turn on a background process?
+source: bismuth
+---
+
+\`bismuth daemon process toggle\` wants to turn on a background process:
+
+\`\`\`
+Photo mirror
+\`\`\`
+
+Its settings, with what it runs:
+
+\`\`\`
+command: rsync
+args: ["-a", "/Volumes/Camera/", "Photos/"]
+restart: always
+name: Photo mirror
+enabled: true
+\`\`\`
+
+The command, which runs again when you allow it:
+
+\`\`\`
+bismuth daemon process toggle 'Photo mirror'
+\`\`\`
+`
+
+/** The inbox page at `path`, which reads `text` and has these buttons. */
+function BismuthAsks(props: { path: string; text: string; title: string; actions: { id: string; label: string; kind: string }[] }) {
+    const base = fakeTransport({ files: { [props.path]: props.text } })
+    const page = {
+        ...sampleDaemonPages()[0],
+        path: props.path,
+        slug: props.path.slice('.daemon/pages/'.length, -'.md'.length),
+        title: props.title,
+        source: 'bismuth',
+        status: 'pending',
+        thread: [],
+        actions: props.actions,
+    }
+    setTransport({
+        ...base,
+        getJson: async <T,>(path: string): Promise<T> => (path === '/daemon/pages' ? ([page] as unknown as T) : base.getJson<T>(path)),
+    })
+    void refreshDaemonPages()
+    return <InboxPageView path={props.path} initialText={props.text} onSaved={noop} noteNames={() => []} memoryNames={() => []} tagNames={() => []} />
+}
+
+const ONCE = { id: 'allow', label: 'allow once', kind: 'primary', allows: 'a', prompt: 'run it' }
+const NOT = { id: 'deny', label: "don't allow", kind: 'danger' }
+
 /** Bismuth's own question, left when an agent's command would write outside the vault and nobody was there. */
 export const WriteOutsideVault: Story = {
-    render: () => {
-        const base = fakeTransport({ files: { [OUTSIDE_PATH]: OUTSIDE_TEXT } })
-        const page = {
-            ...sampleDaemonPages()[0],
-            path: OUTSIDE_PATH,
-            slug: 'allow-write-6eb6fe0c0151',
-            title: 'Allow a write outside your vault?',
-            source: 'bismuth',
-            status: 'pending',
-            thread: [],
-            actions: [
-                { id: 'allow', label: 'allow once', kind: 'primary', allows: 'a', prompt: 'run it' },
-                { id: 'always', label: 'always allow in this folder', kind: 'default', allows: 'a', always: true, prompt: 'run it' },
-                { id: 'deny', label: "don't allow", kind: 'danger' },
-            ],
-        }
-        setTransport({
-            ...base,
-            getJson: async <T,>(path: string): Promise<T> =>
-                path === '/daemon/pages' ? ([page] as unknown as T) : base.getJson<T>(path),
-        })
-        void refreshDaemonPages()
-        return (
-            <InboxPageView
-                path={OUTSIDE_PATH}
-                initialText={OUTSIDE_TEXT}
-                onSaved={noop}
-                noteNames={() => []}
-                memoryNames={() => []}
-                tagNames={() => []}
-            />
-        )
-    },
+    render: () => (
+        <BismuthAsks
+            path={OUTSIDE_PATH}
+            text={OUTSIDE_TEXT}
+            title="Allow a write outside your vault?"
+            actions={[ONCE, { ...ONCE, id: 'always', label: 'always allow in this folder', kind: 'default' }, NOT]}
+        />
+    ),
     play: async ({ canvasElement }) => {
         await waitFor(() =>
             expect(canvasElement.querySelector('[data-testid="inbox-page-actions"]')?.textContent).toMatch(
                 /always allow in this folder.*don't allow.*allow once/,
             ),
         )
+        await assertChipsClearText(canvasElement)
+    },
+}
+
+/** The same for a command that would turn a background process on: it can be allowed once, and never always. */
+export const ProcessChange: Story = {
+    render: () => <BismuthAsks path={PROCESS_PATH} text={PROCESS_TEXT} title="Allow an agent to turn on a background process?" actions={[ONCE, NOT]} />,
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelector('[data-testid="inbox-page-actions"]')?.textContent).toMatch(/don't allow.*allow once/))
         await assertChipsClearText(canvasElement)
     },
 }

@@ -1,0 +1,190 @@
+// core/src/definitionNotes.ts
+// What the person last saved in each cron and process file, and what they let an agent save in a process file. A cron run
+// that ends has its own cron and every process put back as it found them (daemon/src/daemon/definitionGuard.ts), and what
+// is noted here since it began is not undone. It is kept in the machine's daemon folder and not in the vault, where a
+// script of that run could add a note of its own.
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { createHash, randomUUID } from 'node:crypto'
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { writeFileAtomicSync } from './atomicWrite'
+import { bismuthHome } from './bismuthHome'
+import { parseJsonObj } from './daemonState'
+import { toPosix } from './posixPath'
+import { leadsTo, normalizeForCompare } from './visibility'
+
+/** A setting that was set to `value`, or taken away where there is none. */
+export type SetKey = { key: string; value?: unknown }
+
+/** One thing the person did to a definition at `at`, which made it `text`: the whole file, one character for each byte, and
+ *  null for one that was deleted. With `from` they saw a part of it: it was made of a text with one of these hashes, and
+ *  counts only where that was theirs too, since a script may have changed the rest. Of a text that was not, the settings in
+ *  `keys` still count, which are all that they changed then. */
+export type DefinitionChange = { id: string; at: number; text: string | null; from?: string[]; keys?: SetKey[] }
+
+/** `path` is vault-relative. The changes are in the order they were made, from the last that says what the whole file is. */
+export type DefinitionNote = { path: string; changes: DefinitionChange[] }
+
+/** How many changes of a definition are kept apart. Before those, one stands for all. */
+const KEPT = 50
+/** How many texts that one may have been made of. */
+const KEPT_FROM = 500
+
+const DEFINITION = /^\.daemon\/(crons|processes)\/[^/]+\.md$/
+
+/** The folder of the notes, in the machine's daemon folder `top`. */
+export const definitionNotesDir = (top = process.env.BISMUTH_DAEMON_DIR || bismuthHome('daemon')): string => join(top, 'definition-notes')
+
+const hash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 32)
+const folderOf = (vault: string, top?: string) => join(definitionNotesDir(top), hash(normalizeForCompare(leadsTo(vault))))
+
+/** Undefined for what is no plain file: a link there may lead to any file of the person's. */
+function textAt(path: string): string | null | undefined {
+    const at = lstatSync(path, { throwIfNoEntry: false })
+    if (at === undefined) return null
+    if (!at.isFile()) return undefined
+    const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+    try {
+        return fstatSync(fd).isFile() ? readFileSync(fd, 'latin1') : undefined
+    } finally {
+        closeSync(fd)
+    }
+}
+
+const fileOf = (dir: string, path: string) => join(dir, `${hash(path)}.json`)
+
+/** `a` and then `b` as one change, where `b` was made of what `a` left. Else one of them: `a` where that is a whole text,
+ *  which stands by itself. */
+function joined(a: DefinitionChange, b: DefinitionChange): DefinitionChange {
+    if (!b.from?.includes(textHash(a.text))) return a.from === undefined ? a : b
+    const { keys: _, from: __, ...rest } = b
+    return a.from === undefined ? rest : { ...rest, from: [...a.from, ...b.from].slice(-KEPT_FROM), ...(a.keys && b.keys && { keys: [...a.keys, ...b.keys] }) }
+}
+
+/** Never throws: without the note, a run that ends puts back what it found and keeps a copy of this. */
+function note(vault: string, given: string, change: () => Omit<DefinitionChange, 'id' | 'at'> | undefined, top?: string): void {
+    const path = toPosix(given)
+    if (!DEFINITION.test(path)) return
+    try {
+        const dir = folderOf(vault, top)
+        const made = change()
+        if (made === undefined) return
+        const next = { id: randomUUID(), at: Date.now(), ...made }
+        const changes = [...(next.from === undefined ? [] : (noteAt(fileOf(dir, path))?.changes ?? [])), next]
+        while (changes.length > KEPT) changes.splice(0, 2, joined(changes[0]!, changes[1]!))
+        mkdirSync(dir, { recursive: true, mode: 0o700 })
+        writeFileAtomicSync(fileOf(dir, path), JSON.stringify({ path, changes } satisfies DefinitionNote), { mode: 0o600 })
+    } catch (e) {
+        console.error(`[crons] ${path} was saved, but a cron run that ends may undo that: ${e instanceof Error ? e.message : String(e)}`)
+    }
+}
+
+const asBytes = (text: string) => Buffer.from(text, 'utf8').toString('latin1')
+
+/** What {@link DefinitionChange} says it was made of, for a file that holds `text`, one character for each byte. */
+export const textHash = (text: string | null | undefined): string => (typeof text === 'string' ? hash(text) : 'none')
+
+/** Notes that `path` was saved with `text`, or deleted with null. `path` is vault-relative, and may be of any file: only
+ *  cron and process files are noted. */
+export const noteDefinition = (vault: string, path: string, text: string | null | Uint8Array, top?: string): void =>
+    note(vault, path, () => ({ text: typeof text === 'string' ? asBytes(text) : text && Buffer.from(text).toString('latin1') }), top)
+
+/** Notes that `path` was saved with `text`, made of `before`, of which the person saw a part. With `keys`, they changed
+ *  these settings and nothing else. */
+export const noteEdit = (vault: string, path: string, before: string, text: string, keys?: SetKey[], top?: string): void =>
+    note(vault, path, () => (before === text && !keys ? undefined : { text: asBytes(text), from: [textHash(asBytes(before))], ...(keys && { keys }) }), top)
+
+/** Notes those of `paths` as they are now, right after they were written, where the writer does not know the text. */
+export function noteDefinitions(vault: string, paths: readonly string[], top?: string): void {
+    for (const path of new Set(paths))
+        note(
+            vault,
+            path,
+            () => {
+                const text = textAt(join(vault, path))
+                return text === undefined ? undefined : { text }
+            },
+            top,
+        )
+}
+
+type OnWrite = (was: string | null | undefined, text: string) => void
+
+/** What a request under way has told of each definition it writes, by the absolute path. */
+const watched = new AsyncLocalStorage<Map<string, OnWrite>>()
+
+const look = (path: string) => {
+    try {
+        return textAt(path)
+    } catch {
+        return undefined
+    }
+}
+
+/** To be called right before the file at the absolute `path` is written, and what it returns right after, with its new
+ *  text: a script may write the file too before the request is over, and that is not to be taken for the person's. */
+export function writingDefinition(path: string): (text: string) => void {
+    const on = watched.getStore()?.get(path)
+    if (!on) return () => {}
+    const was = look(path)
+    return text => on(was, asBytes(text))
+}
+
+type NotingOptions<T> = {
+    /** The settings of a path where the person changes nothing else. */
+    keysOf?: (path: string) => SetKey[]
+    /** Whether `run` failed though it did not throw. */
+    isFailed?: (done: T) => boolean
+    top?: string
+}
+
+/** Runs `run`, a request of the person's that writes `paths`, and notes what it writes of those that are definitions: each
+ *  as made of what it took the place of. Once it is over, those that came or went without a write are noted too. */
+export async function notingWrites<T>(vault: string, paths: readonly string[], run: () => Promise<T> | T, { keysOf, isFailed, top }: NotingOptions<T> = {}): Promise<T> {
+    const all = [...new Set(paths)].filter(p => DEFINITION.test(toPosix(p))).map(path => ({ path, full: resolve(vault, path) }))
+    if (all.length === 0) return run()
+    const add = (path: string, before: string | null, text: string | null) =>
+        note(vault, path, () => ({ text, ...(text !== null && { from: [textHash(before)], ...(keysOf && { keys: keysOf(path) }) }) }), top)
+    const written = new Set<string>()
+    const before = all.map(({ full }) => look(full))
+    const onWrite = (path: string): OnWrite => (was, text) => {
+        written.add(path)
+        // what is no plain file, such as a link, is not told from one that is not there
+        if (was !== undefined) add(path, was, text)
+    }
+    const done = await watched.run(new Map([...(watched.getStore() ?? []), ...all.map(({ path, full }) => [full, onWrite(path)] as const)]), run)
+    if (isFailed?.(done)) return done
+    all.forEach(({ path, full }, i) => {
+        const [was, text] = [before[i], look(full)]
+        if (written.has(path) || text === undefined || was === undefined) return
+        // it was moved here or away, which is plain to see, whatever it held
+        if ((text === null) !== (was === null)) add(path, was, text)
+        // set to what it was still counts: a script may have been the one that set it
+        else if (keysOf && text !== null) add(path, text, text)
+    })
+    return done
+}
+
+function noteAt(file: string): DefinitionNote | undefined {
+    try {
+        const { path, changes } = (parseJsonObj(readFileSync(file, 'utf8')) ?? {}) as Partial<DefinitionNote>
+        if (typeof path !== 'string' || !DEFINITION.test(path) || !Array.isArray(changes)) return undefined
+        return { path, changes: changes.filter(c => typeof c?.at === 'number' && (c.text === null || typeof c.text === 'string')) }
+    } catch {
+        return undefined
+    }
+}
+
+/** The notes of `vault` with a change at `since` or later. */
+export function definitionNotes(vault: string, since: number, top?: string): DefinitionNote[] {
+    let dir: string
+    let names: string[]
+    try {
+        dir = folderOf(vault, top)
+        names = readdirSync(dir).filter(f => f.endsWith('.json'))
+    } catch {
+        return []
+    }
+    const isSince = ({ changes }: DefinitionNote) => changes.some(c => c.at >= since)
+    return names.flatMap(name => noteAt(join(dir, name)) ?? []).filter(isSince)
+}

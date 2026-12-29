@@ -1,10 +1,11 @@
 // core/src/chatProviders/outsideAsk.ts
-// The card a chat shows when its agent's `bismuth` command would write through a link that leads out of the vault
-// (core/src/outsideWrite.ts). It is a `permission` frame that Bismuth sends itself, whatever the agent and whatever
+// The card a chat shows when its agent's `bismuth` command would write through a link that leads out of the vault, or
+// change a background process (core/src/outsideWrite.ts). It is a `permission` frame that Bismuth sends itself, whatever the agent and whatever
 // permission mode the chat is in: the agent program never hears of it, and the command waits for the answer.
 import { randomUUID } from 'node:crypto'
-import type { OutsideWrite } from '../outsideWrite'
-import { commandText, outsidePlace } from '../outsideWritePage'
+import { fullAutoOf } from '../fullAuto'
+import { isProcessChange, type Asked } from '../outsideWrite'
+import { commandText, outsidePlace, processAsk } from '../outsideWritePage'
 import { allowAlways, allowOnce, canAllowAlways, commandPrint, takeOnce, type Command } from '../outsideWriteStore'
 import { emit, settlePrompt, type SessionSink } from './sessionSink'
 
@@ -15,7 +16,7 @@ type Pending = {
     chatId: string
     /** The write and the command: the same one asked again waits on the same card. */
     key: string
-    write: OutsideWrite
+    write: Asked
     command: Command
     waiters: Set<(answer: OutsideAnswer) => void>
 }
@@ -28,7 +29,7 @@ const WAIT_MS = 90_000
 /** Shows the card in the chat, and settles with the person's answer. `gone` tells that the command no longer waits. */
 export function askInChat(
     { chatId, session }: { chatId: string; session: SessionSink },
-    write: OutsideWrite,
+    write: Asked,
     command: Command,
     name: string,
     { waitMs = WAIT_MS, gone }: { waitMs?: number; gone?: AbortSignal } = {},
@@ -39,9 +40,16 @@ export function askInChat(
         id = `outside-${randomUUID()}`
         pending.set(id, { chatId, key, write, command, waiters: new Set() })
     }
-    // again when the chat has lost the card, which it does at the end of a turn
-    if (!session.prompts?.has(id))
-        emit(session, { type: 'permission', id, toolName: name, input: { command: commandText(command) }, outside: outsidePlace(write) })
+    // again when the chat has lost the card, and when no command waits on it any more: the card moves down to this one
+    if (!session.prompts?.has(id) || pending.get(id)!.waiters.size === 0)
+        emit(session, {
+            type: 'permission',
+            id,
+            toolName: name,
+            input: { command: commandText(command) },
+            ...(isProcessChange(write) ? { process: processAsk(write) } : { outside: outsidePlace(write) }),
+            ...(fullAutoOf(write.vault) === 'unconfirmed' && { isUnconfirmed: true }),
+        })
     const { waiters } = pending.get(id)!
     return new Promise(done => {
         const settle = (answer: OutsideAnswer) => {
@@ -64,8 +72,9 @@ export function answerOutside(chatId: string, session: SessionSink | undefined, 
     pending.delete(id)
     if (session) settlePrompt(session, id)
     if (behavior === 'allow') {
-        const { vault, landing, place } = ask.write
-        if (always && canAllowAlways(place)) allowAlways(vault, place, ask.write.folder)
+        const { write } = ask
+        const { vault, landing } = write
+        if (always && !isProcessChange(write) && canAllowAlways(write.place)) allowAlways(vault, write.place, write.folder)
         else if (ask.waiters.size === 0) allowOnce(vault, commandPrint(ask.command), [landing])
     } else takeOnce(ask.write.vault, commandPrint(ask.command))
     for (const settle of [...ask.waiters]) settle(behavior)

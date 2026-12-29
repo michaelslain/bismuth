@@ -143,6 +143,7 @@ const EXPECTED = [
     'POST /pdf/merge/progress',
     'POST /pdf/merge/stop',
     'POST /pdf/pages',
+    'POST /process-change',
     'POST /relay/session',
     'POST /relay/session/end',
     'POST /relay/subagent/start',

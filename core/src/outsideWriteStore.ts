@@ -1,5 +1,5 @@
 // core/src/outsideWriteStore.ts
-// What the person allowed an agent to write outside a vault. It is kept on this machine
+// What the person allowed an agent to write outside a vault, and to change of its background processes. It is kept on this machine
 // and never in the vault, where an agent could write itself an answer: `~/.bismuth/outside-writes.json`, by the
 // vault's real path. A file that is missing or cannot be read allows nothing.
 import { createHash } from 'node:crypto'
@@ -21,6 +21,8 @@ export type Command = { args: string[]; cwd: string; piped?: string }
  *  says something else. */
 export type OutsideAsk = {
     at: number
+    /** The question is about this change of a background process, and `landing` is its key (processChange.ts). */
+    process?: { action: string; name: string }
     slug: string
     print: string
     path: string
@@ -44,6 +46,8 @@ type Entry = {
     /** What one run of a command may reach. */
     once: Record<string, Once>
     asks: Record<string, OutsideAsk>
+    /** The person turned `agents.fullAuto` on (fullAuto.ts). */
+    fullAuto?: true
 }
 
 export const outsideWritesFile = (): string => bismuthHome('outside-writes.json')
@@ -75,6 +79,7 @@ const isAsk = (v: unknown): v is OutsideAsk =>
     typeof v.replaces === 'boolean' &&
     typeof v.folder === 'boolean' &&
     isCommand(v.command) &&
+    (v.process === undefined || (isRecord(v.process) && typeof v.process.action === 'string' && typeof v.process.name === 'string')) &&
     [v.slug, v.print, v.path, v.landing, v.place].every(s => typeof s === 'string')
 const isOnce = (v: unknown): v is Once => isRecord(v) && typeof v.until === 'number' && isTexts(v.landings)
 
@@ -96,6 +101,7 @@ function entryOf(table: Record<string, unknown>, key: string, now: number): Entr
         Object.fromEntries(Object.entries(isRecord(from) ? from : {}).filter((e): e is [string, T] => keep(e[1])))
     return {
         always: Array.isArray(raw.always) ? raw.always.filter((p): p is string => typeof p === 'string') : [],
+        ...(raw.fullAuto === true && { fullAuto: true as const }),
         once: kept(raw.once, (v): v is Once => isOnce(v) && v.until > now && v.until <= now + ASK_MS),
         // a question lasts as long as its page, whose buttons mean nothing without it, and one that gave an always as
         // long as that does
@@ -165,8 +171,23 @@ const isWithin = (path: string, folder: string): boolean => {
 /** Whether every write in `place` may be allowed at once. Not in the home folder as a whole, which holds what runs
  *  when the person signs in, nor where Bismuth keeps its own keys and this list. */
 export function canAllowAlways(place: string): boolean {
-    const [at, own, home] = [place, bismuthHome(), homedir()].map(realForm) as [string, string, string]
-    return !isWithin(home, at) && !isWithin(own, at) && !isWithin(at, own)
+    const [at, home] = [place, homedir()].map(realForm) as [string, string]
+    return !isWithin(home, at) && !touchesOwnFolder(place)
+}
+
+/** Whether `place` is in the folder where Bismuth keeps its own files, or holds it. */
+export function touchesOwnFolder(place: string): boolean {
+    const [at, own] = [place, bismuthHome()].map(realForm) as [string, string]
+    return isWithin(own, at) || isWithin(at, own)
+}
+
+export const hasFullAuto = (vault: string): boolean => read(vault).fullAuto === true
+
+export function setFullAuto(vault: string, isOn: boolean): void {
+    change(vault, e => {
+        if (isOn) e.fullAuto = true
+        else delete e.fullAuto
+    })
 }
 
 export function allowedPlaces(vault: string): string[] {

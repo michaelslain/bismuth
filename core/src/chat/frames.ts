@@ -51,6 +51,16 @@ export type OutsidePlace = {
     canAlways: boolean
 }
 
+/** What a card shows of an agent's change of a background process, as text (outsideWritePage.ts). */
+export type ProcessAsk = {
+    action: 'create' | 'on' | 'off' | 'delete'
+    /** That, in words after "to". */
+    what: string
+    name: string
+    /** The settings in the file of the process, with the command it runs. */
+    definition: string
+}
+
 export type ChatFrame =
     /** A fresh manifest from each `system`/`init` (emitted every turn; the manifest self-updates). */
     | { type: 'manifest'; manifest: ChatManifest }
@@ -94,6 +104,10 @@ export type ChatFrame =
           input: unknown
           /** The agent's own `bismuth` command asks to write outside the vault. */
           outside?: OutsidePlace
+          /** That command asks to change a background process. */
+          process?: ProcessAsk
+          /** The setting that stops these questions is on, but the person did not turn it on in Bismuth (fullAuto.ts). */
+          isUnconfirmed?: true
       }
     /** Claude called the AskUserQuestion tool — 1-4 multiple-choice questions the USER must answer for
      *  the turn to continue. Reaches the host through the SDK's `canUseTool` channel (verified live: the

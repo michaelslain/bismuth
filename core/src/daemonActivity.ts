@@ -21,9 +21,9 @@
 import { readdirSync } from 'node:fs'
 import { readPlainSync } from '@bismuth/memory'
 import { writeFileAtomicSync } from './atomicWrite'
-import { makeFolderFor, writeChecked } from './checkedWrite'
+import { appendInDaemon } from './daemonFolders'
 import { mayWriteAt } from './outsideWrite'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 export interface ActivityEvent {
     ts: string
@@ -160,8 +160,7 @@ export function appendActivity(daemonDir: string, event: ActivityEvent): void {
         const day = new Date(event.ts).toISOString().slice(0, 10)
         const file = join(logsDir, `activity-${day}.jsonl`)
         if (!mayWriteAt(file)) return
-        makeFolderFor(file, { own: true })
-        writeChecked(file, `${JSON.stringify(event)}\n`, { own: true, flag: 'a' })
+        appendInDaemon(dirname(daemonDir), file, `${JSON.stringify(event)}\n`)
     } catch {
         // observability, not work: a full disk must not fail the repair it describes
     }

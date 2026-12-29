@@ -1,4 +1,5 @@
 import { beginLongUserWrite } from '../daemonRuns/userWrites'
+import { notingWrites } from '../definitionNotes'
 
 /**
  * Run `write` for an owner-channel route that changes vault files outside `mutatingHandler`, noting
@@ -13,7 +14,7 @@ export async function ownerWrite<T>(
 ): Promise<T> {
     const end = beginLongUserWrite(vault, paths)
     try {
-        return await write()
+        return await notingWrites(vault, paths, write)
     } finally {
         end()
     }

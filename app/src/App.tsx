@@ -90,6 +90,7 @@ import {
     updateRun,
 } from './updateCheck'
 import GalleryHost from './ui/gallery/GalleryHost'
+import ChatAskHost from './chat/ChatAskHost'
 import { FolderPrompt } from './FolderPrompt'
 import { DaemonOwnerModal } from './daemon/DaemonOwnerModal'
 import { DaemonSetupModal } from './daemon/DaemonSetupModal'
@@ -271,6 +272,7 @@ import { createRailDragPreview } from './shell/railDragPreview'
 import { GraphFloater } from './shell/GraphFloater'
 import { PaneOverlay } from './shell/PaneOverlay'
 import {
+    liveChatSessions,
     retainChatSessions,
     deliverChatDrop,
 } from './chat/chatSessions'
@@ -3905,6 +3907,7 @@ export default function App() {
                     <ToastHost />
                     <TooltipHost />
                     <GalleryHost />
+                    <ChatAskHost sessions={liveChatSessions()} nameOf={id => contentLabel(CHAT_PREFIX + id)} />
                     <QuickAskHost
                         daemonEnabled={settings.daemon.enabled}
                         placement={settings.chat.quickAskPlacement}

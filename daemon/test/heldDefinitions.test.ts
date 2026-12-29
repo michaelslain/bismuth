@@ -471,21 +471,45 @@ test('no copy is written through a link that a run left', () => {
     writeFileSync(join(notes, 'p.md'), 'a note of the person\n')
     starts(v)
     expect(readdirSync(notes)).toEqual(['p.md'])
-    // the only copy of the definition
-    const [file, ...more] = kept(v)
-    expect(more).toEqual([])
-    expect(file).toEndWith('.kept')
-    expect(JSON.parse(readFileSync(file!, 'latin1')).held.first.definitions['p.md'].text).toContain('run p')
+    // the link is of the runs, and gives way to the folder the first of them found
+    expect(definitionsIn(v)).toEqual(['p.md'])
+    expect(v.read('processes/p.md')).toBe(PROCESS)
+    expect(kept(v)).toEqual([])
     // nothing is tried again
     expect(starts(v)).toBe('')
-    expect(kept(v)).toEqual([file!])
 })
 
-test('a processes folder deleted after the crash is not asked for at each start', () => {
+test('what a run found that ended before the crash comes back when a run beside it deleted it again', () => {
     const v = setup()
     const gone = `fs.rmSync(at('processes'), { recursive: true })`
     dies(v, [gone, `await guards[0].restore()\n${gone}`], JUST_NOW)
     starts(v)
-    expect(kept(v)).toHaveLength(1)
+    expect(v.read('processes/p.md')).toBe(PROCESS)
+    expect(kept(v)).toEqual([])
     expect(starts(v)).toBe('')
+})
+
+test('the cron of a run that ended before the crash is the person’s again', () => {
+    const v = setup()
+    // a run beside it that found another process
+    dies(v, [`fs.writeFileSync(at('processes/new.md'), 'x')`, `await guards[0].restore()\nfs.writeFileSync(at('crons/t.md'), 'the person\\n')`])
+    const [first, second] = kept(v).sort()
+    expect(JSON.parse(readFileSync(first!, 'latin1')).held.isCronRight).toBe(true)
+    rmSync(second!)
+    starts(v)
+    expect(v.read('crons/t.md')).toBe('the person\n')
+    expect(kept(v)).toEqual([])
+})
+
+test('what the person saved during a run that was cut off stays', () => {
+    const v = setup()
+    const notes = join(import.meta.dir, '../../core/src/definitionNotes.ts')
+    dies(v, [`${EDITS}
+fs.writeFileSync(at('processes/mine.md'), 'person\\n')
+;(await import(${JSON.stringify(notes)})).noteDefinitions(${JSON.stringify(v.vault)}, ['.daemon/processes/mine.md', '.daemon/crons/t.md'], ${JSON.stringify(v.top)})`])
+    starts(v)
+    expect(definitionsIn(v)).toEqual(['mine.md', 'p.md'])
+    expect(v.read('processes/mine.md')).toBe('person\n')
+    expect(v.read('crons/t.md')).toBe('mine\n')
+    expect(v.read('processes/p.md')).toBe(PROCESS)
 })

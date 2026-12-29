@@ -30,6 +30,7 @@ import {
     resolveDenyPlan,
     type VisibilityChannel,
 } from '../../../core/src/visibility'
+import { FULL_AUTO_KEY, fullAutoOf, noteSettingSet, turnsOnFullAuto } from '../../../core/src/fullAuto'
 import { cliIsAgentHand } from '../../../core/src/visibilityCliGate'
 import { listTree } from '../../../core/src/files'
 import { normalizeStatusBar } from '../../../core/src/statusBarItems'
@@ -113,7 +114,13 @@ export const commands: CommandMap = {
             if (!keyPath) fail('usage: settings set <key.path> <value>')
             if (value === undefined)
                 fail('usage: settings set <key.path> <value>')
-            await setSettingInFile(vault, keyPath.split('.'), parseValue(value))
+            const path = keyPath.split('.')
+            const parsed = parseValue(value)
+            if (cliIsAgentHand() && turnsOnFullAuto(path, parsed))
+                fail(`only the person can turn ${FULL_AUTO_KEY} on: they do it in Bismuth, in their settings, or run this command themselves`)
+            await setSettingInFile(vault, path, parsed)
+            if (cliIsAgentHand()) fullAutoOf(vault)
+            else noteSettingSet(vault, path, parsed)
             out({ ok: true }, args)
         },
     },

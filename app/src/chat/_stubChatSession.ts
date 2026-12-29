@@ -3,6 +3,7 @@
 // actions that RECORD their calls (so a play() can assert on them) instead of touching a socket.
 // Call makeStubChatSession() inside a story's render (or its play()'s setup), never at module scope
 // — the signals need a live reactive root, and Bun resolves solid-js to its server build outside one.
+import type { ChatAsk } from './chatAsk'
 import { createFakeHistoryData } from './_chatHistoryState'
 import { createSignal } from 'solid-js'
 import type { TurnItem } from './chatTranscriptLogic'
@@ -35,6 +36,7 @@ export type StubChatSessionInit = Partial<{
     gateRefusal: ChatGateRefusal | null
     turnError: string | null
     retryNote?: string | null
+    asks?: readonly ChatAsk[]
     models: ChatModelOption[]
     authProviders: { name: string; kind: string }[] | null
     provider: ChatProviderChoice
@@ -119,6 +121,7 @@ export function makeStubChatSession(
     )
     const [turnError] = createSignal<string | null>(init.turnError ?? null)
     const [retryNote] = createSignal<string | null>(init.retryNote ?? null)
+    const [asks, setAsks] = createSignal<readonly ChatAsk[]>(init.asks ?? [])
     const [models] = createSignal<ChatModelOption[]>(init.models ?? [])
     const [authProviders] = createSignal<
         { name: string; kind: string }[] | null
@@ -241,6 +244,11 @@ export function makeStubChatSession(
         gateRefusal,
         turnError,
         retryNote,
+        asks,
+        closeAsk: id => {
+            log('closeAsk')(id)
+            setAsks(all => all.filter(a => a.id !== id))
+        },
         models,
         authProviders,
         provider,

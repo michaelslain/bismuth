@@ -45,6 +45,8 @@ export type End = { isRight: boolean; isCronRight: boolean; isLost: boolean }
 export type Remembered = {
     /** The run goes on no more. */
     ended: (end: End) => void
+    /** The run is over and its cron is right, but a run beside it goes on: what it found is kept until `ended`. */
+    goesOn: () => void
 }
 
 /** Take `file` away, keep it for the text in it, or have it say what of `kept` is done. `at` is when its run was last known to go on. */
@@ -84,6 +86,14 @@ export function rememberHeld(vault: string, held: Held, top = MACHINE_DIR): Reme
     }, BEAT_MS)
     beat.unref?.()
     return {
+        goesOn: () => {
+            try {
+                // from here on the person may edit the cron
+                writeFileAtomicSync(file, JSON.stringify({ ...kept, held: { ...held, isCronRight: true } }), { mode: 0o600, sync: true })
+            } catch (e) {
+                console.error(`[cron] ${file} could not be written: ${message(e)}`)
+            }
+        },
         ended: how => {
             clearInterval(beat)
             // what is left to put back is tried again like that of an earlier daemon

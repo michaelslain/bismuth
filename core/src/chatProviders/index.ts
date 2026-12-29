@@ -248,15 +248,14 @@ export function resumeSession(
         if (log) {
             if (fresh) for (const f of log.header) sink(f)
             // History first: it carries the subagent frames the app rebuilds its strip from, so the
-            // rebind drops the buffered copies. Unanswered prompts are not transcript frames; re-send
-            // them last.
+            // rebind drops the buffered copies. It ends with the unanswered prompts, which are not
+            // transcript frames: inside it, the app tells them from ones asked just now.
             sink({
                 type: 'history',
-                frames: framesForApp(log.frames),
+                frames: [...framesForApp(log.frames), ...log.prompts],
                 turnActive: log.turnActive,
             })
             chosen.rebindSink(chatId, sink, true)
-            for (const p of log.prompts) sink(p)
             keptTails.delete(`${chatId}:${sessionId}`)
             return
         }

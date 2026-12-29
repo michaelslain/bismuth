@@ -21,7 +21,9 @@ import { createHere, replaceHere } from './atomicWrite'
 import { parseFrontmatter } from './frontmatter'
 import { beginUserWrite } from './daemonRuns/userWrites'
 import { checkTrigger, writeKeptTrigger } from './writeTrigger'
-import { checkOutsideWrite, mayWriteAt, outsideWriteAt } from './outsideWrite'
+import { checkOutsideWrite, mayWriteAt, outsideWriteAt, type ProcessAction, type ProcessChange } from './outsideWrite'
+import { processChangeAt } from './definitionFiles'
+import { isProcessAction } from './processChange'
 import { allowAlways, allowOnce, canAllowAlways, asksByPage, commandPrint, pagePrint, readAsk, takeBack, type OutsideAsk } from './outsideWriteStore'
 import { assertKeptKnown, changeInKept, checkKeptFile, deleteKept, inKeptFolder, makeKeptFolder, readAllKept, readKept, writeKept } from './keptFolder'
 import { openHere, readHere, SETTLED_MS, type OpenedHere } from './standIn'
@@ -384,8 +386,23 @@ function askOf(vault: string, slug: string, raw: string, action: PageAction): Ou
 const pageActions = (vault: string, slug: string, raw: string, actions: unknown): PageAction[] =>
     parseActions(actions).filter(a => a.allows === undefined || askOf(vault, slug, raw, a) !== undefined)
 
-/** Saves the person's yes to a write outside the vault. Throws when the link leads elsewhere by now. */
+/** Undefined where there is no such process now. */
+function tryChange(vault: string, action: ProcessAction, name: string): ProcessChange | undefined {
+    try {
+        return processChangeAt(vault, action, name)
+    } catch {
+        return undefined
+    }
+}
+
+/** Saves the person's yes to a write outside the vault, or to a change of a process. Throws when that is another by now. */
 function allowWrite(vault: string, ask: OutsideAsk, { allows, always }: PageAction): void {
+    if (ask.process) {
+        const { action, name } = ask.process
+        if (!isProcessAction(action) || tryChange(vault, action, name)?.landing !== ask.landing)
+            throw new AppError('ECHANGED', 'the process was changed since, so nothing was allowed', 409)
+        return allowOnce(vault, commandPrint(ask.command), [ask.landing], { inInbox: true })
+    }
     const now = outsideWriteAt(vault, ask.path, { replaces: ask.replaces })
     if (now?.landing !== ask.landing || now.place !== ask.place || now.folder !== ask.folder)
         throw new AppError('ECHANGED', 'the link leads somewhere else now, so nothing was allowed', 409)

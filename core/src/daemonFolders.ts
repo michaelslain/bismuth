@@ -1,10 +1,13 @@
 // core/src/daemonFolders.ts
 // The folders in `<vault>/.daemon` where the daemon keeps what it goes by, and whether it may write there. A script that
 // a session runs can leave a link in place of one, and the daemon works outside every sandbox. So it writes in no folder
-// that a link leads out of the vault, unless the person allowed writes there (outsideWriteStore.ts). A `.daemon` that is
-// kept elsewhere as a whole is their arrangement, except in a hidden folder of a vault. Core writes in `.daemon/state` too and keeps to the same rule.
-import { join } from 'node:path'
-import { isAlwaysAllowed } from './outsideWriteStore'
+// that a link leads out of the vault, unless the person allowed writes there, or everywhere (fullAuto.ts). A `.daemon` that is
+// kept elsewhere as a whole is their arrangement. Neither holds for a hidden folder of a vault. Core writes in `.daemon/state` too and keeps to the same rule.
+import { closeSync, constants, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
+import { atChecked, makeFolderFor, openAt } from './checkedWrite'
+import { mayWriteOutside } from './fullAuto'
+import { hasFullAuto, isAlwaysAllowed, touchesOwnFolder } from './outsideWriteStore'
 import { standIn } from './standIn'
 import { daemonPlaceKind } from './strayLink'
 import { leadsTo, normalizeForCompare } from './visibility'
@@ -29,7 +32,11 @@ function isUnhidden(vault: string, real: string): boolean {
 export function mayDaemonWriteIn(vault: string, real: string, isRunThere = false): boolean {
     const at = normalizeForCompare(real)
     const isIn = (top: string) => isWithin(at, normalizeForCompare(leadsTo(top)))
-    return ((isIn(vault) || isIn(join(vault, '.daemon'))) && (isRunThere || isUnhidden(vault, real))) || isAlwaysAllowed(vault, real)
+    // full auto opens every place but a hidden folder: that takes a yes to the folder itself. For a run there the note of it
+    // on this computer counts, since half a save of `.settings` says nothing of it
+    const isFullAuto = () => mayWriteOutside(vault, real) || (isRunThere && hasFullAuto(vault) && !touchesOwnFolder(real))
+    if ((isIn(vault) || isIn(join(vault, '.daemon')) || isFullAuto()) && (isRunThere || isUnhidden(vault, real))) return true
+    return isAlwaysAllowed(vault, real)
 }
 
 /** Whether `dir`, by its path, is a folder the daemon of `vault` may write in now. */
@@ -40,6 +47,28 @@ export const isDaemonFolder = (vault: string, dir: string): boolean => mayDaemon
 export function inDaemonFolder<T>(vault: string, dir: string, work: () => T, isRunThere = false): { result: T } | undefined {
     // judged by where this process stands, since a script can lead `dir` elsewhere at any moment
     return standIn(dir, real => (mayDaemonWriteIn(vault, real, isRunThere) ? { result: work() } : undefined))
+}
+
+/** Opens the plain file `name` in the folder this process stands in, to be added to. Throws for a link there. A file with a
+ *  second name may be a note that a script gave this one, so it is left as it is and a copy takes its place here. */
+export const openLogHere = (name: string): number =>
+    openAt(name, true, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND, 0o666, { isAlone: true })
+
+/** Adds `text` to the file `name`, as {@link openLogHere} opens it. */
+export function appendHere(name: string, text: string): void {
+    const fd = openLogHere(name)
+    try {
+        writeFileSync(fd, text)
+    } finally {
+        closeSync(fd)
+    }
+}
+
+/** Adds `text` to `file`, a record of Bismuth's own in the `.daemon` of `vault`, where the daemon may write. In a process
+ *  that works for an agent that is the very folder that was checked. */
+export function appendInDaemon(vault: string, file: string, text: string): void {
+    makeFolderFor(file, { own: true })
+    atChecked(file, { own: true }, (at, stands) => inDaemonFolder(vault, stands ? '.' : dirname(at), () => appendHere(basename(at), text)))
 }
 
 const NOT_RECORDED = 'What a run changes is not recorded, so it cannot be undone.'
