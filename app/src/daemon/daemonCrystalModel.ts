@@ -1,12 +1,14 @@
 // app/src/daemon/daemonCrystalModel.ts
 // The pure model behind <DaemonCrystal> and the menu bar icon (named daemonCrystalModel because on
 // a case-insensitive filesystem './daemonCrystal' and './DaemonCrystal' are the same path). It
-// decides which state the daemon is in and which lines the crystal draws at a given moment.
+// decides which state the daemon is in and which lines the crystal draws.
 //
 // The mark is a bismuth crystal seen from above: square terraces stepping down into a pit that sits
 // off centre. It is a tool's indicator, so it has no eyes and no other human feature, its lines hold
-// still at rest, and it does not react to the pointer. State is told by which terraces are drawn and
-// filled and by a broken corner, so it reads without colour too.
+// still at rest, and it does not react to the pointer. Inside the app its colours tell the state
+// (crystalColoring.ts holds them); in the menu bar, which has one ink, its shape does.
+
+import { crystalHues, type CrystalHue } from './crystalColoring'
 
 export type DaemonMood =
     | 'asleep' // daemon disabled or not running
@@ -43,100 +45,91 @@ export function deriveMood(i: MoodInput): DaemonMood {
     return 'idle'
 }
 
-/** An unlit terrace. */
-const DIM = 0.35
-
-/** One terrace: an outline in the crystal's own px and the square it lies in, `solid` when it is
- *  filled (up to the next terrace, where `d` holds that one too), `alpha` its light. */
+/** One terrace: a whole square in the crystal's own px, `solid` when it is filled, `hue` its colour, or
+ *  null in a state drawn in one ink. `ahead` is how many steps into the loop of a working crystal it starts,
+ *  or null when it holds still (DaemonCrystal.module.css). */
 export type CrystalLine = {
     d: string
-    x: number
-    y: number
-    size: number
-    alpha: number
     solid: boolean
+    hue: CrystalHue | null
+    ahead: number | null
 }
 
-/** Terrace count and the step to the next one, on the far (left) and near (top) sides. A larger
- *  crystal gets wider steps, never thicker lines. */
-function terraces(px: number): { count: number; far: number; near: number } {
-    if (px >= 60) return { count: 4, far: 18, near: 8 }
-    return { count: px >= 20 ? 4 : 3, far: 3, near: 2 }
+/** One terrace of the menu bar icon, which has one ink for every state: `alpha` is how strong it is drawn. */
+export type BarLine = {
+    d: string
+    solid: boolean
+    alpha: number
 }
 
-/** How brightly terrace `i` (0 is the outermost) is lit. */
-function light(mood: DaemonMood, i: number, count: number, tick: number): number {
-    switch (mood) {
-        // One terrace at a time, stepping outward. It starts one step out of the pit, so with motion off
-        // working never looks like replying, which starts in the pit.
-        case 'busy':
-        case 'thinking':
-            return i === count - 1 - ((tick + 1) % count) ? 1 : DIM
-        case 'talking': // growing outward from the pit
-            return i >= count - 1 - (tick % count) ? 1 : DIM
-        default:
-            return 1
-    }
+/** How far each terrace steps in, on the far (left) and near (top) sides. */
+const FAR = 3
+const NEAR = 2
+
+/** The px the crystal is drawn on when it is shown at `px`. A large one is the 22 px drawing scaled up,
+ *  lines and all, so a line keeps its share of the crystal at every size, as in the dock icon. */
+export function crystalGrid(px: number): number {
+    return px > 22 ? 22 : px
 }
 
-/** Which terraces fill in: the lit ones while it works or replies, all but the outermost when pages
- *  wait. A filled band is what tells the states apart at the size of a line of text. */
-function isSolid(mood: DaemonMood, i: number, alpha: number): boolean {
-    if (mood === 'alert') return i > 0
-    return (mood === 'busy' || mood === 'thinking' || mood === 'talking') && alpha === 1
+/** True for the states that wear the working colouring (crystalColoring.ts). */
+export function worksMood(mood: DaemonMood): boolean {
+    return mood === 'busy' || mood === 'thinking' || mood === 'talking'
 }
 
-/** The crystal at `px` square, as 1px lines centred on half pixels so they land crisp. */
-export function crystalLines(mood: DaemonMood, px: number, tick: number): CrystalLine[] {
-    const { count, far, near } = terraces(px)
-    const t = Math.max(0, Math.floor(tick))
-    const square = (i: number) => {
-        const x = 0.5 + i * far
-        const y = 0.5 + i * near
-        const w = px - 1 - i * (far + near)
+/** The states drawn in one ink of their own in place of the crystal's colours. */
+const ONE_INK: DaemonMood[] = ['asleep', 'alert', 'hurt']
+
+/** The terraces on a grid of `px`, outermost first, as squares whose 1px lines land crisp. */
+function squares(px: number): { x: number; y: number; w: number; d: string }[] {
+    return Array.from({ length: px >= 20 ? 4 : 3 }, (_, i) => {
+        const x = 0.5 + i * FAR
+        const y = 0.5 + i * NEAR
+        const w = px - 1 - i * (FAR + NEAR)
         return { x, y, w, d: `M${x} ${y}H${x + w}V${y + w}H${x}Z` }
-    }
-    // A failed crystal has lost its top right corner, each terrace less of it than the one outside.
+    })
+}
+
+/** Switched off, the crystal is emptier: every other terrace. */
+const whenOff = <T>(mood: DaemonMood, lines: T[]): T[] => (mood === 'asleep' ? lines.filter((_, i) => i % 2 === 0) : lines)
+
+/** The crystal in colour on a grid of `px` (`crystalGrid`). While the daemon works each colour moves out
+ *  a terrace a step and starts over in the pit, gold first; they hold still in a reply, which moves by itself; pages to review fill all but the rim. */
+export function crystalLines(mood: DaemonMood, px: number): CrystalLine[] {
+    const all = squares(px)
+    const hues = ONE_INK.includes(mood) ? null : crystalHues(worksMood(mood), all.length)
+    const moves = mood === 'busy' || mood === 'thinking'
+    const lines = all.map(({ d }, i): CrystalLine => ({
+        d,
+        solid: mood === 'alert' && i > 0,
+        hue: hues?.[i] ?? null,
+        ahead: moves ? i + 1 : null,
+    }))
+    return whenOff(mood, lines)
+}
+
+/** A terrace that is not filled while the daemon works: in one ink the filled one needs the others back. */
+const DIM = 0.35
+
+/** The crystal for the menu bar, where shape alone tells the states apart: working fills the terrace
+ *  around the pit, a failure breaks the top right corner away. */
+export function barLines(mood: DaemonMood, px: number): BarLine[] {
+    const all = squares(px)
+    const works = worksMood(mood)
+    const lit = all.length - 2
+    // Each terrace loses less of its corner than the one outside.
     const broken = mood === 'hurt' ? Math.round(px * 0.42) : 0
-    const lines = Array.from({ length: count }, (_, i) => {
-        const { x, y, w, d } = square(i)
-        const alpha = light(mood, i, count, t)
-        const solid = isSolid(mood, i, alpha)
-        const cut = Math.max(0, broken - i * (far + near))
+    const lines = all.map(({ x, y, w, d }, i) => {
+        const cut = Math.max(0, broken - i * (FAR + NEAR))
+        const fills = works && i === lit
         return {
-            d: cut
-                ? `M${x + w - cut} ${y}H${x}V${y + w}H${x + w}V${y + cut}`
-                : solid && i < count - 1
-                  ? d + square(i + 1).d
-                  : d,
-            x: i * far,
-            y: i * near,
-            size: w + 1,
-            alpha,
-            solid,
+            // A filled band stops at the next terrace.
+            d: cut ? `M${x + w - cut} ${y}H${x}V${y + w}H${x + w}V${y + cut}` : fills ? d + all[i + 1].d : d,
+            solid: fills || (mood === 'alert' && i > 0),
+            alpha: works && !fills ? DIM : 1,
         }
     })
-    // Switched off, the crystal is emptier: every other terrace.
-    return mood === 'asleep' ? lines.filter((_, i) => i % 2 === 0) : lines
-}
-
-/** The step clock of the states that move. Every value is >= 600ms: anything faster read as
- *  flicker. The other states hold still. */
-const TICK_MS: Partial<Record<DaemonMood, number>> = {
-    busy: 700,
-    thinking: 900,
-    talking: 640,
-}
-
-/** The step clock under the app's `--motion-scale` (global.css: it multiplies every duration, and 0
- *  turns motion off). `null` = nothing moves. A scale above 1 slows the clock like every other
- *  duration; one below 1 never speeds it past the state's own clock. A non-finite scale (var unset)
- *  counts as 1. */
-export function motionTickMs(mood: DaemonMood, scale: number): number | null {
-    const ms = TICK_MS[mood]
-    const s = Number.isFinite(scale) ? scale : 1
-    if (ms === undefined || s <= 0) return null
-    return ms * Math.max(1, s)
+    return whenOff(mood, lines)
 }
 
 /** What a state is called where a person reads it. */

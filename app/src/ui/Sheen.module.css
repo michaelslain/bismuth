@@ -55,46 +55,8 @@
     }
 }
 
-/* NESTED SQUARES: each square is painted over the one around it, so the mask shows every outline in its
-   own square's colour. A square's layer holds the ramp stretched to eight boxes, near enough one colour
-   at a time, and slides along it and back. Each square trails the one inside it, so a colour starts in
-   the innermost square and travels out. The base transform is the same moment held still, for when
-   nothing moves. */
-.ring {
-    position: absolute;
-    overflow: hidden;
-}
-.ringLayer {
-    position: absolute;
-    inset: 0;
-    transform: translateX(calc(-700% * var(--ring-lag, 0)));
-    animation: ring calc(var(--sheen, 8s) / 2) linear infinite alternate;
-    animation-play-state: var(--sheen-play, running);
-    animation-delay: calc(var(--sheen, 8s) / 2 * (var(--ring-lag, 0) - 2) + var(--sheen-delay, 0s));
-    will-change: transform;
-}
-.ringLayer::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: 800%;
-    background: var(--grad);
-}
-
-@keyframes ring {
-    from {
-        transform: translateX(0);
-    }
-    to {
-        transform: translateX(-700%);
-    }
-}
-
 @media (prefers-reduced-motion: reduce) {
-    .layer,
-    .ringLayer {
+    .layer {
         animation: none;
     }
 }
@@ -118,14 +80,4 @@
     font-kerning: inherit;
     white-space: pre;
     transform: translateY(calc(var(--sheen-baseline, round(0.775em, 0.5px)) + var(--sheen-bleed, 0px)));
-}
-
-/* The line drawing's strokes, opaque for the same reason; a line's own `opacity` dims it. */
-.line {
-    fill: none;
-    stroke: var(--fg);
-}
-.solid {
-    fill: var(--fg);
-    fill-rule: evenodd;
 }

@@ -298,8 +298,8 @@ terminal is dark in every theme: a light theme paints it in its `text` colour.
 
 ### The rainbow
 The iridescence of a bismuth crystal is `--grad`, always at 90 degrees so the end of one round meets
-the start of the next. It belongs to the mark (the wordmark, the daemon's crystal, the word
-"bismuth" in text) and to a few big moments, never to a surface or a control.
+the start of the next. It belongs to the mark (the wordmark, the word "bismuth" in text) and to a few
+big moments, never to a surface or a control.
 
 | themes | stops |
 |---|---|
@@ -309,6 +309,13 @@ the start of the next. It belongs to the mark (the wordmark, the daemon's crysta
 
 The light themes have rainbows of their own because green and gold dark enough to read on paper turn
 to mud in a gradient.
+
+### The crystal
+The daemon's crystal has two colorings, one hue a square. Ready is violet, blue, green,
+gold from the outside in, as in the dock icon; working is the same turned around, gold outside, and
+each color moves out a square at a time, then starts over in the middle; replying holds it still. Every square is whole. The
+hues are the category tokens. Off, to review and failed are one ink each. The menu bar icon is one ink in
+every state, so its shape alone tells the states apart: working fills a square, failed breaks a corner.
 
 ### Paper
 `blueprint` has a square grid of 16px cells, its lines at 5% (`--paper-line`). `chalkboard` has a
@@ -560,8 +567,9 @@ note is. `vegaTheme.ts` gives it the theme: the interface font, axes in `--text-
 dot. Bars, meters, sparklines and the heatmap are typed.
 
 ### The daemon's crystal
-The daemon is a bismuth crystal seen from above: square terraces of 1px lines in the rainbow, four
-squares when large and three inside a line of text. Off, to review and failed take one flat ink. It
+The daemon is a bismuth crystal seen from above: square terraces, four of them when large and three
+inside a line of text, in the two colorings of [The crystal](#the-crystal). A line is a 22nd of a large
+crystal's width, as in the dock icon, and 1px in a small one. Off, to review and failed take one flat ink. It
 is a tool's indicator: never a face, an eye, a mouth or any other human feature.
 
 ### The graph

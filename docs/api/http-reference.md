@@ -779,7 +779,7 @@ These routes act on the machine rather than the vault. They never invalidate vau
 | `POST /app-errors` | `{kind: "error"\|"rejection"\|"caught", message, stack?, source?, where?}` | The entry as written | owner only; appends to the app error log, stamped with this vault and this build. An invalid body is `400` |
 | `GET /update/status` | `?fresh=1` skips a downloaded copy's 30-minute release cache | `{available, behind, localSha, remoteSha, builtSha, dirty, reason?, release?, auto, busy}` | open; none |
 | `POST /update/apply` | `{reset?: true, toRelease?: true, notice?: number}` | The initial `UpdateProgress`. | owner only; starts an update |
-| `GET /update/progress` | none | `{phase, message?, log?, diverged?, backupBranch?, cancelling?, percent?}` | open; none |
+| `GET /update/progress` | `seen=1` from an app window in view | `{phase, message?, log?, diverged?, backupBranch?, cancelling?, percent?}` | open; none |
 | `POST /update/cancel` | none | The `UpdateProgress` once the run has stopped. | owner only; stops a running update |
 
 `POST /bismuth/install` runs the idempotent, version-gated install of the CLI and MCP server from `BISMUTH_INSTALL_SRC`.

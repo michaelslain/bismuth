@@ -1,9 +1,11 @@
 import { test, expect } from 'bun:test'
 import {
+    barLines,
+    crystalGrid,
     crystalLines,
     deriveMood,
     moodLabel,
-    motionTickMs,
+    worksMood,
     initialSettle,
     settleMood,
     MOOD_SETTLE_MS,
@@ -11,7 +13,7 @@ import {
     type MoodInput,
 } from './daemonCrystalModel'
 
-const SIZES = [14, 16, 22, 112]
+const SIZES = [14, 16, 22]
 const base: MoodInput = {
     enabled: true,
     running: true,
@@ -66,8 +68,12 @@ test('mood priority', () => {
     expect(deriveMood(base)).toBe('idle')
 })
 
-const draw = (m: DaemonMood, px = 16, tick = 0) => crystalLines(m, px, tick)
-const lit = (m: DaemonMood, tick: number, px = 16) => draw(m, px, tick).map(l => l.alpha === 1)
+const draw = (m: DaemonMood, px = 16) => crystalLines(m, px)
+
+test('a large crystal is the small drawing scaled up, so its lines keep their share of it', () => {
+    expect(SIZES.map(crystalGrid)).toEqual(SIZES)
+    expect(crystalGrid(110)).toBe(22)
+})
 
 test('every terrace stays inside the crystal and inside the terrace around it', () => {
     for (const px of SIZES) {
@@ -85,64 +91,49 @@ test('every terrace stays inside the crystal and inside the terrace around it', 
     }
 })
 
-test('the six states a person can see all draw differently, at every size', () => {
-    const seen: DaemonMood[] = ['asleep', 'idle', 'busy', 'talking', 'alert', 'hurt']
-    for (const px of SIZES)
-        expect(new Set(seen.map(m => JSON.stringify(draw(m, px)))).size).toBe(seen.length)
+test('every state is whole squares, and only pages to review fill any', () => {
+    for (const m of ['asleep', 'idle', 'busy', 'talking', 'alert', 'hurt'] as const) {
+        for (const l of draw(m, 22)) expect(l.d).toMatch(/^M[^M]+Z$/)
+        expect(draw(m).some(l => l.solid)).toBe(m === 'alert')
+    }
+    expect(draw('alert').map(l => l.solid)).toEqual([false, true, true])
 })
 
-test('off keeps every other terrace, ready is lit, and someone typing changes nothing', () => {
-    for (const px of SIZES) expect(draw('asleep', px)).toEqual(draw('idle', px).filter((_, i) => i % 2 === 0))
-    expect(draw('idle').every(l => l.alpha === 1)).toBe(true)
+test('in the menu bar the five states tell apart by shape', () => {
+    const seen: DaemonMood[] = ['asleep', 'idle', 'busy', 'alert', 'hurt']
+    expect(new Set(seen.map(m => JSON.stringify(barLines(m, 16)))).size).toBe(seen.length)
+    const [rim, band, pit] = barLines('busy', 16)
+    expect([rim.solid, band.solid, pit.solid]).toEqual([false, true, false])
+    expect(band.d).toBe(draw('idle')[1].d + draw('idle')[2].d)
+    expect(rim.alpha).toBeLessThan(band.alpha)
+    expect(barLines('hurt', 16)[0].d).not.toContain('Z')
+})
+
+test('off keeps every other terrace, and someone typing changes nothing', () => {
+    for (const px of SIZES) expect(draw('asleep', px)).toEqual(draw('idle', px).filter((_, i) => i % 2 === 0).map(l => ({ ...l, hue: null })))
     expect(draw('listening')).toEqual(draw('idle'))
 })
 
-test('working lights one terrace at a time, going outward', () => {
-    expect([0, 1, 2, 3].map(t => lit('busy', t))).toEqual([
-        [false, true, false],
-        [true, false, false],
-        [false, false, true],
-        [false, true, false],
-    ])
+test('while it works each square starts a step ahead of the one around it, gold in the middle', () => {
+    for (const px of SIZES) {
+        const lines = draw('busy', px)
+        const atStart = lines.map(l => lines[l.ahead! % lines.length].hue)
+        expect(atStart.at(-1)).toBe('gold')
+        expect(atStart).not.toEqual(draw('idle', px).map(l => l.hue))
+        expect(lines.map(l => l.ahead)).toEqual(lines.map((_, i) => i + 1))
+    }
 })
 
-test('replying grows outward from the pit', () => {
-    expect([0, 1, 2, 3].map(t => lit('talking', t))).toEqual([
-        [false, false, true],
-        [false, true, true],
-        [true, true, true],
-        [false, false, true],
-    ])
+test('ready and working draw in the two colourings, every other state in one ink', () => {
+    expect(draw('idle', 22).map(l => l.hue)).toEqual(['violet', 'blue', 'green', 'gold'])
+    expect(draw('busy', 22).map(l => l.hue)).toEqual(['gold', 'green', 'blue', 'violet'])
+    for (const m of ['asleep', 'alert', 'hurt'] as const) expect(draw(m).every(l => l.hue === null)).toBe(true)
 })
 
-test('a lit terrace of a working or replying crystal is filled up to the next one', () => {
-    for (const m of ['busy', 'thinking', 'talking'] as const)
-        for (const l of draw(m, 112, 3)) expect(l.solid).toBe(l.alpha === 1)
-    const band = draw('busy')[1]
-    expect(band.d).toBe(draw('idle')[1].d + draw('idle')[2].d)
-})
-
-test('pages to review fill all but the rim, and only a failure breaks an outline', () => {
-    expect(draw('alert').map(l => l.solid)).toEqual([false, true, true])
-    expect(draw('idle').some(l => l.solid)).toBe(false)
-    expect(draw('hurt')[0].d).not.toContain('Z')
-    expect(draw('alert').every(l => l.d.endsWith('Z'))).toBe(true)
-})
-
-test('only working and replying move', () => {
-    for (const m of ['asleep', 'idle', 'listening', 'alert', 'hurt'] as const)
-        expect(motionTickMs(m, 1)).toBeNull()
-    for (const m of ['busy', 'thinking', 'talking'] as const)
-        expect(motionTickMs(m, 1)).toBeGreaterThanOrEqual(600)
-})
-
-test('the clock follows the motion scale: off at 0, slower above 1, never faster', () => {
-    const base = motionTickMs('busy', 1)!
-    expect(motionTickMs('busy', 0)).toBeNull()
-    expect(motionTickMs('busy', -1)).toBeNull()
-    expect(motionTickMs('busy', 2)).toBe(base * 2)
-    expect(motionTickMs('busy', 0.25)).toBe(base)
-    expect(motionTickMs('busy', Number.NaN)).toBe(base)
+test('only working moves, and working and replying wear the working colours', () => {
+    const all: DaemonMood[] = ['asleep', 'idle', 'listening', 'busy', 'thinking', 'talking', 'alert', 'hurt']
+    expect(all.filter(m => draw(m).some(l => l.ahead !== null))).toEqual(['busy', 'thinking'])
+    expect(all.filter(worksMood)).toEqual(['busy', 'thinking', 'talking'])
 })
 
 test('states are named as a tool names them', () => {

@@ -1,5 +1,5 @@
-// Visual spec for <DaemonCrystal>, the daemon's mark: a bismuth crystal from above, in the wordmark's
-// sheen. The line model (daemonCrystalModel.ts) is unit-tested; these stories pin what the tests
+// Visual spec for <DaemonCrystal>, the daemon's mark: a bismuth crystal from above, in the two
+// colourings it shares with the logo. The line model (daemonCrystalModel.ts) is unit-tested; these stories pin what the tests
 // cannot: that it paints, at each size, and that a state change settles before it shows.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal, For } from 'solid-js'
@@ -24,6 +24,29 @@ type Story = StoryObj<typeof meta>
 
 const crystals = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>('[data-testid="daemon-crystal"]')]
 
+/** The colour token of each terrace, outermost first; none on a crystal in one ink. */
+const hues = (crystal: HTMLElement) =>
+    [...crystal.querySelectorAll('path')].flatMap(p => p.style.color.match(/--(\w+)/)?.[1] ?? [])
+
+const motionOff = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const moving = (crystal: HTMLElement) => crystal.getAnimations({ subtree: true })
+
+/** Which square of a working crystal is gold, counted from the rim, at each step of its loop and one
+ *  more. `replying` holds the same hues still, gold on its rim. */
+function goldPlaces(working: HTMLElement, replying: HTMLElement): number[] {
+    const squares = [...working.querySelectorAll('path')]
+    const gold = getComputedStyle(replying.querySelector('path')!).color
+    const places = [...squares, null].map((_, step) => {
+        for (const a of moving(working)) {
+            a.pause()
+            a.currentTime = (step + 0.5) * 350
+        }
+        return squares.findIndex(p => getComputedStyle(p).color === gold)
+    })
+    for (const a of moving(working)) a.play()
+    return places
+}
+
 function Row(props: { size: DaemonCrystalProps['size'] }) {
     return (
         <div style={{ display: 'flex', 'flex-wrap': 'wrap', gap: '32px', 'justify-content': 'center' }}>
@@ -39,7 +62,7 @@ function Row(props: { size: DaemonCrystalProps['size'] }) {
     )
 }
 
-/** Every state at the intro's size. Working and replying step on a clock, so two shots differ. */
+/** Every state at the intro's size. Working is always moving, so two shots differ. */
 export const States: Story = {
     render: () => <Row size="hero" />,
     play: async ({ canvasElement }) => {
@@ -47,14 +70,12 @@ export const States: Story = {
         await expect(all.map(c => c.getAttribute('aria-label'))).toEqual([
             'daemon: off', 'daemon: ready', 'daemon: working', 'daemon: replying', 'daemon: to review', 'daemon: failed',
         ])
-        for (const c of all) await expect(c.getBoundingClientRect().width).toBe(112)
-        // The colours come out of the pit: every terrace trails the one inside it.
-        const lags = [...all[1].querySelectorAll<HTMLElement>('[style*="--ring-lag"]')].map(r =>
-            Number(r.style.getPropertyValue('--ring-lag')),
-        )
-        await expect(lags.length).toBe(4)
-        await expect(lags).toEqual([...lags].sort((a, b) => b - a))
-        await expect(new Set(lags).size).toBe(4)
+        for (const c of all) await expect(c.getBoundingClientRect().width).toBe(110)
+        await expect(hues(all[1])).toEqual(['violet', 'blue', 'green', 'gold'])
+        for (const c of [all[2], all[3]]) await expect(hues(c)).toEqual(['gold', 'green', 'blue', 'violet'])
+        await expect(all.map(c => moving(c).length)).toEqual([0, 0, motionOff() ? 0 : 4, 0, 0, 0])
+        // Gold goes from the middle out to the rim, then over again.
+        if (!motionOff()) await expect(goldPlaces(all[2], all[3])).toEqual([3, 2, 1, 0, 3])
     },
 }
 
@@ -64,13 +85,14 @@ export const Compact: Story = { render: () => <Row size="compact" /> }
 /** Beside the name on a chat reply. */
 export const Avatar: Story = { render: () => <Row size="avatar" /> }
 
-/** Inside a line of UI text: a comment, an inbox message. Dozens show at once, so its colours hold still. */
+/** Inside a line of UI text: a comment, an inbox message. */
 export const Inline: Story = {
     render: () => <Row size="inline" />,
     play: async ({ canvasElement }) => {
-        const layers = canvasElement.querySelectorAll('[style*="--ring-lag"] > span')
-        await expect(layers.length).toBeGreaterThan(0)
-        for (const l of layers) await expect(getComputedStyle(l).animationPlayState).toBe('paused')
+        const all = crystals(canvasElement)
+        await expect(hues(all[1])).toEqual(['violet', 'blue', 'gold'])
+        await expect(moving(all[2]).length).toBe(motionOff() ? 0 : 3)
+        if (!motionOff()) await expect(goldPlaces(all[2], all[3])).toEqual([2, 1, 0, 2])
     },
 }
 

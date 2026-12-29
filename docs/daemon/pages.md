@@ -109,7 +109,7 @@ daemon:
   openNewPages: true
 ```
 
-Off is the default. Each page opens itself once, in one window, so restarting the app or turning the setting on opens nothing you had already been shown. A page filed while the app was closed opens the next time you start it. When several arrive together, or while you are busy, only the newest opens. While you are typing, drawing or dragging, the page waits until you pause for two seconds. A page the daemon hands back with a question counts as new and opens again.
+Off is the default. Each page opens itself once, in one window, so restarting the app or turning the setting on opens nothing you had already been shown. A page filed while the app was closed opens the next time you start it. When several arrive together, or while you are busy, only the newest opens. While you are typing, drawing or dragging, the page waits until you pause for two seconds. It also waits for a window you can see. A page the daemon hands back with a question counts as new and opens again.
 
 ## Approve, dismiss or retry
 

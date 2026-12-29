@@ -1,7 +1,8 @@
-import { createEffect, onCleanup, untrack } from 'solid-js'
+import { createEffect, createSignal, onCleanup, untrack } from 'solid-js'
 import { settings } from '../settings'
 import { duePages, inboxPagesLoaded, refreshDaemonPages } from '../daemon/daemonInboxApi'
 import { pageArrivals, pageKey } from '../daemon/daemonInboxLogic'
+import { pageHidden } from '../pageHidden'
 import { readVaultList, writeVaultList } from './vaultList'
 import type { DaemonPage } from '../../../core/src/daemonPages'
 
@@ -17,7 +18,7 @@ const PAUSE_MS = 2000
 
 /** Opens a new inbox page when `daemon.openNewPages` is on. Which pages were already due is kept per
  *  vault, so a restart opens nothing twice, and kept with the setting off too, so turning it on opens
- *  nothing old. Two windows share the record: the first to look opens the page. Nothing is looked at
+ *  nothing old. Two windows share the record: the first in view to look opens the page. Nothing is looked at
  *  before this vault's own settings are read. */
 export function useInboxArrivals(deps: InboxArrivalsDeps): void {
     let lastTouch = 0
@@ -34,6 +35,11 @@ export function useInboxArrivals(deps: InboxArrivalsDeps): void {
         window.removeEventListener('pointermove', dragged, true)
         clearTimeout(timer)
     })
+
+    const [hidden, setHidden] = createSignal(pageHidden())
+    const looked = () => setHidden(pageHidden())
+    document.addEventListener('visibilitychange', looked)
+    onCleanup(() => document.removeEventListener('visibilitychange', looked))
 
     let gone = false
     onCleanup(() => (gone = true))
@@ -61,6 +67,8 @@ export function useInboxArrivals(deps: InboxArrivalsDeps): void {
     }
 
     createEffect(() => {
+        // A page opened in a hidden window is one nobody sees, and it would be lost to the window in view.
+        if (hidden()) return
         const vault = deps.vaultPath()
         if (!deps.settingsRead() || !settings.daemon.enabled || !inboxPagesLoaded() || !vault) return
         const due = duePages()

@@ -88,7 +88,7 @@ The icon is a bismuth crystal seen from above, and its lines show what the daemo
 | The top right corner broken away | A scheduled job failed in the last half hour |
 | The rim and the center alone | It is off or not running |
 
-Click the icon to open the panel, whose crystal shows the same in color. On Linux the icon opens a menu instead, because a Linux tray reports no clicks: **Jot a thought** opens the panel, and **New chat** opens a [chat](../chat/overview.md).
+It follows the daemon within about five seconds, also while Bismuth's windows are hidden (on a Mac, from macOS 14). Click the icon to open the panel, whose crystal shows the same state [in color](../daemon/overview.md#talk-to-the-daemon-and-see-its-state). On Linux the icon opens a menu instead, because a Linux tray reports no clicks: **Jot a thought** opens the panel, and **New chat** opens a [chat](../chat/overview.md).
 
 Set `app.menuBarIcon: false` in `.settings` to remove the icon. The shortcut keeps working without it.
 

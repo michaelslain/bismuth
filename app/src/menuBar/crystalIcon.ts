@@ -1,6 +1,6 @@
 // The daemon's crystal as a menu bar icon, drawn once per state. The Mac menu bar shows it in one
 // colour, so the states tell apart by their lines alone.
-import { crystalLines, moodLabel, type DaemonMood } from '../daemon/daemonCrystalModel'
+import { barLines, moodLabel, type DaemonMood } from '../daemon/daemonCrystalModel'
 import type { MenuBarImage } from './shell'
 
 export type CrystalIconStyle = {
@@ -33,7 +33,7 @@ export function drawCrystalIcon(mood: DaemonMood, style: CrystalIconStyle): Menu
     ctx.scale(SCALE, SCALE)
     ctx.strokeStyle = style.color
     ctx.fillStyle = style.color
-    for (const line of crystalLines(mood, PX, 0)) {
+    for (const line of barLines(mood, PX)) {
         ctx.globalAlpha = line.alpha
         const path = new Path2D(line.d)
         ctx.stroke(path)

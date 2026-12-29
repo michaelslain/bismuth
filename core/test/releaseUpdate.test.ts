@@ -1,4 +1,5 @@
 import { beforeEach, expect, test } from 'bun:test'
+import { noteWindowSeen } from '../src/updateSeen'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -428,6 +429,7 @@ test('a cancel after the signature passed but before installing still cancels', 
 })
 
 test('a notice counts down, still cancellable, between the verified download and the install', async () => {
+    noteWindowSeen()
     const dir = tempDir('rel-notice-')
     const bytes = Buffer.from('#!/bin/sh\necho new\n')
     const r = linuxRun(dir, bytes, signLinux(key, bytes), { wait: instantWait() })
@@ -447,6 +449,7 @@ test('a notice counts down, still cancellable, between the verified download and
 })
 
 test('a cancel during the notice installs nothing and starts no helper', async () => {
+    noteWindowSeen()
     const dir = tempDir('rel-notice-cancel-')
     const bytes = Buffer.from('payload')
     const abort = new AbortController()

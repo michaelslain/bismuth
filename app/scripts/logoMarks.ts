@@ -5,6 +5,8 @@
 // output works standalone as a favicon / <img>. gen-logos.ts writes these to app/public/logos,
 // gen-dock-icons.ts and gen-app-icons.ts draw the app's own icons from `iconTile`.
 
+import { CRYSTAL_HUES, type CrystalHue, type CrystalMark } from '../src/daemon/crystalColoring'
+
 const BIS = {
     rose: '#F0509B',
     violet: '#9B53E8',
@@ -45,29 +47,21 @@ type Drawing = { grid: number; squares: Square[] }
 const FULL: Drawing = { grid: 22, squares: [[0, 0, 22], [3, 2, 17], [6, 4, 12], [9, 6, 7]] }
 const SMALL: Drawing = { grid: 14, squares: [[0, 0, 14], [3, 2, 9], [6, 4, 4]] }
 
-const GOLD = '#dcbc72'
-const GREEN = '#95cb97'
-const BLUE = '#7ba8d3'
-const VIOLET = '#a98fdb'
-/** Line colours, outermost square first. */
-const CRYSTALS = {
-    'crystal-lit': { full: [VIOLET, BLUE, GREEN, GOLD], small: [VIOLET, BLUE, GOLD] },
-    crystal: { full: [GOLD, GREEN, BLUE, VIOLET], small: [GOLD, BLUE, VIOLET] },
-}
-type CrystalName = keyof typeof CRYSTALS
+/** The colours on the icon's dark tile; which square takes which is in crystalColoring.ts. */
+const CRYSTAL_INK: Record<CrystalHue, string> = { gold: '#dcbc72', green: '#95cb97', blue: '#7ba8d3', violet: '#a98fdb' }
 const CRYSTAL_TILE = '#101116'
 
 // Each square is a filled ring, not a stroke: a stroke's corners blur at one pixel a line.
-const crystalLines = (name: CrystalName, size: 'full' | 'small'): string =>
+const crystalLines = (name: CrystalMark, size: 'full' | 'small'): string =>
     (size === 'full' ? FULL : SMALL).squares
         .map(
             ([x, y, s], i) =>
-                `<path fill="${CRYSTALS[name][size][i]}" fill-rule="evenodd" d="M${x} ${y}h${s}v${s}h${-s}zm1 1h${s - 2}v${s - 2}h${2 - s}z"/>`,
+                `<path fill="${CRYSTAL_INK[CRYSTAL_HUES[name][size][i]]}" fill-rule="evenodd" d="M${x} ${y}h${s}v${s}h${-s}zm1 1h${s - 2}v${s - 2}h${2 - s}z"/>`,
         )
         .join('')
 
 /** The favicon: the small drawing on its dark tile, a 16-unit grid scaled to the marks' 100. */
-const crystalFavicon = (name: CrystalName): string =>
+const crystalFavicon = (name: CrystalMark): string =>
     wrap(
         rect(0, 0, 100, 100, `rx="10" fill="${CRYSTAL_TILE}"`) +
             `<g transform="scale(6.25) translate(1 1)">${crystalLines(name, 'small')}</g>`,
@@ -395,7 +389,7 @@ export function iconTile(name: MarkName, px: number, shape: TileShape): string {
     // at 16px a margin would leave no room for the drawing
     const flush = shape === 'flush' || px <= 16
     // the crystals' tile sits on whole pixels like their lines
-    const drawn = name in CRYSTALS
+    const drawn = name in CRYSTAL_HUES
     const pad = flush ? 0 : drawn ? Math.round(px * DOCK_PAD) : px * DOCK_PAD
     const box = px - pad * 2
     const radius = box * (flush ? 0.1 : MAC_RADIUS)
@@ -415,6 +409,6 @@ export function iconTile(name: MarkName, px: number, shape: TileShape): string {
     const at = Math.floor((px - grid * scale) / 2)
     return svg(
         tile(CRYSTAL_TILE) +
-            `<g transform="translate(${at} ${at}) scale(${scale})">${crystalLines(name as CrystalName, size)}</g>`,
+            `<g transform="translate(${at} ${at}) scale(${scale})">${crystalLines(name as CrystalMark, size)}</g>`,
     )
 }

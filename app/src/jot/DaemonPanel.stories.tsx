@@ -27,7 +27,7 @@ type Story = StoryObj<typeof meta>
 export const OnADesktop: Story = {
     parameters: { layout: 'fullscreen' },
     render: () => {
-        const [mood, setMood] = createSignal<DaemonMood>('alert')
+        const [mood, setMood] = createSignal<DaemonMood>('idle')
         return (
             <JotDesktop
                 mood={mood()}

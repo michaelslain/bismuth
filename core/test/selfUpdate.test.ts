@@ -1,4 +1,5 @@
 import { test, expect } from 'bun:test'
+import { noteWindowSeen } from '../src/updateSeen'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -256,6 +257,7 @@ test('runPipeline runs pull, install, then build, in order', async () => {
 })
 
 test('runPipeline with a notice counts down after the build, then relaunches', async () => {
+    noteWindowSeen()
     const ok = async () => ({ code: 0, stdout: '', stderr: '' })
     const seen: unknown[] = []
     let relaunched = false
@@ -283,6 +285,7 @@ test('runPipeline with a notice counts down after the build, then relaunches', a
 })
 
 test('runPipeline: a cancel during the notice starts no relauncher', async () => {
+    noteWindowSeen()
     const ok = async () => ({ code: 0, stdout: '', stderr: '' })
     const abort = new AbortController()
     let relaunched = false

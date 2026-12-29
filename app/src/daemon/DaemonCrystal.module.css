@@ -1,31 +1,47 @@
 /* app/src/daemon/DaemonCrystal.module.css: DaemonCrystal.tsx is the only importer. The box is sized
-   inline in whole pixels. The rainbow is the wordmark's own (ui/Sheen over --grad), never a copy;
-   `position` and `isolation` make this box Sheen's containing block. */
+   inline in whole pixels. */
 .crystal {
-    position: relative;
-    isolation: isolate;
     flex: none;
 }
 
-/* A long comment thread or inbox shows dozens of these at once, and 40 moving ones take a third of a
-   core. In a line of text the colours hold still. */
-.crystal[data-size='inline'] {
-    --sheen-play: paused;
-}
-
-/* Off, to review and failed: one flat ink each, so they read by colour as well as by shape. */
-.flat {
+/* Ready and working set a colour on each line. Off, to review and failed take one ink from here. */
+.lines {
     display: block;
+    pointer-events: none;
+    color: var(--text-muted);
     fill: none;
-    stroke: var(--text-muted);
+    stroke: currentColor;
 }
-.crystal[data-mood='alert'] .flat {
-    stroke: var(--warning);
+.crystal[data-mood='alert'] .lines {
+    color: var(--warning);
 }
-.crystal[data-mood='hurt'] .flat {
-    stroke: var(--danger);
+.crystal[data-mood='hurt'] .lines {
+    color: var(--danger);
 }
 .solid {
-    fill: var(--warning);
-    fill-rule: evenodd;
+    fill: currentColor;
+}
+
+/* A working crystal's colours jump out a square a step, and from the rim start over in the middle. Every
+   square runs through the same hues, each a step ahead of the one around it; gold starts in the middle. */
+@media (prefers-reduced-motion: no-preference) {
+    .moves {
+        --step: calc(350ms * var(--motion-scale));
+        animation: four-squares calc(4 * var(--step)) steps(1) calc(-1 * var(--ahead, 0) * var(--step)) infinite;
+    }
+    .crystal[data-squares='3'] .moves {
+        animation-name: three-squares;
+        animation-duration: calc(3 * var(--step));
+    }
+}
+@keyframes four-squares {
+    0%, 100% { color: var(--gold); }
+    25% { color: var(--green); }
+    50% { color: var(--blue); }
+    75% { color: var(--violet); }
+}
+@keyframes three-squares {
+    0%, 100% { color: var(--gold); }
+    33.333% { color: var(--blue); }
+    66.667% { color: var(--violet); }
 }

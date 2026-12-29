@@ -15,6 +15,7 @@ import { ownerWrite } from './ownerWrite'
 import { autoUpdateOn, noticeSeconds } from '../autoUpdateSetting'
 import { readSettings } from '../settings'
 import { updateBusy } from '../updateBusy'
+import { noteWindowSeen } from '../updateSeen'
 
 const enc = new TextEncoder()
 
@@ -135,7 +136,9 @@ export default function systemRoutes(
             )
         }),
 
-        'GET /update/progress': async (_, __) => {
+        // `seen=1` is an app window in view: the relaunch notice waits for one (updateSeen.ts).
+        'GET /update/progress': async (_, url) => {
+            if (url.searchParams.get('seen') === '1') noteWindowSeen()
             return ok(getUpdateProgress())
         },
 

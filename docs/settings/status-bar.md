@@ -230,7 +230,7 @@ To clear the key, set `homePage` to `""`.
 `core/src/statusBarRun.ts` runs shell items: the command goes through `shellCommandArgv` (`core/src/shell.ts`), which gives `/bin/sh -c`, or `cmd.exe /d /s /c` on Windows. The working directory is the vault, the environment is the server's minus `BISMUTH_OWNER_TOKEN` and `VITE_OWNER_TOKEN` plus `BISMUTH_VAULT`, and standard input is ignored. A timeout kills the shell and everything it spawned: through its own process group, or `taskkill /T` on Windows.
 `core/src/statusBarTrust.ts` stores and checks the approval hashes.
 
-The app polls the owner-only `GET /status-bar` every `min(shortest every, 60)` seconds, at least 1, while any `run:` or unapproved segment exists. It also refetches on each server version bump and each `statusBar` change.
+The app polls the owner-only `GET /status-bar` every `min(shortest every, 60)` seconds, at least 1, while any `run:` or unapproved segment exists. It skips the polls while its window is hidden or covered, and polls at once when it is in view again. It also refetches on each server version bump and each `statusBar` change.
 An `every: 300` command therefore polls every 60 seconds but runs once per 300; the polls are answered from the runner's cache. An approval appears on the next poll, or at once because the dialog refreshes the feed (`app/src/shell/statusBarFeed.ts`).
 
 `GET /status-bar` and `POST /status-bar/trust` are owner-only on the server: `core/src/routes/settings.ts` wraps both in `ownerOnly` from `core/src/routes/ownerOnly.ts`, which answers `403 forbidden` to any other channel.

@@ -1013,8 +1013,8 @@ body { font: var(--fs-ui, 11.5px)/var(--row-h, 18px) var(--ui-font-stack, ui-mon
    a gentle shimmer; reduced-motion users get the static ramp. Theme-independent by design — the
    crystal colors read the same on every theme; the effect never uses a theme-accent color.
    Pans with the `asc-sheen` keyframes and `--sheen` duration defined below, with `.asc-wordmark`.
-   These words pan `background-position` (CSS alone cannot mask live text); the wordmark and the
-   daemon crystal use ui/Sheen's compositor layer for the same look. */
+   These words pan `background-position` (CSS alone cannot mask live text); the wordmark uses
+   ui/Sheen's compositor layer for the same look. */
 .bismuth-word, .cm-bismuth {
   /* THE SAME GRADIENT AS THE TOP-STRIP WORDMARK, deliberately — `--grad`, exactly what
      `.asc-wordmark`'s sheen paints with (defined below). This used to be a bespoke saturated rainbow

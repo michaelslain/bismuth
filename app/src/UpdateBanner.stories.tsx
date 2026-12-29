@@ -82,7 +82,7 @@ function updateTransport(s: UpdateStatus, b: Backend = {}): Transport {
         ...base,
         getJson: async <T,>(path: string): Promise<T> => {
             if (path === '/update/status') return s as unknown as T
-            if (path === '/update/progress') {
+            if (path.split('?')[0] === '/update/progress') {
                 if (phase === 'pulling') phase = 'building'
                 if (phase === 'downloading') percent = Math.min(percent + (b.downloadStep ?? 0), 99)
                 return {

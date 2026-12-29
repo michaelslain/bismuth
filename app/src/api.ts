@@ -135,6 +135,7 @@ export const ownerToken = (): string | undefined =>
             .__BISMUTH_OWNER_TOKEN__,
     )
 
+import { pageHidden } from './pageHidden'
 import { trackWrite } from './writesUnderWay'
 import { noteSave } from './running/savesUnderWay'
 import { isResolvedStatus } from '../../core/src/taskReorder'
@@ -1191,7 +1192,8 @@ export const api = {
             ...(opts.toRelease ? { toRelease: true } : {}),
             ...(opts.notice ? { notice: opts.notice } : {}),
         }),
-    updateProgress: () => getJson<UpdateProgress>('/update/progress'),
+    /** Says whether this window is in view: an automatic update counts down only where someone can see it. */
+    updateProgress: () => getJson<UpdateProgress>(pageHidden() ? '/update/progress' : '/update/progress?seen=1'),
     cancelUpdate: () => postJson<UpdateProgress>('/update/cancel', {}),
     // One-click free agent: opencode download state + start (idempotent server-side).
     freeAgentStatus: () => getJson<FreeAgentStatus>('/agents/free'),

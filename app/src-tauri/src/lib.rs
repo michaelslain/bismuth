@@ -666,7 +666,10 @@ fn app_window_builder<'a>(
     // untouched.
     let mut builder = tauri::WebviewWindowBuilder::new(app, label, url)
         .title("Bismuth")
-        .inner_size(window_frame::DEFAULT_WIDTH, window_frame::DEFAULT_HEIGHT);
+        .inner_size(window_frame::DEFAULT_WIDTH, window_frame::DEFAULT_HEIGHT)
+        // macOS freezes a page nobody can see, timers included, and the menu bar crystal follows the
+        // daemon from the page. Drawing still pauses while the window is hidden.
+        .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Throttle);
     // Custom chrome for the 40px top strip: macOS keeps its native traffic lights but floats them
     // over the strip (an Overlay titlebar with no native title text — App.tsx's `.top-strip`
     // renders its own "bismuth" wordmark underneath and marks itself `data-tauri-drag-region`);

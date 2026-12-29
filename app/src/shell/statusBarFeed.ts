@@ -1,5 +1,6 @@
 import { createEffect, createSignal, on, onCleanup } from 'solid-js'
 import type { StatusSegment } from '../../../core/src/statusBarEval'
+import { pageHidden } from '../pageHidden'
 
 export type StatusBarFeedDeps = {
     fetch: () => Promise<StatusSegment[]>
@@ -61,8 +62,16 @@ export function createStatusBarFeed(deps: StatusBarFeedDeps): {
     createEffect(() => {
         const ms = nextRefreshMs(segments())
         if (ms === null) return
-        const id = (deps.setInterval ?? setInterval)(refresh, ms)
-        onCleanup(() => (deps.clearInterval ?? clearInterval)(id))
+        // A `run:` segment starts a shell command: none while nobody can see the bar, one as it comes back.
+        const inView = () => {
+            if (!pageHidden()) refresh()
+        }
+        const id = (deps.setInterval ?? setInterval)(inView, ms)
+        globalThis.document?.addEventListener('visibilitychange', inView)
+        onCleanup(() => {
+            ;(deps.clearInterval ?? clearInterval)(id)
+            globalThis.document?.removeEventListener('visibilitychange', inView)
+        })
     })
     return { segments, refresh }
 }
