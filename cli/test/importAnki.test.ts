@@ -424,3 +424,14 @@ test('a symlink into a hidden folder is refused for an agent', async () => {
     expect(r.stderr).toBe('error: tiny.apkg: import stopped (a file is larger than this disk or this shell allows); the 1 files it had written were removed and nothing else changed\n')
     expect(readdirSync(v)).toEqual(['.settings'])
 })
+
+;(process.platform === 'win32' ? bunTest.skip : test)('the import of the app, which works in a thread of its own, takes back what it wrote too', async () => {
+    const v = vault()
+    const pkg = tiny([['a<img src="1.png"><img src="2.png">', 'b']], { '1.png': new Uint8Array(9), '2.png': new Uint8Array(3 << 20) })
+    const code = `import { runAnkiImport } from ${JSON.stringify(join(import.meta.dir, '../../core/src/ankiImportRunner.ts'))}
+await runAnkiImport({ file: ${JSON.stringify(pkg)}, vault: ${JSON.stringify(v)} }).then(() => console.log('done'), e => console.log(e.message))`
+    const proc = Bun.spawn(['sh', '-c', 'ulimit -f 2048; exec bun -e "$1"', 'sh', code], { stdout: 'pipe', stderr: 'inherit' })
+    expect(await new Response(proc.stdout).text()).toContain('the 1 files it had written were removed and nothing else changed')
+    expect(await proc.exited).toBe(0)
+    expect(files(v)).toEqual([])
+}, 30_000)

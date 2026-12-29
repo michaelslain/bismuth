@@ -2,8 +2,9 @@ import { expect, test } from 'bun:test'
 import { AsyncResource } from 'node:async_hooks'
 import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { definitionNotes, noteDefinitions, notingWrites, textHash } from '../src/definitionNotes'
-import { writeNote } from '../src/files'
+import { definitionNotes, noteDefinition, noteDefinitions, notingWrites, textHash } from '../src/definitionNotes'
+import { moveEntry, writeNote } from '../src/files'
+import { moveWithLinks } from '../src/linkFix/moveLinks'
 import { createServer } from '../src/server'
 import { makeVault, tempDir } from './helpers'
 import { ownerFetch } from './support/ownerFetch'
@@ -135,4 +136,40 @@ test('a setting that is saved with others stays noted when one of those cannot b
     } finally {
         server.stop(true)
     }
+})
+
+test.skipIf(process.platform === 'win32')('a definition saved by the path of the folder that .daemon leads to is noted by its own', async () => {
+    const [vault, top] = [makeVault({ 'Brain/crons/c.md': 'one', 'Brain/processes/p.md': 'one', 'Brain/n.md': 'n', 'Other/crons/c.md': 'x' }), tempDir('notes-')]
+    symlinkSync('Brain', join(vault, '.daemon'))
+    await notingWrites(vault, ['Brain/crons/c.md', 'Brain/n.md', 'Other/crons/c.md'], () => writeNote(vault, 'Brain/crons/c.md', 'two'), { top })
+    noteDefinitions(vault, ['Brain/processes/p.md', 'Brain/n.md', 'Other/crons/c.md'], top)
+    expect(definitionNotes(vault, 0, top).map(n => [n.path, n.changes.map(c => c.text)]).sort()).toEqual([
+        ['.daemon/crons/c.md', ['two']],
+        ['.daemon/processes/p.md', ['one']],
+    ])
+})
+
+test.skipIf(process.platform === 'win32')('a note whose folder is led to the definitions while it is saved is none', async () => {
+    const [vault, top] = [makeVault({ 'Reports/today.md': 'one', '.daemon/processes/p.md': 'x' }), tempDir('notes-')]
+    const save = async () => {
+        renameSync(join(vault, 'Reports'), join(vault, 'Aside'))
+        symlinkSync('.daemon/processes', join(vault, 'Reports'))
+        await writeNote(vault, 'Reports/today.md', 'two')
+    }
+    await notingWrites(vault, ['Reports/today.md'], save, { top })
+    noteDefinition(vault, 'Reports/today.md', 'two', top)
+    noteDefinitions(vault, ['Reports/today.md'], top)
+    expect(definitionNotes(vault, 0, top)).toEqual([])
+})
+
+test.skipIf(process.platform === 'win32')('a link that follows a move of the person in such a definition is noted, and one that follows an agent\'s is not', async () => {
+    const vault = makeVault({ 'Alpha.md': '', 'Brain/crons/c.md': 'read [[Alpha]]' })
+    symlinkSync('Brain', join(vault, '.daemon'))
+    const move = (from: string, to: string, opts = {}) => moveWithLinks(vault, from, to, async () => moveEntry(vault, from, to), opts)
+    await move('Alpha.md', 'Omega.md')
+    const texts = () => definitionNotes(vault, 0).flatMap(n => n.changes.map(c => [n.path, c.text, c.from]))
+    expect(texts()).toEqual([['.daemon/crons/c.md', 'read [[Omega]]', [textHash('read [[Alpha]]')]]])
+    await move('Omega.md', 'Beta.md', { agent: 'daemon' })
+    expect(readFileSync(join(vault, 'Brain/crons/c.md'), 'utf8')).toBe('read [[Beta]]')
+    expect(texts()).toHaveLength(1)
 })

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readlinkSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { WrittenFiles } from '../src/writtenFiles'
 import { tempDir } from './helpers'
@@ -89,5 +89,49 @@ describe('taking back what a command wrote', () => {
         expect(readlinkSync(link)).toBe(real)
         expect(readFileSync(real, 'utf8')).toBe('old')
         expect(existsSync(join(dir, 'kept'))).toBe(true)
+    })
+
+    test.skipIf(process.platform === 'win32')('nothing is taken back in another folder that a link leads to by now', () => {
+        const dir = tempDir('written-')
+        const [made, away] = [join(dir, 'made'), join(dir, 'away')]
+        const old = join(dir, 'kept/old.md')
+        mkdirSync(join(dir, 'kept'))
+        writeFileSync(old, 'old')
+        const written = new WrittenFiles()
+        written.makeDir(join(made, 'deep/empty'))
+        put(written, join(made, 'n.md'), 'new')
+        put(written, old, 'new')
+        // the very files, so that nothing but the folder tells the two places apart
+        mkdirSync(join(away, 'deep/empty'), { recursive: true })
+        linkSync(join(made, 'n.md'), join(away, 'n.md'))
+        linkSync(old, join(away, 'old.md'))
+        for (const folder of [made, join(dir, 'kept')]) {
+            renameSync(folder, `${folder}.aside`)
+            symlinkSync(away, folder)
+        }
+        expect(written.undo().sort()).toEqual([old, join(made, 'n.md')].sort())
+        expect(readdirSync(away, { recursive: true }).map(String).sort()).toEqual(['deep', 'deep/empty', 'n.md', 'old.md'])
+        expect(readFileSync(join(away, 'old.md'), 'utf8')).toBe('new')
+        // with the folders at their places again, all of it is
+        for (const folder of [made, join(dir, 'kept')]) {
+            rmSync(folder)
+            renameSync(`${folder}.aside`, folder)
+        }
+        expect(written.undo()).toEqual([])
+        expect(readFileSync(old, 'utf8')).toBe('old')
+        expect(existsSync(join(made, 'n.md'))).toBe(false)
+    })
+
+    test('what was written can be taken back by another thread', () => {
+        const dir = tempDir('written-')
+        const old = join(dir, 'old.md')
+        writeFileSync(old, 'old')
+        const written = new WrittenFiles()
+        written.makeDir(join(dir, 'a/b'))
+        put(written, join(dir, 'a/b/n.md'), 'new')
+        put(written, old, 'new')
+        expect(WrittenFiles.of(structuredClone(written.written)).undo()).toEqual([])
+        expect(readdirSync(dir)).toEqual(['old.md'])
+        expect(readFileSync(old, 'utf8')).toBe('old')
     })
 })

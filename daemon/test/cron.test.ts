@@ -4,6 +4,7 @@
 // plumbing is touched here — see fileWatch.test.ts for the debounce/matching harness.
 import { test, expect, beforeEach, afterEach } from 'bun:test'
 import {
+    mkdirSync,
     mkdtempSync,
     rmSync,
     writeFileSync,
@@ -195,12 +196,15 @@ test('loadCronJobs keys a display-named cron by its file slug, not its display n
 // The test goes through the incremental "no changes" skip (a root that is not a git repo has
 // nothing to diff), which needs no Agent SDK session.
 test('two overlapping fires claim the job once + the skip releases its claim', async () => {
-    const root = cronsDir
+    const vault = mkdtempSync(join(tmpdir(), 'bismuth-cron-vault-'))
+    const root = join(vault, '.daemon')
+    cronsDir = join(root, 'crons')
+    mkdirSync(cronsDir, { recursive: true })
     try {
         const c = {
-            root,
+            root: vault,
             name: 'm',
-            daemonDir: cronsDir,
+            daemonDir: root,
             cronsDir,
             memoryDir: join(root, 'memory'),
             runningFile: join(root, 'running.json'),
@@ -226,7 +230,7 @@ test('two overlapping fires claim the job once + the skip releases its claim', a
         await fireFileChangeCron(c, job, ['c.md'])
         expect(skips()).toBe(2)
     } finally {
-        rmSync(root, { recursive: true, force: true })
+        rmSync(vault, { recursive: true, force: true })
     }
 })
 

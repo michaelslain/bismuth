@@ -66,10 +66,13 @@ export function isKeptUnknown(vault: string, rel: string): boolean {
     return placeKind(root, rel, leadsTo(join(root, rel))) === 'unknown'
 }
 
+/** The error for a folder that nothing tells of. */
+export const unknownFolder = (rel: string): AppError =>
+    new AppError('EINVAL', `${rel} is a link, and Bismuth cannot tell whether it leads to a hidden folder: .settings or a hidden folder, of this vault or of another on this computer, cannot be read, or the hidden folders hold too many files to look through`, 409)
+
 /** Throws for {@link isKeptUnknown}. */
 export function assertKeptKnown(vault: string, rel: string): void {
-    if (isKeptUnknown(vault, rel))
-        throw new AppError('EINVAL', `${rel} is a link, and Bismuth cannot tell whether it leads to a hidden folder: .settings or a hidden folder, of this vault or of another on this computer, cannot be read, or the hidden folders hold too many files to look through`, 409)
+    if (isKeptUnknown(vault, rel)) throw unknownFolder(rel)
 }
 
 /** Take such a link away, so that the next write makes a folder in its place. Throws when the rules of the vault cannot

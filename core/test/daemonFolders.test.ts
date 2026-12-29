@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { beginUserWrite, clearRecordings, noteUserWrite, othersWroteBetween, recordingEnded, recordingStarted, userWritesBetween } from '../src/daemonRuns/userWrites'
-import { appendHere, foldersLedOut, inDaemonFolder, isDaemonFolder, isLedInside } from '../src/daemonFolders'
+import { appendHere, foldersLedOut, inDaemonFolder, isDaemonFolder, ledTo } from '../src/daemonFolders'
 import { isInLinkedDaemon } from '../src/strayLink'
 import { machineDenyPaths } from '../src/visibility'
 import { allowAlways, outsideWritesFile, setFullAuto } from '../src/outsideWriteStore'
@@ -92,10 +92,39 @@ test('a state folder led to a folder of the vault loses only the markers there',
     mkdirSync(join(vault, 'Private/recording'), { recursive: true })
     for (const [f, text] of [['song.md', 'mine\n'], ['empty.md', ''], ['TODO', ''], ['Total', '2026']] as const) writeFileSync(join(vault, 'Private/recording', f), text)
     symlinkSync(join(vault, 'Private'), state)
+    // another folder of the vault takes a yes, as one outside does
+    expect(() => recordingStarted(vault, 'run')).toThrow('leads out of the vault')
+    expect(readdirSync(join(vault, 'Private'))).toEqual(['recording'])
+    expect(foldersLedOut(vault)).toEqual(['.daemon/state'])
+    expect(ledTo(vault, '.daemon/state')).toBe('notes')
+    allowAlways(vault, join(vault, 'Private'), true)
     recordingStarted(vault, 'run')
     clearRecordings(vault)
     noteUserWrite(vault, ['a.md'])
     expect(readdirSync(join(vault, 'Private/recording')).sort()).toEqual(['TODO', 'Total', 'empty.md', 'song.md'])
+    // no yes holds once the folder is hidden
+    writeFileSync(join(vault, '.settings'), 'folderVisibility:\n  Private: hidden\n')
+    expect(isDaemonFolder(vault, state)).toBe(false)
+    expect(ledTo(vault, '.daemon/state')).toBe('hidden')
+    rmSync(outsideWritesFile(), { force: true })
+})
+
+test('a daemon start ends the run that was killed in a folder that is hidden by now, and touches nothing else there', () => {
+    const { vault } = setup()
+    const brain = join(vault, 'Brain')
+    rmSync(join(vault, '.daemon'), { recursive: true })
+    mkdirSync(brain)
+    symlinkSync(brain, join(vault, '.daemon'))
+    recordingStarted(vault, 'run')
+    writeFileSync(join(vault, '.settings'), 'folderVisibility:\n  Brain: hidden\n')
+    clearRecordings(vault)
+    expect(readdirSync(join(brain, 'state'))).toEqual([])
+    // with no such marker the folder is not the daemon's to clear
+    mkdirSync(join(brain, 'state/recording'))
+    writeFileSync(join(brain, 'state/recording/mine.md'), 'mine')
+    writeFileSync(join(brain, 'state/user-writes.jsonl'), 'mine')
+    clearRecordings(vault)
+    expect(readdirSync(join(brain, 'state')).sort()).toEqual(['recording', 'user-writes.jsonl'])
 })
 
 test('a whole .daemon that leads to a hidden folder is not written in, and is named once', () => {
@@ -108,7 +137,7 @@ test('a whole .daemon that leads to a hidden folder is not written in, and is na
     expect(() => recordingStarted(vault, 'run')).toThrow('leads out of the vault')
     expect(readdirSync(join(vault, 'Private'))).toEqual([])
     expect(foldersLedOut(vault)).toEqual(['.daemon'])
-    expect(isLedInside(vault, '.daemon')).toBe(true)
+    expect(ledTo(vault, '.daemon')).toBe('hidden')
     expect(isInLinkedDaemon(vault, join(daemon, 'locks/a'))).toBe(false)
     rmSync(daemon)
     symlinkSync(out, daemon)

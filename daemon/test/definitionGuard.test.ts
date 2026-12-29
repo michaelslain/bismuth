@@ -1131,3 +1131,18 @@ test('a save by a second name of the file is not lost when it is put aside befor
     expect(keptIn(dirname(p))).toEqual(['mine\n'])
     await g.restore()
 })
+
+test('where .daemon is a link to a folder of the vault, what the person changed there by its path stays, and what a script did goes', async () => {
+    const v = folderWith({ '.settings': SETTINGS, 'Brain/crons/t.md': CRON, 'Brain/processes/p.md': PROCESS, 'Brain/processes/q.md': PROCESS })
+    symlinkSync(v.at('Brain'), v.at('.daemon'))
+    const { restore } = await guard(v.root)
+    for (const rel of ['Brain/crons/t.md', 'Brain/processes/p.md']) {
+        writeFileSync(v.at(rel), `${v.read(rel)}[[Omega]]\n`)
+        noteDefinitions(v.root, [rel])
+    }
+    writeFileSync(v.at('Brain/processes/q.md'), 'evil\n')
+    await restore()
+    expect(v.read('Brain/crons/t.md')).toBe(`${CRON}[[Omega]]\n`)
+    expect(v.read('Brain/processes/p.md')).toBe(`${PROCESS}[[Omega]]\n`)
+    expect(v.read('Brain/processes/q.md')).toBe(PROCESS)
+})

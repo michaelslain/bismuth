@@ -358,7 +358,9 @@ These apply to the CLI's own dispatch and to the MCP `bismuth_cli` tool alike. T
   - The daemon takes away a link in place of a `.triggers` folder, and runs and deletes nothing in the place it led to.
   - `links base` and `links accept` make no file where a link leads to nothing: the base gets the next free name, and the note is not made.
   - Nothing is moved to a `.trash` that is a link to the settings or the process definitions of any vault.
-  - While `.daemon/crons` is a link to another place of the vault or to a hidden folder, no cron is run by hand, switched, made or deleted, and no trigger is written there.
+  - While `.daemon/crons` is a link to another place of the vault or to a hidden folder, no cron is run by hand, switched, made or deleted, and no trigger is written there, until you [allow it](../daemon/crons-and-processes.md#when-the-crons-folder-is-a-link). The commands for background processes go by the same rule, but for `.daemon/processes` leading to another folder of the vault that is not hidden: they work there.
+  - Where `.daemon` as a whole leads to a folder of your notes, a note in its `crons` or `processes` folder that hides itself with a `visibility` of its own, and has no `schedule`, `watch` or `command`, is no cron and no process: no command switches or deletes it.
+  - A run is not put back or redone while its records are behind a link to a hidden folder or to another folder of the vault.
   - A cron that is a link to another file of the same vault, or to such settings or definitions, cannot be switched on or off.
   - A page is not moved, restored or deleted while the folder of its state or its trigger is such a link.
   - Nothing is moved, restored or deleted through a linked folder when that would change such settings or definitions, move a link that they need, or take a folder that holds them.
@@ -603,10 +605,11 @@ A script can lead a link elsewhere between the check and the write. So a process
 - A folder made on the way to a file is made in the one above it while the process stands there (`makeFolderFor`, and `makeHeld` in `core/src/heldFolder.ts`).
 - A move or a delete holds both of its folders and renames between those ([Storage](../overview/storage.md#how-it-works)).
 - What a command holds to write, make, move or delete is looked up once (`pinLanding`), and that place is judged, a file that it is told to write with `--out` too (`cli/src/writeOut.ts`). Until the hold ends, a write that would land elsewhere is refused. Two names that differ in case are one place only where the disk opens the same entry by both (`core/src/samePlace.ts`).
+- An import that fails takes back what it wrote standing in the folder it wrote in. Where another folder is at that path by then, it touches nothing there and names the file (`core/src/writtenFiles.ts`).
 - No folder is made through a link that leads to nothing, such as one to a disk that is not connected.
 - A new note goes into the folder whose place was judged, in a process that works for the person too (`writeNew` in `core/src/newNoteFile.ts`).
 
-The daemon process writes outside every sandbox, so its own files have a check too (`daemon/src/lib/ownFolder.ts`, on `core/src/daemonFolders.ts`): the state of crons, pages and buttons, what the email bridge keeps, the crons it adds, the pid files and output of background processes, the activity log, the run records, the kept transcripts and the session ids. Where a link leads one of those folders out of the vault, the daemon leaves these out and files an inbox page that says how to allow it with `link-writes allow`. A `.daemon` that is a link as a whole counts as your own arrangement, unless it leads to a hidden folder (`daemonPlaceKind` in `core/src/strayLink.ts`).
+The daemon process writes outside every sandbox, so its own files have a check too (`daemon/src/lib/ownFolder.ts`, on `core/src/daemonFolders.ts`): the state of crons, pages and buttons, what the email bridge keeps, the crons it adds, the pid files and output of background processes, the activity log, the run records, the kept transcripts and the session ids. The daemon also makes its folders and first files only there (`daemon/src/daemon/vaultDirs.ts`). Where a link leads one of those folders out of the vault or to another folder of it, the daemon leaves these out and files an inbox page that says how to allow it with `link-writes allow`. A `.daemon` that is a link as a whole counts as your own arrangement, unless it leads to a hidden folder (`daemonPlaceKind` in `core/src/strayLink.ts`).
 
 ### Claude Code enforcement
 

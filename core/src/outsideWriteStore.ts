@@ -199,8 +199,9 @@ const asFolder = (place: string) => (place.endsWith(sep) ? place : place + sep)
 /** Whether the always allowed `place` holds `landing`. */
 const covers = (place: string, landing: string): boolean => (place.endsWith(sep) ? isWithin(landing, resolve(place)) : landing === place)
 
-export function isAlwaysAllowed(vault: string, landing: string): boolean {
-    return canAllowAlways(landing) && read(vault).always.some(place => canAllowAlways(resolve(place)) && covers(place, landing))
+/** `counts` says of an allowed place, by its path, whether the yes to it is meant for this one. */
+export function isAlwaysAllowed(vault: string, landing: string, counts: (place: string) => boolean = () => true): boolean {
+    return canAllowAlways(landing) && read(vault).always.some(place => canAllowAlways(resolve(place)) && covers(place, landing) && counts(resolve(place)))
 }
 
 const sharesPlace = (ask: OutsideAsk, place: string) => resolve(ask.place) === resolve(place)

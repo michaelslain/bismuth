@@ -5,11 +5,12 @@ import { dirname, join } from 'node:path'
 import { pressButton } from '../src/buttons/buttonState'
 import { createDaemonPage, listDaemonPages, PAGE_STATE, readPageFile, readPageState, resolvePage, unjudgedPages, writePageState } from '../src/daemonPages'
 import { isKeptUnknown, makeKeptFolder, writeKept } from '../src/keptFolder'
+import { isDaemonFolder } from '../src/daemonFolders'
 import { moveEntry } from '../src/files'
 import { guardOutsideWrites, unguardOutsideWrites } from '../src/outsideWrite'
 import { allowAlways, outsideWritesFile } from '../src/outsideWriteStore'
 import { daemonPlaceKind, isStrayLink } from '../src/strayLink'
-import { createCron, createCronFromTemplate, deleteCron, runCron, setCronEnabled } from '../src/daemon'
+import { createCron, createCronFromTemplate, createProcess, deleteCron, deleteProcess, runCron, setCronEnabled, setProcessEnabled } from '../src/daemon'
 import { migrateDreamSwitch } from '../src/seededCronSwitch'
 import { loadShownNotes } from '../src/shownMemory'
 import { closedPlaceCheck } from '../src/visibilityCliGate'
@@ -1049,4 +1050,179 @@ describe('any other link to what another vault hides', () => {
         writeFileSync(join(other, '.settings'), '')
         expect(await ask()).toEqual([])
     })
+})
+
+describe('a folder of the daemon that leads elsewhere, for the person\'s own commands', () => {
+    const CRON = '---\nschedule: 0 9 * * *\nenabled: false\n---\nx'
+    afterEach(() => rmSync(outsideWritesFile(), { force: true }))
+
+    test('crons in another folder of the vault, or a hidden one outside it, work after a yes', () => {
+        const other = vaultWith({ '.settings': RULES, 'Private/c.md': CRON })
+        const vault = vaultWith({ 'Crons/c.md': CRON })
+        register(vault, other)
+        const home = join(vault, '.daemon')
+        for (const to of [join(vault, 'Crons'), join(other, 'Private')]) {
+            linkAt(vault, '.daemon/crons', to)
+            expect(() => runCron('c', home)).toThrow('is a link')
+            allowAlways(vault, to, true)
+            runCron('c', home)
+            setCronEnabled('c', true, home)
+            createCron('new', home)
+            deleteCron('new', home)
+            expect(readdirSync(to).sort()).toEqual(['.triggers', 'c.md'])
+            expect(readFileSync(join(to, 'c.md'), 'utf8')).toContain('enabled: true')
+        }
+        // a yes given before the folder was hidden counts no longer
+        linkAt(vault, '.daemon/crons', join(vault, 'Crons'))
+        writeFileSync(join(vault, '.settings'), 'folderVisibility:\n  Crons: hidden\n')
+        expect(() => deleteCron('c', home)).toThrow('is a link')
+    })
+
+    test('no yes opens the process definitions of a vault', () => {
+        const other = vaultWith({ '.daemon/processes/c.md': CRON })
+        const vault = vaultWith()
+        register(vault, other)
+        linkAt(vault, '.daemon/crons', join(other, '.daemon/processes'))
+        allowAlways(vault, join(other, '.daemon/processes'), true)
+        expect(() => deleteCron('c', join(vault, '.daemon'))).toThrow('is a link')
+        expect(readdirSync(join(other, '.daemon/processes'))).toEqual(['c.md'])
+    })
+
+    test('with .daemon a link to notes, a note that hides itself is no cron and no process', () => {
+        const note = '---\nvisibility: hidden\n---\nmine'
+        const own = '---\nvisibility: hidden\nschedule: 0 9 * * *\n---\nx'
+        const vault = vaultWith({ 'Brain/crons/diary.md': note, 'Brain/crons/c.md': CRON, 'Brain/crons/own.md': own, 'Brain/processes/diary.md': note, 'Brain/processes/p.md': '---\ncommand: ls\n---\n' })
+        linkAt(vault, '.daemon', join(vault, 'Brain'))
+        const home = join(vault, '.daemon')
+        for (const act of [() => deleteCron('diary', home), () => setCronEnabled('diary', true, home), () => deleteProcess('diary', home), () => setProcessEnabled('diary', false, home)])
+            expect(act).toThrow('a note that hides itself')
+        guardOutsideWrites({ vaults: [vault] })
+        try {
+            expect(() => deleteCron('diary', home)).toThrow('Cron "diary" not found')
+        } finally {
+            unguardOutsideWrites()
+        }
+        for (const at of ['crons', 'processes']) expect(readFileSync(join(vault, 'Brain', at, 'diary.md'), 'utf8')).toBe(note)
+        for (const name of ['c', 'own']) deleteCron(name, home)
+        deleteProcess('p', home)
+        expect(readdirSync(join(vault, 'Brain/crons'))).toEqual(['diary.md'])
+    })
+
+    test('a yes to a folder around the vault, or around a hidden folder, opens neither to them', () => {
+        const top = realpathSync(tempDir('bismuth-around-'))
+        const [mine, work] = ['mine', 'work'].map(name => join(top, name)) as [string, string]
+        for (const [vault, rel] of [[mine, 'Notes/c.md'], [work, 'Private/c.md'], [work, 'Open/c.md']] as const) {
+            mkdirSync(dirname(join(vault, rel)), { recursive: true })
+            writeFileSync(join(vault, rel), CRON)
+        }
+        // a hidden file at its top makes the vault itself no hidden folder
+        writeFileSync(join(work, 'diary.md'), 'mine')
+        writeFileSync(join(work, '.settings'), `${RULES}  diary.md: hidden\n`)
+        writeFileSync(join(mine, '.settings'), '')
+        register(mine, work)
+        allowAlways(mine, top, true)
+        allowAlways(mine, work, true)
+        const home = join(mine, '.daemon')
+        for (const to of [join(mine, 'Notes'), join(work, 'Private')]) {
+            linkAt(mine, '.daemon/crons', to)
+            expect(isDaemonFolder(mine, join(home, 'crons'))).toBe(false)
+            for (const act of [() => setCronEnabled('c', true, home), () => deleteCron('c', home), () => runCron('c', home)]) expect(act, to).toThrow('is a link')
+            expect(readdirSync(to)).toEqual(['c.md'])
+            expect(readFileSync(join(to, 'c.md'), 'utf8')).toBe(CRON)
+        }
+        // no command that would open a hidden folder is advised
+        expect(() => deleteCron('c', home)).not.toThrow('link-writes')
+        // an open folder that it covers is what it was given for, and one given to the hidden folder itself counts
+        linkAt(mine, '.daemon/crons', join(work, 'Open'))
+        expect(isDaemonFolder(mine, join(home, 'crons'))).toBe(true)
+        linkAt(mine, '.daemon/crons', join(work, 'Private'))
+        allowAlways(mine, join(work, 'Private'), true)
+        expect(isDaemonFolder(mine, join(home, 'crons'))).toBe(true)
+        setCronEnabled('c', true, home)
+        // also for a folder in it, and through half a save
+        mkdirSync(join(work, 'Private/sub'))
+        linkAt(mine, '.daemon/crons', join(work, 'Private/sub'))
+        for (const rules of [RULES, 'folderVisibility:\n  Private: [\n']) {
+            writeFileSync(join(work, '.settings'), rules)
+            expect(isDaemonFolder(mine, join(home, 'crons')), rules).toBe(true)
+        }
+    })
+
+    test('a cron that names no valid YAML is one all the same, and a hidden note shows an agent no name', () => {
+        const cron = '---\nname: check visibility\nschedule: */5 * * * *\n---\nx'
+        const vault = vaultWith({ 'Brain/crons/c.md': cron, 'Brain/crons/my-diary.md': '---\nname: d\nvisibility: hidden\nmeeting:\n  schedule: tuesdays\n---\nmine' })
+        linkAt(vault, '.daemon', join(vault, 'Brain'))
+        const home = join(vault, '.daemon')
+        setCronEnabled('c', false, home)
+        deleteCron('c', home)
+        guardOutsideWrites({ vaults: [vault] })
+        try {
+            for (const act of [() => deleteCron('d', home), () => setCronEnabled('d', true, home)]) expect(act).toThrow(/^Cron "d" not found$/)
+        } finally {
+            unguardOutsideWrites()
+        }
+    })
+
+    test('while the rules of another vault cannot be read, a process command says so and not to remove the link', () => {
+        const other = vaultWith({ '.settings': 'folderVisibility: [' })
+        const vault = vaultWith()
+        register(vault, other)
+        linkAt(vault, '.daemon', realpathSync(makeVault({ 'processes/p.md': '---\ncommand: ls\n---\n' })))
+        expect(() => deleteProcess('p', join(vault, '.daemon'))).toThrow('cannot be read')
+        linkAt(vault, '.daemon', join(vault, 'Open'))
+        mkdirSync(join(vault, 'Open/processes'))
+        writeFileSync(join(vault, 'Open/processes/p.md'), '---\ncommand: ls\n---\n')
+        expect(() => deleteProcess('p', join(vault, '.daemon'))).toThrow('cannot be read')
+        rmSync(join(vault, '.daemon'))
+        linkAt(vault, '.daemon/crons', join(vault, 'Open'))
+        expect(() => deleteCron('o', join(vault, '.daemon'))).toThrow('cannot be read')
+        linkAt(vault, '.daemon', join(vault, 'Open'))
+        writeFileSync(join(other, '.settings'), '')
+        deleteProcess('p', join(vault, '.daemon'))
+    })
+
+    test('no process is made, switched or deleted in a hidden folder, and all of it in another one of the vault', () => {
+        const text = '---\ncommand: ls\n---\n'
+        for (const [at, to] of [['.daemon', 'Private'], ['.daemon/processes', 'Private/processes']] as const) {
+            const vault = vaultWith({ '.settings': RULES, 'Private/processes/p.md': text, 'Open/processes/p.md': text })
+            linkAt(vault, at, join(vault, to))
+            const home = join(vault, '.daemon')
+            for (const act of [() => createProcess('new', home), () => setProcessEnabled('p', false, home), () => deleteProcess('p', home), () => writeTrigger(join(home, 'processes'), 'p')])
+                expect(act, to).toThrow('.daemon/processes is a link to another folder')
+            const kept = at === '.daemon' ? join(vault, to, 'processes') : join(vault, to)
+            expect(readdirSync(kept)).toEqual(['p.md'])
+            expect(readFileSync(join(kept, 'p.md'), 'utf8')).toBe(text)
+        }
+        // no script can have made this link
+        const vault = vaultWith({ '.settings': RULES, 'Open/processes/p.md': text })
+        linkAt(vault, '.daemon/processes', join(vault, 'Open/processes'))
+        const home = join(vault, '.daemon')
+        expect(isDaemonFolder(vault, join(home, 'processes'))).toBe(true)
+        setProcessEnabled('p', false, home)
+        createProcess('new', home)
+        deleteProcess('p', home)
+        expect(readdirSync(join(vault, 'Open/processes')).sort()).toEqual(['.triggers', 'new.md'])
+    })
+
+    test('a process kept outside the vault is still switched and deleted there', () => {
+        const vault = vaultWith()
+        const away = realpathSync(makeVault({ 'p.md': '---\ncommand: ls\n---\n' }))
+        linkAt(vault, '.daemon/processes', away)
+        setProcessEnabled('p', false, join(vault, '.daemon'))
+        expect(readFileSync(join(away, 'p.md'), 'utf8')).toContain('enabled: false')
+        createProcess('new', join(vault, '.daemon'))
+        deleteProcess('p', join(vault, '.daemon'))
+        expect(readdirSync(away).sort()).toEqual(['.triggers', 'new.md'])
+    })
+
+    test('that a script swaps meanwhile has no hidden file switched or deleted by a process command', async () => {
+        const text = '---\ncommand: ls\nenabled: true\n---\nmine'
+        const vault = vaultWith({ '.settings': RULES, 'Private/a.md': text, '.daemon/processes/a.md': 'x' })
+        const home = join(vault, '.daemon')
+        await swap(join(home, 'processes'), join(vault, 'Private'))
+        const steps = [() => setProcessEnabled('a', false, home), () => createProcess('new', home), () => deleteProcess('new', home), () => deleteProcess('a', home), () => createProcess('a', home)]
+        expect(during(i => steps[i % steps.length]!(), 3000)).toBeGreaterThan(0)
+        expect(readdirSync(join(vault, 'Private'))).toEqual(['a.md'])
+        expect(readFileSync(join(vault, 'Private/a.md'), 'utf8')).toBe(text)
+    }, 15_000)
 })

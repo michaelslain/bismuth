@@ -21,7 +21,7 @@ import { whyStopped } from '../diskError'
 import { AppError } from '../error'
 import { resolveInVault } from '../files'
 import { readSettings } from '../settings'
-import { WrittenFiles } from '../writtenFiles'
+import { WrittenFiles, type Written } from '../writtenFiles'
 import { agentChannel, agentDenyEntries, folderRestricted, isDeniedPath } from '../visibilityFilter'
 
 export type AnkiImportResult = {
@@ -98,6 +98,8 @@ export async function importAnki(
         elsewhere?: string
         /** Every vault path about to be written, told once, right before the first write. */
         onWrite?: (paths: string[]) => void
+        /** Takes back what a failed import wrote, as `WrittenFiles.undo` does, in place of this thread. */
+        takeBack?: (written: Written) => Promise<string[]>
     },
 ): Promise<AnkiImportResult> {
     const name = basename(file)
@@ -308,7 +310,7 @@ export async function importAnki(
         }
         for (const f of files) if (!done.has(f.rel)) await put(f.rel, () => f.text)
     } catch (e) {
-        const left = written.undo().map(p => relative(vault, p))
+        const left = (await (opts.takeBack ?? (w => WrittenFiles.of(w).undo()))(written.written)).map(p => relative(vault, p))
         const rest = left.length === 0 ? 'and nothing else changed' : `except for ${left.join(', ')}`
         throw new AppError(
             'ANKI_IMPORT_STOPPED',

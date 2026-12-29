@@ -29,6 +29,8 @@
 // folder that leads out of the vault (daemonFolders.ts), nor through a link in place of the notes.
 
 import {
+    accessSync,
+    constants,
     existsSync,
     lstatSync,
     mkdirSync,
@@ -209,12 +211,16 @@ export function recordingStarted(vault: string, id: string): void {
             if (attempt === 1) throw e
         }
     }
+    // the files are there and measured before the run does anything, so one that goes missing later shows
+    append(vault, { started: id })
+    if (!noteLines(vault, id)) seen.set(runKey(vault, id), null)
 }
 
 /** A run stopped recording. The last one out clears the notes. */
 export function recordingEnded(vault: string, id: string): void {
     // one that began there is taken away whatever the rules say by now: left behind, it would have each save noted there
     const isThere = isMarker(join(recDir(vault), id))
+    seen.delete(runKey(vault, id))
     inDaemonFolder(vault, recDir(vault), () => rmSync(id, { force: true }), isThere)
     const clear = () => {
         try {
@@ -230,7 +236,14 @@ export function recordingEnded(vault: string, id: string): void {
 /** Forget every recording and every note: the daemon calls it when it starts, since a run that was
  *  killed never ended its own. */
 export function clearRecordings(vault: string): void {
-    inDaemonFolder(vault, stateDir(vault), () => {
+    const isLeft = () => {
+        try {
+            return !lstatSync(recDir(vault)).isSymbolicLink() && readdirSync(recDir(vault)).some(name => isMarker(join(recDir(vault), name)))
+        } catch {
+            return false
+        }
+    }
+    const clear = () => {
         try {
             if (lstatSync(RECORDING).isSymbolicLink()) unlinkSync(RECORDING)
             else {
@@ -242,7 +255,9 @@ export function clearRecordings(vault: string): void {
             /* it is not there, or holds something else */
         }
         dropNotes()
-    })
+    }
+    // as in recordingEnded: a run that began there is ended there
+    inDaemonFolder(vault, stateDir(vault), clear, isLeft())
 }
 
 /** Whether the file at `path` holds what {@link recordingStarted} writes, or nothing, as one that was cut off does. */
@@ -299,10 +314,14 @@ const noteId = () => `${process.pid}-${(counter += 1)}-${Math.random().toString(
 
 function append(vault: string, o: object): void {
     const add = () => {
-        for (const file of [WRITES, SHARED_WRITES]) {
-            if (lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(file)
-            appendHere(file, `${JSON.stringify(o)}\n`)
-        }
+        // one that takes no line does not keep the other from it
+        for (const file of [WRITES, SHARED_WRITES])
+            try {
+                if (lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(file)
+                appendHere(file, `${JSON.stringify(o)}\n`)
+            } catch {
+                /* a reader takes a file that cannot be written for one that may lack a save */
+            }
     }
     try {
         // a save left out here would count as the run's own change, and be undone with it
@@ -422,8 +441,8 @@ type Note = { b: number; e: number; p: string[]; r?: string }
 const isGone = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT'
 
 /** The lines of every process's notes; those of one process are in the order it wrote them. Null when some of them
- *  cannot be read, so nobody can say what they tell. */
-function noteLines(vault: string): string[] | null {
+ *  cannot be read or written, or are gone since `run` looked last, so nobody can say what they tell. */
+function noteLines(vault: string, run?: string): string[] | null {
     const dir = stateDir(vault)
     let names: string[]
     try {
@@ -432,25 +451,54 @@ function noteLines(vault: string): string[] | null {
         return isGone(e) ? [] : null
     }
     const lines: string[] = []
+    const texts = new Map<string, string>()
+    if (!isWritable(dir)) return null
     for (const name of names.filter(isNotes)) {
         try {
             const path = join(dir, name)
-            // with a folder or a pipe in its place, a save could not be noted
-            if (!statSync(path).isFile()) return null
-            lines.push(...readPlainSync(path).split('\n'))
+            // with a folder or a pipe in its place, or one that takes no line, a save could not be noted
+            if (!statSync(path).isFile() || !isWritable(path)) return null
+            const text = readPlainSync(path)
+            texts.set(name, text)
+            lines.push(...text.split('\n'))
         } catch (e) {
             if (!isGone(e)) return null // gone: with the last recording
         }
     }
+    if (run === undefined) return lines
+    const key = runKey(vault, run)
+    const before = seen.get(key)
+    // for the rest of the run: the lines that went may tell of any moment of it
+    if (before === null || [...(before ?? [])].some(([name, text]) => !texts.get(name)?.startsWith(text))) {
+        seen.set(key, null)
+        return null
+    }
+    seen.set(key, texts)
     return lines
 }
 
+function isWritable(path: string): boolean {
+    try {
+        accessSync(path, constants.W_OK)
+        return true
+    } catch (e) {
+        return isGone(e)
+    }
+}
+
+/** What each notes file held when a run this process records last looked; null once one was gone, or began with something
+ *  else, which only a script of the run makes it while the run goes on. */
+const seen = new Map<string, Map<string, string> | null>()
+const runKey = (vault: string, run: string) => `${vault}\0${run}`
+
 /** The notes whose range meets `fromMs`..`toMs` (inclusive). One still open counts until it ends. */
-function notesBetween(vault: string, fromMs: number, toMs: number): Note[] {
+function notesBetween(vault: string, fromMs: number, toMs: number, run?: string): Note[] {
     const anything: Note[] = [{ b: fromMs, e: toMs, p: [''] }]
     // led out since the run began, so no save was noted: any change may be the person's
     if (!isDaemonFolder(vault, stateDir(vault))) return anything
-    const lines = noteLines(vault)
+    // without its marker no save is noted
+    if (run !== undefined && !existsSync(join(recDir(vault), run))) return anything
+    const lines = noteLines(vault, run)
     if (!lines) return anything
     const notes = new Map<string, Note>()
     for (const line of lines) {
@@ -459,7 +507,8 @@ function notesBetween(vault: string, fromMs: number, toMs: number): Note[] {
         try {
             o = JSON.parse(line)
         } catch {
-            continue // a torn last line
+            if (line.startsWith('{')) return anything // a note cut off says nothing of the save it was for
+            continue
         }
         if (typeof o.n !== 'string') continue
         // each is there twice, and the shared file may have lost the line that ends it
@@ -496,7 +545,7 @@ export function othersWroteBetween(
     toMs: number,
 ): (path: string) => boolean {
     const written = new Set<string>()
-    for (const w of notesBetween(vault, fromMs, toMs)) {
+    for (const w of notesBetween(vault, fromMs, toMs, run)) {
         if (w.r === run) continue
         for (const p of w.p) {
             written.add(p)

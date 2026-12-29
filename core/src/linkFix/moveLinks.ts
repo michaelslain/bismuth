@@ -17,7 +17,8 @@ import { linkPlaces, type MovedLinks } from '../linkFollow'
 import { holdNote } from '../noteWriteLock'
 import { isBasePath } from '../bases/basePath'
 import { AppError } from '../error'
-import { sharingKeptPlaces } from '../outsideWrite'
+import { noteEdit } from '../definitionNotes'
+import { sharingKeptPlaces, worksForAgent } from '../outsideWrite'
 import type { VisibilityChannel } from '../visibility'
 import { followBase, followNote, keyOf, mayHoldRefs, placeOf, refsIn, type Followed, type Move } from './followMove'
 import { mdPlaces } from './mdLinks'
@@ -240,6 +241,8 @@ async function followAll(fa: FileAccess, root: string, step: Step, opts: MoveLin
                     if (one.read) one.read.text = change.after
                     if (change.after === change.before) return
                     out.notes.push(path)
+                    // a cron run that ends leaves a definition as the person's own move made it
+                    if (!opts.agent && !worksForAgent()) noteEdit(root, path, change.before, change.after)
                     const hash = hashOf(change.after)
                     const at = one.m.note.now
                     const names = record.names[at]
@@ -311,7 +314,7 @@ async function finishNow(fa: FileAccess, root: string, around: MoveLinksOpts['ar
                 if (!settleOwed(root, [id])) return
                 const skip = (path: string) => failed.has(path) || !isHidden[move.channel](path)
                 // a file that missed one move misses the rest: they could take a link that means another file by now
-                for (const path of await followAll(fa, root, { ...step, texts }, { around, skip }, { notes: [], left: [] })) failed.add(path)
+                for (const path of await followAll(fa, root, { ...step, texts }, { around, skip, agent: move.channel }, { notes: [], left: [] })) failed.add(path)
             }
         })
     } catch (e) {

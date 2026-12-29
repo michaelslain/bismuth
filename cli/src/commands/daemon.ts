@@ -22,7 +22,7 @@ import {
     deleteProcess,
     createCronFromTemplate,
 } from '../../../core/src/daemon'
-import { allowCommand, isDaemonFolder } from '../../../core/src/daemonFolders'
+import { allowCommand, isDaemonFolder, ledTo } from '../../../core/src/daemonFolders'
 import { CRON_TEMPLATES } from '../../../core/src/cronTemplates'
 import { viewRecord } from '../../../core/src/daemonRuns/view'
 import { undoRun, redoRun } from '../../../core/src/daemonRuns/undo'
@@ -73,7 +73,9 @@ const CRONS = '.daemon/crons'
 /** What to say of a requested run that does not start yet, because the daemon runs no cron in this vault. */
 function cronsWait(vault: string): string | undefined {
     if (isDaemonFolder(vault, join(vault, CRONS))) return undefined
-    return `waiting: ${CRONS} is a link that leads out of the vault, and the daemon runs no cron there until you allow it. Run in the vault: ${allowCommand(CRONS)}. The run you asked for then starts by itself.`
+    const to = ledTo(vault, CRONS)
+    if (to === 'hidden') return `waiting: ${CRONS} is a link to a folder of the vault that is hidden, or may be while Bismuth cannot read what a vault hides, and the daemon runs no cron there. Remove the link, or repair what cannot be read. The run you asked for then starts by itself.`
+    return `waiting: ${CRONS} is a link that leads ${to === 'out' ? 'out of the vault' : 'to another folder of the vault'}, and the daemon runs no cron there until you allow it. Run in the vault: ${allowCommand(CRONS)}. The run you asked for then starts by itself.`
 }
 
 export const commands: CommandMap = {

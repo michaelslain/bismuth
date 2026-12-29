@@ -584,6 +584,33 @@ describe('a run of a cron asked for', () => {
         expect((await ask()).stdout.trim()).toBe('ok')
     }, 30_000)
 
+    test('allows another folder of the vault, and no hidden one', async () => {
+        const vault = makeVault({ '.settings': 'folderVisibility:\n  Private: hidden\n', 'Crons/nightly.md': PLAIN, 'Private/nightly.md': PLAIN, 'Notes/n.md': 'x', '.daemon/logs/x': '' })
+        const owner = (...args: string[]) => runCli([...args, '--vault', vault], { channel: 'owner' })
+        const link = join(vault, '.daemon/crons')
+        symlinkSync(join(vault, 'Crons'), link)
+        expect((await owner('daemon', 'cron', 'run', 'nightly')).stderr).toContain('run in the vault: bismuth link-writes allow .daemon/crons')
+        expect((await owner('doctor')).stdout).toContain('bismuth link-writes allow .daemon/crons')
+        expect((await owner('link-writes', 'allow', '.daemon/logs')).stderr).toContain('does not lead outside')
+        expect((await owner('link-writes', 'allow', '.daemon/crons')).code).toBe(0)
+        expect((await owner('daemon', 'cron', 'run', 'nightly')).stdout.trim()).toBe('ok')
+        rmSync(link)
+        symlinkSync(join(vault, 'Private'), link)
+        expect((await owner('link-writes', 'allow', '.daemon/crons')).stderr).toContain('cannot be allowed')
+        expect((await owner('daemon', 'cron', 'run', 'nightly')).code).not.toBe(0)
+        expect(readdirSync(join(vault, 'Private'))).toEqual(['nightly.md'])
+        // one that the daemon writes in and nothing else names, and one that takes no yes
+        symlinkSync(join(vault, 'Crons'), join(vault, '.daemon/logs/sessions'))
+        rmSync(join(vault, '.daemon/pages'), { recursive: true, force: true })
+        symlinkSync(join(vault, 'Notes'), join(vault, '.daemon/pages'))
+        const doctor = (await owner('doctor')).stdout
+        expect(doctor).toContain('.daemon/pages is a link that leads to another folder of the vault, so the daemon waits. Remove the link')
+        expect((await owner('link-writes', 'allow', '.daemon/pages')).stderr).toContain('remove the link')
+        expect((await owner('link-writes', 'allow', '.daemon/pages')).code).not.toBe(0)
+        expect((await owner('link-writes', 'forget', realpathSync(join(vault, 'Crons')))).code).toBe(0)
+        expect((await owner('link-writes', 'allow', '.daemon/logs/sessions')).code).toBe(0)
+    }, 60_000)
+
     test('says ok with the crons in the vault', async () => {
         const vault = makeVault({ '.settings': '', '.daemon/crons/nightly.md': PLAIN })
         const r = await runCli(['daemon', 'cron', 'run', 'nightly', '--vault', vault], { channel: 'owner' })

@@ -3,6 +3,7 @@
 import { test, expect } from 'bun:test'
 import { createHash } from 'node:crypto'
 import {
+    appendFileSync,
     existsSync,
     readdirSync,
     mkdirSync,
@@ -400,7 +401,8 @@ test('machinery is never listed, even in a repo that does not ignore it', async 
     put(vault, '.daemon/logs/activity-2026-01-01.jsonl', '{}')
     put(vault, '.daemon/calendar-plan.json', '{}')
     put(vault, '.daemon/crons/.triggers/weekly', 'now')
-    put(vault, '.daemon/state/user-writes.jsonl', '{}')
+    // a note is added to what is there, as every process does
+    appendFileSync(join(vault, '.daemon/state/user-writes.jsonl'), '{}\n')
     await run.toolFinished('t')
     await run.finish()
     const r = await runOf(vault, run.id)

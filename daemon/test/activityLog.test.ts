@@ -3,7 +3,7 @@
 // real mkdtemp dirs rather than fs mocks, and a partial VaultContext cast to just the fields the
 // function under test reads.
 import { test, expect, beforeEach, afterEach } from 'bun:test'
-import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -19,16 +19,20 @@ import {
 } from '../src/lib/activityLog'
 import type { VaultContext } from '../src/lib/config'
 
+let root: string
 let logsDir: string
 let ctx: VaultContext
 
 beforeEach(() => {
-    logsDir = mkdtempSync(join(tmpdir(), 'bismuth-activity-'))
-    ctx = { logsDir, root: logsDir, daemonDir: logsDir } as unknown as VaultContext
+    root = mkdtempSync(join(tmpdir(), 'bismuth-activity-'))
+    const daemonDir = join(root, '.daemon')
+    logsDir = join(daemonDir, 'logs')
+    mkdirSync(logsDir, { recursive: true })
+    ctx = { logsDir, root, daemonDir } as unknown as VaultContext
 })
 
 afterEach(() => {
-    rmSync(logsDir, { recursive: true, force: true })
+    rmSync(root, { recursive: true, force: true })
 })
 
 test('activityFileName buckets by UTC day', () => {

@@ -3,7 +3,7 @@
 // values fireJob computes, the right event lands on disk. The pure decision half is
 // cronActivityEvent; the wiring in fireJob is a one-line call to it.
 import { test, expect, beforeEach, afterEach } from 'bun:test'
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
@@ -19,12 +19,16 @@ import {
 } from '../src/lib/activityLog'
 import type { VaultContext } from '../src/lib/config'
 
+let root: string
 let logsDir: string
 let ctx: VaultContext
 
 beforeEach(() => {
-    logsDir = mkdtempSync(join(tmpdir(), 'bismuth-cron-activity-'))
-    ctx = { logsDir, root: logsDir, daemonDir: logsDir } as unknown as VaultContext
+    root = mkdtempSync(join(tmpdir(), 'bismuth-cron-activity-'))
+    const daemonDir = join(root, '.daemon')
+    logsDir = join(daemonDir, 'logs')
+    mkdirSync(logsDir, { recursive: true })
+    ctx = { logsDir, root, daemonDir } as unknown as VaultContext
 })
 afterEach(() => rmSync(logsDir, { recursive: true, force: true }))
 

@@ -6,25 +6,43 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { readPlainSync } from '@bismuth/memory'
 import { replaceHere } from './atomicWrite'
 import { makeFolderFor, openAt, writeChecked } from './checkedWrite'
+import { allowCommand, isAllowedPlace, ledTo } from './daemonFolders'
+import { assertNoHiddenNote } from './definitionFiles'
 import { AppError } from './error'
-import { assertKeptKnown, makeKeptFolder } from './keptFolder'
-import { checkOutsideWrite, movedMeanwhile, type CheckOptions } from './outsideWrite'
+import { assertKeptKnown, makeKeptFolder, unknownFolder } from './keptFolder'
+import { checkOutsideWrite, movedMeanwhile, worksForAgent, type CheckOptions } from './outsideWrite'
 import { readHere, standIn } from './standIn'
-import { isStrayLink, isStrayPlace } from './strayLink'
+import { daemonPlaceKind, isLinkToProtected, isProtectedPlace, isStrayLink, isStrayPlace } from './strayLink'
 import { leadsTo } from './visibility'
 
 const CRONS = '.daemon/crons'
 
-const refusal = () => new AppError('EINVAL', `${CRONS} is a link to another folder; remove the link first`, 409)
+/** The person is told of the yes that would do where the link leads to notes of the vault. For a hidden folder elsewhere
+ *  they are not: a script can have made the link. */
+function refusal(vault: string): AppError {
+    const real = leadsTo(join(vault, CRONS))
+    if (daemonPlaceKind(vault, real) === 'unknown') return unknownFolder(CRONS)
+    const mayAllow = !worksForAgent() && ledTo(vault, CRONS) === 'notes' && real !== leadsTo(vault) && !isLinkToProtected(vault, CRONS) && !isProtectedPlace(vault, real)
+    return new AppError('EINVAL', `${CRONS} is a link to another folder; remove the link first${mayAllow ? `, or run in the vault: ${allowCommand(CRONS)}` : ''}`, 409)
+}
 
 /** Whether `home` is the `.daemon` of a vault, and not a folder on its own. */
 const isInVault = (home: string) => basename(home) === '.daemon'
 
+/** Whether the person said yes to the crons being kept in `real`, by the command that lets the daemon write there. An
+ *  agent's command goes by what the folder is alone, and none by a yes to what decides what is hidden or runs. */
+const isAllowedHere = (vault: string, real: string) => !worksForAgent() && isAllowedPlace(vault, real) && !isProtectedPlace(vault, real)
+
+/** Whether `real`, where the folder of crons of `vault` leads, is none that these commands work in. */
+export const isStrayCrons = (vault: string, real: string): boolean => isStrayPlace(vault, CRONS, real) && !isAllowedHere(vault, real)
+
 /** Throws while the folder of crons is a link to a folder of notes, or to one that nothing tells of. */
 export function assertOwnCrons(home: string): void {
     if (!isInVault(home)) return
-    assertKeptKnown(dirname(home), CRONS)
-    if (isStrayLink(dirname(home), CRONS)) throw refusal()
+    const vault = dirname(home)
+    if (isAllowedHere(vault, leadsTo(join(vault, CRONS))) && !isLinkToProtected(vault, CRONS)) return
+    assertKeptKnown(vault, CRONS)
+    if (isStrayLink(vault, CRONS)) throw refusal(vault)
 }
 
 /** Whether the folder of crons is one that {@link assertOwnCrons} lets through. */
@@ -73,6 +91,10 @@ function folderHere(home: string, real: string): CronFolder {
         for (const at of [join(home, 'crons', name), join(real, name)]) checkOutsideWrite(at, { ...KEEPS, ...opts, vault })
     }
     const isLink = (name: string) => lstatSync(name).isSymbolicLink()
+    /** The file `name` is one these commands may change. A link there is only a name. */
+    const checkOurs = (name: string) => {
+        if (lstatSync(name, { throwIfNoEntry: false })?.isFile()) assertNoHiddenNote(vault, 'crons', real, basename(name, '.md'), readHere(name))
+    }
     return {
         dir: '.',
         create(name, text) {
@@ -81,14 +103,17 @@ function folderHere(home: string, real: string): CronFolder {
         },
         replace(name, text) {
             check(name, { replaces: true })
+            checkOurs(name)
             replaceHere(name, text)
         },
         remove(name) {
             check(name, { replaces: true })
+            checkOurs(name)
             unlinkSync(name)
         },
         rewrite(name, change) {
             if (!isLink(name)) {
+                checkOurs(name)
                 const text = change(readHere(name))
                 check(name, {})
                 return write(name, constants.O_WRONLY | constants.O_TRUNC, text)
@@ -138,7 +163,7 @@ export function inOwnCrons<T>(daemonDir: string, work: (crons: CronFolder) => T)
     if (!isInVault(home)) return existsSync(dir) ? { done: work(folderAt(dir)) } : undefined
     assertOwnCrons(home)
     return standIn(dir, real => {
-        if (isStrayPlace(dirname(home), CRONS, real)) throw refusal()
+        if (isStrayCrons(dirname(home), real)) throw refusal(dirname(home))
         return { done: work(folderHere(home, real)) }
     })
 }

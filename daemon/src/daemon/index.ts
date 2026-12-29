@@ -2,11 +2,9 @@ import { mkdir, writeFile, unlink } from 'node:fs/promises'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { reconcileSeeds } from './seeds.ts'
+import { ensureVaultDirs } from './vaultDirs.ts'
 import { restoreInterrupted } from './definitionGuard.ts'
 import { dropOldCopies } from './oldCopies.ts'
-import { makeKeptFolder } from '../../../core/src/keptFolder.ts'
-import { PAGES } from '../../../core/src/daemonPages.ts'
 import {
     startCronScheduler,
     stopCronScheduler,
@@ -119,34 +117,6 @@ async function ensureDirs(): Promise<void> {
     await mkdir(MACHINE_LOGS_DIR, { recursive: true })
 }
 
-/** A vault's brain dirs under <root>/.daemon, created before we touch its state. */
-async function ensureVaultDirs(ctx: VaultContext): Promise<void> {
-    await Promise.all(
-        [
-            ctx.memoryDir,
-            ctx.cronsDir,
-            ctx.processesDir,
-            ctx.logsDir,
-        ].map(dir => mkdir(dir, { recursive: true })),
-    )
-    makeKeptFolder(ctx.root, PAGES)
-
-    // Seed every registered default that's MISSING (identity, the default crons, and any seedable
-    // added in future versions) in one declarative, incremental pass — a new default lands here on
-    // the next brain-start for already-set-up vaults too. Refreshable seeds (the default crons) also
-    // get upgraded in place IF the on-disk file still matches a known prior stock version — a
-    // user-customized cron is never touched. See seeds.ts.
-    const seeded = await reconcileSeeds(ctx)
-    if (seeded.refreshed.length > 0)
-        log(
-            `[${ctx.name}] upgraded seeded crons: ${seeded.refreshed.join(', ')}`,
-        )
-    if (seeded.customized.length > 0)
-        log(
-            `[${ctx.name}] left customized crons untouched: ${seeded.customized.join(', ')}`,
-        )
-}
-
 async function writePid(): Promise<void> {
     await writeFile(MACHINE_PID_FILE, String(process.pid), 'utf-8')
     // ensureInstalled compares this against the installed binary to tell a stale process apart
@@ -199,7 +169,7 @@ async function startVault(
     const recover = !recoveredVaults.has(ctx.root)
     // Before anything reads a cron or a process file: a run that the previous daemon died in may have left them changed.
     restoreInterrupted(ctx.root)
-    await ensureVaultDirs(ctx)
+    await ensureVaultDirs(ctx, log)
 
     // A recording marker left by a daemon that died would keep the app noting its saves. At boot no
     // run of this process is recording yet, so they all go, before any interrupted cron is re-fired.

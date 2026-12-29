@@ -14,11 +14,14 @@
 //
 // To add a new seeded artifact later, append ONE entry to seedsFor() below. To ship a content
 // change to an EXISTING versioned seed, see the instructions on PRIOR_SEED_HASHES.
-import { existsSync } from 'node:fs'
-import { writeFile, mkdir, readFile, rename } from 'node:fs/promises'
+import { existsSync, lstatSync, renameSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { VaultContext } from '../lib/config.ts'
+import { replaceHere } from '../../../core/src/atomicWrite.ts'
+import { inOwnCrons } from '../../../core/src/ownCrons.ts'
+import { readHere } from '../../../core/src/standIn.ts'
 import { identitySeed } from '../../../core/src/daemonIdentity.ts'
 import {
     enabledLine,
@@ -30,7 +33,7 @@ import {
 import { readVaultSettingsDoc } from '../lib/vaultSettings.ts'
 import { DEFAULT_CRONS, RETIRED_CRONS } from './defaultCrons.ts'
 import { logActivity } from '../lib/activityLog.ts'
-import { isOwnFolder } from '../lib/ownFolder.ts'
+import { inOwnFolder, isOwnFolder } from '../lib/ownFolder.ts'
 import { PAGES_GUIDE } from './pagesGuide.ts'
 
 export interface Seed {
@@ -197,7 +200,6 @@ export async function reconcileSeeds(
         try {
             if (!isOwnFolder(ctx, dirname(seed.path))) continue
             if (!existsSync(seed.path)) {
-                await mkdir(dirname(seed.path), { recursive: true })
                 // A switch flipped before the file existed (the first-run intro) is applied now.
                 const pending = seed.refreshKey
                     ? takePendingEnabled(ctx.daemonDir, seed.refreshKey)
@@ -208,17 +210,12 @@ export async function reconcileSeeds(
                         : withEnabled(seed.content, pending)
                 // Exclusive create: core can write identity.md at the same moment (the first-run
                 // rename, core/src/daemonIdentity.ts), and a seed must never replace that file.
-                const created = await writeFile(seed.path, content, {
-                    encoding: 'utf-8',
-                    flag: 'wx',
-                }).then(
-                    () => true,
-                    (e: NodeJS.ErrnoException) => {
-                        if (e.code === 'EEXIST') return false
-                        throw e
-                    },
-                )
-                if (created) result.written.push(seed.path)
+                try {
+                    inOwnFolder(ctx, dirname(seed.path), () => writeFileSync(basename(seed.path), content, { flag: 'wx' }))
+                    result.written.push(seed.path)
+                } catch (e) {
+                    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+                }
                 continue
             }
 
@@ -230,13 +227,17 @@ export async function reconcileSeeds(
             if (stripEnabled(onDisk) === stripEnabled(seed.content)) continue // already current
 
             if (priorHashes.includes(stockHash(onDisk))) {
-                // The upgrade keeps the file's own switch; a file with none takes the stock one.
-                const on = enabledLine(onDisk)
-                await writeFile(
-                    seed.path,
-                    on === undefined ? seed.content : withEnabled(seed.content, on),
-                    'utf-8',
-                )
+                // Read again where it is written: another file can have the name by now.
+                const upgrade = (text: string) => {
+                    if (!priorHashes.includes(stockHash(text))) throw new Error(`${seed.path} changed meanwhile`)
+                    // The upgrade keeps the file's own switch; a file with none takes the stock one.
+                    const on = enabledLine(text)
+                    return on === undefined ? seed.content : withEnabled(seed.content, on)
+                }
+                const name = basename(seed.path)
+                // a cron that the person keeps elsewhere is written there by the rules of its switch
+                if (lstatSync(seed.path).isSymbolicLink()) inOwnCrons(ctx.daemonDir, crons => crons.rewrite(name, upgrade))
+                else inOwnFolder(ctx, dirname(seed.path), () => replaceHere(name, upgrade(readHere(name))))
                 result.refreshed.push(seed.path)
                 console.log(
                     `[seeds] upgraded "${seed.path}" (matched a known stock version)`,
@@ -282,7 +283,7 @@ async function retireMergedCrons(
         const path = join(ctx.cronsDir, `${name}.md`)
         if (!existsSync(path)) continue
         try {
-            await rename(path, disabledPath(path))
+            inOwnFolder(ctx, ctx.cronsDir, () => renameSync(basename(path), basename(disabledPath(path))))
             result.retired.push(path)
             console.log(`[seeds] retired "${path}" (merged into dream)`)
             await logActivity(ctx, {

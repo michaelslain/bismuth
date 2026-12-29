@@ -45,11 +45,12 @@ function idTime(id: string): number | null {
     return Number.isFinite(n) ? n : null
 }
 
-/** Write a record atomically: a temp file in the same folder, then a rename. */
-export async function writeRun(daemonDir: string, r: RunRecord): Promise<void> {
+/** Write a record atomically: a temp file in the same folder, then a rename. `may` as in {@link inRuns}, for a record that
+ *  is there already. */
+export async function writeRun(daemonDir: string, r: RunRecord, may?: (real: string) => boolean): Promise<void> {
     if (!ID_RE.test(r.id)) throw new Error(`invalid run id: ${r.id}`)
-    makeRuns(daemonDir)
-    inRuns(daemonDir, `${r.id}.json`, at => replaceHere(at, JSON.stringify(r)))
+    if (!may) makeRuns(daemonDir)
+    inRuns(daemonDir, `${r.id}.json`, at => replaceHere(at, JSON.stringify(r)), may)
 }
 
 /** The folder of the records in a `.daemon` that the person keeps elsewhere as a whole; undefined in any other. */
@@ -67,16 +68,21 @@ export function makeRuns(daemonDir: string): void {
 
 /** Has `work`, which must not wait for anything, change the file `name` in the folder of the records. In a process that
  *  works for an agent that is done where the write was checked to land. A `.daemon` that the person keeps elsewhere as a
- *  whole needs no yes. */
-export function inRuns<T>(daemonDir: string, name: string, work: (at: string) => T): T {
+ *  whole needs no yes. With `may`, the work is done standing in the folder, once that says yes to its real place. */
+export function inRuns<T>(daemonDir: string, name: string, work: (at: string) => T, may?: (real: string) => boolean): T {
     const file = join(runsDir(daemonDir), name)
     const folder = linkedRuns(daemonDir)
     if (folder !== undefined) {
-        const done = standIn(folder, real => (isSamePlace(real, folder) ? { result: work(name) } : undefined))
+        const done = standIn(folder, real => (isSamePlace(real, folder) && (!may || may(real)) ? { result: work(name) } : undefined))
         if (!done) throw movedMeanwhile(file)
         return done.result
     }
-    return atChecked(file, { replaces: true, own: true }, work)
+    return atChecked(file, { replaces: true, own: true }, (at, stands) => {
+        if (!may) return work(at)
+        const done = standIn(stands ? '.' : dirname(at), real => (may(real) ? { result: work(name) } : undefined))
+        if (!done) throw movedMeanwhile(file)
+        return done.result
+    })
 }
 
 const isBlobId = (v: unknown): boolean => v === null || (typeof v === 'string' && SHA_RE.test(v))

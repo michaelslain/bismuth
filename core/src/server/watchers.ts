@@ -1,6 +1,7 @@
 // core/src/server/watchers.ts
 
-import { statSync } from 'node:fs'
+import { lstatSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { watchLive, type LiveWatcher, type LiveWatchOptions } from '../liveWatch'
 import { isThemePath } from '../theme/customTheme'
 import {
@@ -16,6 +17,30 @@ import type { CoreConfig } from '../server'
 import { OWED_DIR } from '../linkFix/owedMoves'
 import { isDaemonRuntimeNoise } from './daemonNoise'
 
+/** How often a `.daemon` that is a link is looked at. */
+const LINKED_DAEMON_MS = 2_000
+
+/** Calls `onOwed` when the folder of owed moves changes in a `.daemon` that is a link. The watch of the vault does not see
+ *  it: it is outside, or goes by another name. */
+function watchLinkedDaemon(vault: string, onOwed: () => void, everyMs: number): LiveWatcher {
+    const stamp = (): number | undefined => {
+        try {
+            return lstatSync(join(vault, '.daemon')).isSymbolicLink() ? statSync(join(vault, OWED_DIR)).mtimeMs : undefined
+        } catch {
+            return undefined
+        }
+    }
+    let last = stamp()
+    const timer = setInterval(() => {
+        const now = stamp()
+        const isNew = now !== undefined && now !== last
+        last = now
+        if (isNew) onOwed()
+    }, everyMs)
+    timer.unref?.()
+    return { close: () => clearInterval(timer) }
+}
+
 /** Starts the vault watcher (and the 3rd-brain memory watcher when `cfg.memory` is set); returns them so stop() can close them. */
 export function startWatchers(
     cfg: CoreConfig,
@@ -28,6 +53,8 @@ export function startWatchers(
     },
     /** Test seam for the vault's watch: defaults to node:fs watch. */
     watchFn?: LiveWatchOptions['watchFn'],
+    /** Test seam: {@link LINKED_DAEMON_MS}. */
+    linkedDaemonMs = LINKED_DAEMON_MS,
 ): LiveWatcher[] {
     const { consumeSelfWritten, scheduleVault, scheduleMemory } = on
     // Retained so stop() can close them: like gcalTicker below, a watcher outlives the server that
@@ -112,6 +139,7 @@ export function startWatchers(
         // vault dir may not exist in test / CI environments
     }
     followMemory()
+    watchers.push(watchLinkedDaemon(cfg.vault, () => on.movesOwed(), linkedDaemonMs))
     // last, so no vault event opens a memory watch after this one closed
     watchers.push({ close: () => memory?.watch.close() })
     return watchers

@@ -22,7 +22,7 @@ import { commitVault } from '../src/backup'
 import { startRunRecorder } from '../src/daemonRuns/recorder'
 import { gitRaw, inRuns, readBlob, readRun, runsDir, writeBlob, writeRun } from '../src/daemonRuns/store'
 import { redoRun, undoHooks, undoRun } from '../src/daemonRuns/undo'
-import { clearRecordings, recordingEnded } from '../src/daemonRuns/userWrites'
+import { beginUserWrite, clearRecordings, recordingEnded } from '../src/daemonRuns/userWrites'
 import { runWritePaths } from '../src/daemonRuns/writePaths'
 import { moveEntry, trashName } from '../src/files'
 import { finishOwed } from '../src/linkFix/moveLinks'
@@ -1484,4 +1484,94 @@ test('a file the run renamed and then edited goes back with the links in a hidde
     expect(read(vault, 'secret.md')).toBe(secret)
     await redoRun(vault, id)
     expect(read(vault, 'secret.md')).toBe(followed)
+})
+
+const isCaseTold = (() => {
+    const dir = tempDir('case-')
+    writeFileSync(join(dir, 'a'), '')
+    return !existsSync(join(dir, 'A'))
+})()
+
+// where a disk takes both names for one folder, a script has nothing to swap
+test.skipIf(!isCaseTold)('a folder swapped for a link to one of the same letters in another case has nothing put back there', async () => {
+    const vault = realpathSync(await vaultWith({ 'notes/a.md': 'before\n', 'Notes/keep.md': 'x\n' }))
+    const id = await recorded(vault, () => put(vault, 'notes/a.md', 'after\n'))
+    writeFileSync(join(vault, 'Notes/a.md'), 'after\n')
+    // after the last look at the folder, when the place to write at is worked out
+    const native = fs.realpathSync.native
+    let isLooked = false
+    const looked = betweenLookAndWrite(join(vault, 'notes'), () => (isLooked = true))
+    const placed = spyOn(fs.realpathSync, 'native').mockImplementation(((path: string) => {
+        if (isLooked && path === vault) {
+            isLooked = false
+            renameSync(join(vault, 'notes'), join(vault, 'notes-was'))
+            symlinkSync('Notes', join(vault, 'notes'))
+        }
+        return native(path)
+    }) as typeof native)
+    try {
+        const res = await undoRun(vault, id)
+        expect([res.changed, res.left.map(l => l.path)]).toEqual([[], ['notes/a.md']])
+    } finally {
+        looked.mockRestore()
+        placed.mockRestore()
+    }
+    expect(read(vault, 'Notes/a.md')).toBe('after\n')
+    expect(read(vault, 'notes-was/a.md')).toBe('after\n')
+})
+
+for (const at of ['.daemon', '.daemon/logs/runs'])
+    test.skipIf(process.platform === 'win32')(`a run whose records are behind a link to a hidden folder is not put back, and nothing is written there (${at})`, async () => {
+        const vault = realpathSync(await vaultWith({ 'a.md': 'before\n', 'b.md': 'b\n' }))
+        const id = await recorded(vault, () => put(vault, 'a.md', 'after\n'))
+        mkdirSync(join(vault, 'Private'))
+        const kept = join(vault, 'Private/kept')
+        renameSync(join(vault, at), kept)
+        symlinkSync(kept, join(vault, at))
+        writeFileSync(join(vault, '.settings'), 'folderVisibility:\n  Private: hidden\n')
+        const all = () => (readdirSync(kept, { recursive: true }) as string[]).sort().map(f => [f, lstatSync(join(kept, f)).mtimeMs])
+        const before = all()
+        for (const act of [undoRun, redoRun]) await expect(act(vault, id)).rejects.toThrow('behind a link to a hidden folder')
+        expect(all()).toEqual(before)
+        expect(read(vault, 'a.md')).toBe('after\n')
+        // the folder is hidden no more: a .daemon as a whole is the person's, and a part of it in the notes takes a yes
+        writeFileSync(join(vault, '.settings'), '')
+        if (at === '.daemon') expect((await undoRun(vault, id)).changed).toEqual(['a.md'])
+        else await expect(undoRun(vault, id)).rejects.toThrow('another folder of the vault')
+    })
+
+test.skipIf(process.platform === 'win32')('a record that a script leads to a hidden folder while it is put back is not written there', async () => {
+    const vault = realpathSync(await vaultWith({ '.settings': 'folderVisibility:\n  Private: hidden\n', 'a.md': 'before\n', 'Private/x.md': 'x' }))
+    const id = await recorded(vault, () => put(vault, 'a.md', 'after\n'))
+    const runs = runsDir(join(vault, '.daemon'))
+    undoHooks.afterFile = () => {
+        renameSync(runs, `${runs}-was`)
+        symlinkSync(join(vault, 'Private'), runs)
+    }
+    await undoRun(vault, id).catch(() => {})
+    expect(readdirSync(join(vault, 'Private'))).toEqual(['x.md'])
+    // the plan was saved first, so the put back can be finished
+    rmSync(runs)
+    renameSync(`${runs}-was`, runs)
+    delete undoHooks.afterFile
+    await undoRun(vault, id)
+    expect(read(vault, 'a.md')).toBe('before\n')
+    expect((await rec(vault, id)).undone?.applying).toBeUndefined()
+})
+
+test('a save of the person stays when the run takes the notes of it away before they were ever read', async () => {
+    for (const harm of ['deleted', 'emptied', 'one deleted'] as const) {
+        const vault = await vaultWith({ 'a.md': 'old', 'b.md': 'old' })
+        const state = join(vault, '.daemon/state')
+        const id = await recorded(vault, () => {
+            const end = beginUserWrite(vault, ['a.md'])
+            put(vault, 'a.md', 'mine')
+            end?.()
+            put(vault, 'b.md', 'of the run')
+            const notes = readdirSync(state).filter(n => n.startsWith('user-writes'))
+            for (const name of harm === 'one deleted' ? notes.slice(1) : notes) harm === 'emptied' ? writeFileSync(join(state, name), '') : rmSync(join(state, name))
+        })
+        await undoRun(vault, id).catch(() => {})
+        expect(read(vault, 'a.md'), harm).toBe('mine')
+    }
 })

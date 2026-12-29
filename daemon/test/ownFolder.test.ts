@@ -4,11 +4,13 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { allowAlways, outsideWritesFile } from '../../core/src/outsideWriteStore'
+import { allowAlways, outsideWritesFile, setFullAuto } from '../../core/src/outsideWriteStore'
 import { processButtonTriggers } from '../src/daemon/buttons'
 import { cronSeams, fireFileChangeCron, loadCronJobs, recoverInterruptedCrons } from '../src/daemon/cron'
 import { beginRun } from '../src/daemon/runHooks'
 import { reconcileSeeds } from '../src/daemon/seeds'
+import { DREAM_V2_CONTENT } from './fixtures/oldSeedContent'
+import { ensureVaultDirs } from '../src/daemon/vaultDirs'
 import { processPageTriggers } from '../src/daemon/pages'
 import { listProcesses, processProcessTriggers, reapOrphans, startProcesses, stopProcessesForVault } from '../src/daemon/process'
 import { recordDaemonSessionId, sessionIdsFile } from '../src/daemon/sessionIds'
@@ -271,14 +273,48 @@ test('a vault whose whole .daemon is kept elsewhere, or that is reached by a lin
     symlinkSync(ctx.root, join(top, 'alias'))
     const other = vaultPaths(join(top, 'alias'))
     expect(isOwnFolder(other, other.cronsDir)).toBe(true)
-    // and a link to another folder of the vault
+    // and so is one that leads to a folder of the vault as a whole
     rmSync(ctx.daemonDir)
-    mkdirSync(join(ctx.root, 'Crons'))
-    lead(ctx.cronsDir, join(ctx.root, 'Crons'))
+    mkdirSync(join(ctx.root, 'Brain'))
+    lead(ctx.daemonDir, join(ctx.root, 'Brain'))
     writeOwn(ctx, ctx.cronsDir, ctx.lastFiredFile, '{}')
-    expect(readdirSync(join(ctx.root, 'Crons'))).toEqual(['.last-fired.json'])
+    expect(readdirSync(join(ctx.root, 'Brain/crons'))).toEqual(['.last-fired.json'])
     await noticesSettled()
     expect(notices).toEqual([])
+})
+
+test('nothing is saved in another folder of the vault that a link leads to, until the person allows it', () => {
+    const crons = join(ctx.root, 'Crons')
+    mkdirSync(crons)
+    lead(ctx.cronsDir, crons)
+    const save = () => writeOwn(ctx, ctx.cronsDir, ctx.lastFiredFile, '{}')
+    expect(save).toThrow('to its notes')
+    expect(readdirSync(crons)).toEqual([])
+    expect(pagesOf(ctx)).toEqual([expect.stringContaining('is a link to another folder of your vault')])
+    expect(pagesOf(ctx)[0]).toContain('bismuth link-writes allow .daemon/crons')
+    allowAlways(ctx.root, crons, true)
+    save()
+    expect(readdirSync(crons)).toEqual(['.last-fired.json'])
+})
+
+test('a start makes no folder and no file in a hidden folder that .daemon leads to, and all of them elsewhere', async () => {
+    writeFileSync(join(ctx.root, '.settings'), 'folderVisibility:\n  Private: hidden\n')
+    const own = join(ctx.root, 'Private')
+    mkdirSync(own)
+    lead(ctx.daemonDir, own)
+    await ensureVaultDirs(ctx, () => {})
+    expect(readdirSync(own)).toEqual([])
+    for (const at of [undefined, out]) {
+        rmSync(ctx.daemonDir, { recursive: true, force: true })
+        if (at) lead(ctx.daemonDir, at)
+        await ensureVaultDirs(ctx, () => {})
+        expect(readdirSync(ctx.daemonDir)).toEqual(expect.arrayContaining(['crons', 'identity.md', 'logs', 'memory', 'pages', 'processes']))
+    }
+    // a memory folder of their own stays the link it is
+    rmSync(ctx.memoryDir, { recursive: true })
+    lead(ctx.memoryDir, join(top, 'vault'))
+    await ensureVaultDirs(ctx, () => {})
+    expect(existsSync(join(ctx.memoryDir, '.settings'))).toBe(true)
 })
 
 const service = (name = 'svc') => {
@@ -384,4 +420,31 @@ test('a run is not recorded while the notes of what the person saves lead out', 
     }
     expect(readdirSync(out)).toEqual([])
     expect(pagesOf(ctx)).toContainEqual(expect.stringContaining('cannot be undone'))
+})
+
+test('the pages in another folder of the vault take no yes, and are said to', () => {
+    mkdirSync(join(ctx.root, 'Notes'))
+    lead(join(ctx.pagesDir, '.state'), join(ctx.root, 'Notes'))
+    expect(() => writeOwn(ctx, join(ctx.pagesDir, '.state'), join(ctx.pagesDir, '.state/a.json'), '{}')).toThrow('to its notes')
+    expect(pagesOf(ctx)).toEqual([expect.stringContaining('Delete the link')])
+    expect(pagesOf(ctx)[0]).not.toContain('link-writes allow')
+})
+
+test('the upgrade of a cron goes through no link that takes its place', async () => {
+    const stock = DREAM_V2_CONTENT
+    mkdirSync(join(ctx.root, 'Private'))
+    const note = join(ctx.root, 'Private/note.md')
+    writeFileSync(note, stock)
+    writeFileSync(join(ctx.root, '.settings'), 'folderVisibility:\n  Private: hidden\n')
+    mkdirSync(ctx.cronsDir, { recursive: true })
+    symlinkSync(note, join(ctx.cronsDir, 'dream.md'))
+    await reconcileSeeds(ctx)
+    expect(readFileSync(note, 'utf8')).toBe(stock)
+    // and in place of a file of its own it is made, also where full auto lets the daemon keep its crons
+    writeFileSync(join(ctx.root, '.settings'), 'agents:\n  fullAuto: true\n')
+    setFullAuto(ctx.root, true)
+    mkdirSync(join(ctx.root, 'Crons'))
+    lead(ctx.cronsDir, join(ctx.root, 'Crons'))
+    writeFileSync(join(ctx.cronsDir, 'dream.md'), stock)
+    expect((await reconcileSeeds(ctx)).refreshed).toEqual([join(ctx.cronsDir, 'dream.md')])
 })

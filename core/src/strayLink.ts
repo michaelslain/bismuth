@@ -432,6 +432,14 @@ export function daemonPlaceKind(vault: string, real: string): PlaceKind {
     return hidden && byOther === false ? 'own' : 'unknown'
 }
 
+/** Whether `real` is known to be a hidden folder or in one, by the rules of the vault or of another. A folder that only
+ *  holds a hidden file is none. */
+export function isInHiddenFolder(vault: string, real: string): boolean {
+    const root = resolve(vault)
+    const hidden = rememberedHidden(root, { isDaemonLeftOut: true })
+    return (hidden !== undefined && isHiddenAt(normalizeForCompare(real), hidden)) || otherVaultsCheck(root).isHidden(real, false) === true
+}
+
 /** Whether `real` is where `rel` is by its name, with no link on the way but one that is the vault, or a `.daemon` that
  *  the person keeps elsewhere. */
 export const isOwnPlace = (root: string, rel: string, real: string): boolean =>

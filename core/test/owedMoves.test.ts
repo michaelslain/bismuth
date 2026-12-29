@@ -1,14 +1,15 @@
 // The links in notes hidden from an agent that moved something: the agent leaves them, the person's process finishes.
 import { afterAll, describe, expect, spyOn, test } from 'bun:test'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { getFileAccess } from '../src/fileAccess'
 import { moveEntry } from '../src/files'
 import { finishOwed, moveWithLinks } from '../src/linkFix/moveLinks'
 import { OWED_DIR, owe, owedMoves } from '../src/linkFix/owedMoves'
+import { guardOutsideWrites, unguardOutsideWrites } from '../src/outsideWrite'
 import { buildDenyPaths } from '../src/visibility'
 import { hiddenBy } from '../src/visibilityFilter'
-import { makeVault } from './helpers'
+import { makeVault, tempDir } from './helpers'
 import { sweepTempDirs } from './tempDirs'
 
 afterAll(sweepTempDirs)
@@ -39,6 +40,41 @@ describe('a move by an agent', () => {
         await finishOwed(vault)
         expect(read(vault, 'secret.md')).toBe(`${HID}[[Omega]]`)
         expect(owedTexts(vault)).toEqual([])
+    })
+    test.skipIf(process.platform === 'win32')('is written down in a .daemon that the person keeps elsewhere, and in no hidden folder', async () => {
+        const away = realpathSync(tempDir('owed-away-'))
+        const vault = makeVault({ 'Alpha.md': '', 'secret.md': `${HID}[[Alpha]]`, '.settings': 'folderVisibility:\n  Private: hidden\n', 'Private/x.md': 'x' })
+        symlinkSync(away, join(vault, '.daemon'))
+        guardOutsideWrites({ vaults: [vault] })
+        try {
+            owe(vault, [{ from: 'Alpha.md', to: 'Omega.md', channel: 'chat' }])
+            expect(readdirSync(join(away, 'state/moves-owed'))).toHaveLength(1)
+            // a part of it that leads out takes a yes as before
+            rmSync(join(away, 'state'), { recursive: true })
+            symlinkSync(realpathSync(tempDir('owed-out-')), join(away, 'state'))
+            expect(() => owe(vault, [{ from: 'a', to: 'b', channel: 'chat' }])).toThrow()
+        } finally {
+            unguardOutsideWrites()
+        }
+        rmSync(join(away, 'state'))
+        renameSync(join(vault, 'Alpha.md'), join(vault, 'Omega.md'))
+        owe(vault, [{ from: 'Alpha.md', to: 'Omega.md', channel: 'chat' }])
+        await finishOwed(vault)
+        expect(read(vault, 'secret.md')).toBe(`${HID}[[Omega]]`)
+        rmSync(join(vault, '.daemon'))
+        symlinkSync(join(vault, 'Private'), join(vault, '.daemon'))
+        guardOutsideWrites({ vaults: [vault] })
+        try {
+            const before = readdirSync(join(vault, 'Private'))
+            try {
+                owe(vault, [{ from: 'Omega.md', to: 'x.md', channel: 'chat' }])
+            } catch {
+                // refused, or left out
+            }
+            expect(readdirSync(join(vault, 'Private'))).toEqual(before)
+        } finally {
+            unguardOutsideWrites()
+        }
     })
     test('a vault that hides nothing has nothing written down', async () => {
         const vault = makeVault({ 'Alpha.md': '', 'n.md': '[[Alpha]]' })

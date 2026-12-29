@@ -15,7 +15,7 @@ import { baseFormatOf, readBaseConfigRaw } from '../../bases/baseFile'
 import { writeChecked } from '../../checkedWrite'
 import { checkOutsideWrite, mayWriteAt } from '../../outsideWrite'
 import { flattenBaseViews } from '../../bases/flattenViews'
-import { allowCommand, foldersLedOut, isLedInside, stopsWithout } from '../../daemonFolders'
+import { allowCommand, fixOf, foldersLedOut, ledTo, stopsWithout } from '../../daemonFolders'
 import { listBases, listMarkdown } from '../../files'
 import { readPageFiles, unjudgedPages } from '../../daemonPages'
 import { isKeptUnknown } from '../../keptFolder'
@@ -135,15 +135,14 @@ function checkPagesFolder(vault: string): Finding[] {
 
 function checkDaemonFolders(vault: string): Finding[] {
     return foldersLedOut(vault).map(rel => {
-        const isInside = isLedInside(vault, rel)
-        const place = rel === '.daemon' ? 'to a hidden folder, or to one that Bismuth cannot tell of' : 'out of the vault'
+        const to = ledTo(vault, rel)
+        const fix = fixOf(to)
+        const place = to === 'notes' || to === 'kept' ? 'to another folder of the vault' : rel === '.daemon' ? 'to a hidden folder, or to one that Bismuth cannot tell of' : 'out of the vault'
         return {
             id: 'vault.daemon-folder-link',
             severity: 'warn' as const,
-            title: isInside
-                ? `${rel} is a link that leads to a folder of the vault that is hidden, or may be while Bismuth cannot read what a vault hides, so the daemon waits. Remove the link, or repair what cannot be read`
-                : `${rel} is a link that leads ${place}, so the daemon waits. To allow it, run in the vault: ${allowCommand(rel)}`,
-            detail: isInside ? stopsWithout(rel) : `${stopsWithout(rel)} If the link is not yours, delete it`,
+            title: `${rel} is a link that leads ${to === 'hidden' ? 'to a folder of the vault that is hidden, or may be while Bismuth cannot read what a vault hides' : place}, so the daemon waits. ${fix ?? `To allow it, run in the vault: ${allowCommand(rel)}`}`,
+            detail: fix ? stopsWithout(rel) : `${stopsWithout(rel)} If the link is not yours, delete it`,
         }
     })
 }

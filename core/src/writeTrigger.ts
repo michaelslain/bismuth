@@ -1,12 +1,13 @@
 import { basename, dirname, join } from 'node:path'
 import { lstatSync, mkdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mayCommandWriteIn } from './daemonFolders'
 import { AppError } from './error'
 import { inKeptFolder, makeKeptFolder, TRIES } from './keptFolder'
 import { makeHeld } from './heldFolder'
 import { checkedLanding, checkOutsideWrite, movedMeanwhile, type CheckOptions } from './outsideWrite'
+import { isStrayCrons } from './ownCrons'
 import { isSamePlace } from './samePlace'
 import { standIn } from './standIn'
-import { isStrayPlace } from './strayLink'
 
 const TRIGGERS = '.triggers'
 
@@ -95,7 +96,8 @@ function untilDropped(dir: string, attempt: () => boolean | undefined): void {
 export function writeTrigger(dir: string, base: string): void {
     const home = dirname(dir)
     // an agent's script can leave a link in place of the folder of crons, not of that of processes
-    const isCrons = basename(dir) === 'crons' && basename(home) === '.daemon'
+    const isInVault = basename(home) === '.daemon'
+    const isCrons = basename(dir) === 'crons' && isInVault
     checkTrigger(dir, base)
     const triggerDir = join(dir, TRIGGERS)
     // before the check: the trigger does not go where the link leads
@@ -111,7 +113,9 @@ export function writeTrigger(dir: string, base: string): void {
     else makeHeld(dirname(folder), () => movedMeanwhile(triggerDir))
     untilDropped(dir, () =>
         standIn(dir, above => {
-            if (isCrons && isStrayPlace(dirname(home), '.daemon/crons', above))
+            if (isInVault && !isCrons && !mayCommandWriteIn(dirname(home), above))
+                throw new AppError('EINVAL', `.daemon/${basename(dir)} is a link to another folder; remove the link first`, 409)
+            if (isCrons && isStrayCrons(dirname(home), above))
                 throw new AppError('EINVAL', '.daemon/crons is a link to another folder; remove the link first', 409)
             // before a folder is made there
             checkIs(above, folder && dirname(folder))

@@ -4,10 +4,11 @@
 // thread. Once it has loaded it may have written files, so its death is an error, never a second run.
 import { AppError } from './error'
 import type { AnkiImportResult } from './ankiImport/run'
+import { WrittenFiles, type Written } from './writtenFiles'
 
 export type AnkiImportRequest = { file: string; vault: string; into?: string; dryRun?: boolean }
 
-type Message = { ready?: true; writing?: string[]; result?: AnkiImportResult; error?: string; status?: number }
+type Message = { ready?: true; writing?: string[]; takeBack?: Written; result?: AnkiImportResult; error?: string; status?: number }
 
 const inProcess = async (
     { file, ...opts }: AnkiImportRequest,
@@ -54,6 +55,7 @@ export function runAnkiImport(
                 ready = true
                 worker.postMessage(req)
             } else if (m.writing) onWrite?.(m.writing)
+            else if (m.takeBack) worker.postMessage({ left: WrittenFiles.of(m.takeBack).undo() })
             else if (m.result) settle(() => resolve(m.result!))
             else settle(() => reject(new AppError('ANKI_IMPORT', m.error ?? 'the import failed', m.status ?? 500)))
         }

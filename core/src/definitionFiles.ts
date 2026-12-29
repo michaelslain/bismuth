@@ -9,6 +9,7 @@ import { AppError } from './error'
 import { parseFrontmatter } from './frontmatter'
 import { checkProcessChange, worksForAgent, type ProcessAction, type ProcessChange } from './outsideWrite'
 import { processChange } from './processChange'
+import { frontmatterVisibility, leadsTo, normalizeForCompare } from './visibility'
 
 /**
  * Resolve which `<dir>/<*.md>` file backs a cron/process referred to by `name`
@@ -40,6 +41,22 @@ export function resolveDaemonFile(dir: string, name: string): string | null {
         }
     }
     return null
+}
+
+/** What the settings of each kind hold, one of them at the least. */
+const SAYS = { crons: /^(schedule|watch)\s*:/m, processes: /^command\s*:/m }
+
+/** Throws where `text`, of the file `base` in the folder whose real place is `real`, is a note that hides itself and no
+ *  definition: a `.daemon` that is a link can lead to the person's notes, where a folder of the same name holds theirs. */
+export function assertNoHiddenNote(vault: string, subdir: 'crons' | 'processes', real: string, base: string, text: string): void {
+    if (normalizeForCompare(real) === normalizeForCompare(join(leadsTo(vault), '.daemon', subdir))) return
+    if ((frontmatterVisibility(text) ?? 'all') === 'all') return
+    // by its lines, as the daemon reads it, which takes what is no valid YAML too. A setting inside another is none of them
+    if (SAYS[subdir].test(/^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '')) return
+    const what = subdir === 'crons' ? 'Cron' : 'Process'
+    // an agent is not told of the note
+    if (worksForAgent()) throw new AppError('ENOENT', `${what} "${base}" not found`, 404)
+    throw new AppError('EINVAL', `"${base}" is a note that hides itself, and no ${what.toLowerCase()}. It is in the folder that .daemon leads to, and stays as it is`, 409)
 }
 
 /** Lowercase, `[a-z0-9-]`-only slug: any other character becomes a dash, runs of dashes

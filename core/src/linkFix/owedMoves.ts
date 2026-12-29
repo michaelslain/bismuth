@@ -10,10 +10,12 @@
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { openAt } from '../checkedWrite'
+import { mayCommandWriteIn } from '../daemonFolders'
 import { makeHeld, refuseLinkToNothing } from '../heldFolder'
 import { checkOutsideWrite, movedMeanwhile } from '../outsideWrite'
 import { isSamePlace } from '../samePlace'
 import { standIn } from '../standIn'
+import { isInLinkedDaemon } from '../strayLink'
 import { leadsTo, type VisibilityChannel } from '../visibility'
 import { isRecord } from './values'
 
@@ -43,9 +45,10 @@ function parsed(text: string): OwedMove | null {
 }
 
 /** Runs `work` standing in the folder, made first with `make`. Undefined, with nothing done, where there is none or a
- *  link leads there. A `.daemon` that is kept elsewhere as a whole is the person's arrangement. */
+ *  link leads there. A `.daemon` that is kept elsewhere as a whole is the person's arrangement, but in a hidden folder. */
 function inOwed<T>(root: string, make: boolean, work: () => T): T | undefined {
     const daemon = leadsTo(join(root, '.daemon'))
+    if (!mayCommandWriteIn(root, daemon)) return undefined
     const isAt = (real: string, ...inner: string[]) => isSamePlace(real, [daemon, ...inner].join(sep))
     if (make) {
         refuseLinkToNothing(join(root, '.daemon'))
@@ -71,7 +74,9 @@ let made = 0
 /** Writes `moves` down, in the order they happened. */
 export function owe(root: string, moves: OwedMove[]): void {
     if (!moves.length) return
-    checkOutsideWrite(join(root, OWED_DIR, 'move.json'), { ahead: true })
+    const file = join(root, OWED_DIR, 'move.json')
+    // a `.daemon` that the person keeps elsewhere as a whole needs no yes, as for a lock there
+    if (!isInLinkedDaemon(root, file)) checkOutsideWrite(file, { ahead: true })
     const isDone = inOwed(root, true, () => {
         for (const move of moves) {
             const name = `${String(Date.now()).padStart(15, '0')}-${String(made++ % 1_000_000).padStart(6, '0')}-${crypto.randomUUID()}.json`

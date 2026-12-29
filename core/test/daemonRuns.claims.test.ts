@@ -359,6 +359,7 @@ test('two runs: a file tool beats the other run s shell call; what only the shel
 test('othersWroteBetween: not one s own window, nor one that has closed; a tool covers no sidecars', async () => {
     const vault = tempDir('bismuth-claims-')
     recordingStarted(vault, 'r1')
+    recordingStarted(vault, 'r2')
     const end = noteToolWindow(vault, 'r1', ['n.pdf'])
     const now = () => Date.now()
     expect(othersWroteBetween(vault, 'r1', 0, now())('n.pdf')).toBe(false)
@@ -369,6 +370,7 @@ test('othersWroteBetween: not one s own window, nor one that has closed; a tool 
     await Bun.sleep(10)
     expect(othersWroteBetween(vault, 'r2', now(), now())('n.pdf')).toBe(false)
     recordingEnded(vault, 'r1')
+    recordingEnded(vault, 'r2')
 })
 
 test('a marker counts while the process that wrote it lives, even past a night asleep', () => {
@@ -617,4 +619,47 @@ test.skipIf(process.platform === 'win32')('notes that cannot be read may tell of
     symlinkSync(name, join(vault, '.daemon/state', name)) // leads to itself, so reading it fails for root too
     expect([...userWritesBetween(vault, now, now)]).toEqual([''])
     recordingEnded(vault, 'run')
+})
+
+test('a save during a run stays the person\'s when the shared notes are deleted, cut off or shut', () => {
+    const harms: Record<string, (file: string) => void> = {
+        deleted: file => unlinkSync(file),
+        'cut off': file => writeFileSync(file, readFileSync(file, 'utf8').slice(0, 20)),
+        shut: file => chmodSync(file, 0o444),
+    }
+    for (const [how, harm] of Object.entries(harms)) {
+        const vault = tempDir('bismuth-claims-')
+        recordingStarted(vault, 'run')
+        noteUserWrite(vault, ['a.md'])
+        const shared = join(vault, '.daemon/state/user-writes.jsonl')
+        harm(shared)
+        expect(othersWroteBetween(vault, 'run', 0, Date.now())('a.md'), how).toBe(true)
+        noteUserWrite(vault, ['b.md'])
+        expect(othersWroteBetween(vault, 'run', 0, Date.now())('b.md'), how).toBe(true)
+        recordingEnded(vault, 'run')
+        expect(notesLeft(vault), how).toEqual([])
+    }
+})
+
+test('with notes gone, shorter or without their run, any change may be the person\'s for the rest of the run', () => {
+    const all = (vault: string) => readdirSync(join(vault, '.daemon/state')).filter(n => n.startsWith('user-writes')).map(n => join(vault, '.daemon/state', n))
+    const harms: Record<string, (vault: string) => void> = {
+        gone: vault => all(vault).forEach(f => unlinkSync(f)),
+        'as long, with something else in them': vault => all(vault).forEach(f => writeFileSync(f, ' '.repeat(readFileSync(f, 'utf8').length))),
+        shorter: vault => all(vault).forEach(f => writeFileSync(f, '')),
+        'no marker': vault => unlinkSync(join(vault, '.daemon/state/recording/run')),
+        'cut off': vault => all(vault).forEach(f => writeFileSync(f, `${readFileSync(f, 'utf8')}{"n":"x"`)),
+    }
+    for (const [how, harm] of Object.entries(harms)) {
+        const vault = tempDir('bismuth-claims-')
+        recordingStarted(vault, 'run')
+        noteUserWrite(vault, ['a.md'])
+        const isTheirs = () => othersWroteBetween(vault, 'run', 0, Date.now())('other.md')
+        expect(isTheirs(), how).toBe(false)
+        harm(vault)
+        expect(isTheirs(), how).toBe(true)
+        noteUserWrite(vault, ['b.md'])
+        expect(isTheirs(), how).toBe(true)
+        recordingEnded(vault, 'run')
+    }
 })

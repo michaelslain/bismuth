@@ -3,7 +3,7 @@
 // well-formed and deliberately broken input.
 import { test, expect, beforeEach, afterEach } from 'bun:test'
 import { linkSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { tempDir } from './helpers'
 import {
     appendActivity,
@@ -27,11 +27,11 @@ const line = (e: Partial<ActivityEvent>) =>
     })
 
 beforeEach(() => {
-    daemonDir = tempDir('bismuth-activity-read-')
+    daemonDir = join(tempDir('bismuth-activity-read-'), '.daemon')
     logsDir = join(daemonDir, 'logs')
     mkdirSync(logsDir, { recursive: true })
 })
-afterEach(() => rmSync(daemonDir, { recursive: true, force: true }))
+afterEach(() => rmSync(dirname(daemonDir), { recursive: true, force: true }))
 
 test('returns newest first across multiple day files', () => {
     writeFileSync(

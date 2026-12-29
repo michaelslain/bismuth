@@ -13,7 +13,7 @@ import {
     statSync,
     mkdirSync,
 } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawn, type ChildProcess } from 'node:child_process'
 import {
@@ -31,16 +31,24 @@ import { parseFrontmatter } from '../src/lib/frontmatter.ts'
 import { isStarted, noteStarted } from '../src/lib/startedProcesses.ts'
 import type { VaultContext } from '../src/lib/config.ts'
 
+/** The processes folder of a new vault, which is where the daemon keeps them. */
+function processesOf(prefix: string): string {
+    const dir = join(mkdtempSync(join(tmpdir(), prefix)), '.daemon', 'processes')
+    mkdirSync(dir, { recursive: true })
+    return dir
+}
+const rootOf = (dir: string) => dirname(dirname(dir))
+
 let processesDir: string
 let ctx: VaultContext
 
 beforeEach(() => {
-    processesDir = mkdtempSync(join(tmpdir(), 'bismuth-process-fixture-'))
-    ctx = { processesDir, root: processesDir } as unknown as VaultContext
+    processesDir = processesOf('bismuth-process-fixture-')
+    ctx = { processesDir, root: rootOf(processesDir) } as unknown as VaultContext
 })
 
 afterEach(() => {
-    rmSync(processesDir, { recursive: true, force: true })
+    rmSync(rootOf(processesDir), { recursive: true, force: true })
 })
 
 function procFile(name: string, fm: string, body = 'a process'): string {
@@ -128,7 +136,7 @@ test('a process whose command does not exist is reported failed instead of crash
     mkdirSync(join(processesDir, 'logs'), { recursive: true })
     const ctx2 = {
         processesDir,
-        root: processesDir,
+        root: rootOf(processesDir),
         logsDir: join(processesDir, 'logs'),
     } as unknown as VaultContext
     procFile('ghost', 'command: /nonexistent/bin/ghost-daemon\nrestart: always\nenabled: true')
@@ -157,7 +165,7 @@ test('disableProcess stops a running child keyed by the FILE slug, never the dis
     mkdirSync(logsDir, { recursive: true })
     const ctx2 = {
         processesDir,
-        root: processesDir,
+        root: rootOf(processesDir),
         logsDir,
     } as unknown as VaultContext
 
@@ -213,11 +221,11 @@ test('disableProcess stops a running child keyed by the FILE slug, never the dis
 // the source vault's live, supervised child: the stale-pid path must leave it alone (and still
 // clear the copy's pid file), instead of SIGTERMing the other vault's process.
 test("a vault whose pid file names another vault's supervised child does not kill that child", async () => {
-    const vaultB = mkdtempSync(join(tmpdir(), 'bismuth-process-fixture-b-'))
+    const vaultB = processesOf('bismuth-process-fixture-b-')
     const mkCtx = (dir: string) => {
         const logsDir = join(dir, 'logs')
         mkdirSync(logsDir, { recursive: true })
-        return { processesDir: dir, root: dir, logsDir } as unknown as VaultContext
+        return { processesDir: dir, root: rootOf(dir), logsDir } as unknown as VaultContext
     }
     const ctxA = mkCtx(processesDir)
     const ctxB = mkCtx(vaultB)
@@ -264,18 +272,18 @@ test("a vault whose pid file names another vault's supervised child does not kil
     } finally {
         await stopProcessesForVault(ctxB)
         await stopProcessesForVault(ctxA)
-        rmSync(vaultB, { recursive: true, force: true })
+        rmSync(rootOf(vaultB), { recursive: true, force: true })
     }
 })
 
 // The boot-time reap reads the same copied pid file: it clears the file but leaves the other
 // vault's supervised child running.
 test("reapOrphans leaves another vault's supervised child alive and clears the copied pid file", async () => {
-    const vaultB = mkdtempSync(join(tmpdir(), 'bismuth-process-fixture-b-'))
+    const vaultB = processesOf('bismuth-process-fixture-b-')
     const logsDir = join(processesDir, 'logs')
     mkdirSync(logsDir, { recursive: true })
-    const ctxA = { processesDir, root: processesDir, logsDir } as unknown as VaultContext
-    const ctxB = { processesDir: vaultB, root: vaultB, logsDir: vaultB } as unknown as VaultContext
+    const ctxA = { processesDir, root: rootOf(processesDir), logsDir } as unknown as VaultContext
+    const ctxB = { processesDir: vaultB, root: rootOf(vaultB), logsDir: vaultB } as unknown as VaultContext
     const body = `---\ncommand: sleep\nargs: ["102.${process.pid}"]\nrestart: never\nenabled: true\n---\n\na process\n`
     writeFileSync(join(processesDir, 'elo-score.md'), body)
     writeFileSync(join(vaultB, 'elo-score.md'), body)
@@ -297,7 +305,7 @@ test("reapOrphans leaves another vault's supervised child alive and clears the c
         ).toThrow()
     } finally {
         await stopProcessesForVault(ctxA)
-        rmSync(vaultB, { recursive: true, force: true })
+        rmSync(rootOf(vaultB), { recursive: true, force: true })
     }
 })
 
@@ -313,7 +321,7 @@ function logCtx(): VaultContext {
     mkdirSync(join(processesDir, 'logs'), { recursive: true })
     return {
         processesDir,
-        root: processesDir,
+        root: rootOf(processesDir),
         logsDir: join(processesDir, 'logs'),
     } as unknown as VaultContext
 }
@@ -322,7 +330,7 @@ function logCtx(): VaultContext {
 function recordOf(name: string, record: string): void {
     mkdirSync(join(processesDir, '.pids'), { recursive: true })
     writeFileSync(join(processesDir, '.pids', `${name}.pid`), record)
-    noteStarted(processesDir, name, record)
+    noteStarted(rootOf(processesDir), name, record)
 }
 
 async function withSleeper(
@@ -389,7 +397,7 @@ daemonTest('a pid file that the daemon did not write stops nothing, also with th
         const start = await processStart(users.pid!)
         for (const record of [`${users.pid}\n${start}`, String(users.pid)]) {
             // the daemon started another one by that name
-            noteStarted(processesDir, 'planted', `1\n${start}`)
+            noteStarted(rootOf(processesDir), 'planted', `1\n${start}`)
             writeFileSync(pidFile, record)
             await reapOrphans(ctx2)
             await new Promise(r => setTimeout(r, 100))
@@ -444,7 +452,7 @@ daemonTest('a started child is recorded with its start time', async () => {
         'utf-8',
     ).split('\n')
     expect(start).toBe((await processStart(Number(pid)))!)
-    expect(isStarted(processesDir, 'rec', `${pid}\n${start}`)).toBe(true)
+    expect(isStarted(rootOf(processesDir), 'rec', `${pid}\n${start}`)).toBe(true)
     await stopProcessesForVault(ctx2)
 })
 

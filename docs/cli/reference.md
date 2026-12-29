@@ -387,7 +387,7 @@ Setup is in [daemon setup](../daemon/setup.md) and the file formats in [crons an
 
 `create` and `delete` join all positionals into the name, so a multi-word name needs no quotes. The name is a display name; the file is its slug. `create` refuses an empty slug and an existing file.
 
-`cron run` drops a trigger file the daemon polls, so it succeeds (prints `ok`) even when the daemon is not running, and nothing happens until it is. While [a link leads the crons folder out of the vault](../daemon/crons-and-processes.md#when-the-crons-folder-is-a-link-out-of-the-vault) it prints `waiting: …` with the command that allows it, still exits 0, and the run starts once you allow it. `cron delete` refuses a cron the daemon has recorded as running.
+`cron run` drops a trigger file the daemon polls, so it succeeds (prints `ok`) even when the daemon is not running, and nothing happens until it is. While [a link leads the crons folder out of the vault](../daemon/crons-and-processes.md#when-the-crons-folder-is-a-link) it prints `waiting: …` with the command that allows it, still exits 0, and the run starts once you allow it. `cron delete` refuses a cron the daemon has recorded as running.
 
 `daemon email` manages the mail account of the [inbox by email](../daemon/email.md) bridge.
 
@@ -819,7 +819,7 @@ Full-text search and vault-wide find-and-replace. Both share three booleans: `--
 | `links restore` | `<id> [--json]` | Brings an ignored problem back. | no |
 | `links base` | `[--json]` | Prints the path of the vault's broken and lonely notes base, making it when there is none. | no |
 | `link-writes list` | `[--pretty]` | Lists the places outside the vault where agents may [write](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault). Refused to an agent, like the next two. | no |
-| `link-writes allow` | `<link in the vault \| path outside it>` | Lets agents write to the place that link leads to, or to that folder or file. A path that is not there yet is taken as a file, unless it ends in `/`. | no |
+| `link-writes allow` | `<link in the vault \| path outside it>` | Lets agents write to the place that link leads to, or to that folder or file. For a folder in `.daemon` that is a link, such as [`.daemon/crons`](../daemon/crons-and-processes.md#when-the-crons-folder-is-a-link), it lets the daemon write there, also in another folder of the vault, but for the pages and buttons. A path that is not there yet is taken as a file, unless it ends in `/`. | no |
 | `link-writes forget` | `<place>` | Has agents ask again before they write there. | no |
 | `link-writes run` | `<question>` | Runs the command that waits in the [inbox](../daemon/pages.md#when-an-agent-asks-to-write-outside-the-vault) with that question, as it was typed. The daemon calls it after your yes. | no |
 | `replace` | `<query> <replacement> [--scope <path>] [--no-snapshot] [--regex] [--case] [--word]` | Replaces across the vault, or in one note with `--scope`. Both arguments are required; pass `''` as the replacement to delete matches. Prints the result object. | no |

@@ -25,6 +25,7 @@ import {
     mkdirSync,
     cpSync,
     existsSync,
+    lstatSync,
     statSync,
     appendFileSync,
     unlinkSync,
@@ -41,11 +42,16 @@ import { CRON_TEMPLATES, cronFileText } from './cronTemplates'
 import { writeTrigger } from './writeTrigger'
 import { SETTINGS_FILE } from './settings'
 import { AppError } from './error'
+import { mayCommandWriteIn } from './daemonFolders'
+import { makeKeptFolder, unknownFolder } from './keptFolder'
+import { daemonPlaceKind } from './strayLink'
+import { standIn } from './standIn'
+import { leadsTo } from './visibility'
 import { atChecked, makeFolderFor, writeChecked } from './checkedWrite'
 import { noteDefinition, noteEdit } from './definitionNotes'
 import { switched } from './processChange'
-import { askFirst, definitionText, existsAlready, processTemplate, resolveDaemonFile, slugOf } from './definitionFiles'
-import { checkOutsideWrite, worksForAgent, type CheckOptions } from './outsideWrite'
+import { askFirst, assertNoHiddenNote, definitionText, existsAlready, processTemplate, resolveDaemonFile, slugOf } from './definitionFiles'
+import { checkOutsideWrite, movedMeanwhile, worksForAgent, type CheckOptions } from './outsideWrite'
 
 export { daemonMachineDir, registeredVaultRoots } from './vaultRegistry'
 
@@ -789,6 +795,44 @@ function noteChange(home: string, subdir: 'crons' | 'processes', base: string, t
     else noteDefinition(dirname(home), path, text)
 }
 
+/** Has `work` change `<home>/processes/<name>`, given the path to do it at. In a vault the folder is not one that a link
+ *  leads to the notes or to a hidden folder, and the person's command does it standing in the very folder that was judged. */
+function atProcess<T>(home: string, name: string, work: (at: string) => T): T {
+    const dir = join(home, 'processes')
+    if (basename(home) !== '.daemon') return work(join(dir, name))
+    const vault = dirname(home)
+    const judge = (real: string) => {
+        const isOurs = mayCommandWriteIn(vault, real)
+        // the link may be the person's own, and is not to be removed for a vault whose rules cannot be read now
+        if (!isOurs && daemonPlaceKind(vault, real) === 'unknown') throw unknownFolder('.daemon/processes')
+        if (!isOurs) throw new AppError('EINVAL', '.daemon/processes is a link to another folder; remove the link first', 409)
+        const file = join(real, name)
+        if (lstatSync(file, { throwIfNoEntry: false })?.isFile()) assertNoHiddenNote(vault, 'processes', real, basename(name, '.md'), readPlainSync(file))
+    }
+    judge(leadsTo(dir))
+    // an agent's write stands where it was checked to land (checkedWrite.ts)
+    if (worksForAgent()) return work(join(dir, name))
+    const done = standIn(dir, real => {
+        judge(real)
+        return { result: work(name) }
+    })
+    if (!done) throw movedMeanwhile(join(dir, name))
+    return done.result
+}
+
+const notFound = (subdir: 'crons' | 'processes', name: string) => new AppError('ENOENT', `${subdir === 'crons' ? 'Cron' : 'Process'} "${name}" not found`, 404)
+
+/** Runs `work`, a change of the definition that was asked for as `name`. One that may not be told of is not found by that
+ *  name, as one that is not there: its file name says something of it. */
+function asNamed<T>(subdir: 'crons' | 'processes', name: string, work: () => T): T {
+    try {
+        return work()
+    } catch (e) {
+        if (e instanceof AppError && e.code === 'ENOENT') throw notFound(subdir, name)
+        throw e
+    }
+}
+
 /** Flip the `enabled` frontmatter of a cron/process `*.md`, preserving the rest of the
  *  file (comments, key order, body). Returns the resolved file basename. Throws
  *  AppError("ENOENT") if no file matches. */
@@ -813,21 +857,21 @@ function setEnabled(
         })?.done
     else {
         base = resolveDaemonFile(join(home, subdir), name)
-        const file = join(home, subdir, `${base}.md`)
-        if (base) {
-            checkOutsideWrite(file, { ...KEEPS, ahead: true })
-            // the text that is asked about is the one that is written
-            const md = readPlainSync(file)
-            askFirst(home, enabled ? 'on' : 'off', name, base, md)
-            // the rest of a process reads as before
-            change = { md, text: switched(md, enabled) }
-            writeChecked(file, change.text, KEEPS)
-        }
+        const found = base
+        if (found)
+            atProcess(home, `${found}.md`, file => {
+                checkOutsideWrite(file, { ...KEEPS, ahead: true })
+                // the text that is asked about is the one that is written
+                const md = readPlainSync(file)
+                askFirst(home, enabled ? 'on' : 'off', name, found, md)
+                // the rest of a process reads as before
+                change = { md, text: switched(md, enabled) }
+                writeChecked(file, change.text, KEEPS)
+            })
     }
     if (base && change) noteChange(home, subdir, base, change.text, { md: change.md, isOn: enabled })
     if (base) return base
-    const what = subdir === 'crons' ? 'Cron' : 'Process'
-    throw new AppError('ENOENT', `${what} "${name}" not found`, 404)
+    throw notFound(subdir, name)
 }
 
 /** Enable/disable a cron by editing its `enabled` frontmatter. The daemon re-reads
@@ -846,7 +890,7 @@ export function setCronEnabled(
         setPendingEnabled(home, name, enabled)
         return
     }
-    setEnabled('crons', name, enabled, home)
+    asNamed('crons', name, () => setEnabled('crons', name, enabled, home))
 }
 
 /**
@@ -863,7 +907,7 @@ export function setProcessEnabled(
     enabled: boolean,
     home: string,
 ): void {
-    const base = setEnabled('processes', name, enabled, home)
+    const base = asNamed('processes', name, () => setEnabled('processes', name, enabled, home))
     writeTrigger(join(home, 'processes'), base)
 }
 
@@ -878,7 +922,7 @@ export function runCron(name: string, home: string): void {
     assertOwnCrons(home)
     const dir = join(home, 'crons')
     const base = resolveDaemonFile(dir, name)
-    if (!base) throw new AppError('ENOENT', `Cron "${name}" not found`, 404)
+    if (!base) throw notFound('crons', name)
     writeTrigger(dir, base)
 }
 
@@ -913,8 +957,9 @@ function createDaemonFile(
             checkOutsideWrite(file, { ...KEEPS, replaces: true, ahead: true })
             if (existsSync(file)) throw existsAlready(subdir, slug)
             askFirst(home, 'create', name, slug, text)
-            makeFolderFor(file, { ...KEEPS, replaces: true })
-            writeChecked(file, text, { ...KEEPS, replaces: true, flag: 'wx' })
+            if (basename(home) === '.daemon' && !worksForAgent()) makeKeptFolder(dirname(home), '.daemon/processes', `${slug}.md`)
+            else makeFolderFor(file, { ...KEEPS, replaces: true })
+            atProcess(home, `${slug}.md`, at => writeChecked(at, text, { ...KEEPS, replaces: true, flag: 'wx' }))
         }
     } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw existsAlready(subdir, slug)
@@ -981,7 +1026,7 @@ export function createProcess(name: string, home: string): { file: string } {
  * backup (`.daemon/crons` is on the backup allow-list).
  */
 export function deleteCron(name: string, home: string): void {
-    const deleted = inOwnCrons(home, ({ dir, remove }) => {
+    const deleted = asNamed('crons', name, () => inOwnCrons(home, ({ dir, remove }) => {
         const base = resolveDaemonFile(dir, name)
         if (!base) return undefined
         const data = readFrontmatter(join(dir, `${base}.md`))
@@ -991,8 +1036,8 @@ export function deleteCron(name: string, home: string): void {
             throw new AppError('EBUSY', `Cron "${name}" is running`, 409)
         remove(`${base}.md`)
         return base
-    })?.done
-    if (!deleted) throw new AppError('ENOENT', `Cron "${name}" not found`, 404)
+    }))?.done
+    if (!deleted) throw notFound('crons', name)
     noteChange(home, 'crons', deleted, null)
 }
 
@@ -1004,11 +1049,15 @@ export function deleteCron(name: string, home: string): void {
 export function deleteProcess(name: string, home: string): void {
     const dir = join(home, 'processes')
     const base = resolveDaemonFile(dir, name)
-    if (!base) throw new AppError('ENOENT', `Process "${name}" not found`, 404)
+    if (!base) throw notFound('processes', name)
     const file = join(dir, `${base}.md`)
     checkOutsideWrite(file, { ...KEEPS, replaces: true, ahead: true })
-    if (worksForAgent()) askFirst(home, 'delete', name, base, readPlainSync(file))
-    atChecked(file, { ...KEEPS, replaces: true }, at => unlinkSync(at))
+    asNamed('processes', name, () =>
+        atProcess(home, `${base}.md`, path => {
+            if (worksForAgent()) askFirst(home, 'delete', name, base, readPlainSync(file))
+            atChecked(path, { ...KEEPS, replaces: true }, at => unlinkSync(at))
+        }),
+    )
     noteChange(home, 'processes', base, null)
     writeTrigger(dir, base)
 }

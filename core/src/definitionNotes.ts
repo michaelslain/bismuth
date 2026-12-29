@@ -6,7 +6,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { writeFileAtomicSync } from './atomicWrite'
 import { bismuthHome } from './bismuthHome'
 import { parseJsonObj } from './daemonState'
@@ -31,6 +31,23 @@ const KEPT = 50
 const KEPT_FROM = 500
 
 const DEFINITION = /^\.daemon\/(crons|processes)\/[^/]+\.md$/
+
+/** `given`, vault-relative, by the name that the daemon knows a definition by: a `.daemon`, or a folder in it, that is a link
+ *  to a folder of the vault has its files by another path too. Undefined for any other file, and for one behind a link: a
+ *  script can have led the folder of a note to the definitions while the person saved it. */
+function definitionPath(vault: string, given: string): string | undefined {
+    const path = toPosix(given)
+    if (DEFINITION.test(path)) return path
+    if (!path.endsWith('.md')) return undefined
+    try {
+        const folder = normalizeForCompare(leadsTo(dirname(resolve(vault, path))))
+        if (folder !== normalizeForCompare(join(leadsTo(vault), dirname(path)))) return undefined
+        const dir = ['.daemon/crons', '.daemon/processes'].find(d => normalizeForCompare(leadsTo(join(vault, d))) === folder)
+        return dir && `${dir}/${basename(path)}`
+    } catch {
+        return undefined
+    }
+}
 
 /** The folder of the notes, in the machine's daemon folder `top`. */
 export const definitionNotesDir = (top = process.env.BISMUTH_DAEMON_DIR || bismuthHome('daemon')): string => join(top, 'definition-notes')
@@ -63,8 +80,8 @@ function joined(a: DefinitionChange, b: DefinitionChange): DefinitionChange {
 
 /** Never throws: without the note, a run that ends puts back what it found and keeps a copy of this. */
 function note(vault: string, given: string, change: () => Omit<DefinitionChange, 'id' | 'at'> | undefined, top?: string): void {
-    const path = toPosix(given)
-    if (!DEFINITION.test(path)) return
+    const path = definitionPath(vault, given)
+    if (path === undefined) return
     try {
         const dir = folderOf(vault, top)
         const made = change()
@@ -141,7 +158,7 @@ type NotingOptions<T> = {
 /** Runs `run`, a request of the person's that writes `paths`, and notes what it writes of those that are definitions: each
  *  as made of what it took the place of. Once it is over, those that came or went without a write are noted too. */
 export async function notingWrites<T>(vault: string, paths: readonly string[], run: () => Promise<T> | T, { keysOf, isFailed, top }: NotingOptions<T> = {}): Promise<T> {
-    const all = [...new Set(paths)].filter(p => DEFINITION.test(toPosix(p))).map(path => ({ path, full: resolve(vault, path) }))
+    const all = [...new Set(paths)].filter(p => definitionPath(vault, p) !== undefined).map(path => ({ path, full: resolve(vault, path) }))
     if (all.length === 0) return run()
     const add = (path: string, before: string | null, text: string | null) =>
         note(vault, path, () => ({ text, ...(text !== null && { from: [textHash(before)], ...(keysOf && { keys: keysOf(path) }) }) }), top)

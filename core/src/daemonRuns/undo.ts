@@ -33,7 +33,7 @@ import {
     rmdir,
     writeFile,
 } from 'node:fs/promises'
-import { closeSync, constants, fchmodSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, existsSync, fchmodSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, sep } from 'node:path'
 import { renameWithRetrySync } from '../atomicWrite'
@@ -52,8 +52,12 @@ import { owe } from '../linkFix/owedMoves'
 import { checkOutsideWrite } from '../outsideWrite'
 import { manifestKey, movedSyncPairs, readManifest } from '../gcal/manifest'
 import { deleteEntrySynced, deleteHeldEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
-import { normalizeForCompare } from '../visibility'
-import { areaRoot, gitRaw, inRuns, makeRuns, pinRun, poolSize, readBlob, readFileBlob, readRun, writeBlob, writeRun } from './store'
+import { isSamePlace } from '../samePlace'
+import { leadsTo } from '../visibility'
+import { mayCommandWriteIn } from '../daemonFolders'
+import { unknownFolder } from '../keptFolder'
+import { daemonPlaceKind } from '../strayLink'
+import { areaRoot, gitRaw, inRuns, pinRun, poolSize, readBlob, readFileBlob, readRun, runsDir, writeBlob, writeRun } from './store'
 import { noteDefinition } from '../definitionNotes'
 import { beginUserWrite, recordingActive } from './userWrites'
 import { vaultPathOf } from './writePaths'
@@ -698,7 +702,7 @@ function atOwnPlace<T>(it: Item, work: (at: string) => T): T {
     const name = it.disk.slice(it.disk.lastIndexOf('/') + 1)
     return atChecked(join(it.root, ...segs.slice(0, -1), name), { replaces: true }, (at, stands) => {
         const here = realpathSync.native(stands ? '.' : dirname(at))
-        if (normalizeForCompare(here) !== normalizeForCompare(folder)) throw new Unreadable()
+        if (!isSamePlace(here, folder)) throw new Unreadable()
         return work(at)
     })
 }
@@ -1008,6 +1012,18 @@ const queues = new Map<string, Promise<void>>()
 const LOCK_STALE_MS = 10 * 60_000
 const LOCK_RENEW_MS = 60_000
 
+/** Whether the records in the folder whose real place is `real` may be changed. A script can lead `.daemon`, or the folder,
+ *  to a hidden one or to the notes at any moment. */
+const mayPutBack = (vault: string, real: string): boolean => mayCommandWriteIn(vault, real)
+
+function assertMayPutBack(vault: string): void {
+    const dir = runsDir(join(vault, '.daemon'))
+    if (!existsSync(dir) || mayPutBack(vault, leadsTo(dir))) return
+    // the link may be the person's own, and is not to be removed for a vault whose rules cannot be read now
+    if (daemonPlaceKind(vault, leadsTo(dir)) === 'unknown') throw unknownFolder('.daemon/logs/runs')
+    throw new AppError('EINVAL', 'the records of the runs are behind a link to a hidden folder, or to another folder of the vault; remove the link first', 409)
+}
+
 type Lock = { daemonDir: string; name: string; token: string }
 
 function readLock(file: string): { token: string; at: number } | null {
@@ -1042,7 +1058,6 @@ function tried(change: () => void): boolean {
  *  A dead lock is taken over. */
 async function takeFileLock(vault: string, id: string): Promise<Lock> {
     const daemonDir = join(vault, '.daemon')
-    makeRuns(daemonDir)
     const tag = `${process.pid}-${Math.random().toString(36).slice(2, 10)}`
     const token = `${process.pid} ${tag}`
     const isTaken = inRuns(daemonDir, `${id}.lock`, file => {
@@ -1075,7 +1090,7 @@ async function takeFileLock(vault: string, id: string): Promise<Lock> {
             rmSync(mine, { force: true })
             rmSync(aside, { force: true })
         }
-    })
+    }, real => mayPutBack(vault, real))
     if (!isTaken) throw conflict('this run is being put back already')
     return { daemonDir, name: `${id}.lock`, token }
 }
@@ -1084,7 +1099,7 @@ async function takeFileLock(vault: string, id: string): Promise<Lock> {
 function onLock({ daemonDir, name, token }: Lock, change: (file: string) => void): void {
     inRuns(daemonDir, name, file => {
         if (readLock(file)?.token === token) change(file)
-    })
+    }, real => mayPutBack(dirname(daemonDir), real))
 }
 
 async function withRunLock<T>(vault: string, id: string, fn: () => Promise<T>): Promise<T> {
@@ -1102,6 +1117,7 @@ async function withRunLock<T>(vault: string, id: string, fn: () => Promise<T>): 
     let release: () => void = () => {}
     let tail: Promise<void> | null = null
     try {
+        assertMayPutBack(vault)
         await loadRun(vault, id) // an id that names no run never becomes a lock's path
         lock = await takeFileLock(vault, id)
         const taken = lock
@@ -1192,7 +1208,7 @@ export async function undoRun(vault: string, id: string, opts: UndoOptions = {})
             if (files.length === 0) delete r.undone
             else r.undone = { at: at ?? new Date().toISOString(), files, ...more }
             await pinRun(vault, r) // before the record names a blob, the blob is pinned
-            await writeRun(daemonDir, r)
+            await writeRun(daemonDir, r, real => mayPutBack(vault, real))
         }
         /** The record once nothing is left to write: it names only what was done. */
         const settle = async (failed: Map<Item, LeftReason>): Promise<UndoResult> => {
@@ -1239,7 +1255,7 @@ export async function redoRun(vault: string, id: string, opts: UndoOptions = {})
         const partial = r.undone.partial === true || left.length < items.length
         if (left.length === 0) delete r.undone
         else r.undone = { at: r.undone.at, files: left, ...(partial && { partial }), left: res.left }
-        await writeRun(join(vault, '.daemon'), r)
+        await writeRun(join(vault, '.daemon'), r, real => mayPutBack(vault, real))
         return res
     })
 }
