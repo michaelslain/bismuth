@@ -7,6 +7,7 @@ import { Annotation, EditorSelection, EditorState, Prec, Transaction } from '@co
 import { Decoration, EditorView, keymap, tooltips, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 import { autoCloseBrackets } from './autoCloseBrackets'
 import { completionTheme } from './completionDisplay'
+import { paneTooltipSpace } from './completionSpace'
 import { cursor } from './cursorTheme'
 import { latexHighlightTheme, latexTokenDecorations } from './latexHighlight'
 import { wholeDocIsMath } from './mathAt'
@@ -100,6 +101,7 @@ export function createLatexInput(opts: LatexInputOptions): EditorView {
                 autocompletion({ override: [mathCommandSource()], icons: false, selectOnOpen: true }),
                 completionTheme,
                 tooltips({ position: 'fixed' }),
+                paneTooltipSpace,
                 EditorView.lineWrapping,
                 EditorView.contentAttributes.of({ 'aria-label': 'LaTeX' }),
                 EditorView.clipboardInputFilter.of(text => withoutDollars(text, opts.multiline)),

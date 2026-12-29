@@ -13,6 +13,7 @@ import {
     weekdayOptions,
     matchTaskFields,
     taskSource,
+    stepsOverFieldCloser,
 } from './taskComplete'
 
 // The sources under test answer synchronously; a promise here would be a test bug.
@@ -300,6 +301,7 @@ test('Ctrl-Space right after a non-signifier word inserts at the caret, not over
 function applyAndCapture(opt: Completion, from: number) {
     let tr: { changes?: unknown; selection?: unknown } | null = null
     const fakeView = {
+        state: { sliceDoc: () => '', doc: { lineAt: () => ({ from: 0 }) } },
         dispatch: (t: unknown) => {
             tr = t as typeof tr
         },
@@ -327,7 +329,7 @@ test('accepting a recurrence inside an open bracket field closes the bracket', (
     const res = complete(doc, doc.length)!
     const rule = res.options.find(o => o.label === 'every week')!
     const tr = applyAndCapture(rule, res.from)
-    expect(tr.changes.insert).toBe('every week]')
+    expect(doc.slice(0, res.from) + tr.changes.insert).toBe('- [ ] x [every week]')
 })
 
 // ── due-date order ──────────────────────────────────────────────────────────
@@ -363,4 +365,84 @@ test('the due-date list keeps date order through CodeMirror ranking', () => {
     // Strictly falling, so equal match scores never fall back to label order.
     for (let i = 1; i < boosts.length; i++)
         expect(boosts[i]).toBeLessThan(boosts[i - 1])
+})
+
+// ── `[` alone ───────────────────────────────────────────────────────────────
+const labels = (doc: string, pos = doc.length) => complete(doc, pos)?.options.map(o => o.label)
+
+test('a `[` alone after the task text lists every field, without being asked', () => {
+    expect(labels('- [ ] call mom [')).toContain('due date')
+    expect(labels('- [ ] call mom [')).toContain('recurrence')
+    expect(labels('- [ ] call mom []', 16)).toContain('high priority')
+    // the first letter narrows it
+    expect(labels('- [ ] call mom [d')).toEqual(['due date', 'done date'])
+})
+
+test('a `[` that is not a field opens nothing', () => {
+    for (const doc of ['- [ ] arr[', '- [ ] see ![', '- [ ] a \\[', '- [ ] run `x [', '- call mom ['])
+        expect(labels(doc)).toBeUndefined()
+})
+
+test('`[[` on a task line is left to the notes, asked for or not', () => {
+    for (const explicit of [false, true]) {
+        expect(complete('- [ ] see [[', 12, explicit)).toBeNull()
+        expect(complete('- [ ] see [[due', 15, explicit)).toBeNull()
+    }
+})
+
+test('a picked field takes the auto-closed `]` with it, a half-written one keeps it for the date', () => {
+    const pick = (doc: string, pos: number, label: string) => {
+        const state = EditorState.create({ doc })
+        const res = sync(taskSource()(new CompletionContext(state, pos, false)))!
+        let next = state
+        const view = {
+            get state() {
+                return next
+            },
+            dispatch: (t: Parameters<EditorState['update']>[0]) => {
+                next = next.update(t).state
+            },
+        }
+        const opt = res.options.find(o => o.label === label)!
+        ;(opt.apply as (v: unknown, c: unknown, f: number, t: number) => void)(view, opt, res.from, pos)
+        return next.doc.toString()
+    }
+    expect(pick('- [ ] x []', 9, 'high priority')).toBe('- [ ] x [high]')
+    expect(pick('- [ ] x [due ]', 13, 'today')).toMatch(/^- \[ \] x \[due \d{4}-\d\d-\d\d\]$/)
+    expect(pick('- [ ] x [every ]', 15, 'every week')).toBe('- [ ] x [every week]')
+    expect(pick('- [ ] [pay [due ](u)', 16, 'today')).toMatch(/\d\]\]\(u\)$/)
+    // the same with the `]` that auto-closing typed: that one is the field's
+    expect(pick('- [ ] [pay []](u)', 12, 'high priority')).toBe('- [ ] [pay [high]](u)')
+    expect(pick('- [ ] [pay [due ]](u)', 16, 'today')).toMatch(/pay \[due [\d-]+\]\]\(u\)$/)
+    // a bare word brings its own `]`, so the date pick leaves the one around it alone
+    for (const [doc, pos] of [['- [ ] [pay due]', 14], ['- [ ] [pay due][ref]', 14]] as const) {
+        const half = pick(doc, pos, 'due date')
+        expect(half).toBe(doc.replace('due]', '[due ]]'))
+        expect(pick(half, half.indexOf('due ') + 4, 'today')).toMatch(/\[pay \[due [\d-]+\]\]/)
+    }
+    // a stray bracket earlier on the line changes nothing
+    expect(pick('- [ ] a [ b []', 13, 'high priority')).toBe('- [ ] a [ b [high]')
+    expect(pick('- [ ] a] [pay [due ](u)', 19, 'today')).toMatch(/\d\]\]\(u\)$/)
+})
+
+test('a stray backtick or `[[` earlier on the line leaves an open field working', () => {
+    expect(labels('- [ ] remap the ` key [due ')).toContain('today')
+    expect(labels('- [ ] fix [[ parsing [due ')).toContain('today')
+})
+
+test('one letter after a glued, image or escaped bracket opens nothing', () => {
+    for (const doc of ['- [ ] arr[d', '- [ ] ![h', '- [ ] a \\[d'])
+        expect(labels(doc)).toBeUndefined()
+})
+
+test('a `]` typed where a field already has one steps over it', () => {
+    const steps = (doc: string, at: number) => stepsOverFieldCloser(EditorState.create({ doc }), at)
+    expect(steps('- [ ] pay [due 2026-01-01]', 25)).toBe(true)
+    expect(steps('- [ ] pay [every week]', 21)).toBe(true)
+    expect(steps('- [ ] [pay [due 2026-01-01]](u)', 26)).toBe(true)
+    // a link's own `]`, a bracket that is no field, a line that is no task
+    expect(steps('- [ ] [pay [due 2026-01-01](u)', 26)).toBe(false)
+    expect(steps('- [ ] see [chapter 3]', 20)).toBe(false)
+    expect(steps('see [due 2026-01-01]', 19)).toBe(false)
+    expect(steps('- [ ] see [[due dates]', 21)).toBe(false)
 })

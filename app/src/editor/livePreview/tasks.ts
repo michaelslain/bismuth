@@ -4,7 +4,10 @@ import type { EditorState, Line, Range } from '@codemirror/state'
 import { createSignal, type Setter } from 'solid-js'
 import { render } from 'solid-js/web'
 import { TaskCheckbox, charToStatus, type TaskStatus } from '../TaskCheckbox'
-import { FIELD_SCAN, isFieldText } from '../../../../core/src/taskFields'
+import { FIELD_SCAN, isFieldText, parseFields } from '../../../../core/src/taskFields'
+import { commentTokens } from '../../../../core/src/noteComments'
+import { todayISO } from '../../../../core/src/dates'
+import { isOverdue } from '../../bases/taskDisplay'
 import { hide } from '../inlineEmphasis'
 import { indentLine, listDepth, listMarkerMark } from './lists'
 import { TASK_LINE_RE } from './patterns'
@@ -14,6 +17,8 @@ const taskDoneMark = Decoration.mark({ class: 'cm-task-done' })
 // A mark, not a replace widget: the raw text IS the drawing, so there is nothing to hide
 // and no cursor-reveal logic to build.
 const fieldMark = Decoration.mark({ class: 'cm-task-field' })
+// The due chip of a task that is late, in the colour tables and boards draw it in.
+const overdueMark = Decoration.mark({ class: 'cm-task-field cm-task-overdue' })
 
 // DOM node carrying the Solid dispose fn + a status setter, so updateDOM can push
 // a new status into the already-mounted component (keeps the node → CSS transitions
@@ -109,10 +114,19 @@ export function pushTaskLine(
         // Field ranges start past `prefixEnd`, so they can never overlap the `hide` range
         // on the indent or `listMarkerMark` on the checkbox.
         FIELD_SCAN.lastIndex = 0
-        for (const fm of text.slice(taskMatch[0].length).matchAll(FIELD_SCAN)) {
+        const rest = text.slice(taskMatch[0].length)
+        // The parser reads no field in a `%%comment%%`, and only the first due date counts.
+        const comments = commentTokens(rest)
+        let dueSeen = false
+        for (const fm of rest.matchAll(FIELD_SCAN)) {
             if (!isFieldText(fm[1]!)) continue
             const from = prefixEnd + fm.index!
-            deco.push(fieldMark.range(from, from + fm[0].length))
+            const end = fm.index! + fm[0].length
+            const inComment = comments.some(c => fm.index! < c.to && end > c.from)
+            const due = dueSeen || inComment ? undefined : parseFields(fm[0]).dates.due
+            if (due) dueSeen = true
+            const late = due !== undefined && isOverdue({ due, resolved: struck }, todayISO())
+            deco.push((late ? overdueMark : fieldMark).range(from, from + fm[0].length))
         }
         const emptyActive = prefixEnd === line.to && onCursor
         if (emptyActive || revealsPrefix(line.from, prefixEnd)) {

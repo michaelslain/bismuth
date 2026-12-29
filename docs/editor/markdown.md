@@ -112,7 +112,7 @@ With text selected, typing a character from `editor.wrapSelectionChars` wraps th
 - Click a checkbox to flip done and not done. Right-click it to choose To do, In progress, Done or Cancelled. A task that becomes done gets its done date, and a repeating one its next copy: see [completing a task](../tasks/syntax.md#how-do-i-complete-reopen-or-change-a-task).
 - The box characters are space (to do), `x` (done), `/` or `\` (in progress) and `-` (cancelled). Done and cancelled text is struck through and dimmed.
 - Completing a task moves it to the bottom of its list, under a "N completed" toggle that hides the finished items.
-- A bracket field such as `[due 2026-09-14]`, `[high]` or `[every week]` is drawn as a chip when the parser accepts it. `[due 2026-02-30]` and `[chapter 3]` stay plain text. The field syntax is in [task syntax](../tasks/syntax.md), and typing `due` or `high` on a task line completes them; see [autocomplete](autocomplete.md).
+- A bracket field such as `[due 2026-09-14]`, `[high]` or `[every week]` is drawn as a chip when the parser accepts it. `[due 2026-02-30]` and `[chapter 3]` stay plain text. The due chip of an unfinished task whose date has passed is drawn in the danger colour. The field syntax is in [task syntax](../tasks/syntax.md), and typing `[`, `due` or `high` on a task line completes them; see [autocomplete](autocomplete.md).
 
 ## Fold headings and list items
 

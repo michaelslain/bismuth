@@ -17,6 +17,7 @@ import {
 } from '@codemirror/autocomplete'
 import { Prec, type Extension } from '@codemirror/state'
 import { EditorView, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view'
+import { paneTooltipSpace } from './completionSpace'
 import { completionIcon } from '../ui/popover/iconMap'
 import { createPopoverIcon } from '../ui/popover/rowDom'
 import { matchesKeybinding } from '../keybindings'
@@ -158,6 +159,8 @@ const again = (e: KeyboardEvent) =>
 // own (now-disabled) completionKeymap used to. Spread into every `autocompletion()` call site
 // alongside `completionDisplayConfig`.
 export const completionNavKeymap: Extension = [
+    // Here because every autocompletion() call site spreads this: each list stays inside its pane.
+    paneTooltipSpace,
     // Ahead of the keymap, which finds no row to move to or take while the list is updating.
     Prec.highest(updatingPopupKeys),
     Prec.highest(
@@ -211,6 +214,17 @@ export const completionTheme = EditorView.theme({
         minWidth: 'var(--popover-min-width)',
         overflow: 'hidden',
         padding: 'var(--popover-pad) 0',
+        // Its own width, not what is left of a narrow editor it hangs from.
+        width: 'max-content',
+    },
+    '.cm-tooltip.cm-tooltip-autocomplete > ul': {
+        // A pane narrower than the list: the list takes the pane's width, its rows ellipsize.
+        maxWidth: 'min(700px, calc(var(--completion-room, 95vw) - 2px))',
+        minWidth: 'min(250px, calc(var(--completion-room, 95vw) - 2px))',
+        // The list ends on a whole row: twelve at most (every task field), and rounded down to
+        // whole rows when CodeMirror shortens it to fit the pane.
+        maxHeight: 'calc(var(--row-h, 18px) * 12)',
+        height: 'round(down, 100%, var(--row-h, 18px))',
     },
     // NOTE: two classes (.cm-tooltip.cm-tooltip-autocomplete) so these match CM's
     // own default li rule specificity and win — a single-class selector loses to it.
@@ -230,9 +244,24 @@ export const completionTheme = EditorView.theme({
         backgroundColor: 'var(--popover-selected-bg)',
         color: 'var(--fg)',
     },
-    '.cm-completionLabel': { flex: '1 1 auto', textBox: 'trim-both cap alphabetic' },
+    // `clip` on one axis only: `hidden` would cut the descenders the trimmed box leaves outside.
+    '.cm-completionLabel': {
+        flex: '1 1 auto',
+        minWidth: '0',
+        overflowX: 'clip',
+        textOverflow: 'ellipsis',
+        textBox: 'trim-both cap alphabetic',
+    },
     '.cm-completionDetail': {
         textBox: 'trim-both cap alphabetic',
+        // The detail gives way first, so names that differ at the end stay whole, down to enough
+        // of it to read a folder by.
+        flex: '0 1000 auto',
+        minWidth: '10ch',
+        // A short folder is narrower than that floor: it still ends where the others do.
+        textAlign: 'right',
+        overflowX: 'clip',
+        textOverflow: 'ellipsis',
         marginLeft: 'auto',
         paddingLeft: '12px',
         opacity: 'var(--popover-detail-opacity)',

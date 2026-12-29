@@ -3100,7 +3100,9 @@ export const TaskFieldAutocomplete: Story = {
         await expect(acceptCompletion(view)).toBe(true)
 
         const line = view.state.doc.lineAt(at).text
-        await expect(line).toBe('- [ ] rent [due ')
+        await expect(line).toBe('- [ ] rent [due ]')
+        // the caret waits inside, where the date goes
+        await expect(view.state.selection.main.head).toBe(view.state.doc.lineAt(at).to - 1)
         // The doubled-bracket bug produced `[[due ` — pin exactly one open bracket in the
         // DESCRIPTION (the checkbox's own `[ ]` is not the thing under test).
         const description = line.slice(taskDescStart(line)!)
@@ -4829,5 +4831,149 @@ export const ThemeSigns: Story = {
         await expect(document.documentElement.dataset.math).toBe(own ? 'own' : undefined)
         const math = canvasElement.querySelector<HTMLElement>('.katex')!
         await expect(family(getComputedStyle(math).fontFamily)).toBe(family(root.getPropertyValue('--math-font')))
+    },
+}
+
+const FILED_NAMES: NoteCandidate[] = [
+    { label: 'Meeting about the autumn harvest', path: 'Old research/drafts/Meeting about the autumn harvest' },
+    { label: 'Reading list for the winter', path: 'Archive/Old research/Reading list for the winter' },
+    { label: 'Plan', path: 'Projects/Alpha/Plan' },
+    { label: 'Plan', path: 'Archive/Plan' },
+]
+const EDGE_TEXT = 'A line long enough that its end sits at the right edge of a narrow pane, see '
+
+const typeAtEnd = (canvasElement: HTMLElement, text: string, caret = text.length) => {
+    const view = EditorView.findFromDOM(canvasElement.querySelector('.cm-editor') as HTMLElement)!
+    view.focus()
+    const end = view.state.doc.length
+    view.dispatch({
+        changes: { from: end, insert: text },
+        selection: { anchor: end + caret },
+        userEvent: 'input.type',
+    })
+}
+const paneStory = (path: string, text: string, width: string, height = '420px'): Story['render'] => () => {
+    setTransport(fakeTransport({ files: { [path]: text } }))
+    return (
+        // What PaneLeaf is to its editor: a box that clips whatever hangs outside it.
+        <div data-testid="pane" style={{ width, height, contain: 'strict' }}>
+            <Editor
+                path={path}
+                initialText={text}
+                onSaved={noop}
+                noteNames={() => FILED_NAMES}
+                memoryNames={() => MEMORY_NAMES}
+                tagNames={() => TAG_NAMES}
+            />
+        </div>
+    )
+}
+const listInsidePane = async (canvasElement: HTMLElement, holds: RegExp) => {
+    const list = () => document.querySelector<HTMLElement>('.cm-tooltip-autocomplete')
+    await waitFor(() => expect(list()?.textContent).toMatch(holds))
+    await waitFor(() => {
+        const box = list()!.getBoundingClientRect()
+        const pane = within(canvasElement).getByTestId('pane').getBoundingClientRect()
+        expect(box.left).toBeGreaterThanOrEqual(pane.left - 0.5)
+        expect(box.right).toBeLessThanOrEqual(pane.right + 0.5)
+        expect(box.top).toBeGreaterThanOrEqual(pane.top - 0.5)
+        expect(box.bottom).toBeLessThanOrEqual(pane.bottom + 0.5)
+    })
+}
+
+const endsOnWholeRow = async () => {
+    await waitFor(() => {
+        const list = document.querySelector<HTMLElement>('.cm-tooltip-autocomplete > ul')!
+        const row = list.querySelector('li')!.getBoundingClientRect().height
+        expect(list.clientHeight % row).toBe(0)
+    })
+}
+
+/** In a pane too short for every field the list still ends on a whole row. */
+export const TaskFieldListShortPane: Story = {
+    render: paneStory('Short.md', '- [ ] call mom ', '520px', '210px'),
+    play: async ({ canvasElement }) => {
+        typeAtEnd(canvasElement, '[]', 1)
+        await listInsidePane(canvasElement, /due date/)
+        await endsOnWholeRow()
+    },
+}
+
+/** `[[` at the end of a long line in a pane: the list moves left so it stays whole. */
+export const SuggestionsAtPaneEdge: Story = {
+    render: paneStory('Edge.md', EDGE_TEXT, '520px'),
+    play: async ({ canvasElement }) => {
+        typeAtEnd(canvasElement, '[[')
+        await listInsidePane(canvasElement, /Reading list/)
+    },
+}
+
+/** The same in a pane narrower than the list: names and folders shorten with an ellipsis. */
+export const SuggestionsInNarrowPane: Story = {
+    render: paneStory('Narrow.md', EDGE_TEXT, '240px'),
+    play: async ({ canvasElement }) => {
+        typeAtEnd(canvasElement, '[[')
+        await listInsidePane(canvasElement, /Reading list/)
+    },
+}
+
+/** `[` after a task's text lists the fields a task can have. */
+export const TaskFieldList: Story = {
+    render: paneStory('Call.md', '- [ ] call mom ', '520px'),
+    play: async ({ canvasElement }) => {
+        typeAtEnd(canvasElement, '[]', 1)
+        await listInsidePane(canvasElement, /due date.*recurrence.*high priority/s)
+        await endsOnWholeRow()
+    },
+}
+
+/** Only the open task that is past its date is marked: not the done one, not the cancelled one,
+ *  not the one due later. */
+export const OverdueTaskDates: Story = {
+    render: paneStory(
+        'Due.md',
+        [
+            `- [ ] pay rent [due ${addDaysISO(todayISO(), -1)}]`,
+            `- [x] send form [due ${addDaysISO(todayISO(), -1)}]`,
+            `- [-] book hall [due ${addDaysISO(todayISO(), -1)}]`,
+            `- [ ] call mom [due ${todayISO()}]`,
+            `- [/] write up [due ${addDaysISO(todayISO(), -9)}] [high]`,
+            '',
+        ].join('\n'),
+        '520px',
+    ),
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelectorAll('.cm-task-field')).toHaveLength(6))
+        const late = [...canvasElement.querySelectorAll('.cm-task-overdue')].map(
+            el => el.closest('.cm-line')!.textContent,
+        )
+        await expect(late).toHaveLength(2)
+        await expect(late[0]).toContain('pay rent')
+        await expect(late[1]).toContain('write up')
+    },
+}
+
+/** At the foot of a pane the list opens above the line. */
+export const SuggestionsAtPaneFoot: Story = {
+    render: paneStory('Foot.md', `${'\n'.repeat(13)}see `, '520px'),
+    play: async ({ canvasElement }) => {
+        typeAtEnd(canvasElement, '[[')
+        await listInsidePane(canvasElement, /Reading list/)
+    },
+}
+
+/** A date in a `%%comment%%` is not the task's: the one the note's tables read is the one marked. */
+export const OverdueBesideComment: Story = {
+    render: paneStory(
+        'Moved.md',
+        `- [ ] pay rent %%was [due 2099-01-01]%% [due ${addDaysISO(todayISO(), -1)}]\n`,
+        '520px',
+    ),
+    play: async ({ canvasElement }) => {
+        await waitFor(() =>
+            expect(canvasElement.querySelector('.cm-task-overdue')?.textContent).toContain(
+                addDaysISO(todayISO(), -1),
+            ),
+        )
     },
 }

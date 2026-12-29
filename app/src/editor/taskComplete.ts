@@ -22,7 +22,9 @@ import {
     type CompletionSource,
 } from '@codemirror/autocomplete'
 import { todayISO, addDaysISO, weekdayName } from '../../../core/src/dates'
-import { makeApply } from './applyCompletion'
+import { applyCompletion } from './applyCompletion'
+import type { EditorState } from '@codemirror/state'
+import { EditorView } from '@codemirror/view'
 
 /** Column where a task's description begins (just past `- [ ] `), or null if the line is
  *  not a checkbox task. Mirrors the TASK_LINE shape in core/src/tasks.ts. */
@@ -90,6 +92,9 @@ export function classifyTaskContext(textBefore: string): TaskContext {
     //     position later and matching a truncated suffix of the word instead, so `[[due` would
     //     match `ue`. Requiring a real word/bracket boundary is what keeps a wikilink out.
     m = textBefore.match(/(?<!\[)\[([\p{L}]+)$/u)
+    // A `[` with nothing after it yet asks which fields there are. It has to stand alone:
+    // `arr[`, `![` and `\[` are something else.
+    m ??= textBefore.match(/(?<![^\s])\[()$/)
     if (m)
         return {
             kind: 'keyword',
@@ -250,6 +255,51 @@ export function matchTaskFields(query: string): TaskField[] {
     return [...matched.filter(exact), ...matched.filter(f => !exact(f))]
 }
 
+/** Whether the `]` at `at` ends a link's text around the field (`[pay [due |](url)`): a `(` follows
+ *  it and a `[` before the field's own is still open. A stray `]` earlier on the line closes nothing. */
+function closesLink(state: EditorState, at: number): boolean {
+    if (state.sliceDoc(at + 1, at + 2) !== '(') return false
+    const before = state.sliceDoc(state.doc.lineAt(at).from, at)
+    let open = 0
+    for (const ch of before.slice(0, before.lastIndexOf('['))) {
+        if (ch === '[') open++
+        else if (ch === ']' && open > 0) open--
+    }
+    return open > 0
+}
+
+/** Puts `insert` over the typed text. A whole field (`[high]`, a date) also takes the `]` that
+ *  bracket auto-closing left after the caret. A field with a value still to come (`[due `) always has a
+ *  `]` of its own behind the caret, so the value's pick never takes one around the field. */
+function fieldApply(insert: string, reopen: boolean, ownsBracket: boolean) {
+    return (view: EditorView, completion: Completion, from: number, to: number) => {
+        const next = view.state.sliceDoc(to, to + 1) === ']' && !closesLink(view.state, to)
+        const closer = reopen && !(next && view.state.sliceDoc(from, from + 1) === '[') ? ']' : ''
+        const end = ownsBracket && next ? to + 1 : to
+        applyCompletion(view, completion, from, end, insert + closer, insert.length, reopen)
+    }
+}
+
+/** Whether a `]` typed at `at` only steps over the one already there: the `]` of a task's open
+ *  `[due …` or `[every …`. closeBrackets steps over the ones it typed itself, not the one a picked
+ *  field brought. */
+export function stepsOverFieldCloser(state: EditorState, at: number): boolean {
+    const line = state.doc.lineAt(at)
+    const before = line.text.slice(0, at - line.from)
+    return (
+        taskDescStart(line.text) !== null &&
+        new RegExp(`(?<!\\[)\\[(?:${DATE_KEY_WORDS}|every)[ \\t][^\\[\\]]*$`).test(before) &&
+        state.sliceDoc(at, at + 1) === ']' &&
+        !closesLink(state, at)
+    )
+}
+
+export const taskFieldCloser = EditorView.inputHandler.of((view, from, to, text) => {
+    if (text !== ']' || from !== to || view.composing || !stepsOverFieldCloser(view.state, from)) return false
+    view.dispatch({ selection: { anchor: from + 1 }, scrollIntoView: true, userEvent: 'input.type' })
+    return true
+})
+
 export function taskSource(): CompletionSource {
     return (context: CompletionContext): CompletionResult | null => {
         const line = context.state.doc.lineAt(context.pos)
@@ -262,6 +312,8 @@ export function taskSource(): CompletionSource {
         // so on an empty or just-spaced task description it returns null. For an explicit
         // invoke (Ctrl-Space) treat that as an empty keyword query at the caret → the full
         // field menu, inserted at the caret (nothing to clobber). Auto-typing stays quiet.
+        // Inside `[[…` a bracket or a word is the note's name, not a task field.
+        if (/\[\[[^[\]]*$/.test(textBefore)) return null
         const cls =
             classifyTaskContext(textBefore) ??
             (context.explicit
@@ -292,7 +344,7 @@ export function taskSource(): CompletionSource {
                     detail: d.date,
                     type: 'enum',
                     boost: -i,
-                    apply: makeApply(insert, insert.length, false),
+                    apply: fieldApply(insert, false, true),
                 }
             })
             return { from, options, validFor: /^[\w-]*$/ }
@@ -300,24 +352,32 @@ export function taskSource(): CompletionSource {
         if (cls.kind === 'recurrence') {
             // Same reasoning as the date branch above: no `filter: false`, on purpose.
             const options: Completion[] = RECUR_RULES.map(r => {
-                const insert = `${r}]`
+                // `[every ` is already typed: the rule's own `every` is not written again.
+                const insert = `${r.replace(/^every /, '')}]`
                 return {
                     label: r,
                     type: 'enum',
-                    apply: makeApply(insert, insert.length, false),
+                    apply: fieldApply(insert, false, true),
                 }
             })
             return { from, options, validFor: /^[\w ]*$/ }
         }
         // keyword: expand the trailing word into a bracket field. Quiet unless explicitly
         // invoked or ≥2 chars typed.
-        if (!context.explicit && cls.query.length < 2) return null
+        // An open bracket asks at any length; a bare word only from two letters.
+        const bracketed = textBefore[cls.from] === '['
+        // A shorter bracket has to stand alone, outside code: `arr[d`, `![h` and `\[d` are not asking.
+        const alone =
+            bracketed &&
+            /(?<![^\s])\[\p{L}?$/u.test(textBefore) &&
+            textBefore.split('`').length % 2 === 1
+        if (!context.explicit && !alone && cls.query.length < 2) return null
         const matched = matchTaskFields(cls.query)
         if (matched.length > 0) {
             const options: Completion[] = matched.map(f => ({
                 label: f.label,
                 type: 'enum',
-                apply: makeApply(f.insert, f.insert.length, f.follow != null),
+                apply: fieldApply(f.insert, f.follow != null, bracketed && f.follow == null),
             }))
             // No `validFor`: CodeMirror would reuse the result built at `[hi` for `[high`,
             // and the exact-keyword-first order from matchTaskFields would never run.
@@ -332,11 +392,7 @@ export function taskSource(): CompletionSource {
         const options: Completion[] = TASK_FIELDS.map(f => ({
             label: f.label,
             type: 'enum',
-            apply: makeApply(
-                lead + f.insert,
-                (lead + f.insert).length,
-                f.follow != null,
-            ),
+            apply: fieldApply(lead + f.insert, f.follow != null, false),
         }))
         return {
             from: context.pos,

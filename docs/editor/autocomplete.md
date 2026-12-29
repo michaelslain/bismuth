@@ -28,6 +28,8 @@ Press `Tab` or `Enter` to accept the highlighted option and `Escape` to dismiss 
 
 Either key pressed while the list is still narrowing to what you typed waits for the new list and takes its first row; what you type meanwhile follows it. When nothing is left in the list, the key does what it does without a popup.
 
+The popup stays inside its pane: near the right edge it moves left, near the foot it opens above the line, and in a pane narrower than the list the names and folders are cut short with `…`.
+
 Every source stays silent unless its own trigger matches, so popups rarely overlap. Where triggers could collide, the sources yield to each other: wikilinks give way to heading completion once the link contains a `#` after a real note, and emoji stays quiet inside an open `[[`.
 
 ## Complete wikilinks and headings
@@ -150,7 +152,7 @@ The popup lists emoji only. For the full gallery, use the `emoji-library` toolba
 
 ## Task metadata completion
 
-On a checkbox line (`- [ ] ...`), typing the start of a field name of two or more letters offers the matching bracket field; `Ctrl+Space` shows all of them. Picking a dated or recurring field inserts its opening and reopens the popup for the value. Typing the bracket yourself works too: `[due` replaces to `[due ` instead of doubling the bracket.
+On a checkbox line (`- [ ] ...`), typing `[` on its own lists every field, and typing the start of a field name of two or more letters offers the matching bracket field; `Ctrl+Space` shows all of them. A `[` glued to a word (`arr[`) or inside inline code or `[[` offers none. Picking a dated or recurring field inserts its opening and reopens the popup for the value. Typing the bracket yourself works too: the letters after it narrow the list, and `[due` becomes `[due ]` with the caret before the `]`, ready for the date.
 
 | Keywords | Inserts | Then offers |
 |---|---|---|

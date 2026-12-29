@@ -2408,6 +2408,9 @@ html[data-highlight-hover], html[data-highlight-hover] * {
   border-radius: var(--r-0);
   padding: 0 2px;
 }
+.cm-editor .cm-task-field.cm-task-overdue {
+  color: var(--danger);
+}
 
 
 /* ============================================================================

@@ -48,7 +48,7 @@ import type { Schema, PropertyType } from '../../../core/src/schema/types'
 import { matchTemplateTokenPrefix } from './templateToken'
 import { TEMPLATE_TOKENS } from '../../../core/src/templates'
 import { querySource } from './queryComplete'
-import { taskSource } from './taskComplete'
+import { taskFieldCloser, taskSource } from './taskComplete'
 import { slashSource } from './slashComplete'
 import { mathCommandSource } from './mathComplete'
 import { applyCompletion as applyInsert } from './applyCompletion'
@@ -654,6 +654,7 @@ export function taskCompletion(): Extension {
             defaultKeymap: false, // see completionNavKeymap's doc comment
             override: [taskSource()],
         }),
+        taskFieldCloser,
         completionNavKeymap,
         completionTheme,
     ]
@@ -778,6 +779,7 @@ export function vaultCompletion(opts: {
             ].map(outsideColumns),
         }),
         completionNavKeymap,
+        taskFieldCloser,
         wikilinkAutoTrigger,
     ]
 }
