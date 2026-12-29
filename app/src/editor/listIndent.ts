@@ -7,7 +7,8 @@ import { EditorState, type ChangeSpec, type Line } from '@codemirror/state'
 import type { Command } from '@codemirror/view'
 import { indentLess, indentMore } from '@codemirror/commands'
 import { indentUnit } from '@codemirror/language'
-import { columnOf, listItems, type ListItem } from './listItems'
+import { columnOf } from './fences'
+import { listItems, type ListItem } from './listItems'
 
 /** The lines the selection covers. A range that only reaches the start of a line leaves it out. */
 function selectedLines(state: EditorState): Line[] {

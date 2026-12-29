@@ -6,7 +6,7 @@
 import type { Text } from '@codemirror/state'
 import { columnsIn } from './columnsDoc'
 import { extractFrontmatterBoundary } from './frontmatterUtils'
-import { fenceReader, opensFence } from './fences'
+import { columnOf, fenceReader, opensFence } from './fences'
 
 export type ListItem = {
     /** 1-based line of the marker. */
@@ -34,29 +34,33 @@ export type ListItem = {
 export type List = { kind: string; items: ListItem[] }
 
 const QUOTE = /^(?: {0,3}>[ \t]?)+/
-const ITEM = /^([ \t]*)(?:([-+*])|(\d{1,9})([.)]))([ \t]+)(\S?)/
+// A number with nothing after it can be an empty item (`countsAsItem`). A bare bullet is not one: it can
+// underline a heading.
+const ITEM = /^([ \t]*)(?:([-+*])(?=[ \t])|(\d{1,9})([.)])(?=[ \t]|$))([ \t]*)(\S?)/
 const MARKERS = /^(?:[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+)+/
 const RULE = /^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/
 const MATH_FENCE = /^\s*\$\$\s*$/
 /** Lines that end a paragraph above them without a blank line between: they never continue an item. */
 const INTERRUPTS = /^[ \t]*(?:#{1,6}(?:[ \t]|$)|<[a-z!/])/i
 
-const quoteDepth = (text: string) => QUOTE.exec(text)?.[0].replace(/[^>]/g, '').length ?? 0
+/** The `>` marks a line starts with, and the space after them. */
+export const quoteMarks = (text: string): string => QUOTE.exec(text)?.[0] ?? ''
 
-/** The column `text` ends at, counting tabs to the next stop of `tab`. */
-export function columnOf(text: string, tab = 4, start = 0): number {
-    let col = start
-    for (const ch of text) col += ch === '\t' ? tab - (col % tab) : 1
-    return col
-}
+export const quoteDepth = (text: string) => quoteMarks(text).replace(/[^>]/g, '').length
+
+/** Whether a line right under an item's text goes on with it, wherever it stands. */
+export const continuesText = (rest: string): boolean =>
+    !/^[ \t]*>/.test(rest) && !ITEM.test(rest) && !RULE.test(rest) && !INTERRUPTS.test(rest) && !MATH_FENCE.test(rest) && !opensFence(rest)
 
 // A `Text` is immutable, so one scan per document serves every caller. Callers only read the result.
 const scanned = new WeakMap<Text, ListItem[]>()
 
 /** Every list item of the document, in order. Text in code, math, properties and side by side
- *  columns holds none. */
-export function listItems(doc: Text): ListItem[] {
-    const cached = scanned.get(doc)
+ *  columns holds none. A line that is only a number, `2.`, is an item where it counts on in a list:
+ *  anywhere else it is a sentence's last word, or a number still being typed. `bare` says so for the
+ *  lines it knows, by where the delimiter is. */
+export function listItems(doc: Text, bare?: (delimAt: number) => boolean | undefined): ListItem[] {
+    const cached = bare ? undefined : scanned.get(doc)
     if (cached) return cached
     const out: ListItem[] = []
     const lines = [...doc.iterLines()]
@@ -67,11 +71,13 @@ export function listItems(doc: Text): ListItem[] {
     let joins = new Map<ListItem | null, List>()
     let quote = 0
     let blank = false
+    // Whether the line above is text left of the item it would continue: a sentence, not a list.
+    let paragraph = false
     let from = 0
     lines.forEach((text, i) => {
         const lineFrom = from
         from += text.length + 1
-        const prefix = QUOTE.exec(text)?.[0] ?? ''
+        const prefix = quoteMarks(text)
         const depth = quoteDepth(prefix)
         if (depth !== quote && !skip.has(i)) {
             open = []
@@ -81,10 +87,40 @@ export function listItems(doc: Text): ListItem[] {
         const rest = text.slice(prefix.length)
         if (!skip.has(i) && !rest.trim()) {
             blank = true
+            paragraph = false
             return
         }
-        const m = skip.has(i) || RULE.test(rest) ? null : ITEM.exec(rest)
+        /** Whether a line that is only a number stands in a list's count, above or below it. */
+        const countsAsItem = (digits: string, delim: string, indent: string): boolean => {
+            const known = bare?.(lineFrom + text.length - 1)
+            if (known !== undefined) return known
+            if (paragraph) return false
+            const column = columnOf(indent)
+            const holder = open.findLast(it => column >= Math.min(it.contentColumn, it.column + 2))
+            const list = joins.get(holder ?? null)
+            const above = list?.kind === delim ? list.items[list.items.length - 1] : undefined
+            if (above?.number === Number(digits) - 1) return true
+            for (let n = i + 1; n < lines.length; n++) {
+                const below = lines[n]!
+                const marks = quoteMarks(below)
+                const line = below.slice(marks.length)
+                if (!line.trim()) continue
+                const at = columnOf(/^[ \t]*/.exec(line)![0])
+                if (quoteDepth(marks) !== quote || at < column) return false
+                if (at > column) continue
+                const next = ITEM.exec(line)
+                // Two bare numbers do not vouch for each other: `1998.`, `1999.`.
+                return next?.[4] === delim && !!next[5] && Number(next[3]) === Number(digits) + 1
+            }
+            return false
+        }
+        const read = skip.has(i) || RULE.test(rest) ? null : ITEM.exec(rest)
+        const m = read && read[3] && !read[5] && !read[6] && !countsAsItem(read[3], read[4]!, read[1]!) ? null : read
         if (!m) {
+            const inside = open[open.length - 1]
+            paragraph =
+                !skip.has(i) && !INTERRUPTS.test(rest) && !RULE.test(rest) &&
+                !(inside && columnOf(/^[ \t]*/.exec(rest)![0]) >= inside.contentColumn)
             // Text right under an item continues it. Anything else closes what it stands left of, and
             // the list it stands beside.
             if (blank || skip.has(i) || INTERRUPTS.test(rest) || RULE.test(rest)) {
@@ -128,8 +164,9 @@ export function listItems(doc: Text): ListItem[] {
         out.push(item)
         open.push(item)
         blank = false
+        paragraph = false
     })
-    scanned.set(doc, out)
+    if (!bare) scanned.set(doc, out)
     return out
 }
 
@@ -158,10 +195,11 @@ function notLists(doc: Text, lines: string[]): Set<number> {
             quote = depth
         }
         const rest = inQuote(text)
-        const body = code ? rest : rest.replace(MARKERS, '')
+        const line = fence(rest)
+        const body = line === 'body' || line === 'close' ? rest : rest.replace(MARKERS, '')
         // The line of a marker is still an item.
         const own = body === rest ? i : i + 1
-        const line = fence(body)
+        if (!line) code = false
         if (line) {
             code = line !== 'close'
             add(own, i)

@@ -14,7 +14,7 @@ import {
 } from '@codemirror/lang-markdown'
 import { insertNewline } from '@codemirror/commands'
 import { indentUnit } from '@codemirror/language'
-import { continueOrderedList, continueMarkupOutsideMath } from './enterKeymap'
+import { continueItemCode, continueOrderedList, continueMarkupOutsideMath } from './enterKeymap'
 
 const exts = [
     markdown({ extensions: [{ remove: ['IndentedCode'] }] }),
@@ -361,4 +361,28 @@ describe('every editor that mounts enterKeymap turns off markdown()’s keymap',
             expect(src).toMatch(/markdown\(\{/)
         })
     }
+})
+
+describe('continueItemCode (Enter in code that opened on a list marker line)', () => {
+    test('after the opening fence, the new line starts under the item text', () => {
+        const doc = '10. ```js'
+        expect(run(doc, doc.length, continueItemCode)).toEqual(['10. ```js\n    ', 14, true])
+    })
+
+    test('in the code, the new line keeps the indent of its line', () => {
+        const doc = '- ```\n    a\n  ```'
+        expect(run(doc, endOf(doc, '    a'), continueItemCode)[0]).toBe('- ```\n    a\n    \n  ```')
+    })
+
+    test('a tab in the indent of the code stays a tab', () => {
+        const doc = '- ```make\n  \tcc\n  ```'
+        expect(run(doc, endOf(doc, 'cc'), continueItemCode)[0]).toBe('- ```make\n  \tcc\n  \t\n  ```')
+    })
+
+    test('on the closing fence, before the fence, and in any other code it declines', () => {
+        const doc = '- ```\n  a\n  ```'
+        expect(run(doc, doc.length, continueItemCode)[2]).toBe(false)
+        expect(run(doc, 0, continueItemCode)[2]).toBe(false)
+        expect(run('```\na\n```', 5, continueItemCode)[2]).toBe(false)
+    })
 })

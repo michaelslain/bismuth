@@ -7,7 +7,6 @@ import {
 import { EditorState, Prec, type Extension } from '@codemirror/state'
 import {
     acceptCompletion,
-    completionStatus,
     startCompletion,
 } from '@codemirror/autocomplete'
 import {
@@ -21,6 +20,7 @@ import { notePathFacet } from '../editor/tableState'
 import { markdownEditingExtensions } from '../editor/cellEditorExtensions'
 import { followingSettingsKeymap, type SettingsBinding } from '../editor/settingsKeymap'
 import { editorContextMenu, emojiAtSelection } from '../editor/contextMenu'
+import { completionShown } from '../editor/completionDisplay'
 import { fieldSpellcheck } from '../editor/harper'
 import { dictationSpot } from '../editor/dictationSpot'
 import { markFieldMenu, watchFieldLeave } from '../editor/fieldMenu'
@@ -159,7 +159,7 @@ function MarkdownField(props: MarkdownFieldProps) {
         Prec.highest(
             EditorView.domEventHandlers({
                 keydown: (e, v) => {
-                    if (completionStatus(v.state) === 'active') return false
+                    if (completionShown(v)) return false
                     if (props.onEnter && isConfirmKey(e)) {
                         e.preventDefault()
                         props.onEnter()

@@ -3,7 +3,7 @@
 // The visual Claude chat COMPOSER — a single-purpose CodeMirror editor that live-previews the draft
 // message exactly the way the note editor does (bold/italic/lists/`code`/```fences```/[[wikilinks]]
 // render as-you-type), while still behaving as a plain text input: Enter sends, Shift+Enter inserts a
-// newline, paste + drop-to-mention keep working, and the value round-trips as raw MARKDOWN SOURCE
+// newline or a list's next item, paste + drop-to-mention keep working, and the value round-trips as raw MARKDOWN SOURCE
 // (never rendered HTML) so the backend receives what the user typed (Row 77).
 //
 // It reuses the SAME shared markdown stack the note editor and table cells run
@@ -35,9 +35,10 @@ import {
     acceptCompletion,
     startCompletion,
     closeBracketsKeymap,
-    completionStatus,
 } from '@codemirror/autocomplete'
 import { markdownEditingExtensions } from '../editor/cellEditorExtensions'
+import { completionShown, releaseHeldKeys } from '../editor/completionDisplay'
+import { enterLine } from '../editor/enterKeymap'
 import { wrapSelection } from '../editor/wrapSelection'
 import { settingsKeymapCompartment } from '../editor/settingsKeymap'
 import { settings } from '../settings'
@@ -280,8 +281,11 @@ export function ChatComposer(props: ChatComposerProps) {
                     Prec.highest(
                         EditorView.domEventHandlers({
                             keydown: (e, v) => {
+                                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) releaseHeldKeys(v)
                                 if (
-                                    completionStatus(v.state) === 'active' &&
+                                    completionShown(v) &&
+                                    // Mod+Enter takes no row: it sends.
+                                    !(e.key === 'Enter' && (e.metaKey || e.ctrlKey)) &&
                                     [
                                         'Enter',
                                         'ArrowDown',
@@ -350,8 +354,10 @@ export function ChatComposer(props: ChatComposerProps) {
                         columns: false,
                     }),
                     // Basic editing + history at default precedence (enterKeymap in the shared stack owns Enter
-                    // for list continuation; the domEventHandler above owns plain-Enter=send).
+                    // for list continuation; the domEventHandler above owns plain-Enter=send). Shift+Enter is
+                    // the box's Enter, so it continues a list as Enter does in a note.
                     keymap.of([
+                        { key: 'Shift-Enter', run: enterLine },
                         ...closeBracketsKeymap,
                         ...defaultKeymap,
                         ...historyKeymap,

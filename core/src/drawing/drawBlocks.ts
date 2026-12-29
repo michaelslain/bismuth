@@ -1,5 +1,6 @@
 import { decodeStrokes, encodeStrokes } from './inkCodec'
 import type { Stroke } from './model'
+import { readFences, type Fences } from '../codeFences'
 
 // Locates ` ```draw ` fences in a note's markdown text, associates each with the block it
 // decorates, and reads/writes a note's ink without disturbing the rest of the document. Kept
@@ -25,6 +26,9 @@ import type { Stroke } from './model'
 // content. This is what makes "```draw fenced inside an outer ````-fenced example" legal
 // markdown and NOT a live draw block — see app/src/editor/blockRegions.ts and
 // core/src/wikilinks.ts, which both already blank/skip fence bodies by the same rule.
+
+// A fence that opens after list markers on their own line.
+const ITEM_FENCE_RE = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+(?:`{3}|~{3})/
 
 // Matches ANY fence marker line (open, with optional info string, or bare close).
 const FENCE_MARKER_RE = /^(\s*)(`{3,}|~{3,})(.*)$/
@@ -67,6 +71,7 @@ function stripCr(line: string): string {
 export function scanDrawBlocks(text: string): DrawBlock[] {
     const lines = text.split('\n')
     const blocks: DrawBlock[] = []
+    let fences: Fences | undefined
 
     let i = 0
     while (i < lines.length) {
@@ -74,6 +79,13 @@ export function scanDrawBlocks(text: string): DrawBlock[] {
         const m = line.match(FENCE_MARKER_RE)
         if (!m) {
             i++
+            // Code that opens on a list marker's line is skipped whole: its closing fence opens nothing.
+            if (ITEM_FENCE_RE.test(line)) {
+                fences ??= readFences(lines.map(stripCr))
+                const closer = fences.closer.get(i - 1)
+                if (closer !== undefined && closer >= 0) i = closer + 1
+                else if (closer !== undefined) while (i < lines.length && fences.code[i] && !fences.closer.has(i)) i++
+            }
             continue
         }
 

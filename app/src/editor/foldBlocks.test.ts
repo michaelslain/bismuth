@@ -152,6 +152,14 @@ describe('scanFoldables — yaml mode', () => {
 })
 
 describe('scanFoldables — fenced code is code, not structure', () => {
+    test('an item whose text opens a fence folds, and the item after it stays its sibling', () => {
+        const t = doc('- ```js\n  - a\n  ```\n- b\n    - c')
+        const blocks = scanFoldables(t)
+        expect(blocks.map(b => t.lineAt(b.anchorFrom).number)).toContain(4)
+        expect(blocks.map(b => t.lineAt(b.anchorFrom).number)).not.toContain(2)
+        expect(blocks.every(b => b.depth === 0)).toBe(true)
+    })
+
     test('a # comment inside a fence is not a heading', () => {
         const t = doc(
             ['```bash', '# install deps', 'bun install', '```', 'after'].join(

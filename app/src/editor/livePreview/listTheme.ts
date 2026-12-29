@@ -24,6 +24,20 @@ export const listTheme: ThemeSpec = {
         'padding-right': '0.62em',
         color: 'color-mix(in srgb, var(--fg) 50%, transparent)',
     },
+    // In front of a code fence on the item's own line, a marker is one of that mono row's characters.
+    '.cm-block-top .cm-bullet': {
+        width: '1ch',
+        'margin-left': '0',
+        'padding-right': '0',
+        'text-align': 'center',
+    },
+    // The number itself is in the face of the list's other numbers, and ends where they do.
+    '.cm-fence-number': { display: 'inline-block', 'text-align': 'right', 'white-space': 'nowrap' },
+    '.cm-fence-number > span': {
+        'font-family': 'var(--prose-font)',
+        'font-size': 'var(--prose-font-size)',
+        color: 'color-mix(in srgb, var(--fg) 70%, transparent)',
+    },
     // Ordered marker: the same LIST_GUTTER column as the bullet and the checkbox, so numbered,
     // bulleted and task text all align on one column.
     //

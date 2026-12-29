@@ -3,7 +3,7 @@
 // into it. comments.ts makes decorations and transactions of these.
 import type { Text } from '@codemirror/state'
 import type { NoteComment, TextChange } from '../../../core/src/noteComments'
-import { scanFences } from './fences'
+import { fenceAt } from './fences'
 
 type Span = { from: number; to: number }
 
@@ -117,7 +117,7 @@ const LINE_LEAD = /^(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+(?:\[.\][ \t]+)?
 
 /** Whether `line` is in a code block that `at` holds all of. */
 export function inWashedCode(doc: Text, at: Span, line: number): boolean {
-    const fence = scanFences(doc).find(f => line >= f.open && line <= f.close)
+    const fence = fenceAt(doc, line)
     // the words can start past a list marker or a `>` on the fence's own line
     return !!fence && fence.close <= doc.lines && doc.line(fence.open).to >= at.from && doc.line(fence.close).to <= at.to
 }

@@ -6,6 +6,7 @@
 // Pure string work only — NO CodeMirror / DOM / marked imports — so it runs under `bun test`
 // like slashMenu.ts / thematicBreak.ts. The only dependency is the canonical HTML escaper.
 import { escapeHtml } from '../htmlEscape'
+import { fenceReader } from './fences'
 
 /** A parsed callout header (`> [!type][+/-] Title`). `null` from parseCalloutHeader = not one. */
 export interface CalloutHeader {
@@ -160,7 +161,6 @@ export interface CalloutScan {
     body: string
 }
 
-const FENCE_RE = /^[ \t]*(?:```|~~~)/
 const QUOTE_LINE_RE = /^[ \t]{0,3}>/
 
 /**
@@ -171,7 +171,7 @@ const QUOTE_LINE_RE = /^[ \t]{0,3}>/
  */
 export function scanCallouts(lines: string[]): CalloutScan[] {
     const out: CalloutScan[] = []
-    let inFence = false
+    const fence = fenceReader()
     let i = 0
     // Skip a leading YAML frontmatter block (`---` … `---` at the very top) so a stray `>`-prefixed
     // YAML line is never mistaken for a callout. Only when a matching close exists (else the opening
@@ -182,12 +182,11 @@ export function scanCallouts(lines: string[]): CalloutScan[] {
         if (c < lines.length) i = c + 1
     }
     while (i < lines.length) {
-        if (FENCE_RE.test(lines[i])) {
-            inFence = !inFence
+        if (fence(lines[i])) {
             i++
             continue
         }
-        if (!inFence && QUOTE_LINE_RE.test(lines[i])) {
+        if (QUOTE_LINE_RE.test(lines[i])) {
             const header = parseCalloutHeader(lines[i])
             if (header) {
                 let j = i

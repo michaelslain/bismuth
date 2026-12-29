@@ -16,7 +16,7 @@ import { pushHeading } from './headings'
 import { pushQuote } from './quotes'
 import { pushThematicBreak } from './horizontalRule'
 import { pushTaskLine } from './tasks'
-import { pushBulletLine, pushOrderedLine } from './lists'
+import { pushBulletLine, pushFenceMarks, pushOrderedLine } from './lists'
 import { pushMath } from './math'
 import { tableInSelection, tableLine } from './tables'
 import { pushFootnoteDef, pushFootnoteRefs } from './footnotes'
@@ -136,6 +136,8 @@ export function buildDecorations(
             const codeBlock = codeBlockByLine.get(line.number)
             if (codeBlock) {
                 pushCodeBlockLine(deco, line, text, codeBlock, activeCodeOpen)
+                if (codeBlock.marks && line.number === codeBlock.open && activeCodeOpen !== codeBlock.open)
+                    pushFenceMarks(deco, view.state, line, codeBlock.marks)
                 pos = line.to + 1
                 continue
             }

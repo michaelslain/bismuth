@@ -1,7 +1,7 @@
 // Saving a page's pictures into the vault: each distinct picture once, named after the note, never
 // over an existing file; a picture that fails stays linked, and a failed save leaves nothing.
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, symlinkSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { makeVault } from '../helpers'
 import { saveClip, saveClipDeps } from '../../src/webClip/saveClip'
@@ -124,16 +124,17 @@ test('an agent keeps the pictures linked when it cannot see the attachments fold
     expect(readdirSync(join(v, 'attachments'))).toEqual(['n.png'])
 })
 
-test.skipIf(process.platform === 'win32')('a note that cannot be written takes its pictures away again', async () => {
+test('a note that cannot be written takes its pictures away again', async () => {
     const v = makeVault({ '.settings': 'clip:\n  images: download\n' })
-    mkdirSync(join(v, 'clippings'))
-    chmodSync(join(v, 'clippings'), 0o500)
     page = { title: 'A page', markdown: '![x](https://cdn.e.com/one.png)', words: 1 }
-    try {
-        await expect(saveClip(v, { url: 'https://e.com/post' })).rejects.toThrow()
-    } finally {
-        chmodSync(join(v, 'clippings'), 0o700)
+    const fetched = clipImagesDeps.fetchImage
+    clipImagesDeps.fetchImage = async (...args) => {
+        // A file takes the folder's name while the picture downloads: no mode stops root from writing.
+        writeFileSync(join(v, 'clippings'), 'a file, not a folder')
+        return fetched(...args)
     }
+    await expect(saveClip(v, { url: 'https://e.com/post' })).rejects.toThrow()
+    expect(existsSync(join(v, 'clippings'))).toBe(true)
     expect(existsSync(join(v, 'attachments'))).toBe(false)
 })
 

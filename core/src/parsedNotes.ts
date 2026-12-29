@@ -219,6 +219,9 @@ export function forgetParsedNotes(root: string, rels?: string[]): void {
     rootEpochs.set(r, (rootEpochs.get(r) ?? 0) + 1)
 }
 
+/** Whether a parse of `rel` is kept. */
+export const isNoteParsed = (root: string, rel: string): boolean => entries.has(keyOf(root, rel))
+
 export function parsedNoteStats(): {
     entries: number
     rawBytes: number

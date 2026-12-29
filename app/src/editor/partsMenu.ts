@@ -31,7 +31,7 @@ export function insertBlock(state: EditorState, pos: number, snippet: string, be
     }
     // A column ends a fence left open in it, so the lines under the columns are not its code.
     const fences = scanFences(state.facet(columnHostFacet) ? doc : outsideColumns(doc))
-    const fence = fences.find(f => line.number >= f.open && line.number <= f.close)
+    const fence = fences.find(f => line.number >= f.open && line.number <= f.last)
     const { text, caret } = parseSnippet(snippet)
     // Nothing closes this fence, so all that follows it is code: the block goes above it.
     if (fence && fence.close > doc.lines) {

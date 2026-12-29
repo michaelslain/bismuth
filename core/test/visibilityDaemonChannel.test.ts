@@ -347,7 +347,8 @@ test('buildDenyPaths: a symlink cycle terminates instead of recursing forever', 
     expect(entries.every(e => !e.rel.includes('loop/loop'))).toBe(true)
 })
 
-test('resolveDenyPlan: an unreadable SUBDIRECTORY is undetermined (it may hold restricted notes)', async () => {
+// root lists a folder whatever its mode
+test.skipIf(process.getuid?.() === 0)('resolveDenyPlan: an unreadable SUBDIRECTORY is undetermined (it may hold restricted notes)', async () => {
     const vault = makeVault({
         'public.md': '# Public\n',
         'locked/inside.md': '# Inside\n',

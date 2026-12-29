@@ -4,7 +4,7 @@ import { test, expect, describe } from 'bun:test'
 import { join, basename, dirname } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { realpath } from 'node:fs/promises'
-import { symlinkSync, chmodSync, appendFileSync, rmSync, mkdirSync, writeFileSync, realpathSync } from 'node:fs'
+import { existsSync, symlinkSync, chmodSync, appendFileSync, rmSync, mkdirSync, writeFileSync, realpathSync } from 'node:fs'
 import {
     resolveVisibility,
     resolveFolderVisibility,
@@ -911,8 +911,11 @@ test('isDeniedPath: an NFC spelling of an NFD filename is denied (both open the 
     expect(nfd).not.toBe(nfc)
     const vault = makeVault({ [nfd]: '---\nvisibility: hidden\n---\n# Cafe\n' })
     const entries = await buildDenyPaths(vault, 'daemon')
+    // APFS and HFS+ open one file by both names; ext4 has it under the name it was written with alone.
+    const oneFile = existsSync(join(vault, nfc))
+    if (process.platform === 'darwin') expect(oneFile).toBe(true)
     for (const spelling of [nfd, nfc]) {
-        expect(await readNote(vault, spelling)).toContain('# Cafe')
+        if (spelling === nfd || oneFile) expect(await readNote(vault, spelling)).toContain('# Cafe')
         expect(isDeniedPath(entries, spelling)).toBe(true)
     }
 })
@@ -1046,7 +1049,8 @@ test('buildDenyPaths: a vault that is not there throws rather than returning an 
     )
 })
 
-test('resolveDenyPlan: an unreadable SUBDIRECTORY is undetermined (it may hold restricted notes)', async () => {
+// root lists a folder whatever its mode
+test.skipIf(process.getuid?.() === 0)('resolveDenyPlan: an unreadable SUBDIRECTORY is undetermined (it may hold restricted notes)', async () => {
     const vault = makeVault({
         'public.md': '# Public\n',
         'locked/inside.md': '# Inside\n',

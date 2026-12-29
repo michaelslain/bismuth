@@ -1104,3 +1104,113 @@ export const SlashListArrivesLate: Story = {
         await waitFor(() => expect(content.textContent).toBe('/compact '))
     },
 }
+
+const FILES = ['Travel plan.md', 'Travel budget.md', 'Packing.md'].map(path => ({
+    label: path.replace('.md', ''),
+    path,
+}))
+
+const popupRows = () =>
+    Array.from(document.querySelectorAll('.cm-tooltip-autocomplete li')).map(
+        li => li.querySelector('.cm-completionLabel')?.textContent,
+    )
+
+/** Type `@tr`, then another letter and Enter in one go: Enter takes the row of the list that letter
+ *  leaves, and sends nothing. With no row left, Enter sends. */
+export const EnterWhileFilesUpdate: Story = {
+    render: () => {
+        const [sends, setSends] = createSignal(0)
+        const session = makeStubChatSession({ fileCandidates: FILES })
+        session.send = () => void setSends(n => n + 1)
+        return (
+            <>
+                <ChatComposerBar
+                    session={session}
+                    placeholder="Message Claude"
+                    noteNames={noNames}
+                    memoryNames={noNames}
+                    tagNames={noNames}
+                />
+                <pre data-testid="draft">{session.draft()}</pre>
+                <Text as="div" size="ui" tone="faint" data-testid="sends">
+                    sent: {sends()}
+                </Text>
+            </>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const content = cmContent(canvasElement)
+        const view = EditorView.findFromDOM(content)!
+        const canvas = within(canvasElement)
+        const draft = () => canvas.getByTestId('draft').textContent
+        const sends = () => canvas.getByTestId('sends').textContent
+        const type = (text: string) =>
+            view.dispatch(view.state.replaceSelection(text), { userEvent: 'input.type' })
+        const press = (key: string) => fireEvent.keyDown(content, { key, code: key })
+        const open = async (query: string, rows: string[]) => {
+            for (const ch of query) type(ch)
+            await waitFor(() => expect(popupRows()).toEqual(rows))
+            // A popup takes no key in its first 75ms.
+            await new Promise(r => setTimeout(r, 100))
+        }
+        await userEvent.click(content)
+        for (const key of ['Enter', 'Tab']) {
+            await open('@travel', ['Travel plan', 'Travel budget'])
+            type(' b')
+            press(key)
+            await waitFor(() => expect(draft()).toBe('[[Travel budget]] '))
+            view.dispatch({ changes: { from: 0, to: view.state.doc.length } })
+        }
+        // The arrows wait too, rather than recall the last message.
+        await open('@travel', ['Travel plan', 'Travel budget'])
+        type(' ')
+        press('ArrowUp')
+        expect(draft()).toBe('@travel ')
+        // Another letter ends the wait.
+        type('b')
+        press('Enter')
+        type('u')
+        await waitFor(() => expect(popupRows()).toEqual(['Travel budget']))
+        expect(draft()).toBe('@travel bu')
+        expect(sends()).toBe('sent: 0')
+        type('zz')
+        press('Enter')
+        await waitFor(() => expect(sends()).toBe('sent: 1'))
+        expect(draft()).toBe('@travel buzz')
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length } })
+    },
+}
+
+/** Shift+Enter is the box's new line, so it goes on with a list the way Enter does in a note, and ends
+ *  it on an empty item. Outside a list it is a plain line. */
+export const ShiftEnterContinuesAList: Story = {
+    render: () => {
+        const session = makeStubChatSession({ draft: LIST_DRAFT })
+        return (
+            <>
+                <ChatComposerBar
+                    session={session}
+                    placeholder="Message Claude"
+                    noteNames={noNames}
+                    memoryNames={noNames}
+                    tagNames={noNames}
+                />
+                <pre data-testid="draft">{session.draft()}</pre>
+            </>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const content = cmContent(canvasElement)
+        const draft = () => within(canvasElement).getByTestId('draft').textContent
+        const shiftEnter = () =>
+            fireEvent.keyDown(content, { key: 'Enter', code: 'Enter', shiftKey: true })
+        await userEvent.click(content)
+        EditorView.findFromDOM(content)!.dispatch({ selection: { anchor: LIST_DRAFT.length } })
+        shiftEnter()
+        await waitFor(() => expect(draft()).toBe(LIST_DRAFT + '\n4. '))
+        shiftEnter()
+        await waitFor(() => expect(draft()).toBe(LIST_DRAFT + '\n'))
+        shiftEnter()
+        await waitFor(() => expect(draft()).toBe(LIST_DRAFT + '\n\n'))
+    },
+}

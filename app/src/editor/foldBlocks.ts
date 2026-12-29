@@ -176,7 +176,8 @@ function scanMarkdown(note: Text): Scan {
         if (isBlank(text)) continue // blank lines never break a list
 
         const fence = fences.get(i)
-        if (fence) {
+        // The line of an item whose text opens a fence is still that item's.
+        if (fence && !(fence.open === i && LIST_ITEM_RE.test(text))) {
             // As any other line at the left margin, an unindented fence ends the list.
             if (indentCols(text) === 0) stack.length = 0
             i = fence.close

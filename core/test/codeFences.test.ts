@@ -28,6 +28,10 @@ describe('codeFenceMask', () => {
         ])
     })
 
+    test('a tab in code that opened on a marker line reaches the item text', () => {
+        expect(codeFenceMask(['- ```js', '\tcode', '\t```', 'after'])).toEqual([true, true, true, false])
+    })
+
     test('an unclosed fence runs to the end', () => {
         expect(codeFenceMask(['a', '```', '- [ ] b'])).toEqual([false, true, true])
     })

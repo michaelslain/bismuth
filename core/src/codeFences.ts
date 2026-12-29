@@ -8,6 +8,13 @@
 const OPENER = /^((?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*)(`{3,}|~{3,})(.*)$/
 const CLOSER = /^[ \t]*(`{3,}|~{3,})[ \t]*$/
 
+/** The column `text` ends at, counting tabs to the next stop of `tab`. */
+export function columnOf(text: string, tab = 4, start = 0): number {
+    let col = start
+    for (const ch of text) col += ch === '\t' ? tab - (col % tab) : 1
+    return col
+}
+
 type Open = {
     fence: string
     /** How many `>` markers the opener sat inside: each line of the fence carries them. */
@@ -26,7 +33,7 @@ function opener(line: string): Open | null {
     const quotes = (prefix.match(/>/g) ?? []).length
     const afterQuotes = prefix.replace(/^(?:[ \t]*>)*/, '')
     const inList = /[-*+.)][ \t]+$/.test(afterQuotes)
-    return { fence: m[2], quotes, indent: inList ? afterQuotes.length : 0 }
+    return { fence: m[2], quotes, indent: inList ? columnOf(afterQuotes) : 0 }
 }
 
 /** The line with `n` quote markers taken off, or null when it has fewer: the quote ended. */
@@ -65,7 +72,7 @@ export function readFences(lines: string[]): Fences {
         const line = lines[i]
         if (open) {
             const body = unquote(line, open.quotes)
-            const width = body === null ? 0 : /^[ \t]*/.exec(body)![0].length
+            const width = body === null ? 0 : columnOf(/^[ \t]*/.exec(body)![0])
             const ended = body === null || (open.indent > 0 && body.trim() !== '' && width < open.indent)
             if (!ended) {
                 code.push(true)

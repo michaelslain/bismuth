@@ -29,6 +29,7 @@ import { syntaxTree } from '@codemirror/language'
 import { sanitizeHtml } from '../sanitizeHtml'
 import { blockHeightKey, estimateBlockHeight } from './blockHeights'
 import { outsideColumns } from './columnsDoc'
+import { fenceReader, opensFence } from './fences'
 import { startsHtmlBlock } from '../../../core/src/htmlBlockStart'
 
 // ---- block-level HTML --------------------------------------------------------
@@ -46,23 +47,22 @@ export interface HtmlBlock {
 export function scanHtmlBlocks(note: Text): HtmlBlock[] {
     const doc = outsideColumns(note)
     const blocks: HtmlBlock[] = []
-    let inFence = false
+    const fence = fenceReader()
     let i = 1
     while (i <= doc.lines) {
         const text = doc.line(i).text
-        if (/^\s*```/.test(text)) {
-            inFence = !inFence
+        if (fence(text)) {
             i++
             continue
         }
-        if (!inFence && startsHtmlBlock(text)) {
+        if (startsHtmlBlock(text)) {
             const startLine = i
             let j = i
             // Extend while the next line is non-blank and not a code fence (a blank
             // line — or a ``` — ends the block, matching CommonMark type 6).
             while (j + 1 <= doc.lines) {
                 const next = doc.line(j + 1).text
-                if (next.trim() === '' || /^\s*```/.test(next)) break
+                if (next.trim() === '' || opensFence(next)) break
                 j++
             }
             blocks.push({

@@ -21,7 +21,7 @@ import { makeSampleVault, tempDir } from './helpers'
 import { openVaultEvents, WATCH_TEST_TIMEOUT_MS } from './support/vaultEvents'
 import * as visibility from '../src/visibility'
 import * as engine from '../src/engine'
-import { configureParsedNotes, parsedNoteStats } from '../src/parsedNotes'
+import { configureParsedNotes, isNoteParsed } from '../src/parsedNotes'
 import { agentFetch, ownerFetch } from './support/ownerFetch'
 
 // Isolate the daemon machine dir + the legacy claude-bot source for the WHOLE file. A
@@ -712,18 +712,16 @@ test('an external delete or folder rename of cached notes leaves no stale parse 
         await events.close()
         await ownerFetch(`${base}/graph`) // also waits out a warm-up build still in flight
         await ownerFetch(`${base}/vault-data`)
-        // With no client connected nothing re-parses, so the count only falls as the watcher's
-        // flushes drop entries; a stale entry keeps it above the target until the deadline.
-        const entries = async () => parsedNoteStats().entries
-        const start = parsedNoteStats().entries
+        // By name, not by count: a rebuild may parse the renamed notes again under their new paths.
+        const kept = async () => ['essay.md', 'pile/one.md', 'pile/two.md'].filter(rel => isNoteParsed(vault, rel))
+        expect(await kept()).toEqual(['essay.md', 'pile/one.md', 'pile/two.md'])
 
         rmSync(join(vault, 'essay.md'))
-        const afterDelete = await until(entries, n => n <= start - 1)
-        expect(afterDelete).toBe(start - 1)
+        await until(kept, k => !k.includes('essay.md'))
+        expect(await kept()).toEqual(['pile/one.md', 'pile/two.md'])
 
         renameSync(join(vault, 'pile'), join(vault, 'heap'))
-        await until(entries, n => n <= afterDelete - 2)
-        expect(parsedNoteStats().entries).toBe(afterDelete - 2)
+        await until(kept, k => k.length === 0)
     } finally {
         server.stop(true)
         configureParsedNotes()

@@ -5,7 +5,7 @@ import { EditorSelection, EditorState, type Transaction, type TransactionSpec } 
 import { markdown } from '@codemirror/lang-markdown'
 import { indentUnit } from '@codemirror/language'
 import { deleteCharBackward, deleteLine, history, moveLineDown, moveLineUp, undo } from '@codemirror/commands'
-import { continueMarkupOutsideMath, continueOrderedList, enterKeymap } from './enterKeymap'
+import { continueMarkupOutsideMath, continueOrderedList, enterKeymap, enterLine } from './enterKeymap'
 import { canOutdentList, indentLines, indentListItem, outdentLines } from './listIndent'
 import { listItems } from './listItems'
 
@@ -113,8 +113,85 @@ describe('the numbers follow an edit', () => {
     test('children stay nested when the number above them grows a digit', () => {
         const doc = L('8. a|', '9. b', '   1. x', '   2. y', '10. c')
         const e = edit(doc).run(enter)
-        expect(e.text()).toBe(L('8. a', '9. ', '10. b', '   1. x', '   2. y', '11. c'))
-        expect(e.run(deleteLine).text()).toBe(L('8. a', '9. b', '   1. x', '   2. y', '10. c'))
+        expect(e.text()).toBe(L('8. a', '9. ', '10. b', '    1. x', '    2. y', '11. c'))
+        expect(e.run(undo as any).text()).toBe(doc.replace('|', ''))
+        const pasted = edit(L('8. a', '|9. b', '   1. x', '      - deep', '', '   more', '10. c'))
+        expect(pasted.put('1. new\n', 'input.paste').text()).toBe(
+            L('8. a', '9. new', '10. b', '    1. x', '       - deep', '', '    more', '11. c'),
+        )
+        expect(edit(L('|9|. b', '   1. x')).type('10').text()).toBe(L('10. b', '    1. x'))
+        expect(edit(L('> 8. a|', '> 9. b', '>    - x')).run(enter).text()).toBe(L('> 8. a', '> 9. ', '> 10. b', '>     - x'))
+    })
+    test('what already reaches the wider number stays where it is', () => {
+        const doc = L('8. a|', '9. b', '    1. x', '10. c', 'text')
+        expect(edit(doc).run(enter).text()).toBe(L('8. a', '9. ', '10. b', '    1. x', '11. c', 'text'))
+        expect(edit(L('98. a|', '99. b', '    1. x', '\t1. y')).run(enter).text()).toBe(
+            L('98. a', '99. ', '100. b', '     1. x', '\t 1. y'),
+        )
+    })
+    test('lists inside each other that both grow', () => {
+        expect(edit(L('8. a|', '9. b', '   9. x', '      - y')).run(enter).text()).toBe(
+            L('8. a', '9. ', '10. b', '    9. x', '       - y'),
+        )
+    })
+    test('an empty item with nothing after its number is an item', () => {
+        expect(edit(L('1. a|', '2.', '3. c')).run(deleteLine).text()).toBe(L('1.', '2. c'))
+        expect(edit(L('1. a', '2.|', '3. c')).run(deleteLine).text()).toBe(L('1. a', '2. c'))
+        expect(edit(L('1. a|', '2.', '3. c')).run(enter).text()).toBe(L('1. a', '2. ', '3.', '4. c'))
+        expect(edit(L('1. a', '2.|', '3. c')).run(indentLines).text()).toBe(L('1. a', '    1.', '2. c'))
+        expect(edit(L('- [ ] t', '    1. a', '    2.|')).run(enter).text()).toBe(L('- [ ] t', '    1. a', '- [ ] '))
+        // For a list the parser does not nest.
+        expect(edit(L('1. a', '2.|')).run(continueOrderedList).text()).toBe(L('1. a', ''))
+    })
+    test('a number with more typed after its dot is text', () => {
+        expect(edit(L('1. a', '|', '2. b')).type('3.5 kg').text()).toBe(L('1. a', '3.5 kg', '2. b'))
+        expect(edit(L('1. a', '2. b', '|')).type('3. c').text()).toBe(L('1. a', '2. b', '3. c'))
+    })
+    test('a number typed or pasted as text changes no list below or above it', () => {
+        const same = (marked: string, typed: string) =>
+            expect(edit(marked).type(typed).text()).toBe(marked.replace('|', typed))
+        same('1. a\n\n|\n2. b\n3. c', '3.5 km')
+        same('Text\n\n|\n4. b\n5. c', '24.12.2026')
+        same('Text\n\n|\n\n4. b\n5. c', '24.12.2026')
+        same('> |\n> 4. b\n> 5. c', '24.12.2026')
+        same('5. a\n6. b\n\n|\n7. c\n8. d', '7.30 am')
+        same('|\n01. a\n02. b', '24.12.2026')
+        same('2. b\n   - x\n|\n3.\n\n3. c', '7.30 am')
+        expect(edit('2. b\n   - x\n|\n3.\n\n3. c').type('7').run(deleteCharBackward).text()).toBe('2. b\n   - x\n\n3.\n\n3. c')
+        expect(edit('1. a\n\n|\n2. b\n3. c').type('3.').run(deleteCharBackward, deleteCharBackward).text()).toBe(
+            '1. a\n\n\n2. b\n3. c',
+        )
+        expect(edit('1. a\n2. b|\n3. c').put(' It opened in\n1999.\nThen more.', 'input.paste').text()).toBe(
+            '1. a\n2. b It opened in\n1999.\nThen more.\n3. c',
+        )
+        expect(edit('1. a\n|').put('Sum:\n42.\n\nend', 'input.paste').text()).toBe('1. a\nSum:\n42.\n\nend')
+        expect(edit('1. a\n2. in\n1999.\n3. c|\n4. d').run(deleteLine).text()).toBe('1. a\n2. in\n1999.\n3. d')
+    })
+    test('two sentence ends that count on from each other are text', () => {
+        const years = 'The years were\n1998.\n1999.'
+        expect(edit('1. a\n|').put(years, 'input.paste').text()).toBe('1. a\n' + years)
+        expect(edit('1. a|').put(' and then\n41.\n42.\nwas it', 'input.paste').text()).toBe('1. a and then\n41.\n42.\nwas it')
+        expect(edit('1. a|\n2. b\nwere\n1998.\n1999.').run(deleteLine).text()).toBe('1. b\nwere\n1998.\n1999.')
+        expect(edit('1. a\n2. b|\nwere\n1998.\n1999.').run(indentLines).text()).toBe('1. a\n    1. b\nwere\n1998.\n1999.')
+        expect(edit('1. a\n|\n2. b').put('see page\n2.\nok', 'input.paste').text()).toBe('1. a\nsee page\n2.\nok\n2. b')
+        expect(edit('Chapter\n\n2.\n|\n1. milk\n2. eggs').type('3.5 km').text()).toBe('Chapter\n\n2.\n3.5 km\n1. milk\n2. eggs')
+        expect(edit('1. a\n   more|\n2.\n3. c').run(deleteLine).text()).toBe('1. a\n2.\n3. c')
+    })
+    test('Enter after a sentence that ends in a number keeps the number', () => {
+        expect(edit('I was born in\n1999.|').run(enterLine).text()).toBe('I was born in\n1999.\n')
+        expect(edit('1. a|\n1999.').run(continueOrderedList).text()).toBe('1. a\n2. \n1999.')
+    })
+    test('an empty item stays one when the item it counted on from goes', () => {
+        expect(edit('1. a\n2. b|\n3.').run(deleteLine).text()).toBe('1. a\n2.')
+        expect(edit('1. a|\n2.\n\n3. c').run(deleteLine).text()).toBe('1.\n\n2. c')
+    })
+    test('Enter in item 9 keeps what is nested in it nested in the new item 10', () => {
+        expect(edit('8. a\n9. b|\n   - x\n10. c').run(enter).text()).toBe('8. a\n9. b\n10. \n    - x\n11. c')
+        expect(edit('> 8. a|\n> 9. b\n>\n>    - x\n> 10. c').run(enter).text()).toBe(
+            '> 8. a\n> 9. \n> 10. b\n>\n>     - x\n> 11. c',
+        )
+        expect(edit('9. a|\n   - x\n   > q\n   - y').run(enter).text()).toBe('9. a\n10. \n    - x\n    > q\n    - y')
+        expect(edit('8. a|\n9. b\nlazy\n   - x').run(enter).text()).toBe('8. a\n9. \n10. b\nlazy\n    - x')
     })
     test('one undo takes the edit and the numbers back', () => {
         const doc = '1. a\n2. b\n3. c'
@@ -204,6 +281,15 @@ describe('numbers the person chose', () => {
         expect(edit('08. a|\n09. b\n10. c').run(deleteLine).text()).toBe('08. b\n09. c')
         expect(edit('01. a\n02. b\n\n1. x\n2. y|\n3. z').run(deleteLine).text()).toBe('01. a\n02. b\n\n1. x\n2. z')
         expect(edit('1. a\n2. b|\n3. c\n004. d').run(deleteLine).text()).toBe('1. a\n2. c\n003. d')
+    })
+    test('an item put in a list with zeros in front gets them', () => {
+        expect(edit('01. a\n|02. b').put('5. x\n', 'input.paste').text()).toBe('01. a\n02. x\n03. b')
+        expect(edit('01. a\n|02. b').put('2. x\n', 'input.paste').text()).toBe('01. a\n02. x\n03. b')
+        expect(edit('|01. a\n02. b').put('7. x\n', 'input.paste').text()).toBe('01. x\n02. a\n03. b')
+        expect(edit('01. a|\n02. b').run(enter).text()).toBe('01. a\n02. \n03. b')
+        expect(edit('01. a\n02. b|').run(enter).text()).toBe('01. a\n02. b\n03. ')
+        expect(edit('08. a\n09. b|').run(enter).text()).toBe('08. a\n09. b\n10. ')
+        expect(edit('1. a|\n2. b').run(enter).text()).toBe('1. a\n2. \n3. b')
     })
     test('an edit the app makes itself changes no number', () => {
         const e = edit('1. a\n2. b\n3. c')

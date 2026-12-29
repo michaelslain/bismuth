@@ -113,6 +113,47 @@ export const CodeFence: Story = {
     },
 }
 
+const listFenceText = [
+    'Two steps, then check it:',
+    '',
+    '1. ```bash',
+    '   cd vault',
+    '   ls [[Notes]]',
+    '   ```',
+    '2. Open the folder:',
+    '   - ```ts',
+    '     // see [[Plan]] and https://example.com',
+    "     open('notes')",
+    '     ```',
+    '   - Read what it says.',
+    '3. ```',
+    '   a fence nothing closes',
+    '4. Back to [[Plan]] in a **list item**.',
+].join('\n')
+
+/** Code that opens on a list marker's own line, as replies often write it: the bullet or number stays,
+ *  the block is code to its closing fence or to the end of its item, and no link in it is a link. */
+export const FenceOnAListLine: Story = {
+    render: () => (
+        <div style={{ width: '480px', 'padding-left': 'var(--sp-7)' }}>
+            <ChatTextBubble text={listFenceText} role="assistant" />
+            <ToastHost />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await noteProseReady(canvasElement)
+        await expect(await canvas.findAllByRole('button', { name: 'Copy code' })).toHaveLength(3)
+        const links = [...canvasElement.querySelectorAll('.cm-wikilink')].map(el => el.textContent)
+        await expect(links).toEqual(['Plan'])
+        await expect(canvasElement.querySelectorAll('.cm-ol-number, .cm-fence-number')).toHaveLength(4)
+        await expect(canvasElement.querySelectorAll('.cm-bullet')).toHaveLength(2)
+        // The header holds one line beside its marker.
+        for (const top of canvasElement.querySelectorAll<HTMLElement>('.cm-block-top'))
+            await expect(top.offsetHeight).toBeLessThan(40)
+    },
+}
+
 const diagramOpen = [
     'Here is how a question reaches your notes:',
     '',

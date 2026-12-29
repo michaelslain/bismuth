@@ -17,7 +17,7 @@ import { extractFrontmatterBoundary } from './frontmatterUtils'
 import { type TableBlock, groupTableBlocks } from './tableModel'
 import { scanHtmlBlocks } from './htmlPreview'
 import { scanCallouts, type CalloutHeader } from './callout'
-import { scanFences } from './fences'
+import { columnOf, outdented, scanFences } from './fences'
 import { columnsIn, outsideColumns } from './columnsDoc'
 import { BUTTON_FENCE_LANG } from '../../../core/src/buttons/buttonBlock'
 import { isDiagramLang } from './diagramInks'
@@ -32,11 +32,13 @@ import {
 export interface CodeBlock {
     open: number // line number of the opening ``` fence
     // line number of the closing ``` fence. A fence with no closer yet (a reply still streaming
-    // in, a fence being typed) runs to the end of the document, as markdown reads it, and its
-    // `close` is the line past the last one, so no real line is drawn as a closing fence.
+    // in, a fence being typed) runs to the end of the document, or of the list item it opened in, as
+    // markdown reads it, and its `close` is the line past the last one, so no real line is drawn as
+    // a closing fence.
     close: number
     lang: string // info string after the opening fence
     body: string // the code lines joined with "\n" (for the copy button)
+    marks: string // the list markers in front of the opening fence, or ''
 }
 
 /** A callout blockquote run located in the document (1-based line range + parsed header + body). */
@@ -88,14 +90,14 @@ export interface BlockRegions {
 
 /** Every line (1-based) of each fenced block, both fences included, mapped to that block's
  *  opening and last line: the lines live preview draws as code (whatever the fence's language),
- *  which are never markdown structure. A fence with no closer runs to the end of the document, as
- *  computeBlockRegions() treats it; its `close` is then the document's last line. */
+ *  which are never markdown structure. A fence with no closer runs to the end of the document, or of
+ *  the list item it opened in, as computeBlockRegions() treats it; its `close` is then that last line. */
 export function fencedLines(
     doc: Text,
 ): Map<number, { open: number; close: number }> {
     const lines = new Map<number, { open: number; close: number }>()
     for (const fence of scanFences(doc)) {
-        const block = { open: fence.open, close: Math.min(fence.close, doc.lines) }
+        const block = { open: fence.open, close: fence.last }
         for (let k = block.open; k <= block.close; k++) lines.set(k, block)
     }
     return lines
@@ -176,7 +178,7 @@ export function computeBlockRegions(note: Text, inColumn = false): BlockRegions 
     // Materialize the doc once; reused for the fence/HTML fast-path checks and the frontmatter
     // boundary below (which previously did its own doc.toString()).
     const full = doc.toString()
-    for (const { open, close: j, marker, info: lang } of scanFences(doc)) {
+    for (const { open, close: j, last, marker, info: lang, marks } of scanFences(doc)) {
         // ```query is owned by queryBlock.ts, ```graph by graphBlock.ts,
         // ```live-graph by liveGraphBlock.ts, ```button by buttonBlock.ts,
         // ```mermaid and ```vega-lite by diagramBlock.ts, and ```draw
@@ -184,9 +186,10 @@ export function computeBlockRegions(note: Text, inColumn = false): BlockRegions 
         // them here so livePreview doesn't ALSO render them as code blocks (which would
         // collide with that block replace and leak the raw source).
         // Unclosed, none of them renders yet, so the fence reads as code until it closes.
-        // Each draws only a three-backtick fence.
+        // Each draws only a three-backtick fence, and none one behind a list marker.
         if (
             j <= doc.lines &&
+            !marks &&
             marker === '```' &&
             (lang === 'query' ||
                 lang === 'graph' ||
@@ -202,19 +205,20 @@ export function computeBlockRegions(note: Text, inColumn = false): BlockRegions 
         // the last line) the block runs to the end: markdown reads it so, and a
         // reply streaming a code block in would otherwise show its `# comments` as
         // headings until the closer arrives.
+        const end = Math.min(j - 1, last)
+        const body = end > open ? doc.sliceString(doc.line(open + 1).from, doc.line(end).to) : ''
+        const column = columnOf(marks)
         const block: CodeBlock = {
             open,
             close: j,
             lang,
-            body:
-                j - 1 > open
-                    ? doc.sliceString(doc.line(open + 1).from, doc.line(j - 1).to)
-                    : '',
+            body: marks ? body.split('\n').map(l => outdented(l, column)).join('\n') : body,
+            marks,
         }
         fenceLines.add(open)
         if (j <= doc.lines) fenceLines.add(j)
-        for (let k = open + 1; k < j; k++) codeLines.add(k)
-        for (let k = open; k <= Math.min(j, doc.lines); k++)
+        for (let k = open + 1; k <= end; k++) codeLines.add(k)
+        for (let k = open; k <= last; k++)
             codeBlockByLine.set(k, block)
     }
 

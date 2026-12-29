@@ -85,7 +85,7 @@ Closing the conversation is what erases it. A force-quit while a conversation is
 
 The composer is a small markdown editor: live preview, `[[wikilink]]`, `#tag` and `:emoji:` autocomplete, and bold and italic toggles, the same as a note. What you send is the raw markdown source.
 
-- Send and stop: `Enter` (or `Mod+Enter`) sends, `Shift+Enter` adds a newline, and `Escape` stops a streaming reply. `Up` and `Down` at the draft's first or last line recall earlier messages, like a shell.
+- Send and stop: `Enter` (or `Mod+Enter`) sends, `Shift+Enter` adds a newline, or the next item or line in a [list](../editor/markdown.md#continue-a-list-with-enter) or quote, and `Escape` stops a streaming reply. `Up` and `Down` at the draft's first or last line recall earlier messages, like a shell.
   In a list, `Tab` nests the item and `Shift+Tab` moves a nested one back out, and numbers follow as in a [note](../editor/markdown.md#nest-a-list-item-and-keep-its-numbers-right).
   Outside a nested list item, `Shift+Tab` (`chat-cycle-agent`) switches an opencode chat to its next agent, wrapping from the last back to the first; with one agent, or a backend without agents, it does nothing and focus stays in the composer. The last agent you picked is sent to the next chat.
   The keys are rebindable as `chat-send`, `chat-stop`, `chat-history-prev`, `chat-history-next` and `chat-cycle-agent` in [keybindings](../settings/keybindings.md).

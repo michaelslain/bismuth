@@ -77,7 +77,8 @@ describe('past chats an agent may be shown', () => {
         expect((await ask(WAIT))('garden')).toBe(false)
     })
 
-    test('a hidden note nobody can open clears no chat', async () => {
+    // root opens a note whatever its mode
+    test.skipIf(process.getuid?.() === 0)('a hidden note nobody can open clears no chat', async () => {
         const { vault, ask } = setup()
         chmodSync(join(vault, 'notes', 'merger.md'), 0)
         const deny = [{ rel: 'notes/merger.md', abs: join(vault, 'notes', 'merger.md') }]

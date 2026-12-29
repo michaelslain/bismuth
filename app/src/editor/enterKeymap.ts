@@ -1,6 +1,7 @@
 // app/src/editor/enterKeymap.ts
-// Enter handling for the note editor. Four bindings, in order:
-//   0. closeMathBlock (mathBlockTyping.ts) — after an opening `$$`, adds its closing `$$`.
+// Enter handling for the note editor: `enterLine` runs the first of these that applies.
+//   0. closeMathBlock (mathBlockTyping.ts) — after an opening `$$`, adds its closing `$$`, then
+//      continueItemCode — in code that opened on a list marker's line, keeps under the item.
 //   1. continueMarkupOutsideMath — continues list/blockquote markup, but ONLY when the
 //      caret is actually inside a list/blockquote (it returns false otherwise). The next
 //      bullet always opens on the very next line: see `continueMarkupTight`.
@@ -8,7 +9,7 @@
 //      parse tree doesn't nest it as an OrderedList, so the vanilla command declined.
 //   3. insertNewline — a PLAIN line break with no auto-indentation.
 //
-// The last binding deliberately replaces CodeMirror's default `insertNewlineAndIndent`
+// The last one deliberately replaces CodeMirror's default `insertNewlineAndIndent`
 // for the fall-through case. The markdown language's indentation service returns a
 // non-zero indent for some non-list contexts (notably right after a ``` code fence and
 // certain paragraph continuations), which leaked a stray leading space onto the new line
@@ -36,13 +37,15 @@ import {
     type Extension,
 } from '@codemirror/state'
 import { isInMathBlock } from './mathBlock'
+import { listItems } from './listItems'
 import { listNumbers } from './listNumbers'
+import { columnOf, fenceAt } from './fences'
 import { closeMathBlock, stepOntoMathCloser } from './mathBlockTyping'
 
 // An ordered-list line: indent, number, delimiter (`.` or `)`), gap, content.
-const ORDERED_ITEM = /^(\s*)(\d+)([.)])([ \t]+)(.*)$/
+const ORDERED_ITEM = /^(\s*)(\d+)([.)])([ \t]+|$)(.*)$/
 // A following line that is itself an ordered item (indent, number) for renumbering siblings.
-const ORDERED_PREFIX = /^(\s*)(\d+)[.)][ \t]/
+const ORDERED_PREFIX = /^(\s*)(\d+)[.)]([ \t]|$)/
 
 // Fallback Enter handler for numbered lists whose parse tree DOESN'T nest them as an
 // OrderedList — most reproducibly a `1.`/`2.` sublist indented under a wider parent marker
@@ -73,7 +76,10 @@ export const continueOrderedList: Command = ({ state, dispatch }) => {
     const line = state.doc.lineAt(pos)
     const m = ORDERED_ITEM.exec(line.text)
     if (!m) return false // not an ordered-list line → let the plain insertNewline handle it
-    const [, indent, numStr, delim, , content] = m
+    const [, indent, numStr, delim, gap, content] = m
+    // A line that is only a number is a list's empty item, or the end of a sentence (`1999.`).
+    const numbered = (n: number) => listItems(state.doc).some(it => it.line === n && it.number !== null)
+    if (!gap && !numbered(line.number)) return false
     // The caret must sit at/after the marker (`1.`), never before or inside the number.
     const markerEnd = line.from + indent.length + numStr.length + delim.length
     if (pos < markerEnd) return false
@@ -105,7 +111,7 @@ export const continueOrderedList: Command = ({ state, dispatch }) => {
     for (let n = line.number + 1; n <= state.doc.lines; n++) {
         const l = state.doc.line(n)
         const mm = ORDERED_PREFIX.exec(l.text)
-        if (!mm || mm[1] !== indent) break
+        if (!mm || mm[1] !== indent || (!mm[3] && !numbered(n))) break
         const from = l.from + mm[1].length
         changes.push({
             from,
@@ -196,15 +202,43 @@ const continueMarkupTight: StateCommand = ({ state, dispatch }) =>
         },
     })
 
+/** Enter in code that opened on a list marker's line: the new line stays under the item's text, since
+ *  one left of it would end the item and the code with it. */
+export const continueItemCode: StateCommand = ({ state, dispatch }) => {
+    const { main, ranges } = state.selection
+    if (ranges.length !== 1 || !main.empty) return false
+    const line = state.doc.lineAt(main.head)
+    const fence = fenceAt(state.doc, line.number)
+    if (!fence?.marks || line.number === fence.close) return false
+    const lead = line.number === fence.open ? fence.marks : /^[ \t]*/.exec(line.text)![0]
+    if (main.head < line.from + lead.length) return false
+    const own = line.number !== fence.open && line.text.trim()
+    const insert = state.lineBreak + (own ? lead : ' '.repeat(columnOf(fence.marks)))
+    dispatch(
+        state.update({
+            changes: { from: main.head, insert },
+            selection: EditorSelection.cursor(main.head + insert.length),
+            scrollIntoView: true,
+            userEvent: 'input',
+        }),
+    )
+    return true
+}
+
+/** What Enter does in a markdown editor: the first of these that applies. */
+export const enterLine: Command = view =>
+    closeMathBlock(view) ||
+    continueItemCode(view) ||
+    continueMarkupOutsideMath(view) ||
+    continueOrderedList(view) ||
+    insertNewline(view)
+
 export const enterKeymap: Extension = [
     listNumbers,
     Prec.high(stepOntoMathCloser),
     Prec.high(
         keymap.of([
-            { key: 'Enter', run: closeMathBlock },
-            { key: 'Enter', run: continueMarkupOutsideMath },
-            { key: 'Enter', run: continueOrderedList },
-            { key: 'Enter', run: insertNewline },
+            { key: 'Enter', run: enterLine },
             { key: 'Backspace', run: deleteMarkupBackward },
         ]),
     ),

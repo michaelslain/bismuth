@@ -1,6 +1,6 @@
 import { tempDir } from './helpers'
 import { test, expect, describe } from 'bun:test'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import {
     commandTier,
@@ -1126,7 +1126,8 @@ describe('second-pass bypasses (pure decideCliGate)', () => {
             `../${base}/Vault Hidden`,
             `/${root}/Vault Hidden`,
             `//${root}/Vault Hidden`,
-            'vault hidden',
+            // the same folder only on a disk that folds case
+            ...(existsSync(join(root, 'vault hidden')) ? ['vault hidden'] : []),
         ])
             expect(decideCliGate(['move', tok, 'Pub'], [], opts).allowed, tok).toBe(false)
         expect(decideCliGate(['move', 'open.md', `//${root}/Vault Hidden/o.md`], [], opts).allowed).toBe(false)

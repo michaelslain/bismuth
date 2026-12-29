@@ -11,7 +11,8 @@ import {
     type Extension,
     type Text,
 } from '@codemirror/state'
-import { listItems, type List, type ListItem } from './listItems'
+import { columnOf } from './fences'
+import { continuesText, listItems, quoteDepth, quoteMarks, type List, type ListItem } from './listItems'
 
 export type EditKind = {
     /** The person typed or deleted characters, so a marker that appears is the one they want. */
@@ -23,17 +24,49 @@ export type EditKind = {
     typing: boolean
 }
 
+/** A line that is only a number. */
+const BARE = /^[ \t>]*\d{1,9}[.)]$/
+
+/** The items before and after the edit. A bare number that was an item stays one, whatever is above it
+ *  now; one on a line being typed on is no item yet, as the next key can make it `3.5 km`. */
+function itemsOf(before: Text, after: Text, changes: ChangeSet, kind: EditKind) {
+    const typedOn = (doc: Text, side: 'A' | 'B') => {
+        const ends = new Set<number>()
+        if (kind.typing && kind.byHand)
+            changes.iterChangedRanges((fromA, _a, fromB) => {
+                const line = doc.lineAt(side === 'A' ? fromA : fromB)
+                if (BARE.test(line.text)) ends.add(line.to - 1)
+            })
+        return ends
+    }
+    const typedA = typedOn(before, 'A')
+    const typedB = typedOn(after, 'B')
+    const olds = typedA.size ? listItems(before, at => (typedA.has(at) ? false : undefined)) : listItems(before)
+    const stay = new Set<number>()
+    for (const old of olds) {
+        if (old.number === null) continue
+        const at = changes.mapPos(old.delimAt, 1, MapMode.TrackAfter)
+        if (at !== null && BARE.test(after.lineAt(at).text)) stay.add(at)
+    }
+    const items =
+        stay.size || kind.typing
+            ? // Typing makes no other line an item either: the ones below would count on from it.
+              listItems(after, at => (typedB.has(at) ? false : stay.has(at) || (kind.typing ? false : undefined)))
+            : listItems(after)
+    return { olds, items }
+}
+
 /** What the edit does to the numbers of the lists it changes, against the document after it. A list
  *  none of whose items came, went or moved is left as it is. */
 export function renumbered(before: Text, after: Text, changes: ChangeSet, kind: EditKind): ChangeSpec[] {
-    const items = listItems(after)
+    const { olds, items } = itemsOf(before, after, changes, kind)
     if (!items.some(it => it.number !== null)) return []
 
     // An item is the same one after the edit when its marker's last character is still there.
     const byDelim = new Map(items.map(it => [it.delimAt, it]))
     const was = new Map<ListItem, ListItem>()
     const kept = new Set<ListItem>()
-    for (const old of listItems(before)) {
+    for (const old of olds) {
         const at = changes.mapPos(old.delimAt, 1, MapMode.TrackAfter)
         const now = at === null ? undefined : byDelim.get(at)
         if (!now || (now.number === null) !== (old.number === null)) continue
@@ -116,6 +149,36 @@ export function renumbered(before: Text, after: Text, changes: ChangeSet, kind: 
     }
 
     const out: ChangeSpec[] = []
+    /** Spaces to add to a line, by where its text starts. */
+    const deeper = new Map<number, number>()
+    /** Keeps what is nested in `it` nested when its number takes more room than it did: the lines that
+     *  stood under its text and no longer reach it move along, with everything else under it. */
+    const nest = (it: ListItem, wider: number, grown: number) => {
+        const column = it.contentColumn + wider
+        const under: { at: number; column: number }[] = []
+        // The quote marks the item itself stands behind; more of them are a quote inside it.
+        const quote = new RegExp(`^(?: {0,3}>[ \\t]?){${quoteDepth(quoteMarks(after.line(it.line).text))}}`)
+        let blank = false
+        for (let n = it.line + 1; n <= after.lines; n++) {
+            const line = after.line(n)
+            const marks = quote.exec(line.text)?.[0]
+            if (marks === undefined) break
+            const rest = line.text.slice(marks.length)
+            const above = blank
+            blank = !rest.trim()
+            if (blank) continue
+            if (marks.length !== it.indentFrom - after.line(it.line).from) break
+            const space = /^[ \t]*/.exec(rest)![0]
+            if (columnOf(space) < column - grown) {
+                // Text at the margin right under the item still continues it.
+                if (!above && continuesText(rest)) continue
+                break
+            }
+            under.push({ at: line.from + marks.length + space.length, column: columnOf(space) })
+        }
+        if (!under.some(l => l.column < column)) return
+        for (const { at } of under) deeper.set(at, (deeper.get(at) ?? 0) + grown)
+    }
     for (const list of new Set(items.map(it => it.list))) {
         const first = list.items[0]!
         if (first.number === null) continue
@@ -123,17 +186,33 @@ export function renumbered(before: Text, after: Text, changes: ChangeSet, kind: 
         if (!list.items.some(it => was.has(it))) continue
         let previous = start(list)
         let counting = previous !== (was.get(first)?.number ?? null)
-        // `08`, `09`, `10`: the zeros in front follow the list.
+        // `08`, `09`, `10`: the zeros in front follow the list. `joins`: an item the edit put in, which
+        // is written the way the list is and not the way it came.
         let width = 0
-        const write = (it: ListItem, number: number) => {
+        const write = (it: ListItem, number: number, joins = false) => {
             previous = number
             const digits = after.sliceString(it.markerFrom, it.delimAt)
-            if (digits[0] === '0') width = digits.length
-            else if (digits.length < width) width = 0
-            if (number === it.number) return
-            out.push({ from: it.markerFrom, to: it.delimAt, insert: String(number).padStart(width, '0') })
+            const old = was.get(it)
+            const had = old && before.sliceString(old.markerFrom, old.delimAt)
+            // Enter writes numbers of its own, without zeros.
+            const style = kind.enter && had ? had : digits
+            if (style[0] === '0') width = style.length
+            else if (style.length < width && !joins) width = 0
+            const insert = number === it.number && !joins && style === digits ? digits : String(number).padStart(width, '0')
+            if (insert !== digits) out.push({ from: it.markerFrom, to: it.delimAt, insert })
+            // Enter in an item hands what is nested in it to the new one.
+            const from = old ? it : kind.enter ? it.list.items[it.index - 1] : undefined
+            const stood = from && was.get(from)
+            const room = stood ? stood.delimAt - stood.markerFrom : insert.length
+            if (insert.length > room) nest(it, insert.length - digits.length, insert.length - room)
         }
-        write(first, previous)
+        const counted = (it: ListItem) => !was.has(it) && !setByHand(it)
+        if (counted(first)) {
+            const next = list.items.find(it => was.has(it))!
+            const digits = after.sliceString(next.markerFrom, next.delimAt)
+            if (digits[0] === '0') width = digits.length
+        }
+        write(first, previous, counted(first) && width > 0)
         for (const it of list.items.slice(1)) {
             const above = list.items[it.index - 1]!
             const old = was.get(it)
@@ -153,15 +232,16 @@ export function renumbered(before: Text, after: Text, changes: ChangeSet, kind: 
                 was.has(above) && head(was.get(above)!) !== head(old)
             ) {
                 write(it, head(old).number!)
-            } else write(it, previous + 1)
+            } else write(it, previous + 1, !old)
         }
     }
+    for (const [from, spaces] of deeper) out.push({ from, insert: ' '.repeat(spaces) })
     return out
 }
 
 /** The part of a line that decides what list it belongs to: for an item everything up to its text. */
 function role(text: string): string {
-    const item = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+/.exec(text)
+    const item = /^[ \t>]*(?:[-+*][ \t]+|\d{1,9}[.)](?:[ \t]+|$))/.exec(text)
     if (item) return item[0] + (/^[-*_ \t]*$/.test(text) ? text : '')
     if (!text.trim()) return ''
     return /^[ \t]*[A-Za-z]/.test(text) ? /^[ \t]*/.exec(text)![0] + 'a' : text

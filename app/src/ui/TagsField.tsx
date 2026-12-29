@@ -52,7 +52,7 @@ import { buildSettingsKeymap } from '../editor/settingsKeymap'
 import { toCmKeys } from '../keybindings'
 import { settings } from '../settings'
 import FormControl from './FormControl'
-import { isDismissKey } from './widgetKeys'
+import { isConfirmKey, isDismissKey } from './widgetKeys'
 import {
     completionInsert,
     rankSuggestions,
@@ -235,6 +235,18 @@ const TagsField: Component<TagsFieldProps> = props => {
                         defaultKeymap: false, // completionNavKeymap below — see its doc comment
                         override: [source],
                     }),
+                    // The same Enter in the moment the list is still updating: completionNavKeymap would
+                    // hold it for the new list.
+                    Prec.highest(
+                        EditorView.domEventHandlers({
+                            keydown: (e, v) => {
+                                const before = v.state.sliceDoc(0, v.state.selection.main.head)
+                                if (!isConfirmKey(e) || tokenAtCaret(before).query !== '') return false
+                                v.contentDOM.blur()
+                                return true
+                            },
+                        }),
+                    ),
                     // Enter, BEFORE completionNavKeymap at the same precedence (so it is asked first):
                     // with a value half-typed and suggestions open, Enter takes the highlighted one,
                     // like the note editor; with nothing typed (the list that opens on focus, or

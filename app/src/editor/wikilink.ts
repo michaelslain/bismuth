@@ -3,6 +3,7 @@
 // these run under `bun test` without a browser environment.
 import { previewKind } from '../preview/previewKind'
 import { matchTriggerPrefix } from './prefixMatch'
+import { fenceReader } from './fences'
 import { pickByBase } from '../../../core/src/linkTarget'
 import { isBasePath } from '../../../core/src/bases/baseFile'
 import { pickRefPath } from '../../../core/src/bases/sourceSpec'
@@ -83,16 +84,9 @@ function normalizeHeading(s: string): string {
 }
 
 // Hoisted: these run per-line from the heading scanners below, which are called from
-// hot editor passes (autocomplete, live preview). Both are used via .test()/.exec()
+// hot editor passes (autocomplete, live preview). It is used via .exec()
 // without the `g` flag, so there's no lastIndex state to worry about across calls.
-const FENCE_RE = /^\s*(```|~~~)/
 const HEADING_LINE_RE = /^(#{1,6})\s+(.+?)\s*#*\s*$/
-
-// True for a fence opener/closer line (``` or ~~~, any indent). Toggling on these lets the
-// heading scanners skip `#` lines that are really code, mirroring core's stripCode masking.
-function isFence(line: string): boolean {
-    return FENCE_RE.test(line)
-}
 
 // ATX heading line → its level + trimmed display text (closing `#`s stripped), else null.
 function parseHeadingLine(line: string): HeadingItem | null {
@@ -117,14 +111,10 @@ function bodyStartLine(lines: string[]): number {
 export function parseHeadings(md: string): HeadingItem[] {
     const lines = md.split('\n')
     const out: HeadingItem[] = []
-    let inFence = false
+    const fence = fenceReader()
     for (let i = bodyStartLine(lines); i < lines.length; i++) {
         const line = lines[i]
-        if (isFence(line)) {
-            inFence = !inFence
-            continue
-        }
-        if (inFence) continue
+        if (fence(line)) continue
         const h = parseHeadingLine(line)
         if (h) out.push(h)
     }
@@ -136,14 +126,10 @@ export function parseHeadings(md: string): HeadingItem[] {
 // none match — the caller then leaves the scroll position alone rather than jumping somewhere wrong.
 export function findHeadingLineIndex(lines: string[], heading: string): number {
     const want = normalizeHeading(heading)
-    let inFence = false
+    const fence = fenceReader()
     for (let i = bodyStartLine(lines); i < lines.length; i++) {
         const line = lines[i]
-        if (isFence(line)) {
-            inFence = !inFence
-            continue
-        }
-        if (inFence) continue
+        if (fence(line)) continue
         const h = parseHeadingLine(line)
         if (h && normalizeHeading(h.text) === want) return i
     }

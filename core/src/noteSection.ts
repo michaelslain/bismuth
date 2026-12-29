@@ -2,9 +2,9 @@
 // `![[Note#Heading]]` shows that heading and everything under it, `![[Note#^id]]` the one
 // paragraph, list item or block marked `^id`. Pure: no I/O, no framework imports.
 
+import { codeFenceMask } from './codeFences'
 import { findColumns, type ColumnsBlock } from './noteColumns'
 
-const FENCE_RE = /^\s*(```|~~~)/
 const HEADING_RE = /^(#{1,6})\s+(.+?)\s*#*\s*$/
 const LIST_ITEM_RE = /^(\s*)(?:[-*+]|\d+[.)])\s/
 /** A block id at the end of a line: after a space (` ^id`), straight after an embed or link
@@ -14,21 +14,6 @@ const BLOCK_ID_TAIL = /(?:^|(?<=[\s\])]))\^([A-Za-z0-9-]+)\s*$/
 /** A heading's text as anchors compare it: whatever the case and spacing. */
 export function headingName(s: string): string {
     return s.trim().replace(/\s+/g, ' ').toLowerCase()
-}
-
-/** Per line: true when it is inside a fenced code block (fence lines included). */
-function fenceMask(lines: string[]): boolean[] {
-    const mask: boolean[] = []
-    let open = false
-    for (const line of lines) {
-        if (FENCE_RE.test(line)) {
-            mask.push(true)
-            open = !open
-            continue
-        }
-        mask.push(open)
-    }
-    return mask
 }
 
 function indentOf(line: string): number {
@@ -132,7 +117,7 @@ function blockRange(lines: string[], code: boolean[], id: string): LineRange | n
 /** Where the block marked `^id` sits in `lines` (a whole note, frontmatter included is fine):
  *  its 0-based line range `[from, to)`, or null. A `[[Note#^id]]` link opens the note there. */
 export function findBlockLines(lines: string[], id: string): { from: number; to: number } | null {
-    return blockRange(lines, fenceMask(lines), id.replace(/^\^/, ''))
+    return blockRange(lines, codeFenceMask(lines), id.replace(/^\^/, ''))
 }
 
 /** Drop block ids from markdown: a trailing ` ^id` on a line, and a line that is only `^id`.
@@ -140,7 +125,7 @@ export function findBlockLines(lines: string[], id: string): { from: number; to:
 export function stripBlockIds(md: string): string {
     if (md.indexOf('^') === -1) return md
     const lines = md.split('\n')
-    const code = fenceMask(lines)
+    const code = codeFenceMask(lines)
     const out: string[] = []
     lines.forEach((line, i) => {
         if (code[i] || !BLOCK_ID_TAIL.test(line)) return out.push(line)
@@ -152,7 +137,7 @@ export function stripBlockIds(md: string): string {
 
 /** The line range of the section or block `anchor` names, in lines that hold no frontmatter. */
 function anchorRange(lines: string[], anchor: string): LineRange | null {
-    const code = fenceMask(lines)
+    const code = codeFenceMask(lines)
     const a = anchor.trim()
     return a.startsWith('^') ? blockRange(lines, code, a.slice(1)) : headingRange(lines, code, a)
 }
@@ -182,7 +167,7 @@ export function findSectionLines(lines: string[], anchor: string): { from: numbe
 export function allSections(lines: string[]): { from: number; to: number; level: number; name: string }[] {
     const skip = frontmatterLines(lines)
     const body = lines.slice(skip)
-    const code = fenceMask(body)
+    const code = codeFenceMask(body)
     const top = findColumns(body)
     return body.flatMap((line, i) => {
         const h = code[i] ? null : HEADING_RE.exec(line)

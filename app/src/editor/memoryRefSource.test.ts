@@ -253,4 +253,94 @@ describe('Enter with the `~` picker', () => {
         expect(view.state.doc.toString()).toBe('front\n~cron-run-preference')
         view.destroy()
     })
+
+    /** Types `text` at the caret, which leaves the open list updating for 100 ms. */
+    function type(view: Awaited<ReturnType<typeof mount>>, text: string) {
+        const at = view.state.selection.main.head
+        view.dispatch({
+            changes: { from: at, insert: text },
+            selection: { anchor: at + text.length },
+            userEvent: 'input.type',
+        })
+    }
+    const settle = () => new Promise(r => setTimeout(r, 400))
+
+    test('Enter while the list is still updating takes the row of the new list', async () => {
+        const view = await mount('~')
+        type(view, 'p')
+        await openPickerAndWait(view)
+        type(view, 'u')
+        expect(completionStatus(view.state)).toBe('pending')
+        pressEnter(view)
+        expect(view.state.doc.toString()).toBe('~pu')
+        await settle()
+        expect(view.state.doc.toString()).toBe('~push-after-commit')
+        view.destroy()
+    })
+
+    test('an edit after that Enter calls it off', async () => {
+        const view = await mount('~')
+        type(view, 'p')
+        await openPickerAndWait(view)
+        type(view, 'u')
+        pressEnter(view)
+        type(view, 's')
+        await settle()
+        expect(view.state.doc.toString()).toBe('~pus')
+        view.destroy()
+    })
+
+    test('a click during the wait leaves what was typed where the caret was', async () => {
+        const view = await mount('hello\n~')
+        type(view, 'p')
+        await openPickerAndWait(view)
+        type(view, 'u')
+        pressEnter(view)
+        for (const key of ['x', 'y'])
+            view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+        view.dispatch({ selection: { anchor: 0 } })
+        await settle()
+        expect(view.state.doc.toString()).toBe('hello\n~puxy')
+        expect(view.state.selection.main.head).toBe(0)
+        view.destroy()
+    })
+
+    test('a second Enter after more typing is a line of its own', async () => {
+        const view = await mount('~')
+        view.focus()
+        type(view, 'p')
+        await openPickerAndWait(view)
+        type(view, 'u')
+        pressEnter(view)
+        for (const key of [' ', 'x', 'Enter', 'y'])
+            view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+        await settle()
+        expect(view.state.doc.toString()).toBe('~push-after-commit x\ny')
+        view.destroy()
+    })
+
+    test('characters typed after that Enter follow the row it takes', async () => {
+        const view = await mount('~')
+        type(view, 'p')
+        await openPickerAndWait(view)
+        type(view, 'u')
+        pressEnter(view)
+        for (const key of [' ', 'Shift', 'N', 'o'])
+            view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+        await settle()
+        expect(view.state.doc.toString()).toBe('~push-after-commit No')
+        view.destroy()
+    })
+
+    test('Enter is a newline when the new list turns out empty', async () => {
+        const view = await mount('~')
+        type(view, 'p')
+        await openPickerAndWait(view)
+        view.focus()
+        type(view, 'zzq')
+        pressEnter(view)
+        await settle()
+        expect(view.state.doc.toString()).toBe('~pzzq\n')
+        view.destroy()
+    })
 })

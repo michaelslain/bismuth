@@ -26,6 +26,8 @@ Typing a trigger such as `[[`, `#`, `/` or `:` in a note opens a popup of comple
 
 Press `Tab` or `Enter` to accept the highlighted option and `Escape` to dismiss the popup. `Tab` is the `accept-completion` keybinding and `Ctrl+Space` (or `Mod+Shift+Space`, which avoids the macOS input-source switcher) is `open-completion`; both are rebindable in `.settings`. `Enter` accepting is fixed. See [Keybindings](../settings/keybindings.md).
 
+Either key pressed while the list is still narrowing to what you typed waits for the new list and takes its first row; what you type meanwhile follows it. When nothing is left in the list, the key does what it does without a popup.
+
 Every source stays silent unless its own trigger matches, so popups rarely overlap. Where triggers could collide, the sources yield to each other: wikilinks give way to heading completion once the link contains a `#` after a real note, and emoji stays quiet inside an open `[[`.
 
 ## Complete wikilinks and headings

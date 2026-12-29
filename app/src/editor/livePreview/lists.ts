@@ -168,6 +168,51 @@ export function pushBulletLine(
     return true
 }
 
+class FenceNumberWidget extends WidgetType {
+    constructor(private readonly marker: string) {
+        super()
+    }
+
+    eq(other: FenceNumberWidget): boolean {
+        return other.marker === this.marker
+    }
+
+    toDOM(): HTMLElement {
+        const span = document.createElement('span')
+        span.className = 'cm-fence-number'
+        // The characters it stands for: the row is mono, one ch each.
+        span.style.width = `${this.marker.length}ch`
+        const number = document.createElement('span')
+        number.textContent = this.marker
+        span.append(number)
+        return span
+    }
+
+    ignoreEvent(): boolean {
+        return true
+    }
+}
+
+/** The markers in front of a code fence that opens on an item's own line. The row is the code
+ *  block's, so they keep their place in its characters, over the code under them. */
+export function pushFenceMarks(
+    deco: Range<Decoration>[],
+    state: EditorState,
+    line: Line,
+    marks: string,
+) {
+    for (const m of marks.matchAll(/([-*+])|\d+[.)]/g)) {
+        const from = line.from + m.index
+        deco.push(
+            m[1]
+                ? Decoration.replace({
+                      widget: new BulletWidget(listDepth(state, from, /^[ \t]*/.exec(marks)![0])),
+                  }).range(from, from + 1)
+                : Decoration.replace({ widget: new FenceNumberWidget(m[0]) }).range(from, from + m[0].length),
+        )
+    }
+}
+
 // ---- ordered list lines (1. / 2) / etc.) ----
 // Mirror the bullet treatment so numbers share the same hanging gutter + text
 // alignment; the number stays visible (no glyph swap). Task and bullet lines were

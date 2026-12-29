@@ -12,18 +12,140 @@ import {
     closeCompletion,
     moveCompletionSelection,
     acceptCompletion,
+    completionStatus,
     type Completion,
 } from '@codemirror/autocomplete'
 import { Prec, type Extension } from '@codemirror/state'
-import { EditorView, keymap } from '@codemirror/view'
+import { EditorView, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 import { completionIcon } from '../ui/popover/iconMap'
 import { createPopoverIcon } from '../ui/popover/rowDom'
+import { matchesKeybinding } from '../keybindings'
+import { settings } from '../settings'
 
 /** A completion that overrides its row glyph with a specific icon NAME
  *  (instead of deriving it from `type`). Used for icon-name suggestions (each row
  *  shows its own icon) and path suggestions (Folder vs File). `iconName` is read
  *  by the render hook below; CM ignores unknown fields. */
 export type IconedCompletion = Completion & { iconName?: string }
+
+/** Whether the completion popup is on screen, the moment after a key in which its list is still
+ *  updating included. `completionStatus` says "pending" then, and also after any typing that opens
+ *  none. The popup is what sets this attribute (@codemirror/autocomplete, `makeAttrs`). */
+export const completionShown = (view: EditorView): boolean =>
+    completionStatus(view.state) !== null &&
+    view.contentDOM.getAttribute('aria-haspopup') === 'listbox'
+
+const completionUpdating = (view: EditorView): boolean =>
+    completionShown(view) && completionStatus(view.state) === 'pending'
+
+const MODIFIERS = ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']
+const MOVES = ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp']
+
+/** The keys of a popup whose list is updating (100 ms after a letter, longer when a note has to be
+ *  read). The one that takes a row waits for the new list and takes its highlighted row; when that list is
+ *  empty the popup closes, and the key does what it does without one. Characters typed meanwhile are
+ *  put in after that. Any other key or edit ends the wait. A key that moves through the rows does
+ *  nothing until they are there. */
+const updatingPopupKeys = ViewPlugin.fromClass(
+    class {
+        waiting: KeyboardEvent | null = null
+        /** What was pressed during the wait, and where the caret was. */
+        held: (string | KeyboardEvent)[] = []
+        at = 0
+        gone = false
+        constructor(readonly view: EditorView) {}
+
+        update(u: ViewUpdate) {
+            const key = this.waiting
+            if (!key) return
+            this.at = u.changes.mapPos(this.at, 1)
+            const over = u.docChanged || u.selectionSet
+            if (!over && completionStatus(u.state) === 'pending') return
+            this.waiting = null
+            // An update cannot start another.
+            queueMicrotask(() => {
+                if (this.gone) return
+                if (over) return this.putHeld(this.at)
+                if (completionShown(this.view)) acceptCompletion(this.view)
+                else if (this.view.hasFocus) this.view.contentDOM.dispatchEvent(again(key))
+                this.putHeld(this.view.state.selection.main.head)
+            })
+        }
+
+        /** Ends the wait and leaves what was typed in it. */
+        stop() {
+            if (!this.waiting) return
+            this.waiting = null
+            this.putHeld(this.view.state.selection.main.head)
+        }
+
+        /** Text goes in at `at`, and takes the caret along when that is where it stands. */
+        putHeld(at: number) {
+            // A held Enter can start a wait of its own: what follows it stays held.
+            while (this.held.length && !this.waiting) {
+                const next = this.held.shift()!
+                const { main } = this.view.state.selection
+                if (typeof next !== 'string') {
+                    if (this.view.hasFocus) this.view.contentDOM.dispatchEvent(again(next))
+                    at = this.view.state.selection.main.head
+                    continue
+                }
+                const here = main.empty && main.head === at
+                this.view.dispatch({
+                    changes: { from: at, insert: next },
+                    selection: here ? { anchor: at + next.length } : undefined,
+                    userEvent: 'input.type',
+                    scrollIntoView: here,
+                })
+                at += next.length
+            }
+        }
+
+        destroy() {
+            this.gone = true
+            this.waiting = null
+        }
+    },
+    {
+        eventHandlers: {
+            keydown(e, view) {
+                const plain = !e.altKey && !e.ctrlKey && !e.metaKey
+                if (this.waiting) {
+                    if (MODIFIERS.includes(e.key)) return false
+                    // The key once more, or a finger that stayed on it.
+                    if (e.key === this.waiting.key && (e.repeat || (!this.held.length && plain && !e.shiftKey)))
+                        return true
+                    if (plain && !e.isComposing && (e.key.length === 1 || e.key === 'Enter')) {
+                        this.held.push(e.key === 'Enter' ? e : e.key)
+                        return true
+                    }
+                    this.stop()
+                }
+                if (e.shiftKey || !plain) return false
+                if (!completionUpdating(view)) return false
+                if (MOVES.includes(e.key)) return true
+                if (e.key !== 'Enter' && !matchesKeybinding(e, settings.keybindings['accept-completion']))
+                    return false
+                this.waiting = e
+                this.at = view.state.selection.main.head
+                return true
+            },
+        },
+    },
+)
+
+/** For a key that acts on the whole text while a popup may be holding keys: puts those in first. */
+export const releaseHeldKeys = (view: EditorView): void => view.plugin(updatingPopupKeys)?.stop()
+
+const again = (e: KeyboardEvent) =>
+    new KeyboardEvent('keydown', {
+        key: e.key,
+        code: e.code,
+        keyCode: e.keyCode,
+        shiftKey: e.shiftKey,
+        bubbles: true,
+        cancelable: true,
+    })
 
 // The completion popup's SPATIAL navigation contract — Escape/ArrowUp/ArrowDown/PageUp/PageDown/
 // Enter — reproduced here because every `autocompletion({...})` call site now passes
@@ -35,16 +157,20 @@ export type IconedCompletion = Completion & { iconName?: string }
 // exactly like arrow-key navigation in any other menu. At `Prec.highest` to sit where CodeMirror's
 // own (now-disabled) completionKeymap used to. Spread into every `autocompletion()` call site
 // alongside `completionDisplayConfig`.
-export const completionNavKeymap: Extension = Prec.highest(
-    keymap.of([
-        { key: 'Escape', run: closeCompletion },
-        { key: 'ArrowDown', run: moveCompletionSelection(true) },
-        { key: 'ArrowUp', run: moveCompletionSelection(false) },
-        { key: 'PageDown', run: moveCompletionSelection(true, 'page') },
-        { key: 'PageUp', run: moveCompletionSelection(false, 'page') },
-        { key: 'Enter', run: acceptCompletion },
-    ]),
-)
+export const completionNavKeymap: Extension = [
+    // Ahead of the keymap, which finds no row to move to or take while the list is updating.
+    Prec.highest(updatingPopupKeys),
+    Prec.highest(
+        keymap.of([
+            { key: 'Escape', run: closeCompletion },
+            { key: 'ArrowDown', run: moveCompletionSelection(true) },
+            { key: 'ArrowUp', run: moveCompletionSelection(false) },
+            { key: 'PageDown', run: moveCompletionSelection(true, 'page') },
+            { key: 'PageUp', run: moveCompletionSelection(false, 'page') },
+            { key: 'Enter', run: acceptCompletion },
+        ]),
+    ),
+]
 
 export const completionDisplayConfig = {
     icons: false as const,

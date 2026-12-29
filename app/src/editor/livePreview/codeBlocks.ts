@@ -11,7 +11,7 @@ import { render } from 'solid-js/web'
 import CodeHeader from '../../ui/CodeHeader'
 import { numberedLine } from '../codeLineNumbers'
 import { type CodeBlock } from '../blockRegions'
-import { scanFences } from '../fences'
+import { columnOf, fenceAt } from '../fences'
 import { FM_KEY_RE, YAML_LANGS } from './patterns'
 import {
     blockBottomRule,
@@ -26,12 +26,14 @@ class CodeHeaderWidget extends WidgetType {
     constructor(
         private readonly lang: string,
         private readonly body: string,
+        /** The list markers it stands behind on its line. */
+        private readonly marks: string,
     ) {
         super()
     }
 
     eq(other: CodeHeaderWidget): boolean {
-        return other.lang === this.lang && other.body === this.body
+        return other.lang === this.lang && other.body === this.body && other.marks === this.marks
     }
 
     toDOM(): HTMLElement {
@@ -39,6 +41,8 @@ class CodeHeaderWidget extends WidgetType {
             __dispose?: () => void
         }
         wrap.className = 'cm-code-headerwrap'
+        // The row is mono: the markers take one ch a column.
+        if (this.marks) wrap.style.width = `calc(100% - ${columnOf(this.marks)}ch)`
         wrap.__dispose = render(
             () => CodeHeader({ lang: this.lang, body: this.body }),
             wrap,
@@ -64,15 +68,12 @@ export const setActiveCodeEffect = StateEffect.define<number | null>()
 
 /** Find the fenced code block containing `lineNumber`, or null. Runs on EVERY transaction,
  *  plain caret moves included, so the scan is memoized by doc (editor/fences.ts). An unclosed
- *  fence runs to the end of the document (computeBlockRegions' CodeBlock). */
+ *  fence runs to the end of the document or its list item (computeBlockRegions' CodeBlock). */
 export function findCodeBlock(
     state: EditorState,
     lineNumber: number,
 ): { open: number; close: number } | null {
-    for (const b of scanFences(state.doc)) {
-        if (lineNumber >= b.open && lineNumber <= b.close) return b
-    }
-    return null
+    return fenceAt(state.doc, lineNumber) ?? null
 }
 
 export const activeCodeField = StateField.define<number | null>({
@@ -112,15 +113,18 @@ export function pushCodeBlockLine(
     const isClose = line.number === codeBlock.close
     if (isOpen) {
         // Opening fence: top grey band always; header widget when rendered, raw ``` when revealed.
+        // One behind a list marker keeps the marker, which the caller draws.
         deco.push(blockTopRule.range(line.from))
-        if (!revealed && line.to > line.from) {
+        const from = line.from + codeBlock.marks.length
+        if (!revealed && line.to > from) {
             deco.push(
                 Decoration.replace({
                     widget: new CodeHeaderWidget(
                         codeBlock.lang,
                         codeBlock.body,
+                        codeBlock.marks,
                     ),
-                }).range(line.from, line.to),
+                }).range(from, line.to),
             )
         }
     } else if (isClose) {
