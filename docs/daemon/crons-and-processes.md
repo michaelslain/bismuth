@@ -361,7 +361,7 @@ Each vault has one recursive `fs.watch` (`daemon/src/daemon/fileWatch.ts`), neve
 - `planFacts` (`core/src/planFacts.ts`) gives each file a print: a hash of its dated open tasks, a base's own task rows among them, and of its events. Files denied to the daemon are not read. A block of `bismuth calendar plan` that stands where the plan put it is left out, and one the calendar lacks is named.
 - `.daemon/state/cron-seen.json` holds, per cron file, the prints its last run started from. `factsDiffer` compares the prints without their paths, so a rename is no difference.
 - `noteChanges` prints the files of a batch again and starts the `settle` timer over when a print changed. A batch with a folder, or with `.settings`, prints the whole vault. The first look at a cron only saves the prints.
-- When the timer ends, `fireReactingCron` prints the vault once more and fires with the reason `change`, unless nothing differs or the cron is running.
+- When the timer ends, `fireReactingCron` prints the vault once more and fires with the reason `change`, unless nothing differs, the cron is running, or `afterRun` called the wait off meanwhile (`takeDue`).
 - `beforeRun` saves the prints right before the session. `afterRun` takes over the files that the [run's record](run-changes.md#how-it-works) lists as its own, and starts the timer when anything else differs (`settleAfterRun`). After a failed run it puts the earlier prints back, but for what the run itself wrote, and starts the timer only for what changed during it.
 - The same comparison runs when the watcher starts and when a cron file is added or edited. `forgetRemoved` drops the saved prints of a cron that has no file, and `withoutHidden` those of a note that is hidden from the daemon.
 

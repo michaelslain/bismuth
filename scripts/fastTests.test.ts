@@ -2,8 +2,8 @@
 import { describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { gitCommonDir, CORES_PER_WORKER, LOAD_TARGET, MIN_SHARE_WORKERS } from './testLock'
+import { join } from 'node:path'
+import { CORES_PER_WORKER, LOAD_TARGET, MIN_SHARE_WORKERS } from './testLock'
 import {
     fitWorkers,
     isLanding,
@@ -122,11 +122,31 @@ describe('testWorkers', () => {
     })
 })
 
-test('only a tree check in the main checkout is a landing', () => {
-    const main = dirname(gitCommonDir(import.meta.dir))
-    expect(isLanding('gate:tree', main)).toBe(true)
-    expect(isLanding('gate:tree --full', main)).toBe(true)
-    expect(isLanding('gate', main)).toBe(false)
+test('only a tree check in the main checkout or the landing worktree is a landing', () => {
+    const main = mkdtempSync(join(tmpdir(), 'bismuth-landing-'))
+    const git = (...args: string[]) => {
+        const r = Bun.spawnSync(['git', '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], {
+            cwd: main,
+            // a commit hook's own GIT_DIR would point these at this repo
+            env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))),
+        })
+        if (r.exitCode !== 0) throw new Error(r.stderr.toString())
+    }
+    git('init', '-q')
+    git('commit', '-q', '--allow-empty', '-m', 'init')
+    const worktree = (name: string) => {
+        const dir = join(main, '.claude/worktrees', name)
+        git('worktree', 'add', '-q', '--detach', dir)
+        return dir
+    }
+    const landing = worktree('landing')
+    for (const dir of [main, landing]) {
+        expect(isLanding('gate:tree', dir)).toBe(true)
+        expect(isLanding('gate:tree --full', dir)).toBe(true)
+        expect(isLanding('gate', dir)).toBe(false)
+    }
+    expect(isLanding('gate:tree', worktree('ticket'))).toBe(false)
+    mkdirSync(join(main, 'scripts'))
     expect(isLanding('gate:tree', join(main, 'scripts'))).toBe(false)
 })
 

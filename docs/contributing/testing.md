@@ -151,7 +151,7 @@ bun run gate:tree --no-cache        # ignore and do not write pass records
 
 When `HEAD`'s tree already passed, it prints `already passed` and runs nothing.
 When `HEAD` is a merge commit and both parents' trees passed, it runs only the tests that both sides' diffs select, and the typecheck only when both sides changed code: a test that one side's diff alone reaches sees the same files as on the other parent, where it passed. A merge of a branch whose commits passed their own gates therefore runs the always-run tests and the tests both sides touch.
-Otherwise, when the base passed, it runs only the tests the diff from the base selects; with no passed base it runs every test.
+Otherwise, when the base passed, it runs only the tests the diff from the base selects. A base with no pass of its own, such as a merge that landed after its one failing test passed alone, is stood in for by the newest commit on its first-parent line that passed. With no passed commit there either, it runs every test.
 With `--full` on a clean tree that already passed the fast tier, it runs only the slow suites in the selection and no typecheck, since everything else already passed on those exact files.
 The pre-commit gate (`bun run gate`) checks nothing on a merged tip with nothing staged, so a merge uses `gate:tree`.
 
@@ -163,17 +163,18 @@ The cores in use are the greater of two readings: the cores busy now (from the C
 When the phase starts it takes only the workers that fit in the cores left free, so the runs together keep the cores in use at or under the machine's core count: past it, tests finish no faster.
 Its watcher and slow phases hold the lock alone, because watcher tests time out when other suites churn files beside them; the run keeps its place in line when it asks for the lock whole.
 A run that needs the lock whole holds back every run that asked after it, so a stream of sharing runs never keeps it waiting.
-Runs take the lock in the order they asked for it, with two exceptions: a merge check or push in the main checkout goes ahead of every run that asked up to an hour before it, since every ticket waits for it, and a run with only seconds of work goes ahead of every longer run that asked up to 15 minutes before it.
+Runs take the lock in the order they asked for it, with two exceptions: a push from the main checkout, or a merge check there or in the landing worktree (`.claude/worktrees/landing`), goes ahead of every run that asked up to an hour before it, since every ticket waits for it, and a run with only seconds of work goes ahead of every longer run that asked up to 15 minutes before it.
 Tests in the parallel phase get 30 seconds each instead of Bun's 5, because a healthy test can take longer than 5 on a machine other work is using.
 A run is short when the last recorded durations of its test files put it at 15 seconds or less; a file with no recorded duration, a watcher or slow suite among them, makes it long.
 A run whose typecheck has already failed leaves the line at once instead of waiting for its turn.
 While waiting, the gate prints `[test lock] waiting`, the holder's owner line and how many runs are ahead, every 30 seconds.
 
-A run still going after 15 minutes is stuck: it is stopped, fails, and frees the lock for the next run.
+A run in which no test has finished for 10 minutes (16 in the slow suites) is stuck: it is stopped, fails, and frees the lock for the next run.
+A run whose tests keep finishing is left to end by itself, however long the machine makes it take.
 Only time the machine is awake counts, so closing the laptop does not fail a healthy run.
 The failure ends with a `[test run hung]` line naming a log with the run's processes, a stack sample of the busiest one and the output so far.
 Nothing reruns it for you.
-On a machine where a healthy run needs longer, set `BISMUTH_TEST_HANG_MINUTES`.
+On a machine where a single healthy test needs longer, set `BISMUTH_TEST_HANG_MINUTES`.
 
 The lock is the directory `.claude/coord/test.lock` in the main checkout, shared by every worktree; its `owner` file names the holder and, as `at=`, when it took the lock in epoch milliseconds.
 Every run writes `test.lock.waiting/<pid>` beside it before it tries the lock, and removes it once it takes the lock or exits (a killed run's file is removed by the next run to look); the `at=` in those files is the order of the line: when the run asked, in epoch milliseconds, less an hour for a landing and 15 minutes for a short run.
@@ -476,7 +477,7 @@ Path literals and paths built from `import.meta.dir` are read from the file with
 The parallel phase passes `--timings` with the per-file durations of earlier runs (`.git/bismuth-gate/timings.json`, refreshed by `--update-timings`), so Bun starts the slowest files first.
 A selection is passed as `./`-prefixed paths, because a bare path is a substring match.
 `scripts/passCache.ts` reads and writes the pass records (`isGreen`, `recordPass`), and `scripts/testLock.ts` holds the test lock (`acquireTestLock`; `hasRoom` decides whether one more run may share it, `reservations` reads what its members reserved). `scripts/testLockReplay.ts` replays the history (`replay`).
-`runPhases` in `scripts/fastTests.ts` gives each run the deadline `HANG_MS` from `scripts/testHang.ts`, which counts awake time (`awakeDeadline`), saves the log under `.git/bismuth-gate/hangs/`, and kills only the stuck run's own process tree (`stopHungRun`).
+The preload `core/test/setup.ts` adds a byte to the file `BISMUTH_TEST_BEAT` names whenever a test finishes, and `runPhases` in `scripts/fastTests.ts` stops a phase whose file has not grown for `HANG_MS` or, in the slow suites, `SLOW_HANG_MS` (`scripts/testHang.ts`), which counts awake time (`awakeDeadline`), saves the log under `.git/bismuth-gate/hangs/`, and kills only the stuck run's own process tree (`stopHungRun`).
 
 The CLI end-to-end suite is split across `cli/test/cli*.test.ts`, which share `cli/test/cliHarness.ts`, because Bun runs files in parallel but the tests inside one file one at a time.
 

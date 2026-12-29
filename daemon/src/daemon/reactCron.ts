@@ -39,6 +39,10 @@ type Watch = {
     /** The prints as they are now, kept up with every burst. */
     live?: PlanFacts
     timer?: ReturnType<typeof setTimeout>
+    /** The wait has ended and nothing has been decided about it yet. */
+    due?: boolean
+    /** From `beforeRun` until `afterRun` has looked: what changes meanwhile is left to `afterRun`. */
+    running?: boolean
     /** The last run may have caused what is left to look at, so one more run settles it. */
     followUp?: boolean
 }
@@ -139,14 +143,22 @@ export function stopReacting(ctx?: VaultContext): void {
     else vaults.clear()
 }
 
+/** Call the wait off, one that has just ended and is about to be looked at included. */
+function disarm(w: Watch): void {
+    clearTimeout(w.timer)
+    w.timer = undefined
+    w.due = false
+}
+
 /** Start the wait, or start it over. */
 function arm(ctx: VaultContext, job: ReactJob): void {
     const run = vaults.get(ctx.root)
     if (!run) return
     const w = watchOf(keyOf(ctx, job))
-    clearTimeout(w.timer)
+    disarm(w)
     w.timer = setTimeout(() => {
         w.timer = undefined
+        w.due = true
         void run(job.file).catch(err => console.error(`[cron:${ctx.name}] "${job.file}" change not looked at:`, err))
     }, job.settle * reactSeams.secondMs)
 }
@@ -182,15 +194,20 @@ export function noteChanges(ctx: VaultContext, job: ReactJob, paths?: string[]):
         if (!seen) return saveSeen(ctx, job, w.live)
         if (!factsDiffer(w.live, seen)) {
             // put back as it was: nothing is left to look at
-            clearTimeout(w.timer)
-            w.timer = undefined
+            disarm(w)
         } else if (!was || factsDiffer(w.live, was) || (!touched && !w.timer)) arm(ctx, job)
     })
 }
 
-/** Whether a task or an event is other than when the cron's last run started. */
-export function hasChanges(ctx: VaultContext, job: ReactJob): Promise<boolean> {
-    return inTurn(keyOf(ctx, job), async () => {
+/** Whether the wait that ended is to start a run: a task or an event is other than when the cron's last run started.
+ *  Not while a run, or the look at what it left, is under way, nor when that look called the wait off: a wait that the
+ *  run's own edits started can end between the run and the look, where the prints still differ. */
+export function takeDue(ctx: VaultContext, job: ReactJob): Promise<boolean> {
+    const key = keyOf(ctx, job)
+    return inTurn(key, async () => {
+        const w = watchOf(key)
+        if (!w.due || w.running) return false
+        w.due = false
         const seen = await seenBy(ctx, job)
         return !!seen && factsDiffer(await scan(ctx, job), seen)
     })
@@ -208,7 +225,9 @@ export function beforeRun(ctx: VaultContext, job: ReactJob): Promise<RunStart | 
             const before = await seenBy(ctx, job)
             const facts = await scan(ctx, job)
             await saveSeen(ctx, job, facts)
-            watchOf(keyOf(ctx, job)).live = facts
+            const w = watchOf(keyOf(ctx, job))
+            w.live = facts
+            w.running = true
             return { facts, before }
         } catch (err) {
             console.error(`[cron:${ctx.name}] "${job.file}" tasks and events not read:`, err)
@@ -265,12 +284,13 @@ export function afterRun(
     const key = keyOf(ctx, job)
     return inTurn(key, async () => {
         if (!start) return
+        const w = watchOf(key)
+        w.running = false
         const end = await scan(ctx, job)
         const facts = await withoutHidden(ctx, start.facts)
         const record = runId ? await readRun(ctx.daemonDir, runId).catch(() => null) : null
         const names = (files: { area: string; path: string }[] = []) =>
             new Set(files.filter(f => f.area === 'vault').map(f => f.path))
-        const w = watchOf(key)
         const own = names(record?.files)
         const others = names(record?.others)
         const recorded = !!record && !record.unrecorded
@@ -282,17 +302,25 @@ export function afterRun(
             followUp: w.followUp === true,
         })
         w.live = end
+        // The run's own edits may have started a wait, so it is called off. One starts again for what the person changed,
+        // also when the prints cannot be saved.
         if (failed && start.before) {
             const before = await withoutHidden(ctx, start.before)
-            await saveSeen(ctx, job, takeOver(before, facts, seen))
-            clearTimeout(w.timer)
-            w.timer = undefined
-            // what the person changed meanwhile was not in front of the run that failed
-            if (recorded && !followUp && factsDiffer(end, seen)) arm(ctx, job)
+            disarm(w)
+            try {
+                await saveSeen(ctx, job, takeOver(before, facts, seen))
+            } finally {
+                // what the person changed meanwhile was not in front of the run that failed
+                if (recorded && !followUp && factsDiffer(end, seen)) arm(ctx, job)
+            }
             return
         }
         w.followUp = followUp
-        await saveSeen(ctx, job, seen)
-        if (factsDiffer(end, seen)) arm(ctx, job)
+        disarm(w)
+        try {
+            await saveSeen(ctx, job, seen)
+        } finally {
+            if (factsDiffer(end, seen)) arm(ctx, job)
+        }
     })
 }

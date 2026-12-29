@@ -1,8 +1,10 @@
 // scripts/testHang.ts
 //
-// The deadline on a test run. A run holds the machine-wide test lock (scripts/testLock.ts), so one
-// that never ends keeps every other checkout waiting. scripts/fastTests.ts gives each run HANG_MS of
-// awake time; past it, `stopHungRun` saves what the run was doing, then kills that run's own
+// What ends a stuck test run. A run holds the machine-wide test lock (scripts/testLock.ts), so one
+// that never ends keeps every other checkout waiting. A run is stuck when no test has finished for
+// HANG_MS of awake time, however long it has been going: a slow run on a busy machine ends by itself.
+// Every test that finishes adds a byte to the run's beat file (core/test/setup.ts), which
+// scripts/fastTests.ts reads. Then `stopHungRun` saves what the run was doing and kills that run's own
 // processes, by pid.
 //
 // Awake time, not clock time: a laptop that sleeps in the middle of a healthy run wakes up past any
@@ -13,21 +15,26 @@ import {
     readdirSync,
     readFileSync,
     rmSync,
+    statSync,
     writeFileSync,
 } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 
-/** Awake time a run may hold the lock. The longest healthy `gate:tree --full` took under 10 minutes. */
-export const HANG_MS = 15 * 60_000
+/** Awake time without a finished test after which a run is stuck. Longer than the 5 minutes that the slowest
+ *  tests of the parallel phase may take, so a test's own time limit, which names it, comes first. */
+export const HANG_MS = 10 * 60_000
+/** The same for the slow suites, one of whose tests may take 15 minutes. */
+export const SLOW_HANG_MS = 16 * 60_000
 const TICK_MS = 5000
 
-/** The deadline for this machine: BISMUTH_TEST_HANG_MINUTES, for one too slow for HANG_MS. */
+/** The limit for this machine: BISMUTH_TEST_HANG_MINUTES, for one where a single test needs longer. */
 export function hangLimit(
     env: Record<string, string | undefined> = process.env,
+    usual = HANG_MS,
 ): number {
     const minutes = Number(env.BISMUTH_TEST_HANG_MINUTES)
-    return minutes > 0 ? minutes * 60_000 : HANG_MS
+    return minutes > 0 ? minutes * 60_000 : usual
 }
 
 /** Hang logs kept in a folder; their names sort by time. */
@@ -43,45 +50,36 @@ export function awakePart(gapMs: number, tickMs = TICK_MS): number {
     return gapMs > 0 && gapMs <= tickMs * 2 ? gapMs : 0
 }
 
-/** `expired` resolves after `ms` of awake time, unless `stop()` comes first. Time between `pause()`
- *  and `resume()` does not count. */
+/** Bytes in a run's beat file: one for each test that finished. */
+export function beats(file: string): number {
+    return statSync(file, { throwIfNoEntry: false })?.size ?? 0
+}
+
+/** `expired` resolves after `ms` of awake time in which `progress` gave the same number, unless `stop()` comes
+ *  first. */
 export function awakeDeadline(
     ms: number,
     tickMs = Math.min(TICK_MS, ms),
-): {
-    expired: Promise<'expired'>
-    stop: () => void
-    pause: () => void
-    resume: () => void
-} {
+    progress: () => number = () => 0,
+): { expired: Promise<'expired'>; stop: () => void } {
     let awake = 0
     let last = Date.now()
-    let paused = false
+    let seen = progress()
     let timer: ReturnType<typeof setInterval> | undefined
-    const expired = new Promise<'expired'>(done => {
+    const expired = new Promise<'expired'>(expire => {
         timer = setInterval(() => {
-            const now = Date.now()
-            if (!paused) awake += awakePart(now - last, tickMs)
-            last = now
-            if (awake < ms) return
-            clearInterval(timer)
-            done('expired')
-        }, tickMs)
-    })
-    return {
-        expired,
-        stop: () => clearInterval(timer),
-        pause: () => {
             const now = Date.now()
             awake += awakePart(now - last, tickMs)
             last = now
-            paused = true
-        },
-        resume: () => {
-            last = Date.now()
-            paused = false
-        },
-    }
+            const done = progress()
+            if (done !== seen) awake = 0
+            seen = done
+            if (awake < ms) return
+            clearInterval(timer)
+            expire('expired')
+        }, tickMs)
+    })
+    return { expired, stop: () => clearInterval(timer) }
 }
 
 export type Proc = { pid: number; ppid: number; cpu: number; command: string }

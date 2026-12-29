@@ -1,4 +1,4 @@
-// The deadline on a test run (scripts/testHang.ts) and how a run past it ends (runPhases).
+// When a test run counts as stuck (scripts/testHang.ts) and how such a run ends (runPhases).
 import { afterAll, expect, test } from 'bun:test'
 import {
     existsSync,
@@ -19,6 +19,7 @@ import {
     parsePs,
     pidsToKill,
     processTree,
+    SLOW_HANG_MS,
     stopHungRun,
 } from './testHang'
 import { historyPath } from './testLock'
@@ -58,18 +59,21 @@ test('awakeDeadline expires once its awake time is used up, and never after stop
     ).toBe('no')
 })
 
-test('awakeDeadline does not count the time between pause() and resume()', async () => {
+test('awakeDeadline starts over whenever there is progress', async () => {
     const started = Date.now()
-    const d = awakeDeadline(60, 10)
-    d.pause()
-    await Bun.sleep(100)
-    d.resume()
-    await d.expired
-    expect(Date.now() - started).toBeGreaterThanOrEqual(150)
+    let done = 0
+    const working = setInterval(() => {
+        if (++done === 10) clearInterval(working)
+    }, 40)
+    await awakeDeadline(200, 10, () => done).expired
+    expect(done).toBe(10)
+    expect(Date.now() - started).toBeGreaterThanOrEqual(550)
 })
 
-test('BISMUTH_TEST_HANG_MINUTES moves the deadline, and a bad value keeps it', () => {
+test('BISMUTH_TEST_HANG_MINUTES moves the limit, and a bad value keeps it', () => {
     expect(hangLimit({})).toBe(HANG_MS)
+    expect(hangLimit({}, SLOW_HANG_MS)).toBe(SLOW_HANG_MS)
+    expect(hangLimit({ BISMUTH_TEST_HANG_MINUTES: '40' }, SLOW_HANG_MS)).toBe(40 * 60_000)
     expect(hangLimit({ BISMUTH_TEST_HANG_MINUTES: '40' })).toBe(40 * 60_000)
     expect(hangLimit({ BISMUTH_TEST_HANG_MINUTES: 'no' })).toBe(HANG_MS)
 })
@@ -114,8 +118,8 @@ test('pidsToKill keeps a child whose parent exited, and drops a pid another proc
 })
 
 /** `runPhases` on its own lock, as a run that does not already hold one. */
-async function runScript(
-    script: string,
+async function runArgs(
+    args: string[],
     lock: string,
     results: PhaseResult[],
     hangMs: number,
@@ -125,7 +129,7 @@ async function runScript(
     try {
         return await runPhases(
             [
-                { label: 'probe', args: [script] },
+                { label: 'probe', args },
                 { label: 'second', args: ['--version'] },
             ],
             {
@@ -141,6 +145,9 @@ async function runScript(
         if (held) process.env.BISMUTH_TEST_LOCK_HELD = held
     }
 }
+
+const runScript = (script: string, lock: string, results: PhaseResult[], hangMs: number) =>
+    runArgs([script], lock, results, hangMs)
 
 test('a run that ends by itself while it is being looked at is not killed or called hung', async () => {
     const log = join(tempDir(), 'x.log')
@@ -279,7 +286,23 @@ test('an aborted run stops its running phase with its children, starts no other,
     expect(existsSync(lock)).toBe(false)
 }, 60_000)
 
-test('a run past its deadline is stopped with its children, saved, failed and unlocked', async () => {
+test('a run that goes on for longer than the limit ends by itself while its tests finish', async () => {
+    const dir = tempDir()
+    // Bun finds the preload that counts the tests through the bunfig.toml of the folder it runs in: the repo.
+    const slow = join(dir, 'slow.test.ts')
+    writeFileSync(
+        slow,
+        `import { test } from 'bun:test'
+         for (let i = 0; i < 12; i++) test('t' + i, () => Bun.sleep(1000))`,
+    )
+    const results: PhaseResult[] = []
+    const lock = join(dir, 'test.lock')
+    expect(await runArgs(['test', slow], lock, results, 5000)).toBe(true)
+    expect(results[0].output).toContain('12 pass')
+    expect(results[0].seconds).toBeGreaterThan(12)
+}, 60_000)
+
+test('a run past its limit is stopped with its children, saved, failed and unlocked', async () => {
     const dir = tempDir()
     const lock = join(dir, 'test.lock')
     const pids = join(dir, 'pids')

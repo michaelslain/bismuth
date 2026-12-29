@@ -79,7 +79,7 @@ async function idle(ctx: VaultContext) {
 }
 /** Wait until `n` sessions ran, then long enough that one more would have. */
 async function settledAt(ctx: VaultContext, n: number) {
-    for (let i = 0; i < 400 && sent < n; i++) await sleep(25)
+    for (let i = 0; i < 1200 && sent < n; i++) await sleep(25)
     await idle(ctx)
     await sleep(600)
     await idle(ctx)
@@ -267,7 +267,79 @@ test('a failed run that wrote a task does not start itself again', async () => {
     )
     await edit(ctx, NOTE, '- [ ] Essay [due 2030-01-12]\n')
     await settledAt(ctx, 1)
-}, 20_000)
+}, 60_000)
+
+test('a wait that ends just as a failed run is looked at does not start it again', async () => {
+    const ctx = await setup('catchup: false\n')
+    const wait = (reactSeams.secondMs = 2500)
+    let armed = 0
+    let looked = false
+    reactSeams.facts = async (...args) => {
+        // the first look once the run has let go of its claim: it takes until the wait that the run's own edit started ends
+        if (armed && !looked && Object.keys(await loadRunning(ctx)).length === 0) {
+            looked = true
+            await sleep(armed + wait + 200 - Date.now())
+        }
+        return real.react.facts(...args)
+    }
+    fakeSession(
+        async n => {
+            await edit(ctx, 'made.md', `- [ ] By run ${n} [due 2030-01-12]\n`)
+            armed ||= Date.now()
+        },
+        () => {
+            throw new Error('Unable to connect to API')
+        },
+    )
+    await edit(ctx, NOTE, '- [ ] Essay [due 2030-01-12]\n')
+    while (!looked) await sleep(20)
+    await sleep(Math.max(0, armed + wait - Date.now()))
+    await settledAt(ctx, 1)
+}, 60_000)
+
+test.each([
+    { by: 'the person', fails: false, runs: 2 },
+    { by: 'the person', fails: true, runs: 2 },
+    { by: 'the run', fails: false, runs: 1 },
+    { by: 'the run', fails: true, runs: 1 },
+])('what the run saw cannot be saved: a change by $by, run failed $fails, makes $runs run(s)', async ({ by, fails, runs }) => {
+    const ctx = await setup('catchup: false\n')
+    const wait = (reactSeams.secondMs = 2500)
+    const state = join(ctx.root, '.daemon/state')
+    const seen = join(state, 'cron-seen.json')
+    let changed = 0
+    let looked = false
+    reactSeams.facts = async (...args) => {
+        const facts = await real.react.facts(...args)
+        if (changed && !looked && Object.keys(await loadRunning(ctx)).length === 0) {
+            looked = true
+            // a folder in the file's place: nothing can be saved there until it is gone
+            const kept = readFileSync(seen, 'utf-8')
+            rmSync(seen)
+            mkdirSync(join(seen, 'in the way'), { recursive: true })
+            setTimeout(() => {
+                rmSync(seen, { recursive: true })
+                writeFileSync(seen, kept)
+            }, 500)
+        }
+        return facts
+    }
+    const change = async (n: number) => {
+        if (n > 1) return
+        await edit(ctx, CAL, cal({ ...LUNCH, date: '2030-01-09' }))
+        changed = Date.now()
+    }
+    fakeSession(by === 'the run' ? change : undefined, async n => {
+        if (by === 'the person') await change(n)
+        if (n === 1 && fails) throw new Error('Unable to connect to API')
+    })
+    await edit(ctx, NOTE, '- [ ] Essay [due 2030-01-12]\n')
+    while (!looked) await sleep(20)
+    // past the wait that the change started, and one that the look at the run starts
+    await sleep(Math.max(0, changed + wait - Date.now()))
+    if (runs === 1) await sleep(wait)
+    await settledAt(ctx, runs)
+}, 60_000)
 
 test('a note hidden during a run starts no other, and its name is not kept', async () => {
     const ctx = await setup()

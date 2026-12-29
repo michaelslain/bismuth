@@ -2,7 +2,8 @@
 // Redirects the layout disk cache to a throwaway temp dir so the test suite never writes to the real
 // durable cache location (~/.bismuth/layout-cache). Must run before layout-cache.ts is imported — a
 // preload does, which is why this lives here rather than in an individual test file (imports hoist).
-import { afterAll } from 'bun:test'
+import { afterAll, afterEach } from 'bun:test'
+import { appendFileSync } from 'node:fs'
 import { sweepTempDirs, registerTempDir, useRunTmpdir, sweepRunTmpdir } from './tempDirs'
 import { spawnWithCurrentEnv } from '../src/processEnv'
 import { usePlainStdio } from './stdioStreams'
@@ -62,6 +63,18 @@ usePlainStdio()
 const RUN_DIR = join(tmpdir(), `bismuth-run-test-${randomUUID()}`)
 process.env.BISMUTH_RUN_DIR = RUN_DIR
 registerTempDir(RUN_DIR)
+
+// Under the gate's runner, each test that finishes is counted, so that the runner can tell a slow run from a
+// stuck one (scripts/testHang.ts). A byte a test: a test may have a clock of its own, a file's size has none.
+const beat = process.env.BISMUTH_TEST_BEAT
+if (beat)
+    afterEach(() => {
+        try {
+            appendFileSync(beat, '.')
+        } catch {
+            /* the run is over and its folder is gone */
+        }
+    })
 
 // Sweep every tracked throwaway dir at the end of the RUN. This lives in the preload on purpose:
 // hooks registered here apply to all test files, whereas a hook in helpers.ts would register only

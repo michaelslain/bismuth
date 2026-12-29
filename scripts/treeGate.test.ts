@@ -1,7 +1,12 @@
 // The merge and push narrowing in scripts/treeGate.ts: which tests a merge of two passed trees
 // runs, and which a push of a tree that passed the fast tier runs.
 import { describe, expect, test } from 'bun:test'
-import { intersectSelections, onlySlowFiles } from './treeGate'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { PassRecord } from './passCache'
+import { greenBase, intersectSelections, onlySlowFiles, sanitizeGitEnv } from './treeGate'
 import type { Selection } from './testGraph'
 
 const files = (...f: string[]): Selection => ({
@@ -34,6 +39,60 @@ describe('intersectSelections', () => {
             files('a.test.ts'),
         )
         expect(intersectSelections(all, all)).toEqual(all)
+    })
+})
+
+describe('greenBase', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'bismuth-line-'))
+    const git = (...args: string[]) => {
+        const r = spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], {
+            cwd: repo,
+            encoding: 'utf8',
+            env: sanitizeGitEnv(process.env) as NodeJS.ProcessEnv,
+        })
+        if (r.status !== 0) throw new Error(r.stderr)
+        return r.stdout.trim()
+    }
+    const commit = (name: string) => {
+        writeFileSync(join(repo, name), name)
+        git('add', '-A')
+        git('commit', '-qm', name)
+        return git('rev-parse', 'HEAD^{tree}')
+    }
+    git('init', '-q', '-b', 'main')
+    const first = commit('first')
+    const second = commit('second')
+    git('switch', '-qc', 'side', 'HEAD~1')
+    const side = commit('side')
+    git('switch', '-q', 'main')
+    git('merge', '-q', '--no-ff', '-m', 'merge', 'side')
+    commit('landed by hand')
+    commit('head')
+
+    const full = (tree: string): PassRecord => ({ tree, tier: 'fast', bun: Bun.version, at: '' })
+    const baseOf = (candidates: string[], passes: PassRecord[]) => {
+        const cwd = process.cwd()
+        process.chdir(repo)
+        try {
+            return greenBase(candidates, 'fast', passes)?.tree
+        } finally {
+            process.chdir(cwd)
+        }
+    }
+
+    test('a base without a pass is stood in for by the newest of its first parents that passed', () => {
+        expect(baseOf(['HEAD~1'], [full(first), full(second)])).toBe(second)
+        expect(baseOf(['HEAD~1'], [full(first)])).toBe(first)
+    })
+
+    test('a commit that only came in through a merge does not stand in', () => {
+        expect(baseOf(['HEAD~1'], [full(side)])).toBeUndefined()
+        expect(baseOf(['HEAD~1'], [])).toBeUndefined()
+    })
+
+    test('a candidate that passed itself comes before any older commit', () => {
+        expect(baseOf(['HEAD~3', 'HEAD~1'], [full(first), full(second)])).toBe(second)
+        expect(baseOf(['main~4', 'HEAD~1'], [])).toBeUndefined()
     })
 })
 

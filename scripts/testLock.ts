@@ -27,7 +27,7 @@
 // Runs take the lock in the order of their `at=`: the epoch milliseconds they asked, less
 // SHORT_HEAD_START_MS for a run with only seconds of work (scripts/fastTests.ts decides which those
 // are). So a short run goes ahead of every long one that asked up to that much earlier, and a long run
-// that has waited longer than that is passed only by a landing (a run in the main checkout), whose head
+// that has waited longer than that is passed only by a landing (`isLanding` in scripts/fastTests.ts), whose head
 // start is LANDING_HEAD_START_MS. Each run writes its waiter file first and
 // tries the lock only when no live run is ahead of it. The lock directory stays the only arbiter, so a
 // checkout whose copy of this file polls without queueing shares the lock safely. A run ahead that

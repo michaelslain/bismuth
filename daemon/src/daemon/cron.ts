@@ -25,8 +25,8 @@ import {
     beforeRun,
     DEFAULT_SETTLE_SECS,
     forgetRemoved,
-    hasChanges,
     noteChanges,
+    takeDue,
     type ReactJob,
 } from './reactCron.ts'
 import { REACT_KINDS, type AgendaKind } from '../lib/corePlanFacts.js'
@@ -1635,7 +1635,7 @@ export async function fireReactingCron(ctx: VaultContext, file: string): Promise
     const job = await loadCronJob(file, ctx)
     const react = job && reacting(job)
     if (!react || !job.enabled || !(await cronSeams.owner())) return
-    if (runningJobs.has(jobKey(ctx, job.file)) || !(await hasChanges(ctx, react))) return
+    if (runningJobs.has(jobKey(ctx, job.file)) || !(await takeDue(ctx, react))) return
     await fireJob(ctx, job, await loadLastFired(ctx), { reason: 'change' })
 }
 

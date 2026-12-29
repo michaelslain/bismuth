@@ -17,8 +17,8 @@
 // A run the earlier durations put at a few seconds of work goes ahead of long ones in the line for the
 // lock (`isShortRun`).
 //
-// A run still going after HANG_MS of awake time is stopped and fails (scripts/testHang.ts), so it
-// cannot keep the other checkouts waiting.
+// A run in which no test has finished for HANG_MS of awake time is stopped and fails (scripts/testHang.ts),
+// so it cannot keep the other checkouts waiting. One that is only slow ends by itself.
 //
 // Processes the tests left running are stopped at the end of a run, however it ends (scripts/testLeftovers.ts).
 //
@@ -27,13 +27,16 @@
 //   bun run scripts/fastTests.ts            # the whole fast suite
 //   bun run scripts/fastTests.ts core/ cli/ # only these workspace directories
 import { cpus, tmpdir, totalmem } from 'node:os'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import {
     awakeDeadline,
+    beats,
+    HANG_MS,
     hangLimit,
     INTERRUPTS,
     killTreeNow,
+    SLOW_HANG_MS,
     stopHungRun,
 } from './testHang'
 import { clearRun, guardRun } from './testLeftovers'
@@ -145,16 +148,29 @@ export function sharesLock(p: Phase): boolean {
 }
 
 const PARALLEL = 'parallel'
+const SLOW = 'slow suites, one at a time'
 
 /** A test's time limit in the parallel phase, where other runs, builds and browsers use the same
  *  cores: the limit core/test/spawnBudget.ts gives tests that start a process. Bun's 5 s fails healthy
  *  tests on a full machine; a test that really hangs still fails. */
 const PARALLEL_TIMEOUT_MS = 30_000
 
-/** Is this run, in the folder `cwd`, checking what lands on main? The merge check and the push run in
- *  the main checkout; tickets work in worktrees. */
+/** The worktree a merge is checked in before main moves to it, under the main checkout. */
+const LANDING_WORKTREE = join('.claude', 'worktrees', 'landing')
+
+/** Is this run, in the folder `cwd`, checking what lands on main? A push runs in the main checkout and a
+ *  merge check there or in LANDING_WORKTREE; tickets work in other worktrees. */
 export function isLanding(label: string, cwd = process.cwd()): boolean {
-    return label.startsWith('gate:tree') && dirname(gitCommonDir(cwd)) === cwd
+    if (!label.startsWith('gate:tree')) return false
+    const real = (dir: string) => {
+        try {
+            return realpathSync(dir)
+        } catch {
+            return dir // no landing worktree was made here
+        }
+    }
+    const main = real(dirname(gitCommonDir(cwd)))
+    return [main, real(join(main, LANDING_WORKTREE))].includes(real(cwd))
 }
 
 /**
@@ -270,7 +286,7 @@ export function testPhases(plan: PhasePlan): Phase[] {
     const slow = slowFiles.filter(f => inScope(f) && !WATCHER_TESTS.includes(f))
     if (slow.length)
         phases.push({
-            label: 'slow suites, one at a time',
+            label: SLOW,
             args: ['test', ...slow.map(exact)],
         })
     return phases
@@ -308,8 +324,8 @@ export type PhaseResult = { ok: boolean; output: string; seconds: number }
 /**
  * Run phases in order under the test lock, stopping at the first failure. `quiet` captures each
  * phase's output (printed by the caller on failure); otherwise it streams. Async, so work started
- * beside it (the typecheck) keeps its event loop. The
- * whole run shares one deadline: past it the running phase is stopped and fails, with no retry.
+ * beside it (the typecheck) keeps its event loop. A
+ * phase in which no test finishes for `hangMs` is stopped and fails, with no retry.
  */
 export async function runPhases(
     phases: Phase[],
@@ -321,7 +337,7 @@ export async function runPhases(
         onPhase?: (p: Phase, r: PhaseResult) => void
         /** Called once the run holds the test lock. */
         onLock?: () => void
-        /** Awake time the run may take; hangLimit() unless a test shortens it. */
+        /** Awake time a phase may go without a finished test; hangLimit() of the phase unless a test shortens it. */
         hangMs?: number
         /** Resolves when the run is already lost, as by a failed typecheck: a run still waiting for the
          *  lock leaves the line, a running phase is stopped and no other starts, so the lock goes to
@@ -383,12 +399,11 @@ export async function runPhases(
     }
     if (!(await holdFor(phases[0]))) return false
     opts.onLock?.()
-    const hangMs = opts.hangMs ?? hangLimit()
-    const deadline = awakeDeadline(hangMs)
     // One temp folder for the whole run, handed to every phase as TMPDIR and removed at the end. The
     // preload removes what each test file makes, but a worker killed as hung, or a write after its
     // sweep, would leave its folder behind; this catches those (core/test/testTmpdir.test.ts).
     const runTmp = mkdtempSync(join(tmpdir(), 'bp-'))
+    const beat = join(runTmp, '.tests-finished')
     const letGuardGo = guardRun(runTmp)
     const clear = () => {
         const left = clearRun(runTmp)
@@ -416,12 +431,7 @@ export async function runPhases(
     for (const sig of INTERRUPTS) process.prependListener(sig, interrupted)
     try {
         for (const phase of phases) {
-            if (sharesLock(phase) !== sharing) {
-                // Waiting for the lock is not the run's own time: the deadline pauses.
-                deadline.pause()
-                if (!(await holdFor(phase))) return false
-                deadline.resume()
-            }
+            if (!(await holdFor(phase))) return false
             const p = fitPhase(phase)
             const started = Date.now()
             // `opts.env` replaces the environment rather than adding to it: a sanitized env is
@@ -435,6 +445,7 @@ export async function runPhases(
             else env.BISMUTH_FAST_TESTS = '1'
             env.TMPDIR = runTmp
             env.BISMUTH_RUN_TMPDIR = runTmp
+            env.BISMUTH_TEST_BEAT = beat
             const proc = Bun.spawn(['bun', ...p.args], {
                 stdin: 'ignore',
                 stdout: opts.quiet ? 'pipe' : 'inherit',
@@ -446,11 +457,13 @@ export async function runPhases(
                 ? [collect(proc.stdout!), collect(proc.stderr!)]
                 : []
             const output = () => streams.map(c => c.text()).join('')
+            const hangMs = opts.hangMs ?? hangLimit(process.env, phase.label === SLOW ? SLOW_HANG_MS : HANG_MS)
+            const deadline = awakeDeadline(hangMs, undefined, () => beats(beat))
             const ended = await Promise.race([
                 proc.exited,
                 deadline.expired,
                 ...(opts.abort ? [opts.abort.then(() => 'aborted' as const)] : []),
-            ])
+            ]).finally(deadline.stop)
             if (ended === 'aborted') {
                 killTreeNow(proc.pid)
                 await proc.exited
@@ -470,15 +483,12 @@ export async function runPhases(
                     output,
                     () => proc.exitCode !== null || proc.signalCode !== null,
                 )
-                // Undefined: the phase ended by itself after all. Its own result counts, but there is
-                // no time left for another.
+                // Undefined: the phase ended by itself after all, and its own result counts.
                 if (killed)
                     hung =
-                        `\n[test run hung] still going after ${Math.round(hangMs / 60_000)} minutes, so it was stopped ` +
+                        `\n[test run hung] no test finished for ${Math.round(hangMs / 60_000)} minutes, so it was stopped ` +
                         `and the next run can go (killed pids: ${killed.join(' ')}).\n` +
                         `${existsSync(log) ? `What it was doing: ${log}` : `No log could be saved in ${dirname(log)}`}\n`
-                else if (phase !== phases.at(-1))
-                    hung = `\n[test run hung] this phase ended, but the run had used up its ${Math.round(hangMs / 60_000)} minutes, so the rest did not run.\n`
                 if (!opts.quiet) process.stdout.write(hung)
             }
             const code = await proc.exited
@@ -497,7 +507,6 @@ export async function runPhases(
         return true
     } finally {
         for (const sig of INTERRUPTS) process.off(sig, interrupted)
-        deadline.stop()
         clear()
         letGo()
         if (holds.length) appendHistory(lock, runRecord(holds))

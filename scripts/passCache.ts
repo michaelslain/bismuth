@@ -85,24 +85,29 @@ export function recordPass(
 
 const covers = (have: Tier, want: Tier) => have === want || have === 'full'
 
-/** Has `tree` passed `tier`, directly or through a chain of selection passes ending in a full one?
+/** Every tree that passed `tier`, directly or through a chain of selection passes ending in a full one.
  *  Pure over `passes`. */
+export function greenTrees(tier: Tier, passes: PassRecord[], bun = Bun.version): Set<string> {
+    const green = new Set<string>()
+    const onBase = new Map<string, string[]>()
+    for (const p of passes) {
+        if (p.bun !== bun || !covers(p.tier, tier)) continue
+        if (!p.base) green.add(p.tree)
+        else onBase.set(p.base, [...(onBase.get(p.base) ?? []), p.tree])
+    }
+    // a set gives what is added while it is walked its turn too
+    for (const base of green) for (const tree of onBase.get(base) ?? []) green.add(tree)
+    return green
+}
+
+/** Has `tree` passed `tier`? Pure over `passes`. */
 export function isGreen(
     tree: string,
     tier: Tier,
     passes: PassRecord[],
     bun = Bun.version,
-    seen = new Set<string>(),
 ): boolean {
-    if (seen.has(tree)) return false
-    seen.add(tree)
-    const mine = passes.filter(
-        p => p.tree === tree && p.bun === bun && covers(p.tier, tier),
-    )
-    if (mine.some(p => !p.base)) return true
-    return mine.some(
-        p => p.base && isGreen(p.base, tier, passes, bun, new Set(seen)),
-    )
+    return greenTrees(tier, passes, bun).has(tree)
 }
 
 /** The tree id of a revision (`HEAD`, a sha, `main`), or undefined if it does not resolve. */

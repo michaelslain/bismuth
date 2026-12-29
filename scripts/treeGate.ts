@@ -10,7 +10,9 @@
 //      other parent, where it passed. A branch's own commits already ran its tests, so a merge of
 //      disjoint work runs the always-run tests and nothing else.
 //   3. A base tree that passed this tier → only the tests the diff from it can affect
-//      (scripts/testGraph.ts), plus the always-run tests.
+//      (scripts/testGraph.ts), plus the always-run tests. A base that has no pass of its own (a merge
+//      landed after its one failing test passed alone) is stood in for by the newest of its first
+//      parents that has one.
 //   4. Otherwise → the whole tier.
 //
 // In the full tier (pre-push), a clean tree that already passed the fast tier runs only the slow
@@ -49,6 +51,7 @@ import {
 } from './fastTests'
 import {
     cacheFile,
+    greenTrees,
     isGreen,
     readPasses,
     recordPass,
@@ -385,17 +388,39 @@ export function mergeParents(rev = 'HEAD'): [string, string] | undefined {
     return r.status === 0 && ids.length === 2 ? [ids[0], ids[1]] : undefined
 }
 
-/** The first candidate base whose tree passed `tier`, or undefined. */
+/** First parents looked through for one that passed. */
+const LINE_LENGTH = 1000
+
+/** The commits on the first-parent line of `rev`, itself first. */
+function firstParents(rev: string): { rev: string; tree: string }[] {
+    const r = spawnSync(
+        'git',
+        ['log', '--first-parent', '-n', String(LINE_LENGTH), '--format=%h %T', rev, '--'],
+        { encoding: 'utf8' },
+    )
+    return (r.stdout ?? '')
+        .split('\n')
+        .filter(Boolean)
+        .map(l => {
+            const [rev, tree] = l.split(' ')
+            return { rev, tree }
+        })
+}
+
+/** The first candidate base whose tree passed `tier`; with none, the newest commit that did on the
+ *  first-parent line of the last candidate, the one nearest to HEAD. Undefined when there is none either. */
 export function greenBase(
     candidates: string[],
     tier: Tier,
+    passes = readPasses(),
 ): { rev: string; tree: string } | undefined {
-    const passes = readPasses()
+    const green = greenTrees(tier, passes)
     for (const rev of candidates) {
         const tree = treeOf(rev)
-        if (tree && isGreen(tree, tier, passes)) return { rev, tree }
+        if (tree && green.has(tree)) return { rev, tree }
     }
-    return undefined
+    const nearest = candidates.at(-1)
+    return nearest ? firstParents(nearest).find(c => green.has(c.tree)) : undefined
 }
 
 function parseArgs(argv: string[]) {
