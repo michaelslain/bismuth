@@ -66,7 +66,7 @@ test('diffFingerprints: changing the icon marks tree dirty only', () => {
 })
 
 test('extractFingerprint captures the visibility frontmatter', () => {
-    const fp = extractFingerprint(`---\nvisibility: hidden\n---\nbody`)
+    const fp = extractFingerprint(`---\nvisibility: hidden\ntheme: riso\n---\nbody`)
     expect(fp.visibility).toBe('hidden')
 })
 
@@ -98,11 +98,11 @@ test('diffFingerprints: a deleted file (no next fingerprint) is both dirty', () 
 })
 
 test('fingerprintOfParsed matches extractFingerprint for the same parsed fields', () => {
-    const fm = { icon: '📕', visibility: 'hidden' }
+    const fm = { icon: '📕', visibility: 'hidden', theme: 'riso' }
     expect(
         fingerprintOfParsed('x', fm, ['b', 'a', 'a'], ['t', 'u']),
-    ).toEqual({ links: 'a\nb', tags: 't\nu', icon: '📕', visibility: 'hidden' })
-    const text = '---\nicon: 📕\nvisibility: hidden\n---\n[[b]] [[a]] [[a]] #t #u'
+    ).toEqual({ links: 'a\nb', tags: 't\nu', icon: '📕', visibility: 'hidden', theme: 'riso' })
+    const text = '---\nicon: 📕\nvisibility: hidden\ntheme: riso\n---\n[[b]] [[a]] [[a]] #t #u'
     expect(
         fingerprintOfParsed(text, fm, ['b', 'a', 'a'], ['t', 'u']),
     ).toEqual(extractFingerprint(text))

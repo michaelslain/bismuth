@@ -24,7 +24,7 @@
 // that renders its own `<div class="ft-row">` would prove nothing about the component. `active`
 // and `drop-target` ARE props, so their stories stay declarative.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import type { JSX } from 'solid-js'
+import { type JSX } from 'solid-js'
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
 import { mockIPC, clearMocks } from '@tauri-apps/api/mocks'
 import { FileTree } from './FileTree'
@@ -32,6 +32,7 @@ import { setTransport } from './api'
 import { fakeTransport } from './ui/_fakeTransport'
 import { hoverProps } from './ui/_hoverRules'
 import { settings, setSettings } from './settings'
+import { themeOfFile } from './fileTheme'
 import { toasts, dismissToast } from './ui/toastStore'
 import { ToastHost } from './ui/ToastHost'
 import { createViewDrag } from './dnd/viewDrag'
@@ -984,6 +985,40 @@ export const HideFromGraphMenu: Story = {
         } finally {
             setSettings('graph', 'exclude', restore)
         }
+    },
+}
+
+/** The `Theme` row of a file's menu (its tab's menu is the same one): the app's own theme, the built-in
+ *  ones and the vault's, with a check on the one in use. `play` picks one and leaves the list open. A
+ *  folder has no such row. */
+export const FileThemeMenu: Story = {
+    render: () => {
+        setTransport(fakeTransport({ tree: TREE }))
+        return (
+            <Sidebar>
+                <FileTree
+                    onOpen={noop}
+                    startItemDrag={noop}
+                    dropHighlight={noDrop}
+                />
+            </Sidebar>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        const body = within(document.body)
+        fireEvent.contextMenu(await canvas.findByText(/projects/))
+        await body.findByText('Rename')
+        expect(body.queryByText('Theme')).toBeNull()
+        await userEvent.keyboard('{Escape}')
+        const row = await canvas.findByText(/Housing/)
+        fireEvent.contextMenu(row)
+        await userEvent.hover(await body.findByText('Theme'))
+        await userEvent.click(await body.findByText('Blueprint'))
+        await waitFor(() => expect(themeOfFile('Housing.md')).toBe('blueprint'))
+        fireEvent.contextMenu(row)
+        await userEvent.hover(await body.findByText('Theme'))
+        await body.findByText('Same as the app')
     },
 }
 

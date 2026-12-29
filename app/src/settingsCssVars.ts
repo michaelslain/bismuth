@@ -348,7 +348,7 @@ export function readSolid<T>(read: () => T): T {
     }
 }
 
-/** The attributes on the root that stylesheets switch on, read from the projected values:
+/** The attributes on the root (or a file's own scope, themeScope.ts) that stylesheets switch on, read from the projected values:
  *  `data-math="own"` where equations have letters of their own (global.css), and `data-headings`
  *  saying whether headings have their own `face` and their own `sized` ramp (ui/Heading). */
 export function rootSwitches(vars: Record<string, string>): { math?: string; headings?: string } {
@@ -363,12 +363,15 @@ export function rootSwitches(vars: Record<string, string>): { math?: string; hea
     }
 }
 
-function setRootSwitches(vars: Record<string, string>): void {
-    const root = document.documentElement
+/** Set on `el` what a theme is besides its variables: the switches, and light or dark for native
+ *  controls and scrollbars. */
+export function setThemeSwitches(el: HTMLElement, vars: Record<string, string>): void {
     for (const [name, value] of Object.entries(rootSwitches(vars))) {
-        if (value === undefined) root.removeAttribute?.(`data-${name}`)
-        else root.setAttribute?.(`data-${name}`, value)
+        if (value === undefined) el.removeAttribute?.(`data-${name}`)
+        else el.setAttribute?.(`data-${name}`, value)
     }
+    const scheme = vars['--color-scheme']
+    if (scheme) el.style.colorScheme = scheme
 }
 
 /** Apply a precomputed `{ "--var": "value" }` map to the document root, removing any key the
@@ -389,10 +392,7 @@ export function setCssVars(vars: Record<string, string>): void {
     applied = new Set(Object.keys(vars))
     under = {}
     for (const [k, v] of Object.entries(vars)) style.setProperty(k, v)
-    setRootSwitches(vars)
-    // color-scheme: native form controls + scrollbars follow the theme's light/dark
-    const scheme = vars['--color-scheme']
-    if (scheme) style.colorScheme = scheme
+    setThemeSwitches(document.documentElement, vars)
     // the typed grid's glyph mask tiles are drawn in the UI font at its size: re-rasterise if
     // either just changed (a no-op, after one cheap read, when nothing in its key did)
     refreshAsciiGlyphTiles()

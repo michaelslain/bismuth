@@ -207,11 +207,13 @@
 @font-face { font-family: 'Krypton Bracket 1'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 120%; src: url('./assets/fonts/monaspace-krypton/monaspace-krypton-latin-200-normal.woff2') format('woff2'); }
 @font-face { font-family: 'Krypton Bracket 2'; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 180%; src: url('./assets/fonts/monaspace-krypton/monaspace-krypton-latin-200-normal.woff2') format('woff2'); }
 
-:root {
+:root, [data-file-theme] {
   color-scheme: dark;
   /* Theme tokens are DERIVED in app/src/settingsCssVars.ts from the selected theme
      (core/src/theme/tokens.ts) and set on :root at runtime. The literals below are
-     only first-paint fallbacks and MUST equal the "ink" theme (the schema default). */
+     only first-paint fallbacks and MUST equal the "ink" theme (the schema default).
+     A file with a theme of its own ([data-file-theme], themeScope.ts) takes every block of these
+     again: a token built from others with var() is worked out where it is declared. */
   --bg: #141519;
   --fg: #E8E3D6;
   --accent: #93BDB0;
@@ -765,7 +767,7 @@
    blocks left in that file after the visual-unification audit's 2026-08-27 token move — genuinely
    shared tokens (--row-h alone is read by 30+ other stylesheets), just never relocated. Nothing
    about their values changes; only the file that defines them does. */
-:root {
+:root, [data-file-theme] {
   /* The UI monospace font stack shared by buttons, modal text, and select
      triggers — defined once so the stack can't drift between them. This literal
      is only the first-paint fallback (before settings hydrate); at runtime
@@ -853,7 +855,7 @@
 /* The view-bar rhythm, tokens rather than chrome so they live here. --bar-icon-gap is the distance
    between worded controls side by side (--sp-4, DESIGN.md); icons' square blocks touch, so a run of
    icons takes no gap at all. */
-:root { --bar-icon-gap: var(--sp-4); --bar-icon-size: 18px; --bar-crumb-gap: var(--sp-5); }
+:root, [data-file-theme] { --bar-icon-gap: var(--sp-4); --bar-icon-size: 18px; --bar-crumb-gap: var(--sp-5); }
 
 /* Moved in from ui/popover/popover.css (2026-09-12, CSS modules migration Task 10): the one
    `:root` block that file declared. popover.css itself stays global permanently (see its own
@@ -862,7 +864,7 @@
    via var() well beyond popover.css: SearchResultRows.module.css, editor/DatePicker.module.css,
    palette/SwitcherBar.module.css, and palette/Palette.module.css all consume one or more of
    them. Nothing about their values changes; only the file that defines them does. */
-:root {
+:root, [data-file-theme] {
   /* The ASCII register (global.css's `ui/ui.css` section .asc-popover/.asc-menurow) — panel radius 0, flat rows,
      --fs-ui type, accent-on-accent-soft selection, a hard-offset --lift, a hairline border.
      Flattened 2026-08-27 (visual-unification audit §9.2/§9.3, wave 1) alongside .asc-popover
@@ -952,6 +954,13 @@ body { background: var(--window-veil, var(--bg)); color: var(--fg); }
    menu or panel portalled to body sits outside `.app-shell`, and text there that names no family
    would otherwise fall to the browser's default serif. */
 body { font: var(--fs-ui, 11.5px)/var(--row-h, 18px) var(--ui-font-stack, ui-monospace, monospace); }
+/* A file with a theme of its own (themeScope.ts) lies on its own ground, in its own ink and face.
+   No weight, so a piece dressed for the drag layer keeps its own box. The page shows through the
+   padding and wrapper Univer puts around its submenus and dropdowns. */
+:where([data-file-theme]:not([data-u-context-menu-submenu], [data-radix-popper-content-wrapper])) {
+  background: var(--window-veil, var(--paper-layer) var(--bg)); color: var(--fg);
+  font: var(--fs-ui, 11.5px)/var(--row-h, 18px) var(--ui-font-stack, ui-monospace, monospace);
+}
 /* Monaspace ships coding ligatures (e.g. "->", "!="); they break the character grid
    the whole ASCII design leans on, so they're off everywhere, app-wide. Every `font:` shorthand
    turns them back on where it is set, so this is the one rule that outranks them all. */
@@ -1080,18 +1089,19 @@ body { font: var(--fs-ui, 11.5px)/var(--row-h, 18px) var(--ui-font-stack, ui-mon
 /* Equations in a theme's own letters (data-math="own", settingsCssVars.ts): letters, digits and small
    signs from --math-font, the big ∑ and the first two sizes of bracket from its enlarged faces. The
    taller brackets and the roots stay KaTeX's. A sign a face lacks falls to KaTeX's own, never to a
-   system font. export/mathCss.ts holds the same rules for exported documents (mathCss.test.ts). */
-:root[data-math='own'] .katex { font-family: var(--math-font), KaTeX_Main; font-size: var(--math-size); }
-:root[data-math='own'] .katex-display > .katex { font-size: var(--math-display-size); }
-:root[data-math='own'] .katex :is(.mathrm, .textrm, .amsrm, .mathbf, .textbf) { font-family: var(--math-font), KaTeX_AMS; }
-:root[data-math='own'] .katex :is(.mathnormal, .mathit, .textit) { font-family: var(--math-font), KaTeX_Math; font-style: italic; }
+   system font. Only the nearest theme counts: a file with a theme of its own (PaneLeaf) sits inside the
+   app's, and takes none of this where its own theme has no letters. export/mathCss.ts holds the same rules for exported documents (mathCss.test.ts). */
+:is(:root, [data-file-theme])[data-math='own'] .katex:not([data-file-theme]:not([data-math='own']) *) { font-family: var(--math-font), KaTeX_Main; font-size: var(--math-size); }
+:is(:root, [data-file-theme])[data-math='own'] .katex-display > .katex:not([data-file-theme]:not([data-math='own']) *) { font-size: var(--math-display-size); }
+:is(:root, [data-file-theme])[data-math='own'] .katex:not([data-file-theme]:not([data-math='own']) *) :is(.mathrm, .textrm, .amsrm, .mathbf, .textbf) { font-family: var(--math-font), KaTeX_AMS; }
+:is(:root, [data-file-theme])[data-math='own'] .katex:not([data-file-theme]:not([data-math='own']) *) :is(.mathnormal, .mathit, .textit) { font-family: var(--math-font), KaTeX_Math; font-style: italic; }
 /* KaTeX writes each letter's italic correction on the letter; these faces are upright and need none */
-:root[data-math='own'] .katex :is(.mathnormal, .mathit, .textit) { margin-right: 0 !important; }
-:root[data-math='own'] .katex .op-symbol.small-op { font-family: var(--math-font), KaTeX_Size1; top: 0.02em !important; }
-:root[data-math='own'] .katex .op-symbol.large-op { font-family: var(--math-sum-font), KaTeX_Size2; top: var(--math-sum-shift) !important; }
-:root[data-math='own'] .katex .delimsizing.size1 { font-family: var(--math-bracket-1-font), KaTeX_Size1; position: relative; top: var(--math-bracket-1-shift); margin-inline: var(--math-bracket-1-margin); }
-:root[data-math='own'] .katex .delimsizing.size2 { font-family: var(--math-bracket-2-font), KaTeX_Size2; position: relative; top: var(--math-bracket-2-shift); margin-inline: var(--math-bracket-2-margin); }
-:root[data-math='own'] .cm-line .cm-math > .katex { padding-inline: var(--math-inline-pad); }
+:is(:root, [data-file-theme])[data-math='own'] .katex:not([data-file-theme]:not([data-math='own']) *) :is(.mathnormal, .mathit, .textit) { margin-right: 0 !important; }
+:is(:root, [data-file-theme])[data-math='own'] .katex:not([data-file-theme]:not([data-math='own']) *) .op-symbol.small-op { font-family: var(--math-font), KaTeX_Size1; top: 0.02em !important; }
+:is(:root, [data-file-theme])[data-math='own'] .katex:not([data-file-theme]:not([data-math='own']) *) .op-symbol.large-op { font-family: var(--math-sum-font), KaTeX_Size2; top: var(--math-sum-shift) !important; }
+:is(:root, [data-file-theme])[data-math='own'] .katex:not([data-file-theme]:not([data-math='own']) *) .delimsizing.size1 { font-family: var(--math-bracket-1-font), KaTeX_Size1; position: relative; top: var(--math-bracket-1-shift); margin-inline: var(--math-bracket-1-margin); }
+:is(:root, [data-file-theme])[data-math='own'] .katex:not([data-file-theme]:not([data-math='own']) *) .delimsizing.size2 { font-family: var(--math-bracket-2-font), KaTeX_Size2; position: relative; top: var(--math-bracket-2-shift); margin-inline: var(--math-bracket-2-margin); }
+:is(:root, [data-file-theme])[data-math='own'] .cm-line .cm-math > .katex:not([data-file-theme]:not([data-math='own']) *) { padding-inline: var(--math-inline-pad); }
 
 /* Lists inside a table cell (see editor/cellList.ts): a `- item` / `1. item` run renders as a
    compact <ul>/<ol> whose bullet/number is REAL TEXT (a `.bismuth-cell-mk` span), the native
@@ -2504,7 +2514,7 @@ html[data-highlight-hover], html[data-highlight-hover] * {
    via an element's measured width, never parseFloat.
    --cell-h / --cell-h-dense (the line-box height, the app's unified row unit) are shared
    geometry the graph field does not own, so they sit in the token layer. */
-:root {
+:root, [data-file-theme] {
   --cell-w: calc(var(--fs-ui) * 6.3 / 11.5); /* advance width, scaled from --fs-ui: 6.3px at the 11.5px default */
   --cell-w-dense: 4.2px;         /* advance width at 7px (not used by the graph field) */
 }
@@ -2811,9 +2821,9 @@ body:has(.bismuth-popover) [data-tooltip-bubble] { display: none; }
 }
 
 /* Univer's grays and its white and black swap jobs between its two modes, which it marks with
-   `univer-dark` on <html>: in light the low stops are grounds and the high ones letters, in dark the
+   `univer-dark` (kept on the sheet itself, univerSheet.ts, so two sheets may differ): in light the low stops are grounds and the high ones letters, in dark the
    other way round. So the ramp is mapped once per mode, each stop to the app token of the job it does. */
-:root:not(.univer-dark) .bismuth-sheet {
+.bismuth-sheet:not(.univer-dark) {
   --univer-white: var(--bg);             /* toolbar, formula input, the grid's own ground */
   --univer-gray-50: var(--rail);
   --univer-gray-100: var(--surface-1);   /* hover, quiet fills */
@@ -2827,7 +2837,7 @@ body:has(.bismuth-popover) [data-tooltip-bubble] { display: none; }
   --univer-gray-900: var(--fg);          /* letters and icons */
   --univer-black: var(--fg);
 }
-:root.univer-dark .bismuth-sheet {
+.bismuth-sheet.univer-dark {
   --univer-black: var(--bg);             /* the formula input's ground */
   --univer-gray-900: var(--rail);        /* toolbar and formula-bar rail */
   --univer-gray-800: var(--surface-1);   /* popovers, menus, dropdowns */
@@ -2844,8 +2854,8 @@ body:has(.bismuth-popover) [data-tooltip-bubble] { display: none; }
 
 /* The formula input is a canvas Univer fills with its own white (black once inverted). Blended, that
    ground drops out and the row's shows, while the letters keep their ink. */
-:root:not(.univer-dark) .bismuth-sheet header canvas { background: transparent !important; mix-blend-mode: multiply; }
-:root.univer-dark .bismuth-sheet header canvas { background: transparent !important; mix-blend-mode: screen; }
+.bismuth-sheet:not(.univer-dark) header canvas { background: transparent !important; mix-blend-mode: multiply; }
+.bismuth-sheet.univer-dark header canvas { background: transparent !important; mix-blend-mode: screen; }
 
 /* The DOM formula-bar row (cell-ref box + fx toggle + formula input) sits directly
    under the toolbar. Univer builds it from utility classes (no stable semantic

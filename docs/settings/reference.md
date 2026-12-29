@@ -675,6 +675,18 @@ folderIcons:
 
 ---
 
+## `fileThemes`
+
+A free-form map from the path of a file with no properties (a sheet, a drawing, a code file) to the theme it shows in, a built-in name or a valid custom theme of the vault. A note, a base, an image, a PDF or an epub has a [`theme` property](../vault/frontmatter.md) instead, and an entry for one here does nothing. **Theme** in the file's right-click menu writes it; you can also edit it by hand. A name that is no theme shows the app's `appearance.theme`. An entry follows its file when the file, or a folder it is in, is moved in the app or with `bismuth move`. See [Give one file its own theme](themes.md#give-one-file-its-own-theme).
+
+```yaml
+fileThemes:
+  Classes/Grades.sheet: chalkboard
+  Journal/map.draw: paper
+```
+
+---
+
 ## `folderVisibility`
 
 A free-form map from a folder path to `chat-only` or `hidden`. A folder has no frontmatter to carry a `visibility:` key, so the map holds it. `all` is also accepted and restricts nothing.

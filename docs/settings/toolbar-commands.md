@@ -120,6 +120,7 @@ These are the built-in commands, grouped by area. `COMMAND_CATALOG` in `core/src
 | id | label | default icon | dialog |
 |---|---|---|---|
 | `export` | Export current file… | `Download` |  |
+| `file-theme` | Theme for this file… | `Palette` | yes |
 | `archive-tasks` | Archive completed tasks (this note) | `Archive` |  |
 | `archive-all-tasks` | Archive completed tasks (all notes) | `ArchiveX` |  |
 | `detect-ai` | Detect AI text | `Bot` |  |

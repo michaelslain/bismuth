@@ -3057,6 +3057,15 @@
     "max": null,
     "required": false
   },
+  "fileThemes": {
+    "type": {
+      "kind": "object"
+    },
+    "default": null,
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "folderIcons": {
     "type": {
       "kind": "object"

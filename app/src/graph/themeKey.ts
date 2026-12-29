@@ -23,11 +23,12 @@ const VARS = [
     '--cell-h',
 ]
 
-export function createThemeKey(): Accessor<string> {
+/** `at`: the element the graph is drawn in, whose file may have a theme of its own (themeScope.ts). */
+export function createThemeKey(at?: () => Element | undefined): Accessor<string> {
     return createMemo(() => {
         themeEpoch()
         if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') return ''
-        const cs = getComputedStyle(document.documentElement)
+        const cs = getComputedStyle(at?.() ?? document.documentElement)
         return VARS.map(v => cs.getPropertyValue(v).trim()).join('|')
     })
 }

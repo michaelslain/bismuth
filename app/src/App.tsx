@@ -168,6 +168,8 @@ import {
     isSentinel,
     setHomeProvider,
 } from './tabIds'
+import { fileOfContent, moveFileThemes } from './fileTheme'
+import { openFileThemePicker } from './openFileThemePicker'
 import { startInTerminal } from './terminalStart'
 import { tabRailVisible } from './tabRailVisibility'
 import { routeTab } from './tabRouter'
@@ -1157,6 +1159,14 @@ export default function App() {
         const isDone = isSettingsBuffer(focusedContent()) && resetSettingInLastEditor()
         if (!isDone) pushToast('Put the caret on a setting in .settings first')
     }
+    const pickFocusedFileTheme = () => {
+        const path = fileOfContent(focusedContent() ?? '')
+        if (!path || path === SETTINGS_FILE) {
+            pushToast('This pane has no file to give a theme')
+            return
+        }
+        openFileThemePicker(path, contentLabel(path))
+    }
     const openSettings = () => openTool(SETTINGS_FILE)
     // `start` names an ai provider the new shell runs at once.
     const openTerminal = (start?: string) => {
@@ -1705,6 +1715,7 @@ export default function App() {
                 setHomePage,
                 resetHomePage,
                 resetSetting,
+                pickFileTheme: pickFocusedFileTheme,
                 openFolder,
                 newWindow,
                 exportActive,
@@ -2693,6 +2704,7 @@ export default function App() {
         // together, or a merge whose pdf is in a background tab reads in between as one of a closed pdf
         batch(() => {
             moveMergeMatches(path => remapContent(path, from, to))
+            moveFileThemes(from, to)
             setTabs(ts => ts.map(t => ({ ...t, root: remapTree(t.root, from, to) })))
         })
     }

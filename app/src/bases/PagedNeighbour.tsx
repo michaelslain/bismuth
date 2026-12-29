@@ -7,6 +7,7 @@ import PagedSheet from './PagedSheet'
 import PageFlow, { type PageFlowLayout, type PageFlowSection } from './PageFlow'
 import { composeFace } from './composeFace'
 import type { PageGeometry, PagedSpread } from './bookPages'
+import { copyTheme, themeAt } from '../themeScope'
 import styles from './PagedNeighbour.module.css'
 
 export type PagedNeighbourProps = {
@@ -20,6 +21,8 @@ export type PagedNeighbourProps = {
     faceKey: string
     /** Per side, what a finished layout must have been run for (leaf, geometry, text length). */
     layKeys: { left: string; right: string }
+    /** The book it is a page of, whose theme it is laid out in. */
+    book: HTMLElement
     onFace: (key: string, face: HTMLCanvasElement) => void
 }
 
@@ -27,6 +30,7 @@ const noop = () => {}
 
 const PagedNeighbour: Component<PagedNeighbourProps> = props => {
     let sheetEl: HTMLDivElement | undefined
+    let unseen!: HTMLDivElement
     const [laid, setLaid] = createSignal({ left: '', right: '' })
     const [composed, setComposed] = createSignal(0)
 
@@ -36,6 +40,12 @@ const PagedNeighbour: Component<PagedNeighbourProps> = props => {
     }
     const settled = () =>
         !!props.spread.left && laid().left === props.layKeys.left && (!props.spread.right || laid().right === props.layKeys.right)
+
+    // laid out and pictured in the book's own theme, and again when that changes
+    createEffect(() => {
+        themeAt(props.book)
+        copyTheme(props.book, unseen)
+    })
 
     // composed a couple of frames after the words are in place
     createEffect(() => {
@@ -69,7 +79,7 @@ const PagedNeighbour: Component<PagedNeighbourProps> = props => {
 
     return (
         <Portal>
-            <div class={styles.unseen} aria-hidden="true" inert data-composed={composed()}>
+            <div ref={unseen} class={styles.unseen} aria-hidden="true" inert data-composed={composed()}>
                 <PagedSheet
                     geometry={props.geometry}
                     left={flow('left')}

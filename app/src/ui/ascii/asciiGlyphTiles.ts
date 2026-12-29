@@ -13,7 +13,7 @@
 //     + - +        and an empty tile wherever the cell does not own that part.
 //
 // One sprite per edge set (top none/rule/heavy x right x bottom none/rule/heavy x left = 36 keys,
-// 35 with ink), installed on :root as `--ascii-edges-<key>: url(data:…)` plus the `ch` tile
+// 35 with ink), installed on :root (and on a pane whose file has a theme of its own) as `--ascii-edges-<key>: url(data:…)` plus the `ch` tile
 // (`--ascii-tile-w`), the corner tile's CSS size (`--ascii-corner-w`, `--ascii-tile-h`), the dash
 // pitch both axes repeat at (`--ascii-pitch`), the shortest typed row (`--ascii-row-h` = tile-h +
 // pitch: corner halves + one dash) and the corner tile's bitmap size (`--ascii-slice-x`/`-y`).
@@ -345,7 +345,14 @@ export const spriteVar = (key: string) => `--ascii-edges-${key}`
 // the DOM half: measure, rasterise, install
 // ---------------------------------------------------------------------------------------------
 
-let installedKey = ''
+/** A drawn tile set: the custom properties to set, null for one to take off. */
+type Tiles = Map<string, string | null>
+/** The set each element holds now: `:root`, and each pane whose file has a theme of its own
+ *  (themeScope.ts). The last few drawn are kept, since panes share them. */
+const installedOn = new WeakMap<HTMLElement, { key: string; tiles: Tiles }>()
+const drawn = new Map<string, Tiles>()
+const MAX_DRAWN = 12
+const scopes = new Set<HTMLElement>()
 let markInstalled: () => void = () => {}
 const installed: Promise<void> | undefined =
     typeof Promise === 'undefined' ? undefined : new Promise(res => (markInstalled = res))
@@ -357,8 +364,7 @@ export const whenAsciiGlyphTilesInstalled = (): Promise<void> => installed ?? Pr
 let scheduled = false
 let listening = false
 
-function readMetrics() {
-    const root = document.documentElement
+function readMetrics(root: HTMLElement) {
     const probe = document.createElement('div')
     probe.style.cssText =
         'position:absolute;visibility:hidden;pointer-events:none;left:0;top:0;' +
@@ -377,8 +383,15 @@ function readMetrics() {
     return out
 }
 
-function install(retried = false): void {
-    const m = readMetrics()
+function setTiles(el: HTMLElement, key: string, tiles: Tiles): void {
+    for (const [name, value] of tiles) value === null ? el.style.removeProperty(name) : el.style.setProperty(name, value)
+    installedOn.set(el, { key, tiles })
+}
+
+function install(el: HTMLElement, retried = false): void {
+    // back on the app's theme while its font was loading
+    if (el !== document.documentElement && !scopes.has(el)) return
+    const m = readMetrics(el)
     if (!m.family || !(m.size > 0) || !(m.cellH > 0)) return
     const dpr = window.devicePixelRatio || 1
     const font = `400 ${m.size}px ${m.family}`
@@ -387,13 +400,15 @@ function install(retried = false): void {
     // resolved rather than leave the mask transparent and the whole grid invisible.
     const ready = document.fonts.check(font, '+-=|')
     if (!retried && !ready) {
-        document.fonts.load(font, '+-=|').then(() => install(true), () => install(true))
+        document.fonts.load(font, '+-=|').then(() => install(el, true), () => install(el, true))
         return
     }
     // the key records whether the face was loaded: fallback tiles are redrawn once the real face
     // arrives (its key differs), yet a permanently missing face is not redrawn on every call
     const key = installKey(tileCacheKey(m.family, m.size, m.cellH, dpr, m.pitch, m.line), ready)
-    if (key === installedKey) return
+    if (key === installedOn.get(el)?.key) return
+    const known = drawn.get(key)
+    if (known) return setTiles(el, key, known)
     const joined = m.line === 'joined'
 
     const canvas = document.createElement('canvas')
@@ -489,7 +504,7 @@ function install(retried = false): void {
         ctx.restore()
     }
 
-    const root = document.documentElement.style
+    const out: Tiles = new Map()
     const needsTiles = typeof CSS !== 'undefined' && !CSS.supports('-webkit-mask-box-image-source', 'none')
     for (const k of EDGE_KEYS) {
         ctx.clearRect(0, 0, canvas.width, canvas.height)
@@ -498,7 +513,7 @@ function install(retried = false): void {
             spriteGlyphs(k).forEach((glyph, i) => {
                 if (glyph) draw(glyph, i % 3, Math.floor(i / 3))
             })
-        root.setProperty(spriteVar(k), `url(${canvas.toDataURL('image/png')})`)
+        out.set(spriteVar(k), `url(${canvas.toDataURL('image/png')})`)
         // Engines without `-webkit-mask-box-image` (Firefox) build the nine-slice from separate mask
         // layers instead (AsciiCellEdges.module.css), so they need each glyph as its own tile: the
         // `+` corner, the `-` and `=` runs and the `|` side, cut from the sprites that hold them.
@@ -508,7 +523,7 @@ function install(retried = false): void {
                 t.width = w
                 t.height = h
                 t.getContext('2d')?.putImageData(ctx.getImageData(x, y, w, h), 0, 0)
-                root.setProperty(`--ascii-tile-${name}`, `url(${t.toDataURL('image/png')})`)
+                out.set(`--ascii-tile-${name}`, `url(${t.toDataURL('image/png')})`)
             }
             if (k === '1111') {
                 cut('plus', 0, 0, cx, cy)
@@ -526,23 +541,44 @@ function install(retried = false): void {
         }
     }
     // a glyph's right side and heavy corners are its left ones: a joined theme's must not stay behind
-    if (!joined) for (const name of ['plus-r', 'pipe-r', 'heavy-l', 'heavy-r']) root.removeProperty(`--ascii-tile-${name}`)
+    if (!joined) for (const name of ['plus-r', 'pipe-r', 'heavy-l', 'heavy-r']) out.set(`--ascii-tile-${name}`, null)
     // Firefox's side layers stop at the corner tiles; joined, a side with no corner runs on to the edge
-    if (joined) root.setProperty('--ascii-side-end', `${g.cssH / 2 - 1}px`)
-    else root.removeProperty('--ascii-side-end')
-    root.setProperty('--ascii-tile-w', `${g.cssW}px`)
-    root.setProperty('--ascii-corner-w', `${g.cssCornerW}px`)
-    root.setProperty('--ascii-tile-h', `${g.cssH}px`)
-    root.setProperty('--ascii-pitch', `${g.cssPitch}px`)
+    if (joined) out.set('--ascii-side-end', `${g.cssH / 2 - 1}px`)
+    else out.set('--ascii-side-end', null)
+    out.set('--ascii-tile-w', `${g.cssW}px`)
+    out.set('--ascii-corner-w', `${g.cssCornerW}px`)
+    out.set('--ascii-tile-h', `${g.cssH}px`)
+    out.set('--ascii-pitch', `${g.cssPitch}px`)
     // the `-` ink's length: ui/DashRule (menu dividers and every lone dashed line) repeats it at
     // --ascii-pitch so it reads exactly like a table's dashes
-    root.setProperty('--ascii-dash', `${g.dash / dpr}px`)
+    out.set('--ascii-dash', `${g.dash / dpr}px`)
     // the shortest typed row: two corner halves + one dash pitch — a row this tall gets exactly one
-    root.setProperty('--ascii-row-h', `${g.cssH + g.cssPitch}px`)
-    root.setProperty('--ascii-slice-x', String(cx))
-    root.setProperty('--ascii-slice-y', String(cy))
-    installedKey = key
-    markInstalled()
+    out.set('--ascii-row-h', `${g.cssH + g.cssPitch}px`)
+    out.set('--ascii-slice-x', String(cx))
+    out.set('--ascii-slice-y', String(cy))
+    drawn.set(key, out)
+    if (drawn.size > MAX_DRAWN) drawn.delete(drawn.keys().next().value!)
+    setTiles(el, key, out)
+    if (el === document.documentElement) markInstalled()
+}
+
+/** Draw the tiles of `el`'s own theme on it, and keep them in step until the returned release. */
+export function wearAsciiTiles(el: HTMLElement): () => void {
+    scopes.add(el)
+    return () => {
+        scopes.delete(el)
+        for (const name of installedOn.get(el)?.tiles.keys() ?? []) el.style.removeProperty(name)
+        installedOn.delete(el)
+    }
+}
+
+/** Resolves once `el`'s own tiles are drawn in the font it has now. */
+export async function whenTilesOf(el: Element): Promise<void> {
+    await whenAsciiGlyphTilesInstalled()
+    if (!(el instanceof HTMLElement) || !scopes.has(el)) return
+    const m = readMetrics(el)
+    await document.fonts.load(`400 ${m.size}px ${m.family}`, '+-=|').catch(() => {})
+    install(el, true)
 }
 
 /** Rasterise and install the sprites for the current font / size / cell height / dpr, once the
@@ -567,6 +603,7 @@ export function refreshAsciiGlyphTiles(): void {
     scheduled = true
     document.fonts.ready.then(() => {
         scheduled = false
-        install()
+        install(document.documentElement)
+        for (const el of scopes) install(el)
     })
 }

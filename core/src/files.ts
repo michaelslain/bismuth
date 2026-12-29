@@ -23,6 +23,7 @@ import type { BigIntStats, Dirent } from 'node:fs'
 import { parseFrontmatter } from './frontmatter'
 import { createError } from './error'
 import { writingDefinition } from './definitionNotes'
+import { themeProperty } from './fileThemes'
 import { checkPlain, NO_WAIT, openPlain } from '@bismuth/memory'
 import type { TreeEntry } from './graph'
 import { mapWithConcurrency } from './concurrency'
@@ -183,7 +184,7 @@ export function listFiles(root: string): Promise<string[]> {
     return scanVault(root, '**/*', { onlyFiles: true })
 }
 
-// Per-note icon+visibility cache, keyed by absolute path → { mtime, icon, visibility }.
+// Per-note icon+theme+visibility cache, keyed by absolute path → { mtime, icon, theme, visibility }.
 // listTree otherwise reads + frontmatter-parses every .md just to pull the optional
 // `icon`/`visibility` fields; this skips that work for notes whose mtime is unchanged
 // since the last listTree. Self-healing: a changed file restamps its entry, so no
@@ -195,6 +196,7 @@ const iconCache = new Map<
     {
         mtime: number
         icon: string | null
+        theme: string | null
         visibility: 'all' | 'chat-only' | 'hidden' | null
     }
 >()
@@ -299,6 +301,7 @@ export async function listTree(
         string,
         {
             icon: string | null
+            theme: string | null
             visibility: 'all' | 'chat-only' | 'hidden' | null
         }
     >()
@@ -313,23 +316,24 @@ export async function listTree(
         } catch (e) {
             const code = (e as NodeJS.ErrnoException).code
             const gone = code === 'ENOENT' || code === 'ENOTDIR'
-            fresh.set(abs, { icon: null, visibility: gone ? null : 'hidden' })
+            fresh.set(abs, { icon: null, theme: null, visibility: gone ? null : 'hidden' })
             return
         }
         const data = isBasePath(entry.name)
             ? (readBaseConfigRaw(text) ?? {})
             : parseFrontmatter(text).data
         const icon = typeof data.icon === 'string' ? data.icon : null
+        const theme = themeProperty(data)
         const visibility =
             data.visibility === 'all' ||
             data.visibility === 'chat-only' ||
             data.visibility === 'hidden'
                 ? data.visibility
                 : null
-        fresh.set(abs, { icon, visibility })
+        fresh.set(abs, { icon, theme, visibility })
         const mtime = mtimes.get(abs) ?? NaN
         if (!Number.isNaN(mtime))
-            iconCache.set(abs, { mtime, icon, visibility })
+            iconCache.set(abs, { mtime, icon, theme, visibility })
     })
 
     const out: TreeEntry[] = []
@@ -363,21 +367,25 @@ export async function listTree(
             // fresh read attempt). `visibility` here is the file's OWN explicit frontmatter
             // value (pre-cascade) — GET /tree's overlay resolves it against folderVisibility.
             let icon: string | null
+            let theme: string | null
             let visibility: 'all' | 'chat-only' | 'hidden' | null
             const mtime = mtimes.get(abs) ?? NaN
             const cached = iconCache.get(abs)
             if (cached && cached.mtime === mtime && !Number.isNaN(mtime)) {
                 icon = cached.icon
+                theme = cached.theme
                 visibility = cached.visibility
             } else {
                 // Already read + parsed concurrently above — every entry not satisfied by
                 // iconCache was included in `misses`, so this is always present.
                 const f = fresh.get(abs)!
                 icon = f.icon
+                theme = f.theme
                 visibility = f.visibility
             }
             const treeEntry: TreeEntry = { path: entry.rel, kind: 'file' }
             if (icon !== null) treeEntry.icon = icon
+            if (theme !== null) treeEntry.theme = theme
             if (visibility !== null) treeEntry.visibility = visibility
             out.push(treeEntry)
         } else if (entry.data === 'PenTool') {
@@ -395,6 +403,13 @@ export async function listTree(
     // a standalone `.draw` whose name merely LOOKS like an image's, e.g. `notes.draw`) has no
     // such sibling and stays visible as a normal file.
     const present = new Set(out.filter(e => e.kind === 'file').map(e => e.path))
+    // Its companion note is where its theme is.
+    const themes = new Map(out.flatMap(e => (e.theme && e.path.endsWith('.md') ? [[e.path, e.theme] as const] : [])))
+    if (themes.size)
+        for (const e of out) {
+            const theme = e.kind === 'file' && isCompanionable(e.path) ? themes.get(companionPathFor(e.path)) : undefined
+            if (theme) e.theme = theme
+        }
     return out.filter(e => {
         if (e.kind !== 'file') return true
         if (e.path.endsWith('.md')) {

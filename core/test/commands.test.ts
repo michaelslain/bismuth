@@ -139,6 +139,7 @@ describe('interactive commands', () => {
         'free-agent-setup',
         'gcal-connect',
         'import-anki',
+        'file-theme',
         'add-comment',
     ]
 

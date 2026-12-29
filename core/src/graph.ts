@@ -185,6 +185,8 @@ export function localSubgraph(
 export interface TreeEntry {
     path: string
     icon?: string
+    /** The file's `theme` property, whether or not there is a theme of that name (fileThemes.ts). */
+    theme?: string
     kind: 'file' | 'dir'
     /** True for the .settings / .daemon system folders — rendered distinctly, guarded from rename/delete. */
     isSystemFolder?: boolean

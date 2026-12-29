@@ -148,16 +148,17 @@ export function renderDiagram(
     )
 }
 
-/** Draw a base's chart in the live theme's inks, at the size chrome is set in. `name` is the layer
+/** Draw a base's chart in the inks of the theme `at` is drawn in, at the size chrome is set in. `name` is the layer
  *  whose marks are placed. Never rejects, like renderDiagram; not cached, since a chart is drawn anew
  *  for each width its pane takes. */
 export async function renderChart(
     spec: PlotSpec,
     name: string,
+    at?: Element,
 ): Promise<DrawnChart | { error: string }> {
     try {
         const { drawChart, scopePlot } = await import('./vegaDraw')
-        const inks = currentInks('--fs-ui')
+        const inks = currentInks(at, '--fs-ui')
         // vega keeps each width it has measured, so one taken before the font landed would stay.
         await document.fonts.load(`${inks.fontSize} ${inks.font}`).catch(() => {})
         const drawn = await drawChart(spec, name, inks)
@@ -167,9 +168,9 @@ export async function renderChart(
     }
 }
 
-/** The live theme's inks, read off `:root`, with text at the size of the token `size`. */
-function currentInks(size = '--code-font-size'): DiagramInks {
-    const style = getComputedStyle(document.documentElement)
+/** The inks of the theme `at` is drawn in, or the app's, with text at the size of the token `size`. */
+export function currentInks(at?: Element, size = '--code-font-size'): DiagramInks {
+    const style = getComputedStyle(at?.isConnected ? at : document.documentElement)
     return inksFromStyle(name =>
         style.getPropertyValue(name === '--code-font-size' ? size : name),
     )

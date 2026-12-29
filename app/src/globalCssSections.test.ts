@@ -98,7 +98,7 @@ function selectorsDeclaredIn(css: string): Set<string> {
 function rootCustomPropsDeclaredIn(css: string): Set<string> {
     const scanned = stripGlobal(stripComments(css))
     const out = new Set<string>()
-    const re = /:root\s*\{/g
+    const re = /:root(?:, \[data-file-theme\])?\s*\{/g
     let m: RegExpExecArray | null
     while ((m = re.exec(scanned))) {
         // Match braces to find this :root block's extent.

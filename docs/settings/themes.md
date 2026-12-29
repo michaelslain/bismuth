@@ -36,7 +36,27 @@ It also sets the fonts, how table and card lines are drawn (dashed, or joined st
 `blueprint` and `chalkboard` are drawn on 8px cells, so their rows, bars and note lines differ in height from the other four.
 It does not change the graph's 2D/3D mode or any layout setting.
 
-Exports and drawing paper in `dark` or `light` form use fixed themes; a note exported from the app looks like the live theme ([export](../export/overview.md)).
+Exports and drawing paper in `dark` or `light` form use fixed themes; a note exported from the app looks like the theme the note shows in ([export](../export/overview.md)).
+
+## Give one file its own theme
+
+A file can show in a theme of its own while the files beside it, and the rest of the app, keep the app's.
+Right-click it in the sidebar, or right-click its tab, open **Theme** and pick a built-in theme or one of the vault's custom themes. **Theme for this file…** in the command palette asks the same for the focused pane.
+**Same as the app** takes it off again.
+
+- Every kind of file can have one: notes, bases, sheets, drawings, books and previewed files. Folders, and pages with no file behind them (the graph, a terminal, a chat), cannot.
+- The file wears it in every pane that shows it, toolbar included, and on the export page, so a note exported in `dark` is drawn in it. Menus and dialogs wear the app's theme.
+- Fonts you picked with `appearance.uiFont` or `appearance.proseFont`, and tokens in `appearance.tokens`, apply over a file's theme as they do over the app's.
+- A note or base keeps the choice in its `theme` property, beside `icon`, so it goes wherever the file goes. An image, PDF or epub keeps it in its companion note. You can type it yourself: `theme: chalkboard`.
+- A sheet, a drawing and a code file have no properties, so theirs is in `.settings`, under [`fileThemes`](reference.md#filethemes). It follows the file when you rename, move, delete or restore it in the app or with `bismuth`. One renamed outside Bismuth shows in the app's theme until you pick again.
+- A name that is no theme of this vault, such as a custom theme whose file is broken, shows the app's theme. **Same as the app** leaves such a word in the note as it is.
+
+From the shell:
+
+```bash
+bismuth theme use chalkboard --file "Classes/Algebra.md" --vault ~/vault
+bismuth theme use --file "Classes/Algebra.md" --clear --vault ~/vault
+```
 
 ## Pick fonts
 
@@ -135,6 +155,11 @@ Transparent mode is three parts. `app/src/app/useTransparentWindow.ts` follows t
 Once the shell says the window is clear, `useSettingsCssVars` lays `seeThroughVars` (`core/src/theme/seeThrough.ts`) over the theme's map: `--window-veil` for the page's one tint, `--clear-*` for grounds, menus and headers, and the inks that need lifting.
 A page-level surface paints `background: var(--clear-ground, var(--paper-layer) var(--bg))`, so it is solid while the variable is unset; `app/src/seeThrough.test.ts` finds one that forgot, and lists the surfaces that are solid on purpose. An export reads its colours through `readSolid` (`app/src/settingsCssVars.ts`), which puts the theme's own back while it reads.
 
+A file's own theme is a scope: `app/src/themeScope.ts` sets the whole variable map on the pane's root element, marks it `data-file-theme`, and gives it its own paper and typed-line tiles. `global.css` declares its derived tokens on `:root, [data-file-theme]`, so they resolve again inside.
+In a see-through window the scope has a veil and inks of its own theme (`app/src/app/clearVars.ts`), and an export reads its probe, which stays solid.
+`app/src/fileTheme.ts` reads the file's theme, which `GET /tree` carries on its entry as it does the icon, or `fileThemes`, and `PaneLeaf` wears the result. Code that reads a colour or the theme's name asks at the element it draws in (`themeAt`, `appearanceAt`, `getComputedStyle(el)`), and what is drawn outside the pane copies the scope with `copyTheme`.
+`core/src/fileThemes.ts` says which files have the property and what a move does to the map, and `core/src/gcal/moveSynced.ts` applies it to every move, delete and restore.
+
 Custom themes: parsing and validation are pure, in `core/src/theme/customTheme.ts` and `themeChecks.ts`; file reads are in `core/src/theme/themeFiles.ts`.
 `GET /themes` returns a `ThemesFeed` of valid themes with their resolved colours, plus the invalid ones with diagnostics ([HTTP reference](../api/http-reference.md#get-themes)).
 `app/src/customThemes.ts` holds a signal fed by that route and refetched when an SSE path matches a theme file, so every caller of `resolveTheme` repaints with no reload.
@@ -161,4 +186,4 @@ The faces themes name are vendored in `app/src/assets/fonts/` and declared by `@
 Add the family to `MONO_FONTS` (extends both `uiFont` and `proseFont`), `PROSE_FONTS` (prose only) or `HEADING_FONTS` in `core/src/theme/fontFamilies.ts`, add its stack to `FONT_STACKS` in `app/src/settings.ts`, and its letter height to `fontMetrics.ts`.
 A prose face also needs `PROSE_SCALES` and `CODE_SCALES` entries, its `@font-face` or `@fontsource` import, and its files in the export embedder so exports can ship it. The schema enum, autocomplete and lint follow.
 
-Source: `core/src/theme/palette.ts`, `core/src/theme/tokens.ts`, `core/src/theme/looks.ts`, `core/src/theme/themeChecks.ts`, `core/src/theme/seeThrough.ts`, `core/src/theme/fontMetrics.ts`, `core/src/theme/fontFamilies.ts`, `core/src/theme/customTheme.ts`, `core/src/theme/themeFiles.ts`, `core/src/schema/settingsSchema.ts`, `app/src/themes.ts`, `app/src/settings.ts`, `app/src/settingsCssVars.ts`, `app/src/customThemes.ts`, `app/src/fonts.ts`, `app/src/export/fontFaceCss.ts`
+Source: `core/src/theme/palette.ts`, `core/src/theme/tokens.ts`, `core/src/theme/looks.ts`, `core/src/theme/themeChecks.ts`, `core/src/theme/seeThrough.ts`, `core/src/theme/fontMetrics.ts`, `core/src/theme/fontFamilies.ts`, `core/src/theme/customTheme.ts`, `core/src/theme/themeFiles.ts`, `core/src/schema/settingsSchema.ts`, `app/src/themes.ts`, `app/src/settings.ts`, `app/src/settingsCssVars.ts`, `app/src/customThemes.ts`, `app/src/themeScope.ts`, `app/src/fileTheme.ts`, `app/src/fileThemeChoices.ts`, `core/src/fileThemes.ts`, `app/src/fonts.ts`, `app/src/export/fontFaceCss.ts`

@@ -20,6 +20,7 @@ import { ownerOnly } from './ownerOnly'
 import { toPosix } from '../posixPath'
 import { readDeniedIn } from '../readDenied'
 import { deleteEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
+import { THEME_NAME_RE } from '../theme/customTheme'
 import { moveWithLinks, type MoveLinksOpts } from '../linkFix/moveLinks'
 import { writingLinks } from './writingLinks'
 import type { MovedLinks } from '../linkFollow'
@@ -45,6 +46,7 @@ import { inkSidecarFor, isEpubPath } from '../fileKinds'
 import {
     reconcileSettings,
     SETTINGS_FILE,
+    setFileTheme,
     setFolderIcon,
     setFolderVisibility,
     readDailyNotes,
@@ -64,7 +66,7 @@ import { visibleRows } from '../bases/source'
 import { hiddenInFeed, underDenyList } from '../server/denyMemo'
 import { isSameFolder, nameFoldFor } from '../diskNames'
 import { readFolderVisibilityResult } from '../folderVisibility'
-import { folderMove, holdsRuleFor, moveWritesSettings } from '../movedFolderRules'
+import { folderMove, holdsRuleFor, moveWritesSettings, themeEntryFollows } from '../movedFolderRules'
 import { dailyNotePath, dailyNoteContent } from '../dailyNote'
 import { searchVault } from '../search'
 import { promptSearch } from '../searchPrompt'
@@ -1020,7 +1022,8 @@ export function vaultMutatingRoutes(
                     throw e
                 }
             },
-            b => b.path,
+            b => (themeEntryFollows(cfg.vault, b.path as string) ? [b.path as string, SETTINGS_FILE] : (b.path as string)),
+            paths => paths.slice(0, 1),
         ),
 
         'POST /restore': mutatingHandler(
@@ -1176,6 +1179,22 @@ export function vaultMutatingRoutes(
             },
             // settings.yaml change → invalidate broadly; pass its path so classifyVault
             // marks both graph & tree dirty (isSettingsPath), refreshing /tree.
+            () => SETTINGS_FILE,
+        )),
+
+        'POST /file-theme': ownerOnly(ctx, mutatingHandler(
+            async req => {
+                // A theme of its own for a file that holds no properties (a sheet, a drawing, a code
+                // file), or back to the app's (`theme` null). Any other file has its `theme` property.
+                const { path, theme } = (await req.json()) as { path: string; theme?: string | null }
+                if (typeof path !== 'string' || path.length === 0) return error('missing path', 400)
+                if (path.startsWith('/') || path.split('/').some(s => s === '..' || s === '.' || s === ''))
+                    return error('invalid path', 400)
+                if (theme !== null && theme !== undefined && (typeof theme !== 'string' || !THEME_NAME_RE.test(theme)))
+                    return error('invalid theme name', 400)
+                await setFileTheme(cfg.vault, path, theme ?? null)
+                return ok()
+            },
             () => SETTINGS_FILE,
         )),
 

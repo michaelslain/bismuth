@@ -40,7 +40,7 @@ These requests fail. The in-process backend throws an `EINVAL` error with status
 | Not available | Detail |
 |---|---|
 | Creating, moving, deleting or restoring files and folders | `POST /create`, `/move`, `/delete`, `/restore` |
-| Changing settings from the app | `POST /set-setting`, `/folder-icon`; the app reads `.settings` but cannot write it |
+| Changing settings from the app | `POST /set-setting`, `/folder-icon`, `/file-theme`; the app reads `.settings` but cannot write it |
 | Daily notes, backup, opening another vault | `POST /daily-note`, `/backup` (there is no `git` on a device), `/open-folder` |
 | Saving a web page, switching and fetching mods | `POST /clip`, `/mods/switch`, `/mods/fetch` |
 | Merging a PDF, suggesting link fixes | `POST /pdf/merge/plan` answers 503 `MERGE_UNAVAILABLE` and `/links/suggest` 503 `AI_UNAVAILABLE`. `/links/undo` refuses to undo a fix that created a note |

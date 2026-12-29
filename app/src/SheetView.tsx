@@ -8,14 +8,13 @@ import {
 } from './sheet/snapshot'
 import { onServerChange } from './serverVersion'
 import { isExternalChange } from './sheet/sync'
-import { themeEpoch } from './themeEpoch'
+import { appearanceAt, createPlaced } from './themeScope'
 import { createSheetSaver, type SheetSaver } from './sheet/sheetSaver'
 import type { SheetHandle } from './sheet/univerSheet'
 import { holdFile, type HeldFile } from './editor/moveTrail'
 import { flushSidecarsAtOrUnder, registerSidecarFlush } from './editorRegistry'
 import { basename } from './fileIntake'
 import { resolveAppearance } from './themes'
-import { settings } from './settings'
 import ErrorText from './ui/ErrorText'
 import { pushFailureToast } from './ui/ToastHost'
 import styles from './SheetView.module.css'
@@ -64,7 +63,7 @@ export function SheetView(props: { path: string; onSaved?: () => void }) {
             onChange: () => {
                 if (s.final === undefined) s.saver.changed()
             },
-            dark: !resolveAppearance(settings.appearance).isLight,
+            dark: !resolveAppearance(appearanceAt(container)).isLight,
         })
         s.saver.baseline(serializeSnapshot(s.handle.getSnapshot()))
         s.lastRead = raw
@@ -152,10 +151,11 @@ export function SheetView(props: { path: string; onSaved?: () => void }) {
         ),
     )
 
-    // Keep Univer in the app's theme without remounting.
+    // Keep Univer in the theme without remounting. The file may have one of its own (themeScope.ts).
+    const placed = createPlaced(() => container)
     createEffect(() => {
-        themeEpoch()
-        const dark = !resolveAppearance(settings.appearance).isLight
+        // asked at the container there is now: an error takes the first one away
+        const dark = !resolveAppearance(appearanceAt(placed() && container)).isLight
         sheet?.handle?.retheme(dark)
     })
 

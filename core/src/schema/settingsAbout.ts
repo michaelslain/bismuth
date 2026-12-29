@@ -188,6 +188,7 @@ export const SETTING_ABOUT: Record<string, string> = {
     schemas: 'named sets of properties for notes to follow',
     folderSchemas: "which property set each folder's notes follow",
     folderIcons: 'the icon or emoji of each folder',
+    fileThemes: 'sheets, drawings and other files with a theme of their own',
     folderVisibility: 'which folders ai may not fully see',
     chatVisibility: 'which past chats ai may not fully see',
     mods: 'which mods are switched on',
@@ -290,6 +291,7 @@ export const SETTING_ALSO: Record<string, string> = {
     'clip.images': 'clipper',
 
     properties: 'frontmatter fields',
+    fileThemes: 'color colour note look',
     folderVisibility: 'hidden private',
     chatVisibility: 'hidden private',
     mods: 'plugins extensions addons',

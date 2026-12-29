@@ -96,6 +96,7 @@ describe('the routes', () => {
     test.each([
         ['/set-setting', { path: ['editor', 'vimMode'], value: true }],
         ['/folder-icon', { path: 'Secret', icon: 'Book' }],
+        ['/file-theme', { path: 'a.sheet', theme: 'riso' }],
         ['/folder-visibility', { path: 'Secret', visibility: 'hidden' }],
         ['/chat/visibility', { default: 'hidden' }],
     ])('POST %s answers 409 and says to fix .settings', async (path, body) => {

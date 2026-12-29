@@ -13,8 +13,10 @@ const CSS = readFileSync(join(import.meta.dir, '../global.css'), 'utf8')
 
 describe('an export’s equations and headings', () => {
     it('sets equations by the same rules as the app', () => {
-        const app = [...CSS.matchAll(/^:root\[data-math='own'\] (.+?) \{ (.+) \}$/gm)]
-            .map(m => [m[1]!, m[2]!] as const)
+        // an export is one theme, so it needs no word on which of two themes counts
+        const nearest = ":not([data-file-theme]:not([data-math='own']) *)"
+        const app = [...CSS.matchAll(/^:is\(:root, \[data-file-theme\]\)\[data-math='own'\] (.+?) \{ (.+) \}$/gm)]
+            .map(m => [m[1]!.replace(nearest, ''), m[2]!] as const)
             // a note's line is the editor's own
             .filter(([selector]) => !selector.startsWith('.cm-line'))
         expect(app).toEqual(MATH_RULES.map(r => [...r] as [string, string]))

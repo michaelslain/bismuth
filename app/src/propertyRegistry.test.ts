@@ -22,6 +22,7 @@ test('propertyRegistry accessor exists and returns an object before hydration', 
         'page-width',
         'spellcheck',
         'tags',
+        'theme',
     ])
 })
 

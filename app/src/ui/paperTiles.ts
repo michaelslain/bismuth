@@ -81,13 +81,16 @@ type Claim = { kind: Exclude<PaperKind, 'none'>; sheetClass: string }
 /** The papers mounted now, newest last: the newest is the one worn. */
 const claims: Claim[] = []
 let sheet: HTMLElement | null = null
-let drawnKey = ''
-let drawnLayer = ''
+/** Panes whose file has a theme of its own (themeScope.ts), each with its theme's paper. */
+const scopes = new Map<HTMLElement, PaperKind>()
+/** The last few layers drawn, by what they were drawn from. */
+const layers = new Map<string, string>()
+const MAX_LAYERS = 12
 let listening = false
 
 /** `token` as the browser resolves it (a color-mix comes back as a colour a canvas can fill with). */
-function inkOf(token: string): string {
-    const probe = document.body.appendChild(document.createElement('i'))
+function inkOf(token: string, at: HTMLElement): string {
+    const probe = at.appendChild(document.createElement('i'))
     probe.style.color = `var(${token})`
     const ink = getComputedStyle(probe).color
     probe.remove()
@@ -122,7 +125,21 @@ function drawTile(kind: Claim['kind'], ink: string, ground: string, dpr: number)
     return paperLayer(canvas.toDataURL('image/png'), GRAIN_SIDE / dpr)
 }
 
+/** The layer of `kind` in the inks `at` has. */
+function layerOf(kind: PaperKind, at: HTMLElement): string {
+    if (kind === 'none') return 'none'
+    const dpr = window.devicePixelRatio || 1
+    const ink = inkOf(kind === 'grid' ? '--paper-line' : '--paper-grain', at)
+    const ground = inkOf('--bg', at)
+    const key = `${kind}|${dpr}|${ink}|${ground}`
+    const layer = layers.get(key) ?? drawTile(kind, ink, ground, dpr)
+    layers.set(key, layer)
+    if (layers.size > MAX_LAYERS) layers.delete(layers.keys().next().value!)
+    return layer
+}
+
 function paint(): void {
+    for (const [el, kind] of scopes) el.style.setProperty('--paper-layer', layerOf(kind, el))
     const root = document.documentElement
     const worn = claims[claims.length - 1]
     if (!worn) {
@@ -132,15 +149,7 @@ function paint(): void {
         sheet = null
         return
     }
-    const dpr = window.devicePixelRatio || 1
-    const ink = inkOf(worn.kind === 'grid' ? '--paper-line' : '--paper-grain')
-    const ground = inkOf('--bg')
-    const key = `${worn.kind}|${dpr}|${ink}|${ground}`
-    if (key !== drawnKey) {
-        drawnLayer = drawTile(worn.kind, ink, ground, dpr)
-        drawnKey = key
-    }
-    root.style.setProperty('--paper-layer', drawnLayer)
+    root.style.setProperty('--paper-layer', layerOf(worn.kind, document.body))
     root.dataset.paper = worn.kind
     if (!sheet) {
         sheet = document.body.appendChild(document.createElement('div'))
@@ -157,14 +166,30 @@ function watchScale(): void {
         .addEventListener('change', () => (paint(), watchScale()), { once: true })
 }
 
+function listen(): void {
+    if (listening) return
+    listening = true
+    watchScale()
+}
+
+/** The paper of `el`'s own theme on `el`, `'none'` too, since the app's would show through. Call it
+ *  again when its theme changes. */
+export function wearPaperOn(el: HTMLElement, kind: PaperKind): void {
+    listen()
+    scopes.set(el, kind)
+    el.style.setProperty('--paper-layer', layerOf(kind, el))
+}
+
+export function dropPaperOn(el: HTMLElement): void {
+    scopes.delete(el)
+    el.style.removeProperty('--paper-layer')
+}
+
 /** Lays `kind` under the page until the returned release is called. `'none'` asks for nothing, so it
  *  never takes another mount's paper away. */
 export function wearPaper(kind: PaperKind, sheetClass: string): () => void {
     if (kind === 'none' || typeof document === 'undefined') return () => {}
-    if (!listening) {
-        listening = true
-        watchScale()
-    }
+    listen()
     const claim = { kind, sheetClass }
     claims.push(claim)
     paint()

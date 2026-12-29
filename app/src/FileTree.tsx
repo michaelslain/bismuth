@@ -33,6 +33,8 @@ import { RENAMED, type Renamed } from './renameUndo'
 import { moveTargets } from './moveTargets'
 import { mountModal } from './ui/mountModal'
 import { PaletteModal } from './palette/PaletteModal'
+import { fileThemeChoices } from './fileThemeChoices'
+import { pickFileTheme } from './fileTheme'
 import type { MovedLinks } from '../../core/src/linkFollow'
 import {
     renameEntries,
@@ -953,6 +955,16 @@ export function FileTree(props: {
                 icon: visibilityMenuIcon(node.visibility),
                 submenu: buildVisibilitySubmenu(node, isDir),
             })
+            if (!isDir)
+                items.push({
+                    label: 'Theme',
+                    icon: 'Palette',
+                    submenu: fileThemeChoices(node.path).map(c => ({
+                        label: c.label,
+                        icon: c.current ? 'Check' : undefined,
+                        onSelect: () => void pickFileTheme(node.path, c.theme),
+                    })),
+                })
             // Notes, folders and images/PDFs (whose companion note is their graph node) toggle
             // their own entry in `graph.exclude`. Sheets, bases and drawings are never graph nodes,
             // so they carry no row. One hidden by an ancestor folder's entry says which folder.

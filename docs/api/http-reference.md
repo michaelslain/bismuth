@@ -152,7 +152,7 @@ These routes read, write and organise notes. Paths are vault-relative.
 | `GET /file` | `?path=` required, `fresh=<window id>` | The file's raw text. A missing file is an empty body with `200`. | path-gated; none |
 | `PUT /file` | `{path, contents, baseText?, window?, fresh?}` | `ok`. | write-gated; invalidates `path` |
 | `GET /meta` | `?path=` required | The note's parsed frontmatter object. `{}` when the file is missing. | path-gated; none |
-| `GET /tree` | none | `TreeEntry[]`: `{path, kind, icon?, visibility?, ownVisibility?, isSystemFolder?, label?}`. | open; none |
+| `GET /tree` | none | `TreeEntry[]`: `{path, kind, icon?, theme?, visibility?, ownVisibility?, isSystemFolder?, label?}`. | open; none |
 | `GET /vault-data` | none | `Row[]`, one `{file, note}` row per note. | filtered; none |
 | `GET /templates` | none | `[{name, path}]` for the templates folder (setting `templates.folder`, default `Templates`). `[]` when absent. | open; none |
 | `GET /terminal/info` | none | `{vault}`, the absolute vault path used as the terminal's working directory. | open; none |
@@ -195,6 +195,8 @@ A property write to a base that lists more than one layout in `views:` fails wit
 A write to the `visibility` key also re-gates open chat sessions.
 
 `POST /move` of a folder also moves the `folderVisibility`, `folderIcons` and `folderSchemas` entries of it and of the folders under it to the new path, as does `POST /restore`; when a visibility rule cannot be written it answers `409` and the folder stays. `POST /move` remaps the cached graph layout positions of the moved note or folder, so a rename does not cold-start the layout. It also rewrites the [links to what moved](../vault/wikilinks-tags.md#what-happens-to-links-when-a-note-moves-or-is-renamed); a file the channel may not write is left as it is and not named in the answer.
+
+`POST /move`, `/delete` and `/restore` carry the `fileThemes` entry of the file, or of every file in the folder that has one, to the path it is at afterwards. One that cannot be written is logged, and the move stands.
 
 `POST /replace` commits a git snapshot of the vault before it rewrites any file, so the change can be undone.
 With `vault.backupOnSave` on (the default), it changes nothing and answers `400`, naming the files, when a note it would rewrite is not in that snapshot.
@@ -439,6 +441,7 @@ Card syntax and scheduling are in [flashcards](../flashcards/srs.md).
 | `POST /set-setting` | `{path: string[], value}` | `{ok: true}`. `400 bad path` unless `path` is an array of strings. | owner only; invalidates `.settings` |
 | `POST /folder-icon` | `{path, icon?}` | `ok`. An empty or null `icon` clears it. | owner only; invalidates `.settings` |
 | `POST /folder-visibility` | `{path, visibility?}` | `ok`. | owner only; invalidates `.settings` |
+| `POST /file-theme` | `{path, theme}` | `ok`. A null `theme` clears it. | owner only; invalidates `.settings` |
 | `POST /status-bar/trust` | `{command}` | `{ok: true}` | owner only; none |
 
 `GET /settings` omits the `properties` registry and the `schemas` and `folderSchemas` maps (read them from `GET /schema` and `GET /property-schemas`). `appearance.tokens` is the vault's token overrides as a flat map of token key to value, containing only keys the file sets. Settings keys and defaults are in the [settings reference](../settings/reference.md).
@@ -446,8 +449,9 @@ Card syntax and scheduling are in [flashcards](../flashcards/srs.md).
 `POST /set-setting` merges one value at a path such as `["appearance", "uiFont"]`, preserving comments, the property registry and unknown keys. A dotted string like `"appearance.theme"` is rejected.
 
 `POST /folder-icon` and `POST /folder-visibility` take a vault-relative folder path and reject an empty, absolute or `.`/`..` path with `400`.
+`POST /file-theme` is for a file with no properties, such as a sheet; any other has a `theme` property, and its path answers `400`. It takes the path the same way, and answers `400` when `theme` is neither `null` nor shaped like a theme name. It does not check that a theme of that name exists.
 `visibility` is `chat-only`, `hidden`, `null` or absent; absent and `null` clear the rule, and anything else is `400 invalid visibility`.
-When `.settings` has a YAML error, or its top level or the section to change does not hold `name: value` lines, `POST /set-setting`, `/folder-icon`, `/folder-visibility` and `/chat/visibility` answer `409` with what to fix, and write nothing.
+When `.settings` has a YAML error, or its top level or the section to change does not hold `name: value` lines, `POST /set-setting`, `/folder-icon`, `/folder-visibility`, `/file-theme` and `/chat/visibility` answer `409` with what to fix, and write nothing.
 A successful change re-gates every open chat on its next turn.
 
 ### GET /themes

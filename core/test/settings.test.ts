@@ -70,6 +70,7 @@ test('getVaultSchema returns only the built-in properties when there is no setti
         'page-width',
         'spellcheck',
         'tags',
+        'theme',
     ])
     expect(schema.tags.type).toEqual({ kind: 'list', item: 'string' })
 })

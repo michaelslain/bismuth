@@ -48,6 +48,10 @@ export const customThemes: Accessor<Readonly<Record<string, ColorTokens>>> = () 
 export const customThemeBases = (): Readonly<Record<string, ThemeName>> =>
     Object.fromEntries(feed().themes.map(t => [t.name, t.extends]))
 
+/** name -> what the theme calls itself. */
+export const customThemeLabels = (): Readonly<Record<string, string>> =>
+    Object.fromEntries(feed().themes.map(t => [t.name, t.label]))
+
 /** name -> the theme's non-field token overrides, projected straight onto :root. Cached per feed
  *  object like `customThemes`. */
 export const customThemeOverrides: Accessor<Readonly<Record<string, TokenMap>>> = () => {

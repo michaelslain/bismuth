@@ -87,7 +87,7 @@ const ChartPlot: Component<ChartPlotProps> = props => {
             return
         }
         busy = true
-        const result = await renderChart(now, BUCKETS)
+        const result = await renderChart(now, BUCKETS, host)
         busy = false
         if (gone) return
         if ('error' in result) setError(result.error)

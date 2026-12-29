@@ -1056,6 +1056,9 @@ export const api = {
     // An empty icon clears the override (back to the default folder icon).
     setFolderIcon: (path: string, icon: string) =>
         post('/folder-icon', { path, icon }),
+    // A theme of its own for a file with no properties; `null` puts it back on the app's. Any other
+    // file has a `theme` property.
+    setFileTheme: (path: string, theme: string | null) => post('/file-theme', { path, theme }),
     // Folders have no frontmatter — their AI visibility override lives in .settings.
     // `null` clears the override (folder inherits from its own ancestors, or "all").
     setFolderVisibility: (

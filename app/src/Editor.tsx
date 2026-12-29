@@ -133,6 +133,7 @@ import {
     type DropAction,
 } from './dropIntake'
 import { settings } from './settings'
+import { themeOfFile } from './fileTheme'
 import { matchesKeybinding } from './keybindings'
 import { findExtension } from './editor/findPanel'
 import { settingsFind } from './editor/settingsFind'
@@ -2736,7 +2737,7 @@ export function Editor(props: {
         const a = settings.appearance
         const e = settings.editor
         void [
-            a.theme, // brings its own fonts and row height
+            (props.path && themeOfFile(props.path)) || a.theme, // brings its own fonts and row height
             a.proseFont,
             a.uiFont,
             a.editorFontSize,

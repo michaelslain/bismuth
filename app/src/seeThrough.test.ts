@@ -84,7 +84,7 @@ describe('page grounds', () => {
             if (f.endsWith('Paper.module.css')) continue
             const text = read(f)
             for (const m of text.matchAll(/background(?:(?!background)[^;])*?var\(--paper-layer\)/g))
-                if (!/var\(--clear-(ground|term|menu),\s/.test(m[0])) solid.push(`${f}:${text.slice(0, m.index).split('\n').length}`)
+                if (!/var\(--(clear-(ground|term|menu)|window-veil),\s/.test(m[0])) solid.push(`${f}:${text.slice(0, m.index).split('\n').length}`)
         }
         expect(solid).toEqual([])
     })

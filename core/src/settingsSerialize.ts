@@ -152,6 +152,11 @@ export function serializeSettingsFromText(
                 readFolderIconsFrom(data)
             continue
         }
+        if (section === 'fileThemes') {
+            ;(out as Record<string, unknown>).fileThemes =
+                readFileThemesFrom(data)
+            continue
+        }
         if (section === 'mods') {
             ;(out as Record<string, unknown>).mods = readModsFrom(data)
             continue
@@ -341,6 +346,16 @@ function readFolderIconsFrom(
     data: Record<string, unknown>,
 ): Record<string, string> {
     return readStringMapFrom<string>(data, 'folderIcons', (k, v) =>
+        typeof v === 'string' && v.length > 0 ? [k, v] : null,
+    )
+}
+
+/** Pull a clean `{path: themeName}` map out of parsed settings data. A name no theme has is kept: the
+ *  file shows the app's theme until there is one (app/src/fileTheme.ts). */
+export function readFileThemesFrom(
+    data: Record<string, unknown>,
+): Record<string, string> {
+    return readStringMapFrom<string>(data, 'fileThemes', (k, v) =>
         typeof v === 'string' && v.length > 0 ? [k, v] : null,
     )
 }

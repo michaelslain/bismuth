@@ -70,6 +70,12 @@ export const COMMAND_CATALOG: CommandSpec[] = [
     },
     { id: 'export', label: 'Export current file…', icon: 'Download' },
     {
+        id: 'file-theme',
+        label: 'Theme for this file…',
+        icon: 'Palette',
+        interactive: true,
+    },
+    {
         id: 'archive-tasks',
         label: 'Archive completed tasks (this note)',
         icon: 'Archive',

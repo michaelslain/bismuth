@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { makeVault } from '../../core/test/helpers'
 import { THEMES } from '../../core/src/theme/tokens'
 import { DESIGN_TOKENS } from '../../core/src/theme/designTokens'
@@ -177,4 +177,42 @@ test('validate: weak contrast and a short row are warnings, so it exits 0', asyn
     ])
     expect(r.json.results[0].diagnostics[0].message).toContain('on term-bg')
     expect((await run(v, 'theme', 'use', 'weak')).code).toBe(0)
+})
+
+test('theme use --file themes one file, a note in its frontmatter and a sheet in .settings', async () => {
+    const v = makeVault({ '.settings': 'appearance:\n  theme: paper\n', 'n/a.md': '---\nicon: House # mine\n---\n# a\n', 'n/b.sheet': '{}', 'c.base.jsonl': '{"view":"table"}\n{"a":1}\n' })
+    const text = (f: string) => readFileSync(join(v, f), 'utf8')
+    const set = await run(v, 'theme', 'use', 'riso', '--file', './n/a.md')
+    expect(set.json).toEqual({ ok: true, file: 'n/a.md', theme: 'riso' })
+    expect(text('n/a.md')).toBe('---\nicon: House # mine\ntheme: riso\n---\n# a\n')
+    await run(v, 'theme', 'use', 'riso', '--file', 'c.base.jsonl')
+    expect(text('c.base.jsonl').split('\n')[0]).toBe('{"view":"table","theme":"riso"}')
+    expect(text('.settings')).toBe('appearance:\n  theme: paper\n')
+    await run(v, 'theme', 'use', 'riso', '--file', join('..', basename(v), 'n/b.sheet'))
+    expect(text('.settings')).toBe('appearance:\n  theme: paper\nfileThemes:\n  n/b.sheet: riso\n')
+    expect(text('n/b.sheet')).toBe('{}')
+    expect((await run(v, 'theme', 'use', 'nope', '--file', 'n/a.md')).err).toContain("unknown theme 'nope'")
+    expect((await run(v, 'theme', 'use', 'riso', '--file', 'gone.md')).err).toContain('no such file')
+    expect((await run(v, 'theme', 'use', 'riso', '--file', 'n')).err).toContain('is a folder')
+    expect((await run(v, 'theme', 'use', '--clear')).code).not.toBe(0)
+    // a path that came out empty changes nothing, least of all the app's theme
+    for (const none of [['--file'], ['--file', ''], ['--file=']]) expect((await run(v, 'theme', 'use', 'riso', ...none)).code).not.toBe(0)
+    expect(text('.settings')).toContain('theme: paper')
+    for (const file of ['n/a.md', 'n/b.sheet']) expect((await run(v, 'theme', 'use', '--file', file, '--clear')).json).toEqual({ ok: true, file, theme: null })
+    expect(text('n/a.md')).toBe('---\nicon: House # mine\n---\n# a\n')
+    expect(text('.settings')).not.toContain('riso')
+    writeFileSync(join(v, 'n/a.md'), '---\ntheme: paper\nbad: [open\n---\n')
+    expect((await run(v, 'theme', 'use', '--file', 'n/a.md', '--clear')).code).not.toBe(0)
+    // a file with no theme is not written, an older base with a views list included
+    const older = '---\ntype: base\nviews:\n  - type: table # keep\n    theme: my own word\n---\n- a: 1\n'
+    const spaced = '{"type": "base", "view": "table"}\r\n{"a":1}\r\n'
+    for (const [file, was] of [['n/a.md', older], ['spaced.base.jsonl', spaced]] as const) {
+        writeFileSync(join(v, file), was)
+        expect((await run(v, 'theme', 'use', '--file', file, '--clear')).code).toBe(0)
+        expect(text(file)).toBe(was)
+    }
+    // a word of the person's own is not a theme to take off
+    writeFileSync(join(v, 'n/a.md'), '---\ntheme: Love and War # mine\n---\n')
+    expect((await run(v, 'theme', 'use', '--file', 'n/a.md', '--clear')).err).toContain('names no theme')
+    expect(text('n/a.md')).toBe('---\ntheme: Love and War # mine\n---\n')
 })

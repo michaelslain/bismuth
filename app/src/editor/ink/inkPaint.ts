@@ -4,12 +4,12 @@ import type { Ctx2D } from '../../../../core/src/drawing/render2d'
 import type { InkBounds } from '../drawBlockGeometry'
 import { HANDLE_PX, handlePoints } from './inkGeometry'
 
-/** The typed grid's dash and pitch in CSS px, read from the root's computed style
+/** The typed grid's dash and pitch in CSS px, read where `canvas` is drawn
  *  (`--ascii-dash`, `--ascii-pitch`, installed by asciiGlyphTiles), so the lasso's marching ants
  *  are the same dash as a table's; the old fixed numbers are the fallback before they are installed. */
-function gridDash(fb: { dash: number; gap: number }): { dash: number; gap: number } {
+function gridDash(canvas: HTMLCanvasElement | undefined, fb: { dash: number; gap: number }): { dash: number; gap: number } {
     if (typeof document === 'undefined') return fb
-    const cs = getComputedStyle(document.documentElement)
+    const cs = getComputedStyle(canvas?.isConnected ? canvas : document.documentElement)
     const dash = parseFloat(cs.getPropertyValue('--ascii-dash'))
     const pitch = parseFloat(cs.getPropertyValue('--ascii-pitch'))
     if (!(dash > 0) || !(pitch > dash)) return fb
@@ -36,7 +36,7 @@ export function paintSelectionChrome(
         lx.strokeStyle = colors.fg
         lx.globalAlpha = 0.7
         lx.lineWidth = 1 / s
-        const d = gridDash({ dash: 4, gap: 4 })
+        const d = gridDash(lx.canvas, { dash: 4, gap: 4 })
         lx.setLineDash([d.dash / s, d.gap / s])
         lx.beginPath()
         lx.moveTo(lassoPath[0], lassoPath[1])
@@ -51,7 +51,7 @@ export function paintSelectionChrome(
     lx.save()
     lx.strokeStyle = colors.fg
     lx.lineWidth = 1 / s
-    const d = gridDash({ dash: 5, gap: 4 })
+    const d = gridDash(lx.canvas, { dash: 5, gap: 4 })
     lx.setLineDash([d.dash / s, d.gap / s])
     lx.lineDashOffset = -dashPhase / s
     lx.strokeRect(box.minX, box.minY, box.maxX - box.minX, box.maxY - box.minY)

@@ -70,12 +70,14 @@ Some actions in the app write `.settings` directly, one key at a time:
 - Dragging the sidebar, tab rail or PDF bookmarks panel edge writes `appearance.sidebarWidth`, `appearance.tabRailWidth` or `appearance.pdfBookmarksWidth`; each edge snaps onto its default within 12px.
 - The commands **Move sidebar to other side**, **Move tab rail to other side** and **Toggle status bar** write the `layout` keys.
 - Setting a folder icon from the file tree writes `folderIcons`.
+- Giving a sheet, a drawing or a code file a theme of its own writes `fileThemes`. A note or base keeps its theme in its own `theme` property.
 
 ## Where do I change X?
 
 | I want to | Go to |
 |---|---|
 | Pick one of the six themes, or a font over the theme's own | [Themes and fonts](themes.md) |
+| Show one file in another theme | [Give one file its own theme](themes.md#give-one-file-its-own-theme) |
 | Override one colour, size or radius | [Design tokens](tokens.md) |
 | Move the sidebar or tab rail, hide the status bar | [Shell layout](layout.md) |
 | Change the bottom bar | [Status bar and home page](status-bar.md) |

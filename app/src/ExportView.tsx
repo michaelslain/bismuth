@@ -12,6 +12,7 @@ import { api } from './api'
 import { reportFromCaught } from './errorReport'
 import { recordError } from './recordError'
 import { settings } from './settings'
+import { createFileThemeProbe, themeOfFile, useFileTheme } from './fileTheme'
 import { vaultRoot } from './vaultRoot'
 import ChipToggle from './ui/ChipToggle'
 import ViewBar, { Crumb } from './ui/ViewBar'
@@ -133,7 +134,7 @@ const saveLs = (k: string, v: string): void => writeCache(k, v)
 
 // Every dep but htmlToPdf: that one is picked per-render from props.htmlToPdf ?? htmlToPdfBytes
 // (a Storybook seam, mirroring PdfPages.load) — never destructure props, read it at call time.
-const BASE_DEPS: Omit<ExportDeps, 'htmlToPdf'> = {
+const BASE_DEPS: Omit<ExportDeps, 'htmlToPdf' | 'typeTables'> = {
     read: p => api.read(p),
     resolveRows: spec => api.resolveRows(spec),
     htmlToPng,
@@ -147,19 +148,9 @@ const BASE_DEPS: Omit<ExportDeps, 'htmlToPdf'> = {
     // the app's node_modules faces.
     docFontCss: async (fontStack, html) =>
         (await import('./export/docFontCss')).docFontInlineCss(fontStack, html),
-    // A "light" export is print paper under a dark app, so its grid mixes the paper's own inks the
-    // way --table-edge mixes the app's (muted over border, readable at 3:1 on the sheet); a "dark"
-    // one mirrors the app chrome and keeps the app's --table-edge.
     // Dynamic: it loads mermaid and vega, which must not land in the boot bundle.
     drawDiagrams: async (html, palette) =>
         (await import('./export/exportDiagrams')).drawExportDiagrams(html, palette),
-    typeTables: async (html, palette) =>
-        (await import('./ui/table/exportTables')).typeExportTables(
-            html,
-            palette.scheme === 'light'
-                ? `color-mix(in srgb, ${palette.muted} 70%, ${palette.border})`
-                : undefined,
-        ),
 }
 
 export function ExportView(props: {
@@ -171,6 +162,17 @@ export function ExportView(props: {
     const deps = (): ExportDeps => ({
         ...BASE_DEPS,
         htmlToPdf: props.htmlToPdf ?? htmlToPdfBytes,
+        // A "light" export is print paper under a dark app, so its grid mixes the paper's own inks the
+        // way --table-edge mixes the app's (muted over border, readable at 3:1 on the sheet); a "dark"
+        // one mirrors the app chrome and keeps the app's --table-edge.
+        typeTables: async (html, palette) =>
+            (await import('./ui/table/exportTables')).typeExportTables(
+                html,
+                palette.scheme === 'light'
+                    ? `color-mix(in srgb, ${palette.muted} 70%, ${palette.border})`
+                    : undefined,
+                inks,
+            ),
     })
     // The "input path" — which file to export. Defaults to the file the tab was opened for,
     // but can be re-pointed at any other vault file via the picker / text field.
@@ -183,6 +185,10 @@ export function ExportView(props: {
     const prefs = parseExportPrefs(readCache(PREFS_KEY))
     const tab = parseExportTabState(readCache(TAB_KEY + props.path))
     const [srcPath, setSrcPath] = createSignal(tab.src ?? props.path)
+    // The export page wears the theme of the file it is set to export, and exports in it.
+    let root!: HTMLDivElement
+    useFileTheme(() => root, srcPath)
+    const inks = createFileThemeProbe(srcPath)
     const [srcDraft, setSrcDraft] = createSignal(srcPath())
     const commitSrc = () => {
         const v = srcDraft().trim()
@@ -289,7 +295,7 @@ export function ExportView(props: {
         pdfFontSize: pdfFontSize(),
         // Resolve the live app theme (colors + font) so the export matches the app. Keyed into
         // the preview resource below via theme()/settings so it re-resolves on theme changes.
-        palette: readThemePalette(theme()),
+        palette: readThemePalette(theme(), inks),
         includeFrontmatter: includeFrontmatter(),
         showMarkdownSyntax: showMarkdownSyntax(),
     })
@@ -321,9 +327,13 @@ export function ExportView(props: {
                 includeFrontmatter(),
                 showMarkdownSyntax(),
                 pdfFontSize(),
+                themeOfFile(srcPath()),
             ] as const,
-        async ([path, fmt, thm]) =>
-            renderPreview(path, fmt, deps(), thm, buildOptions()),
+        async ([path, fmt, thm]) => {
+            // a turn later, when `inks` wears the theme of the file it was set to
+            await Promise.resolve()
+            return renderPreview(path, fmt, deps(), thm, buildOptions())
+        },
     )
 
     // A failed preview is caught by the resource and only drawn, so it never reaches the window's
@@ -580,7 +590,7 @@ export function ExportView(props: {
     )
 
     return (
-        <div class={styles.exp}>
+        <div ref={root} class={styles.exp}>
             <ViewBar
                 identity={
                     <Crumb icon="Share">
@@ -677,6 +687,7 @@ export function ExportView(props: {
                                                     ? sheetInkVars(
                                                           readThemePalette(
                                                               'light',
+                                                              inks,
                                                           ),
                                                       )
                                                     : {}),

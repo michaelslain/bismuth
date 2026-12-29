@@ -35,6 +35,7 @@ import { splitSpread } from './textFace'
 import styles from './PagedBook.module.css'
 import { clamp } from '../math'
 import { reducedMotion } from '../reducedMotion'
+import { themeAt } from '../themeScope'
 
 /** `bare`: the cover jacket, which has no opener, running head or folio. */
 export type PagedSection = PageFlowSection & { head: string; bare?: boolean }
@@ -390,7 +391,7 @@ const PagedBook: Component<PagedBookProps> = props => {
             // an uncounted section's page is a guess; the picture would be of the wrong page
             if (!refs.length || !refs.every(r => counts()[r.leaf]?.exact)) return null
             const lay = (r?: { leaf: number }) => (r ? `${r.leaf}|${geomKey()}|${secs()[r.leaf]?.text.length ?? 0}` : '')
-            const key = [geomKey(), sp.start, ...refs.map(r => `${r.leaf}.${r.page}.${secs()[r.leaf]?.text.length ?? 0}`)].join('|')
+            const key = [geomKey(), themeAt(rootEl), sp.start, ...refs.map(r => `${r.leaf}.${r.page}.${secs()[r.leaf]?.text.length ?? 0}`)].join('|')
             return { sp, key, layKeys: { left: lay(sp.left), right: lay(sp.right) }, heads: runningHeads(sp, geometry().layout, secs().map(x => x.head), props.bookTitle) }
         }, undefined, { equals: (a, b) => a?.key === b?.key && a?.layKeys.left === b?.layKeys.left && a?.layKeys.right === b?.layKeys.right })
     const nextN = neighbour(1)
@@ -632,6 +633,7 @@ const PagedBook: Component<PagedBookProps> = props => {
                                 end={m().sp.endPage ? endPageText(props.bookTitle) : undefined}
                                 fontFamily={props.fontFamily}
                                 faceKey={m().key}
+                                book={rootEl}
                                 layKeys={m().layKeys}
                                 onFace={(key, face) => setCached(c => ({ ...c, [d.dir]: { key, face } }))}
                             />

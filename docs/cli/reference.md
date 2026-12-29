@@ -483,7 +483,7 @@ Creates, reads, moves and trashes vault entries. All need a vault.
 |---|---|---|---|
 | `read` | `<path>` | Prints a note's raw contents. | no |
 | `write` | `<path> [--content <text>]` | Writes a note from `--content`, or from stdin when omitted. Prints `{"ok":true}`. | no |
-| `move` | `<from> <to>` | Moves or renames an entry. Carries the Google sync state of every synced calendar under it, and a folder's `folderVisibility`, `folderIcons` and `folderSchemas` entries. When the app is open on the vault, its tabs on the entry save and follow it, as after a rename in the app; a window that does not confirm its save prints a warning. [Links to it follow](../vault/wikilinks-tags.md#what-happens-to-links-when-a-note-moves-or-is-renamed). Prints `{"ok":true,"links":{"notes":[…],"left":[…]}}`: the files whose links changed, and those with a link that could not. | no |
+| `move` | `<from> <to>` | Moves or renames an entry. Carries the Google sync state of every synced calendar under it, and a folder's `folderVisibility`, `folderIcons` and `folderSchemas` entries, and the `fileThemes` entries of the files it moves. When the app is open on the vault, its tabs on the entry save and follow it, as after a rename in the app; a window that does not confirm its save prints a warning. [Links to it follow](../vault/wikilinks-tags.md#what-happens-to-links-when-a-note-moves-or-is-renamed). Prints `{"ok":true,"links":{"notes":[…],"left":[…]}}`: the files whose links changed, and those with a link that could not. | no |
 | `delete` | `<path>` | Moves an entry to the trash and prints `{trashPath}`, where a very long name is shortened. | no |
 | `restore` | `<trashPath> <to>` | Moves a trashed entry to a destination. | no |
 | `mkdir` | `<path>` | Creates a directory. | no |
@@ -928,7 +928,7 @@ Manages custom colour themes in `<vault>/.themes/<name>.yaml`. The app repaints 
 | `theme show` | `<name>` | Prints a theme's label, `extends`, token overrides and diagnostics. | no |
 | `theme create` | `<name> [--label <text>] [--from <theme>] [--extends <builtin>] [--force]` | Writes a minimal theme file, or with `--from` a complete commented copy of that theme. | no |
 | `theme validate` | `[<name>]` | Validates one theme, or every file in `.themes/`. Prints `{ok, results}` and exits `1` on any error; warnings pass. | no |
-| `theme use` | `<name>` | Validates a theme, then sets `appearance.theme` in `.settings`. | no |
+| `theme use` | `<name> [--file <path>]` or `--file <path> --clear` | Validates a theme, then sets `appearance.theme` in `.settings`. With `--file`, gives that one file the theme, in its `theme` property or, for a file with no properties, in [`fileThemes`](../settings/reference.md#filethemes); `--clear` puts it back on the app's. | no |
 
 A theme name uses lowercase letters, digits and dashes, starts with a letter or digit, and is at most 40 characters.
 Built-in names cannot be created over.

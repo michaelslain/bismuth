@@ -238,6 +238,7 @@ They override framework habits, and most violations compile, render and pass tes
 | Bases | `docs/bases/overview.md`; agents writing a base: `docs/bases/authoring.md` |
 | tasks / flashcards / calendar | `docs/tasks/syntax.md`, `docs/flashcards/srs.md`, `docs/calendar/overview.md` |
 | settings, themes, tokens, keybindings | `docs/settings/overview.md` and its siblings |
+| a theme for one file (its `theme` property, `fileThemes` for a file with none; code in a pane reads its theme at its element, `app/src/themeScope.ts`) | `docs/settings/themes.md` |
 | graph and renderer | `docs/graph/overview.md` |
 | editor, ink | `docs/editor/markdown.md`, `docs/editor/ink.md` |
 | page parts (` ```live-graph `, gauges, the tree layout, a block's title and frame, `page-width`, plots from a base, Add a part), `bismuth note check` | `docs/editor/page-parts.md`; agents writing a page: `docs/editor/page-authoring.md` |

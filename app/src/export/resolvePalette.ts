@@ -12,6 +12,7 @@
 // ("Attempting to parse an unsupported color function 'color'"). So every probed value is
 // additionally normalized to rgb()/rgba() via cssColor.normalizeCssColor.
 import { DEFAULT_PALETTE } from './exportTheme'
+import { scopeOf } from '../themeScope'
 import { normalizeCssColor } from './cssColor'
 import { readSolid } from '../settingsCssVars'
 import { MATH_VARS, type MathVars } from './mathCss'
@@ -25,13 +26,14 @@ const TOKENS: PaletteToken[] = [...PALETTE_TOKENS]
 /**
  * Resolve the current app theme to a palette. `scheme === "dark"` mirrors the app's actual
  * chrome (bg/fg/border read live); `scheme === "light"` keeps the live font and
- * the live hues that read on paper (paperHues.ts) but swaps in light "paper" chrome.
+ * the live hues that read on paper (paperHues.ts) but swaps in light "paper" chrome. `at` is read where the
+ * exported file may have a theme of its own (themeScope.ts).
  */
-export function readThemePalette(scheme: ExportTheme): ThemePalette {
-    return readSolid(() => readLive(scheme))
+export function readThemePalette(scheme: ExportTheme, at: Element = document.documentElement): ThemePalette {
+    return readSolid(() => readLive(scheme, at))
 }
 
-function readLive(scheme: ExportTheme): ThemePalette {
+function readLive(scheme: ExportTheme, at: Element): ThemePalette {
     if (
         typeof document === 'undefined' ||
         typeof getComputedStyle === 'undefined'
@@ -39,10 +41,12 @@ function readLive(scheme: ExportTheme): ThemePalette {
         return DEFAULT_PALETTE[scheme]
     }
     try {
+        const root = scopeOf(at)
         const probe = document.createElement('span')
         probe.style.cssText =
             'position:absolute;visibility:hidden;pointer-events:none;width:0;height:0'
-        document.body.appendChild(probe)
+        const holder = root === document.documentElement ? document.body : root
+        holder.appendChild(probe)
         const fallback = DEFAULT_PALETTE[scheme]
         // Resolve a CSS color expression (var()/color-mix/hex) to a literal rgb()/rgba() the
         // rasterizer can parse. The probe's computed color may still be a `color(srgb …)`
@@ -76,7 +80,7 @@ function readLive(scheme: ExportTheme): ThemePalette {
         // `.layout` — so reading the body resolved to the browser default (Times on macOS), and
         // every base/calendar/sheet export has been rendering in Times rather than the app's
         // Monaspace. Verified live off the running app: bodyFontFamily === "Times".
-        const rootCs = getComputedStyle(document.documentElement)
+        const rootCs = getComputedStyle(root)
         const font =
             rootCs.getPropertyValue('--ui-font-stack').trim() ||
             getComputedStyle(document.body).fontFamily ||
@@ -142,7 +146,6 @@ function readLive(scheme: ExportTheme): ThemePalette {
         }
         const dt = dp.type
         // A theme that sizes its own title and section (data-headings, settingsCssVars.ts).
-        const root = document.documentElement
         const sized = root.getAttribute?.('data-headings')?.includes('sized') ?? false
         const headingLh = (n: 1 | 2): number => {
             const before = probe.style.fontSize

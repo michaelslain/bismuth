@@ -51,19 +51,19 @@
 /* ── a theme with its own headings (`data-headings`, settingsCssVars.ts). `face`: levels 1 and 2 take
    it in the interface too. `sized`: what a person wrote is set on the note's ramp, and the interface's
    titles as well where the face is the theme's. :where() keeps each rule at one class, so `size`
-   below and a caller's own class still win. ── */
-:global(:where(:root[data-headings~='face'])) .heading--h1,
-:global(:where(:root[data-headings~='face'])) .heading--h2 {
+   below and a caller's own class still win. In a file with a theme of its own, its theme decides. ── */
+:global(:where(:is(:root, [data-file-theme])[data-headings~='face'])) .heading--h1:where(:not(:global([data-file-theme]:not([data-headings~='face']) *))),
+:global(:where(:is(:root, [data-file-theme])[data-headings~='face'])) .heading--h2:where(:not(:global([data-file-theme]:not([data-headings~='face']) *))) {
   font-family: var(--heading-font);
 }
-:global(:where(:root[data-headings~='face'][data-headings~='sized'])) .heading--h1,
-:global(:where(:root[data-headings~='sized'])) .heading--h1:where(.heading--prose) {
+:global(:where(:is(:root, [data-file-theme])[data-headings~='face'][data-headings~='sized'])) .heading--h1:where(:not(:global([data-file-theme]:not([data-headings~='face']) *), :global([data-file-theme]:not([data-headings~='sized']) *))),
+:global(:where(:is(:root, [data-file-theme])[data-headings~='sized'])) .heading--h1:where(:not(:global([data-file-theme]:not([data-headings~='sized']) *))):where(.heading--prose) {
   font-size: var(--fs-h1);
   font-weight: var(--fw-h1);
   line-height: var(--lh-h1);
 }
-:global(:where(:root[data-headings~='face'][data-headings~='sized'])) .heading--h2,
-:global(:where(:root[data-headings~='sized'])) .heading--h2:where(.heading--prose) {
+:global(:where(:is(:root, [data-file-theme])[data-headings~='face'][data-headings~='sized'])) .heading--h2:where(:not(:global([data-file-theme]:not([data-headings~='face']) *), :global([data-file-theme]:not([data-headings~='sized']) *))),
+:global(:where(:is(:root, [data-file-theme])[data-headings~='sized'])) .heading--h2:where(:not(:global([data-file-theme]:not([data-headings~='sized']) *))):where(.heading--prose) {
   font-size: var(--fs-h2);
   font-weight: var(--fw-h2);
   line-height: var(--lh-h2);

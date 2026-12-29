@@ -9,6 +9,7 @@ import {
     snapshotFlip,
 } from './kanbanFlip'
 import { isDismissKey } from '../ui/widgetKeys'
+import { copyTheme } from '../themeScope'
 
 /** A committed card drop, read off the drag state at pointerup. `id`/`targetKey` are null when
  *  the drag never resolved a target; `from` is the column the card was lifted out of. */
@@ -224,6 +225,7 @@ export function createKanbanDrag(opts: KanbanDragOptions) {
             // the one legitimate elevation shadow in this view, read off the theme token.
             boxShadow: 'var(--lift)',
         } as CSSStyleDeclaration)
+        copyTheme(armSourceEl, g)
         document.body.appendChild(g)
         ghostEl = g
         moveGhost(armOrigin.x, armOrigin.y)

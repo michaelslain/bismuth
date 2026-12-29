@@ -4,12 +4,7 @@ import { customThemesLoaded } from '../customThemes'
 import { settings, settingsHydrated } from '../settings'
 import { setCssVars, setCssVarsClear, settingsToCssVars } from '../settingsCssVars'
 import { THEME_VARS_KEY } from '../storageKeys'
-import { seeThroughVars } from '../../../core/src/theme/seeThrough'
-import { windowClear } from './useTransparentWindow'
-
-/** Whether a box can blur what lies under it. An older macOS knows only the prefixed property, which takes
- *  no `var()`. */
-const CAN_BLUR = typeof CSS !== 'undefined' && CSS.supports('backdrop-filter', 'blur(1px)')
+import { clearVars } from './clearVars'
 
 /**
  * Apply settings to the document as CSS custom properties (theme, accent, fonts, and all
@@ -22,7 +17,8 @@ export function useSettingsCssVars(): void {
         // first-paint script's cached vars and flip the theme twice.
         if (!settingsHydrated() || !customThemesLoaded()) return
         const vars = settingsToCssVars(settings)
-        if (windowClear()) setCssVarsClear(vars, seeThroughVars(vars, settings.appearance.transparency, CAN_BLUR))
+        const clear = clearVars(vars)
+        if (clear) setCssVarsClear(vars, clear)
         else setCssVars(vars)
         // color-scheme (light/dark, for native controls + scrollbars) rides in the map as
         // --color-scheme and setCssVars applies it.

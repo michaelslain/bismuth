@@ -87,6 +87,7 @@ Right-clicking a tab that shows a file opens the same menu as that file's sideba
 | Move | Right-click, **Move to…**, and pick a folder; or drag a row onto a folder, or onto the tree's empty space for the vault root. [Links to it follow](wikilinks-tags.md#what-happens-to-links-when-a-note-moves-or-is-renamed). See [Draggables](../overview/draggables.md) for dropping a row onto a pane or a tab |
 | Add files from outside | Drop files from Finder or a browser onto a folder row. Unsupported file types are skipped, and one toast names them |
 | Set an icon | Right-click, **Set Icon…**. A folder's icon is stored in `.settings` under `folderIcons`; a note's icon is its `icon` frontmatter key |
+| Show in another theme | Right-click a file, **Theme**. See [Give one file its own theme](../settings/themes.md#give-one-file-its-own-theme) |
 | Hide from AI | Right-click, **Visibility**. See [Visibility](visibility.md) |
 
 `.settings` and the daemon folder cannot be renamed, deleted, dragged or given an icon from the tree. Keys for delete and undo are rebindable; see [Keybindings](../settings/keybindings.md).

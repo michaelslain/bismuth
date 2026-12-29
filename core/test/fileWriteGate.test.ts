@@ -333,6 +333,7 @@ describe('routes an agent channel may not write through', () => {
         ['asset?path=Box/pic.png', 'bytes'],
         ['folder-visibility', { path: 'Box', visibility: null }],
         ['folder-icon', { path: 'Box', icon: 'star' }],
+        ['file-theme', { path: 'open.sheet', theme: 'riso' }],
         ['set-setting', { path: ['folderVisibility'], value: {} }],
         ['list-dir', { path: '/' }],
         ['daemon/name', { name: 'x' }],

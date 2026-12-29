@@ -62,6 +62,7 @@ test('HTTP core serves only the built-ins for a vault with no .settings', async 
             'page-width',
             'spellcheck',
             'tags',
+            'theme',
         ])
     } finally {
         server.stop(true)

@@ -81,7 +81,8 @@ export const livePreview = [
         // CodeMirror's 1em image beside a widget sits on the baseline, and in a heading face set on a
         // line close to its own size that pushes the line taller than it is: a theme that sizes its
         // own headings takes the height away.
-        ':root[data-headings~="sized"] & :is(.cm-h1, .cm-h2) .cm-widgetBuffer': { height: '0' },
+        ':is(:root, [data-file-theme])[data-headings~="sized"] & :is(.cm-h1, .cm-h2) .cm-widgetBuffer:not([data-file-theme]:not([data-headings~="sized"]) *)':
+            { height: '0' },
         '.cm-h3': {
             'font-size': 'var(--fs-h3)',
             'font-weight': 'var(--fw-h3)',

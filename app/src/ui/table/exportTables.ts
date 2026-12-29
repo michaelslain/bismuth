@@ -22,7 +22,7 @@ import {
     EDGE_KEYS,
     edgeSelector,
     spriteVar,
-    whenAsciiGlyphTilesInstalled,
+    whenTilesOf,
 } from '../ascii/asciiGlyphTiles'
 import { cssUrl } from './cssUrl'
 import { loadImage } from './loadImage'
@@ -32,14 +32,16 @@ import { typeCellEdges } from '../ascii/typeCellEdges'
 import { typeTable } from './typeTable'
 
 /** Type every table, callout and mounted cell edge in `html`; `ink`, when given, replaces the app's grid ink (a light
- *  "paper" export over a dark app). Returns `html` untouched, with no CSS, when it holds none. */
+ *  "paper" export over a dark app). `at` is in the theme the export is drawn in
+ *  (themeScope.ts). Returns `html` untouched, with no CSS, when it holds none. */
 export async function typeExportTables(
     html: string,
     ink?: string,
+    at: Element = document.documentElement,
 ): Promise<{ html: string; css: string }> {
     if (typeof document === 'undefined' || !(/<table[\s>]|class="callout /i.test(html) || html.includes(CELL_EDGES_ATTR)))
         return { html, css: '' }
-    await whenAsciiGlyphTilesInstalled()
+    await whenTilesOf(at)
     const host = document.createElement('div')
     host.innerHTML = html
     const typed = Array.from(host.querySelectorAll('table')).map(typeTable)
@@ -48,7 +50,7 @@ export async function typeExportTables(
     const edges = host.querySelector('[data-edges]')
     const out = host.innerHTML
     const css =
-        readSolid(() => tableCss(edges?.classList[0])) + (await spriteCss(host, readSolid(() => inkColor(ink))))
+        readSolid(() => tableCss(edges?.classList[0], at)) + (await spriteCss(host, readSolid(() => inkColor(ink, at)), at))
     typed.forEach(t => t.dispose())
     unbox()
     unrule()
@@ -56,10 +58,10 @@ export async function typeExportTables(
 }
 
 /** `ink` (or the app's table grid ink, --table-edge) as a colour a canvas can fill with. */
-function inkColor(ink?: string): string {
+function inkColor(ink: string | undefined, at: Element): string {
     const probe = document.createElement('span')
     probe.style.color = ink ?? 'var(--table-edge)'
-    document.body.appendChild(probe)
+    ;(at === document.documentElement ? document.body : at).appendChild(probe)
     const color = getComputedStyle(probe).color
     probe.remove()
     return color
@@ -67,8 +69,8 @@ function inkColor(ink?: string): string {
 
 /** The overlay as a nine-slice `border-image` of its sprite, tinted `ink`, for each edge set in
  *  `host`. Geometry (insets, overhang) stays the app's own `.edges` rule. */
-async function spriteCss(host: HTMLElement, ink: string): Promise<string> {
-    const root = getComputedStyle(document.documentElement)
+async function spriteCss(host: HTMLElement, ink: string, at: Element): Promise<string> {
+    const root = getComputedStyle(at)
     const rules = [
         `[data-table-edges] > [data-edges] { -webkit-mask-box-image: none !important; ` +
             `background: none !important; border: solid transparent; ` +
@@ -107,7 +109,7 @@ async function spriteCss(host: HTMLElement, ink: string): Promise<string> {
 }
 
 /** The live rules that paint a typed table, and the custom properties they read. */
-function tableCss(edgesClass: string | undefined): string {
+function tableCss(edgesClass: string | undefined, at: Element): string {
     const rules: string[] = []
     const wanted = (selector: string) =>
         selector.includes('.bismuth-table') ||
@@ -148,7 +150,7 @@ function tableCss(edgesClass: string | undefined): string {
     ])
     for (const rule of rules)
         for (const m of rule.matchAll(/var\(\s*(--[\w-]+)/g)) names.add(m[1])
-    const root = getComputedStyle(document.documentElement)
+    const root = getComputedStyle(at)
     const vars: string[] = []
     for (const name of names) {
         // a custom property's computed value has every var() it names substituted

@@ -24,8 +24,9 @@ import CodeBlock from '../ui/CodeBlock'
 import ErrorText from '../ui/ErrorText'
 import LoadingDots from '../ui/LoadingDots'
 import { themeEpoch } from '../themeEpoch'
+import { createPlaced } from '../themeScope'
 import { LABEL_GROUND_VAR, type DiagramInks, type DiagramLang } from './diagramInks'
-import { loadPlotData, renderDiagram, sourceBases, type DiagramResult } from './diagramRender'
+import { currentInks, loadPlotData, renderDiagram, sourceBases, type DiagramResult } from './diagramRender'
 import { diagramSize, rememberDiagramSize } from './diagramSizes'
 import { drawPlotMath } from './plotMath'
 import styles from './Diagram.module.css'
@@ -123,9 +124,14 @@ function createPlotData(props: DiagramProps) {
 }
 
 const Diagram: Component<DiagramProps> = props => {
+    let root: HTMLDivElement | undefined
+    // the note may have a theme of its own, known once this block is in its page. Nothing is pending
+    // till then: a pane waits for what is, and this waits for the pane.
+    const placed = createPlaced(() => root)
     const plot = createPlotData(props)
     const [result] = createResource(
         () => {
+            if (!props.inks && !placed()) return null
             const said = plot.said()
             if (plot.needed() && said === undefined) return null
             return {
@@ -137,7 +143,7 @@ const Diagram: Component<DiagramProps> = props => {
             }
         },
         (k): Promise<DiagramResult> =>
-            renderDiagram(k.lang, k.source, k.inks, k.said === undefined ? undefined : plot.latest()),
+            renderDiagram(k.lang, k.source, k.inks ?? currentInks(placed()), k.said === undefined ? undefined : plot.latest()),
     )
     const [slow, setSlow] = createSignal(false)
     const timer = setTimeout(() => setSlow(true), SLOW_MS)
@@ -162,7 +168,7 @@ const Diagram: Component<DiagramProps> = props => {
             : { height: `${UNKNOWN_HEIGHT}px` }
     }
     return (
-        <div class={`${styles.diagram} ${props.class ?? ''}`} data-diagram={props.lang}>
+        <div ref={root} class={`${styles.diagram} ${props.class ?? ''}`} data-diagram={props.lang}>
             <Switch>
                 <Match when={drawn()}>
                     {svg => {

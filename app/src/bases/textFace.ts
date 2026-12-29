@@ -27,7 +27,7 @@ function paperOf(el: HTMLElement): string {
         const bg = getComputedStyle(at).backgroundColor
         if (!CLEAR.test(bg)) return bg
     }
-    return cssToken('--bg', '#15161A')
+    return cssToken('--bg', '#15161A', el)
 }
 
 function inkOf(parent: Element, page: HTMLElement, cache: Map<Element, Ink>): Ink {

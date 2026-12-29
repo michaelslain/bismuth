@@ -85,6 +85,8 @@ export interface CommandHandlers {
     resetHomePage: () => void
     /** Take the setting under the caret of the focused `.settings` pane out of the file. */
     resetSetting: () => void
+    /** Ask which theme the focused pane's file shows in. */
+    pickFileTheme: () => void
     closeActiveTab: () => void
     reopenClosedTab: () => void
     historyBack: () => void
@@ -177,6 +179,7 @@ export function bindCommands(
         'set-home-page': h.setHomePage,
         'reset-home-page': h.resetHomePage,
         'reset-setting': h.resetSetting,
+        'file-theme': h.pickFileTheme,
         'close-tab': h.closeActiveTab,
         'reopen-tab': h.reopenClosedTab,
         'history-back': h.historyBack,

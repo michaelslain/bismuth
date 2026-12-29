@@ -260,6 +260,7 @@ export interface Settings {
         tooltip?: string
     }>
     statusBar: Array<Record<string, unknown>> // the bottom bar's items (core/src/statusBarItems.ts)
+    fileThemes: Record<string, string> // a file with no properties -> the theme it shows in (fileTheme.ts)
     mods: Record<string, boolean> // mod id -> on; an absent id is off (core/src/mods)
     homePage: string // note a new tab / first launch opens; '' = the knowledge graph
     dailyNotes: Array<{
@@ -386,6 +387,11 @@ export function mergeServerSettings(parsed: unknown): Settings {
             if (Array.isArray(stored)) out[section] = stored
             continue
         }
+        // a map of the person's own keys, taken as stored
+        if (section === 'fileThemes') {
+            out[section] = stored
+            continue
+        }
         const target = out[section]
         if (!target || typeof target !== 'object') continue
         const tgt = target as Record<string, unknown>
@@ -478,6 +484,13 @@ const [hydratedSignal, setHydratedSignal] = createSignal(false)
 export const settingsHydrated: Accessor<boolean> = hydratedSignal
 /** Stories only: they have no server to load settings from, so they say the defaults are the settings. */
 export const markSettingsHydrated = (): void => void setHydratedSignal(true)
+
+/** Show a change to `fileThemes` that core writes to `.settings` itself (a pick, a move), without this
+ *  store saving it a second time. An undefined entry goes away. */
+export function showFileThemes(changes: Record<string, string | undefined>): void {
+    setSettings('fileThemes', changes as Record<string, string>)
+    lastSnapshot.fileThemes = { ...settings.fileThemes }
+}
 
 async function hydrateFromServer(): Promise<void> {
     let data: Record<string, unknown>

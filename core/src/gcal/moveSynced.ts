@@ -1,6 +1,7 @@
 import { createError } from '../error'
 import { checkMove, deleteEntry, LOCK_POLL_MS, LOCK_WAIT_MS, lockedIn, moveEntry, trashPathFor } from '../files'
 import { RefusedMove, type BeforeRename } from '../guardedRename'
+import { carryFileThemes } from '../settings'
 import { carryFolderRules, type CarriedFolderRules } from '../movedFolderRules'
 import { withSyncLock } from './lock'
 import { readdirSync, realpathSync, statSync, type Dirent, type Stats } from 'node:fs'
@@ -22,6 +23,7 @@ type SyncedOpts = RekeyOpts & { beforeRename?: BeforeRename }
  * the move run under ONE sync lock, and a move that fails puts the manifest back exactly.
  * A folder's AI visibility rule, icon and property set move with it (movedFolderRules.ts), the folders under it
  * included; `rules` is the same change for settings held in memory, null when nothing followed.
+ * So does a theme a file has of its own, once the move is over; where it cannot, the file shows the app's.
  * Throws RULE_NOT_MOVED, with nothing moved, when a visibility rule cannot follow. Throws SyncLocked while another process syncs, and EEXIST when a destination key is occupied.
  */
 export async function moveEntrySynced(
@@ -43,7 +45,15 @@ export async function moveEntrySynced(
     // The folder has moved, so a failure here is not the move's: an entry left on the old path hides
     // nothing less.
     await rules?.done().catch(e => console.error('[move] could not clear the old folder entries', e))
+    await themesFollow(vault, f, t)
     return { rules: rules && rules.apply }
+}
+
+/** Looks only, so a theme that cannot follow stops nothing. */
+async function themesFollow(vault: string, from: string, to: string): Promise<void> {
+    await carryFileThemes(vault, vaultRelative(vault, from), vaultRelative(vault, to)).catch(e =>
+        console.error(`[move] the theme of ${from} did not follow it to ${to}`, e),
+    )
 }
 
 /** Where a refused move or delete left the entry `from`, vault-relative; undefined when it is where it was, or outside.
@@ -239,14 +249,18 @@ export async function deleteEntrySynced(
     const p = normalise(path)
     // Under the hold of every file it takes away, as a move is: a write already under way lands
     // first instead of bringing the note back after it went to the trash.
-    return holdEntry(vault, p, othersDone => checkedMove(vault, [p, trashPathFor(p)], () => deleteEntrySyncedNow(vault, p, opts, othersDone)))
+    const gone = await holdEntry(vault, p, othersDone => checkedMove(vault, [p, trashPathFor(p)], () => deleteEntrySyncedNow(vault, p, opts, othersDone)))
+    await themesFollow(vault, p, gone.trashPath)
+    return gone
 }
 
 /** `deleteEntrySynced` for a caller that already holds the file at `path` (`holdNote`): taking the
  *  hold again would wait for the caller's own. */
-export function deleteHeldEntrySynced(vault: string, path: string, opts: SyncedOpts = {}): Promise<{ trashPath: string }> {
+export async function deleteHeldEntrySynced(vault: string, path: string, opts: SyncedOpts = {}): Promise<{ trashPath: string }> {
     const p = normalise(path)
-    return checkedMove(vault, [p, trashPathFor(p)], () => deleteEntrySyncedNow(vault, p, opts, NO_WAIT))
+    const gone = await checkedMove(vault, [p, trashPathFor(p)], () => deleteEntrySyncedNow(vault, p, opts, NO_WAIT))
+    await themesFollow(vault, p, gone.trashPath)
+    return gone
 }
 
 async function deleteEntrySyncedNow(vault: string, p: string, opts: SyncedOpts, othersDone: () => Promise<void>): Promise<{ trashPath: string }> {

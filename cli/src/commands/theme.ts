@@ -11,6 +11,16 @@ import {
     requireVault,
     BOOLEAN_FLAGS,
 } from '../args'
+import { existsSync, statSync } from 'node:fs'
+import { relative, resolve } from 'node:path'
+import { toPosix } from '../../../core/src/posixPath'
+import { resolveInVault } from '../../../core/src/files'
+import { normaliseBasePath } from '../../../core/src/gcal/manifest'
+import { isBasePath, readBaseConfigRaw } from '../../../core/src/bases/baseFile'
+import { parseFrontmatter } from '../../../core/src/frontmatter'
+import { hasThemeProperty, themeProperty } from '../../../core/src/fileThemes'
+import { deleteProperty, propertyFileOf, readIfThere, setProperty } from '../../../core/src/noteEdits'
+import { vaultRelative } from '../../../core/src/noteWriteLock'
 import {
     THEME_NAME_RE,
     themeFilePath,
@@ -36,7 +46,7 @@ import {
     TOKEN_GROUPS,
     type TokenMap,
 } from '../../../core/src/theme/designTokens'
-import { readSettings, setSettingInFile } from '../../../core/src/settings'
+import { readSettings, setFileTheme, setSettingInFile } from '../../../core/src/settings'
 
 const BOOLS = [...BOOLEAN_FLAGS, 'force']
 
@@ -87,6 +97,29 @@ async function resolveKnown(
         extends: p.theme.extends,
         overrides: p.theme.tokens,
     }
+}
+
+/** `file` relative to the vault. One that is gone may still be cleared. */
+function fileInVault(vault: string, file: string, clear: boolean): string {
+    const at = resolveInVault(vault, normaliseBasePath(vaultRelative(vault, file)))
+    const path = toPosix(relative(resolve(vault), at))
+    if (!clear && !existsSync(at)) fail(`no such file: ${file}`)
+    if (!clear && statSync(at).isDirectory()) fail(`${file} is a folder: only a file has a theme of its own`)
+    return path
+}
+
+/** Take the theme off a file that has it as a property. A `theme` that names none is the person's own word. */
+async function takeOff(vault: string, path: string): Promise<void> {
+    const text = await readIfThere(vault, propertyFileOf(path)!)
+    if (text === null) return
+    const data = (isBasePath(path) ? readBaseConfigRaw(text) : parseFrontmatter(text).data) ?? {}
+    // no theme: nothing to write. Properties that cannot be read come back empty, and the write below says so.
+    const empty = Object.keys(data).length === 0
+    if (data.theme === undefined && !empty) return
+    const name = themeProperty(data)
+    const known = empty || (name !== null && (isBuiltinTheme(name) || (await listCustomThemes(vault)).some(t => t.name === name)))
+    if (!known) fail(`${path} has a theme property that names no theme, so it is left as it is`)
+    await deleteProperty(vault, path, 'theme')
 }
 
 export const commands: CommandMap = {
@@ -269,13 +302,24 @@ export const commands: CommandMap = {
     },
     'theme use': {
         summary:
-            'Validate a theme, then set appearance.theme in .settings so the app repaints in it',
-        usage: '<name>',
+            'Validate a theme, then set appearance.theme in .settings so the app repaints in it; with --file, only that file does (--clear puts it back on the app theme)',
+        usage: '<name> [--file <path>] | --file <path> --clear',
         run: async args => {
             const vault = requireVault(args)
             const [name] = positionals(args, BOOLS)
-            if (!name) fail('usage: theme use <name>')
-            await resolveKnown(vault, name)
+            const file = flag(args, 'file')
+            const clear = bool(args, 'clear')
+            // `--file "$NOTE"` with nothing in it must not turn into a change of the whole app
+            const named = args.some(a => a === '--file' || a.startsWith('--file='))
+            if ((named && !file) || (clear ? !file || !!name : !name)) fail('usage: theme use <name> [--file <path>] | theme use --file <path> --clear')
+            if (!clear) await resolveKnown(vault, name)
+            if (file !== undefined) {
+                const path = fileInVault(vault, file, clear)
+                if (!hasThemeProperty(path)) await setFileTheme(vault, path, clear ? null : name)
+                else if (clear) await takeOff(vault, path)
+                else await setProperty(vault, path, 'theme', name)
+                return out({ ok: true, file: path, theme: clear ? null : name }, args)
+            }
             await setSettingInFile(vault, ['appearance', 'theme'], name)
             out({ ok: true, theme: name }, args)
         },

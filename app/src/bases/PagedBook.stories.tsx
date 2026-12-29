@@ -9,6 +9,7 @@ import Text from '../ui/Text'
 import TextButton from '../ui/TextButton'
 import { matchesKeybinding } from '../keybindings'
 import { settings } from '../settings'
+import { dropTheme, wearTheme } from '../themeScope'
 import boldItalicUrl from '../assets/fonts/libron/Libron-BoldItalic.woff2?url'
 import { bookPageUrl } from './_bookPages'
 import { stepFromKey } from './bookNav'
@@ -200,6 +201,21 @@ const anchorOnScreen = (root: HTMLElement, sections: PagedSection[], only?: 'lef
     return charRect(root, offset, only) !== null
 }
 const TEXTS = book()
+
+/** The book put in a theme of its own while it is open: it lays out again in that theme's faces, and so
+ *  does the spread waiting beside it. */
+export const ThemeOfItsOwn: Story = {
+    render: () => {
+        onCleanup(() => dropTheme(document.getElementById('storybook-root')!))
+        return <Harness />
+    },
+    play: async ({ canvasElement: root }) => {
+        await ready(root)
+        wearTheme(root, 'blueprint')
+        await waitFor(() => expect(document.querySelector('[data-composed][data-file-theme="blueprint"]')).not.toBeNull())
+        await ready(root)
+    },
+}
 
 export const Walden: Story = {
     render: () => <Harness />,

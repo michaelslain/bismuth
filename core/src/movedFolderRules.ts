@@ -13,11 +13,14 @@ import { lostSettingsLink, readVaultSettingsDoc, SETTINGS_SHAPES, readPlainSync,
 import { areApart, foldCase, joiningFold, meet, nameFoldFor, type NameFold } from './diskNames'
 import { AppError } from './error'
 import { readNote, resolveInVault, writeNote } from './files'
+import { movedThemePaths } from './fileThemes'
 import { normalizeFolderKey, readFolderVisibilityFrom } from './folderVisibility'
 import { holdNote } from './noteWriteLock'
 import { vaultRealRel } from './readDenied'
 import { schemaNames } from './schema/namedSchemas'
 import { initializeSettings, SETTINGS_FILE } from './settings'
+import { readFileThemesFrom } from './settingsSerialize'
+import { normalizeVaultRel } from './writeGate'
 import { isVisibleToChannel, resolveFolderVisibility, type Visibility, type VisibilityChannel } from './visibility'
 
 const FOLDER_MAPS = ['folderVisibility', 'folderIcons', 'folderSchemas'] as const
@@ -160,9 +163,17 @@ function diskMove(vault: string, from: string, to: string): FolderMove {
 
 /** Whether moving `from` to `to` writes the vault's settings. */
 export function moveWritesSettings(vault: string, from: string, to: string): boolean {
+    return themeEntryFollows(vault, from) || inSettings(vault, config => hasFolderRules(config, diskMove(vault, from, to), nameFoldFor(vault)))
+}
+
+/** Whether a move or delete of `path` takes an entry of `fileThemes` along (carryFileThemes). */
+export const themeEntryFollows = (vault: string, path: string): boolean =>
+    inSettings(vault, config => movedThemePaths(readFileThemesFrom(config), normalizeVaultRel(path), '').length > 0)
+
+function inSettings(vault: string, holds: (config: Settings) => boolean): boolean {
     try {
         const config = parse(readPlainSync(join(vault, SETTINGS_FILE)))
-        return !!config && typeof config === 'object' && hasFolderRules(config, diskMove(vault, from, to), nameFoldFor(vault))
+        return !!config && typeof config === 'object' && holds(config)
     } catch {
         return false // no settings, none that parse, or a path the move itself refuses
     }

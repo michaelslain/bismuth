@@ -154,6 +154,8 @@ const PageFlow: Component<PageFlowProps> = props => {
 
     // the column index of an x coordinate on screen, from the flow's own (translated) left edge
     let waiting = false
+    let retry: ReturnType<typeof setTimeout> | undefined
+    onCleanup(() => clearTimeout(retry))
     const measureNow = () => {
         if (!flowEl) return
         const g = props.geometry
@@ -190,9 +192,13 @@ const PageFlow: Component<PageFlowProps> = props => {
         if (document.fonts?.status === 'loading') {
             if (!waiting) {
                 waiting = true
+                // Not in the same turn: laying out can start a face loading while `ready` is still the
+                // last, settled promise, and then no turn would ever end for the face to arrive in.
                 void document.fonts.ready.then(() => {
-                    waiting = false
-                    setTick(t => t + 1)
+                    retry = setTimeout(() => {
+                        waiting = false
+                        setTick(t => t + 1)
+                    }, 16)
                 })
             }
             return

@@ -21,6 +21,7 @@ import { customThemeOverrides } from '../customThemes'
 import { proseFamily } from '../effectiveTokens'
 import { FONT_STACKS, settings, setSettings } from '../settings'
 import { lookOf } from '../themes'
+import { createPlaced, themeAt } from '../themeScope'
 import { acquireAnnotationStore, flushAnnotationStore, retireAnnotationStore, storeEpoch, whenReady } from '../preview/sharedAnnotationStore'
 import ReadingPlace from '../preview/ReadingPlace'
 import ReadingTools from '../preview/ReadingTools'
@@ -547,8 +548,10 @@ const BookView: Component<BookViewProps> = props => {
             )
         })
     })
+    // the book may have a theme of its own (themeScope.ts), known once it is in its pane
+    const placed = createPlaced(() => host)
     /** Text mode's face: the prose font the notes are set in. */
-    const family = () => FONT_STACKS[proseFamily(settings, customThemeOverrides(), lookOf(settings.appearance.theme))] ?? TEXT_FONT_FAMILY
+    const family = () => FONT_STACKS[proseFamily(settings, customThemeOverrides(), lookOf(themeAt(placed())))] ?? TEXT_FONT_FAMILY
 
     const chooseLayout = (next: BookLayout) => {
         setRequested(next)

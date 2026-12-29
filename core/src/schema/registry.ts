@@ -12,6 +12,10 @@ export const BUILTIN_PROPERTIES: Schema = {
         type: 'icon',
         doc: 'Icon for this note (a Phosphor icon name like "House" or an emoji).',
     },
+    theme: {
+        type: 'string',
+        doc: 'Theme this file shows in, by name: a built-in one (ink, paper, cathode, riso, blueprint, chalkboard) or a custom one. Absent follows appearance.theme.',
+    },
     spellcheck: {
         type: 'boolean',
         doc: 'Spell check this note: false hides its red squiggles, true checks it even when editor.spellcheck is off. Absent follows editor.spellcheck.',

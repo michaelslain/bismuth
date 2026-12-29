@@ -31,6 +31,7 @@ import { AppError } from './error'
 import { toPosix } from './posixPath'
 import { normalizeFolderKey } from './folderVisibility'
 import { isSameFolder } from './diskNames'
+import { hasThemeProperty, movedThemePaths } from './fileThemes'
 import { readNote, writeNote } from './files'
 import { holdNote } from './noteWriteLock'
 import { migrateDreamSwitch } from './seededCronSwitch'
@@ -42,6 +43,7 @@ import { listCustomThemes } from './theme/themeFiles'
 import {
     parseSettingsText,
     readDailyNotesFrom,
+    readFileThemesFrom,
     serializeSettingsFromText,
 } from './settingsSerialize'
 import type { Schema, SchemaEntry } from './schema/types'
@@ -1192,6 +1194,8 @@ async function mutateSettingsStringMapMany(
     changes:
         | readonly (readonly [string, string | undefined])[]
         | ((keys: string[]) => readonly (readonly [string, string | undefined])[]),
+    /** Entries that take another key, value and comment kept, given the map as it stands; before `changes`. */
+    renames: (entries: Readonly<Record<string, unknown>>) => readonly (readonly [string, string])[] = () => [],
 ): Promise<void> {
     return holdSettings(vault, async () => {
         await initializeSettings(vault) // no-op if present; guarantees a file to edit
@@ -1210,6 +1214,12 @@ async function mutateSettingsStringMapMany(
         }
         const nameOf = (it: Pair): string => String(isScalar(it.key) ? it.key.value : it.key)
         const keys = map.items.map(nameOf)
+        for (const [oldKey, newKey] of renames(map.toJS(doc) as Record<string, unknown>)) {
+            const entry = map.items.findLast(it => nameOf(it) === oldKey)
+            if (!entry || !isScalar(entry.key)) continue
+            map.items = map.items.filter(it => it === entry || (nameOf(it) !== oldKey && nameOf(it) !== newKey))
+            entry.key.value = newKey
+        }
         for (const [entryKey, nextValue] of typeof changes === 'function' ? changes(keys) : changes) {
             // a folder named `2024` is a number to YAML, and may stand beside `"2024"`: readers take the last one
             const entry = map.items.findLast(it => nameOf(it) === entryKey)
@@ -1244,6 +1254,24 @@ export async function setFolderIcon(
         path,
         icon && icon.length > 0 ? icon : undefined,
     )
+}
+
+/** Give a file that holds no properties a theme of its own, or none (null), in settings.yaml's
+ *  `fileThemes` map. The theme of any other file is its `theme` property (noteEdits.ts). */
+export async function setFileTheme(vault: string, path: string, theme: string | null): Promise<void> {
+    if (hasThemeProperty(path)) throw new AppError('EINVAL', `the theme of ${path} is its \`theme\` property`, 400)
+    await mutateSettingsStringMap(vault, 'fileThemes', path, theme || undefined)
+}
+
+/** Have the `fileThemes` entries of the file or folder `from` follow it to `to`. False, with nothing
+ *  written, when it has none. */
+export async function carryFileThemes(vault: string, from: string, to: string): Promise<boolean> {
+    const themes = readFileThemesFrom((await readSettings(vault))?.data ?? {})
+    if (!movedThemePaths(themes, from, to).length) return false
+    await mutateSettingsStringMapMany(vault, 'fileThemes', [], entries =>
+        movedThemePaths(readFileThemesFrom({ fileThemes: entries }), from, to),
+    )
+    return true
 }
 
 /**

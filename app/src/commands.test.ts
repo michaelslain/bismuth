@@ -53,6 +53,7 @@ function noopHandlers(): { handlers: CommandHandlers; calls: string[] } {
         setHomePage: () => {},
         resetHomePage: () => {},
         resetSetting: () => {},
+        pickFileTheme: () => {},
         newTab: () => {},
         closeActiveTab: () => {},
         reopenClosedTab: () => {},

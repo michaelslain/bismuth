@@ -2,7 +2,7 @@
 //
 // Decides whether a file change actually affects the knowledge graph or the file
 // tree. The graph is built only from a note's wikilinks + tags; the tree shows
-// only structure + the frontmatter `icon`/`visibility`. Everything else in a
+// only structure + the frontmatter `icon`/`visibility`/`theme`. Everything else in a
 // file's content (prose, task lines, status tables, other frontmatter values) is
 // irrelevant to both.
 //
@@ -11,6 +11,7 @@
 // that gets stamped with a fresh timestamp every couple of seconds.
 import { baseFormatOf, readBaseConfigRaw } from './bases/baseFile'
 import { parseFrontmatter } from './frontmatter'
+import { themeProperty } from './fileThemes'
 import { extractTags } from './tags'
 import { extractWikilinks } from './wikilinks'
 
@@ -23,6 +24,8 @@ export interface Fingerprint {
     icon: string
     /** Frontmatter `visibility`, or "" if absent. */
     visibility: string
+    /** Frontmatter `theme` that can be a theme's name, or "" if absent. */
+    theme: string
 }
 
 /** What a change touched. */
@@ -55,6 +58,7 @@ export function fingerprintOfParsed(
             tags: '',
             icon: typeof cfg.icon === 'string' ? cfg.icon : '',
             visibility: typeof cfg.visibility === 'string' ? cfg.visibility : '',
+            theme: themeProperty(cfg) ?? '',
         }
     }
     return {
@@ -62,6 +66,7 @@ export function fingerprintOfParsed(
         tags: norm(tags),
         icon: typeof data.icon === 'string' ? data.icon : '',
         visibility: typeof data.visibility === 'string' ? data.visibility : '',
+        theme: themeProperty(data) ?? '',
     }
 }
 
@@ -121,7 +126,7 @@ export function isSettingsPath(path: string): boolean {
  * Compare a file's previous and current fingerprints.
  * - A missing prev (new/first-seen file) or missing next (deleted file) is
  *   treated as fully structural — both graph and tree are dirty.
- * - Otherwise, links/tags drive the graph; icon drives the tree.
+ * - Otherwise, links/tags drive the graph; icon, visibility and theme drive the tree.
  */
 export function diffFingerprints(
     prev: Fingerprint | undefined,
@@ -130,7 +135,7 @@ export function diffFingerprints(
     if (!prev || !next) return { graph: true, tree: true }
     return {
         graph: prev.links !== next.links || prev.tags !== next.tags,
-        tree: prev.icon !== next.icon || prev.visibility !== next.visibility,
+        tree: prev.icon !== next.icon || prev.visibility !== next.visibility || prev.theme !== next.theme,
     }
 }
 

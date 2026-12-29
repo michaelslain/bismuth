@@ -1016,6 +1016,12 @@ export const SETTINGS_SCHEMA: Schema = {
         type: { kind: 'object', fields: {} },
         doc: 'Per-folder icons: map a folder path to a Phosphor icon name or emoji.',
     },
+    // Themes of files that hold no properties (a sheet, a drawing, a code file). Free-form
+    // `{path: themeName}`, seeded empty and written via POST /file-theme.
+    fileThemes: {
+        type: { kind: 'object', fields: {} },
+        doc: 'Themes of files with no properties, such as sheets and drawings: map a file path to a built-in or custom theme name. That file shows in it, and the rest of the app keeps appearance.theme. A note or base has a theme property instead.',
+    },
     // Per-folder visibility (folders have no frontmatter). Free-form
     // `{folderPath: "chat-only"|"hidden"}`, seeded empty and written via
     // POST /folder-visibility. Nearest-ancestor-wins; see core/src/visibility.ts.

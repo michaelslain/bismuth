@@ -110,6 +110,7 @@ const EXPECTED = [
     'POST /docs/search',
     'POST /doctor/fix',
     'POST /feedback',
+    'POST /file-theme',
     'POST /find-ai',
     'POST /folder-icon',
     'POST /folder-visibility',

@@ -25,6 +25,7 @@ import { descriptorNotePath, isChatReferenceDrop, isEditorReferenceDrop } from '
 import { editorOfNote } from './editorRegistry'
 import { noteDropAt } from './editor/noteDrop'
 import NoteDropLine from './editor/NoteDropLine'
+import { fileOfContent, useFileTheme } from './fileTheme'
 import type { Zone } from './dnd/geometry'
 import type { NoteCandidate } from './editor/wikilink'
 import type { MemoryCandidate } from '../../core/src/memoryRef'
@@ -130,8 +131,13 @@ export function PaneLeaf(props: PaneTreeProps & { node: Leaf }) {
         leafId: () => props.node.id,
     })
 
+    // A file with a theme of its own shows in it here, its toolbar included.
+    let root!: HTMLDivElement
+    useFileTheme(() => root, () => fileOfContent(props.node.content))
+
     return (
         <div
+            ref={root}
             class={styles['pane-leaf']}
             data-pane-leaf={props.node.id}
             // Runtime hook read by dnd/viewDrag.ts's resolveTarget, so it can decide the reference

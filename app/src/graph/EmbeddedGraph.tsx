@@ -63,6 +63,7 @@ import {
 } from '../../../core/src/graphBlock'
 import { settings } from '../settings'
 import { resolveAppearance } from '../themes'
+import { appearanceAt, createPlaced } from '../themeScope'
 import { createThemeKey } from './themeKey'
 import SegmentedToggle from '../ui/SegmentedToggle'
 import IconButton from '../ui/IconButton'
@@ -181,13 +182,15 @@ export function EmbeddedGraph(props: {
 
     // Live theme + graph settings (see embeddedGraphConfig in embeddedGraphRender.ts for the
     // derivation + the two deliberate divergences from the knowledge graph's contract).
-    const themeKey = createThemeKey()
+    // the note may have a theme of its own (themeScope.ts)
+    const placed = createPlaced(() => host)
+    const themeKey = createThemeKey(placed)
     createEffect(() => {
         themeKey()
         renderer.setConfig(
             embeddedGraphConfig(
                 settings.graph,
-                resolveAppearance(settings.appearance),
+                resolveAppearance(appearanceAt(placed())),
                 dim(),
             ),
         )

@@ -10,7 +10,7 @@ import SegmentedToggle from '../ui/SegmentedToggle'
 import ZoomSteps from '../ui/ZoomSteps'
 import { Icon } from '../icons/Icon'
 import { CATEGORY_SWATCHES, resolveAppearance } from '../themes'
-import { settings } from '../settings'
+import { appearanceAt, createPlaced } from '../themeScope'
 import styles from './Toolbar.module.css'
 
 const TOOLS: { id: ToolState['tool']; icon: string; title: string }[] = [
@@ -179,11 +179,14 @@ export function Toolbar(props: {
     // and re-rendered by the HEADLESS server-side exporter (core/src/drawing/render2d.ts,
     // no DOM/CSS engine there) as well as this canvas, so anything but "fg" must already
     // be a concrete color — never a CSS var() and never a bare id like "accent"/"rose".
-    // "fg"/accent are read off the LIVE active scope (settings.appearance.theme), not a
+    // "fg"/accent are read off the LIVE active scope, not a
     // frozen DEFAULT_THEME snapshot, so the swatch preview follows a theme switch; the
     // three category hues are intentionally scope-INVARIANT (CATEGORY_SWATCHES is the one
     // fixed blue→rose ramp every categorical surface in the app shares — tokens.ts).
-    const activeTheme = () => resolveAppearance(settings.appearance)
+    // the drawing's own theme where it has one (themeScope.ts)
+    let barEl!: HTMLDivElement
+    const bar = createPlaced(() => barEl)
+    const activeTheme = () => resolveAppearance(appearanceAt(bar()))
     const SWATCHES = () => [
         { id: 'fg', name: 'Default ink' },
         {
@@ -254,7 +257,7 @@ export function Toolbar(props: {
         //
         // ONE ROW OF GROUPS in the view bar's language: no divider rules; the square blocks inside a
         // group touch and groups stand --sp-4 apart. On a narrow surface the groups wrap whole.
-        <div class={styles['draw-toolbar']} data-draw-toolbar>
+        <div ref={barEl} class={styles['draw-toolbar']} data-draw-toolbar>
             {/* Pen row: what the pen does. Page row: the page itself. Two rows so a wrapped dock breaks
                 between meanings and both rows share one left edge. */}
             <div class={styles['draw-row']}>

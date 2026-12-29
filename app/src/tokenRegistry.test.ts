@@ -23,7 +23,7 @@ const norm = (s: string) => s.trim().replace(/\s+/g, ' ')
 
 /** `:root { … }` blocks: anywhere a selector can start (line start, indented, or after another rule
  *  on the same line), but not `.x:root` or `a-:root`. The body stops at the first `}`. */
-const ROOT_BLOCK = /(?<![\w.#[\]-]):root\s*\{([^}]*)\}/g
+const ROOT_BLOCK = /(?<![\w.#[\]-]):root(?:, \[data-file-theme\])?\s*\{([^}]*)\}/g
 
 /** Every `--x: value` declared in a `:root { … }` block, comments stripped (newlines kept). The last
  *  declaration of a block may omit its `;`. */
