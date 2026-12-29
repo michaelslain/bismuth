@@ -60,6 +60,17 @@ export const Custom: Story = {
     },
 }
 
+/** The toolbar form: no word per stop and no `custom` slot, one word at each end. */
+export const Ends: Story = {
+    args: { stops: ['1', '2', '3', '4', '5', '6', '7'].map(id => ({ id, label: id })), value: '3', ends: ['few groups', 'many'], label: 'cluster detail' },
+    play: async ({ canvasElement }) => {
+        const slider = within(canvasElement).getByRole('slider')
+        expect(slider.getAttribute('aria-valuenow')).toBe('2')
+        expect(canvasElement.querySelector('[data-stop-custom]')).toBeNull()
+        expect(canvasElement.textContent).toMatch(/^few groups[○●]{7}many$/)
+    },
+}
+
 /** Controlled by a local signal: ArrowRight twice 0 to 2, End to last, a label click selects it. */
 export const Interactive: Story = {
     render: args => {

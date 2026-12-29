@@ -152,7 +152,9 @@ const CACHE_DIR =
 // v7: stronger small-graph linkDist boost (400/n, cap 8) — much airier small graphs.
 // v6: small-graph linkDist boost added (sqrt(500/n) factor in layout.ts) changes layout output.
 // v5: collide iterations 3→6 + padding 1.25→1.55 (anti-overlap).
-const CACHE_VERSION = 'v20' // v20: LinLog energy model + degree-proportional repulsion by default
+const CACHE_VERSION = 'v21' // v21: communityPath holds the detail slider's stops, and the nested
+// community forces pick their levels from it (layout.ts COMMUNITY_LEVEL_STEP)
+// v20: LinLog energy model + degree-proportional repulsion by default
 // (community gravity + separation both unchanged); grid-islands,
 // containment, and disc-flatten removed (see the comment above)
 // 120 → 240 (2026-07-27, same pass as COMMUNITY_SEP_MULT above): at the raised multiplier, 120 ticks no

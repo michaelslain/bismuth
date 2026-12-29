@@ -20,6 +20,7 @@ import {
     EDGE_W_MAX,
     deriveEdgeBaseAlpha,
     EDGE_WEIGHT,
+    EDGE_WEIGHT_LIGHT,
     safeDepthBand,
     trimSegmentForClearance,
 } from './AsciiGraphRenderer'
@@ -6456,9 +6457,9 @@ describe('edge weight — deriveEdgeBaseAlpha', () => {
 
     it('pins the alpha each theme strokes its edges at', () => {
         expect(alphaFor('ink')).toBeCloseTo(0.67, 2)
-        expect(alphaFor('paper')).toBeCloseTo(0.65, 2)
+        expect(alphaFor('paper')).toBeCloseTo(1, 2)
         expect(alphaFor('cathode')).toBeCloseTo(0.7, 2)
-        expect(alphaFor('riso')).toBeCloseTo(0.58, 2)
+        expect(alphaFor('riso')).toBeCloseTo(0.92, 2)
         expect(alphaFor('blueprint')).toBeCloseTo(0.59, 2)
         expect(alphaFor('chalkboard')).toBeCloseTo(0.61, 2)
     })
@@ -6470,11 +6471,11 @@ describe('edge weight — deriveEdgeBaseAlpha', () => {
             expect(edge).toBeLessThan(node / 2)
         })
 
-    it('stands a light theme off its ground by the same share of the muted ink as a dark one', () => {
+    it('stands a light theme off its ground by a larger share of the muted ink than a dark one', () => {
         const dark = deriveEdgeBaseAlpha('#808080', '#000000', '#404040')
-        const light = deriveEdgeBaseAlpha('#7f7f7f', '#ffffff', '#bfbfbf')
+        const light = deriveEdgeBaseAlpha('#7f7f7f', '#ffffff', '#7f7f7f')
         expect(dark).toBeCloseTo(EDGE_WEIGHT * 2, 2)
-        expect(light).toBeCloseTo(dark, 2)
+        expect(light).toBeCloseTo(EDGE_WEIGHT_LIGHT, 2)
     })
 
     it('clamps to [0,1] and never NaNs, even on unparsuable or fully degenerate input', () => {
@@ -8449,6 +8450,132 @@ describe('the FLAT field ([clusters] off) is quieted by rank, density and fan', 
     })
 })
 
+
+describe('ownHues: each hue its own colour', () => {
+    const field = (sizes: number[]): GraphData => ({
+        nodes: sizes.flatMap((n, c) =>
+            Array.from({ length: n }, (_, i) => ({
+                id: `${c}-${i}`, label: `${c} ${i}`, kind: 'note' as const, community: c, communityPath: [c],
+                position: [c * 50 + i * 9, i * 20, 0] as [number, number, number], position2d: [c * 50 + i * 9, i * 20] as [number, number],
+            })),
+        ),
+        edges: [],
+    })
+    it('no note changes colour when the hues swap sizes', () => {
+        const colours = (sizes: number[]) => {
+            const { r } = mountRenderer('2d', field(sizes), { showLodMasses: false, ownHues: true })
+            const map = (r as unknown as { communityColorsByLevel: Map<number, string>[] }).communityColorsByLevel[0]!
+            const out = sizes.map((_, c) => map.get(c))
+            r.destroy()
+            return out
+        }
+        expect(colours([5, 6, 7])).toEqual(colours([7, 6, 5]))
+        expect(new Set(colours([5, 6, 7])).size).toBe(3)
+    })
+})
+
+describe('the open note over the masses', () => {
+    it('is marked clear of the names of the groups', () => {
+        const graph = sampleField()
+        const { r } = mountRenderer('2d', graph, { showLodMasses: true })
+        type L = { text: string; col: number; row: number; widthCells: number }
+        const p = r as unknown as { labels: L[] }
+        for (const n of graph.nodes) {
+            r.setActiveFile(n.id)
+            frame()
+            const mark = p.labels.find(l => /^@|@$/.test(l.text))!
+            expect(mark).toBeDefined()
+            for (const l of p.labels)
+                if (l !== mark && l.row === mark.row) expect(l.col + l.widthCells <= mark.col || mark.col + mark.widthCells <= l.col).toBe(true)
+        }
+        r.destroy()
+    })
+    /** Four groups of 30 notes close together. */
+    function sampleField(): GraphData {
+        const nodes: GraphData['nodes'] = []
+        for (let c = 0; c < 4; c++)
+            for (let i = 0; i < 30; i++) {
+                const x = (c % 2) * 300 + Math.cos(i) * i * 5
+                const y = (c >> 1) * 300 + Math.sin(i) * i * 5
+                nodes.push({ id: `${c}-${i}`, label: `note ${c} ${i}`, kind: 'note', community: c, communityLabel: `Group ${c}`, communityPath: [c], communityPathLabels: [`Group ${c}`], position: [x, y, 0], position2d: [x, y] })
+            }
+        return { nodes, edges: [] }
+    }
+})
+
+describe('groupNames: the groups named over the notes', () => {
+    /** Three rings of 40 notes; the first group is named for its own hub, the others for nothing on screen. */
+    function grouped(names = ['Hub 0', 'Cluster 1', 'Cluster 2']): GraphData {
+        const nodes: GraphData['nodes'] = []
+        const edges: GraphData['edges'] = []
+        for (let c = 0; c < 3; c++)
+            for (let i = 0; i < 40; i++) {
+                const a = (i / 40) * Math.PI * 2
+                const r = i === 0 ? 0 : 90 * RING_SCALE
+                const x = (c - 1) * 400 * RING_SCALE + Math.cos(a) * r
+                const y = Math.sin(a) * r
+                nodes.push({
+                    id: `${c}-${i}`, label: i === 0 ? `Hub ${c}` : `note ${c} ${i}`, kind: 'note',
+                    position: [x, y, 0], position2d: [x, y],
+                    community: c, communityLabel: names[c], communityPath: [c], communityPathLabels: [names[c]!],
+                })
+                if (i) edges.push({ from: `${c}-0`, to: `${c}-${i}`, kind: 'link' })
+            }
+        return { nodes, edges }
+    }
+    type P = { labels: { text: string; bold?: boolean; col: number; row: number }[]; byId: Map<string, { col: number; row: number }> }
+    const priv = (r: AsciiGraphRenderer) => r as unknown as P
+
+    it('names every group, beside the note it is named for, and holds the notes back at fit', () => {
+        const { r } = mountRenderer('2d', grouped(), { showLodMasses: false, groupNames: true })
+        const labels = priv(r).labels
+        expect(labels.filter(l => l.bold).map(l => l.text).sort()).toEqual(['Cluster 1', 'Cluster 2', 'Hub 0'])
+        expect(labels.filter(l => !l.bold)).toHaveLength(0)
+        const hub = priv(r).byId.get('0-0')!
+        expect(labels.find(l => l.text === 'Hub 0')).toMatchObject({ row: hub.row, col: hub.col + 2 })
+        r.destroy()
+    })
+
+    it('note names join closer in, without the group named twice', () => {
+        const { r } = mountRenderer('2d', grouped(), { showLodMasses: false, groupNames: true })
+        r.focusNode('0-0')
+        for (let i = 0; i < 80; i++) frame()
+        const labels = priv(r).labels
+        expect(labels.filter(l => !l.bold).length).toBeGreaterThan(2)
+        expect(labels.filter(l => l.text === 'Hub 0')).toHaveLength(1)
+        r.destroy()
+    })
+
+    it('a group of three is named, and a note its group is named for is never left without a name', () => {
+        const at = (x: number, y: number) => ({ position: [x, y, 0] as [number, number, number], position2d: [x, y] as [number, number] })
+        const of = { community: 0, communityLabel: 'Bread', communityPath: [0], communityPathLabels: ['Bread'] }
+        const g: GraphData = {
+            nodes: [['Bread', 0, 0], ['Starter', 200, 0], ['Bagels', 0, 200]].map(([id, x, y]) => ({ id: `${id}`, label: `${id}`, kind: 'note' as const, ...at(+x!, +y!), ...of })),
+            edges: [{ from: 'Bread', to: 'Starter', kind: 'link' }, { from: 'Bread', to: 'Bagels', kind: 'link' }],
+        }
+        const { r } = mountRenderer('2d', g, { showLodMasses: false, groupNames: true })
+        expect(priv(r).labels.map(l => l.text).sort()).toEqual(['Bagels', 'Bread', 'Starter'])
+        r.destroy()
+    })
+
+    it('a note under the pointer that leaves the graph is let go of', () => {
+        const { r, hovers } = mountRenderer('2d', grouped(), { showLodMasses: false, groupNames: true })
+        ;(r as unknown as { applyHover(nv: unknown, ev: number): void }).applyHover(priv(r).byId.get('1-0'), -1)
+        expect(hovers.at(-1)).toBe('1-0')
+        const g = grouped()
+        r.render({ nodes: g.nodes.filter(n => n.id !== '1-0'), edges: g.edges.filter(e => e.from !== '1-0') })
+        expect(hovers.at(-1)).toBeNull()
+        r.destroy()
+    })
+
+    it('regrouping the same notes redraws them', () => {
+        const { r } = mountRenderer('2d', grouped(), { showLodMasses: false, groupNames: true })
+        r.render(grouped(['Hub 0', 'Other', 'Cluster 2']))
+        frame()
+        expect(priv(r).labels.some(l => l.text === 'Other')).toBe(true)
+        r.destroy()
+    })
+})
 
 describe('fitFloorPx — the fit keeps every row above the floor overlay', () => {
     // A node draws in the cell row round((y - padY) / cellH), painted downward from that row's top:

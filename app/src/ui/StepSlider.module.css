@@ -13,3 +13,12 @@
 .track { position: absolute; top: 0.5em; left: calc(-50% + var(--sp-5)); right: calc(50% + var(--sp-5)); height: 0; border-top: 1px solid var(--faint); }
 .reached { border-top-color: var(--accent); }
 .custom { margin-left: var(--sp-7); cursor: default; }
+/* The toolbar form (`ends`): bare markers on a short pitch between two words, one row high. */
+.compact { --stop-w: calc(3 * var(--cell-w)); display: inline-flex; align-items: center; height: var(--h-control); font-size: var(--fs-ui); }
+.compact .stop { width: var(--stop-w); }
+/* Up from the box middle to the ring's own middle, which the face draws a little high. */
+.compact .track { top: calc(0.5em - 1.5px); left: calc(-50% + 0.45em); right: calc(50% + 0.45em); }
+.compact:focus-visible .end { color: var(--fg); }
+.end { white-space: nowrap; }
+/* Room for a number there, so the row keeps still while it changes. */
+.compact .end:last-child { min-width: 3ch; }

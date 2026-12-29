@@ -1,0 +1,129 @@
+/* MapBox.module.css: MapBox.tsx is the only importer. The frame is typed characters, none over another:
+   in a see-through window no ground is painted behind them. */
+
+.box {
+    position: absolute;
+    overflow: hidden;
+    background: var(--clear-ground, var(--graph-bg, var(--bg)));
+    font-family: var(--ui-font-stack);
+    font-size: var(--fs-ui);
+    line-height: var(--row-h);
+    white-space: pre;
+}
+
+/* The whole box is one button; the text lies over it and lets the pointer through. */
+.whole {
+    position: absolute;
+    inset: 0;
+}
+
+.line,
+.edge,
+.side,
+.list {
+    pointer-events: none;
+    position: absolute;
+    overflow: hidden;
+    transition: opacity var(--dur-fast);
+}
+
+.line,
+.edge {
+    left: 0;
+    right: 0;
+    height: var(--row-h);
+    background: var(--clear-ground, var(--graph-bg, var(--bg)));
+}
+
+.line,
+.head {
+    top: 0;
+}
+
+.floor {
+    bottom: 0;
+}
+
+.edge {
+    display: flex;
+}
+
+/* An edge up to its corner. */
+.rule {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+}
+
+/* The page moves under a name held at the top. */
+.held {
+    background: var(--clear-stick, var(--graph-bg, var(--bg)));
+    backdrop-filter: var(--clear-blur, none);
+}
+
+.side {
+    top: 0;
+    bottom: 0;
+}
+
+/* Clear of the corners. */
+.below {
+    top: var(--row-h);
+}
+
+.above {
+    bottom: var(--row-h);
+}
+
+.left {
+    left: 0;
+}
+
+.right {
+    right: 0;
+}
+
+.list {
+    padding: var(--row-h) 2ch 0;
+    animation: appear var(--dur-grow) var(--ease) both;
+}
+
+.row {
+    display: block;
+    height: var(--row-h);
+}
+
+/* Held at the top of the pane it lies over the list that moves under it. */
+.head {
+    z-index: 1;
+}
+
+/* A smaller group in the list goes straight into it. */
+.inner {
+    pointer-events: auto;
+    white-space: pre;
+}
+
+.dim .line,
+.dim .edge,
+.dim .side,
+.dim .list {
+    opacity: 0.35;
+}
+
+.inner:hover .label,
+.inner:focus-visible .label,
+.whole:hover ~ .edge .name,
+.whole:hover ~ .line .name,
+.whole:focus-visible ~ .edge .name,
+.whole:focus-visible ~ .line .name,
+.lit .name {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+@keyframes appear {
+    from {
+        opacity: 0;
+    }
+}

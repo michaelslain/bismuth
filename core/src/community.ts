@@ -92,6 +92,29 @@ export function communityLevelsFor(nodeCount: number): number {
 }
 // -------------------------------------------------------------------------------------------------
 
+// --- Detail stops --------------------------------------------------------------------------------
+// The graph's "few groups to many" slider: each stop is one nested grouping of the same vault. The
+// broadest stop has DETAIL_FEWEST groups, the finest one group per MEAN_FINEST_SIZE connected nodes,
+// and the stops between them grow by a constant ratio, never less than DETAIL_MIN_RATIO (closer than
+// that, two stops look the same).
+const DETAIL_FEWEST = 4
+const DETAIL_MAX_STOPS = 7
+const DETAIL_MIN_RATIO = 1.6
+
+/** Group counts for the detail stops of a graph with `connected` linked nodes, broadest first. */
+export function detailTargets(connected: number): number[] {
+    const finest = Math.max(1, Math.ceil(connected / MEAN_FINEST_SIZE))
+    if (finest <= DETAIL_FEWEST) return [finest]
+    const stops = Math.min(
+        DETAIL_MAX_STOPS,
+        1 + Math.max(1, Math.floor(Math.log(finest / DETAIL_FEWEST) / Math.log(DETAIL_MIN_RATIO) + 1e-9)),
+    )
+    return Array.from({ length: stops }, (_, i) =>
+        Math.round(DETAIL_FEWEST * Math.pow(finest / DETAIL_FEWEST, i / (stops - 1))),
+    )
+}
+// -------------------------------------------------------------------------------------------------
+
 // --- Weighted modularity local-move (the Louvain inner loop) --------------------------------------
 // Standard Louvain phase 1 with a resolution parameter γ: repeatedly move each node into the
 // neighbouring community that maximises the modularity gain
@@ -328,7 +351,7 @@ function moveToTarget(g: WGraph, target: number): Int32Array {
 export function detectCommunityHierarchy(
     nodes: ClusterNameNode[],
     edges: { from: string; to: string }[],
-    opts: { levels?: number } = {},
+    opts: { levels?: number; targets?: number[] } = {},
 ): Map<string, HierarchicalCommunityAssignment> {
     const result = new Map<string, HierarchicalCommunityAssignment>()
     if (nodes.length === 0) return result
@@ -362,7 +385,10 @@ export function detectCommunityHierarchy(
         w: 1,
     }))
 
-    const levels = Math.max(1, Math.floor(opts.levels ?? communityLevelsFor(n)))
+    const levels = Math.max(
+        1,
+        Math.floor(opts.targets?.length ?? opts.levels ?? communityLevelsFor(n)),
+    )
 
     // Target group count per level, COARSEST → FINEST. The finest aims for ~MEAN_FINEST_SIZE nodes per
     // community over the CONNECTED nodes (isolated nodes are singletons at every level no matter what,
@@ -378,7 +404,8 @@ export function detectCommunityHierarchy(
         ),
     )
     const targets: number[] = []
-    for (let i = 0; i < levels; i++) {
+    if (opts.targets?.length) targets.push(...opts.targets)
+    for (let i = targets.length; i < levels; i++) {
         const stepsUp = levels - 1 - i
         targets.push(
             Math.max(

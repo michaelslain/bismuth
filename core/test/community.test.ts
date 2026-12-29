@@ -1,7 +1,8 @@
-import { test, expect } from 'bun:test'
+import { describe, test, expect } from 'bun:test'
 import {
     detectCommunityHierarchy,
     communityLevelsFor,
+    detailTargets,
 } from '../src/community'
 
 test('two disconnected triangles → two communities', () => {
@@ -288,4 +289,23 @@ test("labels at every level name a hub inside that level's community", () => {
     expect(h.get('b0')!.labels[1]).toBe('HUB-B')
     const coarseLabels = new Set([...h.values()].map(a => a.labels[0]))
     expect(coarseLabels.has('HUB-A')).toBe(true)
+})
+
+describe('detailTargets', () => {
+    test('one stop while the vault has too few linked notes to regroup', () => {
+        expect(detailTargets(0)).toEqual([1])
+        expect(detailTargets(38)).toEqual([4])
+    })
+
+    test('from four broad groups to one per ten linked notes, never closer than 1.6x', () => {
+        for (const n of [60, 200, 332, 1700, 9000]) {
+            const stops = detailTargets(n)
+            expect(stops[0]).toBe(4)
+            expect(stops.at(-1)).toBe(Math.ceil(n / 10))
+            expect(stops.length).toBeGreaterThan(1)
+            expect(stops.length).toBeLessThanOrEqual(7)
+            if (n >= 200) for (let i = 1; i < stops.length; i++) expect(stops[i]! / stops[i - 1]!).toBeGreaterThan(1.5)
+        }
+        expect(detailTargets(1700)).toHaveLength(7)
+    })
 })

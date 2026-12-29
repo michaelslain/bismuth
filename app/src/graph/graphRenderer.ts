@@ -208,6 +208,14 @@ export interface GraphConfig {
      */
     showLodMasses?: boolean
     /**
+     * With `showLodMasses: false`: name the groups over the field at every zoom. On a big field the
+     * notes' own names join them as the camera zooms in; a small one has room for both from the start.
+     */
+    groupNames?: boolean
+    /** The communities are hues 0 to 4 (groupNest.ts `graphAlone`), each its own palette colour whatever
+     *  their sizes, so a new note changes no other note's colour. */
+    ownHues?: boolean
+    /**
      * Label EVERY node, at every zoom, ignoring the resolution-driven file-label ladder
      * (`labelSelection.ts` `fileLabelAlpha`/`fileLabelBudget`, which are both **zero at fit** —
      * a graph opened at 100% shows no file names at all without this).
@@ -285,7 +293,7 @@ export interface GraphRenderer {
     /** Fired when an empty-space click drops a persistent highlight. */
     onHighlightCleared?: () => void
     /** The 0-100 resolution readout ("zoom is resolution"). */
-    setZoomCallback?(cb: (pct: number) => void): void
+    setZoomCallback?(cb: (pct: number, scale: number) => void): void
     /** Per-frame node-density field for the phosphor bloom (see densityField.ts). Optional: a
      *  renderer that omits it simply gets no bloom. Values are 0..1 over a FIELD_W×FIELD_H grid.
      *  Pass `undefined` to detach — `destroy()` does this itself, so a torn-down instance never holds

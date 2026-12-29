@@ -2,6 +2,7 @@
 import {
     For,
     onCleanup,
+    on,
     onMount,
     createEffect,
     createMemo,
@@ -18,11 +19,22 @@ import { AsciiGraphRenderer } from './graph/AsciiGraphRenderer'
 import { GraphAtmosphere, type BloomSink } from './graph/GraphAtmosphere'
 import GraphLayerToggles from './graph/GraphLayerToggles'
 import GraphStatusLine from './graph/GraphStatusLine'
+import GraphPath from './graph/GraphPath'
+import { zoomFigure } from './graph/mapCamera'
+import GroupMap, { type MapControls, type MapPlace } from './graph/GroupMap'
+import GroupList from './graph/GroupList'
+import { groupColors, LOOSE_COLOR } from './graph/groupColors'
+import { createGraphScope } from './graph/graphScope'
+import { boxesFor, type NoteGroup } from './graph/groupNest'
 import fpsColor from './graph/fpsColor'
 import {
     graphClusters,
+    graphDetail,
     graphViewMode,
+    miniClusters,
     setGraphClusters,
+    setMiniClusters,
+    setGraphDetail,
     setGraphViewMode,
 } from './graph/graphLayers'
 import { computeLayout } from '../../core/src/layout'
@@ -34,6 +46,7 @@ import { createThemeKey } from './graph/themeKey'
 import { customThemeOverrides } from './customThemes'
 import { GraphSearch, type SearchItem } from './GraphSearch'
 import SegmentedToggle from './ui/SegmentedToggle'
+import StepSlider from './ui/StepSlider'
 import IconButton from './ui/IconButton'
 import IconBar from './ui/IconBar'
 import TextButton from './ui/TextButton'
@@ -42,6 +55,7 @@ import IconTextButton from './ui/IconTextButton'
 import Text from './ui/Text'
 import Badge from './ui/Badge'
 import Popover from './ui/Popover'
+import { plural } from './plural'
 import type { GraphMode } from './commands'
 import styles from './GraphView.module.css'
 
@@ -144,6 +158,8 @@ export function GraphView(props: {
     communitySource?: GraphData
 }) {
     let host!: HTMLDivElement
+    // The canvas reads the theme's variables off :root: push again once a new theme is on them.
+    const themeKey = createThemeKey()
     // The ASCII field draws its labels ON the character grid (they're cells like everything else), so
     // there is no DOM label overlay.
     const renderer: GraphRenderer = new AsciiGraphRenderer()
@@ -158,8 +174,13 @@ export function GraphView(props: {
     let lastGraph: GraphData | null = null
     const [hovered, setHovered] = createSignal<HoverNode | null>(null)
     const hoverText = () => {
+        if (boxed()) return mapHover()
         const node = hovered()
         return node ? hoverLabel(node) : null
+    }
+    const noteLabel = (id: string) => {
+        const n = scope.nest().byId.get(id)
+        return n ? hoverLabel({ id: n.id, label: n.label, kind: n.kind }) : null
     }
     const [fps, setFps] = createSignal<number | null>(null)
     // Zoom is RESOLUTION, not scale: 100% fits the whole graph on the grid (graph-size relative),
@@ -168,7 +189,6 @@ export function GraphView(props: {
     // Moves in 10% steps (wheel notches / +- keys). Starts at 100 so the HUD never flashes "0%" (which
     // would misleadingly read as "already at max detail") before the renderer's first real emitZoom.
     const [zoomPct, setZoomPct] = createSignal(100)
-    const [searchItems, setSearchItems] = createSignal<SearchItem[]>([])
 
     // Graph search panel, opened by the FIND / ☰ buttons. Only shown when the graph is a full
     // pane (props.fill) — the sidebar mini-graph is too small to be worth it. Cluster names now
@@ -177,13 +197,68 @@ export function GraphView(props: {
     const [menuOpen, setMenuOpen] = createSignal(false)
     const closeMenu = () => {
         setMenuOpen(false)
-        renderer.setSearchMatches(new Set())
+        chosen = null
+        showMatches([])
         renderer.clearHighlight()
     }
+
+    // Opening a found note moves this same graph into the sidebar, which has no button to close find.
+    createEffect(() => {
+        if (props.mini && menuOpen()) closeMenu()
+    })
 
     // LOCAL is a LENS, not a brain view: it narrows whichever mode is showing to the open note's
     // neighbourhood, so it is its own on/off flag beside `mode` and the selected brain stays selected.
     const localOn = () => !!props.local
+    const small = () => !!props.mini || !!props.bare
+    /** The sidebar's graph has a toggle of its own. With the slider at none there are no groups to show. */
+    const clustersOn = () => (props.mini ? miniClusters() : graphClusters() && (small() || graphDetail() !== 'none'))
+    // The full pane in 2D with [clusters] on is boxes; the other pictures draw every note, or the
+    // field's own masses, at the slider's level.
+    const nested = () => !small() && !localOn() && clustersOn() && graphViewMode() === '2d'
+    const [room, setRoom] = createSignal(boxesFor(Infinity, 1))
+    const scope = createGraphScope(
+        () => props.graph,
+        () => (nested() ? 'boxes' : small() ? 'small' : 'whole'),
+        room,
+    )
+    /** The full pane shows the map of boxes. A graph with no groups to box is drawn as its notes. */
+    const boxed = createMemo(() => nested() && scope.grouped())
+    let mapControls: MapControls | undefined
+    const [mapZoom, setMapZoom] = createSignal(100)
+    /** What the pointer is over on the map. */
+    const [mapHover, setMapHover] = createSignal<string | null>(null)
+    /** A row of the group list under the pointer. */
+    const [picked, setPicked] = createSignal<NoteGroup | null>(null)
+    /** A row clicked where there are no boxes to go into: its notes stay lit. */
+    let chosen: NoteGroup | null = null
+    const [matches, setMatches] = createSignal<ReadonlySet<string>>(new Set())
+    /** Lights these notes up in the field, or the boxes that hold them. */
+    const showMatches = (ids: readonly string[]) => {
+        const set = new Set(ids)
+        setMatches(set)
+        renderer.setSearchMatches(set)
+    }
+    const lit = createMemo(() => (picked() ? new Set(picked()!.nodes.map(n => n.id)) : matches()))
+    const searchItems = createMemo<SearchItem[]>(() => {
+        if (!menuOpen()) return []
+        const names = new Map((scope.view().groups ?? []).flatMap(g => g.nodes.map(n => [n.id, g.name] as const)))
+        for (const g of scope.listed()) {
+            const box = scope.boxOf(g)
+            for (const n of g.nodes) names.set(n.id, box && box.key !== g.key ? `${box.name} / ${g.name}` : g.name)
+        }
+        return props.graph.nodes.map(n => ({ id: n.id, label: n.label, sub: names.get(n.id) ?? n.folder }))
+    })
+    const colors = createMemo(() => {
+        themeKey()
+        // A smaller group wears the colour of the box it is in.
+        return groupColors(scope.outermost())
+    })
+    /** A smaller group wears the colour of the box it is in. */
+    const listColors = createMemo(() => {
+        const inside = scope.outermostKey()
+        return new Map(scope.listed().map(g => [g.key, colors().get(inside ?? scope.boxOf(g)?.key ?? g.key) ?? LOOSE_COLOR]))
+    })
     const toggleLocal = () => props.setLocal?.(!localOn())
     // LOCAL only exists in the little graph. If the graph is promoted to a full pane while the lens is
     // on, turn it off — the full pane has no control anywhere to turn it off.
@@ -202,18 +277,6 @@ export function GraphView(props: {
             props.setMode('2nd')
         }
     })
-
-    // Rebuild search items from the renderer's current node set. Called after each render() so the
-    // Cmd+O-style graph search tracks the live graph.
-    const refreshUiData = () => {
-        setSearchItems(
-            renderer.getNodesForUI().map(n => ({
-                id: n.id,
-                label: n.label,
-                sub: n.communityLabel ?? n.folder,
-            })),
-        )
-    }
 
     // Open a node as a tab — shared by canvas clicks and search-result commits. Only vault
     // notes map to a real file; tags, the "you" hub, and memory nodes (their `mem:`
@@ -270,20 +333,24 @@ export function GraphView(props: {
     })
 
     const rendererGraph = (): GraphData =>
-        localOn() ? localLaidOut() : props.graph
+        localOn() ? localLaidOut() : scope.field()
 
-    /** Render `g` on the renderer and refresh the search/legend UI data from its new node set.
-     *  Shared by the graph-render effect below and mountRenderer. */
-    const renderGraphNow = (g: GraphData) => {
+    /** Shared by the graph-render effect below and mountRenderer. */
+    const renderGraphNow = (g: GraphData) =>
         renderer.render(g, props.layoutPending === true && !localOn())
-        refreshUiData()
-    }
 
     createEffect(() => {
         lastGraph = props.graph
+        // Behind the map the field keeps what it last drew: nothing of it is on screen.
+        if (boxed()) return
         const g = rendererGraph()
         if (mounted) renderGraphNow(g)
     })
+    // Moving into the sidebar's small graph is a new picture: it starts fitted to the pane.
+    createEffect(on(small, () => renderer.resetView(), { defer: true }))
+    createEffect(on(boxed, () => (setPicked(null), setMapHover(null))))
+    /** Where the map was left, to come back to after a note is opened from it. */
+    let mapPlace: MapPlace | undefined
 
     // Derive the live GraphConfig from settings + appearance tokens. Colors derive from the
     // centralized `appearance` theme tokens: nodes/clusters from the Oxide accentPalette
@@ -291,9 +358,6 @@ export function GraphView(props: {
     // canvas background = Ink (background). No separate graph palette/colors anymore.
     // Extracted into its own function (rather than inlined in the effect below) so mountRenderer can
     // push a full config the moment it mounts, without duplicating the settings -> GraphConfig mapping.
-    // The canvas reads the theme's variables off :root: push again once a new theme is on them.
-    const themeKey = createThemeKey()
-
     const buildConfig = (): GraphConfig => {
         themeKey()
         const gs = settings.graph
@@ -334,8 +398,11 @@ export function GraphView(props: {
             // are no masses, so both passes stay off and the field renders completely empty. Local mode wants
             // the real notes at every zoom, which is exactly the non-LOD path.
             // The [clusters] toggle (graph/graphLayers.ts) turns the masses off for every-note-at-every-zoom,
-            // the same non-LOD path local mode takes.
-            showLodMasses: graphClusters() && !localOn(),
+            // the same non-LOD path local mode takes. The full pane's 2D draws its groups as boxes
+            // instead, so its field is always the notes themselves with the groups named over them.
+            showLodMasses: clustersOn() && !localOn() && !nested(),
+            ownHues: scope.alone(),
+            groupNames: !small() && !scope.alone() && !localOn() && graphViewMode() === '2d',
             // On light themes the neutral grey, alpha-blended over the pale canvas, reads as harsh dark
             // lines. Lift the edge color toward the background and drop its opacity so links stay faint.
             edgeColor: ap.isLight
@@ -362,10 +429,6 @@ export function GraphView(props: {
 
     createEffect(() => {
         renderer.setConfig(buildConfig())
-        // Search items' sub-labels are derived from the renderer's live node set. This effect can run
-        // AFTER the initial render+refresh (Solid runs effects in creation order, and this one trails
-        // the graph-render effect), so refresh here too rather than relying solely on the render effect.
-        if (mounted) refreshUiData()
     })
 
     // Mount the renderer + send it everything it needs to reflect the live state: config, the
@@ -374,7 +437,7 @@ export function GraphView(props: {
     const mountRenderer = () => {
         renderer.mount(host, openNode, node => setHovered(node))
         renderer.setFpsCallback(setFps)
-        renderer.setZoomCallback?.(setZoomPct)
+        renderer.setZoomCallback?.((_, scale) => setZoomPct(zoomFigure(scale)))
         // Forward through the stable sink, not straight to a signal/effect — see bloomSink's own
         // comment and GraphAtmosphere.tsx's file-level one. Also stash the field on the sink itself
         // so a remounted GraphAtmosphere (gradient toggled back on at rest) can replay it immediately
@@ -389,8 +452,8 @@ export function GraphView(props: {
             props.active ? props.active.replace(/\.md$/, '') : null,
         )
         if (switcherHadMatch && props.searchMatchIds?.length)
-            renderer.setSearchMatches(new Set(props.searchMatchIds))
-        renderer.setVisible(props.visible !== false && !docHidden())
+            showMatches(props.searchMatchIds)
+        renderer.setVisible(fieldVisible())
     }
 
     // The one graph instance moves between a full pane and the cramped backdrop/sidebar slot, but it
@@ -412,12 +475,12 @@ export function GraphView(props: {
         const ids = props.searchMatchIds
         if (ids == null || ids.length === 0) {
             if (switcherHadMatch) {
-                renderer.setSearchMatches(new Set())
+                showMatches([])
                 switcherHadMatch = false
             }
             return
         }
-        renderer.setSearchMatches(new Set(ids))
+        showMatches(ids)
         switcherHadMatch = true
     })
 
@@ -429,9 +492,18 @@ export function GraphView(props: {
         typeof document !== 'undefined' &&
             document.visibilityState === 'hidden',
     )
+    const fieldVisible = () => props.visible !== false && !docHidden() && !boxed()
     createEffect(() => {
-        renderer.setVisible(props.visible !== false && !docHidden())
+        renderer.setVisible(fieldVisible())
     })
+
+    /** Goes to a note: to where it is, lit there, and opened. */
+    const goToNote = (id: string) => {
+        showMatches([id])
+        if (boxed()) mapControls?.flyToNote(id)
+        else renderer.focusNode(id)
+        openNode(id)
+    }
     const onVisibilityChange = () =>
         setDocHidden(document.visibilityState === 'hidden')
     onMount(() =>
@@ -475,8 +547,9 @@ export function GraphView(props: {
     const modeLabel = () =>
         (MODE_LABEL[props.mode] ?? props.mode) +
         (localOn() ? ", the open note's neighbourhood" : '')
-    const nodeCount = () => props.graph?.nodes?.length ?? 0
-    const edgeCount = () => props.graph?.edges?.length ?? 0
+    // What is on screen: the whole graph, or the group gone into.
+    const nodeCount = () => scope.field().nodes.length
+    const edgeCount = () => scope.field().edges.length
 
     return (
         <div
@@ -486,6 +559,7 @@ export function GraphView(props: {
             <Show when={!props.bare}>
                 <ViewBar
                     class={styles['graph-viewbar']}
+                    titleYields={!props.mini && scope.view().steps.length > 0}
                     parts={{
                         lead: styles['graph-vb-lead'],
                         trail: styles['graph-vb-trail'],
@@ -494,10 +568,15 @@ export function GraphView(props: {
                         <Text
                             as="span"
                             inherit
-                            class={styles['graph-vb-wide']}
+                            class={`${styles['graph-vb-title']} ${styles['graph-vb-wide']}`}
                         >
                             <Crumb icon="Share2">Knowledge Graph</Crumb>
                         </Text>
+                    }
+                    locus={
+                        scope.view().steps.length ? (
+                            <GraphPath names={scope.names()} onGo={depth => mapControls?.flyTo(scope.view().steps.slice(0, depth))} />
+                        ) : undefined
                     }
                     facet={
                         <>
@@ -591,8 +670,12 @@ export function GraphView(props: {
                             class={`${styles['graph-vb-wide']} ${styles['graph-vb-right']}`}
                         >
                             <GraphLayerToggles
-                                clusters={graphClusters()}
-                                onClusters={setGraphClusters}
+                                clusters={clustersOn()}
+                                onClusters={on => {
+                                    // From no groups at all there is nothing to turn on but the graph's own pick.
+                                    if (on && graphDetail() === 'none') setGraphDetail(null)
+                                    setGraphClusters(on)
+                                }}
                             />
                             <SegmentedToggle
                                 value={graphViewMode()}
@@ -619,28 +702,26 @@ export function GraphView(props: {
                     }
                     config={
                         /* Mini graph only: the two lenses on what the field shows. They answer "which
-                           settings govern this view?" — a config, trailing. [clusters] is the same shared
-                           toggle as the full pane's layer toggles (graph/graphLayers.ts), so flipping it
-                           here flips it there too. Both are ICONS so the 266px bar holds no words but the
-                           one 3d switch (DESIGN.md, "A view bar stays short"): three bubbles for named
-                           groups, a crosshair for narrowing to the open note. The accessible names stay
-                           "clusters" and "local"; the tooltip carries the explanation. LOCAL stays apart
-                           from the brain-mode icons because it is a different kind of choice: those pick
-                           WHICH graph, this narrows the current one to the open note. Both sit in an
-                           <IconBar>, like the mode switcher, so they take its button box, glyph size and
-                           gap. */
+                           settings govern this view?" — a config, trailing. Both are ICONS, so the 266px bar
+                           holds no words but the one 3d switch (DESIGN.md, "A view bar stays short"): three
+                           bubbles for named groups, a crosshair for narrowing to the open note. The
+                           accessible names are "clusters" and "local"; the tooltip carries the explanation.
+                           LOCAL stays apart from the brain-mode icons because it is a different kind of
+                           choice: those pick WHICH graph, this narrows the current one to the open note.
+                           Both sit in an <IconBar>, like the mode switcher, so they take its button box,
+                           glyph size and gap. */
                         props.mini ? (
                             <IconBar label="Graph lenses">
                                 <IconButton
                                     icon="CirclesThree"
                                     label="clusters"
-                                    variant={graphClusters() ? 'selected' : 'unselected'}
+                                    variant={miniClusters() ? 'selected' : 'unselected'}
                                     title={
-                                        graphClusters()
-                                            ? 'Clusters — notes read as named groups. Click to show every note'
-                                            : 'Every note — the biggest hubs named, more names as you zoom in. Click to group into clusters'
+                                        miniClusters()
+                                            ? 'Notes drawn as clusters. Click to show every note'
+                                            : 'Every note. Click to draw them as clusters'
                                     }
-                                    onClick={() => setGraphClusters(!graphClusters())}
+                                    onClick={() => setMiniClusters(!miniClusters())}
                                 />
                                 <IconButton
                                     icon="Crosshair"
@@ -654,6 +735,24 @@ export function GraphView(props: {
                                     onClick={toggleLocal}
                                 />
                             </IconBar>
+                        ) : scope.stops().length > 1 ? (
+                            <Text as="span" inherit data-bar-drop="3" data-bar-menu-label="groups">
+                                <StepSlider
+                                    label="How many groups"
+                                    ends={['groups', `${scope.count()}`]}
+                                    stops={scope.stops()}
+                                    value={scope.stop()}
+                                    onChange={scope.setStop}
+                                />
+                                <TextButton
+                                    variant={scope.auto() ? 'selected' : 'unselected'}
+                                    aria-pressed={scope.auto()}
+                                    title={scope.auto() ? 'The graph picks how many groups' : 'Let the graph pick how many groups'}
+                                    onClick={() => scope.setStop(null)}
+                                >
+                                    auto
+                                </TextButton>
+                            </Text>
                         ) : undefined
                     }
                 />
@@ -666,7 +765,37 @@ export function GraphView(props: {
                         : { 'aspect-ratio': '1' }),
                 }}
             >
-                <div class={styles['graph-canvas-host']} ref={host} />
+                <div class={styles['graph-field']}>
+                    <div class={styles['graph-canvas-host']} classList={{ [styles.covered!]: boxed() }} ref={host} />
+                    <Show when={boxed()}>
+                        <GroupMap
+                            nest={scope.nest()}
+                            edges={props.graph.edges}
+                            top={scope.top()}
+                            shown={scope.shown()}
+                            colors={colors()}
+                            glyph={scope.glyph}
+                            lit={lit()}
+                            floor={rootTokenPx('--h-control')}
+                            onNote={openNode}
+                            start={mapPlace}
+                            onLeave={place => (mapPlace = place)}
+                            onPlace={scope.setSteps}
+                            onRoom={setRoom}
+                            onZoom={setMapZoom}
+                            onHover={what =>
+                                setMapHover(
+                                    !what
+                                        ? null
+                                        : 'note' in what
+                                          ? noteLabel(what.note)
+                                          : `${what.group.group!.name}, ${plural(what.group.group!.nodes.length, 'note')}`,
+                                )
+                            }
+                            controls={c => (mapControls = c)}
+                        />
+                    </Show>
+                </div>
                 {/* Atmosphere (phosphor bloom emitted by the node field + depth vignette). Mounts while
             the `graph.gradient` setting is on — off by default, so the field's ground is flat unless
             the vault opts in (.settings, not a ViewBar button).
@@ -677,7 +806,7 @@ export function GraphView(props: {
             REST (no dirty frame since) still paints immediately: `bloomSink.last` holds the most
             recent field mountRenderer's callback stashed, and GraphAtmosphere replays it on mount
             instead of waiting for the next emitBloom(). */}
-                <Show when={settings.graph.gradient}>
+                <Show when={settings.graph.gradient && !boxed()}>
                     <GraphAtmosphere sink={bloomSink} mode={props.mode} />
                 </Show>
                 {/* No floating cluster-legend card — cluster names are drawn IN the field itself
@@ -690,16 +819,25 @@ export function GraphView(props: {
                         <GraphSearch
                             embedded
                             items={searchItems()}
-                            onPreview={id =>
-                                renderer.setSearchMatches(new Set([id]))
-                            }
-                            onFly={id => {
-                                renderer.setSearchMatches(new Set([id]))
-                                renderer.focusNode(id)
-                                openNode(id)
-                            }}
+                            onPreview={id => showMatches([id])}
+                            onFly={goToNote}
                             onClose={closeMenu}
-                        />
+                        >
+                            <GroupList
+                                groups={scope.listed()}
+                                colors={listColors()}
+                                selected={picked()?.key ?? null}
+                                onSelect={group => {
+                                    setPicked(group)
+                                    if (!boxed()) showMatches((group ?? chosen)?.nodes.map(n => n.id) ?? [])
+                                }}
+                                onPick={group => {
+                                    setPicked(null)
+                                    if (boxed()) mapControls?.flyTo(scope.stepsTo(group))
+                                    else showMatches((chosen = group).nodes.map(n => n.id))
+                                }}
+                            />
+                        </GraphSearch>
                     </Popover>
                 </Show>
                 {/* Bottom HUD row. Mini graph: its controls live in the ViewBar now, so the bar only
@@ -762,7 +900,7 @@ export function GraphView(props: {
                         nodes={nodeCount()}
                         edges={edgeCount()}
                         mode={modeLabel()}
-                        zoom={zoomPct()}
+                        zoom={boxed() ? mapZoom() : zoomPct()}
                         fps={settings.graph.showFps ? fps() : null}
                         settling={props.layoutPending}
                     />

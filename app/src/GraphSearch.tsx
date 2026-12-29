@@ -12,7 +12,8 @@ import {
     createEffect,
     For,
     Show,
-    onMount,
+    on, onMount,
+    type JSX,
 } from 'solid-js'
 import SearchBar from './ui/SearchBar'
 import PaletteRow from './ui/PaletteRow'
@@ -42,6 +43,8 @@ export function GraphSearch(props: {
     // GraphSearch.module.css's header. Omit (or leave false) for the bare standalone register the
     // Storybook stories exercise.
     embedded?: boolean
+    /** Rows listed while nothing is typed yet. */
+    children?: JSX.Element
 }) {
     const [query, setQuery] = createSignal('')
     const [selected, setSelected] = createSignal(0)
@@ -52,25 +55,28 @@ export function GraphSearch(props: {
         // Empty query → no rows, so the cluster list owns the panel until the user actually searches.
         const q = query().trim().toLowerCase()
         if (!q) return []
-        return props.items
-            .filter(
-                it =>
-                    it.label.toLowerCase().includes(q) ||
-                    (it.sub?.toLowerCase().includes(q) ?? false),
-            )
-            .slice(0, MAX_RESULTS)
+        // The name itself, then a name that starts with it, then one that holds it, then everything in a group called that.
+        const rank = (it: SearchItem) => {
+            const label = it.label.toLowerCase()
+            const at = label.indexOf(q)
+            if (at >= 0) return label === q ? 0 : at === 0 ? 1 : 2
+            return it.sub?.toLowerCase().includes(q) ? 3 : 4
+        }
+        return [0, 1, 2, 3].flatMap(r => props.items.filter(it => rank(it) === r)).slice(0, MAX_RESULTS)
     })
 
     // Reset the highlighted row to the top whenever the query changes, and preview that top match
     // (highlight its label) so typing surfaces where the best match is — without flying the camera.
-    createEffect(() => {
-        const q = query()
-        setSelected(0)
-        if (q.trim()) {
-            const top = results()[0]
-            if (top) props.onPreview?.(top.id)
-        }
-    })
+    // On the query alone: what is on screen can change under a row a person has picked.
+    createEffect(
+        on(query, q => {
+            setSelected(0)
+            if (q.trim()) {
+                const top = results()[0]
+                if (top) props.onPreview?.(top.id)
+            }
+        }),
+    )
 
     // Keep the highlighted row scrolled into view.
     createEffect(() => {
@@ -133,6 +139,11 @@ export function GraphSearch(props: {
             >
                 <CloseButton label="Close search" onClick={props.onClose} />
             </SearchBar>
+            <Show when={props.children && !query().trim()}>
+                <div role="listbox" aria-label="groups" class={styles['graph-search-list']}>
+                    {props.children}
+                </div>
+            </Show>
             {/* Only render the divider + list once there's a query — keeps the panel a tidy
           single search bar (no empty sliver) until the user actually searches. */}
             <Show when={query().trim()}>

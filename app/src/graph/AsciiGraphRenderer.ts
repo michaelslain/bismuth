@@ -326,6 +326,13 @@ const GROUP_EDGE_ALPHA_MIN = 0.55
  *  line width, so a level's lines cost a handful of `stroke()` calls rather than one per line —
  *  the same "one path per alpha tier" discipline strokeEdges() uses for member edges. */
 const GROUP_ALPHA_STEPS = 24
+/** With the groups named (GraphConfig.groupNames), a field of more notes than this holds their names
+ *  back until the camera is this far in. */
+const NOTE_NAMES_MAX = 60
+const NOTE_NAMES_T = 0.08
+/** How many groups are named over the notes, by the rows of the field. */
+const GROUP_NAMES_MIN = 6
+const GROUP_NAMES_PER_ROW = 0.75
 const HIT_RADIUS_CELLS = 2 // cells searched outward from the cursor for a node
 
 // VECTOR EDGE STROKING (see strokeEdges()) — the pre-redesign CanvasGraphRenderer's edge appearance,
@@ -413,11 +420,14 @@ const rgbDist = (a: RGB, b: RGB) =>
 /** How much of the muted text's distance from the ground an edge stands off it: enough to follow a
  *  line, well under any node (which is a hue at full strength). */
 export const EDGE_WEIGHT = 0.38
+/** The same share on a light ground. A hairline narrower than a pixel is blended toward the ground, and
+ *  dark on light loses more to that than light on dark does, so it takes more ink to look as strong. */
+export const EDGE_WEIGHT_LIGHT = 0.6
 
 /**
  * The per-theme scalar `strokeEdges()` multiplies onto its --graph-edge stroke, so an edge stands off
- * the ground by the same share of the theme's muted ink (`--text-muted`) in every theme, whatever
- * colour --graph-edge is.
+ * the ground by a fixed share of the theme's muted ink (`--text-muted`), whatever colour --graph-edge
+ * is: EDGE_WEIGHT on a dark ground, EDGE_WEIGHT_LIGHT on a light one.
  *
  * Canvas src-over compositing is LINEAR in alpha (composite = bg + alpha*(fg-bg)), so the distance from
  * the background a stroke produces is proportional to alpha, and the alpha is one division: the wanted
@@ -435,7 +445,9 @@ export function deriveEdgeBaseAlpha(
     if (!neutral || !bg || !edge) return EDGE_BASE_ALPHA_FALLBACK
     const edgeDist = rgbDist(edge, bg)
     if (edgeDist <= 0) return EDGE_BASE_ALPHA_FALLBACK
-    return Math.max(0, Math.min(1, (rgbDist(neutral, bg) * EDGE_WEIGHT) / edgeDist))
+    const light = bg[0] + bg[1] + bg[2] > neutral[0] + neutral[1] + neutral[2]
+    const weight = light ? EDGE_WEIGHT_LIGHT : EDGE_WEIGHT
+    return Math.max(0, Math.min(1, (rgbDist(neutral, bg) * weight) / edgeDist))
 }
 
 /**
@@ -587,6 +599,7 @@ interface LabelDraw {
     color: string
     accent: boolean
     alpha: number // crossfade multiplier — forced file labels and cluster names ignore this differently (see paint())
+    bold?: boolean // a group's name over the notes (GraphConfig.groupNames)
     eyebrow?: boolean // cluster name, drawn at full brightness × alpha
     // Drawn width in cells (the text length) — the SAME span the occupancy reservation used, so
     // debug/QA instrumentation (window.__asciiGraphStats) can check for overlaps.
@@ -605,6 +618,24 @@ function nodePathLabels(n: GraphNode): string[] | undefined {
     return n.community != null
         ? [n.communityLabel ?? `cluster ${n.community}`]
         : undefined
+}
+
+/** Which group each node is in, and what the groups are called, as a short key. */
+function groupSig(g: GraphData): string {
+    let h = 2166136261
+    const seen = new Set<string>()
+    const mix = (s: string) => {
+        for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619)
+    }
+    for (const n of g.nodes) {
+        const path = pathOf(n)
+        const key = path ? path.join('.') : '-'
+        mix(key + ',')
+        if (!path || seen.has(key)) continue
+        seen.add(key)
+        mix(nodePathLabels(n)?.join('\0') ?? '')
+    }
+    return `|${h >>> 0}`
 }
 
 /** Wikilink/tag flavouring so a label reads like the vault does (design's `[[note name]]`). */
@@ -707,6 +738,8 @@ export class AsciiGraphRenderer implements GraphRenderer {
     // Per-level community → its display name, resolved once per build() (communityPathLabels is
     // static graph data, not a per-frame thing) so layoutClusterNames() never has to search for a
     // representative member. Index = hierarchy level (0 = coarsest); length = levelCount.
+    /** The notes a group's name stands beside this frame. */
+    private namedForGroup = new Set<string>()
     private communityNamesByLevel: Map<number, string>[] = []
     // Per-level community → its resolved display COLOUR (buildColorSlots' hex output — see
     // rebuildCommunityColors()), and → its colorBuf SLOT (BLEND_BASE + a flat index into
@@ -1027,7 +1060,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
     private onHover: (n: HoverNode | null) => void = () => {}
     private onFps?: (fps: number) => void
     private onPaint?: (nodeCount: number) => void
-    private onZoom?: (pct: number) => void
+    private onZoom?: (pct: number, scale: number) => void
     private onBloom?: (field: DensityField) => void
     onHighlightCleared?: () => void
 
@@ -1049,6 +1082,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
     private fpsAccum = 0
     private fpsFrames = 0
     private lastZoomPct = -1
+    private lastZoomScale = -1
     private statsHookInstalled = false
 
     // ---- lifecycle -----------------------------------------------------------
@@ -1178,7 +1212,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
     setPaintCallback(cb: (nodeCount: number) => void) {
         this.onPaint = cb
     }
-    setZoomCallback(cb: (pct: number) => void) {
+    setZoomCallback(cb: (pct: number, scale: number) => void) {
         this.onZoom = cb
     }
     setBloomCallback(cb: ((field: DensityField) => void) | undefined) {
@@ -1233,7 +1267,8 @@ export class AsciiGraphRenderer implements GraphRenderer {
         // Same stability guarantee as the old renderer: key on STRUCTURE only, so a benign re-fetch
         // (identical nodes/edges, nudged coordinates) never re-shapes the field or snaps the camera.
         // A rough layout keys apart from the settled one, so the settled graph replaces it.
-        const struct = structuralGraphSig(g) + (rough ? '|rough' : '')
+        // The groups are part of the picture too: the detail slider changes them and nothing else.
+        const struct = structuralGraphSig(g) + groupSig(g) + (rough ? '|rough' : '')
         if (struct === this.sig && this.nodes.length) {
             this.dirty = true
             return
@@ -1241,7 +1276,10 @@ export class AsciiGraphRenderer implements GraphRenderer {
         const resetCamera = shouldResetView(new Set(this.byId.keys()), g.nodes)
         const from = this.shownRough && !rough ? this.roughPositions() : null
         this.sig = struct
+        const hovered = this.hoveredId !== null || this.hoverEntityIdx >= 0
         this.build(g, resetCamera)
+        // The build lets go of what was under the pointer, and nothing else would say so.
+        if (hovered) this.onHover(null)
         this.shownRough = rough
         if (from) this.startLayoutGlide(from)
     }
@@ -1894,6 +1932,8 @@ export class AsciiGraphRenderer implements GraphRenderer {
                 sizes.set(c, (sizes.get(c) ?? 0) + 1)
             }
         }
+        // Equal sizes rank by number, so hue 0 to 4 is palette colour 0 to 4.
+        if (this.cfg.ownHues) for (const sizes of sizesByLevel) for (let c = 0; c < palette.length; c++) sizes.set(c, 0)
         this.commColors = []
         this.commColorsRGB = []
         this.communityColorsByLevel = []
@@ -2472,9 +2512,11 @@ export class AsciiGraphRenderer implements GraphRenderer {
 
     private emitZoom() {
         const pct = resolutionPercent(this.res, this.maxRes)
-        if (pct !== this.lastZoomPct) {
+        const scale = Math.round(this.res * 100)
+        if (pct !== this.lastZoomPct || scale !== this.lastZoomScale) {
             this.lastZoomPct = pct
-            this.onZoom?.(pct)
+            this.lastZoomScale = scale
+            this.onZoom?.(pct, this.res)
         }
     }
 
@@ -3932,12 +3974,16 @@ export class AsciiGraphRenderer implements GraphRenderer {
             }
         }
 
+        this.namedForGroup.clear()
+        const groupNames = flat && this.cfg.groupNames === true && this.levelCount > 0
+        if (groupNames) this.layoutClusterNames(this.levelCount - 1, 1)
+
         // In the FAR band the leaf raster pass did not run — there are no note glyphs on the field for a
         // file label (forced or not) to point at, so the file-label pass is skipped entirely (which is
         // also what keeps a far-band frame O(clusters), not O(nodes log nodes)). The gate is the GLYPH
         // alpha, the same one rasterize()'s leaf pass uses — not the member-edge alpha, which is still 0
         // through the whole mid band where glyphs (and therefore label anchors) very much exist.
-        if (this.lodOn && this.glyphAlpha <= LOD_ALPHA_EPS) return
+        if (this.lodOn && this.glyphAlpha <= LOD_ALPHA_EPS) return void this.markActiveOverMasses()
 
         // Reused scratch array — layoutLabels runs every frame, so it must not allocate one per frame.
         // Candidate gate is `inViewport` (the actual box + 40px), not merely `onGrid`'s exact cell
@@ -3980,6 +4026,8 @@ export class AsciiGraphRenderer implements GraphRenderer {
         const flatBudget = flat || (this.levelCount === 0 && knowledgeGraph)
         const budget = everyNode
             ? ordered.length
+            : groupNames && t < NOTE_NAMES_T && this.nodes.length > NOTE_NAMES_MAX
+              ? 0
             : flatBudget
               ? flatLabelBudget(t, m.rows, ordered.length)
               : fileLabelBudget(t, ordered.length)
@@ -4017,6 +4065,8 @@ export class AsciiGraphRenderer implements GraphRenderer {
         for (const nv of ordered) {
             const force = forced(nv)
             if (!force && drawn >= budget) break // forced labels sort to the front, so this can break
+            // The group's name already stands beside the note it is named for.
+            if (this.namedForGroup.has(nv.node.id)) continue
             const text = labelText(
                 nv.node,
                 !knowledgeGraph || this.cfg.labelEveryNode === true,
@@ -4033,7 +4083,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
             // space to its left is empty. The knowledge graph deliberately does NOT do this: there a
             // dropped label is the budget doing its job, and a second placement attempt per candidate
             // would spend the budget on whichever labels happen to be contested.
-            if (!free && everyNode) {
+            if (!free && (everyNode || groupNames)) {
                 const alt = col === nv.col + 2 ? nv.col - 2 - len : nv.col + 2
                 if (alt >= 0 && alt + len <= m.cols && !taken(alt, len, row)) {
                     col = alt
@@ -4064,6 +4114,36 @@ export class AsciiGraphRenderer implements GraphRenderer {
             })
             drawn++
         }
+    }
+
+    /** The open note over the masses, its character and its name: they stand for groups, and none says where it is. */
+    private markActiveOverMasses() {
+        const nv = this.activeFile ? this.byId.get(this.activeFile) : undefined
+        const m = this.m
+        if (!nv) return
+        // No note was drawn this frame, so none has a place yet.
+        this.projectNodes()
+        if (!nv.onGrid) return
+        const name = labelText(nv.node, false)
+        const free = (col: number, span: number) => {
+            if (col < 0 || col + span > m.cols) return false
+            for (let c = col; c < col + span; c++) if (this.labelOccupied[nv.row * m.cols + c]) return false
+            return true
+        }
+        // The nearest cell no name is on.
+        const beside = () => {
+            for (let d = 0; d < m.cols; d++) for (const col of [nv.col - d, nv.col + d]) if (free(col, 1)) return col
+            return nv.col
+        }
+        // Clear of the groups' names: the note's name after its character, before it, or left out.
+        const span = name.length + 2
+        const [text, col] = free(nv.col, span)
+            ? [`@ ${name}`, nv.col]
+            : free(nv.col - span + 1, span)
+              ? [`${name} @`, nv.col - span + 1]
+              : ['@', beside()]
+        this.reserveLabelCells(col, text.length, nv.row)
+        this.labels.push({ text, col, row: nv.row, color: this.resolveFillColor(C_ACCENT), accent: true, alpha: 1, widthCells: text.length })
     }
 
     /** Cluster-name pass for ONE hierarchy `level` (0 = coarsest): one label per that level's
@@ -4127,6 +4207,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
         // The level's NAME ROSTER — see this method's doc and `namableByLevel`. Fail-closed: a level
         // with no roster names nothing, rather than falling back to naming everything.
         const namable = this.namableByLevel[level] ?? EMPTY_COMMUNITY_SET
+        const over = this.cfg.groupNames === true
         const agg = this.clusterAgg
         agg.clear()
         for (const nv of this.nodes) {
@@ -4138,7 +4219,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
             const path = pathOf(nv.node)
             if (!path) continue
             const c = path[Math.min(level, path.length - 1)]
-            if (!namable.has(c)) continue
+            if (!over && !namable.has(c)) continue
             let arr = agg.get(c)
             if (!arr) {
                 arr = []
@@ -4153,7 +4234,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
         )
         // DENSITY cap — see layoutEntityNames' identical guard and clusterLabelBudget's doc. `items` is
         // already sorted largest-first, so capping here keeps the biggest, most meaningful names.
-        const budget = clusterLabelBudget(m.rows, items.length)
+        const budget = over ? Math.max(GROUP_NAMES_MIN, Math.round(m.rows * GROUP_NAMES_PER_ROW)) : clusterLabelBudget(m.rows, items.length)
         let drawn = 0
         for (const [community, members] of items) {
             if (drawn >= budget) break
@@ -4164,7 +4245,10 @@ export class AsciiGraphRenderer implements GraphRenderer {
             const row0 = Math.round((hub.sy - m.padY) / m.cellH)
             const extent = clusterExtent({ sx: hub.sx, sy: hub.sy }, members)
             const liftRows = Math.round(clusterLabelLift(extent) / m.cellH)
-            const row = row0 - liftRows // "up" = decreasing row, off the TOP of the hub's cell
+            let row = row0 - liftRows // "up" = decreasing row, off the TOP of the hub's cell
+            // A group named for one of its notes says which: the name stands beside that note.
+            const named = over ? members.findLast(nv => nv.onGrid && nv.node.label === names.get(community)) : undefined
+            if (named) row = named.row
             if (row < 0 || row >= m.rows) continue
             const text = trimDanglingWord(
                 clusterLabelText(
@@ -4182,6 +4266,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
             // off-grid label two checks down.
             if (wCells > m.cols) continue
             let col = col0 - Math.floor(wCells / 2) // centre by DRAWN width, not raw char count
+            if (named) col = named.col + 2 + wCells <= m.cols ? named.col + 2 : named.col - 1 - wCells
             // Keep an ON-SCREEN name inside the grid — but ONLY while the anchor's own column is on the
             // grid. `col0` is the test, deliberately, NOT a pixel-space `inViewport(hub.sx, …)`: the clamp
             // it guards is column-space arithmetic, and gating column-space arithmetic on a pixel-space
@@ -4204,6 +4289,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
             }
             if (!free) continue
             this.reserveLabelCells(col, wCells, row)
+            if (named) this.namedForGroup.add(named.node.id)
             const color =
                 this.communityColorsByLevel[level]?.get(community) ?? '#888'
             this.labels.push({
@@ -4214,6 +4300,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
                 accent: false,
                 alpha,
                 eyebrow: true,
+                bold: over,
                 widthCells: wCells,
             })
             drawn++
@@ -4590,12 +4677,14 @@ export class AsciiGraphRenderer implements GraphRenderer {
             const x = m.padX + l.col * m.cellW
             const y = m.padY + l.row * m.cellH
             ctx.globalAlpha = (l.eyebrow ? 1 : l.accent ? 1 : 0.9) * l.alpha
+            ctx.font = `${l.bold ? 'bold ' : ''}${this.fontPx}px ${this.fontStack}`
             ctx.strokeStyle = this.groundColor
             ctx.strokeText(l.text, x, y + m.cellH / 2)
             ctx.fillStyle = l.color // already a resolved CSS colour string — see LabelDraw's doc
             ctx.fillText(l.text, x, y + m.cellH / 2)
             ctx.globalAlpha = 1
         }
+        ctx.font = `${this.fontPx}px ${this.fontStack}`
         ctx.lineJoin = prevJoin
         ctx.lineCap = prevCap
         // EDGE CAPTIONS (` a -> b: manages `), centred on each captioned edge's midpoint on the cell grid.
@@ -4857,7 +4946,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
                 t.tagName === 'TEXTAREA')
         )
             return
-        if (!this.host || this.host.offsetParent === null) return
+        if (!this.visible || !this.host || this.host.offsetParent === null) return
         const kb = settings.keybindings
         if (matchesKeybinding(e, kb['graph-reset-view'])) this.resetView()
         else if (matchesKeybinding(e, kb['graph-focus-node'])) {

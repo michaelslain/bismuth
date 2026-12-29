@@ -21,7 +21,7 @@ The command prints the 2nd-brain graph, plus the memory graph when you pass `--m
 
 ## Open and read the graph
 
-By default the graph is the first tab of every window, and it reopens if you close every tab; the `homePage` setting names [another page](../settings/status-bar.md#home-page). Click a node to open that note. Hover a node to dim everything except it and the edges touching it.
+By default the graph is the first tab of every window, and it reopens if you close every tab; the `homePage` setting names [another page](../settings/status-bar.md#home-page). It opens on the groups of your vault, each drawn as a box with its name, its number of notes and its best linked notes. Zoom in on a box, or click it, to see what is inside it, down to the notes: click a note to open it. Hover a box or a node to dim everything it has no link to.
 
 The graph's toolbar holds these controls.
 
@@ -29,14 +29,40 @@ The graph's toolbar holds these controls.
 |---|---|
 | `2nd` / `3rd` / `both` | Which brain to draw: the vault, the daemon's memory, or both with the links across |
 | `2d` / `3d` | Flat birdseye view or an orbit view of the same layout |
-| `clusters` | On: notes read as named community groups. Off: every note, with names growing as you zoom |
-| `find` | Search the graph's nodes and fly the camera to one |
+| `groups` | A slider for how finely the notes are grouped, none at the far left, then a few broad groups, up to many small ones at the right. The words beside it say how many there are |
+| `auto` | On: the graph picks how many groups fit it. Moving the slider turns it off; click it to go back |
+| `clusters` | On: groups are boxes you go into. Off: every note at once, with the groups named over them. With `auto` on, that is about 14 groups when on and 9 when off |
+| `find` | List the groups, or search the notes and go to one |
 
-The mini graph in the sidebar draws the brain modes, `clusters` and `local` as icons to keep its bar short: three bubbles for `clusters`, a crosshair for `local`. Hover an icon to see what it does.
+The mini graph in the sidebar draws the brain modes, `clusters` and `local` as icons to keep its bar short: three bubbles for `clusters`, a crosshair for `local`. Hover an icon to see what it does. Its `clusters` is its own, on to begin with: on draws up to nine plain clusters, picked by the graph, with the open note marked over them as `@ Bread`; off draws every note.
 
 The `3rd` and `both` modes exist only while the daemon is enabled (`daemon.enabled` in `.settings`). With the daemon off the mode switcher is hidden and the graph shows the vault alone.
 
-The `2d`/`3d` choice and the `clusters` toggle are remembered per browser, not written to `.settings`, so flipping them never rewrites your settings file.
+The `2d`/`3d` choice, the two `clusters` toggles and the slider's place are remembered per browser, not written to `.settings`, so changing them never rewrites your settings file.
+
+### Zoom into a group
+
+```
++-- kitchen 25 ---------------------+
+|  +-- Bread 7 ---+                 |
+|  | o Focaccia   |   +-- Miso 3 -+ |
+|  | . Oven notes |---| . Koji    | |
+|  +--------------+   +-----------+ |
++-----------------------------------+
+```
+
+The groups are one map of boxes inside boxes. Turn the mouse wheel over a box and it grows without a break: a list of what is in it, then its smaller groups as boxes of their own, then theirs, down to the notes. Several layers are on screen at once. Turn the wheel back to come out again, and drag to move. Zooming in keeps what is under the pointer near it, and between two boxes leads to the nearest one.
+
+A click on a box, or on a group listed in one, flies there. Opening a note leaves the map where it is, so going back to the graph finds the same place. The boxes you are in stand in the toolbar as a path, `all groups / kitchen / Bread`: click any step to fly back to it. A group of 40 notes or fewer, or one that does not divide, opens into its notes. More of their names join as you come closer, and a click opens the note.
+
+- A line joins two boxes whose notes link. The strongest are drawn; hover a box to see all of its own.
+- `loose notes` holds the notes in no group of three or more.
+- A list with a `+` names smaller groups and their number of notes, and one with `.`, `o` or `@` names the best linked notes. `3 more` counts the groups with no line.
+- A box with no room for a list is its name alone, `[ kitchen 25 ]`.
+- A full pane has up to 14 boxes side by side, a small one as few as four. When the slider asks for more groups than that, they are inside the broader boxes. Groups that belong to no broader one share a box with the loose notes when there are too many of them.
+- A group with more than 300 notes in view draws the best linked 300; the rest come out as you zoom in.
+
+The slider regroups the graph as you move it, and the groups take their new names at once. Inside a group it sets how finely that group is divided; among notes there is nothing to divide and the slider is away. At 0 there are no groups: every note stands on its own in one of five colours, which stays the same from one open to the next. The mini graph and a graph inside a note do not follow the slider.
 
 ### The first open of a vault
 
@@ -70,7 +96,9 @@ The `graph-local` command (**Graph: Local (open note)**) turns the same lens on 
 
 ## Zoom, pan and keys
 
-Zoom changes resolution, not size. At 100% (fit) the whole graph fills the grid with a small margin: in 2D its bounding box fills each axis, in 3D its bounding radius fills the shorter one. In a full graph pane the fit also keeps every note and its name clear of the status line along the bottom. At 0% every note is individually distinguishable. The mouse wheel steps the zoom in 10-point notches and the view glides to each stop; a glyph is the same size on screen at every zoom. Each wheel click is one notch, however far the device reports it scrolled. A trackpad swipe steps once as it starts and then once per notch of travel. In 2D the point under the cursor lands back under it at every stop.
+On the map of groups the zoom is continuous: the wheel follows your hand, the status line reads 100% with the whole map in view and counts up as you go in (300% is three times as large), `Z` flies to the box under the pointer, or to the whole map when there is none, and `Escape` flies back to the whole map. The rest of this section is the graph with every note at once, and the mini graph.
+
+Zoom changes resolution, not size. The status line counts up from 100%, the whole graph in view, just as on the map. Fitted, the graph fills the grid with a small margin: in 2D its bounding box fills each axis, in 3D its bounding radius fills the shorter one. In a full graph pane the fit also keeps every note and its name clear of the status line along the bottom. At the closest zoom every note is individually distinguishable. The mouse wheel steps the zoom in ten notches from one end to the other and the view glides to each stop; a glyph is the same size on screen at every zoom. Each wheel click is one notch, however far the device reports it scrolled. A trackpad swipe steps once as it starts and then once per notch of travel. In 2D the point under the cursor lands back under it at every stop.
 
 | Input | Effect |
 |---|---|
@@ -84,11 +112,11 @@ These are the `graph-zoom-in`, `graph-zoom-out`, `graph-focus-node` and `graph-r
 
 ## Labels and clusters
 
-As you zoom in, the graph names things in layers. Far out, each community group carries one cluster name. Mid-zoom the biggest hubs show their note names. Close in, every note on screen is labelled and collisions drop a name rather than overprint it.
+With `clusters` off in 2D, each group's name stands over its notes in bold, beside the note it is named for when there is one. The notes' own names join as you zoom in; a group of 60 notes or fewer shows them from the start. Names that would collide are dropped rather than overprinted.
 
-With `clusters` on, the far zoom band draws each community as one aggregate mass. With it off, the graph is a plain every-note field at every zoom. Note names carry no `[[ ]]` and clip at 28 characters with `…`.
+In 3D, `clusters` on shows the group names first and the biggest hubs' note names as you zoom in, and `clusters` off names notes only. The mini graph draws each group as one mass of characters with its name, and the notes in it once you zoom in. Note names carry no `[[ ]]` and clip at 28 characters with `…`.
 
-A cluster's name is the word that best describes that cluster against the rest of the vault: a note many of its members link to, a tag most of them carry, a title's main part before its subtitle, or the folder they sit in. A tag on notes all over the vault loses to a title that covers the same notes and little else, so a book's quotes are named for the book, not `#quote`. No two clusters at one zoom level share a name, and a merged cluster further out takes a broader name than the clusters inside it unless one of them makes up most of it. A cluster of one note is named by that note.
+A cluster's name is the word that best describes that cluster against the rest of the vault: a note many of its members link to, a tag most of them carry, a title's main part before its subtitle, or the folder they sit in. A tag on notes all over the vault loses to a title that covers the same notes and little else, so a book's quotes are named for the book, not `#quote`. No two clusters at one level of the slider share a name, and a merged cluster further out takes a broader name than the clusters inside it unless one of them makes up most of it. A cluster of one note is named by that note.
 
 Set `graph.clusterNames: ai` in `.settings` to have the chat provider write the names instead. The provider reads only the titles of notes AI may see ([visibility](../vault/visibility.md)), never note text or tags. Names are written in the background the first time the graph is built, and the computed name shows until a cluster's ai name is ready. An ai name stays until that cluster's notes change. If the chat provider is not installed, the computed names stay with no error, and the graph does not ask again until the server restarts.
 
@@ -101,7 +129,7 @@ Past 200 notes the flat field is quieted: glyph weight follows degree rank (abou
 
 ## Find a note in the graph
 
-The `find` button opens a search list of the graph's nodes. Typing filters by label and by folder or community (case-insensitive substring). The arrow keys and hover preview a node by lighting its label, without moving the camera. Enter or a click flies the camera to the node and opens it. Escape closes the list.
+The `find` button opens a list of the groups in the box you are in. Hover one to pick it out; click it to fly to it. Type to search every note by name, and by the group or folder it is in (case-insensitive substring); the closest names come first. The arrow keys and hover preview a note by lighting its name, or the box that holds it. Enter or a click flies to the note and opens it. Escape closes the list.
 
 The Cmd+O switcher also lights its whole result set in the graph while it is open.
 
@@ -120,7 +148,7 @@ These `graph` keys in `.settings` change what you see; each has a row in [the se
 | `graph.backgroundNoise` | boolean | `false` | Faint ASCII noise texture under the field |
 | `graph.clusterNames` | `computed` or `ai` | `computed` | Who names the clusters: computed from the vault, or written by the chat provider |
 
-With `graph.gradient` off, the glow canvas and the vignette are not mounted at all. The glow takes its colour from the theme's `--accent` token, tinted per community.
+With `graph.gradient` off, the glow canvas and the vignette are not mounted at all. The boxes have no glow. The glow takes its colour from the theme's `--accent` token, tinted per community.
 
 ## Hide notes from the graph
 
@@ -167,7 +195,19 @@ Every consumer works with `GraphNode`, `GraphEdge`, `GraphData` and `ViewLayout`
 | `communityPath`, `communityPathLabels` | `number[]`, `string[]` | Nested communities, coarsest to finest; last element equals `community` |
 | `daemon` | `DaemonVizState?` | Cron and process nodes only |
 
-`GraphData` is `{ nodes, edges, views? }`. `views.second` and `views.third` are `ViewLayout` records (`pos3d`, `pos2d` keyed by node id) for the brain subsets. The number of community levels grows with graph size: 1 below about 360 nodes, up to 4 beyond about 7,290 (`communityLevelsFor` in `core/src/community.ts`).
+`GraphData` is `{ nodes, edges, views? }`. `views.second` and `views.third` are `ViewLayout` records (`pos3d`, `pos2d` keyed by node id) for the brain subsets. Each level of `communityPath` is one stop of the slider: `detailTargets()` in `core/src/community.ts` asks for 4 groups at the first and one per 10 linked notes at the last, with up to seven stops at least 1.6 times apart, and `stampCommunities()` in `engine.ts` cuts the Louvain hierarchy there.
+
+### Groups and the slider
+
+`graph/groupNest.ts` holds the nesting as pure functions over `communityPath`. A step into a group is `{level, hub, shown?}`, named by the group's best linked note and not by its community number, so it survives a rebuild of the graph. `viewOf()` turns the steps into what is on screen: the group's nodes, the level that divides them (the first with four groups or more) and the groups themselves, or `null` when the notes are shown. `createGraphScope()` in `graph/graphScope.ts` keeps the steps for one `GraphView` and gives the renderer `graphAtLevel()`: those nodes and edges with only the one level on each node.
+
+`graphDetail` in `graph/graphLayers.ts` stores the slider's place as a share of its length, since a growing vault gains stops. It is `null` on `auto`, where `autoLevel()` takes the level nearest the number wanted, and `'none'` at 0, where `graphAlone()` gives each note a hue from its id and no group. `levelFor()` reads the place, and moves on to the first level with more than one group. `auto` pressed inside a group whose level comes from the slider outside it is kept as `OWN_PICK`.
+
+`boxesFor()` turns the pane's size into how many boxes it has room for. When the slider's level holds more groups, `viewOf()` draws the boxes at a broader `boxLevel`, and `innerGroups()` gives each box the groups it lists. Every group in a box takes the box's hue, and `stepInto()` keeps the slider's level when such a box is opened.
+
+`GroupMap.tsx` draws the map in the DOM over the canvas, and the renderer is paused behind it. `buildMap()` in `graph/nestedMap.ts` gives every group a place inside the group that holds it, in px of the pane at rest, worked out the first time it is asked for: near the median place of its notes on the 2D layout, sized by its share of the notes, pushed clear of its neighbours (`placeBoxes()`). `insideOf()` says what a box shows for the room it has: its name, a list, or what is in it. `MapBox.tsx` draws one box, `MapInside.tsx` the boxes and lines in an open one, `MapNotes.tsx` the notes of a group. `cutLine()` in `graph/cutLine.ts` stops each line at the boxes and names in its way, so nothing crosses the text in [transparent mode](../settings/themes.md#see-the-desktop-through-the-window), where no box has a ground.
+
+The camera is `{x, y, z}` in `graph/mapCamera.ts`. A wheel turn sets a goal and the camera glides to it (`between()`), with the point under the pointer kept still; a click flies in 420 ms. `towards()` leads the wheel off bare ground, `closest()` stops it once a group's notes are apart, and `boxInView()` names the box the camera is in, which sets the path and what the slider regroups. A box larger than the pane keeps its name at the pane's top (`pinned()` in `MapBox.tsx`). When the map is rebuilt, `carry()` keeps that box where it was. With reduced motion every move is a jump.
 
 ### Cluster names
 
@@ -237,7 +277,7 @@ Key `DEFAULTS` in `layout.ts`:
 | `communityIntraLink` / `communityInterLink` | `1.8` / `0.2` | Link strength multipliers inside and between communities |
 | `communityGravity` | `0.6` | Per-tick pull toward the node's community centroid |
 | `communitySeparation` | `0.85` | Community-level collide strength, pushing groups apart |
-| `communityLevelDecay` | `0.4` | Falloff per ancestor level for nested forces |
+| `communityLevelDecay` | `0.4` | Falloff per ancestor level for nested forces. Levels whose group counts are within 2.5 times of each other pull once, not twice |
 | `virtualLinkStrength` / `virtualAnchors` | `1.2` / `4` | Tethers that reel stray components into the main mass |
 
 `communityIntraDist`, `communityInterDist` and `virtualDistMult` only take effect when `energyModel` is set to `"spring"`; LinLog has no rest length.
@@ -281,11 +321,13 @@ The pure compute is `computeLayoutPair()` in `core/src/layoutCompute.ts`. `core/
 
 `render(g)` computes `structuralGraphSig()` and skips a rebuild when only coordinates changed. On a structural change, `respace.ts`'s `scaleToSpacing()` measures the median nearest-neighbour distance and applies one uniform scale so the cloud hits `RESPACE_TARGET_SPACING` (14). A uniform scale preserves order, and the renderer shares no spacing constants with the backend.
 
-Zoom is resolution: `asciiGrid.ts` maps a zoom percentage to world units per cell (`ZOOM_STEP_PCT` = 10, `DEEPEST_WORLD_PER_CELL` for 0%). The view glides to each stop with a time-based ease (`GLIDE_TAU_MS` = 110). The camera target glides with the same ease and snaps onto its goal once it is under `TARGET_EPS_PX` (half a pixel) away on screen, so a cursor-anchored step lands exactly. `onWheel` counts the first event of a wheel stream (no wheel event for `WHEEL_STREAM_GAP_MS`, 150 ms) as one notch, since a click's reported delta varies with device, acceleration, display scale and page zoom; the rest of the stream accumulates toward `WHEEL_NOTCH_PX` (120 px) per notch. In 3D a camera dolly is derived from resolution progress (`cameraModel.ts`), so one wheel notch both raises resolution and moves the camera.
+Zoom is resolution: `asciiGrid.ts` maps a percentage of the zoom range, 100 when fitted and 0 at the closest, to world units per cell (`ZOOM_STEP_PCT` = 10, `DEEPEST_WORLD_PER_CELL` for 0). The status line shows the scale instead, through `zoomFigure()` in `graph/mapCamera.ts`. The view glides to each stop with a time-based ease (`GLIDE_TAU_MS` = 110). The camera target glides with the same ease and snaps onto its goal once it is under `TARGET_EPS_PX` (half a pixel) away on screen, so a cursor-anchored step lands exactly. `onWheel` counts the first event of a wheel stream (no wheel event for `WHEEL_STREAM_GAP_MS`, 150 ms) as one notch, since a click's reported delta varies with device, acceleration, display scale and page zoom; the rest of the stream accumulates toward `WHEEL_NOTCH_PX` (120 px) per notch. In 3D a camera dolly is derived from resolution progress (`cameraModel.ts`), so one wheel notch both raises resolution and moves the camera.
 
 The 100% fit is `fitScaleForBox()` in `graphFit.ts`: the 2D scale fills each screen axis to `FIT_FILL_FRACTION` of the layout's bounding-box half-extents. `GraphConfig.fitFloorPx` is the height of an overlay across the canvas floor, which `GraphView` sets to the status line's `--h-control`. The renderer holds back that height plus the 1.5 cells a node's glyph and name reach below its fitted position, less the padding under the grid, and centres the graph in the rest.
 
-The zoom ladder has three bands, crossfaded by one continuous progress value `t`:
+`GraphConfig.groupNames` with `showLodMasses: false` is the full pane's 2D field: every note at every zoom, the groups named in bold over them. A field of more than `NOTE_NAMES_MAX` (60) notes holds the notes' names back until `NOTE_NAMES_T` (0.08) of the zoom range.
+
+Otherwise the zoom ladder has three bands, crossfaded by one continuous progress value `t`:
 
 | Band | Draws |
 |---|---|
@@ -323,4 +365,4 @@ Cron and process nodes carry a `daemon` field (`enabled`, `running`, `lastResult
 - Wikilink resolution is basename-first for `[[Note]]` and path-first for `[[folder/Note]]`. Two notes sharing a basename make a bare `[[Note]]` ambiguous.
 - The layout cache is not in the vault. Writing inside the vault would trigger the file watcher and loop invalidate and rebuild.
 
-Source: `core/src/graph.ts`, `core/src/vault.ts`, `core/src/memory.ts`, `core/src/engine.ts`, `core/src/graphExclude.ts`, `app/src/FileTree.tsx`, `core/src/community.ts`, `core/src/layout.ts`, `core/src/layout-cache.ts`, `core/src/layoutDiff.ts`, `core/src/layoutCompute.ts`, `core/src/layoutRunner.ts`, `core/src/routes/graph.ts`, `core/src/daemonGraph.ts`, `core/src/daemonViz.ts`, `app/src/GraphView.tsx`, `app/src/commands.ts`, `app/src/graph/AsciiGraphRenderer.ts`, `app/src/graph/graphRenderer.ts`, `app/src/graph/displayGraph.ts`, `app/src/graph/graphLayers.ts`, `app/src/graph/respace.ts`, `app/src/graph/asciiGrid.ts`, `app/src/graph/cameraModel.ts`, `app/src/graph/modeMorph.ts`, `app/src/graph/backbone.ts`, `app/src/graph/lod.ts`, `app/src/graph/labelSelection.ts`, `app/src/graph/flatField.ts`, `app/src/graph/GraphAtmosphere.tsx`, `app/src/graph/densityField.ts`, `app/src/graph/bloomColor.ts`, `app/src/graph/localLayoutInput.ts`
+Source: `core/src/graph.ts`, `core/src/vault.ts`, `core/src/memory.ts`, `core/src/engine.ts`, `core/src/graphExclude.ts`, `app/src/FileTree.tsx`, `core/src/community.ts`, `core/src/layout.ts`, `core/src/layout-cache.ts`, `core/src/layoutDiff.ts`, `core/src/layoutCompute.ts`, `core/src/layoutRunner.ts`, `core/src/routes/graph.ts`, `core/src/daemonGraph.ts`, `core/src/daemonViz.ts`, `app/src/GraphView.tsx`, `app/src/commands.ts`, `app/src/graph/AsciiGraphRenderer.ts`, `app/src/graph/graphRenderer.ts`, `app/src/graph/displayGraph.ts`, `app/src/graph/graphLayers.ts`, `app/src/graph/groupNest.ts`, `app/src/graph/graphScope.ts`, `app/src/graph/nestedMap.ts`, `app/src/graph/mapCamera.ts`, `app/src/graph/GroupMap.tsx`, `app/src/graph/MapInside.tsx`, `app/src/graph/MapBox.tsx`, `app/src/graph/MapNotes.tsx`, `app/src/graph/respace.ts`, `app/src/graph/asciiGrid.ts`, `app/src/graph/cameraModel.ts`, `app/src/graph/modeMorph.ts`, `app/src/graph/backbone.ts`, `app/src/graph/lod.ts`, `app/src/graph/labelSelection.ts`, `app/src/graph/flatField.ts`, `app/src/graph/GraphAtmosphere.tsx`, `app/src/graph/densityField.ts`, `app/src/graph/bloomColor.ts`, `app/src/graph/localLayoutInput.ts`

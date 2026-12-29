@@ -78,7 +78,7 @@ export const TREE_CACHE_KEY = 'bismuth-tree-cache-v1'
 // identical cached layout silently survives a server-side CACHE_VERSION bump until the NEXT
 // launch. Bumping this key forces one cold boot (no instant-paint) that repaints with the
 // new positions immediately instead of self-healing a launch late.
-export const GRAPH_CACHE_KEY = 'bismuth-graph-cache-v2'
+export const GRAPH_CACHE_KEY = 'bismuth-graph-cache-v3'
 const SEED = /^bismuth-(tree|graph)-cache-/
 
 /** `writeCache` for what cannot be fetched again (how a file was left). When storage is full, boot

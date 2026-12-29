@@ -1,0 +1,20 @@
+/* GroupMap.module.css: GroupMap.tsx is the only importer. */
+
+.map {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: var(--clear-ground, var(--graph-bg, var(--bg)));
+    font-family: var(--ui-font-stack);
+    font-size: var(--fs-ui);
+    line-height: var(--row-h);
+    touch-action: none;
+    user-select: none;
+}
+
+/* Ten characters, to measure the cell the map is read in. */
+.probe {
+    position: absolute;
+    visibility: hidden;
+    height: var(--row-h);
+}

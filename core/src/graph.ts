@@ -52,9 +52,8 @@ export interface GraphNode {
     communityLabel?: string
     /**
      * Hierarchical community membership, COARSEST → FINEST ("clusters in clusters in clusters").
-     * The last element is always `community`. Length is 1..4 and derives from the graph's total node
-     * count (see `communityLevelsFor` in community.ts): 1 level below ~360 nodes, 2 to ~1620, 3 to
-     * ~7290, 4 beyond. Levels are strictly NESTED — two nodes sharing a finest community share every
+     * The last element is always `community`. Each level is one stop
+     * of the graph's detail slider, 1 to 7 of them (`detailTargets` in community.ts). Levels are strictly NESTED — two nodes sharing a finest community share every
      * coarser one — and ids are densely renumbered PER LEVEL, so an id only means something paired
      * with its level index. Drives the nested community forces in layout.ts.
      */

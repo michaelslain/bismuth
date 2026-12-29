@@ -1,6 +1,6 @@
 // The graph's display layer as an on/off worded button: `clusters` (notes read as named
-// community groups — zoomed-out masses in 2D, group names in 3D — vs every note drawn and named at
-// every zoom). Presentational — GraphView owns the state (graph/graphLayers.ts) and passes it in.
+// community groups — boxes in 2D, group names in 3D — vs every note drawn at every zoom).
+// Presentational — GraphView owns the state (graph/graphLayers.ts) and passes it in.
 // The gradient (bloom + vignette) is no longer a button here; it is the `graph.gradient` setting.
 import type { Component } from 'solid-js'
 import TextButton from '../ui/TextButton'
@@ -24,8 +24,8 @@ const GraphLayerToggles: Component<GraphLayerTogglesProps> = props => (
             aria-pressed={props.clusters}
             title={
                 props.clusters
-                    ? 'Clusters — notes read as named groups (zoomed-out masses in 2D). Click to show every note'
-                    : 'Every note — the biggest hubs named, more names as you zoom in. Click to group into clusters'
+                    ? 'Clusters — notes read as named groups you can go into. Click to show every note'
+                    : 'Every note — more names as you zoom in. Click to group into clusters'
             }
             onClick={() => props.onClusters(!props.clusters)}
         >

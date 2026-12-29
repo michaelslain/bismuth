@@ -1,0 +1,53 @@
+/* MapNotes.module.css: MapNotes.tsx is the only importer. */
+
+.links {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    stroke: var(--graph-edge);
+    animation: appear var(--dur-grow) var(--ease) both;
+}
+
+.on {
+    stroke: var(--text-muted);
+}
+
+/* Its character stands on the note's place. */
+.note {
+    position: absolute;
+    left: -0.5ch;
+    top: calc(var(--row-h) / -2);
+    height: var(--row-h);
+    white-space: pre;
+    animation: appear var(--dur-grow) var(--ease) both;
+}
+
+.name {
+    margin-left: 1ch;
+    background: var(--clear-ground, var(--graph-bg, var(--bg)));
+}
+
+.left {
+    position: absolute;
+    right: 100%;
+    margin: 0 1ch 0 0;
+}
+
+.dim .name {
+    color: var(--faint);
+}
+
+.note:hover .name,
+.note:focus-visible .name,
+.lit .name {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+@keyframes appear {
+    from {
+        opacity: 0;
+    }
+}

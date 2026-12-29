@@ -1,7 +1,7 @@
 import { buildVaultGraph, resolveLinkTarget } from './vault'
 import { buildMemoryGraph } from './memory'
 import { mergeGraphs, type GraphData, type GraphEdge } from './graph'
-import { detectCommunityHierarchy } from './community'
+import { detailTargets, detectCommunityHierarchy } from './community'
 import { clusterNameNode } from './clusterNames'
 import { getFileAccess } from './fileAccess'
 import { parseSettingsText } from './settingsSerialize'
@@ -25,10 +25,8 @@ export async function readGraphExclude(vaultDir: string): Promise<string[]> {
  * the structural edge set. Uses only edges whose endpoints are both present (the same set used for
  * layout/degree). Mutates and returns `g`.
  *
- * The hierarchy's depth is a function of the graph's node count (community.ts
- * `communityLevelsFor`), so a small vault gets one flat level exactly as before and a big one gets
- * clusters nested up to 4 deep. `community`/`communityLabel` are always the FINEST level, so every
- * existing consumer is unaffected by the extra levels.
+ * The path holds one level per stop of the graph's detail slider (community.ts `detailTargets`),
+ * from a few broad groups to many small ones. `community`/`communityLabel` are the FINEST level.
  *
  * Below `MIN_NODES_FOR_CLUSTERING`, skips detection entirely and leaves nodes unstamped: at that
  * size Louvain only ever finds a handful of near-empty groups, so the grouping is visual noise
@@ -42,10 +40,14 @@ export function stampCommunities(g: GraphData): GraphData {
     const structural = g.edges.filter(
         e => present.has(e.from) && present.has(e.to),
     )
+    const linked = new Set(
+        structural.flatMap(e => (e.from === e.to ? [] : [e.from, e.to])),
+    )
     const assignments = detectCommunityHierarchy(
         // label, kind and folder are what a community's name is chosen from (clusterNames.ts).
         g.nodes.map(clusterNameNode),
         structural.map(e => ({ from: e.from, to: e.to })),
+        { targets: detailTargets(linked.size) },
     )
     for (const n of g.nodes) {
         const a = assignments.get(n.id)

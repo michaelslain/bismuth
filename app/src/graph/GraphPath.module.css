@@ -1,0 +1,20 @@
+/* GraphPath.module.css: GraphPath.tsx is the only importer. */
+
+.path {
+    display: flex;
+    align-items: center;
+    gap: 1ch;
+    font-family: var(--ui-font-stack);
+    white-space: nowrap;
+    min-width: 0;
+    /* Too long for the bar, it keeps its end: the group a person is in. */
+    overflow: hidden;
+    justify-content: flex-end;
+}
+
+.step:hover,
+.step:focus-visible {
+    color: var(--fg);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}

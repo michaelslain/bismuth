@@ -198,11 +198,11 @@ The app caches view state in `localStorage` so the next launch paints instantly.
 | `bismuth-closed-tabs-v1` | This window's Reopen closed tab list: closed tabs and panes, newest last. Other windows use `bismuth-closed-tabs-v1:<window id>` |
 | `bismuth-closed-sessions-v1` | The tab layouts of closed second windows, for Reopen closed tab once a window's own list is empty |
 | `bismuth-sidebar-visible-v1`, `bismuth-tab-rail-pinned-v1` | Sidebar and tab-rail visibility |
-| `bismuth-tree-cache-v1::<api base>`, `bismuth-graph-cache-v2::<api base>` | The last sidebar tree and graph, scoped to one backend so vaults do not mix |
+| `bismuth-tree-cache-v1::<api base>`, `bismuth-graph-cache-v3::<api base>` | The last sidebar tree and graph, scoped to one backend so vaults do not mix |
 | `bismuth-tree-undo-v1::<vault>` | The last deletes, moves and renames in the sidebar, at most a day old, so the undo key takes them back after a restart; scoped to one vault as `bismuth-preview-view` is. Other windows use `bismuth-tree-undo-v1::<window id>::<vault>` |
 | `bismuth-settings-cache-v1` | The last settings, so theme and fonts paint on the first frame |
 | `bismuth-theme-vars-v1` | The active theme's CSS variables, applied by an inline script before the bundle loads |
-| `bismuth:graph:viewMode`, `bismuth:graph:clusters` | The graph's 2D/3D flag and cluster toggle |
+| `bismuth:graph:viewMode`, `bismuth:graph:clusters`, `bismuth:graph:miniClusters`, `bismuth:graph:detail` | The graph's 2D/3D flag, cluster toggle, the mini graph's own cluster toggle and slider place (0 to 1, or `none` for no groups; absent on `auto`) |
 | `bismuth:ui:zoom` | The UI zoom percentage |
 | `bismuth-frecency-v1` | Decayed use counts that rank the command palette and the switcher |
 | `bismuth-folds:<note path>` | Fold blocks locked open in one note |

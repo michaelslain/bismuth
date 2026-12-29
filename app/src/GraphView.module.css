@@ -106,14 +106,20 @@
 /* The graph toolbar is a PLAIN ViewBar — same height, gap, padding and hairline as every other
    view's (notes, bases, calendar, chat). `.graph-viewbar` (below, passed as ViewBar's own `class`)
    exists only as the hook for the narrow-container rules below. */
+/* Beside the path of a group the title gives way first. */
+.graph-vb-title { display: flex; min-width: 0; overflow: hidden; }
 .graph-vb-right { display: inline-flex; align-items: center; gap: var(--sp-6); }
 /* The mini header leads with the single [3d] button, then the brain-mode icons; the lead group's
    gap is 0 at this width (see the container rule below), so the icons keep their own distance
    from [3d] — the same 6px that separates [clusters] from [local]. */
 .graph-mini-modes { margin-left: var(--sp-3); }
 .graph-area { container-type: inline-size; container-name: grapharea; position: relative; width: 100%; }
-/* Fills the graph area; the renderer mounts its <canvas> here. */
+/* The field and the boxes that cover it. */
+.graph-field { position: relative; width: 100%; height: 100%; }
+/* Fills the field; the renderer mounts its <canvas> here. */
 .graph-canvas-host { width: 100%; height: 100%; }
+/* Under the map of groups, which paints no ground in a see-through window. */
+.graph-canvas-host.covered { visibility: hidden; }
 /* Bottom HUD row: the 2D/3D toggle cluster + fps pill (+ hover pill, non-mini only — see the
    `!props.mini` guard in GraphView), pinned along the canvas floor. */
 .graph-bottom-bar { position: absolute; left: 6px; right: 6px; bottom: 6px; z-index: 4; display: flex; align-items: center; gap: var(--sp-4); pointer-events: none; }
@@ -141,7 +147,7 @@
    material as the find panel and the stats footer" — the stats footer is GraphStatusLine now). Dropped the whole bespoke block rather than
    patch just the blur, so the surface is 100% the shared popover treatment, with nothing left here
    to drift out of sync with it again. */
-.graph-find-panel { position: absolute; top: 8px; right: 8px; width: 260px; max-height: calc(100% - 16px); display: flex; flex-direction: column; pointer-events: auto; z-index: 5; overflow: hidden; }
+.graph-find-panel { position: absolute; top: 8px; right: 8px; width: 260px; max-height: calc(100% - 16px - var(--h-control)); display: flex; flex-direction: column; pointer-events: auto; z-index: 5; overflow: hidden; }
 /* GraphSearch's own chrome (search bar / result rows / glyph / empty state) now lives entirely in
    GraphSearch.module.css — see this file's header. GraphView only owns the `.graph-find-panel`
    wrapper above and passes GraphSearch the `embedded` prop that switches its internal register. */

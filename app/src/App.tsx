@@ -1022,9 +1022,8 @@ export default function App() {
         selectDisplayGraph(mode(), {
             graph: graph(),
             local: graphLocal(),
-            activeId: focusedContent()
-                ? focusedContent()!.replace(/\.md$/i, '')
-                : null,
+            // Read with the lens off, every change of pane would make the same graph anew.
+            activeId: graphLocal() ? (focusedContent()?.replace(/\.md$/i, '') ?? null) : null,
         }),
     )
 

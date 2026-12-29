@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { readStoredFlag, graphClusters, setGraphClusters } from './graphLayers'
+import { readStoredFlag, graphClusters, graphDetail, setGraphClusters, setGraphDetail } from './graphLayers'
 
 describe('graphLayers', () => {
     test('defaults to on with no localStorage (test env / private mode)', () => {
@@ -12,6 +12,22 @@ describe('graphLayers', () => {
         expect(graphClusters()).toBe(false)
         setGraphClusters(true)
         expect(graphClusters()).toBe(true)
+    })
+
+    test('the detail slider is unset until moved, then keeps its place', () => {
+        const store = new Map<string, string>()
+        const g = globalThis as { localStorage?: unknown }
+        const prev = g.localStorage
+        g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) }
+        try {
+            expect(graphDetail()).toBeNull()
+            setGraphDetail(0.5)
+            expect(graphDetail()).toBe(0.5)
+            expect(store.get('bismuth:graph:detail')).toBe('0.5')
+        } finally {
+            setGraphDetail(null)
+            g.localStorage = prev
+        }
     })
 
     test('only a stored literal false turns a layer off', () => {

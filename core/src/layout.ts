@@ -36,7 +36,9 @@ export interface LayoutInput {
      *  byte-identical to the community-unaware behaviour.
      *  `communityPath` (coarsest → finest, last element === `community`) additionally arms the
      *  NESTED forces: one extra gravity + separation pair per ancestor level, at decaying strength,
-     *  so super-clusters clump and spread the same way individual clusters do. A node array with no
+     *  so super-clusters clump and spread the same way individual clusters do. A path may hold more
+     *  levels than the forces want (the detail slider's stops): only levels at least
+     *  COMMUNITY_LEVEL_STEP coarser than the last one used take part. A node array with no
      *  `communityPath` (or a 1-element one) behaves exactly as it did before hierarchies existed. */
     nodes: { id: string; community?: number; communityPath?: number[] }[]
     edges: { from: string; to: string }[]
@@ -173,6 +175,8 @@ export type Positions = Record<string, [number, number, number]>
 // Declared up here (not with the rest of the COMMUNITY_* block) only because DEFAULTS below reads
 // it at module-init time. Full rationale lives in the "Nesting" block further down.
 const COMMUNITY_LEVEL_DECAY = 0.4
+// How much coarser than the last level used a level must be to take part; see the "Nesting" block.
+const COMMUNITY_LEVEL_STEP = 2.5
 const DEFAULTS = {
     dimensions: 3 as 2 | 3,
     numPivots: 50,
@@ -415,6 +419,10 @@ const COMMUNITY_MAX_STEP = 1.5
 //    separation over-inflated the whole field — the FINEST level's ratio got 23% (3D) / 50% (2D)
 //    WORSE than finest-only, intra spread nearly doubled (1.83× baseline), and the 2D collide
 //    invariant fell to 0.56. Unpadded, the same run improves every level and holds 0.82.
+//
+// COMMUNITY_LEVEL_STEP: the forces were tuned on levels about 4.5x apart, and every extra level both
+// costs a tick's work and stacks the same pull on nearly the same grouping. A level with more than
+// 1/2.5 as many groups as the last one used is left out.
 // (COMMUNITY_LEVEL_DECAY itself is declared next to DEFAULTS, which needs it at module init.)
 
 /** One level of the community hierarchy as the force sees it: a dense per-node community index
@@ -940,7 +948,14 @@ function layoutGeometry(
             const p = nd.communityPath
             if (p && p.length > maxDepth) maxDepth = p.length
         }
-        let finerCount = numComms
+        // Groups with company: a node alone at every level says nothing about how far apart two are.
+        const shared = (levelComm: Int32Array, size: number) => {
+            const count = new Int32Array(size)
+            for (const c of levelComm) if (c >= 0) count[c]++
+            return count.reduce((n, c) => n + (c > 1 ? 1 : 0), 0)
+        }
+        let finerCount = shared(comm, numComms)
+        let steps = 0
         for (let up = 1; up < maxDepth; up++) {
             const dense = new Map<number, number>()
             const levelComm = new Int32Array(n).fill(-1)
@@ -956,15 +971,17 @@ function layoutGeometry(
                 }
                 levelComm[i] = d
             }
-            if (dense.size < 2 || dense.size >= finerCount) break // degenerate or a duplicate of the level below
-            const decay = Math.pow(o.communityLevelDecay, up)
+            if (dense.size < 2) break
+            const sharedCount = shared(levelComm, dense.size)
+            if (sharedCount * COMMUNITY_LEVEL_STEP > finerCount) continue // too close to the level below it
+            const decay = Math.pow(o.communityLevelDecay, ++steps)
             ancestors.push({
                 comm: levelComm,
                 numComms: dense.size,
                 gravity: o.communityGravity * decay,
                 separation: o.communitySeparation * decay,
             })
-            finerCount = dense.size
+            finerCount = sharedCount
         }
     }
 

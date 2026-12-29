@@ -577,6 +577,18 @@ is a tool's indicator: never a face, an eye, a mouth or any other human feature.
 cluster from the five hues, and draws edges as thin vector strokes in `--graph-edge`. The noise field
 behind it is off unless `graph.backgroundNoise` is on.
 
+With `clusters` on, the full pane types each group as a box, `+-- kitchen 25 --+`, in the group's hue:
+the frame, the bold name and the note characters wear it, the count is muted, note names stay `text`.
+The boxes are one map under one camera: nearer, a box shows a list, then the boxes inside it, then its
+notes, and never jumps to another screen. Text and frame keep their size at every zoom, and a box larger
+than the pane keeps its name at the pane's top. A box inside
+another wears the outermost one's hue. The path back is plain UI text in the toolbar. Hover underlines
+a box's name and dims the boxes it has no link to. Lines are 1 to 2px in `--graph-edge` and
+stop at a box or a name, since in transparent mode no ground covers them. With `clusters`
+off a group's name is bold in its hue over its notes, beside the note it is named for. At 0 groups
+each note takes one of the five hues by its id. The mini graph's `clusters` draws each group as a plain mass with
+its name, no box and no list, and the open note over it as `@ name` in accent.
+
 ### Tooltip
 `TooltipHost` names an icon-only control from `data-tooltip`: `--fs-ui` on the page colour with a
 hairline and `--lift`, one line, under the control. It shows after `--dur-tooltip`, at once on

@@ -25,13 +25,14 @@
 // on every story below, called out explicitly so a future story that stacks more than one
 // <GraphView> in a single render knows to set it false on whichever isn't the one being shown.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { expect, waitFor, within } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { createSignal, getOwner, onCleanup } from 'solid-js'
 import type { GraphMode } from './commands'
 import { GraphView } from './GraphView'
 import { SAMPLE_HUB_ID, sampleGraphData, sampleClusteredGraphData } from './ui/_graphFixtures'
+import { sampleVaultGraph } from './ui/_graphVault'
 import { settings, setSettings } from './settings'
-import { setGraphClusters, setGraphViewMode } from './graph/graphLayers'
+import { graphClusters, graphDetail, miniClusters, setGraphClusters, setGraphDetail, setGraphViewMode, setMiniClusters } from './graph/graphLayers'
 
 const meta = {
     title: 'Graph/GraphView',
@@ -51,8 +52,10 @@ const noop = () => {}
 // so each one is deterministic regardless of click order.
 const resetLayers = () => {
     setGraphClusters(true)
+    setMiniClusters(true)
     setSettings('graph', 'gradient', false)
     setGraphViewMode('2d')
+    setGraphDetail(null)
 }
 
 // Fixed px, not vh: the Storybook preview iframe is short with the Controls panel open (see
@@ -151,9 +154,7 @@ const assertMiniHeaderControls = (root: HTMLElement, local: boolean) => {
     // [clusters] and [local] are icon toggles: found by accessible name, never by text.
     const iconNamed = (name: string) =>
         buttons.filter(b => b.getAttribute('aria-label') === name)
-    const clusters = iconNamed('clusters')
-    expect(clusters).toHaveLength(1)
-    expect(/[a-z]/i.test(clusters[0]!.textContent ?? '')).toBe(false)
+    expect(iconNamed('clusters')).toHaveLength(1)
     const localButton = iconNamed('local')
     expect(localButton).toHaveLength(1)
     expect(localButton[0]!.getAttribute('aria-pressed')).toBe(String(local))
@@ -404,9 +405,8 @@ export const MiniModeSwitcher: Story = {
  * - fps renders only while `settings.graph.showFps` is on AND the renderer has measured a real
  *   frame rate (~500ms of rAF time — AsciiGraphRenderer's fpsAccum). `showFps` is captured, set and
  *   restored in `onCleanup`; the `waitFor` polls for that real callback.
- * - The hover only exists while the pointer is genuinely over a node, so this dispatches a real
- *   `pointermove` at the canvas centre, which lands on the hub note (`SAMPLE_HUB_ID`)
- *   deterministically: the fixture and its layout are pure, and the hub sits at the centroid.
+ * - The hover only exists while the pointer is genuinely over a node, so this passes real
+ *   `pointermove`s over the field until one lands on the hub note (`SAMPLE_HUB_ID`).
  * - The hub's id is renamed to a 61-char title so the path has to give way to the readout: the
  *   trailing assertions prove the two halves share one row and never overlap.
  */
@@ -451,19 +451,16 @@ export const StatusLine: Story = {
         const rect = canvas.getBoundingClientRect()
         // Real event, real listener (window-level `pointermove` — see AsciiGraphRenderer.mount):
         // there is no prop seam for the hover state, so this IS the deterministic seam.
-        window.dispatchEvent(
-            new PointerEvent('pointermove', {
-                clientX: rect.left + rect.width / 2,
-                clientY: rect.top + rect.height / 2,
-                bubbles: true,
-            }),
-        )
         const path = () =>
             canvasElement.querySelector('[data-testid="graph-status-path"]')!
         const readout = () =>
             canvasElement.querySelector('[data-testid="graph-status-readout"]')!
         await waitFor(
             () => {
+                // The note is where the layout put it: pass over the field until it answers.
+                for (let y = 9; y < rect.height && !path().textContent!.startsWith(LONG_HOVER_LABEL); y += 18)
+                    for (let x = 4; x < rect.width && !path().textContent!.startsWith(LONG_HOVER_LABEL); x += 14)
+                        window.dispatchEvent(new PointerEvent('pointermove', { clientX: rect.left + x, clientY: rect.top + y, bubbles: true }))
                 expect(path().textContent).toBe(`${LONG_HOVER_LABEL}.md`)
                 expect(path().getBoundingClientRect().width).toBeGreaterThan(0)
             },
@@ -508,6 +505,7 @@ const clustered = (clusters: boolean, gradient: boolean, viewMode: '2d' | '3d' =
     setGraphClusters(clusters)
     setSettings('graph', 'gradient', gradient)
     setGraphViewMode(viewMode)
+    setGraphDetail(null)
     const graph = sampleClusteredGraphData()
     return (
         <div style={{ height: STORY_H, width: '100%' }}>
@@ -526,11 +524,10 @@ export const ClustersOff: Story = { render: clustered(false, true) }
  *  RANK_CUTS_MIN_NODES also ranks its glyphs and quiets its hub fans; depth only DEMOTES a glyph. */
 export const ClustersOff3d: Story = { render: clustered(false, true, '3d') }
 
-/** The sidebar mini graph over the same hierarchy — its [clusters] toggle sits bottom-right beside
- *  [local], driving the same shared signal as the full pane's layer toggles. */
-const miniClustered = (clusters: boolean, viewMode: '2d' | '3d' = '2d') => () => {
-    setGraphClusters(clusters)
-    setSettings('graph', 'gradient', false)
+/** The sidebar mini graph over the same hierarchy: plain clusters, whatever the full pane's toggle says. */
+const miniClustered = (viewMode: '2d' | '3d' = '2d') => () => {
+    resetLayers()
+    setGraphClusters(false)
     setGraphViewMode(viewMode)
     const graph = sampleClusteredGraphData()
     return (
@@ -540,27 +537,18 @@ const miniClustered = (clusters: boolean, viewMode: '2d' | '3d' = '2d') => () =>
     )
 }
 
-export const MiniClustered: Story = { render: miniClustered(true) }
+export const MiniClustered: Story = { render: miniClustered() }
 
 /** The sidebar mini graph in 3D: a pane this small shrinks the cell exactly like 2D does
  *  (asciiGrid.ts compactScale), while the orbit camera's zoom ceiling stays put. */
-export const Mini3d: Story = { render: miniClustered(false, '3d') }
-
-/** [clusters] off in the mini graph: note names at fit are thinned to the pane's row budget
- *  (biggest hubs first), not one on every glyph. */
-export const MiniClustersOff: Story = {
-    render: miniClustered(false),
-    play: async ({ canvasElement }) => {
-        const btn = await within(canvasElement).findByRole('button', { name: /clusters/ })
-        await expect(btn.getAttribute('aria-pressed')).toBe('false')
-    },
-}
+export const Mini3d: Story = { render: miniClustered('3d') }
 
 /** `graph.gradient` off (the default): no bloom canvas, no vignette, flat ground — and no
  *  [gradient] button in the ViewBar. play() flips the setting on and the atmosphere mounts and
  *  inks, then off again and it unmounts (Review Focus 1). */
 export const GradientOff: Story = {
-    render: clustered(true, false),
+    // [clusters] off: over the boxes there is no field to glow.
+    render: clustered(false, false),
     play: async ({ canvasElement }) => {
         const c = within(canvasElement)
         await c.findByRole('button', { name: /clusters/ })
@@ -598,3 +586,161 @@ export const GradientOff: Story = {
     },
 }
 
+/** A made-up vault of a few hundred notes, filling the window as the graph's own pane does. */
+const vault = (clusters: boolean, viewMode: '2d' | '3d' = '2d', size?: { width: string; height: string }, open?: string) => () => {
+    resetLayers()
+    setGraphClusters(clusters)
+    setGraphViewMode(viewMode)
+    const graph = sampleVaultGraph()
+    const active = graph.nodes.find(n => n.label === open)?.id ?? null
+    return (
+        <div style={size ?? { height: '100vh', width: '100%' }}>
+            <GraphView graph={graph} onOpen={noop} mode="2nd" setMode={noop} active={active} fill mini={!!size} />
+        </div>
+    )
+}
+
+const depthOf = (canvas: ReturnType<typeof within>) => canvas.queryByRole('navigation')?.textContent!.split('/').length ?? 1
+
+/** One map of boxes in boxes. The wheel zooms in until a box shows what is in it, down to the notes; a
+ *  click flies to a box, the path in the bar back out. The slider regroups everything and is remembered. */
+export const Groups: Story = {
+    render: vault(true),
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        const boxes = () => canvas.queryAllByTestId('group-box')
+        await waitFor(() => expect(boxes().length).toBeGreaterThan(4))
+
+        const slider = () => canvas.getByRole('slider', { name: 'How many groups' })
+        const key = (key: string) => slider().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+        const count = () => Number(slider().getAttribute('aria-valuetext')!.split(' ')[0])
+        const start = count()
+        key('End')
+        await waitFor(() => expect(count()).toBeGreaterThan(start))
+        expect(graphDetail()).toBe(1)
+        // Many groups are listed inside the broader boxes, each a way straight in.
+        const inner = () => canvas.getAllByRole('button', { name: /^Open / }).filter(b => !boxes().includes(b))
+        await waitFor(() => expect(inner().length).toBeGreaterThan(start))
+        inner()[0]!.click()
+        await waitFor(() => expect(depthOf(canvas)).toBe(3), { timeout: 3000 })
+        canvas.getByRole('button', { name: 'all groups' }).click()
+        await waitFor(() => expect(canvas.getByTestId('graph-status-readout').textContent).toContain('100%'), { timeout: 3000 })
+        expect(depthOf(canvas)).toBe(1)
+
+        // The wheel alone goes in, through more than one layer, and all the way back out.
+        const map = canvas.getByTestId('group-map')
+        const at = boxes()[0]!.getBoundingClientRect()
+        const wheel = async (deltaY: number) => {
+            map.dispatchEvent(new WheelEvent('wheel', { deltaY, clientX: at.left + at.width / 2, clientY: at.top + at.height / 2, bubbles: true, cancelable: true }))
+            await new Promise(r => setTimeout(r, 40))
+        }
+        for (let i = 0; i < 40 && depthOf(canvas) < 3; i++) await wheel(-120)
+        await waitFor(() => expect(depthOf(canvas)).toBe(3), { timeout: 3000 })
+        expect(canvas.getAllByTestId('map-note').length).toBeGreaterThan(0)
+        for (let i = 0; i < 40; i++) await wheel(240)
+        await waitFor(() => expect(canvas.getByTestId('graph-status-readout').textContent).toContain('100%'), { timeout: 3000 })
+        expect(depthOf(canvas)).toBe(1)
+        setGraphDetail(null)
+        await waitFor(() => expect(count()).toBe(start))
+    },
+}
+
+/** Find flies through the groups to a note, lit where it is. */
+export const FindInGroups: Story = {
+    render: vault(true),
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await waitFor(() => expect(canvas.queryAllByTestId('group-box').length).toBeGreaterThan(4))
+        canvas.getAllByRole('button', { name: /find/i })[0]!.click()
+        // Nothing typed: every group, and a click on one goes to it.
+        const list = within(await canvas.findByRole('listbox', { name: 'groups' }))
+        expect(list.getAllByRole('option').length).toBeGreaterThan(4)
+
+        await userEvent.type(canvas.getByRole('textbox'), 'bread')
+        const rows = within(await canvas.findByRole('listbox', { name: 'graph nodes' })).getAllByRole('option')
+        expect(rows[0]!.textContent).toMatch(/^o?Bread/)
+        await userEvent.keyboard('{Enter}')
+        await waitFor(() => expect(canvas.getByRole('button', { name: 'Open Bread' })).toBeVisible(), { timeout: 3000 })
+        await waitFor(() => expect(depthOf(canvas)).toBeGreaterThan(1), { timeout: 3000 })
+    },
+}
+
+/** [clusters] off: every note, with the groups named over them. Note names join as the camera nears. */
+export const EveryNote: Story = { render: vault(false) }
+
+/** The slider at 0: no groups at all, each note in a colour of its own. `auto` brings the groups back. */
+export const NoGroups: Story = {
+    render: vault(true),
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        const boxes = () => canvas.queryAllByTestId('group-box')
+        await waitFor(() => expect(boxes().length).toBeGreaterThan(4))
+        const auto = () => canvas.getByRole('button', { name: 'auto' })
+        const groups = () => canvas.getByRole('slider', { name: 'How many groups' }).getAttribute('aria-valuetext')
+        const start = groups()
+        const zero = () =>
+            canvas.getByRole('slider', { name: 'How many groups' }).dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }))
+        expect(auto().getAttribute('aria-pressed')).toBe('true')
+        zero()
+        await waitFor(() => expect(groups()).toBe('no groups'))
+        expect(graphDetail()).toBe('none')
+        expect(boxes()).toHaveLength(0)
+        expect(auto().getAttribute('aria-pressed')).toBe('false')
+        auto().click()
+        await waitFor(() => expect(boxes().length).toBeGreaterThan(4))
+        expect(groups()).toBe(start)
+        zero()
+        await waitFor(() => expect(boxes()).toHaveLength(0))
+    },
+}
+
+let refreshVault = () => {}
+
+/** A refresh of the graph, as after an edit, leaves the camera where it was. */
+export const KeepsCamera: Story = {
+    render: () => {
+        resetLayers()
+        setGraphClusters(false)
+        const [graph, setGraph] = createSignal(sampleVaultGraph())
+        refreshVault = () => setGraph(g => ({ ...g, nodes: g.nodes.map(n => ({ ...n })) }))
+        return (
+            <div style={{ height: '100vh', width: '100%' }}>
+                <GraphView graph={graph()} onOpen={noop} mode="2nd" setMode={noop} active={null} fill />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        const zoom = () => canvas.getByTestId('graph-status-readout').textContent!.match(/(\d+)%/)![1]
+        const field = canvasElement.querySelector('canvas')!
+        await waitFor(() => expect(zoom()).toBe('100'))
+        await new Promise(r => setTimeout(r, 300))
+        field.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }))
+        await waitFor(() => expect(Number(zoom())).toBeGreaterThan(110), { timeout: 5000 })
+        await new Promise(r => setTimeout(r, 600))
+        const at = zoom()
+        refreshVault()
+        await new Promise(r => setTimeout(r, 400))
+        expect(zoom()).toBe(at)
+    },
+}
+
+/** The same vault in 3D, grouped at the slider's level. */
+export const Groups3d: Story = { render: vault(true, '3d') }
+
+/** The sidebar's graph over the same vault: plain clusters, as many as it has room to name, with the open
+ *  note marked over the one that holds it. */
+export const MiniGroups: Story = { render: vault(true, '2d', { width: '266px', height: '305px' }, 'Bread') }
+
+/** Its clusters button off: every note, the biggest hubs and the open note named. The full pane's own stays. */
+export const MiniEveryNote: Story = {
+    render: vault(true, '2d', { width: '266px', height: '305px' }, 'Bread'),
+    play: async ({ canvasElement }) => {
+        const button = await within(canvasElement).findByRole('button', { name: 'clusters' })
+        expect(button.getAttribute('aria-pressed')).toBe('true')
+        button.click()
+        await waitFor(() => expect(button.getAttribute('aria-pressed')).toBe('false'))
+        expect(miniClusters()).toBe(false)
+        expect(graphClusters()).toBe(true)
+    },
+}

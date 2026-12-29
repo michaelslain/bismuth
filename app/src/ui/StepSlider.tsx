@@ -13,6 +13,8 @@ export type StepSliderProps = {
     label: string
     /** Tab order; defaults to a stop only inside a TabScope. */
     tabindex?: number
+    /** One line for a toolbar: no label per stop and no `custom` slot, only these two words at the ends. */
+    ends?: [string, string]
     class?: string
 }
 
@@ -48,7 +50,7 @@ const StepSlider: Component<StepSliderProps> = props => {
             aria-valuenow={index() >= 0 ? index() : undefined}
             aria-valuetext={index() >= 0 ? props.stops[index()]!.label : 'custom'}
             data-testid="step-slider"
-            class={[styles.slider, props.class ?? ''].filter(Boolean).join(' ')}
+            class={[styles.slider, props.ends ? styles.compact : '', props.class ?? ''].filter(Boolean).join(' ')}
             onKeyDown={e => {
                 const action = stepAction(e)
                 if (!action) return
@@ -70,6 +72,13 @@ const StepSlider: Component<StepSliderProps> = props => {
             onPointerUp={() => (dragging = false)}
             onPointerCancel={() => (dragging = false)}
         >
+            <Show when={props.ends}>
+                {ends => (
+                    <Text as="span" size="inherit" tone="muted" class={styles.end} aria-hidden="true">
+                        {ends()[0]}
+                    </Text>
+                )}
+            </Show>
             <For each={props.stops}>
                 {(stop, i) => (
                     <span
@@ -93,42 +102,55 @@ const StepSlider: Component<StepSliderProps> = props => {
                         >
                             {i() === index() ? '●' : '○'}
                         </Text>
-                        <Text
-                            as="span"
-                            size="body"
-                            tone={i() === index() ? 'default' : 'muted'}
-                            class={styles.name}
-                            data-on={i() === index() ? '' : undefined}
-                        >
-                            {stop.label}
-                        </Text>
+                        <Show when={!props.ends}>
+                            <Text
+                                as="span"
+                                size="body"
+                                tone={i() === index() ? 'default' : 'muted'}
+                                class={styles.name}
+                                data-on={i() === index() ? '' : undefined}
+                            >
+                                {stop.label}
+                            </Text>
+                        </Show>
                     </span>
                 )}
             </For>
-            <span
-                class={[styles.stop, styles.custom].join(' ')}
-                data-stop-custom
-                aria-hidden="true"
-                onPointerDown={e => e.stopPropagation()}
+            <Show
+                when={props.ends}
+                fallback={
+                    <span
+                        class={[styles.stop, styles.custom].join(' ')}
+                        data-stop-custom
+                        aria-hidden="true"
+                        onPointerDown={e => e.stopPropagation()}
+                    >
+                        <Text
+                            as="span"
+                            size="inherit"
+                            tone={index() < 0 ? 'accent' : 'faint'}
+                            class={styles.marker}
+                        >
+                            {index() < 0 ? '●' : '◌'}
+                        </Text>
+                        <Text
+                            as="span"
+                            size="body"
+                            tone={index() < 0 ? 'default' : 'faint'}
+                            class={styles.name}
+                            data-on={index() < 0 ? '' : undefined}
+                        >
+                            custom
+                        </Text>
+                    </span>
+                }
             >
-                <Text
-                    as="span"
-                    size="inherit"
-                    tone={index() < 0 ? 'accent' : 'faint'}
-                    class={styles.marker}
-                >
-                    {index() < 0 ? '●' : '◌'}
-                </Text>
-                <Text
-                    as="span"
-                    size="body"
-                    tone={index() < 0 ? 'default' : 'faint'}
-                    class={styles.name}
-                    data-on={index() < 0 ? '' : undefined}
-                >
-                    custom
-                </Text>
-            </span>
+                {ends => (
+                    <Text as="span" size="inherit" tone="muted" class={styles.end} aria-hidden="true">
+                        {ends()[1]}
+                    </Text>
+                )}
+            </Show>
         </div>
     )
 }

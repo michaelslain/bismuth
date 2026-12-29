@@ -1097,3 +1097,17 @@ test('computeLayoutAsync rejects with AbortError once its signal aborts', async 
     ac.abort()
     await expect(p).rejects.toMatchObject({ name: 'AbortError' })
 })
+
+t('a level barely coarser than the one below it takes no part in the forces', () => {
+    const g = plantedHierarchy([[30, 25, 20, 15], [30, 25, 20], [25, 20, 15]])
+    const same = computeLayout(g, { refineTicks: 60 })
+    // The same hierarchy with a level between the two that merges one pair only.
+    const padded = {
+        nodes: g.nodes.map(n => ({
+            ...n,
+            communityPath: [n.communityPath[0]!, n.community === 1 ? 0 : n.community, n.community],
+        })),
+        edges: g.edges,
+    }
+    expect(computeLayout(padded, { refineTicks: 60 })).toEqual(same)
+})
