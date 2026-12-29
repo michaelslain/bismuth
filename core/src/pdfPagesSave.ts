@@ -8,7 +8,7 @@
 // The FileAccess seam only, no node:fs or Bun, so the iPad's in-process core runs it.
 import { AppError } from './error'
 import type { FileAccess } from './fileAccess'
-import { holdNote } from './noteWriteLock'
+import { askTogether, holdChecks, holdNote } from './noteWriteLock'
 import { companionPathFor, inkSidecarFor, isPdfPath, pagesSaveFor as recordFor, SAVE_RECORD } from './fileKinds'
 import { parseDoc, serializeDoc, type DrawingDoc } from './drawing/model'
 import { pagesFingerprint, sha } from './pdfFingerprint'
@@ -182,6 +182,7 @@ export async function savePages(
         return { draw, note: await sideState(await readOrNull(fa, root, notePath), transcriptKey, toNote) }
     }
     const before = await sides()
+    await askTogether(holdChecks(root, [rel, ...(before.draw ? [drawPath] : []), ...(before.note ? [notePath] : []), recordFor(rel)]))
     let record: SaveRecord = {
         id: crypto.randomUUID(),
         by: self?.pid ?? null,

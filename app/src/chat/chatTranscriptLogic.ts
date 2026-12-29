@@ -26,7 +26,7 @@
 // what a fold in `buildTranscript` wants too. It is otherwise pure: no I/O, no globals, no clock.
 
 import type { ChatFrame, ChatQuestion } from '../../../core/src/chat'
-import type { OutsidePlace, ProcessAsk } from '../../../core/src/chat/frames'
+import type { OutsideShown, ProcessAsk } from '../../../core/src/chat/frames'
 
 // ── Transcript model ──────────────────────────────────────────────────────────────────────
 // The transcript is an ordered list of turn ITEMS. A `user` item is one sent message. An
@@ -65,8 +65,8 @@ export interface PermissionPart {
     id: string
     toolName: string
     input: unknown
-    /** The command asks to write outside the vault, to this place. */
-    outside?: OutsidePlace
+    /** The command asks to write outside the vault, to these places. */
+    outside?: OutsideShown
     /** What the agent's command would change of a background process. */
     process?: ProcessAsk
     /** The setting that stops these questions is on, but not by the person's hand. */

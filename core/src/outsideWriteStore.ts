@@ -17,22 +17,28 @@ const ASK_MS = 90 * 24 * 60 * 60 * 1000
 /** A command as it was run, whole, so that it can run again: its arguments, its folder and the text piped to it. */
 export type Command = { args: string[]; cwd: string; piped?: string }
 
-/** A question that waits on an inbox page. `print` is of the page as it was made: its buttons allow nothing once it
- *  says something else. */
-export type OutsideAsk = {
-    at: number
-    /** The question is about this change of a background process, and `landing` is its key (processChange.ts). */
-    process?: { action: string; name: string }
-    slug: string
-    print: string
+/** One place that a question is about. */
+export type AskedPlace = {
     path: string
     replaces: boolean
     landing: string
     place: string
     folder: boolean
-    command: Command
-    /** The place is always allowed because of a press on this page, so a no on it takes that back. */
+    /** It is always allowed because of a press on this page, so a no on it takes that back. */
     gaveAlways?: boolean
+}
+
+/** A question that waits on an inbox page. `print` is of the page as it was made: its buttons allow nothing once it
+ *  says something else. */
+export type OutsideAsk = {
+    at: number
+    /** The question is about this change of a background process, and the `landing` of its one place is its key (processChange.ts). */
+    process?: { action: string; name: string }
+    slug: string
+    print: string
+    /** One or more. */
+    places: AskedPlace[]
+    command: Command
     /** Its command has run: what is left is for a later no. The {@link commandPrint} of that command, whose text is not kept. */
     ran?: string
 }
@@ -73,14 +79,26 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every(s => typeof s === 'string')
 const isCommand = (v: unknown): v is Command =>
     isRecord(v) && isTexts(v.args) && typeof v.cwd === 'string' && (v.piped === undefined || typeof v.piped === 'string')
+const isPlace = (v: unknown): v is AskedPlace =>
+    isRecord(v) && typeof v.replaces === 'boolean' && typeof v.folder === 'boolean' && [v.path, v.landing, v.place].every(s => typeof s === 'string')
 const isAsk = (v: unknown): v is OutsideAsk =>
     isRecord(v) &&
     typeof v.at === 'number' &&
-    typeof v.replaces === 'boolean' &&
-    typeof v.folder === 'boolean' &&
+    Array.isArray(v.places) &&
+    v.places.length > 0 &&
+    v.places.every(isPlace) &&
     isCommand(v.command) &&
     (v.process === undefined || (isRecord(v.process) && typeof v.process.action === 'string' && typeof v.process.name === 'string')) &&
-    [v.slug, v.print, v.path, v.landing, v.place].every(s => typeof s === 'string')
+    [v.slug, v.print].every(s => typeof s === 'string')
+
+/** A question kept by a Bismuth that asked about one place at a time has that place beside the rest. */
+function withPlaces(v: unknown): unknown {
+    if (!isRecord(v) || v.places !== undefined) return v
+    const { path, replaces, landing, place, folder, gaveAlways, ...rest } = v
+    return { ...rest, places: [{ path, replaces, landing, place, folder, ...(gaveAlways === true && { gaveAlways }) }] }
+}
+
+const gaveAlways = (ask: OutsideAsk): boolean => ask.places.some(p => p.gaveAlways === true)
 const isOnce = (v: unknown): v is Once => isRecord(v) && typeof v.until === 'number' && isTexts(v.landings)
 
 function readTable(): Record<string, unknown> {
@@ -105,7 +123,7 @@ function entryOf(table: Record<string, unknown>, key: string, now: number): Entr
         once: kept(raw.once, (v): v is Once => isOnce(v) && v.until > now && v.until <= now + ASK_MS),
         // a question lasts as long as its page, whose buttons mean nothing without it, and one that gave an always as
         // long as that does
-        asks: kept(raw.asks, (v): v is OutsideAsk => isAsk(v) && (now - v.at < ASK_MS || v.gaveAlways === true || hasPage(key, v))),
+        asks: kept(isRecord(raw.asks) ? Object.fromEntries(Object.entries(raw.asks).map(([id, v]) => [id, withPlaces(v)])) : {}, (v): v is OutsideAsk => isAsk(v) && (now - v.at < ASK_MS || gaveAlways(v) || hasPage(key, v))),
     }
 }
 
@@ -204,22 +222,32 @@ export function isAlwaysAllowed(vault: string, landing: string, counts: (place: 
     return canAllowAlways(landing) && read(vault).always.some(place => canAllowAlways(resolve(place)) && covers(place, landing) && counts(resolve(place)))
 }
 
-const sharesPlace = (ask: OutsideAsk, place: string) => resolve(ask.place) === resolve(place)
+/** The places of `ask` that are `place`. */
+const sharedPlaces = (ask: OutsideAsk, place: string) => ask.places.filter(p => resolve(p.place) === resolve(place))
+const gaveIt = (ask: OutsideAsk, place: string) => sharedPlaces(ask, place).some(p => p.gaveAlways)
 
 /** A no on a page counts no more for `place`. */
 function unlinkPages(e: Entry, place: string): void {
-    for (const ask of Object.values(e.asks)) if (sharesPlace(ask, place)) delete ask.gaveAlways
+    for (const ask of Object.values(e.asks)) for (const p of sharedPlaces(ask, place)) delete p.gaveAlways
 }
 
 /** Allows every write to `place`: to that file, or to everything in that folder. `ask` is the question it answers. */
 export function allowAlways(vault: string, place: string, folder: boolean, ask?: string): void {
-    const kept = folder ? asFolder(place) : place
+    allowEachAlways(vault, [{ place, folder }], ask)
+}
+
+/** {@link allowAlways} for the places of one question, which often name the same folder many times. */
+export function allowEachAlways(vault: string, places: Pick<AskedPlace, 'place' | 'folder'>[], ask?: string): void {
+    const distinct = new Map(places.map(({ place, folder }) => [folder ? asFolder(place) : place, place]))
     change(vault, e => {
-        const isNew = !e.always.includes(kept)
-        if (isNew) e.always.push(kept)
-        // given anywhere but on a page, no page takes it back, and not one where it is given again
-        if (ask === undefined) unlinkPages(e, place)
-        else if (Object.hasOwn(e.asks, ask) && (isNew || Object.values(e.asks).some(a => a.gaveAlways && sharesPlace(a, place)))) e.asks[ask]!.gaveAlways = true
+        for (const [kept, place] of distinct) {
+            const isNew = !e.always.includes(kept)
+            if (isNew) e.always.push(kept)
+            // given anywhere but on a page, no page takes it back, and not one where it is given again
+            if (ask === undefined) unlinkPages(e, place)
+            else if (Object.hasOwn(e.asks, ask) && (isNew || Object.values(e.asks).some(a => gaveIt(a, place))))
+                for (const p of sharedPlaces(e.asks[ask]!, place)) p.gaveAlways = true
+        }
     })
 }
 
@@ -255,9 +283,11 @@ export function takeBack(vault: string, slug: string): void {
         const asks = Object.values(e.asks)
         for (const ask of asks.filter(a => a.slug === slug)) {
             delete e.once[ask.ran ?? commandPrint(ask.command)]
-            if (!ask.gaveAlways) continue
-            delete ask.gaveAlways
-            if (!asks.some(a => a.gaveAlways && sharesPlace(a, ask.place))) e.always = e.always.filter(p => resolve(p) !== resolve(ask.place))
+            for (const p of ask.places) {
+                if (!p.gaveAlways) continue
+                delete p.gaveAlways
+                if (!asks.some(a => gaveIt(a, p.place))) e.always = e.always.filter(at => resolve(at) !== resolve(p.place))
+            }
         }
     })
 }

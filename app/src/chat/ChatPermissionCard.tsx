@@ -1,10 +1,10 @@
 // app/src/chat/ChatPermissionCard.tsx — ChatPermissionCard.module.css is the ONLY importer.
 // An inline permission prompt: allow / allow always / deny. No surface: it sits on the transcript's
 // own ground like ChatToolRow and ChatQuestionCard. Pending, it is the head line, the command as bare
-// ChatToolInput text, and the buttons. A command that would write through a link out of the vault names the
-// exact file first, in full ink, and the link that leads there (ChatOutsidePlace); one that would change a background
+// ChatToolInput text, and the buttons. A command that would write out of the vault names each
+// exact file first, in full ink, and the link that leads there (ChatOutsidePlace), a long list in a block that scrolls; one that would change a background
 // process names that and what it runs (ChatProcessChange). Settled, it is one line, the outcome then what it was for.
-import { Show, type Component } from 'solid-js'
+import { For, Show, type Component } from 'solid-js'
 import { Icon } from '../icons/Icon'
 import Text from '../ui/Text'
 import TextButton from '../ui/TextButton'
@@ -16,6 +16,7 @@ import ChatOutsidePlace from './ChatOutsidePlace'
 import ChatProcessChange from './ChatProcessChange'
 import ChatToolInput from './ChatToolInput'
 import type { PermissionPart } from './chatTranscriptLogic'
+import { outsideWays } from './outsideWays'
 import styles from './ChatPermissionCard.module.css'
 
 export type ChatPermissionCardProps = {
@@ -34,18 +35,19 @@ const ChatPermissionCard: Component<ChatPermissionCardProps> = props => {
         isOwn()
             ? commandOf(props.part.input)
             : chipSummary(summarizeInput(props.part.input), props.part.toolName, 160)
-    /** What a settled card names: the place or the process that was allowed or not, else the tool's input. */
-    const settledFor = () => props.part.outside?.landing ?? props.part.process?.name ?? summary()
-    // for every process there is a setting, agents.fullAuto
-    const canAlways = () => !props.part.process && (props.part.outside?.canAlways ?? true)
-    const asks = () => {
-        if (props.part.outside) return ' to write outside your vault?'
-        return props.part.process ? ` to ${props.part.process.what}?` : '?'
+    /** What a settled card names: the places or the process that was allowed or not, else the tool's input. */
+    const settledFor = () => {
+        const places = props.part.outside?.places
+        if (!places) return props.part.process?.name ?? summary()
+        return places.length > 1 ? `${places[0].landing} and ${places.length - 1} more` : places[0].landing
     }
-    const always = () => {
-        const outside = props.part.outside
-        if (!outside) return 'allow always'
-        return outside.folder ? 'always allow in this folder' : 'always allow this file'
+    // for every process there is a setting, agents.fullAuto
+    const always = () => (isOwn() ? props.part.outside?.always : 'allow always')
+    const asks = () => {
+        const count = props.part.outside?.places.length ?? 0
+        if (count > 1) return ` to write to ${count} places outside your vault?`
+        if (count === 1) return ' to write outside your vault?'
+        return props.part.process ? ` to ${props.part.process.what}?` : '?'
     }
     const done = () => !!props.part.answered || !!props.part.cancelled
     const outcomeIcon = () =>
@@ -98,10 +100,9 @@ const ChatPermissionCard: Component<ChatPermissionCardProps> = props => {
                 </div>
                 <Show when={props.part.outside}>
                     {outside => (
-                        <ChatOutsidePlace
-                            class={styles['chat-permission-place']}
-                            place={outside()}
-                        />
+                        <div class={`${styles['chat-permission-place']} ${styles['chat-permission-places']}`}>
+                            <For each={outsideWays(outside().places)}>{places => <ChatOutsidePlace places={places} />}</For>
+                        </div>
                     )}
                 </Show>
                 <Show when={props.part.process}>
@@ -126,10 +127,12 @@ const ChatPermissionCard: Component<ChatPermissionCardProps> = props => {
                     >
                         allow
                     </TextButton>
-                    <Show when={canAlways()}>
-                        <TextButton onClick={() => props.onAnswer('allow', true)}>
-                            {always()}
-                        </TextButton>
+                    <Show when={always()}>
+                        {label => (
+                            <TextButton onClick={() => props.onAnswer('allow', true)}>
+                                {label()}
+                            </TextButton>
+                        )}
                     </Show>
                     <TextButton
                         danger

@@ -435,7 +435,7 @@ function hit(sessionId: string) {
             .map((p: any) => p.id)
     await say(s, 'go')
     sock.push(session('process-asks-1'))
-    sock.push(ask('a'), ask('b'), ask('write', { process: undefined, outside: { file: 'x', link: '' } }))
+    sock.push(ask('a'), ask('b'), ask('write', { process: undefined, outside: { places: [{ landing: 'x', link: '' }] } }))
     const opened = waiting()
     s.closeAsk('a')
     const closed = { waiting: waiting(), cards: cards(), sent: sock.sent.some((m: any) => m.type === 'permission_response') }

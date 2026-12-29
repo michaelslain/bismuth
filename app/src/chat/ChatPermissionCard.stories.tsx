@@ -100,7 +100,7 @@ const outsidePart: PermissionPart = {
     id: 'outside-1',
     toolName: 'bismuth jot',
     input: { command: "bismuth jot 'buy two tickets for the night train'" },
-    outside: { landing: '~/.zshrc', link: 'Inbox.md', canAlways: true },
+    outside: { places: [{ landing: '~/.zshrc', link: 'Inbox.md' }], always: 'always allow this file' },
     answered: null,
 }
 
@@ -132,10 +132,8 @@ const archivePart: PermissionPart = {
             "bismuth write Archive/2026/trip.md '--content=# Trip\n\nThe night train leaves at 21:40 from platform 6.\nTickets are in the blue folder.'",
     },
     outside: {
-        landing: '~/Documents/Archive/2026/trip.md',
-        link: 'Archive',
-        folder: '~/Documents/Archive',
-        canAlways: true,
+        places: [{ landing: '~/Documents/Archive/2026/trip.md', link: 'Archive', folder: '~/Documents/Archive' }],
+        always: 'always allow in this folder',
     },
 }
 
@@ -147,8 +145,8 @@ export const OutsideNamed: Story = {
                 part={{
                     ...outsidePart,
                     toolName: 'bismuth export',
-                    input: { command: 'bismuth export trip.md --format pdf --out ~/Downloads/trip.pdf' },
-                    outside: { landing: '~/Downloads/trip.pdf', folder: '~/Downloads', canAlways: true },
+                    input: { command: 'bismuth export trip.md --format pdf --out ~/Documents/Trips/trip.pdf' },
+                    outside: { places: [{ landing: '~/Documents/Trips/trip.pdf', folder: '~/Documents/Trips' }], always: 'always allow in this folder' },
                 }}
                 onAnswer={fn()}
             />
@@ -170,6 +168,73 @@ export const OutsideFolder: Story = {
         await expect(
             within(canvasElement).getByRole('button', { name: 'always allow in this folder' }),
         ).toBeInTheDocument()
+    },
+}
+
+const movePart: PermissionPart = {
+    ...outsidePart,
+    toolName: 'bismuth move',
+    input: { command: 'bismuth move Archive/2026/trip.pdf Trips/lisbon.pdf' },
+    outside: {
+        places: [
+            ...['trip.pdf', 'trip.pdf.draw', 'trip.pdf.md'].map(f => ({ landing: `~/Documents/Archive/2026/${f}`, link: 'Archive', folder: '~/Documents/Archive' })),
+            ...['lisbon.pdf', 'lisbon.pdf.draw', 'lisbon.pdf.md'].map(f => ({ landing: `~/Shared/Trips/${f}`, link: 'Trips', folder: '~/Shared/Trips' })),
+        ],
+        always: 'always allow in these folders',
+    },
+}
+
+/** One command that needs several places asks once, with all of them listed. Try it. */
+export const OutsideSeveral: Story = {
+    render: () => {
+        const [part, setPart] = createSignal<PermissionPart>(movePart)
+        return (
+            <div style={{ width: '600px', 'max-width': '100%' }}>
+                <ChatPermissionCard part={part()} onAnswer={(behavior, always) => setPart(p => ({ ...p, answered: { behavior, always } }))} />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await expect(canvas.getByText(/to write to 6 places outside your vault/)).toBeInTheDocument()
+        await expect(canvas.getByText('~/Shared/Trips/lisbon.pdf.md')).toBeInTheDocument()
+        await expect(canvas.getAllByText(/is a link in your vault/)).toHaveLength(2)
+        await expect(canvas.getByRole('button', { name: 'always allow in these folders' })).toBeInTheDocument()
+    },
+}
+
+/** Many places in a narrow pane: the list scrolls, and the buttons stay in reach. */
+export const OutsideMany: Story = {
+    render: () => (
+        <div style={{ width: '320px' }}>
+            <ChatPermissionCard
+                part={{
+                    ...movePart,
+                    toolName: 'bismuth export',
+                    input: { command: 'bismuth export lecture.draw --format png --out ~/Documents/Lectures/lecture.png' },
+                    outside: {
+                        places: Array.from({ length: 24 }, (_, i) => ({ landing: `~/Documents/Lectures/lecture-${i + 1}.png`, folder: '~/Documents/Lectures' })),
+                        always: 'always allow in this folder',
+                    },
+                }}
+                onAnswer={fn()}
+            />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await expect(within(canvasElement).getByText('~/Documents/Lectures/lecture-24.png')).toBeInTheDocument()
+    },
+}
+
+/** Allowed for several places: the line names the first and counts the rest. */
+export const OutsideSeveralAllowed: Story = {
+    render: () => (
+        <div style={{ width: '600px', 'max-width': '100%' }}>
+            <ChatPermissionCard part={{ ...movePart, answered: { behavior: 'allow', always: false } }} onAnswer={fn()} />
+        </div>
+    ),
+    play: async ({ canvasElement }) => {
+        await expect(within(canvasElement).getByText('~/Documents/Archive/2026/trip.pdf and 5 more')).toBeInTheDocument()
     },
 }
 
@@ -200,7 +265,7 @@ export const OutsideOnceOnly: Story = {
             <ChatPermissionCard
                 part={{
                     ...archivePart,
-                    outside: { landing: '~/Notes/trip.md', link: 'Archive', folder: '~', canAlways: false },
+                    outside: { places: [{ landing: '~/Notes/trip.md', link: 'Archive', folder: '~' }] },
                 }}
                 onAnswer={fn()}
             />

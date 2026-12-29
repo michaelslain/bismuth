@@ -242,7 +242,7 @@ describe('a reply through core, read by the daemon', () => {
         const made = createDaemonPage(root, { slug, title: 'Allow?', body: 'x', actions: [allow, { id: 'deny', label: "don't allow", kind: 'danger' }] }, { asksToWrite: true })
         const print = pagePrint(readFileSync(join(root, made.path), 'utf8'))
         const command = { args: ['jot', 'x'], cwd: root }
-        saveAsk(root, 'q1', { slug, print, path: 'Away/x.md', replaces: false, landing: '/away/x.md', place: '/away', folder: true, command })
+        saveAsk(root, 'q1', { slug, print, places: [{ path: 'Away/x.md', replaces: false, landing: '/away/x.md', place: '/away', folder: true }], command })
         try {
             const page = () => listDaemonPages(root, 90).find(p => p.slug === slug)!
             for (const text of ["don't allow", 'deny', 'no thanks', 'allow once']) {

@@ -123,7 +123,7 @@ Pressing a button on a page that is `working`, `done` or `dismissed` does nothin
 
 ## When an agent asks to write outside the vault
 
-A page titled `Allow a write outside your vault?` comes from Bismuth itself. An agent's command would have written outside the vault, through a link or to a place it names, and nobody was there to answer a card. The page shows the exact place, the link or the folder, and the command.
+A page titled `Allow a write outside your vault?`, or `Allow writes to 4 places outside your vault?`, comes from Bismuth itself. An agent's command would have written outside the vault, through a link or to a place it names, and nobody was there to answer a card. The page shows every exact place, the links or the folders, and the command.
 
 - **allow once** runs that command again.
 - **always allow in this folder** also lets later commands write there without asking.

@@ -7,10 +7,10 @@ import { readPlainSync } from '@bismuth/memory'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join, relative, sep } from 'node:path'
-import type { OutsidePlace, ProcessAsk } from './chat/frames'
+import type { OutsidePlace, OutsideShown, ProcessAsk } from './chat/frames'
 import { createDaemonPage, listDaemonPages, readPageFiles, vaultPagesDir, type PageAction } from './daemonPages'
-import { isProcessChange, mayWriteAt, unchecked, type Asked, type OutsideWrite, type ProcessChange } from './outsideWrite'
-import { canAllowAlways, pagePrint, readAsk, saveAsk, type Command, type OutsideAsk } from './outsideWriteStore'
+import { isProcessChange, landingsOf, mayWriteAt, unchecked, type Asked, type OutsideWrite, type ProcessChange } from './outsideWrite'
+import { canAllowAlways, pagePrint, readAsk, saveAsk, type AskedPlace, type Command, type OutsideAsk } from './outsideWriteStore'
 import { FULL_AUTO_KEY, fullAutoOf } from './fullAuto'
 import { toPosix } from './posixPath'
 import { CHANGE_WORDS } from './processChange'
@@ -35,8 +35,24 @@ export function outsidePlace(write: OutsideWrite): OutsidePlace {
         landing: shownPath(write.landing),
         ...(write.link === undefined ? {} : { link: plain(write.link) }),
         ...(write.folder ? { folder: shownPath(write.place) } : {}),
-        canAlways: canAllowAlways(write.place),
     }
+}
+
+/** The button that allows every write there from now on. None where one of the places may be allowed only once. */
+function alwaysLabel(writes: OutsideWrite[]): string | undefined {
+    if (!writes.every(w => canAllowAlways(w.place))) return undefined
+    const folders = new Set(writes.filter(w => w.folder).map(w => w.place)).size
+    const files = new Set(writes.filter(w => !w.folder).map(w => w.place)).size
+    if (folders + files === 1) return folders ? 'always allow in this folder' : 'always allow this file'
+    if (files === 0) return 'always allow in these folders'
+    return folders === 0 ? 'always allow these files' : 'always allow these places'
+}
+
+/** `writes`, those that get out the same way after each other. */
+export function outsideShown(writes: OutsideWrite[]): OutsideShown {
+    const byWay = Map.groupBy(writes, w => JSON.stringify([w.link, w.place]))
+    const always = alwaysLabel(writes)
+    return { places: [...byWay.values()].flat().map(outsidePlace), ...(always && { always }) }
 }
 
 export const processAsk = ({ action, name, definition }: ProcessChange): ProcessAsk => ({
@@ -89,6 +105,8 @@ export const UNCONFIRMED = `\`${FULL_AUTO_KEY}\` is on in your settings, but it 
 const MAX_WAITING = 20
 /** A command longer than this is too much to read before a yes. */
 const MAX_COMMAND = 100_000
+/** The same for what is said of its places. */
+const MAX_PLACES = 1_000_000
 
 /** `full`: too many questions about that place wait already, and this command is not kept. `off`: there is no inbox to
  *  ask in, or nothing the person could be offered there. */
@@ -96,9 +114,8 @@ export type FiledPage = 'filed' | 'waiting' | 'denied' | 'full' | 'off'
 
 /** What a question says beside the command, and what its buttons allow. */
 type Question = {
-    /** What the slugs of its pages start with, and the place that too many of them may not wait for. */
+    /** What the slugs of its pages start with. */
     slug: string
-    place: string
     title: string
     /** `name` is that of the command. */
     says: (name: string) => string[]
@@ -106,24 +123,44 @@ type Question = {
     allowed: string
     /** The button that allows more than this one command, where there may be one. */
     always?: string
-    ask: Pick<OutsideAsk, 'path' | 'replaces' | 'folder' | 'process'>
+    /** Too many pages may not wait for one of these places. */
+    ask: Pick<OutsideAsk, 'places' | 'process'>
 }
 
-function writeQuestion(write: OutsideWrite): Question {
-    const place = outsidePlace(write)
-    const linked = [
+const askedPlace = ({ path, replaces, landing, place, folder }: OutsideWrite): AskedPlace => ({ path, replaces, landing, place, folder })
+
+/** How the command gets to `places`, for a question about more than one. */
+function waysThere(places: OutsidePlace[]): string[] {
+    const linked = new Set(places.filter(p => p.link !== undefined).map(p => (p.folder ? `${p.link} -> ${p.folder}` : p.link!)))
+    const named = new Set(places.filter(p => p.link === undefined).map(p => p.folder ?? ''))
+    return [
+        ...(linked.size ? ['These links in your vault lead there:', fenced([...linked].join('\n'))] : []),
+        ...(named.size ? [`The command names ${linked.size ? 'the others' : 'these places'} itself, in:`, fenced([...named].join('\n'))] : []),
+    ]
+}
+
+function wayThere(place: OutsidePlace): string[] {
+    if (place.link === undefined) return ['The command names that place itself. It is in this folder:', fenced(place.folder ?? '')]
+    return [
         place.folder ? 'It gets there through a link in your vault, on the first line, to the folder on the second:' : 'It gets there through this link in your vault:',
         fenced([place.link, ...(place.folder ? [place.folder] : [])].join('\n')),
     ]
-    const named = ['The command names that place itself. It is in this folder:', fenced(place.folder ?? '')]
+}
+
+function writeQuestion(writes: OutsideWrite[]): Question {
+    const { places, always } = outsideShown(writes)
+    const isOne = places.length === 1
     return {
         slug: 'allow-write',
-        place: write.place,
-        title: 'Allow a write outside your vault?',
-        says: name => [`\`${name}\` wants to write to a place outside your vault:`, fenced(place.landing), ...(place.link === undefined ? named : linked)],
-        allowed: 'a write outside the vault',
-        ...(place.canAlways && { always: write.folder ? 'always allow in this folder' : 'always allow this file' }),
-        ask: { path: write.path, replaces: write.replaces, folder: write.folder },
+        title: isOne ? 'Allow a write outside your vault?' : `Allow writes to ${places.length} places outside your vault?`,
+        says: name => [
+            `\`${name}\` wants to write to ${isOne ? 'a place' : `${places.length} places`} outside your vault:`,
+            fenced(places.map(p => p.landing).join('\n')),
+            ...(isOne ? wayThere(places[0]!) : waysThere(places)),
+        ],
+        allowed: isOne ? 'a write outside the vault' : `its writes to ${places.length} places outside the vault`,
+        ...(always && { always }),
+        ask: { places: writes.map(askedPlace) },
     }
 }
 
@@ -131,24 +168,24 @@ function processQuestion(change: ProcessChange): Question {
     const { action, what, name, definition } = processAsk(change)
     return {
         slug: 'allow-process',
-        place: 'process',
         title: `Allow an agent to ${what}?`,
         says: command => [`\`${command}\` wants to ${what}:`, fenced(name), 'Its settings, with what it runs:', fenced(definition)],
         allowed: 'a change of a background process',
-        ask: { path: change.path, replaces: false, folder: false, process: { action, name: change.name } },
+        ask: { places: [{ path: change.path, replaces: false, landing: change.landing, place: 'process', folder: false }], process: { action, name: change.name } },
     }
 }
 
 /**
  * Leaves the question in the vault's inbox, with the command, which the daemon runs again on a yes. `denied` when the
- * person has said no to this very write or change on a page that is still there. `partly`: the command had done a part of its
+ * person has said no to these very writes, or this change, on a page that is still there. `partly`: the command had done a part of its
  * work when it was stopped.
  */
 export async function fileOutsidePage(vault: string, wanted: Asked, command: Command, name: string, partly = false): Promise<FiledPage> {
     if (!readDaemonEnabledSync(vault) || readPageFiles(vault) === null) return 'off'
     const asked = await asMayBeShown(wanted, 'daemon')
-    const question = isProcessChange(asked) ? processQuestion(asked) : writeQuestion(asked)
-    const key = createHash('sha256').update(JSON.stringify([asked.landing, command])).digest('hex').slice(0, 12)
+    const question = isProcessChange(asked) ? processQuestion(asked) : writeQuestion(asked.writes)
+    const landings = landingsOf(asked)
+    const key = createHash('sha256').update(JSON.stringify([landings.length === 1 ? landings[0] : landings, command])).digest('hex').slice(0, 12)
     const pages = listDaemonPages(vault, 90)
     let slug = ''
     for (let n = 1; ; n++) {
@@ -160,13 +197,14 @@ export async function fileOutsidePage(vault: string, wanted: Asked, command: Com
         if (page?.status === 'pending' && page.actions.some(a => a.allows !== undefined)) return 'waiting'
     }
     const waiting = pages.filter(p => p.status === 'pending').map(p => p.actions.find(a => a.allows !== undefined)?.allows)
-    if (waiting.filter(id => id !== undefined && readAsk(vault, id)?.place === question.place).length >= MAX_WAITING) return 'full'
+    const waitFor = waiting.map(id => (id === undefined ? [] : (readAsk(vault, id)?.places ?? []).map(p => p.place)))
+    if (question.ask.places.some(({ place }) => waitFor.filter(w => w.includes(place)).length >= MAX_WAITING)) return 'full'
 
     // Where the inbox itself is behind such a link, the page has none of the agent's text: it is not allowed there yet.
     const mayHoldText = mayWriteAt(join(vaultPagesDir(vault), `${slug}.md`))
     const text = commandText(command)
     const says = [...question.says(name), ...(fullAutoOf(vault) === 'unconfirmed' ? [UNCONFIRMED] : [])]
-    const showsCommand = mayHoldText && text.length + says.join('').length <= MAX_COMMAND
+    const showsCommand = mayHoldText && text.length <= MAX_COMMAND && says.join('').length <= MAX_PLACES
     // a yes to one command needs the command to be read
     if (!showsCommand && !question.always) return 'off'
     const id = randomUUID()
@@ -194,8 +232,6 @@ export async function fileOutsidePage(vault: string, wanted: Asked, command: Com
         slug,
         print: pagePrint(readPlainSync(join(vault, path))),
         ...question.ask,
-        landing: asked.landing,
-        place: question.place,
         command,
     })
     return 'filed'

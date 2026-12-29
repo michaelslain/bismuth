@@ -106,6 +106,27 @@ export function checkEveryHold(check: CheckHold | undefined): void {
     checkHold = check
 }
 
+/** Runs each of `checks` before a command writes anything, so that the person is asked once about every place it needs
+ *  their yes for: a refusal for want of one is thrown when all of them ran, any other at once. */
+export async function askTogether(checks: (() => unknown)[]): Promise<void> {
+    let refused: { error: unknown } | undefined
+    for (const check of checks)
+        try {
+            await check()
+        } catch (error) {
+            if ((error as { code?: unknown } | null)?.code !== 'OUTSIDE_VAULT') throw error
+            refused ??= { error }
+        }
+    if (refused) throw refused.error
+}
+
+/** The checks, for {@link askTogether}, of the notes `rels` that a command is about to hold one after another. None in a
+ *  process that works for the person. */
+export function holdChecks(root: string, rels: string[]): (() => Promise<void>)[] {
+    const check = checkHold
+    return check ? rels.map(rel => async () => (await check(root, rel, { moves: false }))?.()) : []
+}
+
 /** Run `work`, which renames or deletes the entries `rels`, or with `moves` false makes or replaces them, once each passed the check of {@link checkEveryHold}. */
 export async function checkedMove<T>(root: string, rels: string[], work: () => T | Promise<T>, { moves = true } = {}): Promise<T> {
     const releases: ((() => void) | void)[] = []

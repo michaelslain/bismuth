@@ -786,6 +786,35 @@ bismuth write Archive/2026/trip.md '--content=The night train leaves at 21:40.'
 \`\`\`
 `
 
+const SEVERAL_TEXT = `---
+type: daemon-page
+title: Allow writes to 4 places outside your vault?
+source: bismuth
+---
+
+\`bismuth move\` wants to write to 4 places outside your vault:
+
+\`\`\`
+~/Documents/Archive/2026/trip.pdf
+~/Documents/Archive/2026/trip.pdf.draw
+~/Shared/Trips/lisbon.pdf
+~/Shared/Trips/lisbon.pdf.draw
+\`\`\`
+
+These links in your vault lead there:
+
+\`\`\`
+Archive -> ~/Documents/Archive
+Trips -> ~/Shared/Trips
+\`\`\`
+
+The command, which runs again when you allow it:
+
+\`\`\`
+bismuth move Archive/2026/trip.pdf Trips/lisbon.pdf
+\`\`\`
+`
+
 const PROCESS_PATH = '.daemon/pages/allow-process-0f1e2d3c4b5a.md'
 const PROCESS_TEXT = `---
 type: daemon-page
@@ -855,6 +884,24 @@ export const WriteOutsideVault: Story = {
             expect(canvasElement.querySelector('[data-testid="inbox-page-actions"]')?.textContent).toMatch(
                 /always allow in this folder.*don't allow.*allow once/,
             ),
+        )
+        await assertChipsClearText(canvasElement)
+    },
+}
+
+/** One command that needs several places outside asks once, with all of them listed. */
+export const WriteSeveralOutside: Story = {
+    render: () => (
+        <BismuthAsks
+            path={OUTSIDE_PATH}
+            text={SEVERAL_TEXT}
+            title="Allow writes to 4 places outside your vault?"
+            actions={[ONCE, { ...ONCE, id: 'always', label: 'always allow in these folders', kind: 'default' }, NOT]}
+        />
+    ),
+    play: async ({ canvasElement }) => {
+        await waitFor(() =>
+            expect(canvasElement.querySelector('[data-testid="inbox-page-actions"]')?.textContent).toMatch(/always allow in these folders.*don't allow.*allow once/),
         )
         await assertChipsClearText(canvasElement)
     },

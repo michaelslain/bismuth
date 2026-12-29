@@ -7,10 +7,19 @@ import { closeSync, constants, fchmodSync, fstatSync, ftruncateSync, lstatSync, 
 import { basename, dirname } from 'node:path'
 import { createError } from './error'
 import { makeHeld, refuseFileInTheWay, refuseLinkToNothing } from './heldFolder'
-import { checkedLanding, movedMeanwhile, namesInVaults, type CheckOptions } from './outsideWrite'
+import { checkedLanding, madeHere, movedMeanwhile, mustBeNewAt, namesInVaults, type CheckOptions } from './outsideWrite'
 import { isSamePlace } from './samePlace'
 import { SETTLED_MS, standIn } from './standIn'
 import { renameWithRetrySync, sleepSync, tmpPath } from './tmpFile'
+
+/** The name, in the folder this process stands in, that the write of {@link atChecked} must make and not replace. */
+let newName: string | undefined
+
+/** Whether the write that runs now was let through only because nothing had this name: it takes no file's place. */
+export const mustMake = (name: string): boolean => name === newName
+
+/** The refusal of a write to a name that somebody else has taken since the check. */
+export const takenMeanwhile = (name: string) => createError('EEXIST', `refused: "${name}" was made by another program meanwhile, so nothing was written there. Use another name.`, 409)
 
 /** Checks a write to `abs` and has `work` do it, which must not wait for anything. It is given the path to write at.
  *  `stands`: that is a bare name in the folder where the write was checked to land, and a link at it is one that a
@@ -18,7 +27,19 @@ import { renameWithRetrySync, sleepSync, tmpPath } from './tmpFile'
 export function atChecked<T>(abs: string, check: CheckOptions, work: (at: string, stands: boolean) => T): T {
     const landing = checkedLanding(abs, check)
     if (landing === null) return work(abs, false)
-    const done = standIn(dirname(landing), real => (isSamePlace(real, dirname(landing)) ? { result: work(basename(landing), true) } : undefined))
+    const name = basename(landing)
+    const done = standIn(dirname(landing), real => {
+        if (!isSamePlace(real, dirname(landing))) return undefined
+        const outer = newName
+        newName = mustBeNewAt(landing) ? name : undefined
+        try {
+            const result = work(name, true)
+            if (result !== false) madeHere(landing, entryAt(name))
+            return { result }
+        } finally {
+            newName = outer
+        }
+    })
     if (done) return done.result
     // says what is wrong with a folder that cannot be entered
     lstatSync(dirname(landing))
@@ -176,6 +197,7 @@ export function openAt(at: string, stands: boolean, flags: number, mode = 0o666,
     const writes = (flags & (constants.O_WRONLY | constants.O_RDWR)) !== 0
     for (let i = 0; i < TRIES; i++) {
         const seen = entryAt(at)
+        if (seen && mustMake(at)) throw takenMeanwhile(at)
         if (!seen || flags & constants.O_EXCL) {
             if (!(flags & constants.O_CREAT)) throw createError('ENOENT', `no such file: ${at}`, 404)
             // made by this very call, so it has no other name

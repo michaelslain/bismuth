@@ -7,6 +7,7 @@
 import { closeSync, constants, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { atChecked, makeFolderFor, openAt } from './checkedWrite'
+import { DAEMON_FOLDERS } from './daemonFolderNames'
 import { fullAutoOf } from './fullAuto'
 import { hasFullAuto, isAlwaysAllowed, touchesOwnFolder } from './outsideWriteStore'
 import { standIn } from './standIn'
@@ -111,8 +112,8 @@ export function appendInDaemon(vault: string, file: string, text: string): void 
 const NOT_RECORDED = 'What a run changes is not recorded, so it cannot be undone.'
 const NO_PROCESS = 'No background process of this vault starts.'
 
-/** What stops while one of these folders leads elsewhere, the outer folder before what is in it. */
-const STOPS: Record<string, string> = {
+/** What stops while one of these folders leads elsewhere. */
+const STOPS: Record<(typeof DAEMON_FOLDERS)[number], string> = {
     '.daemon': 'No cron, background process or button of this vault runs, and the daemon saves nothing.',
     '.daemon/crons': 'No cron runs in this vault. Runs you asked for wait.',
     '.daemon/processes': NO_PROCESS,
@@ -130,7 +131,7 @@ const STOPS: Record<string, string> = {
 }
 
 /** What stops while the folder `rel` of the vault leads elsewhere. */
-export const stopsWithout = (rel: string): string => STOPS[rel] ?? 'What the daemon would save there is left out.'
+export const stopsWithout = (rel: string): string => (STOPS as Record<string, string>)[rel] ?? 'What the daemon would save there is left out.'
 
 export const allowCommand = (rel: string): string => `bismuth link-writes allow ${rel}`
 
@@ -152,6 +153,6 @@ export const fixOf = (to: ReturnType<typeof ledTo>): string | undefined =>
  *  is not named too. */
 export function foldersLedOut(vault: string): string[] {
     const out: string[] = []
-    for (const rel of Object.keys(STOPS)) if (!out.some(o => isWithin(rel, o)) && !isDaemonFolder(vault, join(vault, rel))) out.push(rel)
+    for (const rel of DAEMON_FOLDERS) if (!out.some(o => isWithin(rel, o)) && !isDaemonFolder(vault, join(vault, rel))) out.push(rel)
     return out
 }

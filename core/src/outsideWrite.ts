@@ -9,8 +9,10 @@
 // command ends, the person is asked, and on a yes the command runs again (cli/src/outsideWrite.ts).
 import { lstatSync, readdirSync, readlinkSync, realpathSync, statSync, type BigIntStats } from 'node:fs'
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
+import { DAEMON_FOLDERS } from './daemonFolderNames'
 import { createError } from './error'
 import { FULL_AUTO_KEY, fullAutoOf, mayWriteOutside } from './fullAuto'
+import { hasHiddenName, isFreePlace } from './freePlace'
 import { allowOnce, commandPrint, takeOnce, touchesOwnFolder, type Command } from './outsideWriteStore'
 import { toPosix } from './posixPath'
 import { followed, namesProtected, protectedPlaces } from './strayLink'
@@ -52,8 +54,11 @@ export type ProcessChange = {
     definition: string
 }
 
+/** The writes one command was stopped at, one or more, all in the same vault: one question. */
+export type OutsideWrites = { vault: string; writes: OutsideWrite[] }
+
 /** What an agent's command was stopped at, for the person to be asked about. */
-export type Asked = OutsideWrite | ProcessChange
+export type Asked = OutsideWrites | ProcessChange
 
 export const isProcessChange = (asked: Asked): asked is ProcessChange => 'action' in asked
 
@@ -204,7 +209,12 @@ type Guard = {
     filled: string[]
     /** The vaults whose list was asked what this run may reach. */
     asked: Set<string>
-    blocked?: Asked
+    /** What was refused until the person says yes, each place once. */
+    blocked: (OutsideWrite | ProcessChange)[]
+    /** Files outside that this command has made itself, where that needs no yes, by where they are: which file it was. */
+    made: Map<string, string>
+    /** Where a write was let through because nothing is there: it must make the file, and replace none. */
+    fresh: Set<string>
     /** Where a path must lead as long as a hold on it lasts: {@link pinLanding}. */
     pins: Map<string, Set<{ to: string }>>
     /** What was let through to be written at once, in the vault or out of it. */
@@ -236,7 +246,7 @@ export function guardOutsideWrites({ vaults, others = [] }: { vaults: (string | 
     const roots = vaults.flatMap(v => (typeof v === 'string' ? spelled([v]) : [v.path, v.real]))
     const first = vaults[0]
     // the inner one of two nested vaults comes first: a path belongs to the nearest
-    guard = { primary: typeof first === 'object' ? first.path : first, roots: [...new Set(roots)].sort((a, b) => b.length - a.length), others: spelled(others), command, allowed: new Set(), filled: [], asked: new Set(), pins: new Map(), passed: new Set() }
+    guard = { primary: typeof first === 'object' ? first.path : first, roots: [...new Set(roots)].sort((a, b) => b.length - a.length), others: spelled(others), command, allowed: new Set(), filled: [], asked: new Set(), blocked: [], made: new Map(), fresh: new Set(), pins: new Map(), passed: new Set() }
 }
 
 /** Whether this process works for an agent, so that its writes are checked. */
@@ -391,6 +401,15 @@ export function pinLanding(abs: string, { moves = false }: { moves?: boolean } =
     return { landing, release }
 }
 
+const KEPT_BY_DAEMON = [...DAEMON_FOLDERS, '.daemon/memory']
+
+/** Whether `out` lands in the `.daemon` of a vault, or in a folder of it, that a link keeps elsewhere: what the daemon
+ *  runs and records is asked about wherever that is, and by whichever path it is reached. The link's own name tells for a
+ *  vault that is not in `kept`, such as one in another. */
+const isDaemons = (out: OutsideWrite, kept: Kept[]): boolean =>
+    /(^|\/)\.daemon(\/|$)/i.test(out.link ?? '') ||
+    kept.some(({ root }) => KEPT_BY_DAEMON.some(f => isWithin(out.landing, follow(join(root, f)) ?? join(root, f))))
+
 /** Why a write to `abs` is refused, or where it lands: null for a path that is not checked. */
 type Verdict = { out: OutsideWrite } | { landing: string | null }
 
@@ -410,13 +429,18 @@ function verdict(abs: string, opts: CheckOptions, kept = keptPlaces()): Verdict 
     if (own && opts.notes && kept().some(k => k.places.some(p => isWithin(landing, p)))) throw offLimits()
     if (own ? landsInAnother(path, root!, landing, kept()) : landsOffLimits(path, root, landing, opts, kept())) throw offLimits()
     const passes: Verdict = { landing }
+    guard!.fresh.delete(landing)
     if (guard!.filled.some(f => isWithin(landing, f))) return passes
     const out = leaves(path, root, replaces, opts.vault)
     if (out === null ? !guard!.roots.some(r => isWithin(landing, r)) : out.landing !== landing) throw movedMeanwhile(path)
     if (out === null || guard!.allowed.has(out.landing)) return passes
     // before the places that are always allowed: this run is the one a yes to one command was for, whatever lets it through
     takeYes(out.vault)
-    if (guard!.allowed.has(out.landing) || mayWriteOutside(out.vault, out.landing)) return passes
+    if (guard!.allowed.has(out.landing) || mayWriteOutside(out.vault, out.landing) || isOwnMade(out.landing)) return passes
+    if (!opts.moves && isFreePlace(out.landing) && !kept().some(k => isWithin(out.landing, k.root)) && !isDaemons(out, kept())) {
+        guard!.fresh.add(landing)
+        return passes
+    }
     if (touchesOwnFolder(out.landing) && fullAutoOf(out.vault) === 'on')
         throw createError('OUTSIDE_VAULT', `refused: "${toPosix(path)}" is where Bismuth keeps its own files. ${FULL_AUTO_KEY} is on, so nobody is asked, and it does not open that folder: the person can run this command themselves`, 403)
     return { out }
@@ -435,8 +459,13 @@ export function checkProcessChange(change: ProcessChange): void {
     if (!guard) return
     takeYes(change.vault)
     if (guard.allowed.has(change.landing) || fullAutoOf(change.vault) === 'on') return
-    guard.blocked ??= change
+    block(change)
     throw createError('ASKS_FIRST', `refused: "${change.path}" is a background process, and only the person can allow an agent to change it`, 403)
+}
+
+/** Keeps `asked` for the question. A process that runs many commands asks none itself, and keeps only the first. */
+function block(asked: OutsideWrite | ProcessChange): void {
+    if (guard!.command ? !guard!.blocked.some(b => b.landing === asked.landing) : guard!.blocked.length === 0) guard!.blocked.push(asked)
 }
 
 /** The refusal of a write whose place is another by now than the one that was checked. */
@@ -446,6 +475,8 @@ export type CheckOptions = {
     /** For a rename, a delete and a write that puts a new file in the place of the path, which do not follow a link at
      *  that name itself. */
     replaces?: boolean
+    /** For what is put there from somewhere else, with all that is in it: a place that is free for a new file is asked about too. */
+    moves?: boolean
     /** Other work comes before the write, which has a check of its own. */
     ahead?: boolean
     /** For a writer that also keeps Bismuth's own files, whose place no command names: only a path in a vault is checked. */
@@ -485,17 +516,18 @@ function judge(paths: string[], opts: CheckOptions): (string | null)[] {
     if (astray !== undefined) throw createError('EINVAL', `refused: "${toPosix(astray)}" goes up from a link. Give the path without "..".`, 400)
     const kept = keptPlaces()
     const landings: (string | null)[] = []
-    let out: OutsideWrite | undefined
+    const outs: OutsideWrite[] = []
     for (const p of paths) {
         const v = verdict(p, opts, kept)
-        if ('out' in v) out ??= v.out
+        if ('out' in v) outs.push(v.out)
         else landings.push(v.landing)
     }
+    const [out] = outs
     if (!out) {
         if (!ahead) for (const p of paths) if (!own || guard!.roots.some(r => isWithin(resolve(p), r))) guard!.passed.add(resolve(p))
         return landings
     }
-    guard!.blocked ??= out
+    outs.forEach(block)
     const what = out.link === undefined ? `"${out.path}" is outside the vault` : `"${out.link}" is a link that leads outside the vault`
     throw createError('OUTSIDE_VAULT', `refused: ${what}, and only the person can allow a write there`, 403)
 }
@@ -519,17 +551,48 @@ export function mayWriteAt(abs: string): boolean {
     }
 }
 
-/** The first write or change this process was refused, and whether anything had been written before it. */
-export function blockedWrite(): { write: Asked; partly: boolean } | undefined {
-    return guard?.blocked && { write: guard.blocked, partly: guard.passed.size > 0 }
+/** What this process was refused until the person says yes, as one question, and whether anything had been written before
+ *  it. A change of a process, and the writes for another vault, are questions of their own: they come once this one is
+ *  settled. */
+export function blockedWrite(): { asked: Asked; partly: boolean } | undefined {
+    const first = guard?.blocked[0]
+    if (!guard || !first) return undefined
+    const partly = guard.passed.size > 0
+    if ('action' in first) return { asked: first, partly }
+    const writes = guard.blocked.filter((b): b is OutsideWrite => !('action' in b) && b.vault === first.vault)
+    return { asked: { vault: first.vault, writes }, partly }
 }
 
-/** Forget the refusal, and let writes to its landing through from now on when the person said yes. */
-export function settleBlockedWrite(allowed: boolean): void {
+/** Where a yes to `asked` is for. */
+export const landingsOf = (asked: Asked): string[] => (isProcessChange(asked) ? [asked.landing] : asked.writes.map(w => w.landing))
+
+/** Forget the refusals, and let writes to the landings of the question `shown` through from now on when the person said
+ *  yes to it. */
+export function settleBlockedWrite(allowed: boolean, shown = blockedWrite()?.asked): void {
     if (!guard) return
-    if (allowed && guard.blocked) guard.allowed.add(guard.blocked.landing)
-    guard.blocked = undefined
+    if (allowed && shown) for (const landing of landingsOf(shown)) guard.allowed.add(landing)
+    guard.blocked = []
     guard.passed.clear()
+}
+
+/** Whether the last check of a write to `landing` let it through only because nothing is there. */
+export const mustBeNewAt = (landing: string): boolean => !!guard?.fresh.has(landing)
+
+const fileKey = (file: BigIntStats): string => `${file.dev}:${file.ino}:${file.birthtimeNs}`
+
+/** Counts `file`, which was just written at `landing`, as this command's own when it made it there: it may write it again
+ *  without a yes. Without one, nothing is there by now. A process that runs many commands counts none. */
+export function madeHere(landing: string, file: BigIntStats | undefined): void {
+    if (!guard?.command || !(guard.fresh.has(landing) || guard.made.has(landing))) return
+    if (file) guard.made.set(landing, fileKey(file))
+    else guard.made.delete(landing)
+}
+
+/** Whether the file at `landing` is one that this command made, and not another by the same name. */
+function isOwnMade(landing: string): boolean {
+    const made = guard!.made.get(landing)
+    const now = made === undefined ? undefined : lstatSync(landing, { bigint: true, throwIfNoEntry: false })
+    return now !== undefined && fileKey(now) === made
 }
 
 /** Keeps what the person said yes to for the next run of this command: this one ends without having done its work. */
@@ -549,6 +612,31 @@ export function fillFolder(folder: string): void {
     if (!guard) return
     const landing = landingOf(resolve(folder), false)
     if (landing !== null) guard.filled.push(landing)
+}
+
+/** Before a command fills `folder` with `paths`: a yes to the folder is for all that lands in it, so the person is asked
+ *  about that, and in the same question about each path that a link leads elsewhere. A new folder where that needs no yes
+ *  is asked about when it gets a hidden name (freePlace.ts) other than those of `own`, which the command makes itself. */
+export function checkFilling(folder: string, paths: string[], own: string[]): void {
+    if (!guard) return
+    const had = guard.filled.length
+    let refused: { error: unknown } | undefined
+    try {
+        checkOutsideWrite(folder, { ahead: true, moves: paths.some(p => hasHiddenName(relative(folder, p))) })
+    } catch (error) {
+        if ((error as { code?: unknown }).code !== 'OUTSIDE_VAULT') throw error
+        refused = { error }
+    }
+    let passed = false
+    try {
+        fillFolder(folder)
+        checkOutsideWrite([...own, ...paths], { ahead: true })
+        passed = !refused
+    } finally {
+        // the command runs again after a yes
+        if (!passed) guard.filled.length = had
+    }
+    if (refused) throw refused.error
 }
 
 /** How many names the file `stat` tells of has in the vaults of this process, none that a link leads to. A name that

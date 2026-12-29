@@ -29,6 +29,15 @@
 .chat-permission-place {
     margin: var(--sp-1) 0 var(--sp-2);
 }
+/* Every place is there, a long list in a block that scrolls. At its ends the wheel goes on to the transcript. */
+.chat-permission-places {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+    max-height: 240px;
+    overflow-y: auto;
+    overscroll-behavior-y: auto;
+}
 .chat-permission-hint {
     margin-bottom: var(--sp-2);
 }

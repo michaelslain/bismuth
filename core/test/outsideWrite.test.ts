@@ -5,7 +5,7 @@ import { join, sep } from 'node:path'
 import { bismuthHome } from '../src/bismuthHome'
 import { appendBinary, deleteEntry, moveEntry, writeNote } from '../src/files'
 import { appendJot } from '../src/jot'
-import { blockedWrite, checkOutsideWrite, fillFolder, guardOutsideWrites, mayWriteAt, outsideWriteAt, settleBlockedWrite, unguardOutsideWrites } from '../src/outsideWrite'
+import { blockedWrite, checkOutsideWrite, fillFolder, guardOutsideWrites, mayWriteAt, outsideWriteAt, type OutsideWrites, settleBlockedWrite, unguardOutsideWrites } from '../src/outsideWrite'
 import { allowAlways, allowedPlaces, allowOnce, canAllowAlways, commandPrint, forgetPlace, isAlwaysAllowed, outsideWritesFile, takeOnce } from '../src/outsideWriteStore'
 import { agentWriteRoots } from '../src/visibilityCliGate'
 import { makeVault, tempDir } from './helpers'
@@ -273,7 +273,7 @@ describe('a process that works for an agent', () => {
         const error = await writeNote(vault, 'Inbox.md', 'x').catch(e => e as Error)
         expect((error as Error).message).toContain('Inbox.md')
         expect((error as Error).message).not.toContain(out)
-        expect(blockedWrite()).toMatchObject({ partly: false, write: { landing: join(out, 'rc') } })
+        expect(blockedWrite()).toMatchObject({ partly: false, asked: { writes: [{ landing: join(out, 'rc') }] } })
     })
 
     test('after a yes that write goes through, and another place still does not', async () => {
@@ -324,8 +324,8 @@ describe('a process that works for an agent', () => {
         expect(refused(join(vault, 'a.md'))).not.toThrow()
         expect(blockedWrite()).toBeUndefined()
         expect(refused(named)).toThrow('is outside the vault, and only the person')
-        expect(blockedWrite()).toMatchObject({ write: { landing: named, place: out }, partly: true })
-        expect(blockedWrite()!.write).not.toHaveProperty('link', expect.any(String))
+        expect(blockedWrite()).toMatchObject({ asked: { writes: [{ landing: named, place: out }] }, partly: true })
+        expect((blockedWrite()!.asked as OutsideWrites).writes[0]).not.toHaveProperty('link', expect.any(String))
         settleBlockedWrite(true)
         expect(refused(named)).not.toThrow()
         // the link in that folder leads elsewhere, or back into the vault

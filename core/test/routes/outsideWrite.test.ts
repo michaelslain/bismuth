@@ -15,19 +15,26 @@ test('POST /outside-write answers the owner alone, and only for the place the co
     symlinkSync(out, join(vault, 'Away'))
     const server = createServer({ vault, port: 0 })
     const url = `http://localhost:${server.port}/outside-write`
-    const asks = { path: 'Away/x.md', landing: join(out, 'x.md'), replaces: false, args: ['jot', 'x'], cwd: '/v', words: 1 }
+    const place = { path: 'Away/x.md', landing: join(out, 'x.md'), replaces: false }
+    const asks = { places: [place], args: ['jot', 'x'], cwd: '/v', words: 1 }
+    const at = (...places: object[]) => ({ ...asks, places: places.map(p => ({ ...place, ...p })) })
     const post = (body: unknown) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
     const answer = async (body: unknown) => ((await (await ownerFetch(url, post(body))).json()) as { answer: string }).answer
     try {
         expect((await fetch(url, post(asks))).status).toBe(401)
         expect((await agentFetch(url, post(asks))).status).toBe(403)
         expect((await ownerFetch(url, post({ ...asks, cwd: undefined }))).status).toBe(400)
+        for (const places of [undefined, [], 'x', [null], [{ path: 'Away/x.md' }]]) expect((await ownerFetch(url, post({ ...asks, places }))).status).toBe(400)
         expect(await answer(asks)).toBe('nobody')
         allowAlways(realpathSync(vault), out, true)
         expect(await answer(asks)).toBe('allow')
-        expect(await answer({ ...asks, path: join(out, 'x.md') })).toBe('allow')
-        expect(await answer({ ...asks, landing: join(out, 'y.md') })).toBe('moved')
-        expect(await answer({ ...asks, path: 'a.md', landing: join(realpathSync(vault), 'a.md') })).toBe('moved')
+        expect(await answer(at({ path: join(out, 'x.md') }))).toBe('allow')
+        expect(await answer(at({ landing: join(out, 'y.md') }))).toBe('moved')
+        // one of several that is not allowed yet is asked about, and one that is another place by now stops them all
+        const other = join(realpathSync(tempDir('outside-other-')), 'y.md')
+        expect(await answer(at({}, { path: other, landing: other }))).toBe('nobody')
+        expect(await answer(at({}, { path: other, landing: join(out, 'y.md') }))).toBe('moved')
+        expect(await answer(at({ path: 'a.md', landing: join(realpathSync(vault), 'a.md') }))).toBe('moved')
     } finally {
         server.stop(true)
         rmSync(outsideWritesFile(), { force: true })
@@ -50,7 +57,7 @@ test('POST /process-change answers the owner alone, and only for the process as 
         expect((await set(true)).status).toBe(200)
         expect(await (await ownerFetch(url, post(asks))).json()).toEqual({ answer: 'allow' })
         const landing = join(realpathSync(tempDir('outside-')), 'x.md')
-        const write = { path: landing, landing, replaces: false, args: ['jot', 'x'], cwd: '/v', words: 1 }
+        const write = { places: [{ path: landing, landing, replaces: false }], args: ['jot', 'x'], cwd: '/v', words: 1 }
         const outside = async () => (await ownerFetch(url.replace('/process-change', '/outside-write'), post(write))).json()
         expect(await outside()).toEqual({ answer: 'allow' })
         await set(false)

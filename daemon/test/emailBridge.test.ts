@@ -315,7 +315,7 @@ describe('replies', () => {
         const t = new FakeTransport()
         const out = await mailedPage(t)
         const command = { args: ['jot', 'x'], cwd: root }
-        saveAsk(root, 'q1', { slug: 'reply-drafts', print: '', path: 'Away/x.md', replaces: false, landing: '/away/x.md', place: '/away', folder: true, command })
+        saveAsk(root, 'q1', { slug: 'reply-drafts', print: '', places: [{ path: 'Away/x.md', replaces: false, landing: '/away/x.md', place: '/away', folder: true }], command })
         try {
             for (const n of [1, 2]) {
                 t.inbox.push(mail({ inReplyTo: out.messageId, text: "don't allow" }))

@@ -813,7 +813,7 @@ async function moveItem(job: Job, it: Item, to: Item): Promise<'ok' | LeftReason
     if (!same(bytesOf(here), it.cur)) return 'conflict'
     const there = await inspect(to.root, to.segs)
     if (there !== null && there.id !== here?.id) return 'exists'
-    checkOutsideWrite(pairs.flatMap(p => [join(vault, p.from), join(vault, p.to)]), { replaces: true, ahead: true })
+    checkOutsideWrite(pairs.flatMap(p => [join(vault, p.from), join(vault, p.to)]), { replaces: true, ahead: true, moves: true })
     const moved: typeof pairs = []
     try {
         for (const p of pairs) {

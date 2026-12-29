@@ -4,7 +4,7 @@
 // Mutating commands call core directly — the app's file watcher picks up the
 // writes live, no HTTP server required.
 import { lstatSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 import type { CommandMap } from '../types'
 import {
     BOOLEAN_FLAGS,
@@ -28,8 +28,9 @@ import {
     listMarkdown,
     readNote,
     writeNote,
+    checkDelete,
 } from '../../../core/src/files'
-import { checkedMove, holdNote } from '../../../core/src/noteWriteLock'
+import { askTogether, checkedMove, holdNote } from '../../../core/src/noteWriteLock'
 import { setFrontmatterKey } from '../../../core/src/frontmatter'
 import { parseBaseFile, FRONTMATTER_RE } from '../../../core/src/bases/parse'
 import {
@@ -562,7 +563,10 @@ export const commands: CommandMap = {
                         (claimLegacy ? peek.bases[from] : undefined)
                     )
                     // the new file and the old one's way to the trash, before either is written
-                    checkOutsideWrite([to, from, `.trash/${basename(from)}`].map(p => join(vault, p)), { replaces: true, ahead: true })
+                    await askTogether([
+                        () => checkOutsideWrite(join(vault, to), { replaces: true, ahead: true }),
+                        () => checkDelete(vault, from),
+                    ])
                     await holdNote(vault, to, async () => {
                         createEntry(vault, to, 'file')
                         try {

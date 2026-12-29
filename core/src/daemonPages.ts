@@ -24,7 +24,7 @@ import { checkTrigger, writeKeptTrigger } from './writeTrigger'
 import { checkOutsideWrite, mayWriteAt, outsideWriteAt, type ProcessAction, type ProcessChange } from './outsideWrite'
 import { processChangeAt } from './definitionFiles'
 import { isProcessAction } from './processChange'
-import { allowAlways, allowOnce, canAllowAlways, asksByPage, commandPrint, pagePrint, readAsk, takeBack, type OutsideAsk } from './outsideWriteStore'
+import { allowEachAlways, allowOnce, canAllowAlways, asksByPage, commandPrint, pagePrint, readAsk, takeBack, type OutsideAsk } from './outsideWriteStore'
 import { assertKeptKnown, changeInKept, checkKeptFile, deleteKept, inKeptFolder, makeKeptFolder, readAllKept, readKept, writeKept } from './keptFolder'
 import { openHere, readHere, SETTLED_MS, type OpenedHere } from './standIn'
 import { hiddenNameCheck, isOwnPlace, isStrayLink } from './strayLink'
@@ -399,15 +399,17 @@ function tryChange(vault: string, action: ProcessAction, name: string): ProcessC
 function allowWrite(vault: string, ask: OutsideAsk, { allows, always }: PageAction): void {
     if (ask.process) {
         const { action, name } = ask.process
-        if (!isProcessAction(action) || tryChange(vault, action, name)?.landing !== ask.landing)
+        if (!isProcessAction(action) || tryChange(vault, action, name)?.landing !== ask.places[0]!.landing)
             throw new AppError('ECHANGED', 'the process was changed since, so nothing was allowed', 409)
-        return allowOnce(vault, commandPrint(ask.command), [ask.landing], { inInbox: true })
+        return allowOnce(vault, commandPrint(ask.command), [ask.places[0]!.landing], { inInbox: true })
     }
-    const now = outsideWriteAt(vault, ask.path, { replaces: ask.replaces })
-    if (now?.landing !== ask.landing || now.place !== ask.place || now.folder !== ask.folder)
-        throw new AppError('ECHANGED', 'the link leads somewhere else now, so nothing was allowed', 409)
-    if (always && canAllowAlways(ask.place)) allowAlways(vault, ask.place, ask.folder, allows)
-    else allowOnce(vault, commandPrint(ask.command), [ask.landing], { inInbox: true })
+    for (const p of ask.places) {
+        const now = outsideWriteAt(vault, p.path, { replaces: p.replaces })
+        if (now?.landing !== p.landing || now.place !== p.place || now.folder !== p.folder)
+            throw new AppError('ECHANGED', 'the link leads somewhere else now, so nothing was allowed', 409)
+    }
+    if (always && ask.places.every(p => canAllowAlways(p.place))) allowEachAlways(vault, ask.places, allows)
+    else allowOnce(vault, commandPrint(ask.command), ask.places.map(p => p.landing), { inInbox: true })
 }
 
 /**

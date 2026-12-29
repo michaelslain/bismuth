@@ -31,7 +31,7 @@ import {
 import { todayISO } from '../../../core/src/dates'
 import { createError } from '../../../core/src/error'
 import { listBases, listMarkdown, readNote, writeNote } from '../../../core/src/files'
-import { holdNote } from '../../../core/src/noteWriteLock'
+import { askTogether, holdChecks, holdNote } from '../../../core/src/noteWriteLock'
 import { PLAN_STATE_FILE } from '../../../core/src/planStateFile'
 import { readAllNotes } from '../../../core/src/readAllNotes'
 import { extractTasks } from '../../../core/src/taskParse'
@@ -185,6 +185,7 @@ function entriesFrom(raw: string): PlanEntry[] {
 /** Check and write a plan while nobody else writes the calendar. Everything is read again under the hold, so what the
  *  person changed since the plan was thought out is judged as it is now. */
 async function setPlan(vault: string, path: string, window: PlanWindow, entries: PlanEntry[]) {
+    await askTogether(holdChecks(vault, [PLAN_STATE_FILE, path]))
     return holdNote(vault, PLAN_STATE_FILE, () =>
         holdNote(vault, path, async () => {
             const read = await readVault(vault)
@@ -219,14 +220,16 @@ async function setPlan(vault: string, path: string, window: PlanWindow, entries:
 
 /** Let the tasks whose blocks were deleted be planned again. The calendar is read under the hold, so a block that
  *  another plan is writing is not taken for a deleted one. */
-const forgetTakenOff = (vault: string, path: string, window: PlanWindow): Promise<void> =>
-    holdNote(vault, PLAN_STATE_FILE, () =>
+async function forgetTakenOff(vault: string, path: string, window: PlanWindow): Promise<void> {
+    await askTogether(holdChecks(vault, [PLAN_STATE_FILE, path]))
+    await holdNote(vault, PLAN_STATE_FILE, () =>
         holdNote(vault, path, async () => {
             const read = await readVault(vault)
             const input = inputFor(window, read, pick(vault, path, read), await loadState(vault))
             await saveState(vault, forgetDeleted(input.state, path, input.events))
         }),
     )
+}
 
 export const commands: CommandMap = {
     'calendar plan': {

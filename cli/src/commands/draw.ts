@@ -14,6 +14,7 @@ import { parseDocOrEmpty } from '../../../core/src/drawing/model'
 import { listHighlights } from '../../../core/src/drawing/pageHighlights'
 import { fileExists, resolveInVault } from '../../../core/src/files'
 import { companionPathFor, inkSidecarFor, isCompanionable, isEpubPath, isPdfPath } from '../../../core/src/fileKinds'
+import { askTogether, holdChecks } from '../../../core/src/noteWriteLock'
 import { getFileAccess } from '../../../core/src/fileAccess'
 import { toPosix } from '../../../core/src/posixPath'
 import { readPdfHighlights } from '../../../core/src/drawing/pdfHighlights'
@@ -189,6 +190,9 @@ async function highlights(args: string[]): Promise<void> {
     out(lines.join('\n'), args)
 }
 
+const hasHighlights = (vault: string, sidecar: string): boolean =>
+    fileExists(vault, sidecar) && parseDocOrEmpty(readPlainSync(resolveInVault(vault, sidecar))).pages.some(p => p.highlights?.length)
+
 /** Move one PDF's sidecar highlights into the PDF; the report line says what happened. */
 async function migrateOne(vault: string, pdf: string): Promise<string> {
     const io = highlightIOFor(await getFileAccess(), vault)
@@ -196,6 +200,8 @@ async function migrateOne(vault: string, pdf: string): Promise<string> {
     if (!bytes) throw createError('ENOENT', `highlights migrate: no such file: ${pdf}`)
     const state = await readPdfHighlights(bytes)
     if (!state.writable) return `${pdf}: kept in sidecar (${state.reason})`
+    const sidecar = inkSidecarFor(pdf)
+    if (hasHighlights(vault, sidecar)) await askTogether(holdChecks(vault, [pdf, sidecar]))
     const { moved, writable } = await besidePages(await getFileAccess(), vault, pdf, () => migrateSidecarHighlights(io, pdf))
     return writable ? `${pdf}: moved ${moved}` : `${pdf}: kept in sidecar (unreadable)`
 }
@@ -218,8 +224,7 @@ async function migrate(args: string[]): Promise<void> {
         if (isDeniedPath(entries, rel)) continue
         const sidecar = inkSidecarFor(rel)
         if (!fileExists(vault, sidecar) || isDeniedPath(entries, sidecar)) continue
-        const doc = parseDocOrEmpty(readPlainSync(resolveInVault(vault, sidecar)))
-        if (!doc.pages.some(p => p.highlights?.length)) continue
+        if (!hasHighlights(vault, sidecar)) continue
         try {
             lines.push(await migrateOne(vault, rel))
         } catch (err) {

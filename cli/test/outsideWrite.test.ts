@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import { join } from 'node:path'
 import { listDaemonPages, resolvePage } from '../../core/src/daemonPages'
 import { allowedPlaces, outsideWritesFile } from '../../core/src/outsideWriteStore'
+import { pdfOfWidths } from '../../core/test/pdfFixtures'
 import { buildApkg } from '../../core/test/ankiImport/buildApkg'
 import { makeVault, tempDir } from '../../core/test/helpers'
 import { writeRunRecord } from '../../core/src/runRegistry'
@@ -176,7 +177,7 @@ describe('in a chat', () => {
         const r = await runCli(['jot', 'x', '--vault', vault], { channel: 'chat', via: 'mcp' })
         expect(r.code, r.stderr).toBe(0)
         expect(text()).toMatch(/^kept\n[^\n]*x\n$/)
-        expect(asked).toMatchObject([{ path: 'Inbox.md', landing: join(out, 'rc'), args: ['jot', 'x', '--vault', vault], words: 1 }])
+        expect(asked).toMatchObject([{ places: [{ path: 'Inbox.md', landing: join(out, 'rc') }], args: ['jot', 'x', '--vault', vault], words: 1 }])
     })
 
     test('a no writes nothing, and the agent hears it was a no and not where the link leads', async () => {
@@ -198,6 +199,201 @@ describe('in a chat', () => {
         expect(text()).toBe('kept\n')
         expect(pages()).toEqual([])
     })
+})
+
+describe('a command that needs several places', () => {
+    test('a move between two linked folders takes the ink with it after one yes', async () => {
+        const { vault, out } = linked()
+        const other = realpathSync(tempDir('outside-two-'))
+        symlinkSync(other, join(vault, 'Other'))
+        for (const f of ['s.pdf', 's.pdf.draw']) writeFileSync(join(out, f), f)
+        const asked = app(vault, ['allow'])
+        const r = await runCli(['move', 'Away/s.pdf', 'Other/t.pdf', '--vault', vault], { channel: 'chat', via: 'mcp' })
+        expect(r.code, r.stderr).toBe(0)
+        expect(asked).toHaveLength(1)
+        // the ink is on the card too
+        const landings = (asked[0]!.places as { landing: string }[]).map(p => p.landing)
+        expect(landings.sort()).toEqual([...['s.pdf', 's.pdf.draw'].map(f => join(out, f)), ...['t.pdf', 't.pdf.draw'].map(f => join(other, f))].sort())
+        expect(['t.pdf', 't.pdf.draw'].map(f => readFileSync(join(other, f), 'utf8'))).toEqual(['s.pdf', 's.pdf.draw'])
+        expect(readdirSync(out).filter(f => f.startsWith('s.pdf'))).toEqual([])
+    }, 30_000)
+
+    test('highlights migrate asks once for the PDF and its ink', async () => {
+        const { vault, out } = linked()
+        const other = realpathSync(tempDir('outside-two-'))
+        const doc = emptyDoc()
+        doc.pages = [{ ...doc.pages[0]!, highlights: [{ id: 'h', c: 'hl', rects: [{ x: 1, y: 1, w: 9, h: 9 }], text: 'x' }] } as never]
+        writeFileSync(join(out, 'a.pdf'), await pdfOfWidths([200]))
+        writeFileSync(join(other, 'a.draw'), serializeDoc(doc))
+        symlinkSync(join(out, 'a.pdf'), join(vault, 'a.pdf'))
+        symlinkSync(join(other, 'a.draw'), join(vault, 'a.pdf.draw'))
+        const asked = app(vault, ['allow'])
+        const r = await runCli(['highlights', 'migrate', 'a.pdf', '--vault', vault], { channel: 'chat', via: 'mcp' })
+        expect(r.code, r.stderr).toBe(0)
+        expect(r.stdout).toContain('moved 1')
+        expect(asked.map(a => (a.places as unknown[]).length)).toEqual([2])
+    }, 30_000)
+
+    test('a vault with no inbox is told a command for each place', async () => {
+        const { vault, out } = linked('')
+        const other = realpathSync(tempDir('outside-two-'))
+        symlinkSync(other, join(vault, 'Other'))
+        const r = await runCli(['move', 'Away/rc', 'Other/rc', '--vault', vault], { channel: 'daemon', via: 'mcp' })
+        for (const link of ['Away', 'Other']) expect(r.stderr).toContain(`bismuth link-writes allow '${link}'`)
+        expect(readdirSync(out)).toEqual(['rc'])
+    })
+})
+
+describe('a temp folder and Downloads', () => {
+    /** The CLI for an agent with a home of its own, where a temp folder is free as it is outside the tests, or not. */
+    function free({ asksInTemp = false } = {}) {
+        const t = linked()
+        const home = realpathSync(tempDir('home-'))
+        mkdirSync(join(home, 'Downloads'))
+        const env = { ...process.env, BISMUTH_ASK_IN_TEMP: asksInTemp ? '1' : undefined, HOME: home, BISMUTH_HOME: join(home, 'bismuth'), BISMUTH_DAEMON_DIR: join(home, 'daemon'), BISMUTH_VAULT: t.vault, BISMUTH_AGENT_CHANNEL: undefined, BISMUTH_MCP_CHANNEL: 'daemon' }
+        const run = async (...args: string[]) => {
+            const proc = Bun.spawn(['bun', 'run', join(import.meta.dir, '../src/index.ts'), ...args], { env, cwd: t.vault, stdout: 'pipe', stderr: 'pipe' })
+            const [code, stdout, said] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()])
+            return { code, stdout, said }
+        }
+        const exportTo = (to: string) => run('export', 'a.md', '--format', 'html', '--out', to)
+        return { ...t, home, down: join(home, 'Downloads'), run, exportTo }
+    }
+
+    /** Runs `work` with the list of allowed places that the agent's CLI of {@link free} reads. */
+    function inHome(home: string, work: () => void) {
+        const { BISMUTH_HOME } = process.env
+        process.env.BISMUTH_HOME = join(home, 'bismuth')
+        try {
+            work()
+        } finally {
+            process.env.BISMUTH_HOME = BISMUTH_HOME
+        }
+    }
+
+    test('a new file in a temp folder needs no yes, by its path or through a link', async () => {
+        const { out, pages, run, exportTo } = free()
+        const all = await Promise.all([exportTo(join(out, 'a.html')), run('write', 'Away/new.md', '--content', 'x')])
+        for (const r of all) expect(r.code, r.said).toBe(0)
+        expect(readFileSync(join(out, 'new.md'), 'utf8')).toBe('x')
+        expect(readdirSync(out).sort()).toEqual(['a.html', 'new.md', 'rc'])
+        expect(pages()).toEqual([])
+    }, 30_000)
+
+    test('a file that is there and a hidden name still ask in a temp folder, and nothing is lost', async () => {
+        const { out, pages, text, run, exportTo } = free()
+        writeFileSync(join(out, 'mine.html'), 'mine')
+        const all = await Promise.all([exportTo(join(out, 'mine.html')), exportTo(join(out, '.hidden/a.html')), run('write', 'Inbox.md', '--content', 'x'), run('delete', 'Away/rc')])
+        all.forEach((r, i) => expect({ i, isRefused: r.code !== 0, said: r.said }).toEqual({ i, isRefused: true, said: expect.stringContaining('waits in the vault') }))
+        expect(pages()).toHaveLength(4)
+        expect(readFileSync(join(out, 'mine.html'), 'utf8')).toBe('mine')
+        expect([text(), readdirSync(out).sort()]).toEqual(['kept\n', ['mine.html', 'rc']])
+    }, 30_000)
+
+    test('a new file in Downloads asks until the person always allows that folder', async () => {
+        const { vault, home, down, run, exportTo } = free({ asksInTemp: true })
+        symlinkSync(down, join(vault, 'Down'))
+        for (const r of await Promise.all([exportTo(join(down, 'a.html')), run('write', 'Down/new.md', '--content', 'x')])) expect(r.said).toContain('waits in the vault')
+        expect(readdirSync(down)).toEqual([])
+        const page = listDaemonPages(vault, 90).find(p => p.body.includes('a.html'))!
+        inHome(home, () => void resolvePage(vault, page.path, 'always', { byPerson: true }))
+        // another name than the one asked about
+        const all = await Promise.all([exportTo(join(down, 'b.html')), run('write', 'Down/c.md', '--content', 'x')])
+        for (const r of all) expect(r.code, r.said).toBe(0)
+        expect(readdirSync(down).sort()).toEqual(['b.html', 'c.md'])
+    }, 30_000)
+
+    test('a folder of the daemon that is kept in a temp folder still asks', async () => {
+        const { vault, out, run, exportTo } = free()
+        rmSync(join(vault, '.daemon/crons'), { recursive: true, force: true })
+        mkdirSync(join(vault, '.daemon'), { recursive: true })
+        symlinkSync(out, join(vault, '.daemon/crons'))
+        symlinkSync('.daemon/crons', join(vault, 'Chain'))
+        symlinkSync(vault, join(vault, 'Self'))
+        const cron = ['--content', '---\nschedule: 0 3 * * *\n---\nx']
+        const all = await Promise.all([
+            run('daemon', 'cron', 'create', 'nightly', '--schedule', '0 3 * * *', '--prompt', 'x'),
+            ...['Away', 'Chain', 'Self/.daemon/crons'].map(f => run('write', `${f}/new.md`, ...cron)),
+            exportTo(join(out, 'new.html')),
+        ])
+        for (const r of all) expect(r.said).toContain('waits in the vault')
+        expect(readdirSync(out)).toEqual(['rc'])
+    }, 30_000)
+
+    test('the memory, and the daemon of a vault in this one, ask when a link keeps them in a temp folder', async () => {
+        const { vault, out, run, exportTo } = free()
+        for (const d of ['memory', 'crons']) mkdirSync(join(out, d))
+        rmSync(join(vault, '.daemon/memory'), { recursive: true, force: true })
+        for (const d of ['.daemon', 'inner/.daemon']) mkdirSync(join(vault, d), { recursive: true })
+        writeFileSync(join(vault, 'inner/.settings'), '')
+        symlinkSync(join(out, 'memory'), join(vault, '.daemon/memory'))
+        symlinkSync(join(out, 'crons'), join(vault, 'inner/.daemon/crons'))
+        const all = await Promise.all([exportTo(join(out, 'memory/new.html')), run('write', 'inner/.daemon/crons/new.md', '--content', 'x')])
+        for (const r of all) expect(r.said).toContain('waits in the vault')
+        expect([...readdirSync(join(out, 'memory')), ...readdirSync(join(out, 'crons'))]).toEqual([])
+    }, 30_000)
+
+    test('a whole folder of the daemon that is kept in a temp folder still asks, by its own path too', async () => {
+        const { vault, out, run, exportTo } = free()
+        rmSync(join(vault, '.daemon'), { recursive: true, force: true })
+        mkdirSync(join(out, 'd/crons'), { recursive: true })
+        symlinkSync(join(out, 'd'), join(vault, '.daemon'))
+        const all = await Promise.all([run('write', 'Away/d/crons/new.md', '--content', 'x'), exportTo(join(out, 'd/crons/new.html'))])
+        for (const r of all) expect(r.said).toContain('outside the vault')
+        expect(readdirSync(join(out, 'd/crons'))).toEqual([])
+        const beside = await exportTo(join(out, 'new.html'))
+        expect(beside.code, beside.said).toBe(0)
+    }, 30_000)
+
+    test('a command that writes its own new file again is not stopped halfway', async () => {
+        const { out, run } = free()
+        const src = makeVault({ '.obsidian/app.json': '{"attachmentFolderPath":"img"}', 'n.md': 'x' })
+        const all = await Promise.all([run('base', 'create', 'Away/b', '--view', 'table'), run('import', 'obsidian', src, '--out', join(out, 'copy'))])
+        for (const r of all) expect(r.code, r.said).toBe(0)
+        expect(readFileSync(join(out, 'copy/n.md'), 'utf8')).toContain('x')
+        expect(readFileSync(join(out, 'b.base.jsonl'), 'utf8')).toContain('table')
+        const again = await run('import', 'obsidian', src, '--out', join(out, 'copy'))
+        expect(again.code).not.toBe(0)
+    }, 30_000)
+
+    test('what is moved there asks, with the file of the person that it would put aside', async () => {
+        const { vault, out, run } = free()
+        for (const f of ['s.pdf', 's.pdf.md']) writeFileSync(join(vault, f), f)
+        writeFileSync(join(out, 's.pdf.md'), 'mine')
+        mkdirSync(join(vault, 'proj/.git/hooks'), { recursive: true })
+        const all = await Promise.all([run('move', 's.pdf', 'Away/s.pdf'), run('move', 'proj', 'Away/proj')])
+        for (const r of all) expect(r.said).toContain('waits in the vault')
+        expect(readdirSync(out).sort()).toEqual(['rc', 's.pdf.md'])
+        expect(readFileSync(join(out, 's.pdf.md'), 'utf8')).toBe('mine')
+        expect(existsSync(join(vault, 's.pdf'))).toBe(true)
+        expect(listDaemonPages(vault, 90).find(p => p.body.includes('move s.pdf'))!.body).toContain(join(out, 's.pdf.md'))
+    }, 30_000)
+
+    test('base migrate asks before it writes when the trash is kept there', async () => {
+        const { vault, out, home, run } = free()
+        symlinkSync(out, join(vault, '.trash'))
+        writeFileSync(join(vault, 'b.md'), '---\ntype: base\nview: table\nrows:\n  - name: x\n---\n')
+        writeFileSync(join(vault, 'b.md.draw'), serializeDoc(emptyDoc()))
+        const go = () => run('base', 'migrate', 'b.md')
+        expect((await go()).said).toContain('waits in the vault')
+        expect(existsSync(join(vault, 'b.base.jsonl'))).toBe(false)
+        const { body } = listDaemonPages(vault, 90)[0]!
+        for (const f of ['b.md', 'b.md.draw']) expect(body).toContain(`/${f}\n`)
+        // nothing was done yet, so the whole command runs again
+        expect(body).not.toContain('or the rest of it')
+        inHome(home, () => void resolvePage(vault, listDaemonPages(vault, 90)[0]!.path, 'allow', { byPerson: true }))
+        const r = await go()
+        expect(r.code, r.said).toBe(0)
+        expect([existsSync(join(vault, 'b.md')), existsSync(join(vault, 'b.base.jsonl'))]).toEqual([false, true])
+        for (const f of ['-b.md', '-b.md.draw']) expect(readdirSync(out).filter(n => n.endsWith(f)), f).toHaveLength(1)
+    }, 30_000)
+
+    test('an import with hidden files in it asks before it writes there', async () => {
+        const { out, run } = free()
+        const src = makeVault({ '.obsidian/app.json': '{}', 'n.md': 'x', '.envrc': 'x' })
+        expect((await run('import', 'obsidian', src, '--out', join(out, 'copy'))).said).toContain('waits in the vault')
+        expect(readdirSync(out)).toEqual(['rc'])
+    }, 30_000)
 })
 
 describe('with nobody there', () => {
@@ -245,7 +441,7 @@ describe('with nobody there', () => {
         expect((await again()).stderr).toContain('no such command waits')
     }, 30_000)
 
-    test('a command that writes to two places outside finishes after a yes to each, and its delete after one', async () => {
+    test('a command that writes to two places outside finishes after one yes, and so does its delete', async () => {
         const { vault, out } = linked()
         const other = realpathSync(tempDir('outside-two-'))
         symlinkSync(other, join(vault, 'Other'))
@@ -255,9 +451,9 @@ describe('with nobody there', () => {
             const page = listDaemonPages(vault, 90).find(p => p.status === 'pending')!
             resolvePage(vault, page.path, 'allow', { byPerson: true })
         }
-        for (const yeses of [0, 1, 2]) {
+        for (const yeses of [0, 1]) {
             if (yeses > 0) allow()
-            expect((await go(['move', 'Away/rc', 'Other/rc'])).code === 0, `${yeses} yeses`).toBe(yeses === 2)
+            expect((await go(['move', 'Away/rc', 'Other/rc'])).code === 0, `${yeses} yeses`).toBe(yeses === 1)
         }
         expect(readdirSync(out)).toEqual([])
         expect(readdirSync(other)).toEqual(['rc'])
@@ -270,12 +466,18 @@ describe('with nobody there', () => {
 
     test('a no does not leave an earlier yes behind, and a yes in the inbox still counts days later', async () => {
         const { vault } = linked()
-        symlinkSync(realpathSync(tempDir('outside-two-')), join(vault, 'Other'))
+        const lead = () => {
+            rmSync(join(vault, 'Other'), { force: true })
+            symlinkSync(realpathSync(tempDir('outside-two-')), join(vault, 'Other'))
+        }
+        lead()
         const go = () => runCli(['move', 'Away/rc', 'Other/rc', '--vault', vault], { channel: 'daemon', via: 'mcp' })
         const answer = (id: string) => resolvePage(vault, listDaemonPages(vault, 90).find(p => p.status === 'pending')!.path, id, { byPerson: true })
         const once = () => Object.values(Object.values(JSON.parse(readFileSync(outsideWritesFile(), 'utf8')) as Record<string, { once: Record<string, { until: number }> }>)[0]!.once)
         await go()
         answer('allow')
+        // led elsewhere since: the place it was allowed for is not the one it needs now
+        lead()
         await go()
         expect(once()[0]!.until - Date.now()).toBeGreaterThan(80 * 24 * 60 * 60 * 1000)
         answer('deny')
@@ -373,7 +575,7 @@ describe('a place outside the vault that the command names itself', () => {
         const asked = app(vault, ['allow'])
         const r = await runCli(['export', 'a.md', '--format', 'html', '--out', join(out, 'a.html'), '--vault', vault], { channel: 'chat', via: 'mcp' })
         expect(r.code, r.stderr).toBe(0)
-        expect(asked).toMatchObject([{ path: join(out, 'a.html'), landing: join(out, 'a.html') }])
+        expect(asked).toMatchObject([{ places: [{ path: join(out, 'a.html'), landing: join(out, 'a.html') }] }])
         expect(existsSync(join(out, 'a.html'))).toBe(true)
     }, 30_000)
 

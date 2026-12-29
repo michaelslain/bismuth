@@ -443,7 +443,7 @@ Turns a note, base, sheet or drawing into a file, and reads a PDF's highlights b
 | `ink` | `<file> [--engine auto\|on-device\|ai] [--json] [--vault <dir>]` | Prints what is [written by hand](../vault/ink-text.md#read-one-file-on-demand) in a note, a drawing, or on a PDF or image, by page or line. Ink with no text yet is read now. | no |
 | `highlights migrate` | `<file.pdf> \| --all [--vault <dir>]` | Moves a PDF's sidecar highlights into the PDF. `--all` does every vault PDF whose sidecar has highlights. | no |
 
-`--format` defaults to `md`, or `png` for a `.draw` file. A `.draw` file exports only to `png` or `pdf` and needs no vault. `--theme` defaults to `dark`; any other value fails. `--out` defaults to a name derived from the input (`<file>.png` or `<file>.pdf` for drawings). An agent's `--out` outside the vault, here and in `render`, `render pdf` and `import obsidian`, [asks you first](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault).
+`--format` defaults to `md`, or `png` for a `.draw` file. A `.draw` file exports only to `png` or `pdf` and needs no vault. `--theme` defaults to `dark`; any other value fails. `--out` defaults to a name derived from the input (`<file>.png` or `<file>.pdf` for drawings). An agent's `--out` outside the vault, here and in `render`, `render pdf` and `import obsidian`, [asks you first](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault), unless it is [a new file in a temp folder](../vault/visibility.md#a-new-file-in-a-temp-folder).
 
 `--mode`, `--cal-start` and `--cal-span` apply to bases. A value outside the listed ones, a date that does not exist or a flag with no value fails the run before anything is written.
 `--no-frontmatter` drops the frontmatter from the output, and `--markdown-syntax` keeps Markdown markers in it.
@@ -632,7 +632,7 @@ bismuth import obsidian ~/vaults/notes --dry-run --pretty
 bismuth import obsidian ~/vaults/notes --out ~/vaults/notes-in-bismuth
 ```
 
-An agent is refused `import obsidian` in a vault that restricts anything, because the visibility gate does not list it. In any vault it is refused for a `<folder>` that holds [files the agent may not read](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault). It brings over no `.settings`, `settings.yaml` or `.daemon/processes` of the source, and lists each under `Needs a decision`. Without `--out` the copy goes beside `<folder>`, which is usually outside the vault, so an agent's import asks you first. Into another vault that Bismuth knows, outside the one it works in, an agent's import is refused unless `--vault` names that vault or the command runs in it, and that vault has its `.settings`.
+An agent is refused `import obsidian` in a vault that restricts anything, because the visibility gate does not list it. In any vault it is refused for a `<folder>` that holds [files the agent may not read](../vault/visibility.md#an-agents-obsidian-import). It brings over no `.settings`, `settings.yaml` or `.daemon/processes` of the source, and lists each under `Needs a decision`. Without `--out` the copy goes beside `<folder>`, which is usually outside the vault, so an agent's import asks you first. Into another vault that Bismuth knows, outside the one it works in, an agent's import is refused unless `--vault` names that vault or the command runs in it, and that vault has its `.settings`.
 
 ### import anki
 

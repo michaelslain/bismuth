@@ -6,7 +6,7 @@ import { closeSync, constants, copyFileSync, existsSync, fchmodSync, fstatSync, 
 import { chmod, copyFile, link, lstat, open, stat, unlink } from 'node:fs/promises'
 import { createError } from './error'
 import { dirname } from 'node:path'
-import { atChecked, knowMade, openAt, ownsEveryName } from './checkedWrite'
+import { atChecked, knowMade, mustMake, openAt, ownsEveryName, takenMeanwhile } from './checkedWrite'
 import { renameWithRetry, renameWithRetrySync, tmpPath } from './tmpFile'
 import { worksForAgent, type CheckOptions } from './outsideWrite'
 
@@ -54,8 +54,12 @@ function writeTmpSync(tmp: string, data: string | Uint8Array, { mode, sync }: At
 }
 
 /** Write `name` whole or not at all, by its path or by its name in the folder this process stands in. A link there is
- *  replaced, not followed. */
+ *  replaced, not followed. A name that nothing had when the write was checked must still be so. */
 export function replaceHere(name: string, data: string | Uint8Array, opts: AtomicWriteOptions = {}): void {
+    if (mustMake(name)) {
+        if (!createHere(name, data, { mode: opts.mode, whole: true })) throw takenMeanwhile(name)
+        return
+    }
     const tmp = tmpPath(name)
     try {
         writeTmpSync(tmp, data, opts)
@@ -122,6 +126,7 @@ export type IsStill = (at?: BigIntStats) => boolean
 /** {@link replaceFileAtomic} in the folder this process stands in, where a write was checked to land. */
 function replaceKeeping(name: string, data: string | Uint8Array, opts: { mustExist?: boolean; mode?: number; isStill?: IsStill }): void {
     const old = lstatSync(name, { throwIfNoEntry: false })
+    if (old && mustMake(name)) throw takenMeanwhile(name)
     if (!old) {
         if (opts.mustExist) throw gone()
         return replaceHere(name, data, { sync: true, mode: opts.mode })

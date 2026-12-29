@@ -9,7 +9,7 @@ import { openSource, putCopy, putText, type Kept, type Placing, type Source } fr
 import { ImportNotes, SEED_ENTRIES, unfinishedIn, type Unfinished } from './unfinishedImport'
 import { whyStopped } from '../../core/src/diskError'
 import { AppError } from '../../core/src/error'
-import { checkOffLimits, checkOutsideWrite, fillFolder, wouldLeave } from '../../core/src/outsideWrite'
+import { checkFilling, checkOffLimits, fillFolder, wouldLeave } from '../../core/src/outsideWrite'
 import { namesProtected } from '../../core/src/strayLink'
 import { cliGateChannel, mayCopyFrom } from '../../core/src/visibilityCliGate'
 import { todayISO } from '../../core/src/dates'
@@ -281,9 +281,7 @@ export async function importObsidian(
     const settings = ['.settings', '.daemon/crons/dream.md', '.daemon/crons/.seed-enabled.json']
     if (!opts.dryRun) {
         checkOffLimits(settings.map(p => join(out, p)))
-        checkOutsideWrite(out, { ahead: true })
-        fillFolder(out)
-        checkOutsideWrite([...[...settings, ...binaries, ...files.keys()].map(p => join(out, p)), reportPath], { ahead: true })
+        checkFilling(out, [...[...binaries, ...files.keys()].map(p => join(out, p)), reportPath], settings.map(p => join(out, p)))
     }
     const target = opts.dryRun ? mkdtempSync(join(tmpdir(), 'bismuth-import-dry-')) : out
     if (opts.dryRun) fillFolder(target)

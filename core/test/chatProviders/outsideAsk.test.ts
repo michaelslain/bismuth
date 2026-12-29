@@ -14,28 +14,42 @@ afterEach(() => rmSync(outsideWritesFile(), { force: true }))
 const JOT = { args: ['jot', 'x'], cwd: '/v' }
 
 let n = 0
-function setUp() {
+function setUp(...more: string[]) {
     const vault = makeVault({})
     const out = realpathSync(tempDir('outside-'))
     symlinkSync(out, join(vault, 'Away'))
-    const write = outsideWriteAt(vault, 'Away/x.md')!
+    const writes = ['Away/x.md', ...more].map(p => outsideWriteAt(vault, p)!)
+    const write = writes[0]!
     const frames: ChatFrame[] = []
     const session: SessionSink = { sink: f => void frames.push(f), detached: false, buffer: [], turnActive: true }
     const chatId = `outside-ask-${n++}`
-    const ask = (ms = 5_000, gone?: AbortSignal) => askInChat({ chatId, session }, write, JOT, 'bismuth jot', { waitMs: ms, gone })
+    const ask = (ms = 5_000, gone?: AbortSignal) => askInChat({ chatId, session }, { vault: write.vault, writes }, JOT, 'bismuth jot', { waitMs: ms, gone })
     const id = () => (frames.findLast(f => f.type === 'permission') as { id: string }).id
-    return { write, frames, session, chatId, ask, id }
+    return { write, writes, out, frames, session, chatId, ask, id }
 }
 
 describe('the card for a write outside the vault', () => {
     test('shows the place and the command, and a yes answers the command and is not kept', async () => {
         const t = setUp()
         const answer = t.ask()
-        expect(t.frames[0]).toMatchObject({ type: 'permission', toolName: 'bismuth jot', input: { command: 'bismuth jot x' }, outside: { link: 'Away' } })
+        expect(t.frames[0]).toMatchObject({ type: 'permission', toolName: 'bismuth jot', input: { command: 'bismuth jot x' }, outside: { places: [{ link: 'Away' }], always: 'always allow in this folder' } })
         expect(answerOutside(t.chatId, t.session, t.id(), 'allow')).toBe(true)
         expect(await answer).toBe('allow')
         expect(takeOnce(t.write.vault, commandPrint(JOT))).toEqual([])
         expect(isAlwaysAllowed(t.write.vault, t.write.landing)).toBe(false)
+    })
+
+    test('several places are one card, and its yes, late or for always, is for each of them', async () => {
+        const t = setUp('Away/y.md', 'Away/sub/z.md')
+        expect(await t.ask(1)).toBe('waiting')
+        const card = t.frames[0] as { outside: { places: { landing: string }[]; always?: string } }
+        expect(card.outside.places).toHaveLength(3)
+        answerOutside(t.chatId, t.session, t.id(), 'allow')
+        expect(takeOnce(t.write.vault, commandPrint(JOT)).sort()).toEqual(t.writes.map(w => w.landing).sort())
+        const yes = t.ask()
+        answerOutside(t.chatId, t.session, t.id(), 'allow', true)
+        expect(await yes).toBe('allow')
+        for (const w of t.writes) expect(isAlwaysAllowed(w.vault, w.landing)).toBe(true)
     })
 
     test('always is kept, a no is not', async () => {

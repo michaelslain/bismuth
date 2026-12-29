@@ -44,6 +44,10 @@ registerTempDir(BISMUTH_HOME_DIR)
 // speechAvailable() answers "unavailable" while this is set; tests of the engine pass their own fake worker.
 process.env.BISMUTH_SPEECH_OFF = '1'
 
+// Every folder a test makes is in a temp folder, where an agent's command makes a new file without a question. Tests of the
+// question itself need it asked there; core/test/freePlace.test.ts takes this away again.
+process.env.BISMUTH_ASK_IN_TEMP = '1'
+
 // ...and the dirs above only reach a Bun.spawn child once the spawn default is fixed: Bun hands a
 // child the environment the process STARTED with, so a runtime assignment never reaches a spawn
 // without an explicit `env`, and every CLI, core or daemon a test spawned ran against the real

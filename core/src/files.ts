@@ -1016,29 +1016,33 @@ export function sidecarPairs(from: string, to: string): SidecarPair[] {
 }
 
 /** Throws where a move of `from` to `to` would, by a link, take from or put outside the vault what the person has not
- *  allowed: the entry, and each sidecar kept in a folder of its own. What goes to the trash is named without its stamp,
+ *  allowed: the entry, and each sidecar. What goes to the trash is named without its stamp,
  *  which is another at every try. Returns where the folders of these lead, which is where the renames take place. */
-function checkMoved(root: string, from: string, to: string, toTrash: boolean): Places {
+function checkMoved(root: string, from: string, to: string, toTrash: boolean, ahead = false): Places {
     ;[from, to] = [plainPath(root, from), plainPath(root, to)]
     const inTrash = (path: string) => `.trash/${basename(path)}`
-    const folders = new Set([dirname(from), dirname(to)])
     const paths = [from, toTrash ? inTrash(from) : to]
     if (!statSync(join(root, from), { throwIfNoEntry: false })?.isDirectory()) {
         for (const p of sidecarPairs(from, to)) {
             if (!existsSync(join(root, p.from))) continue
-            paths.push(...[p.from, p.to].filter(path => !folders.has(dirname(path))))
+            paths.push(p.from, toTrash && dirname(p.to) === '.trash' ? inTrash(p.from) : p.to)
             if (p.kind === 'content' && existsSync(join(root, p.to)) && !sameFile(join(root, p.from), join(root, p.to))) paths.push(inTrash(p.to))
         }
         const trigger = `.daemon/pages/.triggers/${pageSlugOf(from)}`
         if (PAGE_MD_RE.test(from) && existsSync(join(root, trigger))) paths.push(trigger)
     }
-    const places = checkedPlaces(paths.map(p => join(root, p)), { replaces: true })
+    const places = checkedPlaces(paths.map(p => join(root, p)), { replaces: true, moves: true, ahead })
     return new Map(paths.map((p, i) => [dirname(p), places[i]!]))
+}
+
+/** The check that {@link deleteEntry} makes of `path` and its sidecars, for a command that writes something else first. */
+export function checkDelete(root: string, path: string): void {
+    checkMoved(root, path, stampedTrashPath(basename(path)), true, true)
 }
 
 /** Makes the folder of `rel` where the move was checked to put it. */
 function makePlace(root: string, rel: string, places: Places): void {
-    const [place] = places.has(dirname(rel)) ? [places.get(dirname(rel))!] : checkedPlaces([join(root, rel)], { replaces: true, ahead: true })
+    const [place] = places.has(dirname(rel)) ? [places.get(dirname(rel))!] : checkedPlaces([join(root, rel)], { replaces: true, ahead: true, moves: true })
     refuseLinkToNothing(dirname(join(root, rel)))
     makeHeld(place!, () => movedMeanwhile(rel))
 }
@@ -1113,7 +1117,7 @@ function carrySidecars(
 export function renameInVault(root: string, from: string, to: string, places?: Places, beforeRename?: BeforeRename): void {
     if (canHoldBoth()) {
         const missing = [from, to].filter(p => !places?.has(dirname(p)))
-        const found = missing.length > 0 ? checkedPlaces(missing.map(p => join(root, p)), { replaces: true, ahead: true }) : []
+        const found = missing.length > 0 ? checkedPlaces(missing.map(p => join(root, p)), { replaces: true, ahead: true, moves: true }) : []
         return renameHeld(root, from, to, { places: new Map([...(places ?? []), ...missing.map((p, i) => [dirname(p), found[i]!] as const)]), beforeRename })
     }
     try {

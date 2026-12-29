@@ -47,8 +47,14 @@ export type OutsidePlace = {
     link?: string
     /** What the link leads to, when that is a folder the file is in. Without a link, the folder the file is in. */
     folder?: string
-    /** Whether the person may allow every write there at once. */
-    canAlways: boolean
+}
+
+/** What a card shows of all the writes outside the vault that one command asks for. */
+export type OutsideShown = {
+    /** One or more, those behind one link, or in one folder, after each other. */
+    places: OutsidePlace[]
+    /** The button that allows every write there from now on, where there may be one. */
+    always?: string
 }
 
 /** What a card shows of an agent's change of a background process, as text (outsideWritePage.ts). */
@@ -103,7 +109,7 @@ export type ChatFrame =
           toolName: string
           input: unknown
           /** The agent's own `bismuth` command asks to write outside the vault. */
-          outside?: OutsidePlace
+          outside?: OutsideShown
           /** That command asks to change a background process. */
           process?: ProcessAsk
           /** The setting that stops these questions is on, but the person did not turn it on in Bismuth (fullAuto.ts). */
