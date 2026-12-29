@@ -80,6 +80,19 @@
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
+/* A pen in place of the number: under the head's own icon, on the text's first line. */
+.sresult-line[data-ink] {
+  align-self: flex-start;
+  align-items: center;
+  justify-content: flex-start;
+  height: calc(var(--fs-ui) * 1.5);
+}
+/* The page a handwritten match is on: a locator like the line number, in the text's own column. */
+.sresult-page {
+  flex: none;
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+}
 .sresult-text { flex: 1; overflow-wrap: anywhere; }
 /* The match: colour carries the emphasis, like PaletteRow's `.palette-match` — no filled block,
    no halo. */

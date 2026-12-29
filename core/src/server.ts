@@ -43,6 +43,7 @@ import { syncVaultEmbeddings } from './vaultEmbed'
 import { syncDocsEmbeddings } from './docsEmbed'
 import { docsIndexWantedSync } from './embeddingsSetting'
 import { imageDescribeDeps, syncImageDescriptions } from './imageDescribe'
+import { syncInkText } from './inkRead'
 import { migrateDaemonState, daemonIdentityName, registerVaultRoot } from './daemon'
 import { installDaemonFromBundle } from './daemonInstall'
 import { recordNotifierPath } from './notifierPointer'
@@ -218,6 +219,7 @@ export function createServer(cfg: CoreConfig) {
     void bootReconcile.then(() => {
         syncVaultEmbeddings(cfg.vault)
         void syncImageDescriptions(cfg.vault)
+        void syncInkText(cfg.vault)
         // The docs index (Bismuth's own pages, a recall source) builds once too, persisted after,
         // only when recall can inject it: embeddings alone may be on just for search.
         if (docsIndexWantedSync(cfg.vault, readDaemonEnabledSync(cfg.vault))) syncDocsEmbeddings()

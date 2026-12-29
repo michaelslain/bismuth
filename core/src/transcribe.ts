@@ -118,7 +118,8 @@ export type StoredTranscript = { engine?: TranscriptEngine; at?: string; pages: 
 
 /** What each engine does with an absolute file path. Tests swap these; production loads the real ones. */
 export type TranscribeEngines = {
-    onDevice: (abs: string, kind: 'image' | 'pdf', pages?: number[]) => Promise<RecognizedText[]>
+    /** `inkSure` as in visionOcr.ts's `recognizePages`. */
+    onDevice: (abs: string, kind: 'image' | 'pdf', pages?: number[], inkSure?: number) => Promise<RecognizedText[]>
     ai: (abs: string, kind: 'image' | 'pdf', pages: number[] | undefined, target: AiTarget) => Promise<PageText[]>
     marker: (abs: string, kind: 'image' | 'pdf', pages?: number[], signal?: AbortSignal) => Promise<PageText[]>
     lines: (abs: string, pages?: number[]) => Promise<{ page: number; lines: TextLine[] }[]>
@@ -134,7 +135,7 @@ export function setTranscribeEngines(engines: Partial<TranscribeEngines> | null)
 const unavailable = (what: string) => new AppError('VISION_UNAVAILABLE', what, 503)
 
 type VisionModule = {
-    recognizePages: (abs: string, opts?: { pages?: number[] }) => Promise<RecognizedText[]>
+    recognizePages: (abs: string, opts?: { pages?: number[]; inkSure?: number }) => Promise<RecognizedText[]>
     recognizeLines: (abs: string, opts?: { pages?: number[] }) => Promise<{ page: number; lines: TextLine[] }[]>
     renderPages: (abs: string, outDir: string, opts?: { pages?: number[] }) => Promise<{ page: number; path: string }[]>
 }
@@ -193,7 +194,7 @@ export function registerAiTranscriber(load: (() => Promise<AiModule>) | undefine
 }
 
 const realEngines: TranscribeEngines = {
-    onDevice: async (abs, _kind, pages) => (await loadVision()).recognizePages(abs, { pages }),
+    onDevice: async (abs, _kind, pages, inkSure) => (await loadVision()).recognizePages(abs, { pages, inkSure }),
     lines: async (abs, pages) => (await loadVision()).recognizeLines(abs, { pages }),
     marker: async (abs, _kind, pages, signal) => {
         let mod: {
@@ -235,6 +236,31 @@ async function readWithAi(
 ): Promise<PageText[]> {
     if (loadAi) await (await loadAi()).refuseHiddenPage(root, file)
     return engineFor('ai')(...page)
+}
+
+/** The ai engine as the vault's `transcription` settings name it. */
+const aiTarget = (root: string, settings: TranscriptionSettings): AiTarget => ({
+    vault: root,
+    provider: settings.provider,
+    ...(settings.model ? { model: settings.model } : {}),
+    chatProvider: settings.chatProvider,
+})
+
+/** One picture of the ink on vault file `file`, read by one engine. `picture` is an absolute path outside
+ *  the vault; `ai` refuses a file hidden from ai. */
+export async function readInkPicture(
+    root: string,
+    file: string,
+    picture: string,
+    engine: 'on-device' | 'ai',
+    settings: TranscriptionSettings,
+): Promise<{ text: string; confidence?: number }> {
+    const [page] =
+        engine === 'ai'
+            ? await readWithAi(root, file, picture, 'image', undefined, aiTarget(root, settings))
+            : await engineFor('onDevice')(picture, 'image', undefined, AUTO_AI_BELOW)
+    const confidence = (page as RecognizedText | undefined)?.confidence
+    return { text: page?.text.trim() ?? '', ...(confidence === undefined ? {} : { confidence }) }
 }
 
 /** A vault-relative page path, or a throw: no traversal, no absolute path, an image, a pdf or an epub. */
@@ -299,12 +325,7 @@ export async function transcribe(
         throw new AppError('EINVAL', 'math must be careful, fast or ai', 400)
     const settings = opts.settings ?? (await readTranscriptionSettings(root))
     const requested: TranscribeEngine = req.engine ?? settings.engine
-    const target: AiTarget = {
-        vault: root,
-        provider: settings.provider,
-        ...(settings.model ? { model: settings.model } : {}),
-        chatProvider: settings.chatProvider,
-    }
+    const target = aiTarget(root, settings)
     const files = await getFileAccess()
     if (!(await files.statNote(root, req.file))) throw new AppError('ENOENT', `no such file: ${req.file}`, 404)
     const companion = companionPathFor(req.file)

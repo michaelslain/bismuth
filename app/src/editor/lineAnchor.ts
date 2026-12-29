@@ -20,6 +20,18 @@ export function parseLineAnchor(anchor: string | undefined): LineAnchor | null {
     return { from: Math.min(a, b), to: Math.max(a, b) }
 }
 
+const INK_ANCHOR = '~ink'
+
+/** The anchor a search hit on handwriting opens a note at: the ink of the draw fence on line `fence`. Made
+ *  by the app only, never written in a link. */
+export const inkAnchor = (fence: number): string => `${INK_ANCHOR}${fence}`
+
+/** The fence line an ink anchor names, or null for any other anchor. */
+export function parseInkAnchor(anchor: string): number | null {
+    const n = anchor.startsWith(INK_ANCHOR) ? Number(anchor.slice(INK_ANCHOR.length)) : NaN
+    return Number.isInteger(n) && n > 0 ? n : null
+}
+
 /** The label a line anchor renders after the note name: `:12`, or `:12–18` for a range. */
 export function lineAnchorLabel(range: LineAnchor): string {
     return range.from === range.to

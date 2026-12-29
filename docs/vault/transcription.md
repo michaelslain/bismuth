@@ -74,7 +74,7 @@ uv tool install --reinstall 'marker-pdf>=2,<3'
 
 | Key | Default | Effect |
 |---|---|---|
-| `transcription.auto` | `true` | A book view transcribes every page with no text on its own |
+| `transcription.auto` | `true` | A book view transcribes every page with no text on its own, and [ink drawn in Bismuth](ink-text.md#when-is-ink-read) is read in the background |
 | `transcription.engine` | `auto` | The engine used when a call names none: `auto`, `on-device`, `marker` or `ai` |
 | `transcription.math` | `ask` | What `auto` does with a page that looks like math: `ask`, `careful`, `fast` or `ai` |
 | `transcription.provider` | `auto` | The backend that runs `ai`; `auto` follows `chat.provider` |

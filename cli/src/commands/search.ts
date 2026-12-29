@@ -19,7 +19,7 @@ import { commitVault, snapshotMessage } from '../../../core/src/backup'
 import { requireInSnapshot } from '../../../core/src/snapshotGuard'
 import {
     agentDenyEntries,
-    filterByPath,
+    filterDocuments,
     isDeniedPath,
 } from '../../../core/src/visibilityFilter'
 
@@ -32,11 +32,11 @@ function buildOpts(args: string[]): SearchOpts {
     }
 }
 
-/** The left column of a search line: a note's path as is, `a.pdf p.4`, `a.png (image)`, or
+/** The left column of a search line: a note's path as is, `a.pdf p.4`, `a.draw p.2`, `a.png (image)`, or
  *  `chat <date> <session-id>`. */
 export function semanticLabel(h: SearchHit): string {
     if (h.kind === 'chat') return `chat ${h.date ?? ''} ${h.session ?? ''}`.replace(/ {2,}/g, ' ').trim()
-    if (h.kind === 'pdf') return h.page ? `${h.path} p.${h.page}` : h.path
+    if (h.kind === 'pdf' || h.kind === 'drawing') return h.page ? `${h.path} p.${h.page}` : h.path
     if (h.kind === 'image') return `${h.path} (image)`
     return h.path
 }
@@ -141,7 +141,7 @@ export const commands: CommandMap = {
             // across channels, so the filter belongs on its result, before anything else
             // (sorting, limiting) a caller might add.
             out(
-                filterByPath(results, entries, h => h.path),
+                filterDocuments(results, entries, h => h.path),
                 args,
             )
         },

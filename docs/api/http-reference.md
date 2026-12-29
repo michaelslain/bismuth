@@ -265,7 +265,7 @@ For a known image type, an extension in `path` that disagrees with it is replace
 
 | Route | Request | Response | Access and effects |
 |---|---|---|---|
-| `POST /search` | `{query, opts: {caseSensitive, wholeWord, regex}, snippetLimit?, path?}` | `[{path, matchCount, snippets}]`, every matching note, or only `path` when given. `400` on an invalid regex. | filtered; none |
+| `POST /search` | `{query, opts: {caseSensitive, wholeWord, regex}, snippetLimit?, path?}` | `[{path, matchCount, snippets}]`, every matching file, or only `path` when given. `400` on an invalid regex. | filtered; none |
 | `POST /search-prompt` | `{query}`, a natural-language question | The `/search` shape plus a `reason` per hit. | filtered; none |
 | `POST /ask` | `{question, limit?, model?, vault?}` | `{answer, sources: [{path, line, text}], backend, read, summariesBuilt}`, as `bismuth ask --json` prints it. `limit` is capped at 50. `400` on a missing question, `409` when `vault` names a folder other than the one this app serves, `503` when the backend is not installed. | filtered; none |
 | `POST /find-ai` | `{path, query, text, ask?, vault?}`; `text` is the note's text as the editor holds it, `ask: true` asks `query` as a question | `{matches: [{from, to, text}], backend, answer?}`, ranges into `text`; `answer` only with `ask`. `400` on a missing field, `403` when `path` is hidden from ai, `404` for an agent when `path` is hidden from it or missing, `409` when `vault` names a folder other than the one this app serves, `413` on a text over the limit; a refusal's text calls a `.md` path a note and any other path a file (`this file is hidden from ai`), `503` when the backend is not installed. | path-gated; none |
@@ -273,7 +273,7 @@ For a known image type, an extension in `path` that disagrees with it is replace
 | `POST /search/hybrid` | `{query, limit?, channel?, rerank?, agent?, vault?}` | `{hits: [{path, kind, score, excerpt}], mode, reason?}`. `400` when `query` is missing or blank; `409` when `vault` names a folder other than the one this app serves. | filtered; none |
 | `POST /docs/search` | `{query, limit?}` | `{hits: [{path, heading, snippet, score}], mode, reason?}`. `400` when `query` is missing or blank. | open; none |
 
-`snippetLimit` caps the snippets per note (default 20) and does not change `matchCount`.
+`snippetLimit` caps the snippets per file (default 20) and does not change `matchCount`. A snippet found in [handwriting](../vault/ink-text.md) has `ink: true`, and `page` when it is on a page of a drawing, PDF or image.
 Without `regex`, results are ranked in three tiers: full-text matches, then literal matches the index missed, then typo matches when `caseSensitive` is false.
 With `regex`, every note is scanned and results sort by match count.
 
@@ -289,7 +289,7 @@ The route reads `embeddings.enabled` from the vault's `.settings` on every call.
 
 Notes on the deny list are dropped before `k` is applied, so a hidden best match never takes a slot. An `around` note the deny list hides, or one that does not exist, returns `{hits: []}`. [Semantic search](../vault/semantic-search.md) covers what the feature does for a user.
 
-`POST /search/hybrid` is the route behind `bismuth search`. It blends the keyword ranking of the vault's notes with the meaning ranking of its notes, PDF pages, images and past chats into one list, and answers `200` for any query it serves, with keyword hits alone when the meaning side is missing. `limit` is the number of hits (default `10`; a value that is not a positive number falls back to it). `score` runs from 0 to 1 and the best hit is `1`. A hit carries `kind` (`note`, `pdf`, `image` or `chat`), an `excerpt` of at most 300 characters, and `page` for a PDF page; a chat hit has `path` `chat <session-id>` and also `session` and `date`.
+`POST /search/hybrid` is the route behind `bismuth search`. It blends the keyword ranking of the vault's notes with the meaning ranking of its notes, PDF pages, images and past chats into one list, and answers `200` for any query it serves, with keyword hits alone when the meaning side is missing. `limit` is the number of hits (default `10`; a value that is not a positive number falls back to it). `score` runs from 0 to 1 and the best hit is `1`. A hit carries `kind` (`note`, `pdf`, `image`, `drawing` or `chat`), an `excerpt` of at most 300 characters, and `page` for a page of a PDF or drawing; a chat hit has `path` `chat <session-id>` and also `session` and `date`.
 
 `mode` is `hybrid` when both rankings were fused and `keyword` when only the keyword ranking answered. A `keyword` answer carries a `reason`: `off` (`embeddings.enabled` is not `true`), `blend model missing`, or one of the `unavailable` values in the table above. `rerank: false` skips the reordering of the top hits by the reranking model; any other value follows the fitted blend, so the field cannot turn reranking on. Denied files are dropped before the two rankings are fused and before `limit` is applied. When the deny list hides notes, a chat [that holds something hidden](../vault/visibility.md#which-past-chats-can-an-agent-search) is left out of the hits, and where the hidden notes cannot be opened no chat is returned. [Semantic search](../vault/semantic-search.md) explains the blend.
 

@@ -136,6 +136,7 @@ The `BISMUTH_HOME` environment variable puts the home in another folder, and [in
 | `trusted-commands.json` | Approved `run:` status-bar commands per vault | Yes; each command asks for approval again |
 | `models/`, `cache/recall/` | The embedding, relevance and speech models and the memory vectors for recall | Yes; they download or recompute |
 | `cache/pdf-text/` | The text read from each vault PDF, one file per PDF in a folder per vault, so semantic search does not read every PDF again at boot | Yes; PDFs are read again |
+| `cache/ink-text/` | The text read from [ink drawn in Bismuth](../vault/ink-text.md), one file per vault | Yes; the ink is read again |
 | `cache/vault-vectors/`, `cache/chat-vectors/`, `cache/docs-vectors/` | The vectors [semantic search](../vault/semantic-search.md) ranks by, for notes, past chats and the docs | Yes; the text is embedded again |
 | `cache/summaries/` | The [note summaries](../vault/summary-layers.md), one file per vault | Costs AI turns: `bismuth summary build` writes them again |
 | `cache/cluster-names/` | The graph cluster names the AI wrote, one file per vault | Yes; naming them again costs an AI turn |

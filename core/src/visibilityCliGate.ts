@@ -280,6 +280,9 @@ const PATH_SCOPED_COMMANDS = new Set([
     // `transcribe` reads one image or PDF and writes its companion note; a hidden file or companion
     // reads as missing.
     'transcribe',
+    // `ink` reads one note, drawing, PDF or image and prints its handwriting; hidden, or with a hidden
+    // companion or ink file, it reads as missing.
+    'ink',
     // `transcript set` writes one page's text into one image's or PDF's companion note.
     'transcript',
     // `button` reads one note's ```button fences and presses a prompt button in it.

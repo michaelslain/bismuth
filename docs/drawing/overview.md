@@ -62,6 +62,10 @@ When another window or another program saves the same sidecar while you draw, th
 
 A sidecar created by drawing in place holds strokes on blank paper, without a copy of the image or PDF page. A headless export of that sidecar therefore renders your ink on a blank page.
 
+## Search what you wrote by hand
+
+Handwriting in a drawing, or on an image or PDF, is read into text. Search finds it and opens the page it is on: [search and ask about your handwriting](../vault/ink-text.md).
+
 ## Highlight, bookmark and add a margin on a PDF
 
 A PDF's preview toolbar adds three more tools. Highlights are saved inside the PDF itself; bookmarks and the scratch strip are saved in the same `<file>.draw` sidecar as ink. The tools stay disabled until the sidecar has loaded.

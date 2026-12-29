@@ -135,12 +135,14 @@ async function runHelper(file: string, extra: string[], opts: { pages?: number[]
     }
 }
 
-/** Recognise `file` (image or pdf, absolute path). `pages` limits a pdf to those 1-based pages. */
+/** Recognise `file` (image or pdf, absolute path). `pages` limits a pdf to those 1-based pages. `inkSure` is for a
+ *  picture of pen strokes alone: it is read in this machine's languages, and in a guessed one only where those read
+ *  nothing and the guess is surer than that. */
 export async function recognizePages(
     file: string,
-    opts: { pages?: number[]; timeoutMs?: number } = {},
+    opts: { pages?: number[]; timeoutMs?: number; inkSure?: number } = {},
 ): Promise<RecognizedPage[]> {
-    const parsed = await runHelper(file, [], opts)
+    const parsed = await runHelper(file, opts.inkSure === undefined ? [] : ['--ink', String(opts.inkSure)], opts)
     const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
     return (parsed as { page?: unknown; text?: unknown; confidence?: unknown; lines?: unknown }[])
         .filter(p => typeof p?.page === 'number' && typeof p?.text === 'string')

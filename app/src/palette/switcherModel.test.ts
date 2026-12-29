@@ -21,6 +21,11 @@ const hits = (query: string, ...paths: string[]): ContentHits => ({
 })
 
 describe('visibleContent — freshness + dedupe for the unified list', () => {
+    test('a file whose name matches keeps its row for a match in handwriting', () => {
+        const ink = { path: 'plan.pdf', matchCount: 1, snippets: [{ line: 1, before: '', match: 'plan', after: '', ink: true as const, page: 14 }] }
+        expect(visibleContent({ query: 'plan', results: [ink] }, 'plan', ['plan.pdf'])).toEqual([ink])
+    })
+
     it('returns nothing when no content search has run yet', () => {
         expect(visibleContent(null, 'apples', [])).toEqual([])
     })

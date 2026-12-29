@@ -18,6 +18,7 @@ import {
     type ColumnEdges,
 } from '../../../../core/src/drawing/noteInk'
 import { INK_LOGICAL_W } from '../../../../core/src/drawing/model'
+import { penStrokes } from '../../../../core/src/drawing/inkPages'
 import { drawnColumns, measured, propertiesOf, type DrawnColumn } from '../columnHost'
 import { columnsAsWords, columnsIn } from '../columnsDoc'
 import { isShown } from '../showPart'
@@ -355,4 +356,28 @@ export function computeSeams(cg: ContentGeom | null): Seam[] {
         }
     }
     return ascending
+}
+
+/** The place in the text that the handwriting of the fence on line `fence` starts beside: where to go for it, since
+ *  the fence itself is folded away and its block can be longer than the screen. Ink beside no text gives the line
+ *  above its fence. Null when the note has no line `fence`. */
+export function placeBesideInk(v: EditorView, fence: number): number | null {
+    const { doc } = v.state
+    if (fence > doc.lines) return null
+    const block = ownInk(doc).find(b => b.fromLine === fence)
+    const strokes = penStrokes(block?.strokes ?? [])
+    if (!block || block.standalone || block.attachedToLine === null || !strokes.length)
+        return doc.line(Math.max(1, fence - 1)).from
+    const last = doc.line(block.attachedToLine)
+    const top = v.lineBlockAt(doc.line(runBounds(v, ownInk(doc)).firstLine(last.number)).from).top
+    let inkTop = Infinity
+    for (const s of strokes) for (let i = 1; i < s.pts.length; i += 3) inkTop = Math.min(inkTop, s.pts[i]!)
+    const y = top + Math.max(0, inkTop)
+    const beside = v.lineBlockAtHeight(y)
+    const line = doc.lineAt(beside.from)
+    if (line.number > last.number) return last.from
+    // a table is one block over many lines, with no place inside it to go to
+    if (beside.to > line.to || !beside.height) return line.from
+    // one long line wraps over many rows, evenly enough to find the row by its height
+    return line.from + Math.floor(Math.min(1, Math.max(0, (y - beside.top) / beside.height)) * line.length)
 }

@@ -251,7 +251,7 @@ The gate classifies every command by name into four tiers, and a command nobody 
 | Tier | Commands | Agent behaviour |
 |---|---|---|
 | Always safe | `backends` `doctor` `errors` `docs` `install` `uninstall` `app` `daemon` (except `changes` and `undo`) `agent-graph` `folder-icon` `backup` `page` `memory`, most of `settings`, `checkpoint advance` and `checkpoint ref` | Runs. None can return a note body; `errors` leaves out the text that could quote one, `page` leaves out a page that is hidden, and `page` and `daemon` are refused where a link leads their files to hidden notes. |
-| Path-scoped | `read` `write` `move` `delete` `restore` `mkdir` `prop` (except `prop check`) `render` `plot` `ocr` `highlights` `pdf` `book` `transcribe` `transcript` `button` `import anki` | Runs unless an argument names a restricted path. |
+| Path-scoped | `read` `write` `move` `delete` `restore` `mkdir` `prop` (except `prop check`) `render` `plot` `ocr` `highlights` `ink` `pdf` `book` `transcribe` `transcript` `button` `import anki` | Runs unless an argument names a restricted path. |
 | Filtered | `tree` `templates` `graph` `search` `history` `map` `replace` `rows` `row` `base` `task` `card` `calendar` `gcal` `relay` `note` `daily` `jot` `brain` `comment` `clip` `links` `find` `ask` `summary show` `checkpoint diff` `prop check` `daemon changes` `daemon undo` | Runs with hidden notes left out; an explicit restricted path is still refused. |
 | Refused when the vault restricts anything | `api` `serve` `export` `chat` `update` `checkpoint` (other than `diff`, `advance`, `ref`) `folder-visibility` `settings set` `settings unset` `settings status-bar` `summary build`, and anything unclassified | Refused. |
 
@@ -539,7 +539,7 @@ A per-backend lock is useless beside an open window. These surfaces leak on ever
 - The token files.
   `~/.bismuth/run/<vault>.json` holds the token of one running core at mode `0600`, which does not stop an agent running as the same user.
   `buildSandboxDenyPaths` adds the whole `run` folder, in both its spellings, to every channel's read-deny list, so the files of other open vaults are covered too.
-  It also adds the other stores under `~/.bismuth` that hold text of a vault: `cache/summaries`, `cache/pdf-text`, `cache/vault-vectors`, `cache/chat-vectors`, `cache/recall`, `cache/cluster-names`, `layout-cache`, `gcal`, `doctor-backups`, `moves`, `outside-writes.json` and the daemon's `definition-notes` and `started-processes` (`machineDenyPaths`). The vector stores key their entries by a note's path or a memory's name, and cluster names are written from note titles.
+  It also adds the other stores under `~/.bismuth` that hold text of a vault: `cache/summaries`, `cache/pdf-text`, `cache/ink-text`, `cache/vault-vectors`, `cache/chat-vectors`, `cache/recall`, `cache/cluster-names`, `layout-cache`, `gcal`, `doctor-backups`, `moves`, `outside-writes.json` and the daemon's `definition-notes` and `started-processes` (`machineDenyPaths`). The vector stores key their entries by a note's path or a memory's name, and cluster names are written from note titles.
   The CLI takes a folder it cannot open for an empty one: file commands work as usual, and a command that needs the app reports that it could not reach one.
 - The `bismuth` CLI as a subprocess.
   The gate in `core/src/visibilityCliGate.ts` is hooked at the CLI's single dispatch point (`cli/src/index.ts`) and at the MCP server (`mcp/src/cli.ts`).

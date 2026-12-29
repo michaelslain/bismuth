@@ -36,6 +36,7 @@ import { invalidateBrain } from '../brain'
 import { invalidateRecallDenyPlans } from '../memoryRecall'
 import { syncVaultEmbeddings } from '../vaultEmbed'
 import { syncImageDescriptions } from '../imageDescribe'
+import { followInkSetting, syncInkText } from '../inkRead'
 import { migrateDaemonState } from '../daemon'
 import type { RouteContext } from '../routes/context'
 import { isDaemonRuntimeNoise } from './daemonNoise'
@@ -254,6 +255,7 @@ export function createInvalidation(deps: InvalidationDeps) {
                 cfg.vault,
                 changed.length > 0 ? changed : undefined,
             )
+        if (vaultTouched) void syncInkText(cfg.vault, changed.length > 0 ? changed : undefined)
         if (vaultTouched) {
             // The search index covers note bodies (and basenames/headings/tags), so even a content-only edit
             // that's dirty to neither graph nor tree changes search results. When we know exactly which paths
@@ -320,6 +322,7 @@ export function createInvalidation(deps: InvalidationDeps) {
                         deps.setAppConfig(c)
                         // `app.openAtLogin` may have changed: register or unregister the app.
                         void syncOpenAtLogin(c)
+                        void followInkSetting(cfg.vault).catch(() => {})
                         // Enabling the daemon for this vault triggers the one-time copy-only migration of
                         // any legacy ~/.claude-bot brain into <vault>/.daemon (machine-marker-gated).
                         if (c.daemon?.enabled) migrateDaemonState(cfg.vault)

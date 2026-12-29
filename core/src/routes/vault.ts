@@ -60,7 +60,7 @@ import {
     type DenyEntry,
     type Visibility,
 } from '../visibility'
-import { filterByPath, folderRestricted } from '../visibilityFilter'
+import { filterDocuments, folderRestricted } from '../visibilityFilter'
 import { normalizeVaultRel } from '../writeGate'
 import { visibleRows } from '../bases/source'
 import { hiddenInFeed, underDenyList } from '../server/denyMemo'
@@ -726,7 +726,7 @@ export default function vaultRoutes(
                 })
                 const denyEntries = await denyEntriesAfterRead(req)
                 return Response.json(
-                    filterByPath(results, denyEntries, r => r.path),
+                    filterDocuments(results, denyEntries, r => r.path),
                 )
             } catch (e) {
                 // Invalid regex etc. — surface as a 400 so the UI shows it inline.
@@ -804,7 +804,7 @@ export default function vaultRoutes(
                 const results = await promptSearch(cfg.vault, query)
                 const denyEntries = await denyEntriesAfterRead(req)
                 return Response.json(
-                    filterByPath(results, denyEntries, r => r.path),
+                    filterDocuments(results, denyEntries, r => r.path),
                 )
             } catch (e) {
                 const status = e instanceof AppError ? e.statusCode : 500

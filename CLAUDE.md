@@ -257,6 +257,7 @@ They override framework habits, and most violations compile, render and pass tes
 | merging a newer version of a PDF into the vault's copy (`merge a new version` in the page sorter, `bismuth pdf merge`, the algorithm and ai methods, `pdfMerge` settings) | `docs/vault/pdf-merge.md` |
 | book bases and the PDF/image reader (pages, markdown text and side by side, scrolled or flipped, locating a passage on its page, highlights, bookmarks, the page sorter, dark pages), reading one image, PDF or epub as a book (an epub's chapters are its pages), `bismuth book` | `docs/bases/views/book.md` |
 | transcribing an image, scan or PDF into its note, math as LaTeX (`bismuth transcribe`, on-device, marker and ai engines, the background job with per-page progress, cancel and the mid-run math question, the `transcription` settings, transcript marks), installing Marker (`bismuth transcribe setup`) | `docs/vault/transcription.md` |
+| the text of ink drawn in Bismuth (search, ask, opening a hit at its page), `bismuth ink` | `docs/vault/ink-text.md` |
 | ` ```button ` fences in notes and chat replies, `bismuth button`, `.daemon/buttons/` | `docs/editor/buttons.md` |
 | saving a web page as a note (**Save web page…** in the palette, `bismuth clip <url>`), the `clip` setting | `docs/vault/web-clips.md` |
 | comments in notes (`%%…%%`, `==words==%%…%%`), the margin cards, what chat turns carry of them, `bismuth comment` | `docs/editor/comments.md` |

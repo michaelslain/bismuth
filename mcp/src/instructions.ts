@@ -49,8 +49,8 @@ export const SERVER_INSTRUCTIONS =
     '(creates the companion if needed) — NEVER create a separate <name>.md that just embeds the ' +
     'file (e.g. `![[paper.pdf]]`) to hold tags; that makes a duplicate note, not a companion. ' +
     'See vault/frontmatter.md for more. Asked about what the user highlighted or marked in a PDF, ' +
-    'image or epub: run `bismuth highlights <file.pdf>` (epubs by chapter); a PDF holds its highlights as standard annotations; ink lives in ' +
-    '<file>.<ext>.draw. Asked what is hidden or off-limits to AI: run `bismuth ' +
+    'image or epub: run `bismuth highlights <file.pdf>` (epubs by chapter); a PDF holds its highlights as standard annotations. ' +
+    'Handwriting (notes, drawings, `<file>.<ext>.draw`): `bismuth ink <file>`. Asked what is hidden or off-limits to AI: run `bismuth ' +
     'settings deny-list`, never grep; an agent gets only a count by design, so give it and have ' +
     'the user run it for paths (vault/visibility.md). If Bismuth misbehaves after an update (missing CLI, stale MCP, ' +
     'daemon not running), run `bismuth doctor` first. ' +

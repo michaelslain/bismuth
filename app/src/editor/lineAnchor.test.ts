@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { clampLineAnchor, lineAnchorLabel, parseLineAnchor } from './lineAnchor'
+import { clampLineAnchor, inkAnchor, lineAnchorLabel, parseInkAnchor, parseLineAnchor } from './lineAnchor'
 
 describe('parseLineAnchor', () => {
     test('one line', () => {
@@ -28,4 +28,10 @@ test('lineAnchorLabel', () => {
 test('clampLineAnchor', () => {
     expect(clampLineAnchor({ from: 3, to: 40 }, 10)).toEqual({ from: 3, to: 10 })
     expect(clampLineAnchor({ from: 11, to: 12 }, 10)).toBeNull()
+})
+
+test('an ink anchor names its fence, and no other anchor is taken for one', () => {
+    expect(parseInkAnchor(inkAnchor(32))).toBe(32)
+    expect(parseLineAnchor(inkAnchor(32))).toBeNull()
+    for (const a of ['L12', 'Ink', '~ink', '~inkwell', '^ink3', '~ink0']) expect(parseInkAnchor(a)).toBeNull()
 })

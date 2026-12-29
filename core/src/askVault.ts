@@ -16,6 +16,9 @@ import { toPosix } from './posixPath'
 import { runHeadlessTurn } from './chatProviders/headlessTurn'
 import { locateQuote } from './searchPrompt'
 import { MAX_FIND_TEXT } from './findAi'
+import { inkFileOf } from './drawing/inkPages'
+import { companionPathFor } from './fileKinds'
+import { inkPageTexts, noteWithInk } from './inkText'
 import { contentHash, lineAt, loadSummaries, replyPathKey } from './noteSummaryStore'
 import type { TurnHold } from './agentBackends/confinement'
 import { loadShownMemory } from './shownMemory'
@@ -80,7 +83,7 @@ export function buildAskVaultPrompt(question: string, docs: SentDoc[]): string {
         "A person asked a question about their vault that may span many notes or a stretch of time. Below are documents from it, top layer first:",
         '- digest: a day, week or month summary written from their notes and chats; it links down to the notes it names.',
         '- memory: a fact an assistant kept about them, linked to its source.',
-        '- note: one of their notes, with its one-line summary; some are given as the summary alone.',
+        '- note: one of their notes, with its one-line summary; some are given as the summary alone. The line under a ```draw fence is what they wrote there by hand; a drawing, PDF or image is given as the handwriting on it, one line per page.',
         'Answer from these documents alone, in plain text (no markdown headings), as long as the question needs and no longer. Gather across all of them: an aggregate question ("what have I…", "every time…", "how often…") wants every relevant document counted, not the first.',
         "If they do not say, answer that the vault doesn't say.",
         `Then give at most ${MAX_ASK_SOURCES} passages the answer rests on, best first, each {"path": "<the document path exactly as given>", "quote": "<a phrase copied EXACTLY from that document's text, character for character, never more than one line>"}. Quote only documents whose text is given.`,
@@ -226,7 +229,7 @@ export async function askVault(
 
 /** Every document `ask` sends, top layer first: the memory layer (digests, then matching memory
  *  notes; each as its file's text so a cited line is the file's line), the search hits (a PDF or
- *  image hit by its companion note), then the vault notes the memory layer links to. Each carries
+ *  image hit by its companion note and by the ink on it, a drawing by its ink), then the vault notes the memory layer links to. Each carries
  *  its stored summary. `allowed` is the caller's visibility gate; a note it refuses is never read. */
 export async function gatherAskDocs(o: {
     vault: string
@@ -249,7 +252,12 @@ export async function gatherAskDocs(o: {
     const vaultPaths = (await summaryPaths(o.vault).catch(() => [] as string[])).filter(o.allowed)
     const docs: AskDoc[] = []
     const seen = new Set<string>()
-    const push = async (path: string, layer: AskLayer, read: () => Promise<string> | string | null = () => readNote(o.vault, path)) => {
+    const push = async (
+        path: string,
+        layer: AskLayer,
+        read: () => Promise<string | null> | string | null = () => readNote(o.vault, path),
+        shownAs: (text: string) => Promise<string> | string = async text => (await noteWithInk(o.vault, text)).text,
+    ) => {
         if (seen.has(path) || !o.allowed(path)) return
         seen.add(path)
         try {
@@ -257,7 +265,7 @@ export async function gatherAskDocs(o: {
             if (text === null) return
             const stored = summaries.get(path)
             const summary = o.currentSummariesOnly && stored?.hash !== contentHash(text) ? undefined : stored?.summary
-            docs.push({ path, layer, text, ...(summary ? { summary } : {}) })
+            docs.push({ path, layer, text: await shownAs(text), ...(summary ? { summary } : {}) })
         } catch {
             // a note gone since the index saw it
         }
@@ -275,11 +283,18 @@ export async function gatherAskDocs(o: {
             matches,
         })
         for (const { note, layer: l } of layer) {
-            await push(toPosix(relative(o.vault, mem.memoryNotePath(note.name, o.memoryDir))), l, () => shown.textOf(note))
+            await push(toPosix(relative(o.vault, mem.memoryNotePath(note.name, o.memoryDir))), l, () => shown.textOf(note), text => text)
             linked.push(...resolveLinkedNotes(note.backlinks, vaultPaths))
         }
     }
+    // ink stands in a document of pages one page to a line, so a cited line names the page
+    const pageInk = async (doc: string) => {
+        const pages = await inkPageTexts(o.vault, doc)
+        return pages.length ? pages.map(t => t.replace(/\s+/g, ' ')).join('\n') : null
+    }
     for (const h of o.hits) {
+        const ink = inkFileOf(h)
+        if (ink && [companionPathFor(h), ink].every(o.allowed)) await push(h, 'note', () => pageInk(h), text => text)
         const path = h.endsWith('.md') ? h : `${h}.md`
         if (o.allowed(path) && (path === h || existsSync(join(o.vault, path)))) await push(path, 'note')
     }

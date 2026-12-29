@@ -32,7 +32,8 @@ import { claudeSdkSpawnOption, claudeSpawnEnv, whichClaude } from './claudeWhich
 import { AppError } from './error'
 import { charBudget, localEngine, textBudget, turnOn, type AiDeps, type AiEngine, type TextBudget } from './aiTurn'
 import { readDeniedIn } from './readDenied'
-import { rankCandidates } from './search'
+import { markInk, rankCandidates } from './search'
+import { isDeniedDocument } from './visibilityFilter'
 import type { MatchSnippet, SearchResult } from './search'
 import { buildDenyPaths, type DenyEntry } from './visibility'
 
@@ -689,7 +690,7 @@ async function visibleCandidates(root: string, question: string) {
         throw new AppError('FORBIDDEN', 'cannot tell what is hidden from ai, so ai cannot search these notes', 403)
     }
     const ranked = await rankCandidates(root, question, MAX_CANDIDATES + deny.length)
-    return ranked.filter(c => !readDeniedIn(root, deny, c.path)).slice(0, MAX_CANDIDATES)
+    return ranked.filter(c => !readDeniedIn(root, deny, c.path) && !isDeniedDocument(deny, c.path)).slice(0, MAX_CANDIDATES)
 }
 
 /**
@@ -740,9 +741,10 @@ export async function promptSearch(
     // No schema holds a local model to the shape: an answer in another one is a failure, not "nothing found".
     if (engine && !coerceResults(tolerantJsonParse(out.resultText ?? '')))
         throw new AppError('AI_UNREADABLE', `${engine.local?.model ?? 'your local model'} did not give a usable answer`, 502)
+    const inkLines = new Map(cands.map(c => [c.path, c.inkLines]))
     return validateResults(
         parseModelOutput(out.structured, out.resultText),
         bodiesByPath,
         q,
-    )
+    ).map(r => ({ ...r, snippets: r.snippets.map(s => markInk(s, r.path, inkLines.get(r.path))) }))
 }

@@ -56,6 +56,7 @@ bun run build:app
 - [Rewrite a PDF's pages](vault/pdf-pages.md) — reorder, delete and add pages (images, other PDFs, blanks) with highlights, ink and transcript following each page, with `bismuth pdf pages`
 - [Merge a newer version of a PDF](vault/pdf-merge.md) — take a newer scan of a PDF page by page, adding its new pages and keeping highlights, ink and text on the pages you had, with `bismuth pdf merge`
 - [OCR for PDFs](vault/ocr.md) — make a scanned PDF's text selectable, with `bismuth ocr`
+- [Search and ask about your handwriting](vault/ink-text.md) — the ink drawn on notes, drawings, PDFs and images as text for search, chat and the daemon, with `bismuth ink`
 - [Transcribe pages and handwritten scans](vault/transcription.md) — turn a book's page images, handwritten scans and scanned PDFs into text in their companion notes, with math as LaTeX, with `bismuth transcribe`
 - [Save web pages](vault/web-clips.md) — save a link as a clean note from the command palette or with `bismuth clip`
 - [Wikilinks and tags](vault/wikilinks-tags.md) — `[[links]]` matched by file name, `#tags`, and how each resolves

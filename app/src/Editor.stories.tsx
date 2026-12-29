@@ -15,6 +15,7 @@
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { setPendingAnchor } from './pendingAnchor'
+import { inkAnchor } from './editor/lineAnchor'
 import { EditorView } from '@codemirror/view'
 import { forEachDiagnostic } from '@codemirror/lint'
 import { openSearchPanel } from '@codemirror/search'
@@ -4576,6 +4577,86 @@ export const TablesFootnotesAndCode: Story = {
         // Back to a caret on the heading: the table is drawn again, ready to try by hand.
         view.dispatch({ selection: { anchor: 0 } })
         await waitFor(() => expect(canvasElement.querySelector('table')).not.toBeNull())
+    },
+}
+
+const INK_LINE = 40
+const DEEP_LINES = Array.from({ length: 70 }, (_, i) => `Line ${i + 1} of one long paragraph.`)
+
+/** `text` with a pen stroke `y` down from its top, opened as a search hit on that ink opens it. */
+const openAtInk = (name: string, text: string, y: number) => {
+    const lines = text.split('\n').length
+    const stroke: Stroke = { t: 'pen', c: 'fg', w: 5, pts: [380, y, 200, 480, y + 14, 200, 580, y, 200] }
+    // A highlight at the top is not the handwriting that was found.
+    const mark: Stroke = { t: 'hl', c: '#ffd54a', w: 14, pts: [10, 12, 128, 160, 12, 128] }
+    const inked = insertDrawBlock(text, lines, [mark, stroke])
+    setTransport(fakeTransport({ files: { [name]: inked } }))
+    setPendingAnchor(name, inkAnchor(lines + 1))
+    return (
+        <div style={{ height: STORY_H, width: '100%' }}>
+            <Editor
+                path={name}
+                initialText={inked}
+                onSaved={noop}
+                noteNames={() => NOTE_NAMES}
+                memoryNames={() => MEMORY_NAMES}
+                tagNames={() => TAG_NAMES}
+            />
+        </div>
+    )
+}
+
+/** Whether the pen stroke, not only the text beside it, is on the screen. */
+const penOnScreen = (root: HTMLElement) =>
+    [...root.querySelectorAll('canvas')].some(c => {
+        const ctx = c.getContext('2d')
+        if (!ctx || !c.width || !c.height) return false
+        const { data } = ctx.getImageData(c.width / 4, 0, c.width / 2, c.height)
+        for (let i = 3; i < data.length; i += 4) if (data[i]! > 200) return true
+        return false
+    })
+
+/** A search hit on ink deep in a block longer than the screen opens the note at the ink, not at the block's end,
+ *  where its fence is. The ink is a stroke drawn 40 lines down. */
+export const OpensAtFoundInk: Story = {
+    render: () => openAtInk('Deep ink.md', DEEP_LINES.join('\n'), INK_LINE * 24),
+    play: async ({ canvasElement }) => {
+        await waitFor(() => {
+            const view = viewOf(canvasElement)
+            const at = view.state.selection.main.from
+            expect(view.state.doc.lineAt(at).number).toBeGreaterThan(INK_LINE - 15)
+            expect(view.state.doc.lineAt(at).number).toBeLessThan(INK_LINE + 15)
+            const line = view.coordsAtPos(at)!
+            const pane = scrollerOf(canvasElement).getBoundingClientRect()
+            expect(line.top).toBeGreaterThan(pane.top)
+            expect(line.bottom).toBeLessThan(pane.bottom)
+            expect(penOnScreen(canvasElement)).toBe(true)
+        })
+    },
+}
+
+/** The same in a paragraph typed as one line, which wraps over many rows: the row beside the ink is shown. */
+export const OpensAtFoundInkInOneLongLine: Story = {
+    render: () => openAtInk('Long line.md', DEEP_LINES.concat(DEEP_LINES).concat(DEEP_LINES).join(' '), 1000),
+    play: async ({ canvasElement }) => {
+        await waitFor(() => {
+            expect(scrollerOf(canvasElement).scrollTop).toBeGreaterThan(300)
+            expect(penOnScreen(canvasElement)).toBe(true)
+        })
+    },
+}
+
+/** Ink beside a table below the first screen: the table is shown as a table, not as its source. */
+export const OpensAtFoundInkBesideATable: Story = {
+    render: () => {
+        const rows = Array.from({ length: 12 }, (_, i) => `| ${i + 1} | row |`)
+        return openAtInk('Table.md', [...DEEP_LINES, '', '| n | what |', '|---|---|', ...rows].join('\n'), 200)
+    },
+    play: async ({ canvasElement }) => {
+        await waitFor(() => {
+            expect(canvasElement.querySelector('table')).not.toBeNull()
+            expect(penOnScreen(canvasElement)).toBe(true)
+        })
     },
 }
 

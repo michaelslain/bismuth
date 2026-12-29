@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { inkToPngs } from '../src/drawing/inkRaster'
 import { findVisionHelper, recognizeLines, recognizePages, renderPages, resetVisionHelperCache } from '../src/visionOcr'
 import { tempDir } from './helpers'
 
@@ -109,6 +110,30 @@ function fakeHelper(json: string): string {
     return path
 }
 
+/** Three ticks down a page: too little to tell a language by. */
+const TICKS = [0, 1, 2].map(row => ({
+    t: 'pen' as const,
+    c: 'fg',
+    w: 2,
+    pts: [40, 50 + row * 60, 255, 46, 58 + row * 60, 255, 62, 40 + row * 60, 255],
+}))
+
+describe.skipIf(!hasSwift)('ink', () => {
+    test('ticks are not taken for words of a language this mac is not set to', async () => {
+        const file = join(tempDir('vision-ink-'), 'ticks.png')
+        writeFileSync(file, inkToPngs(TICKS)[0]!)
+        const [page] = await recognizePages(file, { inkSure: 0.5, timeoutMs: 60_000 })
+        expect(page!.text).not.toMatch(/[^\p{ASCII}]/u)
+    }, 60_000)
+
+    test('a written line is read, with its lines and confidence', async () => {
+        const [page] = await recognizePages(fixture, { inkSure: 0.5, timeoutMs: 60_000 })
+        expect(page!.text.toLowerCase()).toContain('milk')
+        expect(page!.lines?.length).toBeGreaterThan(0)
+        expect(page!.confidence).toBeGreaterThan(0.5)
+    }, 60_000)
+})
+
 describe('visionOcr with a stand-in helper', () => {
     const savedPath = process.env.PATH
     afterEach(() => {
@@ -123,6 +148,16 @@ describe('visionOcr with a stand-in helper', () => {
         const out = await recognizePages('/x/y.png')
         expect(out).toEqual([{ page: 1, text: 'a', confidence: 0.8 }, { page: 2, text: 'b' }])
         expect('confidence' in out[1]).toBe(false)
+    })
+
+    test('only ink is asked for as ink', async () => {
+        const path = join(tempDir('vision-args-'), 'helper.sh')
+        writeFileSync(path, '#!/bin/sh\necho "[{\\"page\\":1,\\"text\\":\\"$*\\"}]"\n')
+        chmodSync(path, 0o755)
+        process.env.BISMUTH_VISION_PATH = path
+        resetVisionHelperCache()
+        expect((await recognizePages('/x.png', { inkSure: 0.5 }))[0]!.text).toBe('/x.png --ink 0.5')
+        expect((await recognizePages('/x.png'))[0]!.text).toBe('/x.png')
     })
 
     test('each line carries its confidence and misspelled count in text order', async () => {

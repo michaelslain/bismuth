@@ -8,14 +8,15 @@ import { binaryForCompanion, isEpubPath, isImagePath, isPdfPath } from './fileKi
 import { buildDenyPaths } from './visibility'
 import type { DenyEntry } from './visibility'
 import type { RequestChannel } from './ownerToken'
-import { filterByPath } from './visibilityFilter'
+import { filterDocuments } from './visibilityFilter'
+import { isDrawPath, isInkedByPage } from './drawing/inkPages'
 import { rankCandidates } from './search'
 import { readEmbeddingsEnabledSync } from './embeddingsSetting'
 import { loadFusionModel, type FusionModel } from './sourceGate'
 
 export type HybridHit = {
     path: string
-    kind: 'note' | 'pdf' | 'image' | 'chat'
+    kind: 'note' | 'pdf' | 'image' | 'drawing' | 'chat'
     score: number
     excerpt: string
     page?: number
@@ -69,7 +70,7 @@ export function fuseRanks<T>(
 }
 
 const kindOf = (path: string): HybridHit['kind'] =>
-    isPdfPath(path) ? 'pdf' : isImagePath(path) ? 'image' : 'note'
+    isPdfPath(path) ? 'pdf' : isImagePath(path) ? 'image' : isDrawPath(path) ? 'drawing' : 'note'
 
 /** The file a keyword hit names: a companion `x.pdf.md` stands for its binary, as on the meaning
  *  side, so one document is one hit. A companion whose PDF or image is gone is an ordinary note. */
@@ -84,25 +85,35 @@ const clip = (s: string) => {
 }
 
 /** The first line holding any query word, else the first non-empty line. */
-function keywordExcerpt(body: string, query: string): string {
+function keywordExcerpt(body: string, query: string): { excerpt: string; line: number } {
     const words = query.toLowerCase().split(/\s+/).filter(w => w.length > 1)
-    const lines = body.split('\n').map(l => l.trim()).filter(Boolean)
-    const hit = lines.find(l => {
+    const lines = body.split('\n')
+    const hit = lines.findIndex(l => {
         const low = l.toLowerCase()
         return words.some(w => low.includes(w))
     })
-    return clip(hit ?? lines[0] ?? '')
+    const at = Math.max(0, hit >= 0 ? hit : lines.findIndex(l => l.trim()))
+    return { excerpt: clip(lines[at] ?? ''), line: at + 1 }
 }
 
 const keyOf = (h: HybridHit) => `${h.kind}:${h.path}`
 
 async function keywordHits(vault: string, query: string, deny: DenyEntry[]): Promise<HybridHit[]> {
     const ranked = await rankCandidates(vault, query, POOL + deny.length)
-    const docs = filterByPath(ranked, deny, r => r.path).map(r => ({ path: documentOf(vault, r.path), body: r.body }))
-    // Both names are checked: hiding either the companion or its binary hides the document.
-    return filterByPath(docs, deny, d => d.path)
+    const seen = new Set<string>()
+    return filterDocuments(ranked, deny, r => r.path)
+        .flatMap((r): HybridHit[] => {
+            // a file's ink and its companion note rank apart, and the better one speaks for the file
+            const path = documentOf(vault, r.path)
+            if (seen.has(path)) return []
+            seen.add(path)
+            const { excerpt, line } = keywordExcerpt(r.body, query)
+            const hit: HybridHit = { path, kind: kindOf(path), score: 0, excerpt }
+            // the index holds ink one line per page
+            if (isInkedByPage(r.path) && !isImagePath(r.path)) hit.page = line
+            return [hit]
+        })
         .slice(0, POOL)
-        .map(d => ({ path: d.path, kind: kindOf(d.path), score: 0, excerpt: keywordExcerpt(d.body, query) }))
 }
 
 /** Fused scores scaled so the best hit is 1. */
@@ -122,7 +133,7 @@ async function meaningHits(vault: string, query: string, opts: HybridOpts): Prom
         import('./chatEmbed').then(m => m.chatSemanticSearch(vault, query, { ...base, channel: opts.channel })),
     ])
     if (isSemanticUnavailable(files)) return { unavailable: files.unavailable }
-    const fileHits: HybridHit[] = filterByPath(files, opts.deny, h => h.path).map(h => {
+    const fileHits: HybridHit[] = filterDocuments(files, opts.deny, h => h.path).map(h => {
         const hit: HybridHit = { path: h.path, kind: h.kind ?? 'note', score: h.score, excerpt: h.excerpt }
         if (h.page !== undefined) hit.page = h.page
         return hit

@@ -65,13 +65,15 @@ import {
     type ContentHits,
 } from './switcherModel'
 import type { SearchResult } from '../searchOpts'
+import { placeOf, type SearchPlace } from '../searchPlace'
 import { plural } from '../plural'
 import AsciiCellEdges from '../ui/ascii/AsciiCellEdges'
 import switcherStyles from './SwitcherBar.module.css'
 
 type Props = {
     onClose: () => void
-    openFile: (path: string) => void
+    /** `place` is where a match in handwriting stands. */
+    openFile: (path: string, place?: SearchPlace) => void
     // The visible result set's file paths — App maps them to graph node ids and lights up every
     // matching note in the backdrop graph. Fires on every change and on close (empty). Empty
     // while the query is blank (don't flood the graph with all frecent files before the user
@@ -155,6 +157,8 @@ export function SwitcherBar(props: Props) {
     // Every deduped content match for the current query, uncapped — the count for the section
     // header and the full set `onResultsChange` reports so the backdrop graph lights up every
     // matching note, not just the rendered page.
+    const hasInk = () => contentAll().some(r => r.snippets.some(s => s.ink))
+    const contentHeading = () => (hasInk() ? 'in note text and handwriting' : 'in note text')
     const contentAll = createMemo<SearchResult[]>(() =>
         visibleContent(
             contentHits(),
@@ -193,8 +197,8 @@ export function SwitcherBar(props: Props) {
     // predicate no longer requires).
     const offerAi = createMemo(() => shouldOfferAiEscalation(query(), navCount()))
 
-    const openPath = (path: string) => {
-        props.openFile(path)
+    const openPath = (path: string, place?: SearchPlace) => {
+        props.openFile(path, place)
         props.onClose()
     }
 
@@ -210,7 +214,7 @@ export function SwitcherBar(props: Props) {
             const r = aiState().results[i]
             if (r) {
                 recordUse(fileKey(r.path))
-                openPath(r.path)
+                openPath(r.path, placeOf(r.snippets[0]))
             }
             return
         }
@@ -223,7 +227,7 @@ export function SwitcherBar(props: Props) {
         const c = contentRows()[i - files.length]
         if (c) {
             recordUse(fileKey(c.path))
-            openPath(c.path)
+            openPath(c.path, placeOf(c.snippets[0]))
         }
     }
 
@@ -433,9 +437,9 @@ export function SwitcherBar(props: Props) {
                             inherit
                             class={switcherStyles['switcher-section']}
                         >
-                            {`in note text // ${plural(contentAll().length, 'note')}`}
+                            {`${contentHeading()} // ${plural(contentAll().length, hasInk() ? 'file' : 'note')}`}
                         </Text>
-                        <div role="listbox" aria-label="in note text">
+                        <div role="listbox" aria-label={contentHeading()}>
                             <SearchResultRows
                                 results={contentRows()}
                                 onOpen={openPath}

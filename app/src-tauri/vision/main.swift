@@ -1,6 +1,6 @@
 // bismuth-vision: on-device text recognition for notebook pages.
 //
-//   bismuth-vision <file.png|jpg|heic|pdf> [--pages 1,3] [--lines] [--render <dir>]
+//   bismuth-vision <file.png|jpg|heic|pdf> [--pages 1,3] [--lines] [--ink <sure>] [--render <dir>]
 //
 // Prints one JSON array on stdout, `[{"page":1,"text":"...","confidence":0.92,"lines":[...]}]`, pages in ascending
 // order. confidence is the mean over the page's lines of Vision's confidence (0..1) and is absent
@@ -10,6 +10,9 @@
 // VNRecognizeTextRequest (.accurate). Lines come out top to bottom, joined with newlines.
 // Each entry also carries `lines: [{text,confidence,misspelled,x,y,w,h}]`, one per recognised line in the
 // same order as the text, boxes as fractions of the page (0..1) with the origin at the top left.
+// With --ink <sure> the picture is strokes alone: it is read in the languages this Mac is set to, because a few
+// strokes are too little to guess a language from (AGENCY comes back as #GENCY, an arrow as Arabic). Where that
+// reads nothing the language is guessed, and the guess is kept when its confidence is above <sure>.
 // `--lines` is accepted and changes nothing. Errors go to stderr with exit 1.
 import AppKit
 import Foundation
@@ -49,11 +52,13 @@ func misspelled(_ line: String) -> Int {
 
 /// One recognition pass: the page text (lines top to bottom, joined with newlines), the mean line
 /// confidence, and each line with its own confidence, misspelled-word count and box (fractions, top-left origin).
-func recognize(_ image: CGImage) throws -> (text: String, confidence: Double?, lines: [[String: Any]]) {
+/// In `languages` when given, else in the language Vision detects.
+func recognize(_ image: CGImage, languages: [String]? = nil) throws -> (text: String, confidence: Double?, lines: [[String: Any]]) {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
     request.usesLanguageCorrection = true
-    request.automaticallyDetectsLanguage = true
+    request.automaticallyDetectsLanguage = languages == nil
+    if let languages = languages { request.recognitionLanguages = languages }
     try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
     let observations = (request.results ?? []).sorted {
         // Vision's origin is bottom-left, so a larger maxY is higher on the page.
@@ -76,8 +81,32 @@ func recognize(_ image: CGImage) throws -> (text: String, confidence: Double?, l
     return (texts.joined(separator: "\n"), confidence, lines)
 }
 
+/// The languages this Mac is set to that Vision reads, in the user's order. The region may differ: `ru-US` is `ru-RU`.
+func ownLanguages() -> [String] {
+    let known = (try? VNRecognizeTextRequest().supportedRecognitionLanguages()) ?? []
+    var out: [String] = []
+    for wanted in Locale.preferredLanguages {
+        let parts = wanted.split(separator: "-")
+        let script = parts.prefix(2).joined(separator: "-")
+        guard let found = known.first(where: { $0 == wanted || $0 == script })
+            ?? known.first(where: { $0.split(separator: "-").first == parts.first }) else { continue }
+        if !out.contains(found) { out.append(found) }
+    }
+    return out
+}
+
+func recognizeInk(_ image: CGImage, sure: Double) throws -> (text: String, confidence: Double?, lines: [[String: Any]]) {
+    let own = ownLanguages()
+    if !own.isEmpty {
+        let read = try recognize(image, languages: own)
+        if !read.text.isEmpty { return read }
+    }
+    let guessed = try recognize(image)
+    return (guessed.confidence ?? 0) > sure ? guessed : ("", nil, [])
+}
+
 func entry(_ number: Int, _ image: CGImage) throws -> [String: Any] {
-    let (text, confidence, lines) = try recognize(image)
+    let (text, confidence, lines) = try inkSure.map { try recognizeInk(image, sure: $0) } ?? recognize(image)
     var result: [String: Any] = ["page": number, "text": text, "lines": lines]
     if let confidence = confidence { result["confidence"] = confidence }
     return result
@@ -121,6 +150,7 @@ var path: String?
 var wanted: Set<Int>?
 var withLines = false  // accepted for older callers; lines are always included
 var renderDir: String?
+var inkSure: Double?
 var args = Array(CommandLine.arguments.dropFirst())
 while !args.isEmpty {
     let arg = args.removeFirst()
@@ -131,6 +161,9 @@ while !args.isEmpty {
     } else if arg == "--render" {
         guard !args.isEmpty else { fail("--render needs a directory") }
         renderDir = args.removeFirst()
+    } else if arg == "--ink" {
+        guard !args.isEmpty, let sure = Double(args.removeFirst()) else { fail("--ink needs a confidence like 0.5") }
+        inkSure = sure
     } else if arg == "--lines" {
         withLines = true
     } else if path == nil {
@@ -139,7 +172,7 @@ while !args.isEmpty {
         fail("unexpected argument: \(arg)")
     }
 }
-guard let file = path else { fail("usage: bismuth-vision <file> [--pages 1,3] [--lines] [--render <dir>]") }
+guard let file = path else { fail("usage: bismuth-vision <file> [--pages 1,3] [--lines] [--ink <sure>] [--render <dir>]") }
 let url = URL(fileURLWithPath: file)
 guard FileManager.default.fileExists(atPath: file) else { fail("not found: \(file)") }
 

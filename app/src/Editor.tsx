@@ -114,7 +114,8 @@ import { findHeadingLineIndex, knownBasePaths, pickBasePath, type NoteCandidate 
 import { findBlockLines } from '../../core/src/noteSection'
 import type { MemoryCandidate } from '../../core/src/memoryRef'
 import { takePendingAnchor, clearPendingAnchor } from './pendingAnchor'
-import { clampLineAnchor, parseLineAnchor } from './editor/lineAnchor'
+import { clampLineAnchor, parseInkAnchor, parseLineAnchor } from './editor/lineAnchor'
+import { placeBesideInk } from './editor/ink/inkBlocks'
 import { takePendingCursor } from './pendingCursor'
 import { awaitedCaret, holdsCaret, leaveCaret, restoreCaret } from './editor/caretCarry'
 import { pointInDropRect, type NativeDragDetail } from './nativeDrop'
@@ -715,7 +716,19 @@ function revealHeading(
     instant = false,
 ): boolean {
     const now = instant ? [instantScroll.of(null)] : []
-    // A line anchor (`[[Note#L12-L18]]`, lineAnchor.ts) selects those lines instead.
+    // Ink found by search shows the text it is drawn beside, with a caret only: a selected table turns into its
+    // source. Untracked: this runs in the effect that builds the view, and a tracked read there builds it again
+    // without the anchor.
+    const fence = parseInkAnchor(heading)
+    const beside = fence === null ? null : untrack(() => placeBesideInk(view, fence))
+    if (beside !== null) {
+        view.dispatch({
+            selection: { anchor: beside },
+            effects: [EditorView.scrollIntoView(beside, { y: 'center' }), ...now],
+        })
+        return true
+    }
+    // A line anchor (`[[Note#L12-L18]]`, lineAnchor.ts) selects those lines instead of a heading.
     const lines = parseLineAnchor(heading)
     if (lines) {
         const r = clampLineAnchor(lines, view.state.doc.lines)

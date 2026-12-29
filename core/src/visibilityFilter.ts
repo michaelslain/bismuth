@@ -34,6 +34,7 @@ import { hiddenOutsideCheck } from './strayLink'
 import { cliGateChannel } from './visibilityCliGate'
 import { realpathLoose } from './realPath'
 import { nameFoldFor } from './diskNames'
+import { binaryForCompanion, companionPathFor, inkSidecarFor, isCompanionable } from './fileKinds'
 import { vaultRealRel } from './readDenied'
 
 export { isDeniedPath, type DenyEntry, type VisibilityChannel } from './visibility'
@@ -92,6 +93,21 @@ export function filterByPath<T>(
     return entries.length === 0
         ? items
         : items.filter(item => !isDeniedPath(entries, pathOf(item)))
+}
+
+/** Whether a document found by its content is denied. A PDF's, image's or epub's text can come from its companion
+ *  note or its ink file, so hiding any of the three hides what was found. */
+export function isDeniedDocument(entries: DenyEntry[], path: string): boolean {
+    if (entries.length === 0) return false
+    if (isDeniedPath(entries, path)) return true
+    const file = binaryForCompanion(path) ?? path
+    if (!isCompanionable(file)) return false
+    return [file, companionPathFor(file), inkSidecarFor(file)].some(p => isDeniedPath(entries, p))
+}
+
+/** Documents a search found, without the denied ones. Returns `items` itself when `entries` is empty. */
+export function filterDocuments<T>(items: T[], entries: DenyEntry[], pathOf: (item: T) => string): T[] {
+    return entries.length === 0 ? items : items.filter(item => !isDeniedDocument(entries, pathOf(item)))
 }
 
 /** `entries` as the question a source asks of a path (`SourceCtx.hidden`); undefined for the owner. */

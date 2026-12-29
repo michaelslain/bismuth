@@ -50,7 +50,8 @@ export function withMoreSnippets(
  *   same "stale results" family of bugs the old Search tab kept reopening (#8), solved here by
  *   construction: rows only show when they were computed for exactly the current query.
  * - DEDUPE: a note whose NAME already matched (a file row) is dropped from the content rows —
- *   one list, one row per note; the file-name row (which opens the same note) wins.
+ *   one list, one row per note; the file-name row (which opens the same note) wins. One with a match in
+ *   handwriting stays: only that row opens the page it is on.
  */
 export function visibleContent(
     stored: ContentHits | null,
@@ -59,7 +60,7 @@ export function visibleContent(
 ): SearchResult[] {
     if (!stored || stored.query !== currentQuery) return []
     const taken = new Set(fileMatchPaths)
-    return stored.results.filter(r => !taken.has(r.path))
+    return stored.results.filter(r => !taken.has(r.path) || r.snippets.some(s => s.ink))
 }
 
 /** How many content rows render per page — see `contentRenderLimit`. */

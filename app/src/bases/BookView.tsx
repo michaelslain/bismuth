@@ -154,6 +154,8 @@ export type BookViewProps = {
     onOpenExternal?: (reveal: boolean) => void
     /** Where to open: a notebook page, and how far down it the reader was (0..1). */
     start?: { leaf: number; frac?: number }
+    /** Handed a way to turn the open book to a page. */
+    controller?: (c: { jump: (page: number) => void }) => void
     /** Where the reader is, as a notebook page and how far into it, whenever that changes. */
     onPosition?: (at: { leaf: number; frac: number; chapter?: { index: number; count: number; title: string } }) => void
     /** Whether the pane's bar rests quiet (reading a flipped book) and whether a tap on the page woke it. */
@@ -1641,6 +1643,7 @@ const BookView: Component<BookViewProps> = props => {
             else if (texty()) placeDoc(page)
         })
     }
+    props.controller?.({ jump })
 
     const firstLeaf = () => visibleLeaves()[0]
     const bookmarksReady = () => {

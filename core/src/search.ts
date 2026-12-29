@@ -4,10 +4,14 @@
 import MiniSearch from 'minisearch'
 import { escapeRegExp } from './escapeRegExp'
 import { getFileAccess } from './fileAccess'
+import { mapWithConcurrency } from './concurrency'
 import { fileBasename } from './pathUtils'
 import { INLINE_TAG_REGEX } from './tags'
 import { stripCode } from './wikilinks'
 import { readAllNotes } from './readAllNotes'
+import { binaryForCompanion, companionPathFor } from './fileKinds'
+import type { StoreSpan } from './inkText'
+import { inkDocumentOf, isInkedByPage } from './drawing/inkPages'
 
 export interface SearchOpts {
     caseSensitive: boolean
@@ -36,6 +40,10 @@ export interface MatchSnippet {
     match: string
     /** Text on the line after the match. */
     after: string
+    /** The match is handwriting. */
+    ink?: true
+    /** 1-based page the handwriting is on, in a drawing or on a PDF or image. */
+    page?: number
 }
 
 export interface SearchResult {
@@ -190,7 +198,39 @@ interface SearchIndex {
     // note" this uncapped search relies on.
     lowerBodies: Map<string, string>
     paths: string[]
+    /** The lines of each note that are ink. */
+    inkLines: Map<string, ReadonlySet<number>>
+    /** The stored readings of ink this was built from (`readingsStamp`). */
+    inkStamp: string
 }
+
+/** What the index holds of one document. A note's drawings stand in it as their words, line for line. A
+ *  drawing, or a PDF or image drawn on, is a document of its ink alone, one line per page. */
+type Indexed = { id: string; body: string; inkLines?: ReadonlySet<number> }
+
+/** Ink's store needs the desktop: where it cannot load there is no ink to find. */
+const loadInk = () => import('./inkText').catch(() => null)
+
+async function noteDocument(root: string, path: string, content: string): Promise<Indexed> {
+    if (!content.includes('```draw')) return { id: path, body: content }
+    const ink = await loadInk()
+    if (!ink) return { id: path, body: content }
+    const { text, inkLines } = await ink.noteWithInk(root, content, path)
+    return { id: path, body: text, ...(inkLines.length ? { inkLines: new Set(inkLines) } : {}) }
+}
+
+async function inkDocument(root: string, path: string): Promise<Indexed | null> {
+    const pages = (await (await loadInk())?.inkPageTexts(root, path)) ?? []
+    return pages.length ? { id: path, body: pages.map(t => t.replace(/\s+/g, ' ')).join('\n') } : null
+}
+
+const toIndexDoc = ({ id, body }: Indexed): IndexDoc => ({
+    id,
+    basename: fileBasename(id),
+    headings: extractHeadings(body),
+    tags: extractBodyTags(body),
+    body,
+})
 const indexCache = new Map<string, SearchIndex>()
 // Dedupe concurrent cold builds for the same vault (mirrors AsyncCache's in-flight guard).
 const indexInFlight = new Map<string, Promise<SearchIndex>>()
@@ -215,7 +255,7 @@ export function invalidateSearchIndex(root?: string): void {
 /**
  * Incrementally patch the cached search index for the changed `paths` — re-reading just those notes
  * instead of dropping the whole index and re-walking the vault on the next /search (which was the cold
- * cost paid after every edit). No-op when no .md changed. When nothing is cached yet, fall back to a
+ * cost paid after every edit). No-op when nothing it holds changed. When nothing is cached yet, fall back to a
  * full invalidation (which also drops any in-flight build, so the next search rebuilds from current
  * files). Per path: gone-from-disk → discard; already-indexed → replace; new → add. `bodies` is the
  * authority for "is this path indexed". Mutates the cached index in place.
@@ -229,42 +269,59 @@ export async function updateSearchIndex(
         invalidateSearchIndex(root)
         return
     }
-    const mdPaths = paths.filter(p => p.endsWith('.md'))
-    if (mdPaths.length === 0) return
+    // a `.draw` counts as the PDF or image it is drawn on, whose own coming and going counts too
+    const docs = new Set(
+        paths.flatMap(p => (p.endsWith('.md') ? [p] : isInkedByPage(p) ? [inkDocumentOf(p) ?? p] : [])),
+    )
+    if (docs.size === 0) return
     const { readNote } = await getFileAccess()
-    for (const p of mdPaths) {
-        let body: string | null
+    for (const p of docs) {
+        let now: Indexed | null
         try {
-            body = await readNote(root, p)
+            now = p.endsWith('.md') ? await noteDocument(root, p, await readNote(root, p)) : await inkDocument(root, p)
         } catch {
-            body = null // unreadable / removed
+            now = null // unreadable / removed
         }
         const indexed = idx.bodies.has(p)
-        if (body === null) {
+        if (now === null) {
             if (indexed) {
                 idx.mini.discard(p)
                 idx.bodies.delete(p)
                 idx.lowerBodies.delete(p)
+                idx.inkLines.delete(p)
                 const i = idx.paths.indexOf(p)
                 if (i >= 0) idx.paths.splice(i, 1)
             }
             continue
         }
-        const doc: IndexDoc = {
-            id: p,
-            basename: fileBasename(p),
-            headings: extractHeadings(body),
-            tags: extractBodyTags(body),
-            body,
-        }
+        const doc = toIndexDoc(now)
         if (indexed) {
             idx.mini.replace(doc)
         } else {
             idx.mini.add(doc)
             idx.paths.push(p)
         }
-        idx.bodies.set(p, body)
-        idx.lowerBodies.set(p, body.toLowerCase())
+        keep(idx, now)
+    }
+}
+
+function keep(idx: Pick<SearchIndex, 'bodies' | 'lowerBodies' | 'inkLines'>, d: Indexed): void {
+    idx.bodies.set(d.id, d.body)
+    idx.lowerBodies.set(d.id, d.body.toLowerCase())
+    if (d.inkLines) idx.inkLines.set(d.id, d.inkLines)
+    else idx.inkLines.delete(d.id)
+}
+
+/** The ink of every drawing, PDF and image that has some read. */
+async function allInkDocuments(root: string): Promise<Indexed[]> {
+    const ink = await loadInk()
+    if (!ink) return []
+    try {
+        const docs = ink.inkedDocuments(await (await getFileAccess()).listFiles(root))
+        const read = await mapWithConcurrency(docs, 16, d => inkDocument(root, d).catch(() => null))
+        return read.filter(d => d !== null)
+    } catch {
+        return []
     }
 }
 
@@ -273,20 +330,18 @@ async function buildSearchIndex(root: string): Promise<SearchIndex> {
     const listed = await listMarkdown(root)
     // A note that vanished between the listing and the read is skipped, not fatal.
     const notes = await readAllNotes(root, listed)
-    const paths = notes.map(n => n.rel)
-    const bodies = new Map<string, string>()
-    const lowerBodies = new Map<string, string>()
-    const docs: IndexDoc[] = notes.map(({ rel: p, content: body }) => {
-        bodies.set(p, body)
-        lowerBodies.set(p, body.toLowerCase())
-        return {
-            id: p,
-            basename: fileBasename(p),
-            headings: extractHeadings(body),
-            tags: extractBodyTags(body),
-            body,
-        }
-    })
+    const inkStamp = (await (await loadInk())?.readingsStamp(root)) ?? ''
+    const found: Indexed[] = []
+    for (const n of notes) found.push(await noteDocument(root, n.rel, n.content))
+    found.push(...(await allInkDocuments(root)))
+    const held = {
+        paths: found.map(d => d.id),
+        bodies: new Map<string, string>(),
+        lowerBodies: new Map<string, string>(),
+        inkLines: new Map<string, ReadonlySet<number>>(),
+    }
+    for (const d of found) keep(held, d)
+    const docs = found.map(toIndexDoc)
     const mini = new MiniSearch<IndexDoc>({
         fields: ['basename', 'headings', 'tags', 'body'],
         storeFields: ['id'],
@@ -303,12 +358,56 @@ async function buildSearchIndex(root: string): Promise<SearchIndex> {
     // final index; race-safe because getSearchIndex's generation guard already discards a build
     // that an invalidation overtook. (A microtask yield would NOT release the I/O poll phase.)
     await mini.addAllAsync(docs, { chunkSize: 200 })
-    return { mini, bodies, lowerBodies, paths }
+    return { mini, ...held, inkStamp }
+}
+
+/** Take in the documents whose ink this process has just read. `span` is what storing it did to the store, so
+ *  the next search does not take the whole store in again. An index still being built is left alone: it knows
+ *  the store as it was when it began, and follows from there. */
+export async function indexInkReading(root: string, docs: string[], span?: StoreSpan): Promise<void> {
+    const idx = indexCache.get(root)
+    if (!idx) return
+    const upToDate = span !== undefined && idx.inkStamp === span.from
+    await updateSearchIndex(root, docs)
+    if (upToDate && idx.inkStamp === span.from) idx.inkStamp = span.to
+}
+
+/** `bismuth ink` stores its readings from a process of its own, which changes no vault file: a search that
+ *  finds the store changed takes the ink in again, and has the vectors do the same. */
+async function followReadings(root: string, idx: SearchIndex): Promise<void> {
+    const ink = await loadInk()
+    for (;;) {
+        const stamp = await ink?.readingsStamp(root)
+        if (stamp === undefined || stamp === idx.inkStamp) return
+        const running = refreshing.get(idx)
+        if (!running) {
+            const refresh = takeReadings(root, idx, stamp).finally(() => refreshing.delete(idx))
+            refreshing.set(idx, refresh)
+            return refresh
+        }
+        // it may have begun before the reading this search is after was stored: look again once it is over
+        await running
+    }
+}
+
+const refreshing = new WeakMap<SearchIndex, Promise<void>>()
+
+async function takeReadings(root: string, idx: SearchIndex, stamp: string): Promise<void> {
+    const notes = [...idx.bodies].filter(([p, body]) => p.endsWith('.md') && body.includes('```draw')).map(([p]) => p)
+    // what the index holds counts too: ink read again as nothing has to leave it
+    const held = [...idx.bodies.keys()].filter(isInkedByPage)
+    const docs = [...new Set([...notes, ...held, ...(await allInkDocuments(root)).map(d => d.id)])]
+    await updateSearchIndex(root, docs)
+    idx.inkStamp = stamp
+    await import('./vaultEmbed').then(m => m.syncVaultEmbeddings(root, docs)).catch(() => {})
 }
 
 async function getSearchIndex(root: string): Promise<SearchIndex> {
     const cached = indexCache.get(root)
-    if (cached) return cached
+    if (cached) {
+        await followReadings(root, cached)
+        return cached
+    }
     const pending = indexInFlight.get(root)
     if (pending) return pending
     const gen = indexGeneration.get(root) ?? 0
@@ -366,9 +465,15 @@ export async function searchVault(
     const s = extra?.snippetLimit
     const snippetLimit =
         Number.isInteger(s) && s! >= 0 ? s! : DEFAULT_SNIPPET_LIMIT
-    const { mini, bodies, lowerBodies, paths } = await getSearchIndex(root)
+    const { mini, bodies, lowerBodies, paths, inkLines } = await getSearchIndex(root)
     const only = extra?.path
-    const inScope = (p: string) => only === undefined || p === only
+    // a PDF's or image's ink and its companion note are one result, so asking for one asks for both
+    const inScope = (p: string) => only === undefined || p === only || (isInkedByPage(only) && p === companionPathFor(only))
+    const finish = (found: SearchResult[]): SearchResult[] =>
+        foldCompanions(
+            found.map(r => ({ ...r, snippets: r.snippets.map(s => markInk(s, r.path, inkLines.get(r.path))) })),
+            snippetLimit,
+        )
 
     if (opts.regex) {
         const results: SearchResult[] = []
@@ -383,7 +488,7 @@ export async function searchVault(
             })
         }
         results.sort((a, b) => b.matchCount - a.matchCount)
-        return results
+        return finish(results)
     }
 
     // Cheap pre-filter shared by tiers 1 and 2: a literal (non-regex) match implies the raw
@@ -486,7 +591,35 @@ export async function searchVault(
     if (extra?.snippetLimit !== undefined)
         for (const r of results) r.snippets = r.snippets.map(clipSnippet)
 
-    return results
+    return finish(results)
+}
+
+/** Says where ink stands: the page, in a document of pages, or that the line is a drawing's. */
+export function markInk<S extends MatchSnippet>(s: S, path: string, inkLines?: ReadonlySet<number>): S {
+    if (isInkedByPage(path)) return { ...s, ink: true, page: s.line }
+    return inkLines?.has(s.line) ? { ...s, ink: true } : s
+}
+
+/** One result for a PDF or image found both by its ink and by its companion note, named by the file,
+ *  in the place of the better of the two. */
+function foldCompanions(results: SearchResult[], snippetLimit: number): SearchResult[] {
+    const byPath = new Map(results.map(r => [r.path, r]))
+    const done = new Set<string>()
+    return results.flatMap(r => {
+        const file = binaryForCompanion(r.path) ?? r.path
+        const ink = byPath.get(file)
+        const note = byPath.get(companionPathFor(file))
+        if (!ink || !note || !isInkedByPage(file)) return [r]
+        if (done.has(file)) return []
+        done.add(file)
+        return [
+            {
+                path: file,
+                matchCount: ink.matchCount + note.matchCount,
+                snippets: [...ink.snippets, ...note.snippets].slice(0, snippetLimit),
+            },
+        ]
+    })
 }
 
 /**
@@ -499,21 +632,22 @@ export async function searchVault(
  * I write about the Japan trip" — that sentence never appears literally in any note, so searchVault
  * returns [] for exactly the inputs the AI prompt-search feature targets. This accessor keeps the
  * useful tokenized/fuzzy ranking and hands the raw bodies to searchPrompt.ts, which re-derives a
- * byte-exact snippet from the real body around a model-chosen verbatim quote. Used ONLY by AI
+ * byte-exact snippet from the indexed body around a model-chosen verbatim quote. Used ONLY by AI
  * prompt search; the literal /search path is unchanged.
  */
 export async function rankCandidates(
     root: string,
     query: string,
     limit = 30,
-): Promise<{ path: string; body: string }[]> {
+): Promise<{ path: string; body: string; inkLines?: ReadonlySet<number> }[]> {
     if (!query.trim()) return []
-    const { mini, bodies } = await getSearchIndex(root)
+    const { mini, bodies, inkLines } = await getSearchIndex(root)
     return mini
         .search(query)
         .slice(0, limit)
         .map(h => ({
             path: h.id as string,
             body: bodies.get(h.id as string) ?? '',
+            inkLines: inkLines.get(h.id as string),
         }))
 }

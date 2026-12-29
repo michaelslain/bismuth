@@ -73,6 +73,10 @@ Ink on [side by side columns](markdown.md#side-by-side-columns) belongs to the c
 
 Attached ink in an export is scaled sideways to the page's column width but not vertically, so a pen nib can look slightly oval in a column narrower than the editor's. The ink still lands on the words it marks.
 
+## Search what you wrote by hand
+
+Handwriting on a note is read into text, so search and chat find it: [search and ask about your handwriting](../vault/ink-text.md).
+
 ## Ink on images and PDFs
 
 Images and PDFs take ink with the same toggle key and toolbar, but the strokes live in a `<file>.draw` sidecar next to the file, not in a fence. None of the fence behavior above applies. See [Drawing](../drawing/overview.md).

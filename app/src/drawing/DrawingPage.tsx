@@ -21,7 +21,9 @@ import FilePicker from '../ui/FilePicker'
 import { pushFailureToast } from '../ui/ToastHost'
 import { isImageFile } from '../fileIntake'
 import styles from './DrawingPage.module.css'
+import { usePaneChrome } from '../ui/paneChrome'
 import { recordError } from '../recordError'
+import { onRevealPage, takePendingPage } from '../pendingPage'
 
 // --- Image intake (import button / paste / drag-drop) ---------------------------------
 // A placed image is stored as a self-contained `data:` URL inside the `.draw` so the file
@@ -195,7 +197,16 @@ function DrawingEditor(props: { path: string; onRetry: () => void }) {
     // still gets the pointerdown + capture.
     const focusStage = (el: HTMLDivElement) => () =>
         el.focus({ preventScroll: true })
+    // A search hit on handwriting opens the page it is written on, once the pages are laid out.
+    let stage: HTMLDivElement | undefined
+    const paneLeaf = usePaneChrome()?.leafId
+    const showPage = (page: number) =>
+        stage?.querySelector(`[data-page-index="${page}"]`)?.scrollIntoView({ block: 'start' })
+    onCleanup(onRevealPage(() => (stage ? path : ''), () => paneLeaf?.(), showPage))
     const attachStage = (el: HTMLDivElement) => {
+        stage = el
+        const page = takePendingPage(path)
+        if (page !== undefined) requestAnimationFrame(() => showPage(page))
         const onFocus = focusStage(el)
         el.addEventListener('wheel', onWheel, { passive: false })
         el.addEventListener('pointerdown', onFocus)
@@ -203,6 +214,7 @@ function DrawingEditor(props: { path: string; onRetry: () => void }) {
         el.addEventListener('drop', onDrop)
         el.addEventListener('paste', onPaste)
         onCleanup(() => {
+            stage = undefined
             el.removeEventListener('wheel', onWheel)
             el.removeEventListener('pointerdown', onFocus)
             el.removeEventListener('dragover', onDragOver)
