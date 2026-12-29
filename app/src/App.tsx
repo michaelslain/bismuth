@@ -800,7 +800,7 @@ export default function App() {
     const toggleStatusBar = () =>
         setSettings('layout', 'statusBar', !statusBarVisible())
     const toggleTransparentMode = () => {
-        if (!canBeSeeThrough()) return void pushToast('transparent mode works in the mac app only for now')
+        if (!canBeSeeThrough()) return void pushToast('transparent mode works in the desktop app, not in a browser')
         setSettings('appearance', 'transparentMode', !settings.appearance.transparentMode)
     }
     const togglePdfDarkMode = () =>
@@ -1793,7 +1793,7 @@ export default function App() {
         )
     })
 
-    useTransparentWindow(windowFullscreen)
+    useTransparentWindow(windowFullscreen, limit => void pushToast(limit, { ttl: 8000 }))
     useSettingsCssVars()
     // Per-vault app icon → favicon + window/document title. Live: re-runs whenever
     // settings.appearance.icon changes (SSE re-hydrate → reactive store).

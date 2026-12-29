@@ -95,7 +95,7 @@ A serif and a monospace face at the same pixel size do not look the same size. B
 
 ## See the desktop through the window
 
-Transparent mode makes the window see-through: the desktop shows behind every pane, bar and panel, blurred and tinted with the theme's page colour. It works in the macOS app, with every theme, and is off by default.
+Transparent mode makes the window see-through: the desktop shows behind every pane, bar and panel, blurred and tinted with the theme's page colour. It works in the desktop app on macOS, Windows and Linux, with every theme, and is off by default.
 
 ```yaml
 appearance:
@@ -111,7 +111,17 @@ Turn it on there, or run **Toggle transparent mode** from the command palette. `
 - A terminal whose letters would not read on the page keeps its panel: a light theme's, which is dark.
 - An export takes the theme's own colours, the same with the mode on or off.
 - A full-screen window is solid: there is no desktop behind it.
-- On Windows, on Linux and in a browser the setting does nothing, and the command says so.
+- In a browser the setting does nothing, and the command says so.
+
+What is blurred depends on the system:
+
+| system | blur |
+|---|---|
+| macOS | as strong as `transparencyBlur` says |
+| Windows | one strength of its own at any `transparencyBlur` above `0`; a solid colour while **Transparency effects** is off in the Windows settings. Windows 11 22H2 or later; before it the desktop shows sharp |
+| Linux | your desktop's compositor decides, and `transparencyBlur` does nothing. Without a compositor the window stays solid |
+
+When you turn the mode on and the window cannot go clear or gets no blur from Bismuth, a message says so.
 
 ## Pick the logo mark
 
@@ -151,7 +161,7 @@ Resolution is pure and DOM-free:
 An inline script in `index.html` applies the same map from the cached settings before the app mounts, so the right theme shows on the first frame.
 The paper is drawn by `app/src/ui/Paper.tsx`, and typed lines by `app/src/ui/ascii/`.
 
-Transparent mode is three parts. `app/src/app/useTransparentWindow.ts` follows the settings and asks the shell, and `app/src-tauri/src/see_through.rs` clears the native window and blurs the desktop behind it.
+Transparent mode is three parts. `app/src/app/useTransparentWindow.ts` follows the settings and asks the shell, and `app/src-tauri/src/see_through.rs` clears the native window and blurs the desktop behind it. It answers what the window became, and `app/src/app/seeThroughLimits.ts` puts what the system left out into words.
 Once the shell says the window is clear, `useSettingsCssVars` lays `seeThroughVars` (`core/src/theme/seeThrough.ts`) over the theme's map: `--window-veil` for the page's one tint, `--clear-*` for grounds, menus and headers, and the inks that need lifting.
 A page-level surface paints `background: var(--clear-ground, var(--paper-layer) var(--bg))`, so it is solid while the variable is unset; `app/src/seeThrough.test.ts` finds one that forgot, and lists the surfaces that are solid on purpose. An export reads its colours through `readSolid` (`app/src/settingsCssVars.ts`), which puts the theme's own back while it reads.
 

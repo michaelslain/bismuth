@@ -220,7 +220,7 @@ export const SETTINGS_SCHEMA: Schema = {
         transparentMode: {
             type: 'boolean',
             default: false,
-            doc: 'Transparent mode: the desktop shows through the window, blurred, while text, cards and pictures stay solid. macOS only: on Windows, on Linux and in a browser it does nothing yet. Full screen is always solid. Also toggled by the "Toggle transparent mode" command.',
+            doc: 'Transparent mode: the desktop shows through the window, blurred, while text, cards and pictures stay solid. In the desktop app: a browser has no window to clear, and on Linux the desktop needs a compositor. Full screen is always solid. Also toggled by the "Toggle transparent mode" command.',
         },
         transparency: {
             type: 'number',
@@ -234,7 +234,7 @@ export const SETTINGS_SCHEMA: Schema = {
             default: 20,
             min: 0,
             max: 60,
-            doc: 'How blurred the desktop is behind the window in transparent mode (px). 0 leaves it sharp.',
+            doc: 'How blurred the desktop is behind the window in transparent mode (px). 0 leaves it sharp. The number counts on macOS: Windows 11 (22H2 or later) blurs by one strength of its own at any value above 0, older versions not at all, and on Linux your desktop decides the blur, whatever this says.',
         },
         pdfDarkMode: {
             type: 'boolean',

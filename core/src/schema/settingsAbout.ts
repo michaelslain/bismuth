@@ -24,9 +24,9 @@ export const SETTING_ABOUT: Record<string, string> = {
     'appearance.cursorGlideMs':
         'time the cursor takes to slide, in milliseconds',
     'appearance.cursorBlinkSeconds': 'time for one cursor blink, in seconds',
-    'appearance.transparentMode': 'see your desktop through the window, mac only for now',
+    'appearance.transparentMode': 'see your desktop through the window, in the desktop app',
     'appearance.transparency': 'how much of the desktop shows through, in percent',
-    'appearance.transparencyBlur': 'how blurred the desktop behind the window is, in pixels',
+    'appearance.transparencyBlur': 'how blurred the desktop behind is, the number is mac only',
     'appearance.pdfDarkMode': 'show pdfs dark unless you set one yourself',
 
     'graph.spin': 'slowly turn the graph when you leave it alone',

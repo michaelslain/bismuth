@@ -643,6 +643,8 @@ fn build_main_window(app: &tauri::AppHandle, injected: Option<(String, String, S
     let _window = builder.build()?;
     #[cfg(target_os = "macos")]
     unlock_webview_fps(&_window);
+    #[cfg(target_os = "linux")]
+    see_through::start_solid(&_window);
     Ok(())
 }
 
@@ -677,6 +679,12 @@ fn app_window_builder<'a>(
     #[cfg(not(target_os = "macos"))]
     {
         builder = builder.decorations(false);
+    }
+    // GTK takes this only before the window shows, so every window has it and `start_solid` fills its
+    // ground until transparent mode asks (see_through.rs). Windows can turn it on later.
+    #[cfg(target_os = "linux")]
+    {
+        builder = builder.transparent(true);
     }
     if hidden::is_on() {
         builder = hidden::place(builder);
@@ -720,7 +728,9 @@ fn open_app_window(app: tauri::AppHandle, label: String, url: String, api: Strin
         .map_err(|e| e.to_string())?;
     #[cfg(target_os = "macos")]
     unlock_webview_fps(&window);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    see_through::start_solid(&window);
+    #[cfg(target_os = "windows")]
     let _ = window;
     Ok(())
 }

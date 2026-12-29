@@ -20,6 +20,14 @@ export function isWindowsPlatform(): boolean {
     )
 }
 
+/** True on Linux, where the desktop's compositor owns what is behind a window. */
+export function isLinuxPlatform(): boolean {
+    return (
+        typeof navigator !== 'undefined' &&
+        /Linux/.test(navigator.platform || navigator.userAgent || '')
+    )
+}
+
 /** True only inside the Tauri webview (where the native menu/app APIs exist). */
 export function isTauri(): boolean {
     return (
