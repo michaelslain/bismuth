@@ -38,6 +38,7 @@ import { isSamePlace } from './samePlace'
 import { standIn } from './standIn'
 import { leadsTo } from './visibility'
 import { fileKey, forgetNote, noteMoved, noteWritten } from './noteIdentity'
+import { checkHoldKept } from './noteWriteLock'
 import { toPosix } from './posixPath'
 import {
     isTreeListedName,
@@ -456,7 +457,8 @@ function startsWithBom(full: string): boolean {
 
 /** Give a note new contents, whole or not at all (atomicWrite.ts). A byte order mark the file starts with
  *  stays: `readNote` leaves it out of the text, so no caller has it to write back. `mustExist`: the caller
- *  has just read it, so a note that is gone by now was moved, and is not made again (ENOENT). */
+ *  has just read it, so a note that is gone by now was moved, and is not made again (ENOENT). A caller that held
+ *  the note (noteWriteLock.ts) and lost the hold writes nothing (HOLD_LOST). */
 export async function writeNote(
     root: string,
     rel: string,
@@ -473,6 +475,7 @@ export async function writeNote(
     const before = fileKey(full)
     const bom = !contents.startsWith('\uFEFF') && startsWithBom(full) ? '\uFEFF' : ''
     const wrote = writingDefinition(full)
+    checkHoldKept(root, rel)
     await replaceFileAtomic(full, bom + contents, { ...opts, check: {} })
     wrote(bom + contents)
     noteWritten(full, before)
@@ -735,7 +738,11 @@ export async function withFileLock<T>(
     const renew = (lock: string): boolean => {
         if (!isOurs(lock)) return false
         const now = new Date()
-        utimesSync(lock, now, now)
+        try {
+            utimesSync(lock, now, now)
+        } catch {
+            /* a drive that lets nobody set a time: the lock is ours until another takes it over */
+        }
         // read again: the lock may have been taken between the first read and the renewal
         return isOurs(lock)
     }

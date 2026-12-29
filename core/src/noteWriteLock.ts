@@ -11,6 +11,7 @@
 //
 // No static import of node or Bun here: the iPad's in-process backend loads this module.
 
+import { AppError } from './error'
 import { getFileAccess } from './fileAccess'
 
 /** Where the lock files live, vault-relative. `.daemon/*` is outside the backup and the watcher. */
@@ -22,6 +23,21 @@ export const NOTE_LOCK_DIR = '.daemon/locks'
 const RENEW_MS = 3_000
 
 const held = new Map<string, Promise<unknown>>()
+
+/** The holds that run right now in this process, by note, each with its `stillHeld`. */
+const running = new Map<string, () => boolean>()
+
+const holdKey = (root: string, rel: string) => `${root.replace(/[\\/]+$/, '')}\0${noteLockName(vaultRelative(root, rel))}`
+
+/** The code of the error a write gets when its hold was taken over. */
+export const HOLD_LOST = 'HOLD_LOST'
+
+/** Throws when this process holds the note and another took the hold over: it stalled for over 10 s (the machine slept),
+ *  so what it read may be out of date. `writeNote` asks this before every write. A note nobody here holds passes. */
+export function checkHoldKept(root: string, rel: string): void {
+    if (running.size === 0 || running.get(holdKey(root, rel))?.() !== false) return
+    throw new AppError(HOLD_LOST, `${rel} may have been changed by another writer while this one was stopped, so nothing was saved; try again`, 503)
+}
 
 /** `rel` as one spelling per note: forward slashes, no `.` or empty segments, `..` resolved, Unicode
  *  composed and lower-cased. A disk that tells case apart then has two notes share one hold, which
@@ -81,10 +97,13 @@ async function underFileLock<T>(root: string, key: string, work: (stillHeld: () 
         return await files.lock(root, `${NOTE_LOCK_DIR}/${lockFileName(key)}`, async stillHeld => {
             started = true
             const renew = setInterval(() => void stillHeld(), RENEW_MS)
+            const at = `${root.replace(/[\\/]+$/, '')}\0${key}`
+            running.set(at, stillHeld)
             try {
                 return await work(stillHeld)
             } finally {
                 clearInterval(renew)
+                if (running.get(at) === stillHeld) running.delete(at)
             }
         })
     } catch (e) {
@@ -140,7 +159,8 @@ export async function checkedMove<T>(root: string, rels: string[], work: () => T
 
 /** Run `work` once every earlier holder of this note, in this process and in any other, is done.
  *  `stillHeld()` answers whether this process still has the note's lock file; it is false only after
- *  this process stalled over 10 s (the machine slept) and another took the lock over. */
+ *  this process stalled over 10 s (the machine slept) and another took the lock over. `writeNote` then
+ *  refuses the note by itself ({@link checkHoldKept}); a holder that writes in another way asks. */
 export function holdNote<T>(
     root: string,
     rel: string,

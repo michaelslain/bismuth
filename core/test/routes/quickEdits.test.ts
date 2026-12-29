@@ -1,10 +1,10 @@
 // A row or a task written from a list read earlier: undo of a deleted row, and task lines that moved.
 import { afterEach, describe, expect, test } from 'bun:test'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { todayISO } from '../../src/dates'
-import { setFileAccess } from '../../src/fileAccess'
-import { holdNote } from '../../src/noteWriteLock'
+import { getFileAccess, setFileAccess } from '../../src/fileAccess'
+import { holdNote, lockFileName, NOTE_LOCK_DIR, noteLockName } from '../../src/noteWriteLock'
 import { createLocalBackend } from '../../src/localBackend'
 import { createServer } from '../../src/server'
 import { makeVault, tempDir } from '../helpers'
@@ -69,7 +69,7 @@ for (const [name, on] of Object.entries({ 'the server': onServer, 'the in-proces
 
         test('is refused with a place that is none, and never creates the base again', () =>
             on({ 'r.base.jsonl': base('A') }, async (post, read) => {
-                for (const at of [null, 1, {}, { index: '0' }, { index: 0.5 }, { index: 0, above: 1 }, { index: 0, below: {} }])
+                for (const at of [null, 1, {}, { index: '0' }, { index: 0.5 }, { index: 0, above: 1 }, { index: 0, below: {} }, { index: 0, above: 'A' }, { index: 0, row: 1 }])
                     expect([at, (await post('/row/update', { file: 'r.base.jsonl', index: null, note: { title: 'B' }, at })).status]).toEqual([at, 400])
                 expect(read('r.base.jsonl')).toBe(base('A'))
                 const lost = await post('/row/update', { file: 'gone.base.jsonl', index: null, note: { title: 'B' }, at: { index: 0 } })
@@ -136,6 +136,93 @@ test('an agent whose note is hidden while its write waits learns nothing of the 
                 expect(readFileSync(join(vault, 'n.md'), 'utf8')).toBe(hidden)
             }
         expect(statuses).toEqual(Array(8).fill(403))
+    } finally {
+        server.stop(true)
+    }
+})
+
+test('a task never lands in a note that was hidden from the agent while it waited', async () => {
+    const files = { 'n.md': NOTE, 'to.md': 'to\n', 'in/seen.md': 'seen\n', '.settings': '' }
+    const vault = makeVault(files)
+    const server = createServer({ vault, port: 0 })
+    const HIDDEN = '---\nvisibility: hidden\n---\nSECRET\n'
+    const FOLDER = 'folderVisibility:\n  in: hidden\n'
+    const read = (rel: string) => (existsSync(join(vault, rel)) ? readFileSync(join(vault, rel), 'utf8') : null)
+    try {
+        // hidden by its own text; in a folder hidden meanwhile, the note there already or not
+        for (const [to, by, text] of [['to.md', 'to.md', HIDDEN], ['in/seen.md', '.settings', FOLDER], ['in/new.md', '.settings', FOLDER]])
+            for (const [path, body] of [['/tasks/move', { path: 'n.md', line: 1, raw: '- [ ] a', to }], ['/tasks/create', { file: to, body: 'mine' }]] as const) {
+                for (const [rel, was] of Object.entries(files)) writeFileSync(join(vault, rel), was)
+                await Bun.sleep(300) // the server reads the settings as they were again
+                const send = () =>
+                    ownerFetch(`http://localhost:${server.port}${path}`, {
+                        method: 'POST',
+                        headers: { 'content-type': 'application/json', 'X-Bismuth-Channel': 'chat' },
+                        body: JSON.stringify(body),
+                    })
+                let waiting!: Promise<Response>
+                await holdNote(vault, to, async () => {
+                    waiting = send()
+                    await Bun.sleep(150)
+                    writeFileSync(join(vault, by), text)
+                })
+                const before = to === by ? text : read(to)
+                expect([path, to, (await waiting).status]).toEqual([path, to, 403])
+                expect([read(to), read('n.md')]).toEqual([before, NOTE])
+            }
+    } finally {
+        server.stop(true)
+    }
+}, 20_000)
+
+test('a move keeps what another program saves to either note while the move is checked', async () => {
+    const vault = makeVault({ 'n.md': NOTE, 'to.md': 'to\n' })
+    const real = await getFileAccess() // before the server asks for it, whose answer would replace the one set below
+    const server = createServer({ vault, port: 0 })
+    const put = (rel: string, text: string) => writeFileSync(join(vault, rel), text)
+    const read = (rel: string) => readFileSync(join(vault, rel), 'utf8')
+    const lock = join(vault, NOTE_LOCK_DIR, `.${lockFileName(noteLockName('n.md'))}.lock`)
+    // `at` a read of a note by the move, which holds the source: the first of the destination comes before the check, the third of the source after the task landed
+    const move = async (after: () => void, [note, at] = ['to.md', 1]) => {
+        let reads = 0
+        setFileAccess({
+            ...real,
+            readNote: async (root, rel) => {
+                const text = await real.readNote(root, rel)
+                if (rel !== note || !existsSync(lock) || ++reads !== at) return text
+                after()
+                return at === 1 ? text : real.readNote(root, rel)
+            },
+        })
+        const res = await ownerFetch(`http://localhost:${server.port}/tasks/move`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ path: 'n.md', line: 1, raw: '- [ ] a', to: 'to.md' }),
+        })
+        return res.status
+    }
+    try {
+        expect(await move(() => put('to.md', 'to\ntheirs\n'))).toBe(200)
+        expect(read('to.md')).toStartWith('to\ntheirs\n- [ ] a\n')
+        put('n.md', NOTE)
+        put('to.md', 'to\n')
+        // the task is on another line by then
+        expect(await move(() => put('n.md', `theirs\n${NOTE}`))).toBe(409)
+        expect([read('n.md'), read('to.md')]).toEqual([`theirs\n${NOTE}`, 'to\n'])
+        // saved after the task landed: no other line is taken out
+        put('n.md', NOTE)
+        expect(await move(() => put('n.md', `theirs\n${NOTE}`), ['n.md', 3])).toBe(409)
+        expect([read('n.md'), read('to.md')]).toEqual([`theirs\n${NOTE}`, 'to\n- [ ] a\n'])
+        // so when the hold of the source is lost by then
+        put('n.md', NOTE)
+        put('to.md', 'to\n')
+        expect(await move(() => unlinkSync(lock), ['n.md', 3])).toBe(409)
+        expect([read('n.md'), read('to.md')]).toEqual([NOTE, 'to\n- [ ] a\n'])
+        // the hold of the source was lost before: the task is not copied
+        put('n.md', NOTE)
+        put('to.md', 'to\n')
+        expect(await move(() => unlinkSync(lock), ['to.md', 2])).toBe(503)
+        expect([read('n.md'), read('to.md')]).toEqual([NOTE, 'to\n'])
     } finally {
         server.stop(true)
     }

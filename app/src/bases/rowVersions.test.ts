@@ -57,3 +57,10 @@ test('a row is forgotten in every version of it, and no other row is', () => {
     expect(rowNow(f, 0, { a: 2 })).toEqual({ a: 2 })
     expect(rowNow(f, 1, S)).toEqual({ a: 9 })
 })
+
+test('a done field the write does not name gets no date', () => {
+    const f = fresh()
+    const shown = { status: 'done', done: '2026-01-01' }
+    rowLanded(f, 0, shown, { status: 'todo' })
+    expect(onRowNow(f, { index: 0, note: shown, was: shown, sets: ['status'] }).note).toEqual({ status: 'done' })
+})

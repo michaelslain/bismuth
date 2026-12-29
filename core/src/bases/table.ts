@@ -1,5 +1,6 @@
 import type { Row } from './types'
 import { syntheticBaseFile } from './types'
+import { jsonNumber, keepDigits, losesDigits } from './exactNumbers'
 
 /** Coerce a raw table cell string to a value. Empty → undefined (column absent for that row). */
 function coerce(raw: string): unknown {
@@ -61,6 +62,7 @@ export function parseMarkdownTable(
         headers.forEach((h, k) => {
             const v = coerce(cells[k] ?? '')
             if (v !== undefined) note[h] = v
+            if (typeof v === 'number' && losesDigits(cells[k])) keepDigits(note, h, jsonNumber(cells[k]))
         })
         rows.push({
             // Base rows are not distinct notes — empty file.name (path kept for write-back).

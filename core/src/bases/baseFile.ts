@@ -7,7 +7,7 @@ import type { Row } from './types'
 import { syntheticBaseFile } from './types'
 import { looksLikeTable, readBody, unreadBody, type UnreadRows } from './rows'
 import { tableCellTexts } from './table'
-import { exactJS, exactNumber, losesDigits, parseExact } from './exactNumbers'
+import { digitsAt, exactJS, exactJson, exactNumber, losesDigits, parseExact, readJson } from './exactNumbers'
 import { yamlComments } from './yamlCommentList'
 import {
     mutateFrontmatter,
@@ -61,7 +61,7 @@ export function baseFormatOf(text: string): BaseFormat {
 
 function parseObjectLine(line: string): Raw | null {
     try {
-        const v = JSON.parse(line)
+        const v = readJson(line)
         return isRecord(v) ? v : null
     } catch {
         return null
@@ -196,7 +196,7 @@ function rowLine(note: Raw, columnOrder: string[] = [], was?: string): string {
     const keys = new Set([...columnOrder.filter(k => Object.hasOwn(note, k)), ...Object.keys(note)])
     const fields = [...keys].flatMap(k => {
         const kept = Object.hasOwn(old, k) && rowKey(old[k]) === rowKey(note[k]) ? texts?.get(k) : undefined
-        const text = note[k] === undefined ? undefined : (kept ?? JSON.stringify(note[k]))
+        const text = note[k] === undefined ? undefined : (kept ?? digitsAt(note, k) ?? exactJson(note[k]))
         return text === undefined ? [] : [`${JSON.stringify(k)}:${text}`]
     })
     return `{${fields.join(',')}}`

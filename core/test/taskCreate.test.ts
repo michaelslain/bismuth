@@ -111,3 +111,15 @@ test('creates the note when the ref resolves to nothing', async () => {
     expect(path).toBe('Brand New.md')
     expect(await readNote(vault, 'Brand New.md')).toBe('- [ ] first task\n')
 })
+
+test('keeps a save another program made while the check went over the vault', async () => {
+    const vault = tempDir('bismuth-taskcreate-')
+    await writeNote(vault, 'n.md', 'one\n')
+    let asked = 0
+    await appendTaskLine(vault, 'n', 'mine', async (_rel, read) => {
+        // the second question is the one asked with the note held, on the text it read
+        if (++asked === 2) await writeNote(vault, 'n.md', `${read}theirs\n`)
+        return false
+    })
+    expect(await readNote(vault, 'n.md')).toBe('one\ntheirs\n- [ ] mine\n')
+})

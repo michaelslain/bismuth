@@ -140,6 +140,7 @@ import { trackWrite } from './writesUnderWay'
 import { noteSave } from './running/savesUnderWay'
 import { isResolvedStatus } from '../../core/src/taskReorder'
 import { forgetRow, onRowNow, rowLanded, rowNow, rowsAsked, type RowEdit, type RowNote } from './bases/rowVersions'
+import { placeNow, rowBack, rowGone } from './bases/rowPlaces'
 import { transcriptionStarted } from './running/transcriptionsUnderWay'
 import { keepOrigin } from './fileOrigin'
 import { buildAssetUrl } from './preview/assetUrl'
@@ -839,17 +840,23 @@ export const api = {
     rowDelete: (file: string, index: number, was: RowNote): Promise<RowPlace> =>
         inRowOrder(file, async () => {
             try {
-                const res = await post('/row/delete', { file, index, was: rowNow(file, index, was) })
-                const { place } = ((await res.json().catch(() => null)) ?? {}) as { place?: RowPlace }
-                return place ?? { index }
+                const now = rowNow(file, index, was)
+                const res = await post('/row/delete', { file, index, was: now })
+                const { place = { index } } = ((await res.json().catch(() => null)) ?? {}) as { place?: RowPlace }
+                rowGone(file, now, place)
+                return place
             } finally {
                 forgetRow(file, index, was)
             }
         }),
     /** Puts a deleted row back at the `place` its delete resolved to, beside the rows it stood between even when
-     *  others were added since. */
+     *  others were added since. Takes the very `place` the delete resolved to, which later deletes and undos are remembered by. */
     rowRestore: (file: string, note: RowNote, place: RowPlace) =>
-        inRowOrder(file, () => post('/row/update', { file, index: null, note, at: place })),
+        inRowOrder(file, async () => {
+            const res = await post('/row/update', { file, index: null, note, at: placeNow(place) })
+            rowBack(place)
+            return res
+        }),
     /** Broken and lonely notes: apply a row's fix to its note. `undo` puts the text back. */
     linkAccept: (id: string, path: string, fix: LinkFix) =>
         postJson<{ undo: LinkUndo }>('/links/accept', { id, path, fix }),

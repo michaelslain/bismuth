@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from 'bun:test'
 import { parseBaseFile } from '../../../core/src/bases/parse'
-import { insertRow, takeRow, upsertRow, upsertRows } from '../../../core/src/bases/rowOps'
+import { insertRow, takeRow, upsertRow, upsertRows, type RowPlace } from '../../../core/src/bases/rowOps'
 import { placeholderFile, type Row } from '../../../core/src/bases/types'
+import { todayISO } from '../../../core/src/dates'
 import { api, apiBase, httpTransport, setTransport } from '../api'
 import { createTaskWrites, type TaskWriteDeps } from './baseTaskWrites'
 import { commitMeta, commitRename, createRowWriter } from './rowWrites'
@@ -245,4 +246,80 @@ test('an untick drops a done date the status was changed without', async () => {
     writes.toggleTask(row)
     await writesLanded()
     expect(disk()).toEqual([{ description: 'rent', status: 'todo' }])
+})
+
+test('a done task reopened and set to done again before the rows reload is done today', async () => {
+    const shown = { description: 'rent', status: 'done', done: '2026-09-20' }
+    const again = (writes: ReturnType<typeof createTaskWrites>, row: Row) => {
+        writes.toggleTask(row)
+        writes.setTaskChar(row, 'x')
+    }
+    const viaCancel = (writes: ReturnType<typeof createTaskWrites>, row: Row) => {
+        writes.setTaskChar(row, '-')
+        writes.setTaskChar(row, 'x')
+    }
+    for (const act of [again, viaCancel]) {
+        const { path, disk } = base(shown)
+        const row: Row = { file: placeholderFile('', path), note: shown, formula: {}, index: 0 }
+        act(createTaskWrites({ api, refetchAll: () => {}, today: todayISO } as unknown as TaskWriteDeps), row)
+        await writesLanded()
+        expect(disk()).toEqual([{ description: 'rent', status: 'done', done: todayISO() }])
+    }
+})
+
+/** Every order of `items`. */
+const orders = <T>(items: T[]): T[][] =>
+    items.length < 2 ? [items] : items.flatMap((x, i) => orders(items.toSpliced(i, 1)).map(rest => [x, ...rest]))
+
+test('rows deleted one after the other go back to their places, whichever is undone first', async () => {
+    const all = ['a', 'b', 'c', 'd'].map(t => ({ t }))
+    for (const gone of [...orders(all.slice(1, 3)), ...orders(all.slice(0, 3)), ...orders(all.slice(1)), ...orders(all)])
+        for (const back of orders(gone)) {
+            const { path, disk } = base(...all)
+            const places = new Map<Note, RowPlace>()
+            for (const row of gone) places.set(row, await api.rowDelete(path, disk().findIndex(r => r.t === row.t), row))
+            for (const row of back) await api.rowRestore(path, row, places.get(row)!)
+            expect([gone, back, disk()]).toEqual([gone, back, all])
+        }
+})
+
+test('a row deleted, put back and deleted again keeps its side of the others', async () => {
+    const [a, b, c, d, x] = ['a', 'b', 'c', 'd', 'x'].map(t => ({ t }))
+    const { path, disk, set } = base(a, b, c, d)
+    const first = await api.rowDelete(path, 1, b)
+    const second = await api.rowDelete(path, 1, c)
+    await api.rowRestore(path, b, first)
+    const third = await api.rowDelete(path, 1, b)
+    set(x, a, d) // another writer
+    await api.rowRestore(path, c, second)
+    await api.rowRestore(path, b, third)
+    expect(disk()).toEqual([x, a, b, c, d])
+})
+
+test('undo of a delete that failed to go out can be tried again', async () => {
+    const [a, b, c, d] = ['a', 'b', 'c', 'd'].map(t => ({ t }))
+    const { path, disk, failAfter } = base(a, b, c, d)
+    const first = await api.rowDelete(path, 1, b)
+    const second = await api.rowDelete(path, 1, c)
+    failAfter(0)
+    await expect(api.rowRestore(path, b, first)).rejects.toThrow('offline')
+    await api.rowRestore(path, c, second)
+    await api.rowRestore(path, b, first)
+    expect(disk()).toEqual([a, b, c, d])
+})
+
+test('rows that read the same as another go back to their own places, last deleted first', async () => {
+    const [a, b, c, p, s, r] = ['a', 'b', 'c', 'p', 's', 'r'].map(t => ({ t }))
+    const twice = base(p, s, p, r)
+    const second = await api.rowDelete(twice.path, 2, p)
+    const end = await api.rowDelete(twice.path, 2, r)
+    await api.rowRestore(twice.path, r, end)
+    await api.rowRestore(twice.path, p, second)
+    expect(twice.disk()).toEqual([p, s, p, r])
+    // typed again elsewhere while the first is still gone
+    const typed = base(a, b, c)
+    await api.rowDelete(typed.path, 1, b)
+    typed.set(b, a, c)
+    await api.rowRestore(typed.path, c, await api.rowDelete(typed.path, 2, c))
+    expect(typed.disk()).toEqual([b, a, c])
 })

@@ -13,6 +13,7 @@ import type { MutatingOptions } from '../server/mutatingHandler'
 import type { RequestChannel } from '../ownerToken'
 import type { DenyEntry, ReadAlready } from '../visibility'
 import type { WriteMarks } from '../selfWriteMarks'
+import { exactJson } from '../bases/exactNumbers'
 
 /** Request handler type. */
 export type Handler = (
@@ -117,9 +118,10 @@ export function isSafeAssetTarget(rel: string): boolean {
     )
 }
 
-/** Standardized success response: JSON data or plain "ok". */
+/** Standardized success response: JSON data, its numbers with every digit they are written with, or plain "ok". */
 export function ok(data?: unknown): Response {
-    return data !== undefined ? Response.json(data) : new Response('ok')
+    if (data === undefined) return new Response('ok')
+    return new Response(exactJson(data), { headers: { 'content-type': 'application/json;charset=utf-8' } })
 }
 
 /** Standardized error response: message + HTTP status code. `headers` lets a call site opt

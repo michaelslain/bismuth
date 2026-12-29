@@ -13,6 +13,7 @@ import {
     flag,
     out,
     parseJsonFlag,
+    refuseRounded,
     positionals,
     requireVault,
     wasFlag,
@@ -30,7 +31,8 @@ import {
     writeNote,
     checkDelete,
 } from '../../../core/src/files'
-import { askTogether, checkedMove, holdNote } from '../../../core/src/noteWriteLock'
+import { askTogether, checkHoldKept, checkedMove, holdNote } from '../../../core/src/noteWriteLock'
+import { editNote, editRow } from '../../../core/src/noteEdits'
 import { setFrontmatterKey } from '../../../core/src/frontmatter'
 import { parseBaseFile, FRONTMATTER_RE } from '../../../core/src/bases/parse'
 import {
@@ -42,6 +44,7 @@ import {
     patchRowWhere,
     deleteRow,
     reorderRow,
+    findRow,
 } from '../../../core/src/bases/rowOps'
 import {
     BASE_EXT,
@@ -78,6 +81,7 @@ import {
     type SourceSpec,
 } from '../../../core/src/bases/types'
 import { asString } from '../../../core/src/bases/functions'
+import { digitsAt, exactJson, parseExact, readJson, roundedNumber } from '../../../core/src/bases/exactNumbers'
 import { runView } from '../../../core/src/bases/query'
 import {
     buildChartData,
@@ -98,6 +102,8 @@ import {
 
 const CHART_KINDS = new Set(['bar', 'line', 'stat', 'heatmap'])
 
+const metaOf = (path: string) => ({ name: baseNameOf(path), path })
+
 /** Read a base file's note text + metadata (name, path) the way core does. */
 async function readBase(
     vault: string,
@@ -111,6 +117,10 @@ async function readBase(
 function requireJson(args: string[]): Record<string, unknown> {
     return parseJsonFlag(args, 'json', { required: true })
 }
+
+/** One field of a row as JSON, with every digit of its numbers. */
+const fieldJson = (note: Record<string, unknown>, key: string): string =>
+    digitsAt(note, key) ?? exactJson(note[key] === undefined ? null : note[key])
 
 /** Parse an integer positional, failing on a non-number. */
 function intArg(raw: string | undefined, label: string): number {
@@ -127,10 +137,12 @@ const vaultRelative = (rawPath: string): string =>
 /** `data` as it is printed, each date a formula made as its local time: JSON's own form is UTC, which
  *  names the day before for a day that starts east of it. */
 const withLocalDates = (data: unknown): unknown =>
-    JSON.parse(
-        JSON.stringify(data, function (this: Record<string, unknown>, key: string, value: unknown) {
-            const held = this[key]
-            return held instanceof Date && value !== null ? asString(held) : value
+    parseExact(
+        exactJson(data, {
+            replace: (held, key, value) => {
+                const at = held[key]
+                return at instanceof Date && value !== null ? asString(at) : value
+            },
         }),
     )
 
@@ -365,11 +377,7 @@ export const commands: CommandMap = {
             if (!givenPath) fail('<basePath> required')
             const basePath = resolveBasePath(vault, givenPath)
             const note = requireJson(args)
-            await holdNote(vault, basePath, async () => {
-                const { text, name } = await readBase(vault, basePath)
-                const next = upsertRow(text, { name, path: basePath }, null, note)
-                await writeNote(vault, basePath, next)
-            })
+            await editNote(vault, basePath, text => upsertRow(text, metaOf(basePath), null, note))
             out({ ok: true }, args)
         },
     },
@@ -384,12 +392,18 @@ export const commands: CommandMap = {
             if (!givenPath) fail('<basePath> required')
             const basePath = resolveBasePath(vault, givenPath)
             const index = intArg(indexStr, '<index>')
-            const note = requireJson(args)
-            const was = wasFlag(args)
-            await holdNote(vault, basePath, async () => {
-                const { text, name } = await readBase(vault, basePath)
-                const next = upsertRow(text, { name, path: basePath }, index, note, was)
-                await writeNote(vault, basePath, next)
+            const raw = flag(args, 'json') ?? ''
+            const note = parseJsonFlag(args, 'json', { required: true, rounded: true })
+            const given = roundedNumber(raw) === undefined ? undefined : (readJson(raw) as Record<string, unknown>)
+            await editRow(vault, basePath, index, wasFlag(args), (text, was) => {
+                if (given) {
+                    // a number as `bismuth rows` printed it is the one the row holds, and stays as it is written there
+                    const { rows } = parseBaseFile(text, metaOf(basePath))
+                    const held = rows[findRow(rows, index, was)].note
+                    const changed = Object.entries(given).filter(([k]) => fieldJson(given, k) !== fieldJson(held, k))
+                    for (const [k] of changed) refuseRounded(fieldJson(given, k), 'json')
+                }
+                return upsertRow(text, metaOf(basePath), index, given ?? note, was)
             })
             out({ ok: true }, args)
         },
@@ -408,17 +422,9 @@ export const commands: CommandMap = {
             if (!match || eq < 1) fail('--match <field>=<value> required')
             const basePath = resolveBasePath(vault, givenPath)
             const patch = requireJson(args)
-            await holdNote(vault, basePath, async () => {
-                const { text, name } = await readBase(vault, basePath)
-                const next = patchRowWhere(
-                    text,
-                    { name, path: basePath },
-                    match.slice(0, eq),
-                    match.slice(eq + 1),
-                    patch,
-                )
-                await writeNote(vault, basePath, next)
-            })
+            await editNote(vault, basePath, text =>
+                patchRowWhere(text, metaOf(basePath), match.slice(0, eq), match.slice(eq + 1), patch),
+            )
             out({ ok: true }, args)
         },
     },
@@ -434,11 +440,7 @@ export const commands: CommandMap = {
             const basePath = resolveBasePath(vault, givenPath)
             const index = intArg(indexStr, '<index>')
             const was = wasFlag(args)
-            await holdNote(vault, basePath, async () => {
-                const { text, name } = await readBase(vault, basePath)
-                const next = deleteRow(text, { name, path: basePath }, index, was)
-                await writeNote(vault, basePath, next)
-            })
+            await editRow(vault, basePath, index, was, (text, read) => deleteRow(text, metaOf(basePath), index, read))
             out({ ok: true }, args)
         },
     },
@@ -455,11 +457,7 @@ export const commands: CommandMap = {
             const from = intArg(fromStr, '<from>')
             const to = intArg(toStr, '<to>')
             const was = wasFlag(args)
-            await holdNote(vault, basePath, async () => {
-                const { text, name } = await readBase(vault, basePath)
-                const next = reorderRow(text, { name, path: basePath }, from, to, was)
-                await writeNote(vault, basePath, next)
-            })
+            await editRow(vault, basePath, from, was, (text, read) => reorderRow(text, metaOf(basePath), from, to, read))
             out({ ok: true }, args)
         },
     },
@@ -574,6 +572,7 @@ export const commands: CommandMap = {
                             // covers the write AND the re-key.
                             if (linked)
                                 await withSyncLock(async () => {
+                                    checkHoldKept(vault, from) // saved by another program since it was read
                                     await writeNote(vault, to, outText)
                                     const r = rekeyBaseSyncUnlocked(
                                         vault,
@@ -586,15 +585,22 @@ export const commands: CommandMap = {
                                     // Trash inside the lock: a failure puts the key back, and no
                                     // queued sync can see Cal.md again under the old key.
                                     try {
-                                        await checkedMove(vault, [from, trashPathFor(from)], () => deleteEntry(vault, from))
+                                        await checkedMove(vault, [from, trashPathFor(from)], () => {
+                                    checkHoldKept(vault, from)
+                                    return deleteEntry(vault, from)
+                                })
                                     } catch (e) {
                                         r.restore()
                                         throw e
                                     }
                                 })
                             else {
+                                checkHoldKept(vault, from) // saved by another program since it was read
                                 await writeNote(vault, to, outText)
-                                await checkedMove(vault, [from, trashPathFor(from)], () => deleteEntry(vault, from))
+                                await checkedMove(vault, [from, trashPathFor(from)], () => {
+                                    checkHoldKept(vault, from)
+                                    return deleteEntry(vault, from)
+                                })
                             }
                         } catch (err) {
                             // Leave no half-made target behind, so a rerun succeeds. With the old file gone

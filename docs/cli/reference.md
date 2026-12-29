@@ -40,7 +40,7 @@ The visibility gate for agents checks the same root when no `--vault`, `--dir` o
 | `--pretty` | every command that prints JSON | Indents JSON with two spaces. |
 | `--api <url>` | server commands | Base URL of a running server. See [Which commands need a running server](#which-commands-need-a-running-server). |
 | `--json` | `backends`, `backends setup-free`, `backends update`, `doctor` | Prints JSON instead of a readable report. |
-| `--json '<body>'` | `api`, `row add`, `row update`, `row set`, `calendar` writes | A JSON object value for the command's body. A different flag from the one above. A number too large to keep every digit of, such as `9007199254740993`, is refused and nothing is written: write it as text. |
+| `--json '<body>'` | `api`, `row add`, `row update`, `row set`, `calendar` writes | A JSON object value for the command's body. A different flag from the one above. A number too large to keep every digit of, such as `9007199254740993`, is refused and nothing is written: write it as text. `row update` takes one that the row already holds in that field. |
 | `BISMUTH_DAEMON_DIR` | `daemon` | Machine-level daemon directory. Default `~/.bismuth/daemon`. Per-vault crons and processes live under `<vault>/.daemon` and are addressed with `--vault`. |
 | `BISMUTH_EMAIL_CONFIG` | `daemon email` | The email bridge's mail-account file. Default `~/.bismuth/email.json`. |
 | `BISMUTH_MEMORY_DIR` | `memory` | Memory directory when `--memory` is absent. The app's terminal tabs set it. |
@@ -198,7 +198,7 @@ Reads, validates and edits Bases, and resolves a source to rows. A base is a `<n
 | `rows` | `[--of '[[Base]]' \| --where EXPR \| --files [EXPR] \| --tasks EXPR \| --links [--where EXPR]]` | Resolves one source to rows. `--files` lists every file the sidebar lists (images and PDFs too), filtered by an optional expression. `--links` returns one row per broken link or lonely note, and `--where` filters those rows. Without a selector it returns every note. | no |
 | `row add` | `<basePath> --json '{...}'` | Appends a row to a collection. | no |
 | `row update` | `<basePath> <index> --json '{...}' [--was '{...}']` | Replaces the row at a 0-based index. Fields given the value they had keep their text. | no |
-| `row set` | `<basePath> --match <field>=<value> --json '{...}'` | Merges the fields into the one row of a collection whose `<field>` equals `<value>` and keeps the fields it does not name. A number with more digits than JavaScript holds, such as `9007199254740993`, is compared by the digits in the file. `bismuth rows` prints such a number rounded, and a rounded number matches every row that rounds to it. A `null` value removes that field. Exits `1` when no row or several rows match, or when the base is a view. | no |
+| `row set` | `<basePath> --match <field>=<value> --json '{...}'` | Merges the fields into the one row of a collection whose `<field>` equals `<value>` and keeps the fields it does not name. A number with more digits than JavaScript holds, such as `9007199254740993`, is compared by the digits in the file. A rounded number matches every row that rounds to it. A `null` value removes that field. Exits `1` when no row or several rows match, or when the base is a view. | no |
 | `row delete` | `<basePath> <index> [--was '{...}']` | Removes the row at an index. | no |
 | `row reorder` | `<basePath> <from> <to> [--was '{...}']` | Moves a row between indices. | no |
 

@@ -70,6 +70,10 @@ curl -s -w ' %{http_code}\n' http://localhost:4321/version
 # owner token required 401
 ```
 
+### Numbers with many digits
+
+A number read from a note or a base is sent with every digit it is written with, such as `9007199254740993`. `JSON.parse` in JavaScript rounds a number that large, so a caller that needs its digits reads the text of the answer.
+
 ### How errors look
 
 Most errors are a plain-text body with an HTTP status, such as `forbidden` or `note not found`. A few routes answer with JSON instead and say so in their table row.
@@ -84,6 +88,7 @@ A thrown `AppError` carries its own status. The common codes:
 | `ENOTDIR`: a file is where a folder has to be made | 409 |
 | `EBUSY` | 409 |
 | `EINVAL`, `PARSE_ERROR`, `SCHEMA_ERROR`, `*_FORMAT_ERROR`, `BASE_CYCLE` | 400 |
+| `HOLD_LOST` | 503 |
 | Any other thrown error | 500 |
 
 A missing required query parameter is `400` with the body `missing ?<param>=`.
@@ -355,9 +360,18 @@ A restricted node and every edge touching it are dropped on a lowered channel.
 The row at the index is written when it still reads so, otherwise the one row that does. When no row or several rows do, the answer is `409` and nothing is written, the rest of a batch included. A batch skips a row whose `note` equals its `was`. A reorder moves `to` as far as the row itself had moved.
 Without `was`, the write goes to whatever row is at the index. A `was` that is not an object is a `400`.
 
-`place` in the answer of `POST /row/delete` is `{index, above?, below?}`: the row's place in the list, and what the rows beside it read, as text only this API reads. To put the row back, send it to `POST /row/update` with `index: null` and that `place` as `at`. It goes next to the row it stood beside, wherever that row is, or to its `index` when neither neighbour is there. A malformed `at` is a `400`, and a missing base is a `404`. An agent the file is hidden from by the time the row is deleted gets no `place`.
+`place` in the answer of `POST /row/delete` is `{index, above?, below?, row?}`:
+
+- `index` is the row's place in the list.
+- `above` and `below` are lists of what the rows on each side read, the nearest first, as text only this API reads. `null` in a list is the end of the base.
+- `row` is the row's text, given only when it holds a number JavaScript would round.
+
+To put the row back, send it to `POST /row/update` with `index: null` and that `place` as `at`. It goes next to the nearest row named in `above` or `below` that is still there, wherever that row is, or to its `index` when none is. With `row`, its numbers are written with the digits they had. A malformed `at` is a `400`, and a missing base is a `404`. An agent the file is hidden from by the time the row is deleted gets no `place`.
+
+To put back several rows deleted from one spot, put back the last one deleted first. In any other order, add to a row's lists the rows from the same spot that are back already, as the app does.
 
 `POST /row/delete` and `POST /row/reorder` read the file first, so a missing file is `404`.
+A row write whose hold on the file was taken over while core stood still is made again on what the file reads by then. When that keeps happening, the answer is `503` and nothing is written.
 Base format and sources are in the [bases overview](../bases/overview.md).
 
 ## Links
@@ -397,6 +411,8 @@ A task line outside the file is `400 line out of range`; a line that is not a ch
 `patch` in `/tasks/update` is `{description?, due?, scheduled?, start?, priority?}`. A key set to `null` clears that field and an absent key is untouched. `priority` is `highest`, `high`, `medium`, `low` or `lowest`. Edited lines re-emit their fields in canonical order.
 
 `/tasks/delete` removes the task line and its deeper-indented continuation lines. A code block that a child line opens goes whole, through its closing fence at any indent. `/tasks/move` appends that block to the destination note first, creating it if needed, then removes it from the source; `to` is a note reference (a wikilink, a bare name or a path). Moving a task into its own note is a no-op that succeeds.
+
+`/tasks/move` and `/tasks/create` check whether an agent may write the destination twice: when the request arrives, and again once no other write of that note is running. A note hidden in between answers `403` and nothing is written.
 
 `/tasks/create` takes `file` as a note reference, never a literal path, and appends `- [ ] <body>`; `body` is the text after the checkbox. `/tasks/archive` takes a git snapshot first, then permanently removes done and cancelled tasks, from one note or the whole vault. A snapshot that fails, or no git installed, is `409` with the reason, whether or not `vault.backupOnSave` is on. With `vault.backupOnSave` on, a snapshot that does not hold a note it would change is `409`. Either way nothing is removed.
 

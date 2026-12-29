@@ -120,3 +120,32 @@ describe('a row found by a number too large for JavaScript', () => {
         expect(performance.now() - start).toBeLessThan(1000)
     })
 })
+
+describe('undo of a deleted row with a number too large for JavaScript', () => {
+    const files = {
+        jsonl: '{"type":"base"}\n{"id":1,"t":"a"}\n{"id":9007199254740993,"t":"b","n":{"ids":[12345678901234567891]}}\n',
+        yaml: '---\ntype: base\n---\n\n- id: 1\n  t: a\n- id: 9007199254740993\n  t: b\n  n:\n    ids:\n      - 12345678901234567891\n',
+        table: '---\ntype: base\n---\n\n| id | t |\n| --- | --- |\n| 1 | a |\n| 9007199254740993 | b |\n',
+    }
+    // what a window has: the row and its place as JSON it parsed
+    const overJson = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+    for (const [form, text] of Object.entries(files))
+        test(`every digit is written back, ${form}`, () => {
+            const was = overJson(notes(text)[1])
+            const gone = takeRow(text, META, 1, was)
+            const back = insertRow(gone.text, META, was, overJson(gone.place))
+            if (form !== 'table') expect(back).toBe(text)
+            for (const digits of text.match(/\d{16,}/g)!) expect(back).toContain(digits)
+            expect(notes(back)).toEqual(notes(text))
+        })
+
+    test('the row the caller names is written when the place holds another', () => {
+        const { place } = takeRow(files.jsonl, META, 1)
+        for (const row of [place.row, 'no json', 'null'])
+            expect(notes(insertRow(jsonl(A), META, B, { ...place, row }))).toEqual([A, B])
+    })
+
+    test('a row without one has no copy in its place', () => {
+        expect(takeRow(files.jsonl, META, 0).place).toEqual({ index: 0, above: [null], below: [expect.any(String)] })
+    })
+})

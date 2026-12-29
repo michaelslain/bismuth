@@ -5,7 +5,7 @@
 //
 // No static import of node or Bun: the iPad loads this module.
 import { getFileAccess } from './fileAccess'
-import { holdNote } from './noteWriteLock'
+import { HOLD_LOST, holdNote } from './noteWriteLock'
 import { AppError } from './error'
 import { fileBasename } from './pathUtils'
 import { isRecord } from './isRecord'
@@ -35,13 +35,66 @@ export async function readIfThere(vault: string, path: string): Promise<string |
 
 const notFound = () => new AppError('ENOENT', 'note not found', 404)
 
-/** Rewrite a note that must exist. */
-async function edit(vault: string, path: string, change: (text: string) => string): Promise<void> {
-    await holdNote(vault, path, async () => {
-        const text = await readIfThere(vault, path)
-        if (text === null) throw notFound()
-        await (await getFileAccess()).writeNote(vault, path, change(text))
-    })
+/** What `read` gives once `check` has passed on it with nothing changed under it: another editor, which takes no hold,
+ *  can save while a check goes over the vault, and that save must not be written over. */
+export async function readSettled(read: () => Promise<string[]>, check: (texts: string[]) => Promise<void>): Promise<string[]> {
+    for (let tried = 1; ; tried++) {
+        const texts = await read()
+        await check(texts)
+        const now = await read()
+        if (now.every((text, i) => text === texts[i])) return texts
+        if (tried === SETTLE_TRIES) throw new AppError('ECONFLICT', 'the note keeps changing; try again', 409)
+    }
+}
+
+const SETTLE_TRIES = 5
+
+/** How often one edit is made again because its hold was lost before the write. */
+const EDIT_TRIES = 3
+
+/** Rewrite a note that must exist, or with `make` may be new. `change` runs again on what the note reads by then
+ *  when the hold was lost before the write. */
+export async function editNote(
+    vault: string,
+    path: string,
+    change: (text: string) => string,
+    { make = false }: { make?: boolean } = {},
+): Promise<void> {
+    for (let tried = 1; ; tried++) {
+        try {
+            return await holdNote(vault, path, async () => {
+                const text = (await readIfThere(vault, path)) ?? (make ? '' : null)
+                if (text === null) throw notFound()
+                await (await getFileAccess()).writeNote(vault, path, change(text))
+            })
+        } catch (e) {
+            if ((e as { code?: unknown }).code !== HOLD_LOST || tried === EDIT_TRIES) throw e
+        }
+    }
+}
+
+/** `editNote` for the row at `index`. With no `was`, a try made again finds the row that the first one read there,
+ *  since another writer may have moved the rows in between. */
+export async function editRow(
+    vault: string,
+    file: string,
+    index: number | null,
+    was: RowWas | undefined,
+    change: (text: string, was?: RowWas) => string,
+    opts?: { make?: boolean },
+): Promise<void> {
+    let first: string | undefined
+    const meta = { name: fileBasename(file), path: file }
+    await editNote(
+        vault,
+        file,
+        text => {
+            first ??= text
+            const read = was || text === first || index === null ? was : parseBaseFile(first, meta).rows[index]?.note
+            return change(text, read)
+        },
+        opts,
+    )
 }
 
 // ---- properties -----------------------------------------------------------------------------------------
@@ -129,32 +182,39 @@ function checkedIndex(index: unknown): number | null {
 export async function updateRows(vault: string, file: string, updates: unknown): Promise<void> {
     if (!Array.isArray(updates)) throw new AppError('EINVAL', 'updates must be an array', 400)
     const rows = (updates as RowUpdate[]).map(u => ({ index: checkedIndex(u.index), note: u.note, was: checkedWas(u.was) }))
-    await holdNote(vault, file, async () => {
-        const text = (await readIfThere(vault, file)) ?? ''
-        const base = { name: fileBasename(file), path: file }
-        await (await getFileAccess()).writeNote(vault, file, upsertRows(text, base, rows))
-    })
+    const meta = { name: fileBasename(file), path: file }
+    let first: string | undefined
+    await editNote(
+        vault,
+        file,
+        text => {
+            first ??= text
+            if (text === first) return upsertRows(text, meta, rows)
+            // made again after another writer: each row is the one that was read at its place (editRow)
+            const read = parseBaseFile(first, meta).rows
+            return upsertRows(text, meta, rows.map(u => (u.index === null || u.was ? u : { ...u, was: read[u.index]?.note })))
+        },
+        { make: true },
+    )
 }
 
 export async function updateRow(vault: string, file: string, index: unknown, note: Record<string, unknown>, was?: unknown): Promise<void> {
     const at = checkedIndex(index)
     const read = checkedWas(was)
-    await holdNote(vault, file, async () => {
-        const text = (await readIfThere(vault, file)) ?? ''
-        await (await getFileAccess()).writeNote(vault, file, upsertRow(text, { name: fileBasename(file), path: file }, at, note, read))
-    })
+    await editRow(vault, file, at, read, (text, was) => upsertRow(text, { name: fileBasename(file), path: file }, at, note, was), { make: true })
 }
 
 function checkedPlace(at: unknown): RowPlace {
-    const text = (v: unknown) => v === undefined || typeof v === 'string'
-    if (isRecord(at) && Number.isInteger(at.index) && text(at.above) && text(at.below)) return at as RowPlace
-    throw new AppError('EINVAL', 'at must be the place a row delete answered, {index, above?, below?}', 400)
+    const keys = (v: unknown) => v === undefined || (Array.isArray(v) && v.every(k => k === null || typeof k === 'string'))
+    if (isRecord(at) && Number.isInteger(at.index) && keys(at.above) && keys(at.below) && (at.row === undefined || typeof at.row === 'string'))
+        return at as RowPlace
+    throw new AppError('EINVAL', 'at must be the place a row delete answered, {index, above?, below?, row?}', 400)
 }
 
 /** Put a deleted row back at the place `removeRow` answered. The base must still be there. */
 export async function restoreRow(vault: string, file: string, note: Record<string, unknown>, at: unknown): Promise<void> {
     const place = checkedPlace(at)
-    await edit(vault, file, text => insertRow(text, { name: fileBasename(file), path: file }, note, place))
+    await editNote(vault, file, text => insertRow(text, { name: fileBasename(file), path: file }, note, place))
 }
 
 /** Resolves to where the row stood. The index is checked here because `rows.splice(undefined, 1)` removes the
@@ -164,8 +224,8 @@ export async function removeRow(vault: string, file: string, index: unknown, was
         throw new AppError('EINVAL', `row index must be an integer, got ${JSON.stringify(index)}`, 400)
     const read = checkedWas(was)
     let place: RowPlace = { index: index as number }
-    await edit(vault, file, text => {
-        const out = takeRow(text, { name: fileBasename(file), path: file }, index as number, read)
+    await editRow(vault, file, index as number, read, (text, was) => {
+        const out = takeRow(text, { name: fileBasename(file), path: file }, index as number, was)
         place = out.place
         return out.text
     })
@@ -174,7 +234,7 @@ export async function removeRow(vault: string, file: string, index: unknown, was
 
 export async function moveRow(vault: string, file: string, from: number, to: number, was?: unknown): Promise<void> {
     const read = checkedWas(was)
-    await edit(vault, file, text => reorderRow(text, { name: fileBasename(file), path: file }, from, to, read))
+    await editRow(vault, file, from, read, (text, was) => reorderRow(text, { name: fileBasename(file), path: file }, from, to, was))
 }
 
 export type RowReview = { response: ReviewResponse; was?: RowWas; dueField?: string; easeField?: string; intervalField?: string }
@@ -188,9 +248,8 @@ export async function reviewRow(
     review: RowReview,
     srs: SrsConfig,
 ): Promise<Record<string, unknown>> {
-    const was = checkedWas(review.was)
     let note: Record<string, unknown> = {}
-    await edit(vault, file, text => {
+    await editRow(vault, file, index, checkedWas(review.was), (text, was) => {
         const base = { name: fileBasename(file), path: file }
         const { rows } = parseBaseFile(text, base)
         if (!was && !rows[index]) throw new AppError('EINVAL', `row not found: ${file}#${index}`, 400)

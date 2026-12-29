@@ -2,6 +2,7 @@ import { parse as parseYaml, parseDocument, stringify as stringifyYaml, type Doc
 import type { Row } from './types'
 import { syntheticBaseFile } from './types'
 import { parseMarkdownTable, unreadTableLines } from './table'
+import { readYamlDigits } from './exactNumbers'
 
 // Re-export for callers that expect the helper to live here.
 export { EMPTY_FILE, syntheticBaseFile } from './types'
@@ -86,7 +87,7 @@ export function readBody(
     let doc: unknown
     try {
         list = parseListSource(body, forEdit)
-        doc = list.doc.toJS()
+        doc = readYamlDigits(list.doc.toJS(), list.src)
     } catch (e) {
         const at = (e as { linePos?: { line: number }[] }).linePos?.[0]?.line ?? 1
         return unreadList(trimmedAt + at - 1)

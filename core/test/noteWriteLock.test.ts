@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test'
-import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { withFileLock } from '../src/files'
-import { holdNote } from '../src/noteWriteLock'
+import { readNote, withFileLock, writeNote } from '../src/files'
+import { editNote } from '../src/noteEdits'
+import { HOLD_LOST, holdNote, lockFileName, NOTE_LOCK_DIR, noteLockName } from '../src/noteWriteLock'
 import { tempDir } from './helpers'
 
 test('a second holder of a note starts only once the first is done, even when the first fails', async () => {
@@ -305,4 +306,67 @@ test.skipIf(process.platform === 'win32')('a process that ends with a lock remov
     ])
     expect(ended.exitCode).toBe(0)
     expect(readdirSync(other)).toEqual(['.n.lock'])
+})
+
+/** Another process takes the hold of `rel` over, as it may once this one stood still for 10 s, saves `text` and is done. */
+function takenOver(root: string, rel: string, text: string) {
+    const lock = join(root, NOTE_LOCK_DIR, `.${lockFileName(noteLockName(rel))}.lock`)
+    unlinkSync(lock)
+    writeFileSync(join(root, rel), text)
+}
+
+test('a note whose hold was taken over is not written from what was read before', async () => {
+    const root = tempDir('note-lock-lost-')
+    writeFileSync(join(root, 'a.md'), 'old')
+    const late = holdNote(root, 'a.md', async () => {
+        const text = await readNote(root, 'a.md')
+        takenOver(root, 'a.md', 'theirs')
+        await writeNote(root, 'b.md', 'another note is not held')
+        await writeNote(root, 'a.md', `${text} + mine`)
+    })
+    await expect(late).rejects.toMatchObject({ code: HOLD_LOST, statusCode: 503 })
+    expect(readFileSync(join(root, 'a.md'), 'utf8')).toBe('theirs')
+    await writeNote(root, 'a.md', 'later') // held by nobody now
+    expect(readFileSync(join(root, 'a.md'), 'utf8')).toBe('later')
+})
+
+test('an edit that lost its hold is made again on what the note reads by then, a few times', async () => {
+    const root = tempDir('note-lock-again-')
+    writeFileSync(join(root, 'a.md'), 'old')
+    let runs = 0
+    await editNote(root, 'a.md', text => {
+        if (++runs === 1) takenOver(root, 'a.md', 'theirs')
+        return `${text} + mine`
+    })
+    expect([runs, readFileSync(join(root, 'a.md'), 'utf8')]).toEqual([2, 'theirs + mine'])
+    const never = editNote(root, 'a.md', text => {
+        runs++
+        takenOver(root, 'a.md', 'theirs')
+        return text
+    })
+    await expect(never).rejects.toMatchObject({ code: HOLD_LOST })
+    expect(runs).toBe(5)
+})
+
+test('a drive that lets nobody set a time still takes a held save, until another takes the hold over', async () => {
+    const vault = tempDir('bismuth-hold-')
+    writeFileSync(join(vault, 'n.md'), 'one')
+    // in a process of its own, since a module that is loaded already keeps its functions
+    const run = Bun.spawnSync(
+        [
+            'bun',
+            '-e',
+            `import { mock } from 'bun:test'
+            import * as fs from 'node:fs'
+            const real = { ...fs }
+            mock.module('node:fs', () => ({ ...real, default: real, utimesSync: () => { throw Object.assign(new Error('EPERM'), { code: 'EPERM' }) } }))
+            const { holdNote } = await import(${JSON.stringify(join(import.meta.dir, '../src/noteWriteLock.ts'))})
+            const { writeNote } = await import(${JSON.stringify(join(import.meta.dir, '../src/files.ts'))})
+            await holdNote(process.argv[1], 'n.md', async held => { console.log(held()); await writeNote(process.argv[1], 'n.md', 'two') })`,
+            vault,
+        ],
+        { stderr: 'pipe' },
+    )
+    expect([run.stdout.toString().trim(), run.stderr.toString()]).toEqual(['true', ''])
+    expect(readFileSync(join(vault, 'n.md'), 'utf8')).toBe('two')
 })

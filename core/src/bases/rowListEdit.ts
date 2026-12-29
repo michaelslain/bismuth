@@ -3,6 +3,7 @@
 // row and field starts and ends; only a changed field and a new row are written fresh.
 import { isAlias, isMap, isScalar, isSeq, stringify, YAMLParseError, type Node, type Pair, type YAMLMap, type YAMLSeq } from 'yaml'
 import { createError } from '../error'
+import { exactTree, YAML_DIGITS } from './exactNumbers'
 import { rowKey } from './rowKey'
 import { looksLikeTable, orderedNote, parseListSource, readBody, type ListSource } from './rows'
 import { tableCellTexts } from './table'
@@ -18,7 +19,7 @@ const OPEN_END = '\0'
 
 /** A value as YAML that reads the same whatever follows it: text ending in blank lines is quoted. */
 function yamlOf(value: unknown): string {
-    const options = { aliasDuplicateObjects: false }
+    const options = { aliasDuplicateObjects: false, customTags: [YAML_DIGITS] }
     const text = stringify(value, options)
     return /[|>]\d*\+/.test(text)
         ? stringify(value, { ...options, blockQuote: false, doubleQuotedMinMultiLineLength: Infinity, lineWidth: 0 })
@@ -378,10 +379,11 @@ function edited(body: string, rows: RowOut[], order: string[] | undefined, respe
  */
 export function rewriteRowList(
     body: string,
-    rows: RowOut[],
+    given: RowOut[],
     columnOrder?: string[],
     { path = 'this base', list, mayRespell = false }: { path?: string; list?: ListSource; mayRespell?: boolean } = {},
 ): string {
+    const rows = given.map(r => ({ ...r, note: exactTree(r.note) }))
     for (const respell of body.includes(OPEN_END) ? [] : mayRespell ? [false, true] : [false]) {
         try {
             const text = edited(body, rows, columnOrder, respell, list)

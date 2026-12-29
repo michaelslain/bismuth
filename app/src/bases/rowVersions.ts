@@ -5,6 +5,7 @@
 // them arrive: with nothing remembered a write from an old list is refused, never sent to another row.
 // No framework and no api.
 import { rowKey } from '../../../core/src/bases/rowKey'
+import { todayISO } from '../../../core/src/dates'
 
 export type RowNote = Record<string, unknown>
 
@@ -23,9 +24,12 @@ let clock = 0
 export const rowNow = (file: string, index: number, was: RowNote): RowNote => known.get(keyOf(file, index, was))?.now ?? was
 
 /** `edit` as an edit of what its row reads by now. */
-export function onRowNow(file: string, { index, note, was, sets: named }: RowEdit): { index: number; note: RowNote; was: RowNote } {
+export function onRowNow(file: string, { index, note: given, was, sets: named }: RowEdit): { index: number; note: RowNote; was: RowNote } {
     const now = rowNow(file, index, was)
     const same = (a: unknown, b: unknown) => rowKey(a) === rowKey(b)
+    // Done again after it was reopened: the date it is still shown with is that of the first time, gone from the row by now.
+    const staleDone = !!named?.includes('status') && named.includes('done') && given.status === 'done' && 'done' in given && same(given.done, was.done) && !Object.hasOwn(now, 'done')
+    const note = staleDone ? { ...given, done: todayISO() } : given
     // A row that is already done, set to done again, keeps the date it has, which may have been typed since.
     const keepsDone = !!named?.includes('status') && same(now.status, note.status) && Object.hasOwn(now, 'done') && Object.hasOwn(note, 'done')
     const sets = keepsDone ? named!.filter(k => k !== 'done') : named

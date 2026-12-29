@@ -1,4 +1,5 @@
-import { listMarkdown, readNote, writeNote, fileExists } from '../files'
+import { listMarkdown, readNote, writeNote } from '../files'
+import { getFileAccess } from '../fileAccess'
 import { AppError } from '../error'
 import {
     collectVaultTasks,
@@ -10,7 +11,8 @@ import { appendTaskLine, resolveTaskFilePath } from '../taskCreate'
 import { checkTaskLine, updateTaskLineFields, removeTaskItem } from '../taskEdit'
 import type { TaskPatch } from '../taskEdit'
 import { todayISO } from '../dates'
-import { holdNote, noteLockName, vaultRelative } from '../noteWriteLock'
+import { checkHoldKept, HOLD_LOST, holdNote, noteLockName, vaultRelative } from '../noteWriteLock'
+import { readIfThere, readSettled } from '../noteEdits'
 import { requireInSnapshot, snapshotBeforeArchive } from '../snapshotGuard'
 import { filterByPath } from '../visibilityFilter'
 import { ok, type Handler, type RouteContext } from './context'
@@ -78,6 +80,9 @@ export function tasksMutatingRoutes(
         if (await ctx.hiddenNow(req, path, content)) throw new AppError('EINVAL', 'forbidden', 403)
         return checkTaskLine(content, line, raw)
     }
+    /** Whether the caller may not change a note, as it is on the disk now; `read` is its text, where it is at hand. */
+    const refusedNow = (req: Request) => async (path: string, read?: string) =>
+        (await writeRefusedFor(req, ctx.denyEntriesAfterRead))(path) || ctx.hiddenNow(req, path, read)
     /** Rewrite one line of a note, read and written under the note's hold. */
     const editTaskLine = (req: Request, path: string, line: number, raw: string | undefined, transform: (text: string) => string) =>
         holdNote(cfg.vault, path, async () => {
@@ -189,18 +194,24 @@ export function tasksMutatingRoutes(
                 rel.endsWith('.md') ? rel.slice(0, -3) : rel,
             )
             const destPath = resolveTaskFilePath(to, noteIds)
-            if ([path, destPath].some(await writeRefusedFor(req)) || (await ctx.hiddenNow(req, [path, destPath])))
-                throw new AppError('EINVAL', 'forbidden', 403)
+            const refused = refusedNow(req)
+            if ((await refused(path)) || (await refused(destPath))) throw new AppError('EINVAL', 'forbidden', 403)
             if (destPath === path) return ok({ path })
 
+            const files = await getFileAccess()
             const move = async () => {
-                const read = async () =>
-                    removeTaskItem(await readNote(cfg.vault, path), line)
-                await readTaskNote(req, path, line, raw)
-                const { removed } = await read()
-                const destText = fileExists(cfg.vault, destPath)
-                    ? await readNote(cfg.vault, destPath)
-                    : ''
+                const [source, destText] = await readSettled(
+                    async () => [await files.readNote(cfg.vault, path), (await readIfThere(cfg.vault, destPath)) ?? ''],
+                    async ([source, dest]) => {
+                        // either note may have been hidden from an agent while the move waited for them
+                        if ((await ctx.hiddenNow(req, path, source)) || (await refused(destPath, dest)))
+                            throw new AppError('EINVAL', 'forbidden', 403)
+                    },
+                )
+                checkTaskLine(source, line, raw)
+                const { removed } = removeTaskItem(source, line)
+                // before the destination is written: a source that cannot be written then would leave the task in both
+                checkHoldKept(cfg.vault, path)
                 const sep =
                     destText.length === 0 || destText.endsWith('\n') ? '' : '\n'
                 // The destination is written first, so a failure leaves the task in the source.
@@ -210,7 +221,13 @@ export function tasksMutatingRoutes(
                     `${destText}${sep}${removed.join('\n')}\n`,
                 )
                 // Read again: two spellings of one file must not drop the appended block.
-                await writeNote(cfg.vault, path, (await read()).content)
+                try {
+                    const now = checkTaskLine(await files.readNote(cfg.vault, path), line, source.split(/\r?\n/)[line])
+                    await writeNote(cfg.vault, path, removeTaskItem(now, line).content)
+                } catch (e) {
+                    if (!['ECONFLICT', HOLD_LOST].includes(String((e as { code?: unknown }).code))) throw e
+                    throw new AppError('ECONFLICT', `the task is in ${destPath}, and still in ${path}, which was changed meanwhile: remove it there`, 409)
+                }
             }
             // Both notes are held for the whole move, in lock-name order (as holdEntry does), so
             // two moves running opposite ways never wait on each other.
@@ -282,7 +299,7 @@ export function tasksMutatingRoutes(
                 file: string
                 body: string
             }
-            const path = await appendTaskLine(cfg.vault, file, body, await writeRefusedFor(req, ctx.denyEntriesAfterRead))
+            const path = await appendTaskLine(cfg.vault, file, body, refusedNow(req))
             return ok({ path })
         }),
     }

@@ -3,7 +3,7 @@
 import { resolve } from 'node:path'
 import { findVaultRoot } from '../../core/src/findVaultRoot'
 import { blockedWrite } from '../../core/src/outsideWrite'
-import { roundedNumber } from '../../core/src/bases/exactNumbers'
+import { exactJson, roundedNumber } from '../../core/src/bases/exactNumbers'
 import type { RowWas } from '../../core/src/bases/rowOps'
 
 /** A `--name` token. `---` and `-- text` are values, not flags. */
@@ -206,7 +206,7 @@ export function parseValue(raw: string): unknown {
 /**
  * Print a result. Objects/arrays → JSON (pretty only when `--pretty` is passed),
  * strings → as-is, undefined/null → nothing. Use for every command's output so
- * the CLI is uniformly machine-parseable.
+ * the CLI is uniformly machine-parseable. A number read from a file keeps every digit it has there.
  */
 export function out(data: unknown, args: string[] = []): void {
     if (data === undefined || data === null) return
@@ -215,7 +215,7 @@ export function out(data: unknown, args: string[] = []): void {
         return
     }
     const pretty = bool(args, 'pretty')
-    console.log(JSON.stringify(data, null, pretty ? 2 : 0))
+    console.log(exactJson(data, { space: pretty ? 2 : 0 }))
 }
 
 /** `out()`, then mark the run failed: for a command whose result is printed AND reports failure.

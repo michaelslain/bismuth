@@ -15,7 +15,7 @@ import type { Row } from './types'
 import type { BaseConfig } from './types'
 import { createError } from '../error'
 import { ROW_CHANGED, rowKey } from './rowKey'
-import { losesDigits, sameNumber } from './exactNumbers'
+import { exactJson, losesDigits, readJson, roundedNumber, sameNumber } from './exactNumbers'
 
 type Meta = { name: string; path: string }
 
@@ -271,9 +271,11 @@ export function patchRowWhere(
     return rebuild(base)
 }
 
-/** Where a deleted row stood: its place in the list, and what the rows beside it read, each as `rowKey` has it.
- *  A side with no row is absent. */
-export type RowPlace = { index: number; above?: string; below?: string }
+/** Where a deleted row stood: its place in the list, and what the rows on each side of it read, nearest first, each
+ *  as `rowKey` has it; null is the end of the list. A delete names one row a side, and a window that deleted several
+ *  adds the ones that are back (app/src/bases/rowPlaces.ts). `row` is the row as JSON when it holds a number
+ *  JavaScript rounds, since the window that puts it back has only the rounded one. */
+export type RowPlace = { index: number; above?: (string | null)[]; below?: (string | null)[]; row?: string }
 
 /** Remove the row at `index` from a base file; with `was`, the row that reads so. `place` is where it stood, for
  *  `insertRow` to put it back. */
@@ -282,25 +284,48 @@ export function takeRow(text: string, meta: Meta, index: number, was?: RowWas): 
     const { rows } = base
     // The index is checked by the finder: `splice(undefined, 1)` and `splice(NaN, 1)` remove row 0.
     const at = findRow(rows, index, was)
-    rows.splice(at, 1)
+    const [gone] = rows.splice(at, 1)
     const out = rebuild(base) // first: it refuses a row that holds itself, which has no key
-    const beside = (i: number) => (rows[i] ? rowKey(rows[i].note) : undefined)
-    return { text: out, place: { index: at, above: beside(at - 1), below: beside(at) } }
+    const beside = (i: number) => [rows[i] ? rowKey(rows[i].note) : null]
+    return { text: out, place: { index: at, above: beside(at - 1), below: beside(at), ...exactRow(gone.note) } }
+}
+
+/** `row` for a place: the row as JSON when it holds a number JavaScript rounds. */
+function exactRow(note: Record<string, unknown>): Pick<RowPlace, 'row'> {
+    try {
+        const row = exactJson(note)
+        return roundedNumber(row) === undefined ? {} : { row }
+    } catch {
+        return {} // nested too deep to walk
+    }
 }
 
 /** `takeRow` for a caller that never puts the row back. */
 export const deleteRow = (text: string, meta: Meta, index: number, was?: RowWas): string =>
     takeRow(text, meta, index, was).text
 
+/** The row to put back: the one `place` holds with every digit, as long as it is the row the caller means. */
+function rowBack(note: Record<string, unknown>, { row }: RowPlace): Record<string, unknown> {
+    if (row === undefined) return note
+    try {
+        const exact = readJson(row) as Record<string, unknown>
+        return rowKey(exact) === rowKey(note) ? exact : note
+    } catch {
+        return note
+    }
+}
+
 /** Put a deleted row back where it stood. Rows may have been added, removed or moved since, so it goes next to
- *  the rows it stood between: where both are still side by side, else beside one that reads like no other, else
- *  beside one of several that read alike; the nearest to its old place each time, and that place itself when
+ *  the rows it stood between, on each side the nearest that is still there: where both are still side by side, else
+ *  beside one that reads like no other, else beside one of several that read alike; the nearest to its old place each time, and that place itself when
  *  neither is there any more. */
 export function insertRow(text: string, meta: Meta, note: Record<string, unknown>, place: RowPlace): string {
     const base = parseForWrite(text, meta)
     const { rows } = base
     const keys = rows.map(r => rowKey(r.note))
-    const { index, above, below } = place
+    const { index } = place
+    const there = new Set<string | null>(keys).add(null)
+    const [above, below] = [place.above, place.below].map(side => side?.find(key => there.has(key)))
     const spotsBy = (test: (at: number) => boolean) => {
         const spots = Array.from({ length: rows.length + 1 }, (_, at) => at).filter(test)
         return spots.sort((a, b) => Math.abs(a - index) - Math.abs(b - index))
@@ -309,12 +334,12 @@ export function insertRow(text: string, meta: Meta, note: Record<string, unknown
     const under = (at: number) => at > 0 && keys[at - 1] === above
     const over = (at: number) => at < rows.length && keys[at] === below
     const near =
-        spotsBy(at => (above === undefined ? at === 0 : under(at)) && (below === undefined ? at === rows.length : over(at)))[0] ??
+        spotsBy(at => (above === null ? at === 0 : under(at)) && (below === null ? at === rows.length : over(at)))[0] ??
         spotsBy(at => (under(at) && only(keys[at - 1])) || (over(at) && only(keys[at])))[0] ??
         spotsBy(at => under(at) || over(at))[0] ??
         index
     const file = rows[0]?.file ?? placeholderFile(meta.name, meta.path)
-    rows.splice(Math.max(0, Math.min(rows.length, near)), 0, { file, note, formula: {} })
+    rows.splice(Math.max(0, Math.min(rows.length, near)), 0, { file, note: rowBack(note, place), formula: {} })
     return rebuild(base)
 }
 
