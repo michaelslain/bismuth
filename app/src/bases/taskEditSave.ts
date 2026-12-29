@@ -9,8 +9,7 @@ import { statusFromChar, statusToChar } from '../../../core/src/taskReorder'
 import { leadingWidth, removeTaskItem, updateTaskLineFields } from '../../../core/src/taskEdit'
 import { applyTaskToggle } from '../../../core/src/taskStatus'
 import { todayISO } from '../../../core/src/dates'
-import { restoreRowAt } from './restoreRow'
-import { isProblemRow, setStoredTaskStatus, storedNote } from './taskWrite'
+import { isProblemRow, setStoredTaskStatus, STATUS_KEYS, storedNote } from './taskWrite'
 import { saveStoredTask, storedTarget } from './baseTaskWrites'
 import { changeLine, noteTaskLine, pickAt, pickOf, rewrite, rewriteNoteTask, type LinePick } from './taskCancel'
 import {
@@ -80,7 +79,7 @@ async function writeStoredStatus(
     const target = storedTarget(row)
     if (!target) throw new Error('task is not editable')
     const patched = { ...row, note: patchedNote(row, patch, opts), derived: [] }
-    await saveStoredTask(api, target, setStoredTaskStatus(patched, statusFromChar(statusChar), todayISO()))
+    await saveStoredTask(api, target, setStoredTaskStatus(patched, statusFromChar(statusChar), todayISO()), STATUS_KEYS)
 }
 
 /** Move a line task to the note `to` names, and resolve to the row it is there. The route goes by
@@ -221,8 +220,8 @@ export function reinsertTaskBlock(
 
 /** Delete now; resolves to the function that puts the task back EXACTLY. A line task's whole
  *  block (the line and its sub-tasks, verbatim) is snapshotted from the note first and undo
- *  re-inserts it at its original line index. A stored row returns at its original index (the
- *  rows API appends, then `rowReorder` moves it up). */
+ *  re-inserts it at its original line index. A stored row returns between the rows it stood
+ *  between. */
 export async function deleteTaskUndoable(
     row: Row,
 ): Promise<() => Promise<void>> {
@@ -242,9 +241,8 @@ export async function deleteTaskUndoable(
         }
     }
     const note = { ...storedNote(row) }
-    const index = row.index!
-    await deleteTask(row)
+    const place = await deleteTask(row)
     return async () => {
-        await restoreRowAt(path, note, index)
+        await api.rowRestore(path, note, place)
     }
 }

@@ -182,7 +182,7 @@ Dragging a task chip to another day in the calendar's tasks register rewrites ex
 
 A tick, a status pick, a drag to another day and the task editor in the app find the task in its note by the words the row holds, so a task whose line has moved is still found. The write is checked against the text it was read from, and is made again on the new text if the note changed in between. A task that reads exactly like others in its note is found by its place among them. When the task is not there any more, or the number of lines that read like it has changed, nothing is written and a message says so.
 
-Scripts edit task lines through the HTTP task routes, which rewrite only the targeted line or item and take a line number. The app uses `/tasks/move` to move a task to another note and `/tasks/create` to add one.
+Scripts edit task lines through the HTTP task routes, which rewrite only the targeted line or item and take a line number, with the text of the line as `raw` so that a line that changed is refused. The app uses `/tasks/move` to move a task to another note and `/tasks/create` to add one.
 
 | Route | Effect |
 |---|---|

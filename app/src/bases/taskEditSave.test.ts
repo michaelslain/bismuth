@@ -3,11 +3,7 @@ import { apiBase, httpTransport, setTransport, type Transport } from '../api'
 import { removeTaskItem } from '../../../core/src/taskEdit'
 import { todayISO } from '../../../core/src/dates'
 import { parseBaseFile } from '../../../core/src/bases/parse'
-import {
-    upsertRow,
-    deleteRow,
-    reorderRow,
-} from '../../../core/src/bases/rowOps'
+import { insertRow, takeRow } from '../../../core/src/bases/rowOps'
 import type { Row } from '../../../core/src/bases/types'
 import {
     initialTaskFields,
@@ -332,32 +328,17 @@ describe('deleteTaskUndoable', () => {
     beforeEach(() => {
         files = {}
         const handle = (path: string, body: any) => {
-            if (path === '/row/delete')
-                files[body.file] = deleteRow(
-                    files[body.file],
-                    baseMeta,
-                    body.index,
-                )
+            if (path === '/row/delete') {
+                const gone = takeRow(files[body.file], baseMeta, body.index)
+                files[body.file] = gone.text
+                return Response.json({ place: gone.place })
+            }
             if (path === '/row/update')
-                files[body.file] = upsertRow(
-                    files[body.file],
-                    baseMeta,
-                    body.index,
-                    body.note,
-                )
-            if (path === '/row/reorder')
-                files[body.file] = reorderRow(
-                    files[body.file],
-                    baseMeta,
-                    body.from,
-                    body.to,
-                )
+                files[body.file] = insertRow(files[body.file], baseMeta, body.note, body.at)
+            return new Response('ok')
         }
         setTransport({
-            post: async (path: string, body: unknown) => {
-                handle(path, body)
-                return new Response('ok')
-            },
+            post: async (path: string, body: unknown) => handle(path, body),
             postJson: async () => ({}),
             getText: async (path: string) =>
                 files[decodeURIComponent(path.split('path=')[1])],

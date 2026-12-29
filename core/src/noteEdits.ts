@@ -12,7 +12,7 @@ import { isRecord } from './isRecord'
 import { isBasePath } from './bases/basePath'
 import { deleteBaseConfigKey, setBaseConfigKey } from './bases/baseFile'
 import { parseBaseFile } from './bases/parse'
-import { deleteRow, findRow, reorderRow, upsertRow, upsertRows, type RowWas } from './bases/rowOps'
+import { findRow, insertRow, reorderRow, takeRow, upsertRow, upsertRows, type RowPlace, type RowWas } from './bases/rowOps'
 import { propertyNoteFor } from './fileKinds'
 import { applyReviewToRow, scheduleFieldsFrom } from './srs/reviewRow'
 import type { SrsConfig } from './srs/scheduler'
@@ -145,12 +145,31 @@ export async function updateRow(vault: string, file: string, index: unknown, not
     })
 }
 
-/** The index is checked here because `rows.splice(undefined, 1)` removes the FIRST row. */
-export async function removeRow(vault: string, file: string, index: unknown, was?: unknown): Promise<void> {
+function checkedPlace(at: unknown): RowPlace {
+    const text = (v: unknown) => v === undefined || typeof v === 'string'
+    if (isRecord(at) && Number.isInteger(at.index) && text(at.above) && text(at.below)) return at as RowPlace
+    throw new AppError('EINVAL', 'at must be the place a row delete answered, {index, above?, below?}', 400)
+}
+
+/** Put a deleted row back at the place `removeRow` answered. The base must still be there. */
+export async function restoreRow(vault: string, file: string, note: Record<string, unknown>, at: unknown): Promise<void> {
+    const place = checkedPlace(at)
+    await edit(vault, file, text => insertRow(text, { name: fileBasename(file), path: file }, note, place))
+}
+
+/** Resolves to where the row stood. The index is checked here because `rows.splice(undefined, 1)` removes the
+ *  FIRST row. */
+export async function removeRow(vault: string, file: string, index: unknown, was?: unknown): Promise<RowPlace> {
     if (!Number.isInteger(index))
         throw new AppError('EINVAL', `row index must be an integer, got ${JSON.stringify(index)}`, 400)
     const read = checkedWas(was)
-    await edit(vault, file, text => deleteRow(text, { name: fileBasename(file), path: file }, index as number, read))
+    let place: RowPlace = { index: index as number }
+    await edit(vault, file, text => {
+        const out = takeRow(text, { name: fileBasename(file), path: file }, index as number, read)
+        place = out.place
+        return out.text
+    })
+    return place
 }
 
 export async function moveRow(vault: string, file: string, from: number, to: number, was?: unknown): Promise<void> {

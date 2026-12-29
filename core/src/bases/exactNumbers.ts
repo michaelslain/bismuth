@@ -1,18 +1,20 @@
 // Numbers JavaScript cannot hold. `9007199254740993` reads as 9007199254740992, so a number that is read and
 // written back can come out as another one. A row edit keeps the text of every field it does not change; this
-// module is for the two places that write a number they were given: a base converted to JSON Lines keeps its
-// digits, and a row given to the CLI as JSON is refused.
+// module is for the places that take a number as it is written: a base converted to JSON Lines keeps its
+// digits, a row is found by all the digits of a field, and JSON given to the CLI is refused.
 import { Scalar, visit, type Document } from 'yaml'
 
 /** A decimal number as its sign, digits and power of ten, the same for every spelling of one value. */
 function canonical(text: string): string {
-    const m = text.match(/^([-+]?)(\d*)\.?(\d*)(?:[eE]([-+]?\d+))?$/)
+    // one way to read each text, or a very long one that is no number takes minutes to refuse
+    const m = text.match(/^([-+]?)(\d*)(?:\.(\d*))?(?:[eE]([-+]?\d+))?$/)
     if (!m) return text
-    const digits = (m[2] + m[3]).replace(/^0+/, '')
+    const fraction = m[3] ?? ''
+    const digits = (m[2] + fraction).replace(/^0+/, '')
     let end = digits.length
     while (digits[end - 1] === '0') end--
     const kept = digits.slice(0, end)
-    return `${m[1] === '-' ? '-' : ''}${kept}e${Number(m[4] ?? 0) - m[3].length + digits.length - kept.length}`
+    return `${m[1] === '-' ? '-' : ''}${kept}e${Number(m[4] ?? 0) - fraction.length + digits.length - kept.length}`
 }
 
 /** `0x1f` and `0o17` as decimal digits, any other text without the `_` YAML 1.1 allows in a number. */
@@ -55,6 +57,19 @@ export function exactJS(doc: Document.Parsed): unknown {
     return doc.toJS()
 }
 
+/** Whether two texts write one number, digit for digit: `1e3` and `1000`. */
+export const sameNumber = (a: string, b: string): boolean => canonical(a) === canonical(b)
+
+type Reviver = (key: string, value: unknown) => unknown
+
+/** `JSON.parse`, with each number it would round held as its digits (`exactNumber`). */
+export function parseExact(json: string): unknown {
+    // The third argument holds the text a value was read from.
+    const exact = (_key: string, value: unknown, at?: { source?: string }) =>
+        typeof value === 'number' && at?.source !== undefined && losesDigits(at.source) ? exactNumber(at.source) : value
+    return JSON.parse(json, exact as Reviver)
+}
+
 /** The first number of a JSON text that `JSON.parse` would round, as it is written. */
 export function roundedNumber(json: string): string | undefined {
     let found: string | undefined
@@ -63,6 +78,6 @@ export function roundedNumber(json: string): string | undefined {
         if (typeof value === 'number' && at?.source !== undefined && losesDigits(at.source)) found ??= at.source
         return value
     }
-    JSON.parse(json, look as (key: string, value: unknown) => unknown)
+    JSON.parse(json, look as Reviver)
     return found
 }

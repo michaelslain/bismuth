@@ -99,7 +99,7 @@ test("a note's task has no name or properties of its own, and is never the note 
     expect(calls).toEqual([])
 })
 
-test('commitDelete of a stored row deletes by index and its undo re-creates the row at its old position', async () => {
+test('commitDelete of a stored row deletes by index and its undo puts the row back where it stood', async () => {
     const calls: Call[] = []
     install(calls)
     baseText = '---\ntype: base\n---\n\n| title |\n| --- |\n| a |\n| b |\n| c |\n'
@@ -116,13 +116,9 @@ test('commitDelete of a stored row deletes by index and its undo re-creates the 
     expect(calls[1]).toEqual({
         verb: 'post',
         path: '/row/update',
-        body: { file: 'tasks.md', index: null, note: { title: 'x' } },
+        body: { file: 'tasks.md', index: null, note: { title: 'x' }, at: { index: 1 } },
     })
-    expect(calls[2]).toEqual({
-        verb: 'post',
-        path: '/row/reorder',
-        body: { file: 'tasks.md', from: 3, to: 1, was: { title: 'x' } },
-    })
+    expect(calls).toHaveLength(2)
 })
 
 test('commitDelete of a stored row names it in the toast when given a title', async () => {

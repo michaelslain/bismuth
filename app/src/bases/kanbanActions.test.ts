@@ -95,7 +95,7 @@ function harness(
         draft?: string
         ownsRows?: boolean
         tasks?: boolean
-        onChange?: () => Promise<void>
+        onChange?: () => Promise<boolean | void>
         titleCol?: string
     } = {},
 ) {
@@ -110,7 +110,7 @@ function harness(
     const drafts: string[] = []
     const view: ViewConfig = { type: 'kanban', groupBy: { property: 'status' } }
     const config: BaseConfig = { view, properties: {} }
-    const result: ViewResult = { view, groups, columns: [], summaries: {} }
+    let result: ViewResult = { view, groups, columns: [], summaries: {} }
     const keys = () =>
         (colOrder() ?? groups.map(g => g.key)).filter(k => !removed().has(k))
     const actions = createKanbanActions({
@@ -163,6 +163,11 @@ function harness(
         deleted,
         drafts,
         changes: () => changed,
+        /** The rows a save brought; `left` is what still waits for a match then. */
+        newRows: (left?: Record<string, PendingMove>) => {
+            result = { ...result }
+            if (left) setPending(left)
+        },
     }
 }
 
@@ -675,4 +680,66 @@ test("renaming or deleting a column of notes' tasks writes nothing", async () =>
     await h.actions.deleteColumn('todo')
     expect(calls).toEqual([])
     expect(h.colOrder()).toBeNull()
+})
+
+test('a drop ends once its rows are here, even when the card then reads another column', async () => {
+    install([])
+    const refetched: (() => void)[] = []
+    const h = harness({ onChange: () => new Promise<void>(r => void refetched.push(r)) })
+    const [a, b] = GROUPS[0].rows
+    await h.actions.dropCard({ id: rowId(a), from: 'Todo', targetKey: 'Done', insertAt: 0 })
+    // shown where it was put until the rows are here: a tick meanwhile may have made its status another
+    await Bun.sleep(120)
+    expect(h.pending()[rowId(a)]).toEqual({ key: 'Done', order: 0 })
+    expect(refetched).toHaveLength(0)
+    h.newRows()
+    await until(() => refetched.length === 1)
+    await h.actions.dropCard({ id: rowId(b), from: 'Todo', targetKey: 'Done', insertAt: 0 })
+    refetched[0]()
+    // a later drop is not ended by the refetch of an earlier one
+    await until(() => h.pending()[rowId(a)] === undefined)
+    expect(Object.keys(h.pending())).toEqual([rowId(b)])
+    h.newRows()
+    await until(() => refetched.length === 2)
+    refetched[1]()
+    await until(() => Object.keys(h.pending()).length === 0)
+})
+
+test('a drop whose rows read as it was made asks for them no second time', async () => {
+    install([])
+    const h = harness({ onChange: async () => {} })
+    await h.actions.dropCard({ id: rowId(GROUPS[0].rows[0]), from: 'Todo', targetKey: 'Done', insertAt: 0 })
+    h.newRows({}) // the board ends the entries that match
+    await Bun.sleep(150)
+    expect(h.changes()).toBe(0)
+})
+
+test('a drop whose rows never come asks for them, and stays as put when that fails', async () => {
+    install([])
+    const h = harness({ onChange: async () => false })
+    const id = rowId(GROUPS[0].rows[0])
+    await h.actions.dropCard({ id, from: 'Todo', targetKey: 'Done', insertAt: 0 })
+    await Bun.sleep(2200)
+    expect(h.changes()).toBe(1)
+    expect(h.pending()[id]).toEqual({ key: 'Done', order: 0 })
+})
+
+test('a second drag back before the rows reload writes every order it shows', async () => {
+    const calls: Call[] = []
+    install(calls)
+    const at = (name: string, order: number): Row => ({ ...row(name, 'Todo'), note: { status: 'Todo', order } })
+    const [a, b] = [at('a', 0), at('b', 1)]
+    let shown = [a, b]
+    const h = harness({
+        groups: [{ key: 'Todo', rows: [a, b] }],
+        sortedRows: () => shown,
+        onChange: () => new Promise<void>(() => {}),
+    })
+    await h.actions.dropCard({ id: rowId(a), from: 'Todo', targetKey: 'Todo', insertAt: 1 })
+    shown = [b, a]
+    await h.actions.dropCard({ id: rowId(a), from: 'Todo', targetKey: 'Todo', insertAt: 0 })
+    const saved: Record<string, unknown> = {}
+    for (const c of calls)
+        for (const w of (c.body as { writes: { path: string; value: unknown }[] }).writes) saved[w.path] = w.value
+    expect(saved).toEqual({ 'board/a.md': 0, 'board/b.md': 1 })
 })

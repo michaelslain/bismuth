@@ -1,9 +1,12 @@
 import { afterEach, expect, test } from 'bun:test'
 import { parseBaseFile } from '../../../core/src/bases/parse'
-import { deleteRow, upsertRow, upsertRows } from '../../../core/src/bases/rowOps'
+import { insertRow, takeRow, upsertRow, upsertRows } from '../../../core/src/bases/rowOps'
 import { placeholderFile, type Row } from '../../../core/src/bases/types'
 import { api, apiBase, httpTransport, setTransport } from '../api'
+import { createTaskWrites, type TaskWriteDeps } from './baseTaskWrites'
 import { commitMeta, commitRename, createRowWriter } from './rowWrites'
+import { recordMove } from '../editor/moveTrail'
+import { writesLanded } from '../writesUnderWay'
 
 // The app's own row writes against the row operations core runs, on a file another writer also changes.
 type Note = Record<string, unknown>
@@ -23,9 +26,14 @@ function base(...rows: Note[]) {
         post: async (route, body) => {
             if (left-- === 0) throw new Error('offline')
             const b = JSON.parse(JSON.stringify(body))
-            if (route === '/row/update') text = upsertRow(text, meta, b.index, b.note, b.was)
+            if (b.at) text = insertRow(text, meta, b.note, b.at)
+            else if (route === '/row/update') text = upsertRow(text, meta, b.index, b.note, b.was)
             else if (route === '/rows/update') text = upsertRows(text, meta, b.updates)
-            else if (route === '/row/delete') text = deleteRow(text, meta, b.index, b.was)
+            else if (route === '/row/delete') {
+                const gone = takeRow(text, meta, b.index, b.was)
+                text = gone.text
+                return Response.json({ place: gone.place })
+            }
             else throw new Error(route)
             return new Response('ok')
         },
@@ -129,4 +137,112 @@ test('leaving a computed field as it is does not make the next edit miss its row
     await writer.setMeta('priority', 'none')
     await writer.rename('rent, paid')
     expect(disk()).toEqual([{ description: 'rent, paid' }])
+})
+
+test('undo of a deleted row puts it back between its neighbours, whatever another writer added', async () => {
+    const [a, b, c, x] = [{ f: 'a' }, { f: 'b' }, { f: 'c' }, { f: 'x' }]
+    const { path, disk, set } = base(a, b, c)
+    for (const [now, back] of [
+        [[a, c], [a, b, c]],
+        [[a, c, x], [a, b, c, x]],
+        [[x, a, c], [x, a, b, c]],
+    ]) {
+        set(a, b, c)
+        const place = await api.rowDelete(path, 1, b)
+        set(...now)
+        await api.rowRestore(path, b, place)
+        expect(disk()).toEqual(back)
+    }
+})
+
+test('a status chosen again right after another edit keeps that edit', async () => {
+    const shown = { description: 'rent', status: 'todo' }
+    const { path, disk } = base(shown)
+    const row: Row = { file: placeholderFile('', path), note: shown, formula: {}, index: 0 }
+    const writes = createTaskWrites({ api, refetchAll: () => {}, today: () => '2026-10-01' } as unknown as TaskWriteDeps)
+    await api.rowUpdate(path, 0, { ...shown, due: '2026-11-01' }, shown)
+    writes.setTaskChar(row, ' ')
+    await writesLanded()
+    expect(disk()).toEqual([{ ...shown, due: '2026-11-01' }])
+    // and it is a choice: a tick made meanwhile is taken back
+    writes.toggleTask(row)
+    writes.setTaskChar(row, ' ')
+    await writesLanded()
+    expect(disk()).toEqual([{ ...shown, due: '2026-11-01' }])
+    // a write that is no choice of status leaves a tick made meanwhile alone
+    writes.toggleTask(row)
+    writes.writeStored({ path, index: 0, was: shown }, { note: { ...shown, due: '2026-12-01' } })
+    await writesLanded()
+    expect(disk()).toEqual([{ description: 'rent', status: 'done', due: '2026-12-01', done: '2026-10-01' }])
+})
+
+test('batches of note properties go one at a time, whether or not one fails', async () => {
+    const log: string[] = []
+    setTransport({
+        ...httpTransport(original),
+        postJson: async <T>(_route: string, body: unknown) => {
+            const { value } = (body as { writes: { value: unknown }[] }).writes[0]
+            log.push(`${value} sent`)
+            await new Promise(r => setTimeout(r, 5))
+            log.push(`${value} done`)
+            if (value === 1) throw new Error('offline')
+            return { skipped: [] } as T
+        },
+    })
+    const one = api.setProperties([{ path: 'a.md', key: 'order', value: 1 }])
+    const two = api.setProperties([{ path: 'a.md', key: 'order', value: 2 }])
+    await expect(one).rejects.toThrow('offline')
+    await two
+    expect(log).toEqual(['1 sent', '1 done', '2 sent', '2 done'])
+})
+
+test('one property written while a batch waits is written after it, and follows a rename', async () => {
+    const sent: unknown[] = []
+    let free!: () => void
+    const first = new Promise<void>(r => (free = r))
+    setTransport({
+        ...httpTransport(original),
+        post: async (_route, body) => {
+            sent.push(body)
+            return new Response('ok')
+        },
+        postJson: async <T>(_route: string, body: unknown) => {
+            sent.push(body)
+            if (sent.length === 1) await first
+            return { skipped: [] } as T
+        },
+    })
+    const write = (path: string, value: string) => ({ path, key: 'status', value })
+    const all = [
+        api.setProperties([write('q-a.md', 'Done')]),
+        api.setProperties([write('q-b.md', 'Done')]),
+        api.setProperty('q-b.md', 'status', 'Todo'),
+    ]
+    recordMove('q-b.md', 'q-c.md', true)
+    free()
+    await Promise.all(all)
+    expect(sent).toEqual([{ writes: [write('q-a.md', 'Done')] }, { writes: [write('q-c.md', 'Done')] }, write('q-c.md', 'Todo')])
+})
+
+test('the status a row has already, chosen again, keeps a done date typed since', async () => {
+    for (const shown of [{ description: 'rent', status: 'done', done: '2026-09-20' }, { description: 'rent', status: 'done' }]) {
+        const { path, disk } = base(shown)
+        const row: Row = { file: placeholderFile('', path), note: shown, formula: {}, index: 0 }
+        const writes = createTaskWrites({ api, refetchAll: () => {}, today: () => '2026-10-01' } as unknown as TaskWriteDeps)
+        await api.rowUpdate(path, 0, { ...shown, done: '2026-09-01' }, shown)
+        writes.setTaskChar(row, 'x')
+        await writesLanded()
+        expect(disk()).toEqual([{ ...shown, done: '2026-09-01' }])
+    }
+})
+
+test('an untick drops a done date the status was changed without', async () => {
+    const shown = { description: 'rent', status: 'done', done: '2026-09-20' }
+    const { path, disk } = base(shown)
+    const row: Row = { file: placeholderFile('', path), note: shown, formula: {}, index: 0 }
+    const writes = createTaskWrites({ api, refetchAll: () => {}, today: () => '2026-10-01' } as unknown as TaskWriteDeps)
+    await api.rowUpdate(path, 0, { ...shown, status: 'todo' }, shown)
+    writes.toggleTask(row)
+    await writesLanded()
+    expect(disk()).toEqual([{ description: 'rent', status: 'todo' }])
 })

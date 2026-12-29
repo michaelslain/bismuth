@@ -182,12 +182,15 @@ export function parseJsonFlag(
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
         return fail(`--${name} must be a JSON object`)
-    const rounded = opts?.rounded ? undefined : roundedNumber(raw)
-    if (rounded !== undefined)
-        return fail(
-            `${rounded} in --${name} is too large to keep every digit of; write it as text: "${rounded}"`,
-        )
+    if (!opts?.rounded) refuseRounded(raw, name)
     return parsed as Record<string, unknown>
+}
+
+/** Fails when the JSON text of `--name` holds a number that would be written with other digits. */
+export function refuseRounded(json: string, name: string): void {
+    const rounded = roundedNumber(json)
+    if (rounded !== undefined)
+        fail(`${rounded} in --${name} is too large to keep every digit of; write it as text: "${rounded}"`)
 }
 
 /** Coerce a CLI string value: try JSON.parse (numbers, booleans, arrays, objects,

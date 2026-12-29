@@ -103,7 +103,8 @@ export type KanbanActionsDeps = {
     /** `mode: tasks`: every row is a task, so a status written here follows the task rules. */
     tasks: Accessor<boolean>
     /** Refetch the board; a promise settles once the new rows are on screen. */
-    onChange: () => void | Promise<void>
+    /** Refetches the rows. False: they could not be fetched, and the old ones are still shown. */
+    onChange: () => void | Promise<boolean | void>
     groupBy: Accessor<ViewResult['view']['groupBy']>
     groupColors: Accessor<Record<string, string>>
     titleCol: Accessor<string>
@@ -158,6 +159,9 @@ function storedTaskMove(row: Row, from: string, to: string): StoredTaskWrite {
     return setStoredTaskStatus(current, to as TaskStatus, todayISO())
 }
 
+/** How long a drop waits for the rows its save brings before it asks for them itself. */
+const ROWS_WAIT_MS = 2000
+
 export function createKanbanActions(deps: KanbanActionsDeps) {
     const o = deps.overlay
     // Paths minted this session, so two quick adds don't collide before a refetch lands.
@@ -176,6 +180,28 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
         prevOrder: string[] | null,
     ): void {
         o.setPendingColOrder(cur => (cur === keys ? prevOrder : cur))
+    }
+
+    /** Refetch after a write that landed, then let the board show what the rows say. A card that was ticked or
+     *  changed elsewhere meanwhile never reads as `written` has it, so waiting for a match would keep it in
+     *  the wrong column. Entries another action wrote since are that action's to end. */
+    async function settle(written: Record<string, PendingMove>): Promise<void> {
+        const fresh = deps.onChange()
+        if (!fresh) return
+        if ((await fresh.catch(() => false)) === false) return // the rows here are from before the write
+        o.setPending(prev => rollbackPending(prev, written))
+    }
+
+    /** `settle` for a drop, whose own save already brings the rows: they end its entries as they match, and on a
+     *  big board a refetch on top costs a second redraw. Only what still stands once they are here is settled. */
+    async function settleDrop(written: Record<string, PendingMove>): Promise<void> {
+        const stands = () => Object.entries(written).some(([id, mv]) => o.pending()[id] === mv)
+        const before = deps.result()
+        const until = Date.now() + ROWS_WAIT_MS
+        while (stands()) {
+            if (deps.result() !== before || Date.now() >= until) return settle(written)
+            await new Promise(r => setTimeout(r, 50))
+        }
     }
 
     /** Drop a task that lives in a note's checkbox line. The line holds its status and nothing else a
@@ -250,6 +276,8 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
         newList.forEach((r, k) => {
             written[rowId(r)] = { key: targetKey, order: k }
         })
+        // Cards an earlier drop moved whose new rows are not here yet: their notes read otherwise than they show.
+        const stale = o.pending()
         deps.drag().snapshotRects()
         o.setPending(prev => ({ ...prev, ...written }))
         requestAnimationFrame(deps.drag().playFlip)
@@ -314,6 +342,7 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
                             g.index === null ? { index: g.index, note: g.note, after: g.after } : { index: g.index, note: g.note, was: g.was, sets: g.sets },
                         ),
                     )
+                void settleDrop(written)
                 return
             }
 
@@ -331,10 +360,11 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
                 const row = newList[k]
                 if (rowId(row) === id) continue
                 if (isProblemRow(row) || isNoteTask(row)) continue
-                if ((row.note as Record<string, unknown>)[ORDER_KEY] !== k)
+                if ((row.note as Record<string, unknown>)[ORDER_KEY] !== k || stale[rowId(row)])
                     writes.push({ path: row.file.path, key: ORDER_KEY, value: k })
             }
             await api.setProperties(writes)
+            void settleDrop(written)
         } catch (e) {
             o.setPending(prev => rollbackPending(prev, written))
             // Part of the batch may have landed: show what the server holds.
@@ -660,7 +690,7 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
             // updates are grouped by path and issued one `rowUpdateMany` call per path — one
             // call total for an own-rows board, where every row shares the same path.
             await writeStatus(movedRows, statusKey, trimmed)
-            deps.onChange()
+            void settle(writtenPending)
         } catch (e) {
             rollbackColOrder(keys, prevOrder)
             o.setPendingRemovedCols(prev => {
@@ -755,7 +785,7 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
                 // never an empty string, which a declared `select` would read as invalid.
                 await writeStatus(cardRows, statusKey, undefined)
             }
-            deps.onChange()
+            void settle(writtenPending)
             if (cardRows.length > 0 && statusKey !== null) {
                 const movedStatusKey = statusKey
                 pushUndoToast(

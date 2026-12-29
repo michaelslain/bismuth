@@ -44,6 +44,7 @@ import {
     propertyFileOf,
     readIfThere,
     removeRow,
+    restoreRow,
     reviewRow,
     setProperties,
     setProperty,
@@ -52,6 +53,7 @@ import {
     type RowReview,
 } from './noteEdits'
 import { collectVaultTasks, applyTaskToggle } from './tasks'
+import { checkTaskLine } from './taskEdit'
 import {
     collectDecks,
     dueCards,
@@ -330,7 +332,8 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                 return 'ok'
             }
             case 'POST /row/update': {
-                await updateRow(vault, b.file, b.index, b.note, b.was)
+                if (b.index === null && b.at !== undefined) await restoreRow(vault, b.file, b.note, b.at)
+                else await updateRow(vault, b.file, b.index, b.note, b.was)
                 emit([b.file])
                 return 'ok'
             }
@@ -340,9 +343,9 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                 return 'ok'
             }
             case 'POST /row/delete': {
-                await removeRow(vault, b.file, b.index, b.was)
+                const place = await removeRow(vault, b.file, b.index, b.was)
                 emit([b.file])
-                return 'ok'
+                return { place }
             }
             case 'POST /row/reorder': {
                 await moveRow(vault, b.file, b.from, b.to, b.was)
@@ -357,7 +360,7 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                     await access.writeNote(
                         vault,
                         b.path,
-                        applyTaskToggle(content, b.line, b.status, todayISO()),
+                        applyTaskToggle(checkTaskLine(content, b.line, b.raw), b.line, b.status, todayISO()),
                     )
                 })
                 emit([b.path])

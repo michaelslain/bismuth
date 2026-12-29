@@ -514,15 +514,17 @@ export function BaseView(props: {
     // repaint the pre-write rows — a deleted flashcard staying on screen, an edited one showing its
     // old text, and the next action on that stale card addressing the wrong row index. Staling this
     // base's two entries first makes the refetch re-read the file. Resolves once the rows landed,
-    // so a caller can hold its own write lock until the new rows are on screen.
-    const revalidateAfterWrite = async () => {
+    // so a caller can hold its own write lock until the new rows are on screen; to false when they could
+    // not be fetched, and the rows on screen are still the old ones.
+    const revalidateAfterWrite = async (): Promise<boolean> => {
         docCache.markStale(sig())
         const rk = rowsKey()
         if (rk) rowCache.markStale(rk)
         // The outer transition resolves once the document lands, before the rows refetch is even
         // sent, and rows from another base arrive later still: wait for the inner one.
-        await new Promise<void>(landed => {
+        return new Promise<boolean>(landed => {
             void startRevalidate(async () => {
+                let fresh = false
                 try {
                     await refetchDoc()
                     rowsWritten = true
@@ -532,12 +534,14 @@ export function BaseView(props: {
                     let seen: typeof latestRows
                     while (seen !== latestRows) {
                         seen = latestRows
-                        await seen?.catch(() => undefined)
+                        fresh = await Promise.resolve(seen).then(() => true, () => false)
                     }
+                    // a base's own rows are read off its document
+                    if (fetchedDoc.state === 'errored') fresh = false
                     // Joins a transition still holding those rows back, if there is one.
                     await startRevalidate(() => undefined)
                 } finally {
-                    landed()
+                    landed(fresh)
                 }
             })
         })

@@ -19,6 +19,7 @@
 // An unmapped GET throws
 // instead of guessing a shape, since a silently-wrong response is worse than a loud "add a case
 // here" error.
+import { upsertRows } from '../../../core/src/bases/rowOps'
 import type { MovedLinks } from '../../../core/src/linkFollow'
 import type { AnkiImportResult } from '../../../core/src/ankiImport/run'
 import type { ModListEntry } from '../../../core/src/mods/types'
@@ -687,6 +688,17 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
             }
             const row = rowIndex.get(`${file}::${index}`)
             if (row) row.note = note
+            return new Response('ok')
+        }
+        // The batch form (a kanban drop): the rows of a seeded base file, else those `/rows` resolved.
+        if (pathname === '/rows/update') {
+            const { file, updates } = body as { file: string; updates: Parameters<typeof upsertRows>[2] }
+            const text = files.get(file)
+            if (text !== undefined) files.set(file, upsertRows(text, { name: file, path: file }, updates))
+            for (const { index, note } of updates) {
+                const row = rowIndex.get(`${file}::${index}`)
+                if (row) row.note = note
+            }
             return new Response('ok')
         }
         // A rename (a row editor's title field on a note row): the SAME Row object moves, so every

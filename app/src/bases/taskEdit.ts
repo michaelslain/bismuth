@@ -5,6 +5,7 @@
 // DOM, matching taskWrite.ts's own discipline.
 import { api } from '../api'
 import type { Row } from '../../../core/src/bases/types'
+import type { RowPlace } from '../../../core/src/bases/rowOps'
 import { canWriteStoredRow, isProblemRow, storedNote, type StoredTask } from './taskWrite'
 
 export type TaskPriority = 'highest' | 'high' | 'medium' | 'low' | 'lowest'
@@ -71,10 +72,10 @@ export function patchedNote(
     return note
 }
 
-/** Delete a STORED row via `rowDelete`. */
-export async function deleteTask(row: Row): Promise<void> {
+/** Delete a STORED row via `rowDelete`; resolves to where it stood, for `api.rowRestore`. */
+export async function deleteTask(row: Row): Promise<RowPlace> {
     if (isProblemRow(row) || !canWriteStoredRow(row)) throw new Error('task is not editable')
-    await api.rowDelete(row.file.path, row.index!, storedNote(row))
+    return api.rowDelete(row.file.path, row.index!, storedNote(row))
 }
 
 /** Move a task LINE to another note (`to`: a taskFile-style ref — wikilink, bare name, or

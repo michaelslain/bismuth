@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { parseDocument } from 'yaml'
-import { exactJS, exactNumber, jsonNumber, losesDigits, roundedNumber } from '../../src/bases/exactNumbers'
+import { exactJS, exactNumber, jsonNumber, losesDigits, parseExact, roundedNumber, sameNumber } from '../../src/bases/exactNumbers'
 
 test('only a number that comes back with other digits loses digits', () => {
     for (const t of ['9007199254740993', '-9007199254740993', '12345678901234567890', '0x20000000000001', '9007199254740993.5', '1e400'])
@@ -41,4 +41,18 @@ test('a very long number is read in no time', () => {
 test('the first number JSON.parse would round is named as it is written', () => {
     expect(roundedNumber('{"a":1,"b":{"c":[9007199254740993]}}')).toBe('9007199254740993')
     expect(roundedNumber('{"a":"9007199254740993","b":9007199254740991}')).toBeUndefined()
+})
+
+test('JSON is read with every digit of its numbers', () => {
+    const text = '{"id":9007199254740993,"n":[1.5,{"deep":-9007199254740995}],"t":"9007199254740993"}'
+    expect(JSON.stringify(parseExact(text))).toBe(text)
+    expect(parseExact('{"n":3}')).toEqual({ n: 3 })
+    expect(() => parseExact('{"n":')).toThrow()
+})
+
+test('two spellings of one number are the same number, and a neighbour is not', () => {
+    for (const [a, b] of [['1e3', '1000'], ['9007199254740993', '+9007199254740993.0'], ['1e21', '1000000000000000000000']])
+        expect([a, sameNumber(a, b)]).toEqual([a, true])
+    for (const [a, b] of [['9007199254740993', '9007199254740992'], ['9007199254740993', 'x'], ['9007199254740993', '-9007199254740993']])
+        expect([b, sameNumber(a, b)]).toEqual([b, false])
 })

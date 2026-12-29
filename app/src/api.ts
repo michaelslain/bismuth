@@ -156,6 +156,7 @@ import type { GraphData, TreeEntry, ViewLayout } from '../../core/src/graph'
 import type { SearchOpts, SearchResult } from './searchOpts'
 import type { Task, TaskStatus } from '../../core/src/tasks'
 import type { ReviewResponse } from '../../core/src/srs/types'
+import type { RowPlace } from '../../core/src/bases/rowOps'
 import type { Row, ParsedBase, SourceSpec } from '../../core/src/bases/types'
 import type { Schema } from '../../core/src/schema/types'
 import type { PropertySchemaSet } from '../../core/src/schema/namedSchemas'
@@ -554,15 +555,18 @@ const whereItIs = <T>(path: string, mark: MoveMark, write: (at: string) => Promi
 const postJson = <T>(path: string, body: unknown) =>
     transport.postJson<T>(path, body)
 
-/** The last row write out for each base. Each waits for the one before it, so what a row reads by then is known. */
-const rowQueue = new Map<string, Promise<unknown>>()
-const inRowOrder = <T>(file: string, write: () => Promise<T>): Promise<T> => {
-    const mine = rowQueue.get(file)?.then(write) ?? write() // with none out it leaves at once, as a closing window needs
+/** The last write out in each queue. */
+const writeQueue = new Map<string, Promise<unknown>>()
+/** Sends a write once the one before it in its queue has settled. */
+const inTurn = <T>(queue: string, write: () => Promise<T>): Promise<T> => {
+    const mine = writeQueue.get(queue)?.then(write) ?? write() // with none out it leaves at once, as a closing window needs
     const settled = mine.catch(() => {})
-    rowQueue.set(file, settled)
-    void settled.then(() => rowQueue.get(file) === settled && rowQueue.delete(file))
-    return noteSave(file, trackWrite(mine)) // one still waiting its turn is not sent yet, and a quit waits for it too
+    writeQueue.set(queue, settled)
+    void settled.then(() => writeQueue.get(queue) === settled && writeQueue.delete(queue))
+    return trackWrite(mine) // one still waiting its turn is not sent yet, and a quit waits for it too
 }
+/** Row writes to one base go one at a time, so what a row reads by then is known. */
+const inRowOrder = <T>(file: string, write: () => Promise<T>): Promise<T> => noteSave(file, inTurn(`rows ${file}`, write))
 
 /** Sends row edits made from the rows a view shows as edits of what those rows read by now. */
 const sendRowEdits = (file: string, edits: RowEdit[], send: (as: ReturnType<typeof onRowNow>[]) => Promise<Response>) =>
@@ -828,14 +832,21 @@ export const api = {
             })
         })
     },
-    rowDelete: (file: string, index: number, was: RowNote) =>
+    /** Resolves to where the row stood, for `rowRestore`. */
+    rowDelete: (file: string, index: number, was: RowNote): Promise<RowPlace> =>
         inRowOrder(file, async () => {
             try {
-                return await post('/row/delete', { file, index, was: rowNow(file, index, was) })
+                const res = await post('/row/delete', { file, index, was: rowNow(file, index, was) })
+                const { place } = ((await res.json().catch(() => null)) ?? {}) as { place?: RowPlace }
+                return place ?? { index }
             } finally {
                 forgetRow(file, index, was)
             }
         }),
+    /** Puts a deleted row back at the `place` its delete resolved to, beside the rows it stood between even when
+     *  others were added since. */
+    rowRestore: (file: string, note: RowNote, place: RowPlace) =>
+        inRowOrder(file, () => post('/row/update', { file, index: null, note, at: place })),
     /** Broken and lonely notes: apply a row's fix to its note. `undo` puts the text back. */
     linkAccept: (id: string, path: string, fix: LinkFix) =>
         postJson<{ undo: LinkUndo }>('/links/accept', { id, path, fix }),
@@ -1042,16 +1053,26 @@ export const api = {
             }
         }),
 
-    setProperty: (path: string, key: string, value: unknown) =>
-        post('/set-property', { path, key, value }),
-    deleteProperty: (path: string, key: string) =>
-        post('/delete-property', { path, key }),
+    setProperty: (path: string, key: string, value: unknown, mark = moveMark()) =>
+        inTurn('properties', () => whereItIs(path, mark, at => post('/set-property', { path: at, key, value }))),
+    deleteProperty: (path: string, key: string, mark = moveMark()) =>
+        inTurn('properties', () => whereItIs(path, mark, at => post('/delete-property', { path: at, key }))),
     // Batch many frontmatter writes (across notes) in ONE request → ONE invalidation → ONE refetch.
     // Used by the kanban drag-drop so a multi-card reorder doesn't storm the view with refetches.
     // Resolves `{ skipped }`: the paths that no longer existed (not written); the rest still landed.
+    // Property writes go one at a time: a batch is written note by note, so two under way at once could each win
+    // on some of the notes they share, and leave an order that neither drag asked for. One that waited goes to
+    // where its notes are by then.
     setProperties: (
         writes: Array<{ path: string; key: string; value: unknown }>,
-    ) => postJson<{ skipped: string[] }>('/set-properties', { writes }),
+        mark = moveMark(),
+    ) =>
+        inTurn('properties', () => {
+            const send = (now: typeof writes) => postJson<{ skipped: string[] }>('/set-properties', { writes: now })
+            const at = writes.map(w => settledPath(w.path, mark))
+            const there = (paths: string[]) => writes.map((w, i) => ({ ...w, path: paths[i] }))
+            return at.every(p => typeof p === 'string') ? send(there(at)) : Promise.all(at).then(paths => send(there(paths)))
+        }),
     // Folders have no frontmatter — their icon override lives in .settings.
     // An empty icon clears the override (back to the default folder icon).
     setFolderIcon: (path: string, icon: string) =>

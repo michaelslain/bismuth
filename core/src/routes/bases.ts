@@ -2,7 +2,7 @@ import { readNote } from '../files'
 import { AppError } from '../error'
 import { parseBaseFile } from '../bases/parse'
 import { resolveSource } from '../bases/source'
-import { moveRow, removeRow, reviewRow, updateRow, updateRows, type RowUpdate } from '../noteEdits'
+import { moveRow, removeRow, restoreRow, reviewRow, updateRow, updateRows, type RowUpdate } from '../noteEdits'
 import { todayISO } from '../dates'
 import {
     dueCards,
@@ -131,10 +131,12 @@ export function basesMutatingRoutes(
     return {
         // index === null appends a row; otherwise the row at index is replaced. With `was`, what the
         // caller read there, these routes write to the row that reads so or answer 409 (rowOps.ts).
+        // With `at`, the `place` a delete answered, a new row goes back to where the deleted one stood.
         'POST /row/update': mutatingHandler(
             async req => {
-                const { file, index, note, was } = (await req.json()) as RowUpdate & { file: string }
-                await updateRow(cfg.vault, file, index, note, was)
+                const { file, index, note, was, at } = (await req.json()) as RowUpdate & { file: string; at?: unknown }
+                if (index === null && at !== undefined) await restoreRow(cfg.vault, file, note, at)
+                else await updateRow(cfg.vault, file, index, note, was)
                 return ok()
             },
             b => b.file,
@@ -152,8 +154,9 @@ export function basesMutatingRoutes(
         'POST /row/delete': mutatingHandler(
             async req => {
                 const { file, index, was } = (await req.json()) as { file: string; index?: number; was?: unknown }
-                await removeRow(cfg.vault, file, index, was)
-                return ok()
+                const place = await removeRow(cfg.vault, file, index, was)
+                // hidden while the row was deleted: its neighbours are not told
+                return ok((await ctx.hiddenNow(req, file)) ? {} : { place })
             },
             b => b.file,
         ),

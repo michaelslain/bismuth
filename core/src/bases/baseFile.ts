@@ -7,7 +7,7 @@ import type { Row } from './types'
 import { syntheticBaseFile } from './types'
 import { looksLikeTable, readBody, unreadBody, type UnreadRows } from './rows'
 import { tableCellTexts } from './table'
-import { exactJS, exactNumber, losesDigits } from './exactNumbers'
+import { exactJS, exactNumber, losesDigits, parseExact } from './exactNumbers'
 import { yamlComments } from './yamlCommentList'
 import {
     mutateFrontmatter,
@@ -324,6 +324,18 @@ function exactRows(body: string): Raw[] {
             }),
         ),
     )
+}
+
+/** The rows of a base file in the order `parseBaseFile` reads them, each number JavaScript would round held as
+ *  its digits: `JSON.stringify` writes them. */
+export function exactRowsOf(text: string): Raw[] {
+    if (baseFormatOf(text) === 'md') return exactRows(text.match(FRONTMATTER_RE)?.[3] ?? text)
+    return text
+        .slice(configLineSpan(text).end)
+        .split('\n')
+        .map(line => line.trim())
+        .filter(line => parseObjectLine(line))
+        .map(line => parseExact(line) as Raw)
 }
 
 /** The comments of a markdown base, which JSON Lines has no place for, with their lines in the file. */

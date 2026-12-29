@@ -933,13 +933,12 @@ export const FailedDeleteLeavesCounters: Story = {
 
 const UNDO_DELETE_BASE_PATH = 'stories/flashcards-undo-delete-demo.md'
 saveSession(UNDO_DELETE_BASE_PATH, { cram: true, pos: 0, good: 0, hard: 0, easy: 0, retired: [] })
-// What the base file holds once the first card is deleted — undo re-counts rows from it.
-const AFTER_DELETE =
-    '---\ntype: base\n---\n\n| front | back |\n| --- | --- |\n| capital of Japan | Tokyo |\n| capital of Kenya | Nairobi |\n| capital of Iceland | Reykjavik |\n'
+// Where the first card stood, as its delete answers it.
+const PLACE = { index: 0, below: 'the second card' }
 
 /** Deleting the current card is immediate and raises `deleted card <front>` with `[undo]`; undo
- *  writes the card back (a `rowCreate` of the same note, then a `rowReorder` to its old index) and
- *  the same card is on screen again. The rows are a signal the fake writes edit, standing in for
+ *  writes the card back (a `rowRestore` of the same note at the place the delete answered) and the
+ *  same card is on screen again. The rows are a signal the fake writes edit, standing in for
  *  the host's refetch. */
 let setUndoRows: (r: Row[]) => void = () => {}
 let undoSpy: ReturnType<typeof spyApi>
@@ -965,11 +964,12 @@ export const DeleteWithUndo: Story = {
     beforeEach: () => {
         reviewed.n = 0
         for (const t of toasts()) dismissToast(t.id)
-        undoSpy = spyApi(['rowDelete', 'rowCreate', 'rowReorder', 'read'], {
-            rowDelete: () => setUndoRows(DECK.slice(1)),
-            rowCreate: () => {},
-            rowReorder: () => setUndoRows(DECK),
-            read: async () => AFTER_DELETE,
+        undoSpy = spyApi(['rowDelete', 'rowRestore'], {
+            rowDelete: async () => {
+                setUndoRows(DECK.slice(1))
+                return PLACE
+            },
+            rowRestore: () => setUndoRows(DECK),
         })
         return undoSpy.restore
     },
@@ -995,10 +995,7 @@ export const DeleteWithUndo: Story = {
         // Click the toast's own `[undo]` — the real affordance, not the store's callback.
         await userEvent.click(await within(document.body).findByRole('button', { name: /undo/i }))
         await waitFor(() => expect(front()).toBe(before))
-        expect(spy.named('rowCreate')).toHaveLength(1)
-        expect(spy.named('rowReorder')).toHaveLength(1)
-        expect(spy.named('rowCreate')[0].args[1]).toMatchObject({ front: before })
-        expect(spy.named('rowReorder')[0].args).toEqual([UNDO_DELETE_BASE_PATH, 3, 0, DECK[0].note])
+        expect(spy.named('rowRestore').map(c => c.args)).toEqual([[UNDO_DELETE_BASE_PATH, DECK[0].note, PLACE]])
     },
 }
 
@@ -1381,11 +1378,10 @@ let inBarRows: { get: () => Row[]; set: (r: Row[]) => void } | undefined
 export const InToolbar: Story = {
     beforeEach: () => {
         saveSession(IN_BAR_PATH, { cram: false, pos: 0, good: 0, hard: 0, easy: 0, retired: [] })
-        return spyApi(['reviewCardRow', 'rowUpdate', 'rowDelete', 'rowCreate', 'rowReorder', 'read'], {
+        return spyApi(['reviewCardRow', 'rowUpdate', 'rowDelete', 'rowRestore'], {
             rowDelete: (_path, index) =>
                 inBarRows?.set(inBarRows.get().filter((_, i) => i !== index)),
-            rowReorder: () => inBarRows?.set(DECK),
-            read: async () => AFTER_DELETE,
+            rowRestore: () => inBarRows?.set(DECK),
         }).restore
     },
     render: () => {
@@ -1543,7 +1539,7 @@ export const CramTryIt: Story = {
     beforeEach: () => {
         // Seed only a first visit, so a reload keeps the place: that is what is being tried.
         if (!loadSession(CRAM_TRY_PATH).cram) saveSession(CRAM_TRY_PATH, emptyCram())
-        return spyApi(['reviewCardRow', 'rowUpdate', 'rowDelete', 'rowCreate', 'rowReorder'])
+        return spyApi(['reviewCardRow', 'rowUpdate', 'rowDelete', 'rowRestore'])
             .restore
     },
     render: () => {

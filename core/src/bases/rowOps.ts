@@ -3,6 +3,7 @@ import { rewriteRowList } from './rowListEdit'
 import { readBody, type ListSource } from './rows'
 import {
     baseFormatOf,
+    exactRowsOf,
     isBasePath,
     isBaseText,
     readBaseConfigRaw,
@@ -14,6 +15,7 @@ import type { Row } from './types'
 import type { BaseConfig } from './types'
 import { createError } from '../error'
 import { ROW_CHANGED, rowKey } from './rowKey'
+import { losesDigits, sameNumber } from './exactNumbers'
 
 type Meta = { name: string; path: string }
 
@@ -211,7 +213,9 @@ export function upsertRows(
  * `upsertRow` then replaces the wrong row whole; a key match cannot hit the wrong row, and a merge
  * keeps every field the caller did not name. A `null` in `patch` removes that field.
  *
- * The match compares as strings, so `--match order=3` finds a numeric 3. No match → ENOENT;
+ * The match compares as strings, so `--match order=3` finds a numeric 3. A `value` with
+ * more digits than JavaScript holds is compared by the digits in the file; one that JavaScript can hold may be
+ * what a rounded number was printed as, so it stands for every row that rounds to it. No match → ENOENT;
  * several → EINVAL with the count, since editing an arbitrary one of them is the bug this exists
  * to prevent.
  */
@@ -234,8 +238,10 @@ export function patchRowWhere(
         )
     const base = parseForWrite(text, meta)
     const { rows } = base
-    const hits = rows.filter(r => {
+    const exact = /^[-+.\deE]+$/.test(value) && losesDigits(value) ? exactRowsOf(base.text) : undefined
+    const hits = rows.filter((r, i) => {
         const v = r.note[field]
+        if (exact && typeof v === 'number' && Number(value) === v) return sameNumber(JSON.stringify(exact[i][field]), value)
         const scalar =
             typeof v === 'string' ||
             typeof v === 'number' ||
@@ -265,12 +271,50 @@ export function patchRowWhere(
     return rebuild(base)
 }
 
-/** Remove the row at `index` from a base file; with `was`, the row that reads so. */
-export function deleteRow(text: string, meta: Meta, index: number, was?: RowWas): string {
+/** Where a deleted row stood: its place in the list, and what the rows beside it read, each as `rowKey` has it.
+ *  A side with no row is absent. */
+export type RowPlace = { index: number; above?: string; below?: string }
+
+/** Remove the row at `index` from a base file; with `was`, the row that reads so. `place` is where it stood, for
+ *  `insertRow` to put it back. */
+export function takeRow(text: string, meta: Meta, index: number, was?: RowWas): { text: string; place: RowPlace } {
     const base = parseForWrite(text, meta)
     const { rows } = base
     // The index is checked by the finder: `splice(undefined, 1)` and `splice(NaN, 1)` remove row 0.
-    rows.splice(findRow(rows, index, was), 1)
+    const at = findRow(rows, index, was)
+    rows.splice(at, 1)
+    const out = rebuild(base) // first: it refuses a row that holds itself, which has no key
+    const beside = (i: number) => (rows[i] ? rowKey(rows[i].note) : undefined)
+    return { text: out, place: { index: at, above: beside(at - 1), below: beside(at) } }
+}
+
+/** `takeRow` for a caller that never puts the row back. */
+export const deleteRow = (text: string, meta: Meta, index: number, was?: RowWas): string =>
+    takeRow(text, meta, index, was).text
+
+/** Put a deleted row back where it stood. Rows may have been added, removed or moved since, so it goes next to
+ *  the rows it stood between: where both are still side by side, else beside one that reads like no other, else
+ *  beside one of several that read alike; the nearest to its old place each time, and that place itself when
+ *  neither is there any more. */
+export function insertRow(text: string, meta: Meta, note: Record<string, unknown>, place: RowPlace): string {
+    const base = parseForWrite(text, meta)
+    const { rows } = base
+    const keys = rows.map(r => rowKey(r.note))
+    const { index, above, below } = place
+    const spotsBy = (test: (at: number) => boolean) => {
+        const spots = Array.from({ length: rows.length + 1 }, (_, at) => at).filter(test)
+        return spots.sort((a, b) => Math.abs(a - index) - Math.abs(b - index))
+    }
+    const only = (key: string) => keys.indexOf(key) === keys.lastIndexOf(key)
+    const under = (at: number) => at > 0 && keys[at - 1] === above
+    const over = (at: number) => at < rows.length && keys[at] === below
+    const near =
+        spotsBy(at => (above === undefined ? at === 0 : under(at)) && (below === undefined ? at === rows.length : over(at)))[0] ??
+        spotsBy(at => (under(at) && only(keys[at - 1])) || (over(at) && only(keys[at])))[0] ??
+        spotsBy(at => under(at) || over(at))[0] ??
+        index
+    const file = rows[0]?.file ?? placeholderFile(meta.name, meta.path)
+    rows.splice(Math.max(0, Math.min(rows.length, near)), 0, { file, note, formula: {} })
     return rebuild(base)
 }
 

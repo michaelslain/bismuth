@@ -333,9 +333,9 @@ A restricted node and every edge touching it are dropped on a lowered channel.
 |---|---|---|---|
 | `GET /base` | `?file=` required | `{config, rows}` from parsing the base. `404 not found`. | path-gated; none |
 | `POST /rows` | `{spec}` | `Row[]` | filtered; none |
-| `POST /row/update` | `{file, index, note, was?}` | `ok` | invalidates `file` |
+| `POST /row/update` | `{file, index, note, was?, at?}` | `ok` | invalidates `file` |
 | `POST /rows/update` | `{file, updates: [{index, note, was?}]}` | `ok` | invalidates `file` |
-| `POST /row/delete` | `{file, index, was?}` | `ok` | invalidates `file` |
+| `POST /row/delete` | `{file, index, was?}` | `{place}` where the row stood | invalidates `file` |
 | `POST /row/reorder` | `{file, from, to, was?}` | `ok` | invalidates `file` |
 
 `spec` in `POST /rows` is a source, one of:
@@ -353,6 +353,8 @@ A restricted node and every edge touching it are dropped on a lowered channel.
 `was` names the row by what it read when the caller saw it, because an index is a place in a list that can be older than the file.
 The row at the index is written when it still reads so, otherwise the one row that does. When no row or several rows do, the answer is `409` and nothing is written, the rest of a batch included. A batch skips a row whose `note` equals its `was`. A reorder moves `to` as far as the row itself had moved.
 Without `was`, the write goes to whatever row is at the index. A `was` that is not an object is a `400`.
+
+`place` in the answer of `POST /row/delete` is `{index, above?, below?}`: the row's place in the list, and what the rows beside it read, as text only this API reads. To put the row back, send it to `POST /row/update` with `index: null` and that `place` as `at`. It goes next to the row it stood beside, wherever that row is, or to its `index` when neither neighbour is there. A malformed `at` is a `400`, and a missing base is a `404`. An agent the file is hidden from by the time the row is deleted gets no `place`.
 
 `POST /row/delete` and `POST /row/reorder` read the file first, so a missing file is `404`.
 Base format and sources are in the [bases overview](../bases/overview.md).
@@ -377,21 +379,23 @@ These routes act on the broken links and lonely notes of the [`links` source](..
 |---|---|---|---|
 | `GET /tasks` | none | Every checkbox task in the vault. | filtered; none |
 | `GET /tasks/migration` | none | `{ran: null}` while the boot-time pass runs; then the migration report. | filtered; none |
-| `POST /tasks/toggle` | `{path, line, status?}` | `ok` | invalidates `path` |
-| `POST /tasks/reschedule` | `{path, line, field: "due"\|"scheduled"\|"start", date}` | `ok` | invalidates `path` |
-| `POST /tasks/update` | `{path, line, patch}` | `ok` | invalidates `path` |
-| `POST /tasks/delete` | `{path, line}` | `ok` | invalidates `path` |
+| `POST /tasks/toggle` | `{path, line, status?, raw?}` | `ok` | invalidates `path` |
+| `POST /tasks/reschedule` | `{path, line, field: "due"\|"scheduled"\|"start", date, raw?}` | `ok` | invalidates `path` |
+| `POST /tasks/update` | `{path, line, patch, raw?}` | `ok` | invalidates `path` |
+| `POST /tasks/delete` | `{path, line, raw?}` | `ok` | invalidates `path` |
 | `POST /tasks/move` | `{path, line, to, raw?}` | `{path}` where the task now lives | full |
 | `POST /tasks/archive` | `{path?}` | `{removed, files}` | invalidates `path`, or full without it |
 | `POST /tasks/create` | `{file, body}` | `{path}` written | full |
 
 A task line outside the file is `400 line out of range`; a line that is not a checkbox task is `400 not a task line`.
 
+`raw` is the text of the line as the caller read it, without its line ending. A line number is a place in a note that can change, so every route that takes a `line` takes `raw` too: a line that reads something else gets `409` `ECONFLICT` and nothing is written. Without `raw`, the write goes to whatever task is on the line.
+
 `status` in `/tasks/toggle` sets the checkbox character exactly; without it the route flips done and not done. An open recurring task that is completed or cancelled inserts its next occurrence above its line, and resolved tasks sink below open ones in their list. CRLF files keep CRLF.
 
 `patch` in `/tasks/update` is `{description?, due?, scheduled?, start?, priority?}`. A key set to `null` clears that field and an absent key is untouched. `priority` is `highest`, `high`, `medium`, `low` or `lowest`. Edited lines re-emit their fields in canonical order.
 
-`/tasks/delete` removes the task line and its deeper-indented continuation lines. A code block that a child line opens goes whole, through its closing fence at any indent. `/tasks/move` appends that block to the destination note first, creating it if needed, then removes it from the source; `to` is a note reference (a wikilink, a bare name or a path). With `raw`, the text of the line without its line ending, a line that reads something else gets 409 `ECONFLICT` and nothing moves. Moving a task into its own note is a no-op that succeeds.
+`/tasks/delete` removes the task line and its deeper-indented continuation lines. A code block that a child line opens goes whole, through its closing fence at any indent. `/tasks/move` appends that block to the destination note first, creating it if needed, then removes it from the source; `to` is a note reference (a wikilink, a bare name or a path). Moving a task into its own note is a no-op that succeeds.
 
 `/tasks/create` takes `file` as a note reference, never a literal path, and appends `- [ ] <body>`; `body` is the text after the checkbox. `/tasks/archive` takes a git snapshot first, then permanently removes done and cancelled tasks, from one note or the whole vault. A snapshot that fails, or no git installed, is `409` with the reason, whether or not `vault.backupOnSave` is on. With `vault.backupOnSave` on, a snapshot that does not hold a note it would change is `409`. Either way nothing is removed.
 

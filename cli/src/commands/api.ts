@@ -5,8 +5,9 @@
 // headlessly without a server; this doesn't. API base resolution is `resolveCore`
 // (http.ts): --api <url> → BISMUTH_API → CLAUDE_RELAY_URL → the run registry → localhost:4321.
 import type { CommandMap } from '../types'
-import { flag, positionals, fail, out } from '../args'
-import { call, resolveCore } from '../http'
+import { flag, positionals, fail, out, refuseRounded } from '../args'
+import { callText, resolveCore } from '../http'
+import { parseExact } from '../../../core/src/bases/exactNumbers'
 import { cliIsAgentHand, protectedPathHit } from '../../../core/src/visibilityCliGate'
 
 /** The route fetch will actually request, so the agent refusal below tests what the server sees:
@@ -72,11 +73,17 @@ export const commands: CommandMap = {
                 } catch {
                     fail(`--json is not valid JSON: ${raw}`)
                 }
+                // Core reads the body as JSON too, and would round it there.
+                refuseRounded(raw, 'json')
             }
-            out(
-                await call(core, method.toUpperCase(), path, body),
-                args,
-            )
+            const text = await callText(core, method.toUpperCase(), path, body)
+            let answer: unknown = text
+            try {
+                answer = parseExact(text)
+            } catch {
+                // not JSON: printed as it came
+            }
+            out(answer, args)
         },
     },
 }

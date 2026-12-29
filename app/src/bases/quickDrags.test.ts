@@ -56,7 +56,7 @@ function board(notes: Record<string, unknown>[], tasks = false) {
         onChange: () => {}, groupBy: () => view.groupBy, groupColors: () => ({}), titleCol: () => 'title',
         groupByKey: (k: string) => groups().find(g => g.key === k),
         drag: () => ({ snapshotRects() {}, playFlip() {} }),
-        overlay: { setPending: (f: any) => (pending = f(pending)), pendingAdds: () => [] },
+        overlay: { pending: () => pending, setPending: (f: any) => (pending = f(pending)), pendingAdds: () => [] },
     } as any)
     const drop = (title: string, to: string, at: number, from: string) =>
         actions.dropCard({ id: rowId(rows.find((r: any) => (r.note.title ?? r.note.description) === title)!), insertAt: at, targetKey: to, from })

@@ -17,7 +17,7 @@ import type { Row } from '../../../core/src/bases/types'
 import { api } from '../api'
 import { pushUndoToast } from '../undoToast'
 import { pushFailureToast } from '../ui/toastStore'
-import { restoreRowAt } from './restoreRow'
+import type { RowPlace } from '../../../core/src/bases/rowOps'
 import { plural } from '../plural'
 import CardsListEditor from './CardsListEditor'
 import BulkCardsEditor from './BulkCardsEditor'
@@ -138,30 +138,31 @@ export function EditCardsModal(props: {
             await api.rowUpdate(props.basePath, index, next[index], was)
         })
 
-    // Deletes are immediate; the toast's `undo` re-appends the card and moves it back into place.
+    // Deletes are immediate; the toast's `undo` puts the card back in its place.
     const removeCard = (index: number) =>
         edit(async () => {
             const gone = cards()[index]
-            await api.rowDelete(props.basePath, index, gone)
+            const place = await api.rowDelete(props.basePath, index, gone)
             setCards(removeAt(cards(), index))
             pushUndoToast(`deleted ${deletedLabel(gone, ff())}`, () =>
-                restoreCard(index, gone),
+                restoreCard(index, gone, place),
             )
         })
 
-    // The toast outlives the modal, so this must not lean on modal state: it counts the rows on
-    // disk, waits (bounded) for any in-flight write — a busy `locked` would silently do nothing —
-    // and once the modal has closed it is the one to tell the review queue the deck changed.
+    // The toast outlives the modal, so this must not lean on modal state: it waits (bounded) for any
+    // in-flight write — a busy `locked` would silently do nothing — and once the modal has closed it
+    // is the one to tell the review queue the deck changed.
     // A wait that outlasts the bound rejects, and `pushUndoToast` reports `undo failed: busy`.
-    const restoreCard = async (index: number, note: Note) => {
+    const restoreCard = async (index: number, note: Note, place: RowPlace) => {
         const deadline = Date.now() + 2000
         while (busy()) {
             if (Date.now() >= deadline) throw new Error('busy')
             await new Promise(r => setTimeout(r, 25))
         }
         await locked(async () => {
-            await restoreRowAt(props.basePath, note, index)
+            await api.rowRestore(props.basePath, note, place)
             setCards(insertAt(cards(), index, note))
+            await showFile() // another row may have come or gone since, and the list's places are the file's
             if (closed) props.onChanged()
         })
     }

@@ -7,7 +7,7 @@ import {
     archiveResolvedTasks,
 } from '../tasks'
 import { appendTaskLine, resolveTaskFilePath } from '../taskCreate'
-import { updateTaskLineFields, removeTaskItem } from '../taskEdit'
+import { checkTaskLine, updateTaskLineFields, removeTaskItem } from '../taskEdit'
 import type { TaskPatch } from '../taskEdit'
 import { todayISO } from '../dates'
 import { holdNote, noteLockName, vaultRelative } from '../noteWriteLock'
@@ -69,10 +69,19 @@ export function tasksMutatingRoutes(
     ctx: RouteContext,
 ): Record<string, Handler> {
     const { mutatingHandler, cfg, writeRefusedFor } = ctx
+    // Every route that names a task by its `line` takes `raw`, what the line reads: the write is refused when
+    // it reads something else by now (`checkTaskLine`).
+    /** The note a task is written in, for a caller that holds it. An agent it was hidden from while the request
+     *  waited is refused, before the answer could tell what its lines read. */
+    const readTaskNote = async (req: Request, path: string, line: number, raw: string | undefined) => {
+        const content = await readNote(cfg.vault, path)
+        if (await ctx.hiddenNow(req, path, content)) throw new AppError('EINVAL', 'forbidden', 403)
+        return checkTaskLine(content, line, raw)
+    }
     /** Rewrite one line of a note, read and written under the note's hold. */
-    const editTaskLine = (path: string, line: number, transform: (text: string) => string) =>
+    const editTaskLine = (req: Request, path: string, line: number, raw: string | undefined, transform: (text: string) => string) =>
         holdNote(cfg.vault, path, async () => {
-            const content = await readNote(cfg.vault, path)
+            const content = await readTaskNote(req, path, line, raw)
             const eol = content.includes('\r\n') ? '\r\n' : '\n'
             const lines = content.split(/\r?\n/)
             if (line < 0 || line >= lines.length) {
@@ -84,14 +93,15 @@ export function tasksMutatingRoutes(
     return {
         'POST /tasks/toggle': mutatingHandler(
             async req => {
-                const { path, line, status } = (await req.json()) as {
+                const { path, line, raw, status } = (await req.json()) as {
                     path: string
                     line: number
+                    raw?: string
                     status?: string
                 }
                 // Read and written under the note's hold, so a jot appended meanwhile is kept.
                 await holdNote(cfg.vault, path, async () => {
-                    const content = await readNote(cfg.vault, path)
+                    const content = await readTaskNote(req, path, line, raw)
                     // An explicit `status` (the right-click status menu) sets that exact box char;
                     // otherwise it's the plain binary toggle (checkbox click). Resolved tasks sink
                     // to the bottom of their list, matching the card view's grouping.
@@ -111,13 +121,14 @@ export function tasksMutatingRoutes(
         // form, same as toggling — see setTaskLineDate.
         'POST /tasks/reschedule': mutatingHandler(
             async req => {
-                const { path, line, field, date } = (await req.json()) as {
+                const { path, line, raw, field, date } = (await req.json()) as {
                     path: string
                     line: number
+                    raw?: string
                     field: 'due' | 'scheduled' | 'start'
                     date: string
                 }
-                await editTaskLine(path, line, text => setTaskLineDate(text, field, date))
+                await editTaskLine(req, path, line, raw, text => setTaskLineDate(text, field, date))
                 return ok()
             },
             b => b.path,
@@ -128,12 +139,13 @@ export function tasksMutatingRoutes(
         // field; an absent key leaves it untouched. See updateTaskLineFields (taskEdit.ts).
         'POST /tasks/update': mutatingHandler(
             async req => {
-                const { path, line, patch } = (await req.json()) as {
+                const { path, line, raw, patch } = (await req.json()) as {
                     path: string
                     line: number
+                    raw?: string
                     patch: TaskPatch
                 }
-                await editTaskLine(path, line, text => updateTaskLineFields(text, patch))
+                await editTaskLine(req, path, line, raw, text => updateTaskLineFields(text, patch))
                 return ok()
             },
             b => b.path,
@@ -143,12 +155,13 @@ export function tasksMutatingRoutes(
         // wrapped continuation) from the note. See removeTaskItem (taskEdit.ts).
         'POST /tasks/delete': mutatingHandler(
             async req => {
-                const { path, line } = (await req.json()) as {
+                const { path, line, raw } = (await req.json()) as {
                     path: string
                     line: number
+                    raw?: string
                 }
                 await holdNote(cfg.vault, path, async () => {
-                    const content = await readNote(cfg.vault, path)
+                    const content = await readTaskNote(req, path, line, raw)
                     let result
                     try {
                         result = removeTaskItem(content, line)
@@ -164,8 +177,7 @@ export function tasksMutatingRoutes(
 
         // Move a task LINE's whole block to another note, resolving `to` exactly like
         // POST /tasks/create's `file` (a taskFile ref: wikilink, bare name, or path).
-        // Moving onto the note it's already in is a no-op that still reports success. With `raw`,
-        // a line that reads something else by now is refused.
+        // Moving onto the note it's already in is a no-op that still reports success.
         'POST /tasks/move': mutatingHandler(async req => {
             const { path, line, to, raw } = (await req.json()) as {
                 path: string
@@ -184,8 +196,7 @@ export function tasksMutatingRoutes(
             const move = async () => {
                 const read = async () =>
                     removeTaskItem(await readNote(cfg.vault, path), line)
-                if (raw !== undefined && (await readNote(cfg.vault, path)).split(/\r?\n/)[line] !== raw)
-                    throw new AppError('ECONFLICT', 'the task was changed since', 409)
+                await readTaskNote(req, path, line, raw)
                 const { removed } = await read()
                 const destText = fileExists(cfg.vault, destPath)
                     ? await readNote(cfg.vault, destPath)

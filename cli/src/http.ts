@@ -149,9 +149,18 @@ function errorMessageOf(text: string): string {
     return text.slice(0, 500)
 }
 
-/** Fetch `method base+path` (optional JSON `body`), returning parsed JSON, else the raw
- *  text. Fails (exit non-zero) on a non-2xx response, or when the server is unreachable — with
- *  `errLabel(base)` if given, else the generic "start one with `bismuth serve`" message.
+/** {@link callText}'s answer as parsed JSON, else the raw text. */
+export async function call(...request: Parameters<typeof callText>): Promise<unknown> {
+    const text = await callText(...request)
+    try {
+        return JSON.parse(text)
+    } catch {
+        return text
+    }
+}
+
+/** Fetch `method base+path` (optional JSON `body`), returning the answer's text. Fails (exit
+ *  non-zero) on a non-2xx response, or when the server is unreachable — with `errLabel(base)` if given, else the generic "start one with `bismuth serve`" message.
  *
  *  Attaches `X-Bismuth-Token` (core/src/ownerToken.ts) whenever `base` names a local core
  *  this machine's run registry has a token for (see {@link ownerTokenFor}), else a chat shell's
@@ -159,13 +168,13 @@ function errorMessageOf(text: string): string {
  *  a 401, and the CLI turns a 401 into {@link REFUSED_MESSAGE}.
  *  The token is a per-call, best-effort identity attach; it is never fabricated.
  */
-export async function call(
+export async function callText(
     base: string,
     method: string,
     path: string,
     body?: unknown,
     errLabel?: UnreachableLabel,
-): Promise<unknown> {
+): Promise<string> {
     const url = `${base}${path.startsWith('/') ? '' : '/'}${path}`
     const { headers, agent } = credentialHeaders(base)
     // The key opens a few routes only; asking for another would just be refused.
@@ -189,11 +198,7 @@ export async function call(
     if (res.status === 401) fail(agent ? AGENT_REFUSED_MESSAGE : REFUSED_MESSAGE)
     if (!res.ok)
         fail(`${method} ${path} → ${res.status}: ${errorMessageOf(text)}`)
-    try {
-        return JSON.parse(text)
-    } catch {
-        return text
-    }
+    return text
 }
 
 /** What {@link tryCall} resolved: the parsed body, a connection failure (`unreachable`), an expired

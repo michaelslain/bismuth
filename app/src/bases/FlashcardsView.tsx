@@ -12,7 +12,7 @@ import {
 import { api, cacheScope } from '../api'
 import { pushFailureToast } from '../ui/toastStore'
 import { pushUndoToast } from '../undoToast'
-import { restoreRowAt } from './restoreRow'
+import type { RowPlace } from '../../../core/src/bases/rowOps'
 import { storedNote } from './taskWrite'
 import IconButton from '../ui/IconButton'
 import Text from '../ui/Text'
@@ -305,7 +305,7 @@ export function FlashcardsView(props: {
     readOnly?: boolean
     /** Refetch the deck after a write. Resolves once the new rows are on screen, which is what lets
      *  edit and delete hold their write lock until the card they acted on is really gone. */
-    onReviewed: () => void | Promise<void>
+    onReviewed: () => void | Promise<boolean | void>
     /** Where this deck's bar controls go. The host owns the ONE view bar and hands the slots to
      *  it; called with `undefined` on unmount so the bar sheds them with the deck.
      *
@@ -378,7 +378,7 @@ export function FlashcardsView(props: {
     // The refetch after the latest write. A grade does not wait for it, but an edit, reset, delete or
     // the cards list does: they write the whole row, or address one by its place in the deck, and rows
     // from before that write would undo it or name another card.
-    let reloaded: Promise<void> = Promise.resolve()
+    let reloaded: Promise<unknown> = Promise.resolve()
     const reload = () =>
         (reloaded = Promise.resolve(props.onReviewed()).catch(() => undefined))
     const withWriteLock = async (fn: () => void | Promise<void>) => {
@@ -894,8 +894,9 @@ export function FlashcardsView(props: {
             // The entries this row still has in the session — the frozen total drops by exactly
             // these (normal mode: its due, ungraded directions; cram: every direction).
             const removed = queue().filter(it => it.index === c.index).length
+            let place: RowPlace
             try {
-                await api.rowDelete(basePath, c.index, note)
+                place = await api.rowDelete(basePath, c.index, note)
             } catch (e) {
                 pushFailureToast(`Could not delete the card: ${(e as Error).message}`, e)
                 return
@@ -943,7 +944,7 @@ export function FlashcardsView(props: {
                     // cram: a restarted one keeps its fresh start.
                     if (wasCram && gen === cramGen) pendingRestore = { cards: restoreCards, gen }
                     try {
-                        await restoreRowAt(basePath, note, c.index)
+                        await api.rowRestore(basePath, note, place)
                     } catch (e) {
                         pendingRestore = null
                         throw e

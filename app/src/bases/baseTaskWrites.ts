@@ -71,8 +71,8 @@ export type TaskWrites = {
     toggleTask: (row: Row) => void
     /** Put `row`'s box to `char`, for a view that opens its own status menu. */
     setTaskChar: (row: Row, char: string) => void
-    /** Rewrite a stored row, and append the recurrence the write spawned. */
-    writeStored: (target: StoredTarget, write: StoredTaskWrite) => void
+    /** Rewrite a stored row, and append the recurrence the write spawned. `sets`: see `saveStoredTask`. */
+    writeStored: (target: StoredTarget, write: StoredTaskWrite, sets?: readonly string[]) => void
     addTask: () => Promise<void>
     writeFailed: (what: string) => (err: unknown) => void
 }
@@ -87,13 +87,15 @@ export function storedTarget(row: Row): StoredTarget | null {
     return { path, index, was: storedNote(row) }
 }
 
-/** Rewrite a stored row and append the next occurrence it spawned, as one write. */
+/** Rewrite a stored row and append the next occurrence it spawned, as one write. `sets` names the fields the
+ *  person chose, written even where the row already shows them so: the row may have changed since it was read.
+ *  Without it, a field that is as it was shown is left as the file has it. */
 export function saveStoredTask(
     api: Pick<TaskWriteDeps['api'], 'rowUpdate' | 'rowUpdateMany'>,
     { path, index, was }: StoredTarget,
     { note, next }: StoredTaskWrite,
+    sets?: readonly string[],
 ): Promise<unknown> {
-    const sets = note.status === was.status ? undefined : STATUS_KEYS
     return next
         ? api.rowUpdateMany(path, [{ index, note, was, sets }, { index: null, note: next, after: index }])
         : api.rowUpdate(path, index, note, was, sets)
@@ -111,8 +113,8 @@ export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
     // Rewrite the row, then APPEND a spawned recurrence if the write produced one (appended, not
     // inserted: a base's rows carry their own sort). Both in ONE write, so a repeating task is never
     // left resolved with no next occurrence.
-    const writeStored = (target: StoredTarget, write: StoredTaskWrite) => {
-        void saveStoredTask(deps.api, target, write)
+    const writeStored = (target: StoredTarget, write: StoredTaskWrite, sets?: readonly string[]) => {
+        void saveStoredTask(deps.api, target, write, sets)
             .catch(writeFailed('save the task'))
             .finally(() => void deps.refetchAll())
     }
@@ -131,7 +133,7 @@ export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
         if (typeof row.note.line === 'number') return writeLine(row, 'save the task')
         const target = storedTarget(row)
         if (!target) return
-        writeStored(target, toggleStoredTask(row, deps.today()))
+        writeStored(target, toggleStoredTask(row, deps.today()), STATUS_KEYS)
     }
     const toggleTaskRow = (row: Row, e: Event) => {
         e.stopPropagation()
@@ -160,7 +162,7 @@ export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
         if (typeof line === 'number') return writeLine(row, 'set the status', char)
         const target = storedTarget(row)
         if (!target) return
-        writeStored(target, setStoredTaskStatus(row, statusFromChar(char), deps.today()))
+        writeStored(target, setStoredTaskStatus(row, statusFromChar(char), deps.today()), STATUS_KEYS)
     }
     const setTaskRowStatus = (row: Row, e: MouseEvent) => {
         e.preventDefault()

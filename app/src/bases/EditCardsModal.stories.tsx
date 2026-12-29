@@ -65,13 +65,12 @@ const args = {
     onChanged: noop,
 }
 
-const VERBS = ['rowUpdate', 'rowUpdateMany', 'rowCreate', 'rowDelete', 'rowReorder'] as const
+const VERBS = ['rowUpdate', 'rowUpdateMany', 'rowCreate', 'rowDelete', 'rowRestore', 'rowReorder'] as const
+// Where the first card stood, as its delete answers it.
+const PLACE = { index: 0, below: 'the second card' }
 let spy: ReturnType<typeof spyApi>
-// What the base file holds once the first card is deleted — undo re-counts rows from it.
-const AFTER_DELETE =
-    '---\ntype: base\n---\n\n| front | back |\n| --- | --- |\n| Capital of Japan? | Tokyo |\n'
 const install = () => {
-    spy = spyApi([...VERBS, 'read'], { read: async () => AFTER_DELETE })
+    spy = spyApi([...VERBS], { rowDelete: async () => PLACE })
     for (const t of toasts()) dismissToast(t.id)
     return spy.restore
 }
@@ -243,7 +242,7 @@ export const Empty: Story = {
 }
 
 /** Delete is immediate — no confirm — and the toast's `undo` puts the card back where it was:
- *  a `rowCreate` of the same note, then a `rowReorder` from the end to its old index. */
+ *  a `rowRestore` of the same note at the place the delete answered. */
 export const DeleteWithUndo: Story = {
     args,
     beforeEach: install,
@@ -257,11 +256,7 @@ export const DeleteWithUndo: Story = {
 
         toast.action!.onClick()
         await waitFor(() => expect(cardRows()).toHaveLength(2))
-        expect(spy.named('rowCreate')[0].args[1]).toEqual({
-            front: 'Capital of France?',
-            back: 'Paris',
-        })
-        expect(spy.named('rowReorder')[0].args).toEqual(['cards/geography.md', 1, 0, ROWS[0].note])
+        expect(spy.named('rowRestore')[0].args).toEqual(['cards/geography.md', ROWS[0].note, PLACE])
         const first = cardRows()[0].querySelector('[data-cell="front"] textarea') as HTMLTextAreaElement
         expect(first.value).toBe('Capital of France?')
     },
@@ -283,9 +278,9 @@ export const ReorderByKeyboard: Story = {
     },
 }
 
-/** Undo AFTER the modal has closed: the toast outlives the modal, so the restore must re-count the
- *  rows on disk (one left after the delete), write the card back, and fire `onChanged` itself —
- *  the close already ran, so nothing else would tell the review queue. */
+/** Undo AFTER the modal has closed: the toast outlives the modal, so the restore must
+ *  write the card back and fire `onChanged` itself — the close already ran, so nothing else would
+ *  tell the review queue. */
 export const UndoAfterClose: Story = {
     render: () => {
         const [open, setOpen] = createSignal(true)
@@ -317,11 +312,7 @@ export const UndoAfterClose: Story = {
 
         toasts().at(-1)!.action!.onClick()
         await waitFor(() => expect(changed).toBe(2))
-        expect(spy.named('rowCreate')[0].args[1]).toEqual({
-            front: 'Capital of France?',
-            back: 'Paris',
-        })
-        expect(spy.named('rowReorder')[0].args).toEqual(['cards/geography.md', 1, 0, ROWS[0].note])
+        expect(spy.named('rowRestore')[0].args).toEqual(['cards/geography.md', ROWS[0].note, PLACE])
     },
 }
 

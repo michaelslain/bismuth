@@ -16,13 +16,13 @@
 import { stringify as yamlStringify } from 'yaml'
 import type { BaseConfig, ViewConfig, Row } from '../../../core/src/bases/types'
 import { placeholderFile } from '../../../core/src/bases/types'
+import type { RowPlace } from '../../../core/src/bases/rowOps'
 import { declaredDefaults } from '../../../core/src/bases/properties'
 import { baseNameOf } from '../../../core/src/bases/baseFile'
 import { fileBasename } from '../../../core/src/pathUtils'
 import { propertyNoteFor } from '../../../core/src/fileKinds'
 import { BASE_EXT, isBasePath } from '../../../core/src/bases/baseFile'
 import { canWriteStoredRow, isNoteTask, isProblemRow, storedNote } from './taskWrite'
-import { restoreRowAt } from './restoreRow'
 import { storedTitleColumn, writableKey } from './kanbanMeta'
 import { parentOf, joinPath } from '../fileTreeOps'
 import { flushBeforeMove, flushEditorsAtOrUnder, flushSidecarsAtOrUnder } from '../editorRegistry'
@@ -274,15 +274,15 @@ export async function commitDelete(
     let undo: () => Promise<void>
     let message: string
     if (canWriteStoredRow(row)) {
-        const index = row.index!
         const note = storedNote(row)
+        let place: RowPlace
         try {
-            await api.rowDelete(path, index, note)
+            place = await api.rowDelete(path, row.index!, note)
         } catch (e) {
             return fail(e)
         }
         undo = async () => {
-            await restoreRowAt(path, note, index)
+            await api.rowRestore(path, note, place)
             onChanged?.()
         }
         message = title === undefined ? 'deleted row' : `deleted ${title}`

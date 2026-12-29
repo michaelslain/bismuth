@@ -23,14 +23,18 @@ let clock = 0
 export const rowNow = (file: string, index: number, was: RowNote): RowNote => known.get(keyOf(file, index, was))?.now ?? was
 
 /** `edit` as an edit of what its row reads by now. */
-export function onRowNow(file: string, { index, note, was, sets }: RowEdit): { index: number; note: RowNote; was: RowNote } {
+export function onRowNow(file: string, { index, note, was, sets: named }: RowEdit): { index: number; note: RowNote; was: RowNote } {
     const now = rowNow(file, index, was)
     const same = (a: unknown, b: unknown) => rowKey(a) === rowKey(b)
+    // A row that is already done, set to done again, keeps the date it has, which may have been typed since.
+    const keepsDone = !!named?.includes('status') && same(now.status, note.status) && Object.hasOwn(now, 'done') && Object.hasOwn(note, 'done')
+    const sets = keepsDone ? named!.filter(k => k !== 'done') : named
     if (same(now, was)) return { index, note, was }
     // Nothing differs from what was shown, and still it is written: the row is put back to that.
     if (!sets && same(note, was)) return { index, note, was: now }
     const out = new Map(Object.entries(now))
     for (const k of new Set([...Object.keys(was), ...Object.keys(note)])) {
+        if (keepsDone && k === 'done') continue
         const has = Object.hasOwn(note, k)
         if (!sets?.includes(k) && has === Object.hasOwn(was, k) && same(note[k], was[k])) continue
         if (has) out.set(k, note[k])

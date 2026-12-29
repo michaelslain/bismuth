@@ -101,6 +101,14 @@ function updateBody(body: string, patch: TaskPatch, carry: Carry): string {
 
 export { leadingWidth }
 
+/** `content`, once its line `line` is known to read `raw`: the text of the task the caller means, without its
+ *  line ending. 409 when it reads something else by now. With no `raw`, whatever the line reads. */
+export function checkTaskLine(content: string, line: number, raw?: string): string {
+    if (raw !== undefined && content.split(/\r?\n/)[line] !== raw)
+        throw createError('ECONFLICT', 'the task was changed since', 409)
+    return content
+}
+
 /**
  * The line range `[start, end)` of the task ITEM at `lines[start]`: the head line plus what
  * `collectBlock` (taskReorder.ts) keeps under it, never a sibling: the deeper-indented non-blank
