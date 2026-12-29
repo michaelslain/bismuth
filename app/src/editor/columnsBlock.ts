@@ -51,6 +51,7 @@ import { autoCloseBrackets } from './autoCloseBrackets'
 import { blockHeightKey, estimateBlockHeight } from './blockHeights'
 import { columnAt, columnEdit, columnsIn, dropColumn, markerBreaks, textChange, type ColumnsSpan } from './columnsDoc'
 import { setTableMergesEffect } from './tableWidget'
+import { embedResized } from './embedBlock'
 import {
     columnEditors,
     columnHostFacet,
@@ -138,7 +139,7 @@ function forward(parent: EditorView, block: HTMLElement, own: EditorView, trs: r
         ...(history === undefined ? [] : [Transaction.addToHistory.of(history)]),
     ]
     // the note's history records them and its table listener applies them, in a column's tables too
-    const effects = trs.flatMap(tr => tr.effects.filter(e => e.is(setTableMergesEffect)))
+    const effects: StateEffect<unknown>[] = trs.flatMap(tr => tr.effects.filter(e => e.is(setTableMergesEffect)))
     if (!changed.length) {
         // an empty column has no text of its own in the note: its caret waits between the markers
         const at = span.empty ? { anchor: span.from + 1 } : { anchor: span.from + sel.anchor, head: span.from + sel.head }
@@ -149,6 +150,8 @@ function forward(parent: EditorView, block: HTMLElement, own: EditorView, trs: r
     }
     const all = changed.slice(1).reduce((set, tr) => set.compose(tr.changes), changed[0]!.changes)
     const { changes, base } = columnEdit(span, all, own.state.doc)
+    // undo in the note scrolls to an embed resized in a column
+    for (const tr of trs) for (const e of tr.effects) if (e.is(embedResized)) effects.push(embedResized.of(base + e.value))
     parent.dispatch({
         changes,
         selection: { anchor: base + sel.anchor, head: base + sel.head },
@@ -536,6 +539,19 @@ function settleCaret(view: EditorView, forwards: boolean, reveal: boolean) {
     if (view.hasFocus || (inColumn && !col.view.dom.contains(document.activeElement))) col.view.focus()
 }
 
+/** Scroll the column that holds this place of the note to it. The note knows only where the block is. */
+function revealInColumn(view: EditorView, pos: number): boolean {
+    const spans = columnsIn(view.state.doc)
+    const spot = columnAt(spans, { anchor: pos, head: pos }, true)
+    if (!spot) return false
+    view.coordsAtPos(pos) // the note scrolls to the block first, or its own scroll would come after and win
+    const col = columnsAt(view, spans[spot.block]!)?.[spot.column]?.view
+    if (!col) return false
+    if (!revealInColumn(col, spot.head))
+        col.dispatch({ effects: EditorView.scrollIntoView(spot.head), annotations: fromNote.of(true) })
+    return true
+}
+
 /** Up or down from the text beside a block goes into the column under the caret, on its nearest row.
  *  CodeMirror's own motion steps over a block widget. */
 function enterByRow(view: EditorView, down: boolean): boolean {
@@ -595,7 +611,13 @@ const followNote = (stack: () => Extension[]) => EditorView.updateListener.of(u 
         const reshaped =
             spans.length !== columnsIn(u.startState.doc).length ||
             spans.some((s, i) => s.columns.length !== columnsIn(u.startState.doc)[i]?.columns.length)
-        if (!own || reshaped || drifted) settleCaret(view, u.state.selection.main.head >= was, reveal && !own)
+        const resized = own ? undefined : u.transactions.flatMap(tr => tr.effects).find(e => e.is(embedResized))
+        // undo of a resize shows the embed, not the caret
+        if (!own || reshaped || drifted) settleCaret(view, u.state.selection.main.head >= was, reveal && !own && !resized)
+        if (resized)
+            queueMicrotask(() => {
+                if (view.dom.isConnected && view.state.doc === u.state.doc) revealInColumn(view, resized.value as number)
+            })
     }
     if (!spans.length) return
     // Only the note's own editor starts this: a column has its edit before the note does, and a place

@@ -53,6 +53,7 @@ describe('parseSize', () => {
 describe('altSize', () => {
     test('splits a trailing |WIDTH off the alt', () => {
         expect(altSize('logo|300')).toEqual({ alt: 'logo', width: 300 })
+        expect(altSize('logo|300x200')).toEqual({ alt: 'logo', width: 300, height: 200 })
         expect(altSize('logo')).toEqual({ alt: 'logo' })
         expect(altSize('a|b|120')).toEqual({ alt: 'a|b', width: 120 })
     })
@@ -99,6 +100,14 @@ describe('specForWikiEmbed', () => {
             kind: 'html',
             src: asset('viz.html'),
         })
+    })
+    test('a PDF, a page and a film take the size a drag wrote; other words after the pipe are no size', () => {
+        for (const [file, kind] of [['doc.pdf#page=2', 'pdf'], ['viz.html', 'html'], ['clip.mp4', 'video']] as const) {
+            expect(specForWikiEmbed(`${file}|300x250`, asset)).toMatchObject({ kind, width: 300, height: 250 })
+            expect(specForWikiEmbed(`${file}|my words`, asset)?.width).toBeUndefined()
+        }
+        for (const file of ['doc.pdf#page=2', 'viz.html', 'clip.mp4'])
+            expect(specForMarkdownImage(file, 'words|300x250', asset)).toMatchObject({ width: 300, height: 250 })
     })
     test('bare target is a note; .draw is dropped', () => {
         expect(specForWikiEmbed('Some Note', asset)).toEqual({
@@ -188,11 +197,12 @@ describe('computeSizeEdit', () => {
             '![[b.png|50]]',
         )
     })
-    test('markdown image persists width in the alt; WxH collapses to width', () => {
+    test('a markdown embed keeps its size in the alt, in place of an older one', () => {
         const line = '![logo](attachments/testimg.png)'
         expect(computeSizeEdit(line, 0, 2, '90x60')?.insert).toBe(
-            '![logo|90](attachments/testimg.png)',
+            '![logo|90x60](attachments/testimg.png)',
         )
+        expect(computeSizeEdit('![paper|90x60](doc.pdf)', 0, 2, '80x70')?.insert).toBe('![paper|80x70](doc.pdf)')
     })
     test('markdown image drops a stale numeric alt-width before re-appending', () => {
         const line = '![logo|300](x.png)'

@@ -28,7 +28,7 @@ Two forms exist. Both render the same way; only the wikilink form carries a size
 | With a fragment | `![[report.pdf#page=3]]` | Opens a PDF on that page. For HTML, the fragment becomes the page's `location.hash`. |
 | Markdown image | `![alt](photo.png)` | A vault path or a URL. |
 | Remote image | `![](https://example.com/p.jpg)` | `https:`, `http:`, `data:` and `blob:` URLs always render as images. |
-| Markdown with width | `![alt\|300](photo.png)` | The width after the last `\|` in the alt text. |
+| Markdown with size | `![alt\|300](photo.png)`, `![alt\|300x200](report.pdf)` | The size after the last `\|` in the alt text. |
 
 Embed syntax inside a code span or fenced block is shown as text and not rendered. A size alias that is not a number (`![[photo.png|caption]]`) is ignored.
 
@@ -151,6 +151,7 @@ Drag the bottom-right corner of an image, PDF, video or HTML embed that sits on 
 | Image | Keeps its aspect ratio; width only | `![[photo.png\|300]]` |
 | PDF, video, HTML | Free width and height | `![[report.pdf\|800x600]]` |
 | Markdown image | Keeps its aspect ratio; width only | `![alt\|300](photo.png)` |
+| Markdown PDF, video, HTML | Free width and height | `![alt\|800x600](report.pdf)` |
 
 The resize handle is invisible; the pointer changes to a diagonal arrow over the corner. Audio, note and base embeds do not resize.
 

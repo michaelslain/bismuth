@@ -7,8 +7,7 @@
 // dispatch) rather than a hand-rolled stand-in.
 //
 // ROOT CAUSE (44a — undo scrolls to the doc end): a table-cell edit (tableWidget.ts's
-// `commit`/`insertEmbedsInTableCell`) and an embed drag-resize commit (embedBlock.ts's
-// `commitEmbedSize`) both happen inside a contenteditable DOM island that CodeMirror's own
+// `commit`/`insertEmbedsInTableCell`) happens inside a contenteditable DOM island that CodeMirror's own
 // `state.selection` never tracks (the widget root is atomic; only its nested cells/handles
 // are contenteditable). The commit dispatched only `{changes: ...}` — no explicit
 // `selection` — so CodeMirror mapped whatever UNRELATED position `state.selection` last
@@ -16,8 +15,9 @@
 // change. That stale position got recorded as the edit's history `startSelection`, so a
 // LATER undo (which always restores `startSelection` — see @codemirror/commands'
 // `HistoryState.pop`) jumped the viewport back to that stale spot — commonly the very end
-// of the document — instead of back to the table/embed. The fix anchors the commit's
+// of the document — instead of back to the table. The fix anchors the commit's
 // selection at the edit site (matching the "Edit source" pathway, which already did this).
+// A drag-resized embed keeps the caret where it is and scrolls by an effect: embedResize.test.ts.
 //
 // ROOT CAUSE (44b — Mod-Shift-z does nothing): CodeMirror's own historyKeymap IS correctly
 // wired in Editor.tsx and no editor-level keymap/extension shadows it (verified below). The
@@ -42,7 +42,6 @@ import {
     undo,
 } from '@codemirror/commands'
 import { insertEmbedsInTableCell } from './tableWidget'
-import { computeSizeEdit } from './embedSpec'
 
 // Same pattern as app/src/milkdown/milkdownSerialize.test.ts: CodeMirror's EditorView touches
 // `document` to build its DOM even when never attached to a page, so install happy-dom's
@@ -190,40 +189,6 @@ describe('#44a — table-cell edits anchor the selection at the table, not where
         // ...but WHERE it scrolls to is what actually matters: before the fix this was
         // `doc.length` (the stale pre-commit selection) — the very bottom of the document.
         expect(view.state.selection.main.head).toBe(tableFrom)
-        expect(view.state.selection.main.head).not.toBe(doc.length)
-    })
-})
-
-describe("#44a — the same fix for an embed drag-resize commit (embedBlock.ts's commitEmbedSize)", () => {
-    test("anchoring the commit's selection at the edit (not the stale doc-end selection) makes undo land there", () => {
-        const lines = [
-            'Some intro text.',
-            '',
-            '![[photo.png|200]]',
-            '',
-            ...Array.from({ length: 40 }, (_, i) => `Filler line ${i}.`),
-        ]
-        const doc = lines.join('\n')
-        const embedPos = doc.indexOf('![[photo.png')
-        const view = mountView(doc, doc.length)
-
-        const line = view.state.doc.lineAt(embedPos)
-        const edit = computeSizeEdit(line.text, line.from, embedPos, '300')
-        expect(edit).toBeTruthy()
-        if (!edit) return
-        expect(view.state.sliceDoc(edit.from, edit.to)).not.toBe(edit.insert)
-
-        // Mirrors embedBlock.ts's commitEmbedSize post-fix: move CM's OWN selection to the edit
-        // FIRST (a separate dispatch — CM's history() keys an edit's undo-position off the
-        // selection as it was BEFORE that edit's own transaction, so a same-transaction
-        // `selection:` can't fix this retroactively), then apply the change.
-        view.dispatch({ selection: { anchor: edit.from } })
-        view.dispatch({ changes: edit })
-        expect(view.state.doc.toString()).toContain('![[photo.png|300]]')
-
-        expect(undo(view)).toBe(true)
-        expect(view.state.doc.toString()).toBe(doc)
-        expect(view.state.selection.main.head).toBe(edit.from)
         expect(view.state.selection.main.head).not.toBe(doc.length)
     })
 })

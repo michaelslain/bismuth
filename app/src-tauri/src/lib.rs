@@ -4,6 +4,7 @@ use tauri_plugin_shell::process::CommandChild;
 use tauri_plugin_shell::ShellExt;
 
 mod agent_dirs;
+mod hidden;
 mod menu_bar;
 mod print_pdf;
 mod quit;
@@ -614,7 +615,7 @@ fn start_backend(app: &tauri::AppHandle, vault: &str, memory: &str) -> Option<(u
 // no backend yet — the intro's CTA picks the vault and relaunches).
 fn build_main_window(app: &tauri::AppHandle, injected: Option<(String, String, String)>, first_run: bool, has_vault: bool) -> tauri::Result<()> {
     let mut builder = app_window_builder(app, "main", tauri::WebviewUrl::default());
-    if let Some(frame) = window_frame::restore(app) {
+    if let Some(frame) = window_frame::restore(app).filter(|_| !hidden::is_on()) {
         builder = builder.position(frame.x, frame.y).inner_size(frame.width, frame.height);
     }
     let mut script = String::new();
@@ -676,6 +677,9 @@ fn app_window_builder<'a>(
     #[cfg(not(target_os = "macos"))]
     {
         builder = builder.decorations(false);
+    }
+    if hidden::is_on() {
+        builder = hidden::place(builder);
     }
     builder
 }
@@ -1144,7 +1148,8 @@ fn read_clipboard_paths() -> Vec<String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
@@ -1192,6 +1197,12 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
+
+    // Here and not in `setup`, which runs once the app has already come to the front.
+    #[cfg(target_os = "macos")]
+    if hidden::is_on() {
+        app.set_activation_policy(tauri::ActivationPolicy::Prohibited);
+    }
 
     app.run(|app_handle, event| {
         #[cfg(target_os = "macos")]

@@ -142,6 +142,16 @@ bun run dev:app
 
 This starts the same two processes plus the Tauri window in one process group. Leave `beforeDevCommand` in `tauri.conf.json` empty: filling it starts a second backend and Vite pair that collides on ports 4321 and 1420 and takes the window down. A bare `bun run tauri dev` paints an empty window because it brings no frontend up.
 
+### Start a test copy that stays out of sight
+
+`BISMUTH_HIDDEN=1` starts the app without showing it: no Dock icon on macOS, never in front, its window off every screen and its saved window position untouched. Use it for a script that needs the real app while you work.
+
+```bash
+BISMUTH_HIDDEN=1 app/src-tauri/target/debug/bismuth
+```
+
+On macOS, start the binary itself. A `.app` bundle gets its Dock icon before the app's own code runs. The menu bar icon and the jot shortcut follow the vault's settings, so set `app.menuBarIcon: false` and `keybindings.quick-jot: ''` in the test vault's `.settings` to leave them out.
+
 ### Choose which vault to open
 
 A fresh clone needs no setup. With nothing exported, the dev script generates an example vault at `.dev-vault/` in the repo root (gitignored) and prints which vault it chose on every start.

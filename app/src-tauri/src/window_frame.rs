@@ -125,6 +125,9 @@ fn current(window: &tauri::Window) -> tauri::Result<Option<Frame>> {
 
 /// Remember where the window is now. Best-effort: a failure only costs the next launch its frame.
 pub fn save(window: &tauri::Window) {
+    if crate::hidden::is_on() {
+        return; // its window is off the screen, and the frame file is the one a real launch reads
+    }
     let Some(path) = state_path(window.app_handle()) else { return };
     let Ok(Some(frame)) = current(window) else { return };
     if read(&path) == Some(frame) {

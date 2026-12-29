@@ -5,6 +5,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { ownGroup } from '../../core/src/ownedGroup'
 import { createServer } from '../../core/src/server'
 import { readRunRecords } from '../../core/src/runRegistry'
 import { resetTerminalTranscriptions } from '../../core/src/terminalTranscriptions'
@@ -26,12 +27,17 @@ async function setUp() {
     // vision.sh <file> [--pages <n>]: with no pages it is asked for the whole file, and never answers
     writeFileSync(helper, `#!/bin/sh\necho $$ > "${gates}/pid.tmp" && mv "${gates}/pid.tmp" "${gates}/pid"\nwhile [ ! -e "${gates}/\${3:-all}" ]; do\n  [ -d "${gates}" ] && kill -0 $PPID 2>/dev/null || exit 1\n  sleep 0.02\ndone\necho "[{\\"page\\":$3,\\"text\\":\\"words $3\\",\\"confidence\\":0.9}]"\n`)
     chmodSync(helper, 0o755)
-    const run = (file: string) =>
-        Bun.spawn([process.execPath, 'run', CLI, 'transcribe', file, '--engine', 'on-device', '--vault', vault], {
+    // the run and its reader end with this process, also when a kill leaves it no time to clean up
+    const run = (file: string) => {
+        const proc = Bun.spawn([process.execPath, 'run', CLI, 'transcribe', file, '--engine', 'on-device', '--vault', vault], {
             stdout: 'pipe',
             stderr: 'pipe',
             env: { ...process.env, BISMUTH_VISION_PATH: helper },
+            detached: true,
         })
+        ownGroup(proc)
+        return proc
+    }
     const serve = () => {
         const server = createServer({ vault, port: 0 })
         const token = readRunRecords().find(r => r.vault === vault)!.token!
@@ -116,7 +122,8 @@ const soon = async (ok: () => boolean, ms = 10_000) => {
 
 test.skipIf(process.platform === 'win32')('the stand-in reader stops when its run is killed and when its folder goes', async () => {
     const killed = await setUp()
-    const proc = killed.run('a.pdf')
+    // a run that takes nothing with it when it is killed; it ends by itself when this process does
+    const proc = Bun.spawn(['/bin/sh', '-c', '"$0" a.pdf & read _', killed.helper], { stdin: 'pipe', stdout: 'ignore', stderr: 'ignore' })
     try {
         expect(await soon(() => existsSync(join(killed.gates, 'pid')))).toBe(true)
     } finally {

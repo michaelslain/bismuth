@@ -62,7 +62,7 @@ export function startWatchers(
                     if (filename && isHidden(filename)) return
                     scheduleMemory()
                 },
-                { skipDir: isHidden },
+                { skipDir: isHidden, sweep: true },
             )
             memory = { id, watch }
             return true
@@ -105,7 +105,7 @@ export function startWatchers(
                     if (filename && consumeSelfWritten(filename)) return
                     scheduleVault(filename ?? undefined)
                 },
-                { skipDir: skipWatchWalk, check: [SETTINGS_FILE], watchFn },
+                { skipDir: skipWatchWalk, check: [SETTINGS_FILE], sweep: true, watchFn },
             ),
         )
     } catch {

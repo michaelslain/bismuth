@@ -72,13 +72,13 @@ export function parseSize(alias?: string): { width?: number; height?: number } {
     return m[2] ? { width: +m[1], height: +m[2] } : { width: +m[1] }
 }
 
-/** Split a markdown image alt into its text + a trailing `|WIDTH` (the size we persist there,
+/** Split a markdown image alt into its text + a trailing `|300` or `|300x200` (the size we persist there,
  *  since a markdown image has no `[[...|size]]` slot). `![logo|300](url)` → alt "logo", width 300. */
-export function altSize(alt: string): { alt: string; width?: number } {
+export function altSize(alt: string): { alt: string; width?: number; height?: number } {
     const pipe = alt.lastIndexOf('|')
     if (pipe === -1) return { alt }
-    const m = /^(\d+)$/.exec(alt.slice(pipe + 1).trim())
-    return m ? { alt: alt.slice(0, pipe), width: +m[1] } : { alt }
+    const size = parseSize(alt.slice(pipe + 1))
+    return size.width === undefined ? { alt } : { alt: alt.slice(0, pipe), ...size }
 }
 
 /** A PDF embed's `page=3` fragment → 2 (0-based); no `page=N`, or N < 1 → undefined. */
@@ -101,41 +101,43 @@ export function specForWikiEmbed(
     if (kind === 'note') return heading ? { kind, target, section: heading } : { kind, target }
     const src = assetUrl(target) // backend resolves filename-first
     if (kind === 'image') return { kind, src, alt: target, ...parseSize(alias) }
-    if (kind === 'pdf') return { kind, src, target, page: heading }
+    const size = parseSize(alias)
+    if (kind === 'pdf') return { kind, src, target, page: heading, ...size }
     // html reuses the wikilink `#heading` slot as the iframe URL fragment (deep-link, mirrors pdf).
-    if (kind === 'html') return { kind, src, page: heading }
-    return { kind, src }
+    if (kind === 'html') return { kind, src, page: heading, ...size }
+    return kind === 'video' ? { kind, src, ...size } : { kind, src }
 }
 
 /** Spec for a markdown `![](url)` image. A remote URL renders as-is; a bare vault path is
  *  classified by extension so `![](clip.mp4)` / `![](doc.pdf#page=2)` render as that medium
- *  (Obsidian parity), not a broken <img>. A trailing `|WIDTH` in the alt sets the image width
+ *  (Obsidian parity), not a broken <img>. A trailing `|300` or `|300x200` in the alt sets the size
  *  (resize is persisted there — markdown images have no `[[...|size]]` slot). */
 export function specForMarkdownImage(
     url: string,
     rawAlt: string,
     assetUrl: (target: string) => string,
 ): EmbedSpec | null {
-    const { alt, width } = altSize(rawAlt)
+    const { alt, ...size } = altSize(rawAlt)
     if (/^(https?:|data:|blob:)/i.test(url))
-        return { kind: 'image', src: url, alt, width }
+        return { kind: 'image', src: url, alt, ...size }
     const hash = url.indexOf('#')
     const target = hash === -1 ? url : url.slice(0, hash)
     const frag = hash === -1 ? undefined : url.slice(hash + 1)
     const kind = kindForTarget(target)
     if (kind === null) return null // .draw — not embeddable (scanEmbeds drops a null spec)
     const src = assetUrl(target)
-    if (kind === 'pdf') return { kind, src, target, page: frag }
-    if (kind === 'html') return { kind, src, page: frag } // `![](viz.html#region=form)` deep-links too
-    if (kind === 'audio' || kind === 'video') return { kind, src }
-    return { kind: 'image', src, alt, width } // image, or a non-media ext we can only try as an image
+    if (kind === 'pdf') return { kind, src, target, page: frag, ...size }
+    if (kind === 'html') return { kind, src, page: frag, ...size } // `![](viz.html#region=form)` deep-links too
+    if (kind === 'audio') return { kind, src }
+    if (kind === 'video') return { kind, src, ...size }
+    return { kind: 'image', src, alt, ...size } // image, or a non-media ext we can only try as an image
 }
 
 /** Compute the doc edit that persists a drag-resize back into the embed source at `pos`, or
  *  null if no embed sits on the line. Pure counterpart of commitEmbedSize (no EditorView), so
  *  the wiki-vs-markdown persistence rules are unit-testable. A wiki embed persists as
- *  `![[file|size]]`; a markdown `![alt](url)` image has no size slot, so the width is carried in
- *  the alt as `![alt|WIDTH](url)` (a `WxH` from a freer resizer collapses to its width). */
+ *  `![[file|size]]`; a markdown `![alt](url)` image has no size slot, so the size is carried in
+ *  the alt as `![alt|size](url)`. */
 export function computeSizeEdit(
     lineText: string,
     lineFrom: number,
@@ -162,8 +164,7 @@ export function computeSizeEdit(
             insert: `![[${beforePipe}|${size}]]`,
         }
     }
-    // No wiki embed on the line → a markdown `![alt](url)` image. Persist the width in the alt.
-    const width = size.split('x')[0]
+    // No wiki embed on the line → a markdown `![alt](url)` image. Persist the size in the alt.
     let mhit: { from: number; to: number; alt: string; url: string } | null =
         null
     for (const m of lineText.matchAll(/!\[([^\]\n]*)\]\(([^)\s]+)\)/g)) {
@@ -176,15 +177,10 @@ export function computeSizeEdit(
         if (!mhit) mhit = { from, to, alt: m[1], url: m[2] }
     }
     if (!mhit) return null
-    const basePipe = mhit.alt.lastIndexOf('|')
-    const baseAlt =
-        basePipe !== -1 && /^\d+$/.test(mhit.alt.slice(basePipe + 1).trim())
-            ? mhit.alt.slice(0, basePipe)
-            : mhit.alt
     return {
         from: mhit.from,
         to: mhit.to,
-        insert: `![${baseAlt}|${width}](${mhit.url})`,
+        insert: `![${altSize(mhit.alt).alt}|${size}](${mhit.url})`,
     }
 }
 

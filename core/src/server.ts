@@ -113,8 +113,9 @@ export interface CoreConfig {
 // big rename, a slow disk) would otherwise have its mark expire before the watcher even notices
 // the write, letting the echo through as a second, spurious change. A busy FSEvents holds echoes
 // back for several seconds, so the floor is generous: an echo is still matched by the file's
-// stamp, so a genuine external edit inside the window changes the stamp and is reported.
-const SELF_WRITE_GRACE_MS = 10_000
+// stamp, so a genuine external edit inside the window changes the stamp and is reported. An echo that
+// never came is reported by the watch's sweep instead, up to two of its rests later (liveWatch.ts).
+const SELF_WRITE_GRACE_MS = 150_000
 
 // A literal import() so a compiled core embeds the ai transcriber; the app and iPad paths never reach this file.
 registerAiTranscriber(() => import('./aiTranscribe'))

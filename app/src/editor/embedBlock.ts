@@ -19,6 +19,7 @@ import {
     type Extension,
     type Range,
 } from '@codemirror/state'
+import { invertedEffects } from '@codemirror/commands'
 import { outsideColumns } from './columnsDoc'
 import { resolveNotePath, type NoteCandidate } from './wikilink'
 import { stripCode } from '../../../core/src/wikilinks'
@@ -113,22 +114,7 @@ class EmbedWidget extends WidgetType {
                     img.naturalWidth ? img.naturalWidth / img.naturalHeight : 0,
                 )
                 if (s.width) wrap.style.width = `${s.width}px`
-                img.addEventListener(
-                    'load',
-                    () => {
-                        if (!img.naturalWidth) return
-                        const w =
-                            s.width ??
-                            Math.min(
-                                img.naturalWidth,
-                                wrap.parentElement?.clientWidth ||
-                                    img.naturalWidth,
-                            )
-                        wrap.style.width = `${w}px`
-                        wrap.style.height = `${Math.round((w * img.naturalHeight) / img.naturalWidth)}px`
-                    },
-                    { once: true },
-                )
+                img.addEventListener('load', () => this.sizeBox(wrap), { once: true })
             } else {
                 if (s.width) img.style.width = `${s.width}px`
                 if (s.height) img.style.height = `${s.height}px`
@@ -156,8 +142,7 @@ class EmbedWidget extends WidgetType {
             )
             if (this.resizable) {
                 this.makeResizable(wrap) // a PDF viewport isn't tied to a fixed aspect
-                wrap.style.width = s.width ? `${s.width}px` : '100%'
-                wrap.style.height = `${s.height ?? 520}px`
+                this.sizeBox(wrap)
             } else {
                 // Inline (mid-sentence) PDF: no resize grip, but still a fixed-height block box.
                 wrap.style.display = 'block'
@@ -187,8 +172,7 @@ class EmbedWidget extends WidgetType {
             wrap.appendChild(frame)
             if (this.resizable) {
                 this.makeResizable(wrap) // an HTML viewport isn't tied to a fixed aspect (like PDF)
-                wrap.style.width = s.width ? `${s.width}px` : '100%'
-                wrap.style.height = `${s.height ?? 520}px`
+                this.sizeBox(wrap)
             }
         } else if (s.kind === 'audio' && s.src) {
             const a = document.createElement('audio')
@@ -202,17 +186,47 @@ class EmbedWidget extends WidgetType {
             v.controls = true
             v.src = s.src
             wrap.appendChild(v)
-            if (this.resizable && s.width) {
-                wrap.style.width = `${s.width}px`
-                if (s.height) wrap.style.height = `${s.height}px`
+            if (this.resizable) {
+                this.makeResizable(wrap)
+                this.sizeBox(wrap)
             }
-            if (this.resizable) this.makeResizable(wrap)
         } else if (s.kind === 'note') {
             this.renderNote(wrap, s.target ?? '', s.section)
         } else {
             this.fail(wrap, `not found: ${s.target ?? s.src ?? ''}`)
         }
         return wrap
+    }
+
+    /** Gives a resizable embed's box the size its source names, or its usual one. False for an image that has
+     *  not loaded, whose shape is not known yet. */
+    private sizeBox(wrap: HTMLElement): boolean {
+        const { kind, width, height } = this.spec
+        if (kind === 'image') {
+            const img = wrap.querySelector('img')
+            if (!img?.naturalWidth) return false
+            const w = width ?? Math.min(img.naturalWidth, wrap.parentElement?.clientWidth || img.naturalWidth)
+            wrap.style.width = `${w}px`
+            wrap.style.height = `${Math.round((w * img.naturalHeight) / img.naturalWidth)}px`
+            return true
+        }
+        const isVideo = kind === 'video' // takes its own shape
+        wrap.style.width = width ? `${width}px` : isVideo ? '' : '100%'
+        wrap.style.height = height ? `${height}px` : isVideo ? '' : '520px'
+        return true
+    }
+
+    /** A new size on the same embed resizes the box that is drawn, so a PDF keeps its place and a video plays on. */
+    updateDOM(dom: HTMLElement, _view: EditorView, from: EmbedWidget): boolean {
+        const unsized = (s: EmbedSpec) => JSON.stringify({ ...s, width: undefined, height: undefined })
+        return (
+            this.resizable &&
+            from.resizable &&
+            this.inline === from.inline &&
+            unsized(this.spec) === unsized(from.spec) &&
+            !dom.classList.contains('cm-embed-error') &&
+            this.sizeBox(dom)
+        )
     }
 
     /** Free resize for PDF/video via native CSS `resize: both` (no aspect to fight, so no
@@ -474,11 +488,20 @@ function decorationsFor(
     return Decoration.set(decos, true)
 }
 
+/** A drag gave the embed on the line that starts here a new size. The caret stays where the person left it,
+ *  since on the embed's line it would show the source in place of the resized embed. A column passes it on to
+ *  the note, whose history holds the edit. */
+export const embedResized = StateEffect.define<number>({ map: (pos, changes) => changes.mapPos(pos) })
+
+/** Undo and redo of a new size scroll to the embed, not to the caret, which can be far from it. */
+const embedResizeUndo = invertedEffects.of(tr =>
+    tr.effects.flatMap(e => (e.is(embedResized) ? [embedResized.of(e.value), EditorView.scrollIntoView(e.value)] : [])),
+)
+
 /** Write a drag-resize back into the embed source at the widget's doc position, so the size
  *  survives reload (Obsidian-style). Re-finds the embed token at commit time (via posAtDOM) so
  *  it's robust to edits above the widget. Wiki embeds persist as `![[file|size]]`; a markdown
- *  `![alt](url)` image has no size slot, so the size is carried in the alt as `![alt|WIDTH](url)`
- *  (only a bare width — a `WxH` from the aspect-resizer collapses to its width for round-trip). */
+ *  `![alt](url)` image has no size slot, so the size is carried in the alt as `![alt|size](url)`. */
 function commitEmbedSize(
     view: EditorView,
     dom: HTMLElement,
@@ -494,18 +517,7 @@ function commitEmbedSize(
     const edit = computeSizeEdit(line.text, line.from, pos, size)
     if (!edit) return
     if (view.state.sliceDoc(edit.from, edit.to) === edit.insert) return // already this size
-    // Move CM's own selection to the edit FIRST so a later undo restores it HERE, not wherever
-    // `state.selection` happened to be. A drag-resize commits from the widget's own resize
-    // handle — a DOM element CM's own selection tracking never sees — so `state.selection` is
-    // still wherever it was before this drag. Setting `selection:` on the CHANGES transaction
-    // below wouldn't retroactively fix this: CM's history() records an edit's undo-position from
-    // the selection as it was BEFORE the edit (`tr.startState.selection`), not the after-state a
-    // same-transaction `selection:` sets (see @codemirror/commands' `HistEvent.fromTransaction`).
-    // Left unmoved, a later undo would restore that stale before-edit position — often the doc
-    // end — instead of back to this embed (#44). A plain selection-only dispatch doesn't scroll
-    // (no `scrollIntoView`), so this is visually inert.
-    view.dispatch({ selection: { anchor: edit.from } })
-    view.dispatch({ changes: edit })
+    view.dispatch({ changes: edit, effects: embedResized.of(line.from) })
 }
 
 // Parts that keep their own click instead of showing the source: an image, native audio/video
@@ -750,6 +762,7 @@ export function embedBlock(
         captureView,
         embedTheme,
         embedRevealOnClick,
+        embedResizeUndo,
         opts.revealOnFocus ? EditorView.focusChangeEffect.of((_state, focusing) => setEmbedFocus.of(focusing)) : [],
     ]
 }

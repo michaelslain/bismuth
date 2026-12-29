@@ -2,6 +2,7 @@ import { existsSync, realpathSync, watch, writeFileSync, statSync, unlinkSync } 
 import { readdir, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { toPosix } from './posixPath'
+import { createLostFinder, listTree, stampNow, type Report } from './watchSweep'
 
 /**
  * A recursive fs.watch that does not lose the changes made while it is starting up.
@@ -33,6 +34,10 @@ import { toPosix } from './posixPath'
  * So the name is read as "extent unknown", and the files named in `check` are looked at on disk every
  * second: one that changed with no report means events were lost, so it is reported and the root is
  * walked for whatever else was lost with it.
+ *
+ * Every other file is covered by the `sweep`: the whole root is listed again and again, and what differs
+ * from the last listing with no report to explain it by the next one is reported by its name, a delete
+ * included.
  */
 
 export type LiveWatcher = { close(): void }
@@ -46,6 +51,10 @@ export type LiveWatchOptions = {
      *  one known every `checkIntervalMs`, whatever the watcher says. */
     check?: string[]
     checkIntervalMs?: number
+    /** Compare the whole root with the disk again and again, so no lost change stays unnoticed. */
+    sweep?: boolean
+    /** Test seam: the shortest time from one sweep to the next. */
+    sweepMinMs?: number
     /** Test seam — defaults to node:fs watch. */
     watchFn?: typeof watch
     /** Test seam — the platform whose path separator the watcher's file names use. */
@@ -72,6 +81,13 @@ const SIBLING_SETTLE_MS = 300
 // Creating a folder stamps its parent's mtime within about a microsecond of the folder's birthtime
 // (APFS, measured); a parent changed later than this after the folder was born changed for another reason.
 const NEW_DIR_PARENT_SLACK_MS = 5
+// The time from one sweep to the next. A change waits that long for its own event before it counts as
+// lost, and a busy FSEvents can hold an event back for seconds.
+const SWEEP_MIN_MS = 10_000
+// A sweep takes about 1% of the time: 5,000 files take about 0.1 s. A listing is also slow when the
+// machine or the server is busy, which is when events get lost, so the rest has an upper limit.
+const SWEEP_REST_PER_WORK = 99
+const SWEEP_MAX_MS = 60_000
 const announceSibling = (owner: Sibling | null, from: number) => {
     for (const w of liveWatchers) if (w !== owner) w.rescanFrom(from)
 }
@@ -142,15 +158,20 @@ export function watchLive(
     const foundByCheck = new Map<string, number>()
     // `late`: changed on disk at the last check, with no report since.
     const checked = new Map<string, { known: string | null; late?: boolean }>()
+    // When an unknown extent was last reported, which covers everything before it.
+    let allSeenAt = 0
+    // For the sweep: what was on disk at each path when it was last reported.
+    const reports = new Map<string, Report>()
     const report = (name: string | null) => {
         if (name !== null) {
             seen.set(name, reportedAt())
+            if (opts.sweep) reports.set(name, { at: reportedAt(), stamp: stampNow(join(root, name)) })
             const c = checked.get(name)
             if (c) {
                 c.known = safeStamp(name, c.known)
                 c.late = false
             }
-        }
+        } else allSeenAt = reportedAt()
         onChange(name)
     }
     for (const rel of opts.check ?? []) checked.set(rel, { known: safeStamp(rel, null) })
@@ -223,6 +244,7 @@ export function watchLive(
         void catchUp(boundary, false, rootMtime)
             .catch(() => {})
             .finally(() => {
+                startSweeps()
                 // A sibling opened or closed while this one was still catching up.
                 if (rescanFromMs < Infinity) scheduleRescan()
             })
@@ -310,7 +332,38 @@ export function watchLive(
                     ? (foreignProbeDirs.get(join(root, d)) ?? 0) > from
                     : foreignProbeDirs.has(join(root, d))),
         )
-        if (lostChild) onChange(null)
+        if (lostChild) report(null)
+    }
+
+    let sweepTimer: ReturnType<typeof setTimeout> | undefined
+    function startSweeps() {
+        if (!opts.sweep || closed) return
+        const find = createLostFinder({
+            reports,
+            allSeenAt: () => allSeenAt,
+            since: liveFloor,
+            isListed: (rel, isFolder) => {
+                const parts = rel.split('/')
+                const folders = parts.map((_, i) => parts.slice(0, i + 1).join('/'))
+                return !isProbe(rel) && !(isFolder ? folders : folders.slice(0, -1)).some(f => opts.skipDir?.(f))
+            },
+            stampNow: rel => stampNow(join(root, rel)),
+        })
+        const sweep = async () => {
+            const startedAt = Date.now()
+            const began = performance.now()
+            try {
+                const now = await listTree(root, isProbe, opts.skipDir)
+                if (now && !closed) for (const rel of find(now, startedAt)) report(rel)
+            } catch (e) {
+                console.error('[watch] a sweep failed', e)
+            }
+            if (closed) return
+            const rest = (performance.now() - began) * SWEEP_REST_PER_WORK
+            sweepTimer = setTimeout(sweep, Math.max(Math.min(rest, SWEEP_MAX_MS), opts.sweepMinMs ?? SWEEP_MIN_MS))
+            sweepTimer.unref?.()
+        }
+        void sweep()
     }
 
     if (probing) {
@@ -332,6 +385,7 @@ export function watchLive(
             void catchUp(boundary, false, boundary)
                 .catch(() => {})
                 .finally(() => {
+                    startSweeps()
                     if (rescanFromMs < Infinity) scheduleRescan()
                 })
         }, 1000)
@@ -372,6 +426,7 @@ export function watchLive(
             clearInterval(checkTimer)
             clearTimeout(timer)
             clearTimeout(rescanTimer)
+            clearTimeout(sweepTimer)
             liveWatchers.delete(sibling)
             watcher.close()
             removeProbe()
