@@ -182,7 +182,7 @@ const printOf = (e: CalendarEvent): string =>
     )
 
 /** Whether `e` stands as `b` says it was written. A print of before links went by name holds the text as it was. */
-const isAsWritten = (e: CalendarEvent, b: PlannedBlock): boolean => b.print === blockPrint(e) || b.print === printOf(e)
+export const isAsWritten = (e: CalendarEvent, b: PlannedBlock): boolean => b.print === blockPrint(e) || b.print === printOf(e)
 
 const taskOf = (e: CalendarEvent): string | undefined => {
     const key = e.extra?.[PLANNED_FOR]
@@ -349,10 +349,14 @@ const started = (e: CalendarEvent, w: PlanWindow): boolean =>
 const mayBeHidden = (note: string, { seen, someHidden }: PlanInput['notes']): boolean =>
     someHidden && !seen.some(p => shortHash(p) === note)
 
-/** Whether the task of a block may stand in a row that did not read. Another task with the same words does not count. */
+/** Whether the task of a block may stand in a row that did not read. Another task with the same words does not count,
+ *  but where the block's file is gone: that one may be the base that did not read, or its task went to another note. */
 function mayBeUnread(e: CalendarEvent, input: PlanInput): boolean {
-    const { note, task } = input.state.blocks[e.id]
-    return !!input.notes.unread?.some(p => shortHash(p) === note) && !input.tasks.some(t => t.task === task)
+    const b = input.state.blocks[e.id]
+    const { seen, unread } = input.notes
+    if (!unread?.length || input.tasks.some(t => t.task === b.task)) return false
+    if (unread.some(p => shortHash(p) === b.note)) return true
+    return !seen.some(p => shortHash(p) === b.note) && !taskFor(e, input)
 }
 
 /** Whether the caller can tell what became of the task of a block that the state holds. */
@@ -370,22 +374,37 @@ const isMovable = (e: CalendarEvent, input: PlanInput): boolean =>
 /** Everything a plan works around. */
 const fixedEvents = (input: PlanInput): CalendarEvent[] => [...input.others, ...input.events.filter(e => !isMovable(e, input))]
 
-/** The task a block is for. A task that was moved to another note has a new key, so its words are asked too. */
-function taskFor(e: CalendarEvent, { tasks, state }: Pick<PlanInput, 'tasks' | 'state'>): PlanTask | undefined {
+/** The task a block is for. A task that was moved to another note has a new key, so its words are asked too. The key on
+ *  the event is the one it was planned with, which another task may have by now: the state knows better, until the file it
+ *  names is gone, as after a move that was taken back. */
+function taskFor(e: CalendarEvent, { tasks, state, notes }: PlanInput): PlanTask | undefined {
     const key = taskOf(e)
     if (key === undefined) return undefined
-    if (Object.hasOwn(state.blocks, e.id)) return taskNamed(key, state.blocks[e.id], tasks)
+    if (Object.hasOwn(state.blocks, e.id)) {
+        const b = state.blocks[e.id]
+        const isGone = () => !notes.seen.some(p => shortHash(p) === b.note)
+        return taskNamed(b, tasks) ?? (isGone() ? tasks.find(t => t.task === key) : undefined)
+    }
     const words = shortHash(e.title)
     return tasks.find(t => t.task === key) ?? only(tasks.filter(t => shortHash(t.text) === words))
 }
 
-/** The task with `key`, else the one `b` was last known to be for, else the one with links to the same files in the words
- *  of `b`, or with those words. */
-const taskNamed = (key: string, b: PlannedBlock, tasks: PlanTask[]): PlanTask | undefined =>
-    tasks.find(t => t.task === key) ??
+/** The task `b` was last known to be for, else the one with links to the same files in the words of `b`, or with those
+ *  words. */
+const taskNamed = (b: PlannedBlock, tasks: PlanTask[]): PlanTask | undefined =>
     tasks.find(t => t.task === b.task) ??
-    (b.placed ? only(tasks.filter(t => t.placed === b.placed)) : undefined) ??
-    only(tasks.filter(t => shortHash(t.text) === b.words))
+    (b.placed ? likeOf(b, tasks.filter(t => t.placed === b.placed)) : undefined) ??
+    likeOf(b, tasks.filter(t => shortHash(t.text) === b.words))
+
+/** The only one of `like`. Of lines with the same words in one note, the one that is due when the task of `b` was, or of
+ *  several due then the one that stands where it stood among such lines. */
+function likeOf(b: PlannedBlock, like: PlanTask[]): PlanTask | undefined {
+    if (like.length < 2) return like[0]
+    const [first, nth] = [like[0].task.split('-')[0], b.task.split('-')[1]]
+    if (!like.every(t => t.task.split('-')[0] === first)) return undefined
+    const due = like.filter(t => t.due === b.due)
+    return only(due) ?? due.find(t => t.task.split('-')[1] === nth)
+}
 
 /** Tasks the person took off the calendar by deleting a block of theirs, until the due date changes. */
 function takenOff(input: PlanInput): Set<string> {
@@ -393,7 +412,7 @@ function takenOff(input: PlanInput): Set<string> {
     const out = new Set<string>()
     for (const [id, b] of Object.entries(input.state.blocks)) {
         if (b.pending || b.calendar !== calendarKey(input.calendar) || here.has(id)) continue
-        const task = taskNamed(b.task, b, input.tasks)
+        const task = taskNamed(b, input.tasks)
         if (task?.due === b.due) out.add(task.task)
     }
     return out
@@ -401,7 +420,8 @@ function takenOff(input: PlanInput): Set<string> {
 
 const only = <T>(list: T[]): T | undefined => (list.length === 1 ? list[0] : undefined)
 
-const taskFields = (task: PlanTask) => ({
+/** What the state keeps of the task of a block. */
+export const taskFields = (task: PlanTask) => ({
     task: task.task,
     due: task.due,
     words: shortHash(task.text),

@@ -47,6 +47,8 @@ import { DAEMON_PAGE_RE } from '../daemonPages'
 import { binaryForCompanion } from '../fileKinds'
 import { renameInVault, sidecarPairs, trashName } from '../files'
 import { finishOwed } from '../linkFix/moveLinks'
+import { getFileAccess } from '../fileAccess'
+import { plansFollow, type MovedBack, type MovedFile } from '../planMove'
 import { wasMoved } from '../linkFix/moveStore'
 import { owe } from '../linkFix/owedMoves'
 import { checkOutsideWrite } from '../outsideWrite'
@@ -216,6 +218,8 @@ type Item = {
     mate?: Item
     /** Where the file at this path was before the run moved and changed it, for one that a put back takes away. */
     was?: Item
+    /** The file whose text this one began with, by the record: the tasks in it are that file's tasks. */
+    began?: Item
     step: Step
     /** Sidecars of the person's that travelled with a move, both ends. */
     carried?: string[]
@@ -489,10 +493,17 @@ async function tieChangedMoves(vault: string, ok: Item[], decided: Set<Item>, bl
         if (!best) continue
         const { x } = best
         taken.add(x)
+        // two files that only share words, as from one template, are no move, and a link to one is none to the other
+        const isLike = await sameButLinks(x, y, blob)
+        const isMove = wasMoved(vault, x.rel, y.rel) || isLike
+        // a put back that was cut short had done both ends
+        const isDone = x.step.kind === 'already' && y.step.kind === 'already' && x.cur !== null && y.cur === null
+        // daily notes differ in their links alone, and the tasks of one are not the other's
+        const isSameText = isLike && lastEdit(x).before === first
+        if ((isDone || y.step.kind === 'trash') && (wasMoved(vault, x.rel, y.rel) || isSameText)) y.began = x
         if (x.cur === null && y.cur === null) stay(x, y, 'moved')
         else if (y.step.kind === 'trash') {
-            // two files that only share words, as from one template, are no move, and a link to one is none to the other
-            if (best.named || wasMoved(vault, x.rel, y.rel) || (await sameButLinks(x, y, blob))) y.was = x
+            if (isMove || best.named) y.was = x
             if (x.step.kind === 'left') y.step = { kind: 'left', reason: x.step.reason }
             else if (x.step.kind === 'write' && x.cur === null) {
                 x.mate = y
@@ -953,6 +964,44 @@ async function applyAll(job: Job, items: Item[], asUser: boolean): Promise<Map<I
     return failed
 }
 
+/** What each file was moved to, or `it` itself, with its text before and after; undefined for one that did not change now. A
+ *  file that a try cut short had done has its text of before in the record: `first` reads it, and gives null for a file
+ *  that was as it should be before that try, whose blocks are not to follow again. */
+async function putBack(it: Item, first: (it: Item) => Promise<Cur>): Promise<{ to: Item; before: Bytes; after: Bytes } | undefined> {
+    const isSet = (x: Item | undefined): x is Item => !!x && (x.done === true || x.step.kind === 'already')
+    const s = it.step
+    if (!isSet(it)) return undefined
+    const before = s.kind === 'already' ? await first(it).catch(() => null) : it.cur
+    if (before === null) return undefined
+    // the mate of a file that is trashed may be another file; of two that are done, the one the run added is the one that moved
+    const ends = s.kind === 'trash' ? [it.began] : s.kind === 'already' && it.file.edits[0]?.before === null ? [it.began, it.mate] : []
+    const moved = s.kind === 'move' ? s.to : ends.find(isSet)
+    const to = moved ?? (s.kind === 'trash' ? undefined : it)
+    const after = s.kind === 'move' ? it.cur : to?.step.kind === 'write' ? to.step.target : (to?.cur ?? null)
+    return to && after !== null ? { to, before, after } : undefined
+}
+
+/** The plan of the calendar is no part of the record, so its blocks go by what the files are now. It comes after the last
+ *  file, so a put back cut short leaves it to the next try, which goes through all of them again. */
+async function followPlans(vault: string, items: Item[], first: (it: Item) => Promise<Cur>): Promise<void> {
+    try {
+        const files: MovedFile[] = []
+        const back: MovedBack = []
+        const changed = new Map<string, { before: string; after: string }>()
+        for (const it of items) {
+            const r = await putBack(it, first)
+            if (!r) continue
+            if (r.to !== it) back.push({ from: it.rel, to: r.to.rel })
+            if (!/\.(md|base\.jsonl)$/i.test(it.rel)) continue
+            files.push({ was: it.rel, now: r.to.rel, today: r.to.rel })
+            changed.set(r.to.rel, { before: Buffer.from(r.before).toString('utf8'), after: Buffer.from(r.after).toString('utf8') })
+        }
+        if (files.length) await plansFollow(await getFileAccess(), vault, files, changed, back)
+    } catch (e) {
+        console.error('[undo] the plan of the calendar did not follow', e)
+    }
+}
+
 /** The run's record puts back the links in the notes it could read. Those in notes hidden from it, which the app
  *  had follow the run's move, follow the way back too: here for the person, else by the app. */
 async function followMoved(vault: string, moves: { from: string; to: string }[], asUser: boolean): Promise<void> {
@@ -1175,11 +1224,8 @@ export async function undoRun(vault: string, id: string, opts: UndoOptions = {})
         if (r.endedAt === undefined && recordingActive(vault, id)) throw conflict('this run is still going')
         await dropLeftovers(vault, r)
 
-        const items = await planFiles(
-            vault,
-            r.files,
-            blobReader((f, sha) => readFileBlob(vault, f.area, f.path, sha)),
-        )
+        const blob = blobReader((f, sha) => readFileBlob(vault, f.area, f.path, sha))
+        const items = await planFiles(vault, r.files, blob)
         const entries = new Map<Item, RunFile>()
         const unkept = new Set<Item>()
         await mapWithConcurrency(items.filter(isAction), poolSize(), async it => {
@@ -1204,6 +1250,8 @@ export async function undoRun(vault: string, id: string, opts: UndoOptions = {})
         const old = new Map((r.undone?.files ?? []).map(f => [keyOf(f), f]))
         const planned = (pick: (it: Item) => RunFile | undefined): RunFile[] =>
             items.map(it => pick(it) ?? old.get(keyOf(it.file))).filter(f => f !== undefined)
+        // done by an earlier put back, before the one that was cut short or this one
+        const earlier = new Set(r.undone?.applying ? r.undone.earlier : old.keys())
         const at = partial ? undefined : r.undone?.at
         const save = async (files: RunFile[], more: Omit<NonNullable<RunRecord['undone']>, 'at' | 'files'>) => {
             if (files.length === 0) delete r.undone
@@ -1227,11 +1275,22 @@ export async function undoRun(vault: string, id: string, opts: UndoOptions = {})
             return res
         }
 
+        // what the first try found, with what the person wrote after the run
+        const first = async (it: Item): Promise<Cur> => {
+            const key = keyOf(it.file)
+            if (!old.has(key) || earlier.has(key)) return null
+            const sha = old.get(key)!.edits[0]?.before
+            return sha ? readBlob(vault, it.file.area, sha) : blob(it.file, it.file.edits.at(-1)?.after ?? null)
+        }
+        if (entries.size === 0 && resuming) await followPlans(vault, items, first)
         if (entries.size === 0) return resuming ? settle(new Map()) : resultOf(items, new Map())
         // 1. the plan: pinned and recorded before the first file is written
-        await save(planned(it => entries.get(it)), { applying: true })
+        for (const it of entries.keys()) earlier.delete(keyOf(it.file))
+        await save(planned(it => entries.get(it)), { applying: true, ...(earlier.size > 0 && { earlier: [...earlier] }) })
         // 2. the files, 3. the record
-        return settle(await applyAll(jobOf(vault, r), items, opts.asUser !== false))
+        const failed = await applyAll(jobOf(vault, r), items, opts.asUser !== false)
+        await followPlans(vault, items, first)
+        return settle(failed)
     })
 }
 
@@ -1244,19 +1303,25 @@ export async function redoRun(vault: string, id: string, opts: UndoOptions = {})
         await opts.check?.(r)
         if (!r.undone) throw conflict('nothing to redo: this run is not put back')
         await dropLeftovers(vault, r)
-        const items = await planFiles(
-            vault,
-            r.undone.files,
-            blobReader((f, sha) => readBlob(vault, f.area, sha)),
-        )
+        const blob = blobReader((f, sha) => readBlob(vault, f.area, sha))
+        const items = await planFiles(vault, r.undone.files, blob)
+        const daemonDir = join(vault, '.daemon')
+        // what a try cut short had done, and what this one does: a file that was as it should be before them is not in it
+        const before = new Set(r.undone.redoing)
+        const redoing = new Set([...before, ...items.filter(isAction).map(it => keyOf(it.file))])
+        if (redoing.size > before.size) {
+            r.undone.redoing = [...redoing]
+            await writeRun(daemonDir, r, real => mayPutBack(vault, real))
+        }
         const failed = await applyAll(jobOf(vault, r), items, opts.asUser !== false)
+        await followPlans(vault, items, async it => (before.has(keyOf(it.file)) ? blob(it.file, it.file.edits.at(-1)?.after ?? null) : null))
         const left = items.filter(it => failed.has(it) || it.step.kind === 'left').map(it => it.file)
         const res = resultOf(items, failed)
         // some files are as the run left them again: the run can be put back once more
         const partial = r.undone.partial === true || left.length < items.length
         if (left.length === 0) delete r.undone
         else r.undone = { at: r.undone.at, files: left, ...(partial && { partial }), left: res.left }
-        await writeRun(join(vault, '.daemon'), r, real => mayPutBack(vault, real))
+        await writeRun(daemonDir, r, real => mayPutBack(vault, real))
         return res
     })
 }

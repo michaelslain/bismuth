@@ -107,6 +107,7 @@ const isRunFiles = (v: unknown): boolean =>
 const isUndone = (u: any): boolean =>
     typeof u?.at === 'string' &&
     isRunFiles(u.files) &&
+    [u.earlier, u.redoing].every(l => l === undefined || (Array.isArray(l) && l.every((k: any) => typeof k === 'string'))) &&
     (u.left === undefined ||
         (Array.isArray(u.left) &&
             u.left.every((l: any) => typeof l?.path === 'string' && typeof l.reason === 'string')))

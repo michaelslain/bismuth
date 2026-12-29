@@ -4,7 +4,7 @@ import type { CommandMap } from '../types'
 import { bool, fail, flag, out, positionals, positive, requireVault } from '../args'
 import { resolveBasePath } from '../baseResolve'
 import { FRONTMATTER_RE, readBaseConfigRaw, unreadableRows } from '../../../core/src/bases/baseFile'
-import { keepsTasks, mayKeepTasks, storedTasks } from '../../../core/src/bases/storedTasks'
+import { keepsTasks, mayKeepEvents, mayKeepTasks, storedTasks } from '../../../core/src/bases/storedTasks'
 import { isCalendarBase, parseCalendarFile, serializeCalendarFile, type ParsedCalendar } from '../../../core/src/calendar'
 import {
     applyPlan,
@@ -72,7 +72,7 @@ function windowFrom(args: string[]): PlanWindow {
 
 /** Whether a base file whose config does not parse may be a calendar, whose events nobody can tell then. */
 const mayBeCalendar = (path: string, text: string): boolean =>
-    /\.base\.jsonl$/i.test(path) ? text.trim() !== '' : /(^|[\s{,])(view|type):\s*["']?calendar\b/m.test(FRONTMATTER_RE.exec(text)?.[2] ?? '')
+    /\.base\.jsonl$/i.test(path) ? text.trim() !== '' : /(^|[\s{,])(view|type):\s*["']?calendar\b/m.test(FRONTMATTER_RE.exec(text)?.[2] ?? '') || mayKeepEvents(text)
 
 /** Every calendar and open task the caller may see. */
 async function readVault(vault: string): Promise<VaultRead> {

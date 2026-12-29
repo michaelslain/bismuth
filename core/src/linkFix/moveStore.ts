@@ -67,9 +67,11 @@ function read(path: string): DoneMove[] {
     }
 }
 
-/** Whether one of the last moves took `a` to `b`, or `b` to `a`, and links followed it. */
-export const wasMoved = (root: string, a: string, b: string): boolean =>
-    read(join(movesDir(), fileOf(root))).some(m => (m.from === a && m.to === b) || (m.from === b && m.to === a))
+/** Whether one of the last moves took `a` to `b`, or `b` to `a`, by itself or in a folder, and links followed it. */
+export const wasMoved = (root: string, a: string, b: string): boolean => {
+    const isWay = (from: string, to: string) => (a === from && b === to) || (a.startsWith(`${from}/`) && b === to + a.slice(from.length))
+    return read(join(movesDir(), fileOf(root))).some(m => isWay(m.from, m.to) || isWay(m.to, m.from))
+}
 
 /** Runs `work` while no other process finishes the vault's owed moves. `isHeld` is asked before each step of it. */
 export async function finishingAlone(root: string, work: (isHeld: () => boolean) => Promise<void>): Promise<void> {

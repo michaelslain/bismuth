@@ -62,7 +62,7 @@ The `plan-my-tasks` template gives each open task with a due date a time in your
 
 - Your own events are never moved, changed or covered. Neither is any event in your other calendars.
 - A planned time is an ordinary event with the category `planned`. Move it, or change its title, times or description, and it is yours: later runs leave it there and plan around it.
-- Delete a planned time and its task stays off the calendar until you change the task's text or due date. Renaming a calendar after you deleted every planned time in it forgets this too. `bismuth calendar plan --again` lets the deleted ones be planned again.
+- Delete a planned time and its task stays off the calendar until you change the task's text or due date. Renaming a calendar outside Bismuth after you deleted every planned time in it forgets this too. `bismuth calendar plan --again` lets the deleted ones be planned again.
 - One page a day in your inbox says what is planned, what moved, and what did not fit before its due date.
 - To take a whole run back, [put it back](run-changes.md) from the log. The times it added count as deleted then, and those it moved count as yours.
 

@@ -38,12 +38,16 @@ export type RunRecord = {
      *  `applying` is true from the moment the plan is pinned until its last file is written, so a
      *  put back that was cut short is told from a finished one and run again to the end.
      *  `partial`: a redo brought back all but these files, so the run can be put back again.
+     *  `earlier`, beside `applying`: the files (area and path) that an earlier put back had done.
+     *  `redoing`: the files that a redo which has not ended set out to bring back.
      *  `left`: what the last put back or redo left as it was, with why. */
     undone?: {
         at: string
         files: RunFile[]
         applying?: boolean
         partial?: boolean
+        earlier?: string[]
+        redoing?: string[]
         left?: { path: string; reason: LeftReason }[]
     }
 }

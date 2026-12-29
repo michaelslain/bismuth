@@ -1,6 +1,6 @@
 // Which rows of a base are tasks of its own, and how they are read (core/src/bases/storedTasks.ts).
 import { expect, test } from 'bun:test'
-import { mayKeepTasks, storedTasks } from '../../src/bases/storedTasks'
+import { mayKeepEvents, mayKeepTasks, storedTasks } from '../../src/bases/storedTasks'
 
 const jsonl = (config: object, ...rows: object[]) => [{ type: 'base', mode: 'tasks', ...config }, ...rows].map(r => JSON.stringify(r)).join('\n')
 
@@ -35,4 +35,23 @@ test('a base with damaged settings may keep tasks, and a note that shows one doe
     const query = '```query\nmode: tasks\n```\n'
     const notes = [`--\n\n${query}`, `---\n\n${query}\n---\n`, `# How\n\n\`\`\`yaml\n${base}\`\`\`\n`, 'the type: base key and mode: tasks\n']
     for (const text of notes) expect(mayKeepTasks(text), text).toBe(false)
+})
+
+test('a calendar with damaged settings may keep events, and a note that shows one, or a calendar of tasks, does not', () => {
+    const base = '---\ntype: base\nview: calendar\n---\n\n- id: a\n  title: Gym\n'
+    const old = '---\ntype: base\nviews:\n  - type: calendar\n    dateField: when\n---\n'
+    const damaged = [`\n${base}`, `a${base}`, base.slice(4), base.replace('---', '--- '), base.replace('---\n', '---'), base.replace('\n---\n', '\n--\n'), base.replace('\n---\n', '\n'), old.slice(4), '---view: calendar\ntype: base\n---\n']
+    for (const text of damaged) {
+        expect(mayKeepEvents(text), text).toBe(true)
+        expect(mayKeepEvents(text.replaceAll('\n', '\r\n')), text).toBe(true)
+    }
+    const cut = base.replace('\n---\n', '\n--\n')
+    expect(mayKeepEvents(`${cut}  description: |\n    mode: tasks\n- id: b\n  title: 'mode: tasks'\n`)).toBe(true)
+    expect(mayKeepEvents(old.replace(/views:[^]*when/, 'views: [{ name: a, type: calendar }]').replace('\n---\n', '\n--\n'))).toBe(true)
+    for (const head of ['type: base\ncategories:\n- name: Work\nview: calendar', 'type: base\nviews:\n- name: Month\n  type: calendar', 'type: base\nviews:\n- {name: Cal, type: calendar}'])
+        for (const text of [`---\n${head}\n--\n\n- id: a\n`, `--\n${head}\n---\n\n- id: a\n`]) expect(mayKeepEvents(text), text).toBe(true)
+    const prose = ['# Make one\n\nPut in:\n\n- type: base\n- view: calendar\n', 'type: base\nview: calendar\n', '---\n\ntype base units first\n- view calendar of the week\n']
+    for (const text of prose) expect(mayKeepEvents(text), text).toBe(false)
+    const others = [`# How\n\n\`\`\`yaml\n${base}\`\`\`\n`, 'the type: base key and view: calendar\n', base.slice(4).replace('calendar', 'list'), base.slice(4).replace('view', 'mode: tasks\nview'), '- [ ] calendar\n']
+    for (const text of others) expect(mayKeepEvents(text), text).toBe(false)
 })

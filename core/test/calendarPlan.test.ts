@@ -459,3 +459,72 @@ describe('a note that moves to another folder', () => {
         expect(after('2030-01-15', doneTimes(words('home/todo.md', '../work/src.md', TUE, 'x'))).problem).toContain('due again')
     })
 })
+
+describe('which task a block is for', () => {
+    const lines = (path: string, text: string) => planTasks(extractTasks(text, path))
+    const PAINT = '- [ ] Paint [due 2030-01-10]\n'
+    const seen = (...paths: string[]) => ({ seen: paths, someHidden: false })
+    const entry = (task: string, start: string, end: string) => ({ task, date: TUE, start, end })
+
+    test('a new task with the words of one that was moved away does not take its block', () => {
+        const start = input({ tasks: lines('a.md', PAINT), notes: seen('a.md', 'b.md') })
+        const i = planned(start, [entry(start.tasks[0]!.task, '09:00', '10:00')])
+        const moved = { ...i, tasks: lines('b.md', PAINT) }
+        const state = refreshState(moved)
+        const both = { ...moved, state, tasks: [...lines('a.md', PAINT), ...moved.tasks] }
+        expect(both.tasks[0]!.task).toBe(start.tasks[0]!.task)
+        expect(planView(both).blocks.map(b => b.task)).toEqual([moved.tasks[0]!.task])
+        expect(refreshState(both)).toBe(state)
+        // its block deleted: the moved task is off, the new one is not
+        expect(planView({ ...both, events: [] }).takenOff.map(t => t.note)).toEqual(['b.md'])
+    })
+
+    test('two lines with the same words keep a block each when their note is moved', () => {
+        const start = input({ tasks: lines('a.md', PAINT + PAINT), notes: seen('a.md') })
+        const i = planned(start, start.tasks.map((t, n) => entry(t.task, `${n + 10}:00`, `${n + 11}:00`)))
+        const moved = { ...i, tasks: lines('x/a.md', PAINT + PAINT), notes: seen('x/a.md') }
+        const view = planView({ ...moved, state: refreshState(moved) })
+        expect(view.blocks.map(b => b.task)).toEqual(moved.tasks.map(t => t.task))
+        expect(view.blocks.some(b => b.problem)).toBe(false)
+        // in two notes nothing tells them apart
+        const apart = { ...i, tasks: [...lines('x.md', PAINT), ...lines('y.md', PAINT)], notes: seen('x.md', 'y.md') }
+        expect(planView(apart).blocks.map(b => b.task)).toEqual([null, null])
+    })
+
+    test('two long lines that begin alike are not taken for the same words', () => {
+        const long = (end: string) => `- [ ] ${'words '.repeat(40)}${end} [due 2030-01-10]\n`
+        const start = input({ tasks: lines('a.md', long('one') + long('two')), notes: seen('a.md') })
+        const i = planned(start, [entry(start.tasks[1]!.task, '10:00', '11:00')])
+        expect(planView({ ...i, tasks: lines('x/a.md', long('one') + long('two')), notes: seen('x/a.md') }).blocks[0]!.task).toBeNull()
+    })
+
+    test('the block of a file that is gone stays while a base does not read, unless its task is elsewhere', () => {
+        const start = input({ tasks: lines('T.base.jsonl', PAINT), notes: seen('T.base.jsonl') })
+        const i = planned(start, [entry(start.tasks[0]!.task, '09:00', '10:00')])
+        const moved = { ...i, tasks: [], notes: { ...seen('x/T.base.jsonl'), unread: ['x/T.base.jsonl'] } }
+        expect(planView(moved).blocks).toMatchObject([{ task: null, movable: false }])
+        expect(applyPlan(moved, {}, []).removed).toEqual([])
+        expect(planView({ ...moved, notes: seen('x/T.base.jsonl') }).blocks[0]!.movable).toBe(true)
+        const tasks = lines('n.md', PAINT)
+        expect(planView({ ...moved, tasks }).blocks).toMatchObject([{ task: tasks[0]!.task, movable: true }])
+        // its file is there and was read
+        expect(planView({ ...moved, notes: { ...moved.notes, seen: ['T.base.jsonl', 'x/T.base.jsonl'] } }).blocks[0]!.movable).toBe(true)
+    })
+    test('of lines alike in a note that moved, a block goes to the one due when its own was', () => {
+        const due = (...days: string[]) => days.map(d => `- [ ] Paint [due 2030-01-${d}]\n`).join('')
+        const start = input({ tasks: lines('a.md', due('09', '10', '11')), notes: seen('a.md') })
+        const i = planned(start, start.tasks.map((t, n) => entry(t.task, `${n + 10}:00`, `${n + 11}:00`)))
+        const moved = { ...i, tasks: lines('x/a.md', due('10', '11')), notes: seen('x/a.md') }
+        expect(planView(moved).blocks.map(b => b.task)).toEqual([null, ...moved.tasks.map(t => t.task)])
+    })
+
+    test('a note that another program moved, and moved back after a plan was read, keeps its block beside a twin', () => {
+        const start = input({ tasks: [...lines('a.md', PAINT), ...lines('c.md', PAINT)], notes: seen('a.md', 'c.md') })
+        const i = planned(start, [entry(start.tasks[0]!.task, '09:00', '10:00')])
+        const away = { ...i, tasks: lines('b.md', PAINT), notes: seen('b.md') }
+        const back = { ...i, state: refreshState(away) }
+        expect(back.state).not.toBe(i.state)
+        expect(planView(back).blocks[0]!.task).toBe(start.tasks[0]!.task)
+        expect(applyPlan(back, {}, [entry(start.tasks[0]!.task, '09:00', '10:00')]).kept).toBe(1)
+    })
+})

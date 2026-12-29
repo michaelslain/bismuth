@@ -181,6 +181,8 @@ describe('lost data', () => {
         const cases: [string, string, string][] = [
             ['cut.base.jsonl', `{"type":"base","view":"cal\n${LUNCH}\n`, 'cannot be read'],
             ['Bad.md', `---\ntype: base\nview: calendar\ntitle: a: b\n---\n\n- id: a\n  date: ${D1}\n`, 'cannot be read'],
+            ['Cut.md', `---\ntype: base\nview: calendar\n--\n\n- id: a\n  date: ${D1}\n`, 'Cut.md cannot be read'],
+            ['Top.md', `--\ntype: base\nview: calendar\n---\n\n- id: a\n  date: ${D1}\n`, 'Top.md cannot be read'],
             ['Old.md', `---\ntype: base\nviews:\n  - type: calendar\n    dateField: when\n    startTimeField: from\n---\n\n${row}`, 'covers "Exam"'],
         ]
         for (const [file, text, why] of cases) {
@@ -190,7 +192,7 @@ describe('lost data', () => {
             expect(r.err).toContain(why)
             rmSync(join(vault, file))
         }
-        writeFileSync(join(vault, 'Old.md'), cases[2]![1])
+        writeFileSync(join(vault, 'Old.md'), cases.at(-1)![1])
         expect((await plan(vault, 'Old.md', ...set(essay))).err).toContain('columns of its own')
         expect(readFileSync(join(vault, 'other.base.jsonl'), 'utf-8')).toBe(`${HEAD}\n`)
     }, 60_000)
@@ -288,4 +290,16 @@ test('--again beside a plan that is written forgets none of its blocks', async (
     const essay = { task: key((await plan(vault)).json, 'Essay'), date: D1, start: '09:00', end: '10:00' }
     await Promise.all([plan(vault, '--again'), plan(vault, ...set(essay)), plan(vault, '--again'), plan(vault, '--again')])
     expect((await plan(vault)).json.blocks).toMatchObject([{ title: 'Essay', movable: true }])
+}, 60_000)
+
+test('moving a file that a planned task links to, and the note of two tasks alike, keeps every block', async () => {
+    const vault = vaultOf({ 'todo.md': `- [ ] read [[lib/src]] [due ${D2}]\n${`- [ ] Paint [due ${D2}]\n`.repeat(2)}`, 'lib/src.md': 's' })
+    const tasks = (await plan(vault)).json.tasks as { task: string }[]
+    const entries = (list: { task: string }[]) => list.map((t, i) => ({ task: t.task, date: D1, start: `1${i + 3}:00`, end: `1${i + 4}:00` }))
+    expect((await plan(vault, ...set(...entries(tasks)))).json.added).toHaveLength(3)
+    expect((await runCli(vault, 'move', 'lib/src.md', 'books/src.md')).code).toBe(0)
+    expect((await runCli(vault, 'move', 'todo.md', 'home/todo.md')).code).toBe(0)
+    const now = (await plan(vault)).json
+    expect(now.blocks.map((b: { movable: boolean; problem?: string }) => [b.movable, b.problem])).toEqual(Array(3).fill([true, undefined]))
+    expect((await plan(vault, ...set(...entries(now.tasks)))).json).toMatchObject({ added: [], moved: [], removed: [], kept: 3 })
 }, 60_000)

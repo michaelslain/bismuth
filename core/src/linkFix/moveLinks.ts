@@ -14,6 +14,7 @@ import { getFileAccess, type FileAccess } from '../fileAccess'
 import { mapWithConcurrency } from '../concurrency'
 import { sidecarPairs } from '../files'
 import { linkPlaces, type MovedLinks } from '../linkFollow'
+import { plansFollow } from '../planMove'
 import { holdNote } from '../noteWriteLock'
 import { isBasePath } from '../bases/basePath'
 import { AppError } from '../error'
@@ -214,6 +215,7 @@ async function followAll(fa: FileAccess, root: string, step: Step, opts: MoveLin
     const record: DoneMove = { from, to, texts: {}, names: {} }
     const todo: Todo[] = []
     const failed: string[] = []
+    const changed = new Map<string, { before: string; after: string }>()
     let pause = performance.now()
     for (const read of step.texts ?? (await linkTexts(fa, root))) {
         const { path, text } = read
@@ -241,6 +243,7 @@ async function followAll(fa: FileAccess, root: string, step: Step, opts: MoveLin
                     if (one.read) one.read.text = change.after
                     if (change.after === change.before) return
                     out.notes.push(path)
+                    changed.set(path, { before: change.before, after: change.after })
                     // a cron run that ends leaves a definition as the person's own move made it
                     if (!opts.agent && !worksForAgent()) noteEdit(root, path, change.before, change.after)
                     const hash = hashOf(change.after)
@@ -257,6 +260,13 @@ async function followAll(fa: FileAccess, root: string, step: Step, opts: MoveLin
         )
         await (opts.around ? opts.around(todo.map(t => t.path), write) : write())
     }
+    const known = new Set([...files, ...files.map(at)])
+    // moved on by another process meanwhile
+    const others = later ? [] : [...changed.keys()].filter(p => !known.has(p))
+    const carried = [...files.map(was => ({ was, now: at(was) })), ...others.map(p => ({ was: p, now: p }))]
+        .map(f => ({ ...f, today: later?.get(f.now) ?? f.now }))
+        .filter(({ was, today }) => (later || !hidden?.(was)) && !opts.skip?.(today))
+    await plansFollow(fa, root, carried, changed).catch(e => console.error(`[move] the plan of the calendar did not follow ${from}`, e))
     out.notes.sort()
     out.left.sort()
     if (Object.keys(record.texts).length > 0 || Object.keys(record.names).length > 0) await changeDone(root, moves => [...moves, record])
