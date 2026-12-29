@@ -120,7 +120,7 @@ function opener(line: string, item: number, limit: number): Open | null {
 }
 
 /** The line with `n` quote markers taken off, or null when it has fewer: the quote ended. */
-function unquote(line: string, n: number): string | null {
+export function unquote(line: string, n: number): string | null {
     let rest = line
     for (let k = 0; k < n; k++) {
         const m = /^[ \t]*>[ \t]?/.exec(rest)
@@ -137,6 +137,15 @@ export type Fences = {
     /** For each opening line, the line that closes its fence, or -1 when nothing does: the note,
      *  its list item or its quote ends first. */
     closer: Map<number, number>
+    /** For each opening line, what every line of its code stands behind. */
+    held: Map<number, FenceHold>
+}
+
+export type FenceHold = {
+    /** How many `>` marks. */
+    quotes: number
+    /** The column, after those marks, that the text of the list item it is in starts at, 0 outside one. */
+    indent: number
 }
 
 /** Every fenced code block in a note. An unclosed fence runs to the end of its list item or
@@ -146,6 +155,7 @@ export type Fences = {
 export function readFences(lines: string[]): Fences {
     const code: boolean[] = []
     const closer = new Map<number, number>()
+    const held = new Map<number, FenceHold>()
     let open: Open | null = null
     let openAt = -1
     const items = noteItemColumns()
@@ -170,11 +180,14 @@ export function readFences(lines: string[]): Fences {
         }
         const item = items.column(line)
         open = opener(line, item, items.limit())
-        if (open) openAt = i
+        if (open) {
+            openAt = i
+            held.set(i, { quotes: open.quotes, indent: open.indent })
+        }
         code.push(open !== null)
     }
     if (open) closer.set(openAt, -1)
-    return { code, closer }
+    return { code, closer, held }
 }
 
 /** For each line, true when it is part of a fenced code block (see `readFences`). */

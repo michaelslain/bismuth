@@ -112,12 +112,11 @@
 // other rule, which is a whole class of defect rather than one bug.
 import { splitStrokeAtSeams } from '../../../core/src/drawing/splitStroke'
 import {
-    CLOSER,
     insertDrawBlock,
     writeDrawBlock,
     type DrawBlock,
 } from '../../../core/src/drawing/drawBlocks'
-import { columnsClosingAt, editColumn, scanNoteInk } from '../../../core/src/drawing/noteInk'
+import { closeDrawings, columnsClosingAt, editColumn, scanNoteInk } from '../../../core/src/drawing/noteInk'
 import { readFences } from '../../../core/src/codeFences'
 import { columnText, type ColumnsBlock } from '../../../core/src/noteColumns'
 import { roundStrokes, type Stroke } from '../../../core/src/drawing/model'
@@ -173,13 +172,18 @@ export interface SeamColumn {
     seams: Seam[]
 }
 
-/** The table with every line moved by `by`. */
-export const shiftSeams = (seams: Seam[], by: number): Seam[] =>
+/** The table with every line put where `lineOf` says it is. */
+export const moveSeams = (seams: Seam[], lineOf: (line: number) => number): Seam[] =>
     seams.map(s => ({
         ...s,
-        afterLine: s.afterLine + by,
-        ...(s.columns ? { columns: s.columns.map(c => ({ ...c, line: c.line + by, seams: shiftSeams(c.seams, by) })) } : {}),
+        afterLine: lineOf(s.afterLine),
+        ...(s.columns
+            ? { columns: s.columns.map(c => ({ ...c, line: lineOf(c.line), seams: moveSeams(c.seams, lineOf) })) }
+            : {}),
     }))
+
+/** The table with every line moved by `by`. */
+export const shiftSeams = (seams: Seam[], by: number): Seam[] => moveSeams(seams, n => n + by)
 
 /** Why a plan could not be applied.
  *
@@ -666,16 +670,16 @@ function writeColumnsBand(
  * reserves; pass `drawBlock.ts`'s `STANDALONE_PAD`.
  *
  * A stroke with fewer than two points contributes nothing, so a stray tap costs no document edit.
- * `inColumn` says `text` is one column's and not a note's.
+ * `inColumn` says `note` is one column's and not a note's.
  */
 export function planCommitStrokes(
-    text: string,
+    note: string,
     strokes: Stroke[],
-    seams: Seam[],
+    table: Seam[],
     pad: number = DEFAULT_STANDALONE_PAD,
     inColumn = false,
 ): string {
-    const seamYs = seams.map(s => s.y)
+    const seamYs = table.map(s => s.y)
     const byBand = new Map<number, Stroke[]>()
     for (const stroke of strokes) {
         if (stroke.pts.length < 6) continue
@@ -689,6 +693,10 @@ export function planCommitStrokes(
             else byBand.set(p.band, [p.stroke])
         }
     }
+
+    if (!byBand.size) return note
+    const { text, lineOf } = closeDrawings(note)
+    const seams = text === note ? table : moveSeams(table, lineOf)
 
     // A drawing with text under it may not grow — see `undisplacingBand` for the measurement.
     // Unconditional, not "only when the box would actually grow": a stroke that straddles the
@@ -860,13 +868,12 @@ export function planReorder(
     // "the slot directly above the fence (block.fromLine - 1) through the slot directly below
     // it (block.toLine)" — every drop that would put the fence back exactly where it is.
     if (afterLine >= from && afterLine <= to) return text
-    // A fence nothing closes would take in what it lands above: it gets its closing line first.
-    if (to === from + 1 || !CLOSER.test(lines[to - 1])) {
-        const closed = writeDrawBlock(text, block, block.strokes)
-        const again = scanNoteInk(closed).find(b => b.fromLine === block.fromLine)
-        if (!again) return text
-        const grown = closed.split('\n').length - lines.length
-        return planReorder(closed, again, afterLine > from ? afterLine + grown : afterLine)
+    // A fence nothing closes takes in what is under it: this one what it lands above, another one this one.
+    const { text: closed, lineOf } = closeDrawings(text)
+    if (closed !== text) {
+        const fromLine = block.fromLine === 1 ? 1 : lineOf(block.fromLine - 1) + 1
+        const again = scanNoteInk(closed).find(b => b.fromLine === fromLine)
+        return again ? planReorder(closed, again, lineOf(afterLine)) : text
     }
 
     const fence = lines.slice(from, to)

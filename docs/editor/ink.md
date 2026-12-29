@@ -51,6 +51,8 @@ Ink you draw over text becomes an attached fence under that paragraph, heading o
 
 Only a fence opened with exactly three backticks counts. A `draw` fence quoted inside a wider fence (four backticks or tildes) is ordinary code, and an unrecognized info string such as ` ```draw other ` stays an ordinary code block.
 
+A draw fence whose closing ` ``` ` is missing still shows its ink, and the words under it stay in the note. The next stroke or erase in the note adds the closing line.
+
 The editor treats a draw fence as one atomic block: arrow keys step over it, and the cursor never enters its raw base64. Outside draw mode, pressing and dragging a standalone drawing moves it to another spot between the note's blocks, and the hand cursor over it says so. An attached fence cannot be moved on its own, because it belongs to the paragraph above it.
 
 Because ink is note content, a stroke commit is an ordinary note write, and everything that reads the note sees the fences. Change the payload only by drawing; it is a compressed stroke list, not text.
@@ -107,7 +109,7 @@ The keybindings `toggle-draw-mode`, `exit-draw-mode`, `ink-undo` and `ink-redo` 
 
 ### The fence format
 
-`drawFenceKind(info)` in `drawBlocks.ts` maps the normalized info string to `attached` (`draw`), `standalone` (`draw block`) or `null`. `scanDrawBlocks(text)` follows CommonMark fence rules: a fence opens with a run of backticks or tildes and closes only on the same character with a run at least as long. Only a three-backtick run can open a draw fence, and a fence's whole body is consumed in one step so a nested fence-looking line is content. A fence that nothing closes, or that its list item ends first, holds its first line as ink; `writeDrawBlock` gives it a closing line and keeps every other line under it. Each result carries the fence's line range, its decoded strokes, `standalone`, and for an attached fence `attachedToLine`, the nearest non-blank line above it.
+`drawFenceKind(info)` in `drawBlocks.ts` maps the normalized info string to `attached` (`draw`), `standalone` (`draw block`) or `null`. `scanDrawBlocks(text)` follows CommonMark fence rules: a fence opens with a run of backticks or tildes and closes only on the same character with a run at least as long. Only a three-backtick run can open a draw fence, and a line inside it that opens another named fence means nothing closed it. A fence that nothing closes, or that its list item ends first, holds its first line as ink; `writeDrawBlock` gives it a closing line and keeps every other line under it. `closeDrawings` (`noteInk.ts`) does that for every such fence before a stroke, an erase or a dragged drawing is written, since a fence written under an open one would be its code, and its `lineOf` moves the seam table and the pending erases along. Each result carries the fence's line range, its decoded strokes, `standalone`, and for an attached fence `attachedToLine`, the nearest non-blank line above it.
 
 The payload is `[version byte][deflated JSON header][deflated point stream]`, base64-encoded. Points are delta-coded per stroke as zigzag varints. A payload that fails to decode reads as no strokes.
 

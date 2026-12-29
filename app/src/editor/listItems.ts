@@ -48,6 +48,14 @@ export const quoteMarks = (text: string): string => QUOTE.exec(text)?.[0] ?? ''
 
 export const quoteDepth = (text: string) => quoteMarks(text).replace(/[^>]/g, '').length
 
+/** The first `depth` `>` marks a line starts with. */
+const marksTo = (text: string, depth: number): string =>
+    depth ? (new RegExp(`^(?: {0,3}>[ \\t]?){${depth}}`).exec(text)?.[0] ?? '') : ''
+
+/** The column the text or mark after the first `depth` `>` marks of a line starts at. */
+const columnAfter = (text: string, depth: number): number =>
+    columnOf(/^[ \t]*/.exec(text.slice(marksTo(text, depth).length))![0])
+
 /** Whether a line right under an item's text goes on with it, wherever it stands. */
 export const continuesText = (rest: string): boolean =>
     !/^[ \t]*>/.test(rest) && !ITEM.test(rest) && !RULE.test(rest) && !INTERRUPTS.test(rest) && !MATH_FENCE.test(rest) && !opensFence(rest)
@@ -78,12 +86,14 @@ function scan(doc: Text, bare?: (delimAt: number) => boolean | undefined): Scan 
     const out: ListItem[] = []
     const sentenceEnds = new Set<number>()
     const lines = [...doc.iterLines()]
-    const { skip, fenced } = notLists(doc, lines)
+    const { skip, fenced, depths } = notLists(doc, lines)
     // The open items, outermost first, and for each of them (and the document) the list that the next
     // item directly inside it would join.
     let open: ListItem[] = []
     let joins = new Map<ListItem | null, List>()
     let quote = 0
+    // What a quote inside an item left open: the lists around it go on after it.
+    const around: { quote: number; column: number; open: ListItem[]; joins: Map<ListItem | null, List> }[] = []
     let blank = false
     // Whether the line above is text left of the item it would continue: a sentence, not a list.
     let paragraph = false
@@ -93,13 +103,29 @@ function scan(doc: Text, bare?: (delimAt: number) => boolean | undefined): Scan 
     lines.forEach((text, i) => {
         const lineFrom = from
         from += text.length + 1
-        const prefix = quoteMarks(text)
-        const depth = quoteDepth(prefix)
-        if (depth !== quote && !skip.has(i)) {
-            open = []
-            joins = new Map()
-            quote = depth
-            above = null
+        // In code a `>` past the quote the code is in is the code's own.
+        const depth = skip.has(i) ? (depths.get(i) ?? 0) : quoteDepth(text)
+        const prefix = skip.has(i) ? marksTo(text, depth) : quoteMarks(text)
+        if (depth !== quote || around.length) {
+            for (let up = around.at(-1); up; up = around.at(-1)) {
+                if (depth > up.quote && columnAfter(text, up.quote) >= up.column) break
+                ;({ quote, open, joins } = around.pop()!)
+                above = null
+            }
+            if (depth !== quote) {
+                const column = depth > quote ? columnAfter(text, quote) : 0
+                const holder = depth > quote ? open.findLastIndex(it => column >= it.contentColumn) : -1
+                if (holder >= 0) {
+                    open.length = holder + 1
+                    // It parts the lists above and below it in that item.
+                    joins.delete(open[holder]!)
+                    around.push({ quote, column: open[holder]!.contentColumn, open, joins })
+                }
+                open = []
+                joins = new Map()
+                quote = depth
+                above = null
+            }
         }
         const rest = text.slice(prefix.length)
         if (!rest.trim()) {
@@ -123,11 +149,10 @@ function scan(doc: Text, bare?: (delimAt: number) => boolean | undefined): Scan 
             if (last?.number === Number(digits) - 1 && !sentenceEnds.has(last.line)) return true
             for (let n = i + 1; n < lines.length; n++) {
                 const below = lines[n]!
-                const marks = quoteMarks(below)
-                const line = below.slice(marks.length)
+                const line = below.slice(marksTo(below, quote).length)
                 if (!line.trim()) continue
                 const at = columnOf(/^[ \t]*/.exec(line)![0])
-                if (quoteDepth(marks) !== quote || at < column) return false
+                if (quoteDepth(below) < quote || at < column) return false
                 if (at > column) continue
                 const next = ITEM.exec(line)
                 // Two numbers alone do not vouch for each other: `1998.`, `1999.`.
@@ -204,12 +229,18 @@ function scan(doc: Text, bare?: (delimAt: number) => boolean | undefined): Scan 
     return result
 }
 
-/** The 0-based lines that hold no list whatever they look like, and those of them that are fenced code. */
-function notLists(doc: Text, lines: string[]): { skip: Set<number>; fenced: Set<number> } {
+/** The 0-based lines that hold no list whatever they look like, those of them that are fenced code, and
+ *  how many `>` marks the code or math on a line stands behind. */
+function notLists(doc: Text, lines: string[]): { skip: Set<number>; fenced: Set<number>; depths: Map<number, number> } {
     const skip = new Set<number>()
     const fenced = new Set<number>()
+    const depths = new Map<number, number>()
+    let quote = 0
     const add = (first: number, last: number) => {
-        for (let n = first; n <= last; n++) skip.add(n)
+        for (let n = first; n <= last; n++) {
+            skip.add(n)
+            depths.set(n, quote)
+        }
     }
     const lineAt = (pos: number) => doc.lineAt(pos).number - 1
     for (const s of columnsIn(doc)) add(lineAt(s.from), lineAt(s.to))
@@ -218,7 +249,6 @@ function notLists(doc: Text, lines: string[]): { skip: Set<number>; fenced: Set<
     // Code and math in a quote or an item are read without the marks before them.
     let fence = fenceReader()
     let code = false
-    let quote = 0
     const inQuote = (text: string) =>
         quote ? text.replace(new RegExp(`^(?: {0,3}>[ \\t]?){${quote}}`), '') : text
     lines.forEach((text, i) => {
@@ -250,5 +280,5 @@ function notLists(doc: Text, lines: string[]): { skip: Set<number>; fenced: Set<
             }
         }
     })
-    return { skip, fenced }
+    return { skip, fenced, depths }
 }

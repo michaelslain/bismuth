@@ -424,3 +424,33 @@ test('any run of deletes, moves, indents and outdents leaves every list counting
         }
     }
 })
+
+describe('a quote inside an item', () => {
+    test('the list goes on after it', () => {
+        expect(edit('1. a\n2. b|\n   > q\n3. c').run(enter).text()).toBe('1. a\n2. b\n3. \n   > q\n4. c')
+        expect(edit('1. a|\n\n   > q\n   >\n   > r\n\n2. c').run(enter).text()).toBe('1. a\n2. \n\n   > q\n   >\n   > r\n\n3. c')
+        expect(edit('> 1. a|\n>    > q\n> 2. c').run(enter).text()).toBe('> 1. a\n> 2. \n>    > q\n> 3. c')
+        expect(edit('1. a|\n   > > q\n   > r\nlazy\n2. c').run(enter).text()).toBe('1. a\n2. \n   > > q\n   > r\nlazy\n3. c')
+    })
+
+    test('a list in the quote counts by itself', () => {
+        const its = (text: string) => listItems(EditorState.create({ doc: text }).doc).map(i => [i.line, i.number, i.index])
+        expect(its('1. a\n   > 1. x\n   > 2. y\n2. b\n   > 1. z')).toEqual([[1, 1, 0], [2, 1, 0], [3, 2, 1], [4, 2, 1], [5, 1, 0]])
+        expect(edit('1. a\n   > 1. x|\n   > 2. y\n2. b').run(enter).text()).toBe('1. a\n   > 1. x\n   > 2. \n   > 3. y\n2. b')
+    })
+
+    test('a quote left of the item ends the list, one in the outer item the inner list', () => {
+        for (const text of ['1. a|\n> q\n2. c', '1. a|\n  > q\n2. c', '1. a|\n   > q\n> r\n2. c'])
+            expect(edit(text).run(enter).text()).toEndWith('\n2. c')
+        const items = listItems(EditorState.create({ doc: '1. a\n   1. x\n   > q\n   2. y\n2. b' }).doc)
+        expect(items.map(i => [i.index, i.parent?.line ?? 0])).toEqual([[0, 0], [0, 1], [0, 1], [1, 0]])
+    })
+    test('code in the quote, and code that ends the list', () => {
+        const F = '```'
+        expect(edit(`1. a\n2. b|\n   > ${F}\n   > x\n   > > y\n   > ${F}\n3. c`).run(enter).text()).toBe(
+            `1. a\n2. b\n3. \n   > ${F}\n   > x\n   > > y\n   > ${F}\n4. c`,
+        )
+        for (const block of [`${F}\ncode\n${F}`, '$$\nx\n$$'])
+            expect(edit(`1. a|\n   > q\n${block}\n2. c`).run(enter).text()).toBe(`1. a\n2. \n   > q\n${block}\n2. c`)
+    })
+})

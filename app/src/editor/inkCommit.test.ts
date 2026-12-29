@@ -22,6 +22,7 @@ import {
 } from './inkCommit'
 import { ChangeSet, Text } from '@codemirror/state'
 import { remapSeams } from './inkRemap'
+import { planSessionText } from './ink/inkSession'
 import { scaleStrokes, translateStrokes } from '../drawing/lasso'
 import { STANDALONE_PAD } from './drawBlock'
 import { standaloneHeight } from './drawBlockGeometry'
@@ -34,7 +35,7 @@ import {
     writeDrawBlock,
 } from '../../../core/src/drawing/drawBlocks'
 
-import { scanNoteInk } from '../../../core/src/drawing/noteInk'
+import { closeDrawings, scanNoteInk } from '../../../core/src/drawing/noteInk'
 import { findColumns, writeColumns } from '../../../core/src/noteColumns'
 
 function removeDrawBlock(text: string, block: DrawBlock): string {
@@ -1946,5 +1947,78 @@ describe('ink over columns', () => {
         expect(owners(inside).map(o => [o.on, o.strokes.length])).toEqual([['<!-- /columns -->', 1]])
         const twice = planCommitStrokes(inside, [pen([300, 150, 255, 700, 160, 255])], table(inside))
         expect(owners(twice).map(o => [o.on, o.strokes.length])).toEqual([['<!-- /columns -->', 2]])
+    })
+})
+
+// A drawing whose closing line is missing (a hand edit, a sync cut short): whatever is written under it
+// would be its code, so it is closed first, and the table and the erases follow.
+describe('ink in a note with a drawing nothing closes', () => {
+    const F = '```'
+    const ink = (y: number): Stroke => pen([10, y, 180, 30, y + 2, 180])
+    const open = `${F}draw\n${encodeStrokes([ink(5)])}`
+    const text = `x\n${open}\nThanks\n\nend\n`
+    const seams: Seam[] = [
+        { y: 20, afterLine: 1, origin: 0, scale: 1 },
+        { y: 60, afterLine: 4, origin: 30, scale: 1 },
+        { y: 100, afterLine: 6, origin: 80, scale: 1 },
+    ]
+    const owners = (t: string) => {
+        const lines = t.split('\n')
+        return scanNoteInk(t).map(b => [b.standalone ? 'own' : lines[b.attachedToLine! - 1], b.strokes.length])
+    }
+    const prose = (t: string) => t.replace(/```draw[^\n]*\n[^\n]*\n```\n?/g, '')
+
+    test('ink under the words keeps them and every drawing, write after write', () => {
+        const once = planCommitStrokes(text, [ink(50)], seams)
+        expect(owners(once)).toEqual([['x', 1], ['Thanks', 1]])
+        expect(prose(once)).toBe('x\nThanks\n\nend\n')
+        const all = planCommitStrokes(text, [ink(10), ink(50), ink(90), ink(200)], seams)
+        expect(owners(all)).toEqual([['x', 2], ['Thanks', 1], ['end', 1], ['own', 1]])
+        expect(prose(all)).toBe('x\nThanks\n\nend\n')
+        const [, second] = scanNoteInk(once)
+        const erased = planErase(once, { fromLine: second!.fromLine, index: 0, stroke: second!.strokes[0]! })
+        expect(erased.ok && owners(erased.text)).toEqual([['x', 1], ['Thanks', 0]])
+    })
+
+    test('nothing under it, or no ink in it', () => {
+        const bare = planCommitStrokes(`x\n${open}`, [ink(50)], seams.slice(0, 1))
+        expect(owners(bare)).toEqual([['x', 1], ['own', 1]])
+        const words = planCommitStrokes(`x\n${F}draw\nsome words`, [ink(50)], [seams[0]!, { ...seams[1]!, afterLine: 3 }])
+        expect(owners(words)).toEqual([['x', 0], ['some words', 1]])
+    })
+
+    test('a tap changes nothing', () => {
+        expect(planCommitStrokes(text, [pen([1, 1, 1])], seams)).toBe(text)
+    })
+
+    test('an erase and a stroke in one session', () => {
+        const ref = { fromLine: 2, index: 0, stroke: ink(5) }
+        const out = planSessionText(text, [{ kind: 'erase', ref }, { kind: 'add', stroke: ink(50) }], seams, STANDALONE_PAD)
+        expect(owners(out)).toEqual([['x', 0], ['Thanks', 1]])
+        const below = planCommitStrokes(text, [ink(90)], seams)
+        const last = scanNoteInk(below).at(-1)!
+        const both = planSessionText(
+            `x\n${open}\n${below.split('\n').slice(last.fromLine - 1).join('\n')}`,
+            [{ kind: 'erase', ref: { fromLine: 4, index: 0, stroke: last.strokes[0]! } }, { kind: 'erase', ref }],
+            seams,
+            STANDALONE_PAD,
+        )
+        expect(scanNoteInk(both).map(b => b.strokes.length)).toEqual([0, 0])
+    })
+
+    test('a drawing dragged under it stays a drawing', () => {
+        const block = insertDrawBlock(`a\n\n${text}`, 1, [ink(30)], true)
+        const moved = planReorder(block, scanDrawBlocks(block)[0]!, block.trimEnd().split('\n').length)
+        expect(owners(moved)).toEqual([['x', 1], ['own', 1]])
+        expect(prose(moved).replace(/\n+/g, ' ')).toBe('a x Thanks end ')
+    })
+
+    test('in a column too', () => {
+        const note = `${writeColumns([`left\n${open}\nThanks`, 'right'])}\n\nend`
+        const { text: closed, lineOf } = closeDrawings(note)
+        const lines = [note, closed].map(t => t.split('\n'))
+        for (const word of ['left', 'Thanks', 'right', '<!-- /columns -->', 'end'])
+            expect(lines[1]![lineOf(lines[0]!.indexOf(word) + 1) - 1]).toBe(word)
+        expect(closeDrawings(closed).text).toBe(closed)
     })
 })

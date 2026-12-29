@@ -10,6 +10,7 @@ import { dirname } from 'node:path'
 import { readPlain } from '@bismuth/memory'
 import { writeFileAtomic } from './atomicWrite'
 import { bismuthHome, vaultCacheKey } from './bismuthHome'
+import { payloadEnd } from './drawing/drawBlocks'
 import { inkDocumentOf, inkFileOf, penStrokes } from './drawing/inkPages'
 import { joinInkPieces } from './drawing/inkPieces'
 import { parseDocOrEmpty, type Stroke } from './drawing/model'
@@ -240,8 +241,7 @@ export async function noteWithInk(vault: string, text: string, doc?: string): Pr
         // a fence that holds no ink (an example, a broken one) keeps its words
         if (!b.strokes.length) continue
         const first = b.fromLine + 1
-        // an unclosed fence runs to the end of the note and has no closing line to spare
-        const last = /^\s*(`{3,}|~{3,})\s*$/.test(lines[b.toLine - 1] ?? '') ? b.toLine - 1 : b.toLine
+        const last = payloadEnd(lines, b)
         if (first > last) continue
         for (let n = first; n <= last; n++) lines[n - 1] = ''
         const hash = hashes.get(b.fromLine)

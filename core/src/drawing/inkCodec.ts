@@ -108,7 +108,18 @@ export function encodeStrokes(strokes: Stroke[]): string {
     return bytesToBase64(out)
 }
 
-export function decodeStrokes(payload: string): Stroke[] {
+export const decodeStrokes = (payload: string): Stroke[] => readPayload(payload).strokes
+
+/** Whether `payload` holds every point its strokes name: one cut short can still decode, with zeros for the rest. */
+export function isWholePayload(payload: string): boolean {
+    try {
+        return readPayload(payload).whole
+    } catch {
+        return false
+    }
+}
+
+function readPayload(payload: string): { strokes: Stroke[]; whole: boolean } {
     const bytes = base64ToBytes(payload)
     if (bytes.length < 5) throw new Error('drawing payload too short')
     const version = bytes[0]
@@ -147,5 +158,5 @@ export function decodeStrokes(payload: string): Stroke[] {
             pts,
         })
     }
-    return strokes
+    return { strokes, whole: pos.i === pointBytes.length }
 }

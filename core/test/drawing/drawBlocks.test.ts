@@ -5,7 +5,7 @@ import {
     writeDrawBlock,
     insertDrawBlock,
 } from '../../src/drawing/drawBlocks'
-import { scanNoteInk } from '../../src/drawing/noteInk'
+import { closeDrawings, scanNoteInk } from '../../src/drawing/noteInk'
 import { encodeStrokes } from '../../src/drawing/inkCodec'
 import type { Stroke } from '../../src/drawing/model'
 
@@ -249,6 +249,79 @@ describe('a draw fence nothing closes', () => {
                 const [text, want] = [plain, `${payload}\n  ${F}`].map(p => `- a\n  ${F}draw\n  ${p}\n${after}`.replaceAll('\n', nl))
                 expect(write(text)).toBe(want)
             }
+    })
+    test('the words under it are not its ink', () => {
+        const at = (text: string) => scanDrawBlocks(text).map(b => [b.fromLine, b.toLine, b.strokes.length, b.attachedToLine])
+        const n = strokes.length
+        expect(at(`x\n${F}draw\n${payload}\nThanks`)).toEqual([[2, 3, n, 1]])
+        expect(at(`x\n${F}draw\nwords\nmore`)).toEqual([[2, 2, 0, 1]])
+        // The closing line further down is another fence's.
+        expect(at(`x\n${F}draw\n${payload}\nThanks\n\n${F}draw\n${payload}\n${F}\nend`)).toEqual([[2, 3, n, 1], [6, 8, n, 4]])
+        expect(at(`x\n${F}draw\n${payload}\nThanks\n${F}js\n${F}draw\ncode\n${F}\nend`)).toEqual([[2, 3, n, 1]])
+        expect(at(`x\n${F}draw\n${payload}\n${F}draw block\n${payload}`)).toEqual([[2, 3, n, 1], [4, 5, n, null]])
+    })
+    test('code under it keeps its own fence lines', () => {
+        for (const code of [`${F}\ncode\n${F}`, `- item\n  ${F}\n  code\n  ${F}`, `- ${F}js\n  code\n  ${F}`, `~~~\n${F}\n~~~`, `${F}\`\n${F}\nc\n${F}\n${F}\``]) {
+            const text = `x\n${F}draw\n${payload}\nThanks\n\n${code}\n\nend\n${F}draw\n${payload}\n${F}`
+            const found = scanDrawBlocks(text)
+            expect(found.map(b => [b.toLine - b.fromLine, b.strokes.length])).toEqual([[1, strokes.length], [2, strokes.length]])
+            expect(writeDrawBlock(text, found[0], strokes)).toBe(text.replace('\nThanks', `\n${F}\nThanks`))
+        }
+        // Words above its own closing line, and another drawing further down.
+        const own = scanDrawBlocks(`x\n${F}draw\n${payload}\nThanks\n${F}\nend\n${F}draw\n${payload}\n${F}`)
+        expect(own.map(b => [b.fromLine, b.toLine])).toEqual([[2, 5], [7, 9]])
+        const inline = `x\n${F}draw\n${payload}\n- ${F}npm i${F} first\n${F}\nafter`
+        expect(scanDrawBlocks(inline)[0].toLine).toBe(5)
+        // Code not finished yet, right under it.
+        expect(scanDrawBlocks(`x\n${F}draw\n${payload}\nThanks\n${F}\n\n${F}\ncode`)[0].toLine).toBe(5)
+        // Or code further down.
+        for (const code of [`${F}\ncode\n${F}`, `~~~\n${F}\n~~~`, `${F}\na\n${F}\nb\n${F}\nc\n${F}`, `${F}js\ncode\n${F}`, `${F}\n${F}js\ncode\n${F}`, `~~~\n${F}\n${F}js\n~~~`, `${F}\`\n${F}js\nx\n${F}\n${F}\``])
+            for (const tail of ['', `\n${F}draw\n${payload}`]) {
+                const text = `x\n${F}draw\n${payload}\nThanks\n${F}\nend\n\n${code}\nafter${tail}`
+                const [b] = scanDrawBlocks(text)
+                expect([b.fromLine, b.toLine]).toEqual([2, 5])
+                expect(writeDrawBlock(text, b, strokes)).toBe(text.replace(`Thanks\n${F}`, `${F}\nThanks`))
+            }
+    })
+    test('ink cut short is not words, and is kept when the fence is closed', () => {
+        const cut = payload.slice(0, 20)
+        for (const tail of ['', '\nThanks']) {
+            const text = `x\n${F}draw\n${cut}${tail}`
+            expect(scanDrawBlocks(text)).toMatchObject([{ fromLine: 2, toLine: 3, strokes: [] }])
+            expect(closeDrawings(text).text).toBe(`x\n${F}draw\n${cut}\n${F}${tail}`)
+        }
+    })
+    test('ink stored over two lines stays together', () => {
+        const half = [payload.slice(0, 32), payload.slice(32).padEnd(32, 'A')].join('\n')
+        expect(closeDrawings(`x\n${F}draw\n${half}\nThanks`).text).toBe(`x\n${F}draw\n${half}\n${F}\nThanks`)
+        const closed = `${F}draw\n${payload.slice(0, 32)}\n${payload.slice(32)}\n${F}\n\npara\n${F}`
+        expect(scanDrawBlocks(closed)).toMatchObject([{ fromLine: 1, toLine: 4, strokes }])
+        expect(closeDrawings(closed).text).toBe(closed)
+    })
+    test('ink whose first line reads on its own is still read whole', () => {
+        const pts = Array.from({ length: 36 }, (_, i) => (i * 137) % 500)
+        const many = Array.from({ length: 6 }, (_, i): Stroke => ({ t: 'pen', c: '#000', w: 2, pts: pts.map(p => (p * (i + 3)) % 499) }))
+        const whole = encodeStrokes(many)
+        for (let at = 60; at < whole.length; at += 4) {
+            const rows = `${whole.slice(0, at)}\n${whole.slice(at)}`
+            const text = `x\n${F}draw\n${rows}\n${F}\nend`
+            const [b] = scanDrawBlocks(text)
+            expect(b).toMatchObject({ toLine: 5, strokes: many })
+            expect(writeDrawBlock(text, b, strokes)).toBe(`x\n${F}draw\n${payload}\n${F}\nend`)
+            expect(closeDrawings(`x\n${F}draw\n${rows}\nThe end.`).text).toBe(`x\n${F}draw\n${rows}\n${F}\nThe end.`)
+        }
+    })
+    test('two in one list item are both closed', () => {
+        const text = `- a\n  ${F}draw\n  ${payload}\n  b\n  ${F}draw\n  ${payload}\n- c`
+        const { text: closed, lineOf } = closeDrawings(text)
+        expect(closed).toBe(`- a\n  ${F}draw\n  ${payload}\n  ${F}\n  b\n  ${F}draw\n  ${payload}\n  ${F}\n- c`)
+        expect([1, 4, 7].map(lineOf)).toEqual([1, 5, 9])
+    })
+    test('a write keeps words above the closing line', () => {
+        const text = `x\n${F}draw\n${payload}\nThanks\n${F}\nend`
+        const [b] = scanDrawBlocks(text)
+        expect(b.strokes).toEqual(strokes)
+        expect(writeDrawBlock(text, b, strokes)).toBe(`x\n${F}draw\n${payload}\n${F}\nThanks\nend`)
     })
     test('takes nothing of the note around its column', () => {
         const plain = encodeStrokes([{ t: 'pen', c: '#000', w: 2, pts: [1, 2, 3, 4, 5, 6] }])

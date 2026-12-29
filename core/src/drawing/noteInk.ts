@@ -2,7 +2,7 @@
 // its ink: a fence in it decorates the block above it in that column, and one written after the
 // closing marker decorates the whole columns block.
 import { columnText, findColumns, type ColumnsBlock } from '../noteColumns'
-import { blockFirstLine, scanDrawBlocks, type DrawBlock } from './drawBlocks'
+import { blockFirstLine, closeDrawBlock, isClosed, scanDrawBlocks, type DrawBlock } from './drawBlocks'
 
 const FENCE = '```draw'
 
@@ -26,6 +26,24 @@ export function scanNoteInk(text: string): DrawBlock[] {
     for (const b of blocks)
         for (const c of b.columns) found.push(...shiftDrawBlocks(scanNoteInk(columnText(lines, c)), c.from))
     return found.sort((a, b) => a.fromLine - b.fromLine)
+}
+
+/** `text` with a closing line for every draw fence that has none, since a fence written under one would be
+ *  its code. `lineOf` says where a line (1-based) of `text` is now. */
+export function closeDrawings(text: string): { text: string; lineOf: (line: number) => number } {
+    const grown: { after: number; by: number }[] = []
+    let out = text
+    for (const block of scanNoteInk(text).reverse()) {
+        const lines = out.split('\n')
+        if (isClosed(lines, block)) continue
+        out = closeDrawBlock(out, block)
+        grown.push({ after: block.toLine, by: out.split('\n').length - lines.length })
+    }
+    const lineOf = (line: number) => grown.reduce((n, g) => (line >= g.after ? n + g.by : n), line)
+    if (!grown.length) return { text, lineOf }
+    // A second one in the same list item is seen once the first is closed.
+    const again = closeDrawings(out)
+    return { text: again.text, lineOf: line => again.lineOf(lineOf(line)) }
 }
 
 /** The marker lines of a note's columns, 1-based, nested blocks included. */

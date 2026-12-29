@@ -4,7 +4,8 @@
 // imports; the overlay owns the signals and the dispatch.
 import type { ChangeDesc, Text } from '@codemirror/state'
 import type { Stroke } from '../../../../core/src/drawing/model'
-import { planCommitStrokes, planErase, type Seam } from '../inkCommit'
+import { closeDrawings } from '../../../../core/src/drawing/noteInk'
+import { moveSeams, planCommitStrokes, planErase, type Seam } from '../inkCommit'
 import { remapAnchorLine } from '../inkRemap'
 import type { InkOp } from './inkGeometry'
 
@@ -28,10 +29,14 @@ export function planSessionText(
     seams: Seam[],
     standalonePad: number,
 ): string {
-    let text = before
+    // Erasing closes a fence nothing closed, which moves the lines under it: that is done first, for all.
+    const { text: closed, lineOf } = pending.some(op => op.kind === 'erase')
+        ? closeDrawings(before)
+        : { text: before, lineOf: (line: number) => line }
+    let text = closed
     for (const op of pending) {
         if (op.kind !== 'erase') continue
-        const plan = planErase(text, op.ref)
+        const plan = planErase(text, { ...op.ref, fromLine: lineOf(op.ref.fromLine) })
         if (plan.ok) {
             text = plan.text
             continue
@@ -44,7 +49,7 @@ export function planSessionText(
     return planCommitStrokes(
         text,
         pending.flatMap(o => (o.kind === 'add' ? [o.stroke] : [])),
-        seams,
+        closed === before ? seams : moveSeams(seams, lineOf),
         standalonePad,
     )
 }

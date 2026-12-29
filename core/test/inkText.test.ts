@@ -190,6 +190,12 @@ test('a draw fence that holds no ink keeps its words', async () => {
     expect((await noteWithInk(vault, text)).text).toBe(text)
 })
 
+test('words between the ink and its closing line stay words', async () => {
+    const drawn = insertDrawBlock('x\n', 1, [inkOf(100)]).split('\n')
+    const { text } = await noteWithInk(vault, [...drawn.slice(0, 3), 'some words', ...drawn.slice(3)].join('\n'))
+    expect(text).toBe('x\n```draw\n\nsome words\n```\n')
+})
+
 test('the ai search and `ask` are given ink as words', async () => {
     readingEngines()
     put('n.md', noteText('plans', 1, inkOf(100)))

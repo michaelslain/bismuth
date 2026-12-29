@@ -65,3 +65,44 @@ describe('pasting into the code of a list item', () => {
         expect(paste('- a\n  ```\n  |\n  ```', 'a\nb', 'input').text).toBe('- a\n  ```\n  a\nb|\n  ```')
     })
 })
+
+describe('pasting into code inside a quote', () => {
+    test('every line goes in behind the quote mark', () => {
+        const p = paste('> ```js\n> |\n> ```\nend', 'if (x) {\n    y()\n\n}')
+        expect(p.text).toBe('> ```js\n> if (x) {\n>     y()\n>\n> }|\n> ```\nend')
+        expect(p.undone()).toBe('> ```js\n> \n> ```\nend')
+        expect(paste('> ```|\n> ```', '\na\nb').text).toBe('> ```\n> a\n> b|\n> ```')
+        expect(paste('>```\n>x|\n>```', '\n  a').text).toBe('>```\n>x\n>   a|\n>```')
+        expect(paste('> > ~~~\n> > a|b\n> > ~~~', '1\n2').text).toBe('> > ~~~\n> > a1\n> > 2|b\n> > ~~~')
+    })
+
+    test('and under the item it is in', () => {
+        expect(paste('> - a\n>   ```\n>   |\n>   ```', 'x\ny').text).toBe('> - a\n>   ```\n>   x\n>   y|\n>   ```')
+        expect(paste('> - a\n>   ```\n> |  x\n>   ```', 'y\n').text).toBe('> - a\n>   ```\n>   y\n> |  x\n>   ```')
+        expect(paste('1. a\n   > ```\n   > |\n   > ```', 'x\ny').text).toBe('1. a\n   > ```\n   > x\n   > y|\n   > ```')
+    })
+
+    test('what is behind the caret stays in the quote', () => {
+        expect(paste('> ```\n> |x\n> ```', 'a\nb\n').text).toBe('> ```\n> a\n> b\n> |x\n> ```')
+        expect(paste('> ```\n|> x\n> ```', 'a\nb\n').text).toBe('> ```\n> a\n> b\n|> x\n> ```')
+        expect(paste('> ```\n|> x\n> ```', 'a\nb').text).toBe('> ```\n> a\n> b|x\n> ```')
+    })
+
+    test('lines copied out of a quote do not get a second mark', () => {
+        expect(paste('> ```\n> |\n> ```', 'a\n> b').text).toBe('> ```\n> a\n> b|\n> ```')
+        expect(paste('> ```\n> |\n> ```', '> a\n> b').text).toBe('> ```\n> a\n> b|\n> ```')
+        expect(paste('> ```\n|> x\n> ```', '> a\n').text).toBe('> ```\n> a\n|> x\n> ```')
+        expect(paste('> ```\n> |x\n> ```', '> a\n').text).toBe('> ```\n> a\n> |x\n> ```')
+        expect(paste('> ```\n|> x\n> ```', '> a\n> b\n').text).toBe('> ```\n> a\n> b\n|> x\n> ```')
+    })
+
+    test('nothing else is touched', () => {
+        for (const [marked, text] of [
+            ['> |', 'a\nb'],
+            ['> ```\n> x\n> ```|', '\ny'],
+            ['> ```\n> |\n> ```', 'one line'],
+            ['```\n> |\n```', 'a\nb'],
+        ])
+            expect(paste(marked!, text!).text).toBe(marked!.replace('|', `${text}|`))
+    })
+})
