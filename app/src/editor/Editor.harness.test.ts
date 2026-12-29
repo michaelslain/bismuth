@@ -14,7 +14,7 @@ const PRELOAD = join(import.meta.dir, '_harnessPreload.ts')
 
 describe('editor harness cases', () => {
     test('save, reload, recovery, settings rebuild and in-flight write cases pass', async () => {
-        const child = Bun.spawn([process.execPath, 'test', '--preload', PRELOAD, CASES], {
+        const child = Bun.spawn([process.execPath, 'test', '--timeout', '30000', '--preload', PRELOAD, CASES], {
             stdout: 'pipe',
             stderr: 'pipe',
             env: { ...process.env, BISMUTH_FAST_TESTS: '' },

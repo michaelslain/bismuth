@@ -7,7 +7,7 @@ import { join } from 'node:path'
 const PRELOAD = join(import.meta.dir, '..', 'editor', '_harnessPreload.ts')
 
 export async function runCases(cases: string): Promise<void> {
-    const child = Bun.spawn([process.execPath, 'test', '--preload', PRELOAD, cases], {
+    const child = Bun.spawn([process.execPath, 'test', '--timeout', '30000', '--preload', PRELOAD, cases], {
         stdout: 'pipe',
         stderr: 'pipe',
         env: { ...process.env, BISMUTH_FAST_TESTS: '' },

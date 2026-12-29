@@ -46,7 +46,9 @@ import {
     insertEmbedsInTableCell,
     TABLE_FIND_MATCH_CLASS,
     TABLE_FIND_ACTIVE_CLASS,
+    loadTypeTable,
 } from './tableWidget'
+import { installSolidRuntime } from './_solidTestRuntime'
 import { suppressRightClickWordSelect } from './rightClickSelect'
 import { readOnlyCell } from './tableWidget/readOnlyCell'
 import { tableWidgetField } from './livePreview/tables'
@@ -112,7 +114,7 @@ const EVENT_CLASSES = [
 const installed: string[] = []
 const savedEventClasses: Record<string, unknown> = {}
 
-beforeAll(() => {
+beforeAll(async () => {
     const win = new GlobalWindow()
     for (const key of DOM_GLOBALS) {
         if (!(key in globalThis) && key in win) {
@@ -130,6 +132,10 @@ beforeAll(() => {
             )[k]
         }
     }
+    // The widget types its table once ui/table/typeTable has loaded, which may be in the middle of a
+    // run. Loaded here, with Solid's browser build, every test sees the table the app draws.
+    installSolidRuntime()
+    await loadTypeTable()
 })
 
 afterAll(() => {
