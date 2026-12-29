@@ -47,7 +47,7 @@
 // mirrors ../acp/driver.ts's `fallbackArgs` retry-once pattern for the identical kind of
 // version-uncertain flag spelling (Gemini CLI's `--experimental-acp`/`--acp`).
 import { endChatToolWrites } from '../../chat/chatToolWrites'
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -69,6 +69,7 @@ import type { ChatBackend, ChatTurnContext } from '../backends'
 import { buildMcpServers } from '../acp/driver'
 import { readCodexModels, withExtraModel, type CodexModelOption } from './models'
 import { chatInstructions } from '../../chatInstructions'
+import { personalityCharsFor } from '../../chatPersonaNote'
 import { bismuthHome } from '../../bismuthHome'
 import {
     codexLeanArgs,
@@ -245,6 +246,8 @@ interface CodexExecArgsInput {
     /** CHAT_LINE_REF_NOTE when the vault's editor shows line numbers, else '' or absent
      *  (chatLineRefNote.ts); joined into chatInstructions for `developer_instructions`. */
     lineRefNote?: string
+    /** The loaded window of a local model, which sizes the instructions; unknown for a cloud model. */
+    window?: number | null
     /** The lean profile's extra `--config` args (codexBudget.ts codexLeanArgs), after the local
      *  model's. When `leanBase` is set the shared instructions ride the base prompt file, so
      *  `developer_instructions` is not sent twice. */
@@ -295,12 +298,22 @@ export function buildCodexExecArgs(a: CodexExecArgsInput): string[] {
         args.push(
             '--config',
             `developer_instructions=${tomlString(
-                chatInstructions(a.cwd, a.lineRefNote),
+                chatInstructions(a.cwd, a.lineRefNote, personalityCharsFor(a.window)),
             )}`,
         )
     if (a.threadId) args.push('resume', a.threadId)
     for (const p of a.imagePaths) args.push('--image', p)
     return args
+}
+
+/** Deletes the prompts in `dir` but `keep` that are over a day old: each holds the personality as it was then, which the
+ *  person may have hidden since. Codex reads one as it starts, and one still wanted is written again. */
+export function dropOldPrompts(dir: string, keep: string): void {
+    for (const name of readdirSync(dir)) {
+        const file = join(dir, name)
+        const st = lstatSync(file, { throwIfNoEntry: false })
+        if (file !== keep && st?.isFile() && Date.now() - st.mtimeMs > 86_400_000) rmSync(file, { force: true })
+    }
 }
 
 /**
@@ -535,7 +548,7 @@ async function runTurn(
     const tier = oneTurn ? 'lean' : codexTier(window)
     if (window && tier === 'lean') {
         try {
-            const text = codexLeanBasePrompt(chatInstructions(s.cwd, lineRefNote), oneTurn)
+            const text = codexLeanBasePrompt(chatInstructions(s.cwd, lineRefNote, personalityCharsFor(window)), oneTurn)
             const dir = bismuthHome('codex-lean')
             const file = join(
                 dir,
@@ -548,7 +561,10 @@ async function runTurn(
                 writeFileSync(tmp, text)
                 renameSync(tmp, file)
             }
+            // in use again, so no other chat's sweep takes it before codex has read it
+            utimesSync(file, new Date(), new Date())
             leanArgs = codexLeanArgs(window, file, tier)
+            dropOldPrompts(dir, file)
         } catch {
             /* best-effort: the full profile runs */
         }
@@ -613,6 +629,7 @@ async function runTurn(
         localArgs: local?.args,
         mcpServers,
         lineRefNote,
+        window,
         leanArgs,
         leanBase,
         confinementArgs: confinement.kind === 'codex' ? confinement.args : undefined,

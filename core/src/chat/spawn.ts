@@ -41,6 +41,7 @@ import {
     tierIsLean,
 } from '../chatProviders/claudeBudget'
 import { claudeMcpServers } from '../chatProviders/claudeMcp'
+import { personalityCharsFor } from '../chatPersonaNote'
 import { findVaultRoot } from '../findVaultRoot'
 import { emit } from '../chatProviders/sessionSink'
 import { ASK_USER_QUESTION_TOOL, extractAskUserQuestions } from './frames'
@@ -112,6 +113,9 @@ export const HELD_TURN_OPTIONS = {
     strictMcpConfig: true,
 }
 export const HELD_TURN_ENV = { CLAUDE_CODE_DISABLE_ATTACHMENTS: '1' }
+
+/** What a Claude process still owes its chat of the brain block: any, only one with the vault map, or none. */
+type BrainDue = 'any' | 'map' | false
 
 /**
  * Build query() for a session from a fresh deny list and assign `session.q`. Extracted so a
@@ -233,6 +237,36 @@ export function spawnChatQuery(
     const oneTurn = !!session.local && isTurnFolder(session.cwd)
     const tier = oneTurn ? 'lean' : claudeTier(localWindow)
 
+    // The brain block (profile, vault map, memory index) is owed to this process until a hook delivers it.
+    // One that came back empty or too late is asked for again on the next prompt; one that went out
+    // before the vault map was built is followed by a whole one (`map`). A small window leaves no
+    // room for it. It goes through the recall service, so `daemon.recall.enabled` applies.
+    let brainDue: BrainDue = tierHasBrain(tier) ? 'any' : false
+    // What was due before the last prompt took it: a Stop before the model answers drops what the
+    // hooks added, so until the drain loop sees an answer it is still owed.
+    let unanswered: BrainDue = false
+    let promptsAsked = 0
+    session.onAnswer = () => void (unanswered = false)
+    const askBrain = async (sessionId: string, source: string): Promise<string | null> => {
+        if (!session.memoryDir) return null
+        const { context } = await recallWithin(
+            recallServiceFor(session.cwd, session.memoryDir),
+            { mode: 'session-start', sessionId, source, channel: 'chat' },
+            3000,
+        ).catch(() => ({ context: null }))
+        return context
+    }
+    const takeBrain = async (sessionId: string, source: string): Promise<string | null> => {
+        const due = brainDue
+        if (!due) return null
+        brainDue = false
+        const context = await askBrain(sessionId, source)
+        const hasMap = !!context?.includes('# Vault map')
+        const isSent = !!context && (due === 'any' || hasMap)
+        brainDue = !isSent ? due : hasMap ? false : 'map'
+        return isSent ? context : null
+    }
+
     let q: Query
     try {
         const spawnEnv = claudeSpawnEnv(session.local ? withoutCloudEnv('claude', process.env) : process.env)
@@ -343,7 +377,7 @@ export function spawnChatQuery(
                 // (chatLineRefNote.ts), and, in a vault, who the agent is and that the `bismuth` CLI
                 // is the way into Bismuth: chatInstructions.ts, which every backend shares.
                 systemPrompt: tierHasBrain(tier)
-                    ? claudeChatSystemPrompt(session.cwd, notes)
+                    ? claudeChatSystemPrompt(session.cwd, notes, personalityCharsFor(localWindow))
                     : claudeSmallWindowSystemPrompt(session.cwd, notes),
                 // The SDK CanUseTool type carries many optional fields we don't read; cast our narrow
                 // closure to it. (canUseTool ALSO carries the AskUserQuestion interactive-question flow — see
@@ -404,6 +438,30 @@ export function spawnChatQuery(
                               UserPromptSubmit: [
                                   {
                                       hooks: [
+                                          // The brain is a hook of its own: Claude Code caps each hook's
+                                          // context at 10,000 characters, and the brain and the prompt's
+                                          // recall together are longer.
+                                          async (input: HookInput) => {
+                                              if (input.hook_event_name !== 'UserPromptSubmit' || input.agent_id)
+                                                  return {}
+                                              if (unanswered) brainDue = unanswered
+                                              const asked = ++promptsAsked
+                                              unanswered = brainDue
+                                              const context = await takeBrain(
+                                                  input.session_id,
+                                                  resume ? 'resume' : 'startup',
+                                              )
+                                              // a later prompt owes for itself
+                                              if (asked === promptsAsked && !context) unanswered = false
+                                              return context
+                                                  ? {
+                                                        hookSpecificOutput: {
+                                                            hookEventName: 'UserPromptSubmit' as const,
+                                                            additionalContext: context,
+                                                        },
+                                                    }
+                                                  : {}
+                                          },
                                           async (input: HookInput) => {
                                               const dir = session.memoryDir
                                               if (
@@ -448,47 +506,24 @@ export function spawnChatQuery(
                                       ],
                                   },
                               ],
-                              // The session-start brain block (profile, vault map, memory index) goes in
-                              // through the recall service, so the dedup ledger and `daemon.recall.enabled`
-                              // apply. Compaction and /clear drop injected text from the model's context;
-                              // the service resets the ledger for those sources and the block is injected again.
+                              // Compaction and /clear drop injected text from the model's context: the
+                              // service resets its ledger for those sources and the brain goes in again.
+                              // Claude Code calls no in-process hook for `startup` or `resume`
+                              // (measured on 2.1.358), so a new chat's brain rides its first prompt.
                               SessionStart: [
                                   {
                                       hooks: [
                                           async (input: HookInput) => {
-                                              const dir = session.memoryDir
-                                              if (
-                                                  !dir ||
-                                                  input.hook_event_name !==
-                                                      'SessionStart'
-                                              )
-                                                  return {}
-                                              // A small window leaves no room for the brain block.
-                                              if (!tierHasBrain(tier)) return {}
-                                              const { context } =
-                                                  await recallWithin(
-                                                      recallServiceFor(
-                                                          session.cwd,
-                                                          dir,
-                                                      ),
-                                                      {
-                                                          mode: 'session-start',
-                                                          sessionId:
-                                                              input.session_id,
-                                                          source: input.source,
-                                                          channel: 'chat',
-                                                      },
-                                                      3000,
-                                                  ).catch(() => ({
-                                                      context: null,
-                                                  }))
+                                              if (input.hook_event_name !== 'SessionStart') return {}
+                                              if (input.source === 'compact' || input.source === 'clear')
+                                                  brainDue = tierHasBrain(tier) ? 'any' : false
+                                              unanswered = false
+                                              const context = await takeBrain(input.session_id, input.source)
                                               return context
                                                   ? {
                                                         hookSpecificOutput: {
-                                                            hookEventName:
-                                                                'SessionStart' as const,
-                                                            additionalContext:
-                                                                context,
+                                                            hookEventName: 'SessionStart' as const,
+                                                            additionalContext: context,
                                                         },
                                                     }
                                                   : {}
@@ -566,6 +601,8 @@ export function spawnChatQuery(
         return false
     }
     session.q = q
+    // Builds the vault map while the person types, so the first prompt seldom waits for it.
+    if (brainDue) void askBrain(session.id, 'startup')
     // Claude Code answers this before the first turn, so it names no skill that a script made since.
     const known = reach?.skills
     if (reach && known) {

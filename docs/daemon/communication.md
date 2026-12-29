@@ -58,7 +58,7 @@ Memory is injected at these moments. Each is a request to core's `POST /memory/r
 
 | Moment | Hook | What is sent | Limits |
 |---|---|---|---|
-| A session starts, resumes, clears or compacts | `SessionStart` | The brain: your profile, the `now` note, the vault map, a memory index with one line per note, `[[name]] (type) — description`, and the full text of short `preference` notes | 9,500 characters in all; a line says how many index lines were left out |
+| A session starts, resumes, clears or compacts | `SessionStart`, or the first prompt in the visual chat | The brain: your profile, the `now` note, the vault map, a memory index with one line per note, `[[name]] (type) — description`, and the full text of short `preference` notes | 9,500 characters in all; a line says how many index lines were left out |
 | You submit a prompt | `UserPromptSubmit` | The notes the prompt needs, whole | 5 notes, 6,000 characters in total; a note that does not fit whole is a 900-character excerpt |
 | A batch of tool calls ends | `PostToolBatch` | Excerpts matching what the tools just did | 2 notes, 600 characters each, 1,800 in total, with a stricter match rule; one batch per prompt |
 | A subagent starts | `SubagentStart` | Excerpts matching the task given to the subagent | 4 notes, 700 characters each, 4,000 in total |
@@ -100,7 +100,7 @@ The brain reaches each kind of session in its own way:
 | Session | How the brain arrives |
 |---|---|
 | Terminal tab | The `SessionStart` hook of the relay plugin |
-| Visual chat | A `SessionStart` hook that asks the same recall service in-process. It is sent again after `compact` and `clear` |
+| Visual chat | With the first message of a new or resumed chat, from the same recall service in-process. When none came back in time, the next message asks again; one that came before the vault map was built is followed by a whole one; and when you press Stop before the reply begins, the next message brings it again. It is sent again after `compact` and `clear` |
 | opencode chat | The system field of every turn. It is kept for the session only once it holds a `# Vault map` section; until then (a timeout, or a map still building) the next turn asks again |
 | Daemon cron and page sessions | Appended to the daemon's persona: Claude gets it in the system prompt, Codex in its developer instructions |
 | Any agent using the MCP server or a shell | `bismuth brain` and `bismuth map` (through `bismuth_cli` over MCP), and an instruction telling the agent to run `bismuth brain` when its context has no `# Vault map` section |
@@ -289,7 +289,7 @@ The recall service's `session-start` mode calls `composeBrain` with the request'
 
 ### One service behind every surface
 
-`createRecallService` in `core/src/memoryRecall.ts` is the single implementation. The relay hooks reach it through the route, and the visual chat (`core/src/chat/spawn.ts`) and opencode call `recallServiceFor` in-process, so all of them share one already-sent record per session. A recall that was abandoned (the caller timed out) never adds to the record, because the agent never saw the notes. The service rebuilds its index only when a note file's modification time or size changed, and reads `.settings` on every request. It answers `reason: disabled`, `mid-turn-off`, `no-memory`, `no-match` or `turn-budget` (a tool batch after this turn's one injection) when it injects nothing; with no admitted source, an empty memory directory answers `no-memory` and a memory with no match answers `no-match`.
+`createRecallService` in `core/src/memoryRecall.ts` is the single implementation. The relay hooks reach it through the route, and the visual chat (`core/src/chat/spawn.ts`) and opencode call `recallServiceFor` in-process, so all of them share one already-sent record per session. Claude Code runs an in-process `SessionStart` hook for `clear` and `compact` only, so the visual chat hands over the brain in a `UserPromptSubmit` hook of its own (`takeBrain`), beside the one for the prompt's recall because Claude Code caps each hook's context at 10,000 characters. Opening the chat already builds the vault map, so the first message seldom waits for it. The brain counts as delivered once the model starts to answer (`onAnswer`). A recall that was abandoned (the caller timed out) never adds to the record, because the agent never saw the notes. The service rebuilds its index only when a note file's modification time or size changed, and reads `.settings` on every request. It answers `reason: disabled`, `mid-turn-off`, `no-memory`, `no-match` or `turn-budget` (a tool batch after this turn's one injection) when it injects nothing; with no admitted source, an empty memory directory answers `no-memory` and a memory with no match answers `no-match`.
 
 ### Sources beside memory
 

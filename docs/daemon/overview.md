@@ -30,7 +30,7 @@ A vault's daemon is a folder of plain markdown. This is `<vault>/.daemon/` for a
 
 ## Name the daemon and set its personality
 
-`identity.md` holds the daemon's name and personality. The `name` in the frontmatter labels the `.daemon` folder in the file tree, the daemon's chats, and the `You are <name>.` line every daemon session starts with. The body is the personality, added to the system prompt of every cron and page session.
+`identity.md` holds the daemon's name and personality. The `name` in the frontmatter labels the `.daemon` folder in the file tree, the daemon's chats, and the `You are <name>.` line every daemon session starts with. The body is the personality: every cron and page session has it in its system prompt, and every [chat](#talk-to-the-daemon-and-see-its-state) has it from the first message.
 
 ```markdown
 ---
@@ -41,7 +41,7 @@ A persistent personal-assistant daemon for this Bismuth vault, running continuou
 background with durable memory.
 ```
 
-Run **Edit daemon identity** from the command palette to open it, and edit it like any note. The daemon reads the body fresh for each session, so an edit applies to the next cron or page. The name defaults to `daemon` when the file is missing or has no `name`. A new vault gets a default `identity.md`; the daemon never overwrites one that exists.
+Run **Edit daemon identity** from the command palette to open it, and edit it like any note. The body is read fresh for each session, so an edit applies to the next cron, page or chat. The name defaults to `daemon` when the file is missing or has no `name`. A new vault gets a default `identity.md`; the daemon never overwrites one that exists.
 
 ## Choose the backend: Claude or Codex
 
@@ -55,7 +55,7 @@ Daemon sessions get exactly one MCP server, Bismuth's, aimed at the vault. Your 
 
 ## Talk to the daemon and see its state
 
-Every [chat tab](../chat/overview.md) is a chat with the daemon: open one with **New chat** or the chat button in the tab rail toolbar. While `daemon.enabled` is on, the chat goes under the daemon's name. It is not the session that runs crons, and it does not use `identity.md`. To add a cron or a service, ask for it there and approve the command it runs.
+Every [chat tab](../chat/overview.md) is a chat with the daemon: open one with **New chat** or the chat button in the tab rail toolbar. While `daemon.enabled` is on, the chat goes under the daemon's name and follows the personality in `identity.md`, with every chat backend. A personality over 8,000 characters is cut there, and over 1,000 on a local model whose loaded context window is under 66,000 tokens; the agent is told where the rest is. An `identity.md` [hidden from chat](../vault/visibility.md) gives the chat its name alone. When the file is a link, or sits in a `.daemon` that leads to another folder of the vault, the chat is told to read it instead, held to what it may read, and gets neither text nor name from Bismuth. A file with a second name on disk (a hard link) is left out, name included, and the chat can say so. The chat is not the session that runs crons. To add a cron or a service, ask for it there and approve the command it runs.
 
 The status bar's `daemon:` readout shows the state in one word: `off` (`daemon.enabled` is false), `not running` (enabled, but the service is not up; run `bismuth daemon setup`), `idle`, or `working` (a cron or an inbox page is running).
 

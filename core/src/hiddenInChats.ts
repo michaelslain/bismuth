@@ -329,6 +329,9 @@ function isRecallRecord(o: LogRecord): boolean {
     return o.attachment?.type === 'session_context' || o.attachment?.type === 'hook_additional_context'
 }
 
+/** The vault map in a recall block: it lists files the agent could open, so one hidden since was not read by it. */
+const VAULT_MAP = /# Vault map \(\d+ notes\)\n[\s\S]*?(?=\n# Memory index|<\/bismuth-memory>|$)/
+
 type LogRecord = { type?: string; cwd?: unknown; attachment?: { type?: string }; content?: string }
 
 /** Fields that Claude Code fills in itself. A short hidden line that matches one (`text`, a date) is chance. */
@@ -499,7 +502,7 @@ export async function chatsHoldingHidden(
                 const request = isRequestRecord(o)
                 const recall = isRecallRecord(o)
                 eachString(o, (s, own) => {
-                    const plain = request ? s : unescapeUrl(s)
+                    const plain = request ? s : unescapeUrl(recall ? s.replace(VAULT_MAP, '') : s)
                     const stemmed = new Set<number>()
                     const byName: [Runs, (k: number) => void][] = request
                         ? []

@@ -223,6 +223,8 @@ export interface ChatSession {
      *  captured there as an auto note (like the relay SessionEnd hook does for terminals), so
      *  the dream cron consolidates in-app chats too. Undefined = daemon off = no capture. */
     memoryDir?: string
+    /** Called when the model's answer starts: what the prompt's hooks added has reached it (spawn.ts). */
+    onAnswer?: () => void
     /** Completed turns this session — a conversation with none isn't worth a memory note. */
     turnCount: number
     /** The conversation summary once known (maybeEmitTitle) — the agents-graph node label. Falls back

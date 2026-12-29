@@ -74,6 +74,7 @@ import {
 } from '../titleFromPrompt'
 import { privateChats } from '../privateErase'
 import { chatInstructionParts } from '../../chatInstructions'
+import { personalityCharsFor } from '../../chatPersonaNote'
 import { vaultSkillNote } from './opencodeSkills'
 import { resolveDenyPlan } from '../../visibility'
 import { installedMcpLaunch } from '../../bismuthInstall'
@@ -1467,18 +1468,19 @@ function learnBase(
 
 /** The instructions every backend shares (chatInstructions.ts), which lead every tier's system
  *  text. */
-export function opencodeInstructionHead(cwd: string, lineRefNote = ''): string[] {
-    return chatInstructionParts(cwd, lineRefNote)
+export function opencodeInstructionHead(cwd: string, lineRefNote = '', window: number | null = null): string[] {
+    return chatInstructionParts(cwd, lineRefNote, personalityCharsFor(window))
 }
 
 async function turnSystemParts(
     s: OpencodeSession,
     text: string,
+    model: string | null | undefined,
 ): Promise<SystemParts> {
     // How to cite a note's lines, read from .settings every turn so a toggle applies on the next
     // message (chatLineRefNote.ts; '' with line numbers off).
     const lineRefNote = await chatLineRefNoteFor(s.cwd)
-    const head = opencodeInstructionHead(s.cwd, lineRefNote)
+    const head = opencodeInstructionHead(s.cwd, lineRefNote, knownOf(s.cwd).windows.get(model ?? '') ?? null)
     // Named skills are files the agent would read: a hidden one is not named, and a hidden set that
     // cannot be read names none.
     const plan = await resolveDenyPlan(s.cwd, 'chat')
@@ -1605,7 +1607,7 @@ async function runTurnServer(
         // CURRENT prompt and ride it as `system` — a genuine per-call override, verified live
         // (SessionPromptData.system), so this is real auto-recall, not a once-per-session digest.
         // opencode 1 runs one profile, so a small window only drops the brain block here.
-        const parts = await turnSystemParts(s, text)
+        const parts = await turnSystemParts(s, text, model)
         s.tier = chooseTier(s, model, parts, text)
         const system = joinSystem(parts, s.tier)
         // Stopped while memory was being recalled: nothing is sent, so nothing runs.
@@ -2222,7 +2224,7 @@ async function runTurnServerV2(
     // The tier is chosen from the model's loaded window before anything is sent, so a small window
     // starts lean instead of overflowing and compacting on its first request (opencodeBudget.ts).
     const firstTurn = s.untitled === true
-    const parts = await turnSystemParts(s, text)
+    const parts = await turnSystemParts(s, text, model)
     let tier = chooseTier(s, model, parts, text)
     let target = server
     if (tierProfile(tier) === 'compact') {

@@ -27,8 +27,9 @@
 //
 // No production files were changed for this task.
 import { afterAll, afterEach, describe, expect, mock, test } from 'bun:test'
-import { readdirSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
+import { join } from 'node:path'
 import {
     closeChat,
     detachSink,
@@ -38,6 +39,7 @@ import {
     resumeSession,
     sendMessage,
 } from '../../src/chat'
+import { sessions } from '../../src/chat/registry'
 import { whichClaude } from '../../src/claudeWhich'
 import { backendMockEnv } from '../support/backendEnv'
 import { makeChatFrameCollector } from '../support/chatFrameCollector'
@@ -266,6 +268,45 @@ describeOrSkip(
                 r => r.text(),
             )
             expect(journal).toContain(CHAT_NOTE_PHRASE)
+        }, 60_000)
+
+        test('a new chat, and the same one resumed, has the memory block and the personality on its first turn', async () => {
+            await setup()
+            const cwd = await newTempDir()
+            const memoryDir = join(cwd, '.daemon', 'memory')
+            mkdirSync(memoryDir, { recursive: true })
+            writeFileSync(join(cwd, '.settings'), 'daemon:\n  enabled: true\n  recall:\n    enabled: true\n')
+            writeFileSync(join(cwd, 'plan.md'), 'see [[other]]\n')
+            writeFileSync(join(cwd, '.daemon', 'identity.md'), '---\nname: m\n---\n\nAnswer like a lighthouse keeper.\n')
+            writeFileSync(
+                join(memoryDir, 'sign-off.md'),
+                '---\nname: sign-off\ntype: preference\ndescription: how replies end\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n\nEnd every reply with ZEBRA.\n',
+            )
+            // What the CLI put in front of the model, by its own transcript: the mock's journal keeps no messages.
+            const blocks = () =>
+                readdirSync(join(claudeConfigDir!, 'projects'), { recursive: true, encoding: 'utf8' })
+                    .filter(f => f.endsWith('.jsonl'))
+                    .flatMap(f => readFileSync(join(claudeConfigDir!, 'projects', f), 'utf8').split('\n'))
+                    .filter(l => l.includes('hook_additional_context') && l.includes('# Vault map') && l.includes('End every reply with ZEBRA.'))
+            const turn = async (open: (id: string, sink: ReturnType<typeof makeChatFrameCollector>['sink']) => Promise<void>) => {
+                const id = newChatId()
+                chatIds.push(id)
+                const { sink, waitFor } = makeChatFrameCollector(60_000)
+                await open(id, sink)
+                await sendMessage(id, 'hello', cwd, sink, undefined, memoryDir)
+                await waitFor(f => f.type === 'done')
+                const { sessionId } = sessions.get(id)!
+                closeChat(id)
+                return sessionId
+            }
+            const sessionId = await turn((id, sink) => openSession(id, cwd, sink, memoryDir))
+            expect(blocks()).toHaveLength(1)
+            // The system prompt is in the mock's journal.
+            const journal = await fetch(`${mock!.url}/__aimock/journal`).then(r => r.text())
+            expect(journal).toContain('Answer like a lighthouse keeper.')
+            expect(sessionId).toBeString()
+            await turn((id, sink) => resumeSession(id, sessionId!, cwd, sink, memoryDir))
+            expect(blocks()).toHaveLength(2)
         }, 60_000)
 
         test("sendMessage()'s reopen branch (reattachSessionSink) flushes a buffered turn to the NEW sink without an extra synthetic done", async () => {

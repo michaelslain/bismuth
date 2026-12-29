@@ -211,6 +211,19 @@ test('what recall put beside a prompt counts by full path, not by a bare name', 
     expect(await held([recall('see Private/Health Diary.md')])).toBe(true)
 })
 
+test('a note the vault map listed before it was hidden does not hold the chat, its words do', async () => {
+    const brain = (map: string, rest = '') => ({
+        type: 'attachment',
+        attachment: {
+            type: 'hook_additional_context',
+            content: [`<bismuth-memory>\n# Vault map (2 notes)\n\n${map}\n\n# Memory index\n\n${rest}\n</bismuth-memory>`],
+        },
+    })
+    expect(await held([brain('Private/Health Diary.md')])).toBe(false)
+    expect(await held([brain(DIARY)])).toBe(true)
+    expect(await held([brain('plan.md', 'see Private/Health Diary.md')])).toBe(true)
+})
+
 test('odd spellings: percent-encoded accents, UTF-16, object keys, text behind pictures', async () => {
     put('Private/Résumé.md', '---\nvisibility: hidden\n---\nx\n')
     expect(await held([ran('curl /file?path=Private%2FR%C3%A9sum%C3%A9.md')])).toBe(true)

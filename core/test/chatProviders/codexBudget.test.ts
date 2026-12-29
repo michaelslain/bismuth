@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test'
+import { readdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { CHAT_GROWTH_TOKENS } from '../../src/chatProviders/claudeBudget'
 import {
     CODEX_FULL_OPENING_TOKENS,
@@ -12,7 +14,8 @@ import {
     condenseChat,
     isCodexWindowOverflow,
 } from '../../src/chatProviders/codex/codexBudget'
-import { buildCodexExecArgs } from '../../src/chatProviders/codex/driver'
+import { buildCodexExecArgs, dropOldPrompts } from '../../src/chatProviders/codex/driver'
+import { tempDir } from '../tempDirs'
 
 describe('codexTier', () => {
     test('an unknown window is full', () => {
@@ -126,4 +129,13 @@ describe('condenseChat', () => {
         ).toBe(true)
         expect(isCodexWindowOverflow('rate limited')).toBe(false)
     })
+})
+
+test('a base prompt over a day old is deleted, the one in use and a fresh one stay', () => {
+    const dir = tempDir('bismuth-codex-lean-')
+    const old = new Date(Date.now() - 2 * 86_400_000)
+    for (const name of ['used.md', 'old.md', 'fresh.md']) writeFileSync(join(dir, name), 'x')
+    for (const name of ['used.md', 'old.md']) utimesSync(join(dir, name), old, old)
+    dropOldPrompts(dir, join(dir, 'used.md'))
+    expect(readdirSync(dir).sort()).toEqual(['fresh.md', 'used.md'])
 })

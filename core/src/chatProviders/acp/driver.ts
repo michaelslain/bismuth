@@ -39,6 +39,7 @@
 //      "exit" (shutdownAll below) — never left running past its chat.
 import { endChatToolWrites } from '../../chat/chatToolWrites'
 import { chatInstructions } from '../../chatInstructions'
+import { personalityCharsFor } from '../../chatPersonaNote'
 import { claudeRetryEnv } from '../claudeBudget'
 import { sizeGooseChat } from './gooseSizing'
 import { chatLineRefNoteFor } from '../../chatLineRefNote'
@@ -141,12 +142,13 @@ export function acpInstructionBlocks(
     cwd: string,
     first: boolean,
     lineRefNote = '',
+    window: number | null = null,
 ): AcpOutboundContentBlock[] {
     if (!first) return []
     return [
         {
             type: 'text',
-            text: `<bismuth-chat-instructions>\n${chatInstructions(cwd, lineRefNote)}\n</bismuth-chat-instructions>`,
+            text: `<bismuth-chat-instructions>\n${chatInstructions(cwd, lineRefNote, personalityCharsFor(window))}\n</bismuth-chat-instructions>`,
         },
     ]
 }
@@ -1055,7 +1057,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                 bin,
                 local,
                 baseEnv: claudeSpawnEnv(process.env, 'chat') as Record<string, string>,
-                instructions: chatInstructions(cwd, await chatLineRefNoteFor(cwd)),
+                instructions: chatInstructions(cwd, await chatLineRefNoteFor(cwd), personalityCharsFor(local.windows[local.model])),
                 mcpBin: mcpBin() ?? null,
                 confinement,
                 oneTurn: isTurnFolder(cwd),
@@ -1625,7 +1627,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         recordUserMessage(s, text, images)
         const prompt: AcpOutboundContentBlock[] = s.instructed
             ? []
-            : acpInstructionBlocks(s.cwd, true, await chatLineRefNoteFor(s.cwd))
+            : acpInstructionBlocks(s.cwd, true, await chatLineRefNoteFor(s.cwd), s.local?.windows[s.local.model])
         if (sessions.get(s.id) !== s) return
         // Stopped while the settings were read: nothing is sent.
         if (s.aborting) return endUnsentTurn(s, false)

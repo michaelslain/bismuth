@@ -1,7 +1,7 @@
 // What every chat backend owes the user, checked for each one in the catalog, so a backend that
 // skips a piece fails here instead of in a chat:
 //   - instructions: the text it actually sends carries the rendering note, the daemon's name and
-//     the `bismuth` CLI note (chatInstructions.ts);
+//     personality, and the `bismuth` CLI note (chatInstructions.ts);
 //   - MCP: a backend that speaks MCP wires Bismuth's `bismuth-mcp` into its sessions;
 //   - history: the catalog's `sessionPicker` matches a history source that lists its chats;
 //   - window: a backend that runs local models sizes its prompt to the loaded window.
@@ -18,6 +18,7 @@ import { createCodexRegistrar } from '../../src/agentBackends/mcpRegistrars'
 import { claudeMcpAddArgs } from '../../src/bismuthInstall'
 import { localSpawnFor } from '../../src/agentBackends/localModel'
 import { claudeChatSystemPrompt } from '../../src/chat'
+import { personalityCharsFor } from '../../src/chatPersonaNote'
 import { AGENT_CLI_NOTE } from '../../src/agentCliNote'
 import { CHAT_RENDERING_NOTE } from '../../src/chatRenderingNote'
 import { ACP_AGENTS } from '../../src/chatProviders/acp/agents'
@@ -38,12 +39,12 @@ import { tempDir } from '../tempDirs'
 const chatBackends = BACKEND_LIST.filter(b => b.capabilities.chat)
 const ACP_IDS = new Set<string>(ACP_AGENTS.map(a => a.id))
 
-/** A vault whose daemon is named `m`. */
+/** A vault whose daemon is on, named `m` and has a personality. */
 function daemonVault(): string {
     const vault = tempDir('bismuth-contract-')
-    writeFileSync(join(vault, '.settings'), '')
+    writeFileSync(join(vault, '.settings'), 'daemon:\n  enabled: true\n')
     mkdirSync(join(vault, '.daemon'))
-    writeFileSync(join(vault, '.daemon', 'identity.md'), '---\nname: m\n---\n\nbody\n')
+    writeFileSync(join(vault, '.daemon', 'identity.md'), '---\nname: m\n---\n\nAnswer like a lighthouse keeper.\n')
     return vault
 }
 
@@ -166,12 +167,13 @@ describe('every chat backend', () => {
 
     for (const b of chatBackends) {
         describe(b.id, () => {
-            test('sends the shared instructions: rendering, the daemon by name, the bismuth CLI', async () => {
+            test('sends the shared instructions: rendering, the daemon by name and personality, the bismuth CLI', async () => {
                 const probe = instructionsOf(b.id)
                 expect(probe, `${b.id} has no instructions probe`).toBeDefined()
                 const text = await probe!(daemonVault())
                 expect(text).toContain(CHAT_RENDERING_NOTE)
                 expect(text).toContain("You are m, this vault's Bismuth daemon")
+                expect(text).toContain('Answer like a lighthouse keeper.')
                 expect(text).toContain(AGENT_CLI_NOTE)
             })
 
@@ -230,4 +232,21 @@ describe('history sources own disjoint ids', () => {
             expect(owners.length).toBe(1)
         }
     })
+})
+
+test('a small loaded window opens with less of a long personality on every backend that knows its window', () => {
+    const vault = daemonVault()
+    const [start, end] = ['Answer briefly.', 'Sign off with a bell.']
+    writeFileSync(join(vault, '.daemon', 'identity.md'), `${start} ${'Keep the lamp lit. '.repeat(150)}${end}`)
+    const opening = {
+        opencode: (window: number) => opencodeInstructionHead(vault, '', window).join('\n'),
+        acp: (window: number) => JSON.stringify(acpInstructionBlocks(vault, true, '', window)),
+        codex: (window: number) => buildCodexExecArgs({ jsonFlag: '--json', cwd: vault, threadId: null, imagePaths: [], window }).join('\n'),
+        claude: (window: number) => claudeChatSystemPrompt(vault, '', personalityCharsFor(window)).append,
+    }
+    for (const of of Object.values(opening)) {
+        expect(of(32_768)).toContain(start)
+        expect(of(32_768)).not.toContain(end)
+        expect(of(131_072)).toContain(end)
+    }
 })

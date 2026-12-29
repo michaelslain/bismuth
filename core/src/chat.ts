@@ -1020,6 +1020,7 @@ async function drain(session: ChatSession): Promise<void> {
             // subagent, its work stays out of the main transcript.
             if (fromSubagent(msg)) continue
 
+            if (msg.type === 'stream_event' || msg.type === 'assistant') session.onAnswer?.()
             if (msg.type === 'stream_event') {
                 // Live deltas (only present with includePartialMessages). Prefer these for streaming.
                 const frame = streamEventFrame(msg.event, textBlock)

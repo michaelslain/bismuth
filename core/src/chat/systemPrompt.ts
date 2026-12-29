@@ -1,15 +1,17 @@
 import { chatInstructions } from '../chatInstructions'
+import { PERSONALITY_CHARS, SMALL_WINDOW_PERSONALITY_CHARS } from '../chatPersonaNote'
 
 /** A Claude chat's system prompt: Claude Code's own preset with the instructions every backend
  *  shares (chatInstructions.ts) appended. */
 export function claudeChatSystemPrompt(
     cwd: string,
     lineRefNote = '',
+    personalityChars = PERSONALITY_CHARS,
 ): { type: 'preset'; preset: 'claude_code'; append: string } {
     return {
         type: 'preset',
         preset: 'claude_code',
-        append: chatInstructions(cwd, lineRefNote),
+        append: chatInstructions(cwd, lineRefNote, personalityChars),
     }
 }
 
@@ -20,5 +22,5 @@ export function claudeSmallWindowSystemPrompt(
     cwd: string,
     lineRefNote = '',
 ): string {
-    return `${chatInstructions(cwd, lineRefNote)}\n\nWorking directory: ${cwd}`
+    return `${chatInstructions(cwd, lineRefNote, SMALL_WINDOW_PERSONALITY_CHARS)}\n\nWorking directory: ${cwd}`
 }

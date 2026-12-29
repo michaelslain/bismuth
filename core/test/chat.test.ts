@@ -873,15 +873,14 @@ describe('spawnChatQuery on a small local window', () => {
             expect(captured?.systemPrompt as string).toContain(
                 `Working directory: ${vault}`,
             )
-            // The brain gate: the SessionStart hook injects nothing on the lean tier.
+            // The brain gate: no hook injects anything on the lean tier.
             const hooks = captured?.hooks as
                 | Record<string, { hooks: ((i: unknown) => Promise<unknown>)[] }[]>
                 | undefined
-            for (const m of hooks?.SessionStart ?? [])
-                for (const h of m.hooks)
-                    expect(
-                        await h({ hook_event_name: 'SessionStart' }),
-                    ).toEqual({})
+            for (const event of ['SessionStart', 'UserPromptSubmit'])
+                for (const m of hooks?.[event] ?? [])
+                    for (const h of m.hooks)
+                        expect(await h({ hook_event_name: event })).toEqual({})
         } finally {
             if (savedOut !== undefined)
                 process.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS = savedOut
