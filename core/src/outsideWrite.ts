@@ -72,10 +72,38 @@ function linkAt(path: string): string | undefined {
     }
 }
 
+/** What is at `path` itself, undefined also when that cannot be told. */
+function entryAt(path: string): BigIntStats | undefined {
+    try {
+        return lstatSync(path, { bigint: true, throwIfNoEntry: false })
+    } catch {
+        return undefined
+    }
+}
+
+/** `path`, which holds no link, by its own name, given the real place `real` that the system told. macOS tells the
+ *  place of a file that has several names (hard links) by the name that any process looked it up by last, so the answer
+ *  can be a file in another folder, and another one at the next look. The folder has one name only, and lists the
+ *  spelling of the file. `real` stays where the folder does not show it. */
+function byOwnName(path: string, real: string): string {
+    const file = entryAt(path)
+    if (!file?.isFile() || file.nlink < 2n) return real
+    const [folder, name] = [asSpelled(dirname(path)), basename(path)]
+    const own = join(folder, name)
+    if (real === own) return real
+    try {
+        const names = readdirSync(folder)
+        const spelled = names.includes(name) ? name : names.find(n => isSamePlace(join(folder, n), own))
+        return spelled === undefined ? real : join(folder, spelled)
+    } catch {
+        return real
+    }
+}
+
 /** `path`, which holds no link, as the disk spells it, whether or not all of it is there. */
 function asSpelled(path: string): string {
     try {
-        return realpathSync.native(path)
+        return byOwnName(path, realpathSync.native(path))
     } catch {
         const above = dirname(path)
         return above === path ? path : join(asSpelled(above), relative(above, path))
@@ -236,10 +264,18 @@ type Kept = {
     files: string[]
 }
 
+/** Whether `path` is the file at `own` by another of its names (hard links). */
+function isOtherName(path: string, own: string): boolean {
+    const [a, b] = [entryAt(path), entryAt(own)]
+    return !!a?.isFile() && !!b && a.dev === b.dev && a.ino === b.ino && !isSamePlace(path, own)
+}
+
 const keptOf = (root: string): Kept => {
     const real = follow(root) ?? root
     const files = AGENT_PROTECTED_PATHS.map(p => follow(join(real, p)) ?? join(real, p))
-    return { root: real, files, places: [...files, ...protectedPlaces(real)] }
+    // a file with several names may be told by another than the one it is kept by, which is a note like any other
+    const places = protectedPlaces(real).filter(p => files.includes(p) || !files.some(f => isOtherName(p, f)))
+    return { root: real, files, places: [...files, ...places] }
 }
 
 /** Each link that a write to `path` goes through, by its own real place. */

@@ -1373,6 +1373,24 @@ test.each([
     const name = (i: number) => (i === 0 ? 'Later' : `L${i}`)
     // macOS takes a link target of 1,024 characters at the most
     for (let i = 0; i < links; i++) symlinkSync(`${name(links === 1 ? 0 : i + 1)}/${'a/'.repeat(process.platform === 'darwin' ? Math.min(names, 500) : names)}a`, join(vault, name(i)))
+    const real = realpathSync
+    const { native } = realpathSync
+    const missing = join(vault, 'gone', 'a/'.repeat(200))
+    /** What one look at a place that is not there takes on this machine at this moment. */
+    const timeLook = () => {
+        const from = performance.now()
+        for (let i = 0; i < 20_000; i++) {
+            try {
+                real(missing)
+            } catch {
+                /* not there */
+            }
+        }
+        return (performance.now() - from) / 20_000
+    }
+    const before = timeLook()
+    let looks = 0
+    const counted = spyOn(fs, 'realpathSync').mockImplementation(Object.assign((p: string) => (looks++, real(p)), { native }) as never)
     const start = performance.now()
     const deny = await buildDenyPaths(vault, 'chat')
     for (const platform of ['darwin', 'linux'] as const) {
@@ -1385,8 +1403,13 @@ test.each([
         // Linux takes 128 KB in one argument, and a session is given all its lists in one
         expect(JSON.stringify(lists).length).toBeLessThan(100_000)
     }
-    // well under a second, and half a minute when each missing name is looked up by itself
-    expect(performance.now() - start).toBeLessThan(5000)
+    const took = performance.now() - start
+    counted.mockRestore()
+    // at the most 30,000, and over a million when each missing name is looked up by itself
+    expect(looks).toBeLessThan(100_000)
+    // as many looks as take about 5 seconds on a machine at rest: one under load is slower at both. The work takes the
+    // time of half a million, and of eight million when each missing name is looked up by itself
+    expect(took).toBeLessThan(2_000_000 * Math.max(before, timeLook()))
 })
 
 describe('on macOS, where Claude Code names every folder above a closed path in the arguments of a command', () => {

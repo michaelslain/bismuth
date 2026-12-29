@@ -7,7 +7,7 @@ import { atChecked, openAt, writeChecked } from '../src/checkedWrite'
 import { appendBinary, changeBinary, createBinary, writeNote } from '../src/files'
 import { appendJot } from '../src/jot'
 import { holdNote } from '../src/noteWriteLock'
-import { blockedWrite, guardOutsideWrites, namesInVaults, unguardOutsideWrites } from '../src/outsideWrite'
+import { blockedWrite, checkedLanding, guardOutsideWrites, namesInVaults, unguardOutsideWrites } from '../src/outsideWrite'
 import { allowAlways, outsideWritesFile } from '../src/outsideWriteStore'
 import { makeVault, tempDir } from './helpers'
 
@@ -141,6 +141,94 @@ describe('a file in the vault that has a second name outside it', () => {
         await writeNote(vault, 'in/l.md', 'a: 2\n')
         expect(readFileSync(join(vault, '.settings'), 'utf8')).toBe('a: 1\n')
         expect(readFileSync(join(vault, 'in/l.md'), 'utf8')).toBe('a: 2\n')
+    })
+
+    describe('and is looked up by that one meanwhile, for which the system gives it as the real place', () => {
+        /** Has each look at the real place of `file` that `isOff` picks, by its number, answered with `other`, as macOS
+         *  does while any process looks the file up by that name. Every other path gets its true answer. */
+        function answering(file: string, other: string, isOff: (look: number) => boolean) {
+            const real = realpathSync
+            const { native } = realpathSync
+            let looks = 0
+            const as = (look: (path: string) => string) => (path: string) => {
+                const at = look(path)
+                return at === file && isOff(looks++) ? other : at
+            }
+            const spies = [
+                spyOn(fs, 'realpathSync').mockImplementation(Object.assign(as(p => real(p)), { native: as(p => native(p)) }) as never),
+                spyOn(real, 'native').mockImplementation(as(p => native(p)) as never),
+            ]
+            Object.assign(fs.realpathSync, { native: real.native })
+            return { looks: () => looks, stop: () => spies.forEach(s => s.mockRestore()) }
+        }
+
+        const offs: [string, (look: number) => boolean][] = [
+            ['at each look', () => true],
+            ['at the first look and each second one', n => n % 2 === 0],
+            ['at the second look and each second one', n => n % 2 === 1],
+        ]
+        for (const [when, isOff] of offs) {
+            for (const [what, write, holds] of kinds)
+                test(`${what} by its own name, ${when}`, async () => {
+                    const { vault, out } = led()
+                    writeFileSync(join(out, 'rc'), 'old\n')
+                    linkSync(join(out, 'rc'), join(vault, 'in/l.md'))
+                    const names = answering(join(vault, 'in/l.md'), join(out, 'rc'), isOff)
+                    try {
+                        await write(vault, 'in/l.md')
+                    } finally {
+                        names.stop()
+                    }
+                    expect(names.looks()).toBeGreaterThan(0)
+                    expect(readFileSync(join(vault, 'in/l.md'), 'utf8')).toBe(holds)
+                    expect(readFileSync(join(out, 'rc'), 'utf8')).toBe('old\n')
+                })
+
+            test(`the settings of the vault are not taken for the note, ${when}`, async () => {
+                const { vault } = led()
+                writeFileSync(join(vault, '.settings'), 'a: 1\n')
+                linkSync(join(vault, '.settings'), join(vault, 'in/l.md'))
+                const names = answering(join(vault, '.settings'), join(vault, 'in/l.md'), isOff)
+                try {
+                    await writeNote(vault, 'in/l.md', 'a: 2\n')
+                } finally {
+                    names.stop()
+                }
+                expect(names.looks()).toBeGreaterThan(0)
+                expect(readFileSync(join(vault, '.settings'), 'utf8')).toBe('a: 1\n')
+                expect(readFileSync(join(vault, 'in/l.md'), 'utf8')).toBe('a: 2\n')
+            })
+        }
+
+        test('it lands by the name the disk has, whatever the letters it was asked by', () => {
+            const { vault, out } = led()
+            writeFileSync(join(out, 'rc'), 'old\n')
+            linkSync(join(out, 'rc'), join(vault, 'in/l.md'))
+            if (!existsSync(join(vault, 'in/L.md'))) return // a disk that tells case apart
+            const names = answering(join(vault, 'in/l.md'), join(out, 'rc'), () => true)
+            try {
+                expect(checkedLanding(join(vault, 'in/L.md'))).toBe(join(vault, 'in/l.md'))
+            } finally {
+                names.stop()
+            }
+        })
+
+        test('a link that is led elsewhere during the check is refused still, also to the same file', () => {
+            const { vault, out, swap } = led()
+            writeFileSync(join(out, 'l.md'), 'old\n')
+            linkSync(join(out, 'l.md'), join(vault, 'in/l.md'))
+            const names = answering(join(vault, 'in/l.md'), join(out, 'l.md'), look => {
+                if (look === 0) swap()
+                return false
+            })
+            try {
+                expect(() => writeChecked(join(vault, 'D/l.md'), 'new\n')).toThrow('led elsewhere meanwhile')
+            } finally {
+                names.stop()
+            }
+            expect(names.looks()).toBeGreaterThan(0)
+            for (const file of [join(out, 'l.md'), join(vault, 'in/l.md')]) expect(readFileSync(file, 'utf8')).toBe('old\n')
+        })
     })
 
     test('a script that renames its folder meanwhile does not have the one name counted twice', async () => {

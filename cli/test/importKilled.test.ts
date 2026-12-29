@@ -1,10 +1,11 @@
 // An import that is cut off: killed, it leaves part of a copy, which the next import into the same folder takes back
 // before it writes; told to stop, it takes that back itself. What somebody else put there, or changed, is never removed.
-import { beforeEach, expect, onTestFinished, test as bunTest } from 'bun:test'
+import { afterAll, beforeEach, expect, onTestFinished, test as bunTest } from 'bun:test'
 import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { bismuthHome } from '../../core/src/bismuthHome'
 import { tempDir } from '../../core/test/helpers'
+import { sweepTempDirs } from '../../core/test/tempDirs'
 import { ImportNotes } from '../src/unfinishedImport'
 import { isolateCliEnv, SPAWN_TIMEOUT_MS, spawnCli, test } from './cliHarness'
 
@@ -13,12 +14,19 @@ beforeEach(() => rmSync(bismuthHome('imports'), { recursive: true, force: true }
 
 const NOTES = 3000
 const KILLED_AFTER = 200
+/** Enough for an agent's import, which has each file checked before it is written and so takes about three times as long. */
+const AGENT_NOTES = 800
+/** For the test that runs four imports and makes two vaults, and for the removal of all the vaults of this file. */
+const MANY_FILES_MS = 120_000
+
+// tens of thousands of files, which a machine under load does not remove within the limit of a hook
+afterAll(sweepTempDirs, MANY_FILES_MS)
 
 /** An Obsidian vault that takes a while to import, and a folder of its own to import it into. */
-function vaultToImport() {
+function vaultToImport(notes = NOTES) {
     const tmp = tempDir('bismuth-import-killed-')
     const src = join(tmp, 'src')
-    for (let i = 0; i < NOTES; i++) {
+    for (let i = 0; i < notes; i++) {
         const dir = join(src, `folder ${i % 30}`)
         mkdirSync(dir, { recursive: true })
         writeFileSync(join(dir, `note ${i}.md`), `note ${i}\n`)
@@ -49,14 +57,14 @@ async function untilPartWritten(out: string): Promise<void> {
 }
 
 /** Kills an import of `src` into `out` midway. */
-async function killMidway(src: string, out: string, env?: Record<string, string>): Promise<string[]> {
+async function killMidway(src: string, out: string, env?: Record<string, string>, notes = NOTES): Promise<string[]> {
     const child = startImport(src, out, env)
     await untilPartWritten(out)
     child.kill('SIGKILL')
     await child.exited
     const left = filesIn(out)
     expect(left.length).toBeGreaterThanOrEqual(KILLED_AFTER)
-    expect(left.length).toBeLessThan(NOTES)
+    expect(left.length).toBeLessThan(notes)
     return left
 }
 
@@ -168,13 +176,13 @@ test('an agent takes back what an agent left, and not what a person s import did
     expect((await asAgent(persons.src, persons.out)).err).toContain('not empty')
     expect(filesIn(persons.out).sort()).toEqual(left.sort())
 
-    const { src, out } = vaultToImport()
+    const { src, out } = vaultToImport(AGENT_NOTES)
     writeFileSync(join(out, '../.settings'), '')
-    await killMidway(src, out, agentIn(out))
+    await killMidway(src, out, agentIn(out), AGENT_NOTES)
     const next = await asAgent(src, out)
     expect(next.err).toBe('')
     expect(next.code).toBe(0)
-})
+}, MANY_FILES_MS)
 
 for (const signal of process.platform === 'win32' ? [] : (['SIGINT', 'SIGTERM'] as const))
     test(`an import told to stop by ${signal} takes back what it wrote`, async () => {
