@@ -215,8 +215,12 @@ test('a disabled cron, another device and a hidden note start nothing', async ()
 test('putting a run back leaves its tasks off, and does not bring the plan back', async () => {
     const ctx = await setup()
     const due = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10)
+    // an agent's command writes only in a vault
+    put(ctx.root, '.settings', '')
+    // in the session it is an agent's, as the environment of a real one says
+    let channel: string | undefined
     const bismuth = (...args: string[]) => {
-        const p = Bun.spawnSync(['bun', 'run', join(import.meta.dir, '../../cli/src/index.ts'), ...args, '--vault', ctx.root], { env: { ...process.env, BISMUTH_VAULT: undefined } })
+        const p = Bun.spawnSync(['bun', 'run', join(import.meta.dir, '../../cli/src/index.ts'), ...args, '--vault', ctx.root], { env: { ...process.env, BISMUTH_VAULT: undefined, BISMUTH_AGENT_CHANNEL: channel } })
         if (p.exitCode !== 0) throw new Error(p.stderr.toString())
         return p.stdout.toString()
     }
@@ -224,9 +228,11 @@ test('putting a run back leaves its tasks off, and does not bring the plan back'
     const before = readFileSync(join(ctx.root, CAL), 'utf-8')
     // plans every task it is given, the way the template's run does
     fakeSession(() => {
+        channel = 'daemon'
         const view = cli()
         const day = view.free.at(1)
         cli('--set', JSON.stringify(view.tasks.map((t: { task: string }) => ({ task: t.task, date: day.date, start: '09:00', end: '10:00' }))))
+        channel = undefined
     })
     await edit(ctx, NOTE, `- [ ] Essay [due ${due}]\n`)
     await settledAt(ctx, 1)

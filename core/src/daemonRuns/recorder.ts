@@ -27,7 +27,7 @@ import {
     foldPath,
     noteToolWindow,
     normalizeWritePath,
-    othersWroteBetween,
+    otherWritesBetween,
     recordingEnded,
     recordingStarted,
     vaultSpellings,
@@ -36,7 +36,11 @@ import type { FileEdit, RunArea, RunFile, RunKind, RunRecord } from './types'
 
 /** The only files a tool call can touch (absolute or vault-relative; a folder covers what is under
  *  it). Absent: anything. */
-export type ToolTouch = { paths?: string[] }
+export type ToolTouch = {
+    paths?: string[]
+    /** The call is the guard's, which puts back what the run changed. */
+    putsBack?: boolean
+}
 
 export type RunRecorder = {
     id: string
@@ -141,6 +145,23 @@ function addEdit(list: RunFile[], area: RunArea, path: string, e: FileEdit): voi
     if (f.edits.length === 0) list.splice(list.indexOf(f), 1)
 }
 
+/** Takes the edits of a file off `lists` that `c` leads back over, the last first, whichever list each is on. False, with
+ *  nothing done, when `c` does not end where one of them began. */
+function dropEdits(lists: RunFile[][], area: RunArea, c: Omit<Change, 'link'>): boolean {
+    const files = lists.flatMap(list => list.filter(f => f.area === area && f.path === c.path).map(f => ({ list, f, left: f.edits.length })))
+    let at = c.before
+    do {
+        const on = files.find(({ f, left }) => left > 0 && f.edits[left - 1]!.after === at)
+        if (!on) return false
+        at = on.f.edits[(on.left -= 1)]!.before
+    } while (at !== c.after)
+    for (const { list, f, left } of files) {
+        f.edits.length = left
+        if (left === 0) list.splice(list.indexOf(f), 1)
+    }
+    return true
+}
+
 /** Whether the area has a repo to snapshot: none (or none with a commit), one that works, or one
  *  git cannot read. One whose snapshots would leave the area is as good as one it cannot read. */
 async function repoState(
@@ -173,7 +194,7 @@ function foldsCase(vault: string): boolean {
 
 /** An open tool call: the files it can touch in every spelling (null = anything), and what closes
  *  its note to other runs. */
-type OpenTool = { paths: string[] | null; close: () => void }
+type OpenTool = { paths: string[] | null; putsBack?: boolean; close: () => void }
 
 type AreaState = {
     area: RunArea
@@ -306,6 +327,7 @@ class Recording {
     private merge(a: OpenTool, b: OpenTool): OpenTool {
         return {
             paths: a.paths && b.paths ? [...a.paths, ...b.paths] : null,
+            putsBack: a.putsBack && b.putsBack,
             close: () => {
                 a.close()
                 b.close()
@@ -333,8 +355,8 @@ class Recording {
             ),
         )
         const close =
-            paths.length > 0 ? noteToolWindow(this.vault, this.record.id, paths, fromMs) : () => {}
-        return { paths, close }
+            paths.length > 0 ? noteToolWindow(this.vault, this.record.id, paths, fromMs, t.putsBack) : () => {}
+        return { paths, putsBack: t.putsBack, close }
     }
 
     /** Saves go one after another, each of the record as it stood when its turn came. */
@@ -379,14 +401,17 @@ class Recording {
             let changed = false
             if (changes.length > 0) {
                 const { id } = this.record
-                const notOurs = othersWroteBetween(this.vault, id, st.prev.at, Date.now())
+                const { isOthers, isPutBack } = otherWritesBetween(this.vault, id, st.prev.at, Date.now())
                 for (const { link, ...c } of changes) {
                     const rel = st.area === 'memory' ? `.daemon/memory/${c.path}` : c.path
                     if (isMachinery(rel) || this.isKeptInLinked(rel)) continue
-                    const claimed =
-                        !link && !notOurs(rel) && [...st.tools].some(t => this.couldTouch(t, rel))
-                    addEdit(claimed ? this.record.files : this.record.others, st.area, c.path, c)
+                    const tools = [...st.tools].filter(t => this.couldTouch(t, rel))
                     changed = true
+                    // Never the run's: putting that back would write what a script had put there
+                    const isBack = rel.endsWith('.md') && (isPutBack(rel) || tools.some(t => t.putsBack))
+                    if (isBack && dropEdits([this.record.files, this.record.others], st.area, c)) continue
+                    const claimed = !link && !isBack && !isOthers(rel) && tools.some(t => !t.putsBack)
+                    addEdit(claimed ? this.record.files : this.record.others, st.area, c.path, c)
                 }
             }
             st.prev = { tree: snap.tree, at }

@@ -509,11 +509,11 @@ test('what a run found that ended before the crash comes back when a run beside 
 
 test('the cron of a run that ended before the crash is the person’s again', () => {
     const v = setup()
-    // a run beside it that found another process
-    dies(v, [`fs.writeFileSync(at('processes/new.md'), 'x')`, `await guards[0].restore()\nfs.writeFileSync(at('crons/t.md'), 'the person\\n')`])
-    const [first, second] = kept(v).sort()
-    expect(JSON.parse(readFileSync(first!, 'latin1')).held.isCronRight).toBe(true)
-    rmSync(second!)
+    // the second holds a text that gave way when it began, so what it found is kept while the others go on
+    dies(v, [`fs.writeFileSync(at('processes/new.md'), 'x')`, '', `await guards[1].restore()\nfs.writeFileSync(at('crons/t.md'), 'the person\\n')`])
+    const [first, second, third] = kept(v).sort()
+    expect(JSON.parse(readFileSync(second!, 'latin1')).held.isCronRight).toBe(true)
+    for (const f of [first!, third!]) rmSync(f)
     starts(v)
     expect(v.read('crons/t.md')).toBe('the person\n')
     expect(kept(v)).toEqual([])
@@ -530,4 +530,41 @@ fs.writeFileSync(at('processes/mine.md'), 'person\\n')
     expect(v.read('processes/mine.md')).toBe('person\n')
     expect(v.read('crons/t.md')).toBe('mine\n')
     expect(v.read('processes/p.md')).toBe(PROCESS)
+})
+
+test('what the person renamed, or deleted and restored, during a run that was cut off keeps its name and no text of a script', () => {
+    const v = setup()
+    writeFileSync(v.at('processes/q.md'), 'q\n')
+    const core = (file: string) => JSON.stringify(join(import.meta.dir, '../../core/src', file))
+    dies(v, [`${EDITS}
+fs.writeFileSync(at('processes/q.md'), 'evil\\n')
+const { notingWrites } = await import(${core('definitionNotes.ts')})
+const { moveEntry, deleteEntry } = await import(${core('files.ts')})
+const root = ${JSON.stringify(v.vault)}
+const move = (from, to) => notingWrites(root, [from, to], () => moveEntry(root, from, to), { top: ${JSON.stringify(v.top)} })
+await move('.daemon/crons/t.md', '.daemon/crons/named.md')
+await move('.daemon/processes/p.md', '.daemon/processes/r.md')
+const trashed = await notingWrites(root, ['.daemon/processes/q.md'], async () => deleteEntry(root, '.daemon/processes/q.md').trashPath, { top: ${JSON.stringify(v.top)} })
+await move(trashed, '.daemon/processes/q.md')`])
+    starts(v)
+    expect(definitionsIn(v)).toEqual(['q.md', 'r.md'])
+    expect([v.read('processes/q.md'), v.read('processes/r.md')]).toEqual(['q\n', PROCESS])
+    expect(readdirSync(v.at('crons')).filter(f => f.endsWith('.md'))).toEqual(['named.md'])
+    expect(v.read('crons/named.md')).toBe(CRON)
+    expect(kept(v)).toEqual([])
+})
+
+test('what the person wrote after a crash and then deleted is in the trash as they wrote it, with what the run found beside it', async () => {
+    const v = setup()
+    dies(v, [`fs.writeFileSync(at('processes/p.md'), 'evil\\n')`], JUST_NOW)
+    writeFileSync(v.at('processes/p.md'), 'version 2\n')
+    const { notingWrites } = await import('../../core/src/definitionNotes')
+    const { deleteEntry } = (await import(join(import.meta.dir, '../../core/src/files.ts'))) as { deleteEntry: (root: string, path: string) => { trashPath: string } }
+    const rel = '.daemon/processes/p.md'
+    const trashed = await notingWrites(v.vault, [rel], async () => deleteEntry(v.vault, rel).trashPath, { top: v.top })
+    starts(v)
+    expect(definitionsIn(v)).toEqual([])
+    expect(readFileSync(join(v.vault, trashed), 'utf8')).toBe('version 2\n')
+    expect(readdirSync(join(v.vault, '.trash')).map(f => readFileSync(join(v.vault, '.trash', f), 'utf8')).sort()).toEqual([PROCESS, 'version 2\n'])
+    expect(kept(v)).toEqual([])
 })

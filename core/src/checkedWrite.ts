@@ -7,7 +7,7 @@ import { closeSync, constants, fchmodSync, fstatSync, ftruncateSync, lstatSync, 
 import { basename, dirname } from 'node:path'
 import { createError } from './error'
 import { makeHeld, refuseFileInTheWay, refuseLinkToNothing } from './heldFolder'
-import { checkedLanding, madeHere, movedMeanwhile, mustBeNewAt, namesInVaults, type CheckOptions } from './outsideWrite'
+import { checkedLanding, madeHere, movedMeanwhile, mustBeNewAt, namesInVaults, tellWrite, type CheckOptions } from './outsideWrite'
 import { isSamePlace } from './samePlace'
 import { SETTLED_MS, standIn } from './standIn'
 import { renameWithRetrySync, sleepSync, tmpPath } from './tmpFile'
@@ -26,7 +26,10 @@ export const takenMeanwhile = (name: string) => createError('EEXIST', `refused: 
  *  script has put there since. */
 export function atChecked<T>(abs: string, check: CheckOptions, work: (at: string, stands: boolean) => T): T {
     const landing = checkedLanding(abs, check)
-    if (landing === null) return work(abs, false)
+    if (landing === null) {
+        tellWrite(abs)
+        return work(abs, false)
+    }
     const name = basename(landing)
     const done = standIn(dirname(landing), real => {
         if (!isSamePlace(real, dirname(landing))) return undefined

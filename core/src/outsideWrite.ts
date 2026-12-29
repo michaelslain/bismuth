@@ -465,6 +465,20 @@ export type CheckOptions = {
  *  said yes. Nothing in a process that works for the person. */
 export function checkOutsideWrite(abs: string | string[], opts: CheckOptions = {}): void {
     if (guard) judge([abs].flat(), opts)
+    else tellWrite(...[abs].flat())
+}
+
+let told: ((paths: string[]) => void) | undefined
+
+/** From here on, has `tell` hear of the paths that this process is about to write, rename or delete, absolute ones. Only for
+ *  one that works for the person: an agent's is checked instead. Undefined for nobody. */
+export function tellOwnWrites(tell: ((paths: string[]) => void) | undefined): void {
+    told = tell
+}
+
+/** The person's process is about to write `paths`. Every writer of the vault says so, here or by {@link checkOutsideWrite}. */
+export function tellWrite(...paths: string[]): void {
+    if (!guard && told) told(paths.map(p => resolve(p)))
 }
 
 /** {@link checkOutsideWrite} for the write that comes next, with where it lands, which the writer goes by

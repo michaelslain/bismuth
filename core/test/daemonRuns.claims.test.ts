@@ -31,8 +31,10 @@ import { gitRaw, readBlob, readRun } from '../src/daemonRuns/store'
 import {
     beginLongUserWrite,
     beginUserWrite,
+    notePutBack,
     noteToolWindow,
     noteUserWrite,
+    openUserWrites,
     normalizeWritePath,
     othersWroteBetween,
     recordingActive,
@@ -44,6 +46,7 @@ import {
     writtenCovers,
 } from '../src/daemonRuns/userWrites'
 import { tmpPath } from '../src/atomicWrite'
+import { bismuthHome, vaultCacheKey } from '../src/bismuthHome'
 import type { RunRecord } from '../src/daemonRuns/types'
 import { useSpawnBudget } from './spawnBudget'
 
@@ -52,6 +55,9 @@ const notesLeft = (vault: string) => {
     const dir = join(vault, '.daemon', 'state')
     return existsSync(dir) ? readdirSync(dir).filter(n => n.startsWith('user-writes')) : []
 }
+
+/** The marker of a run on this computer. */
+const keptMarker = (vault: string, id: string) => bismuthHome('user-writes', vaultCacheKey(realpathSync(vault)), 'recording', id)
 
 afterEach(restoreGit)
 
@@ -381,7 +387,7 @@ test('a marker counts while the process that wrote it lives, even past a night a
     utimesSync(marker, night, night)
     expect(recordingActive(vault, 'r1')).toBe(true)
     const gone = Bun.spawnSync(['true']).pid
-    writeFileSync(marker, `${Date.now()} ${gone}`)
+    for (const at of [marker, keptMarker(vault, 'r1')]) writeFileSync(at, `${Date.now()} ${gone}`)
     expect(recordingActive(vault, 'r1')).toBe(false)
     expect(beginUserWrite(vault, ['a.md'])).toBeUndefined()
 })
@@ -662,4 +668,141 @@ test('with notes gone, shorter or without their run, any change may be the perso
         expect(isTheirs(), how).toBe(true)
         recordingEnded(vault, 'run')
     }
+})
+
+test('a marker that was away for a while leaves no save unnoted, and any change may be the person\'s from then on', () => {
+    const vault = tempDir('bismuth-claims-')
+    recordingStarted(vault, 'run')
+    const isTheirs = (path: string) => othersWroteBetween(vault, 'run', 0, Date.now())(path)
+    const marker = join(vault, '.daemon/state/recording/run')
+    renameSync(marker, join(vault, 'aside'))
+    // the one on this computer still says that a run is recorded
+    noteUserWrite(vault, ['a.md'])
+    expect([...userWritesBetween(vault, 0, Date.now())]).toContain('a.md')
+    const text = readFileSync(join(vault, 'aside'), 'utf8')
+    writeFileSync(marker, text)
+    expect(isTheirs('a.md')).toBe(true)
+    // another file than the one the run began with
+    expect(isTheirs('other.md')).toBe(true)
+    renameSync(join(vault, 'aside'), marker)
+    expect(isTheirs('other.md')).toBe(true)
+    recordingEnded(vault, 'run')
+    expect(recordingActive(vault, 'run')).toBe(false)
+    expect(existsSync(keptMarker(vault, 'run'))).toBe(false)
+    expect(beginUserWrite(vault, ['a.md'])).toBeUndefined()
+})
+
+test('what one run puts back mid-way is listed nowhere, in that run and in one beside it', async () => {
+    const vault = await vaultWith({ '.daemon/processes/p.md': 'p\n', 'n.md': 'n\n' })
+    const p = join(vault, '.daemon/processes/p.md')
+    const [a, b] = [await start(vault), await start(vault, 'y')]
+    for (const r of [a, b]) await r.toolStarted('sh', {})
+    writeFileSync(p, 'evil\n')
+    put(vault, 'n.md', 'by a run\n')
+    // a tool that ends in between has the change seen
+    for (const r of [a, b]) {
+        await r.toolStarted('other', { paths: ['x.md'] })
+        await r.toolFinished('other')
+    }
+    writeFileSync(p, 'p\n')
+    notePutBack(vault, ['.daemon/processes'])
+    for (const r of [a, b]) {
+        await r.toolFinished('sh')
+        await r.finish()
+        const { files, others } = await recordOf(vault, r.id)
+        expect([names(files), names(others)]).toEqual([['n.md'], []])
+    }
+})
+
+test('what the person saves where something was put back is still theirs', async () => {
+    const vault = await vaultWith({ '.daemon/processes/p.md': 'p\n' })
+    const p = join(vault, '.daemon/processes/p.md')
+    const run = await start(vault)
+    await run.toolStarted('sh', {})
+    writeFileSync(p, 'evil\n')
+    await run.toolStarted('other', { paths: ['x.md'] })
+    writeFileSync(p, 'p\n')
+    notePutBack(vault, ['.daemon/processes'])
+    await saved(vault, ['.daemon/processes/p.md'], () => writeFileSync(p, 'mine\n'))
+    await run.toolFinished('sh')
+    await run.finish()
+    const { files, others } = await recordOf(vault, run.id)
+    expect(names(others)).toEqual(['.daemon/processes/p.md'])
+    expect(files.flatMap(f => f.edits).every(e => e.after !== others[0]!.edits.at(-1)!.after)).toBe(true)
+})
+
+test('writes that are open when a run begins, and those after it, are noted until they end', () => {
+    const vault = tempDir('bismuth-claims-')
+    const writes = openUserWrites(vault)
+    writes.add(['before.md'])
+    expect(existsSync(join(vault, '.daemon'))).toBe(false)
+    recordingStarted(vault, 'run')
+    writes.add(['after.md'])
+    const noted = (at = Date.now()) => [...userWritesBetween(vault, at, at)].sort()
+    expect(noted()).toEqual(['after.md', 'before.md'])
+    writes.end()
+    writes.end()
+    expect(noted(Date.now() + 1000)).toEqual([])
+    recordingEnded(vault, 'run')
+    expect(notesLeft(vault)).toEqual([])
+})
+
+test('a definition put back over and over is listed nowhere, and what else a run did in that folder is its own', async () => {
+    const vault = await vaultWith({ '.daemon/processes/p.md': 'p\n', '.daemon/processes/start.sh': 'sh\n' })
+    const at = (name: string) => join(vault, '.daemon/processes', name)
+    const run = await start(vault)
+    const look = async () => {
+        await run.toolStarted('other', { paths: ['x.md'] })
+        await run.toolFinished('other')
+    }
+    const putBack = () => {
+        writeFileSync(at('p.md'), 'p\n')
+        notePutBack(vault, ['.daemon/processes'])
+    }
+    await run.toolStarted('sh', {})
+    writeFileSync(at('p.md'), 'evil\n')
+    await look()
+    putBack()
+    // written again before anybody looks
+    writeFileSync(at('p.md'), 'evil 2\n')
+    writeFileSync(at('start.sh'), 'by the run\n')
+    await run.toolFinished('sh')
+    await run.toolStarted('guard', { paths: ['.daemon/processes'], putsBack: true })
+    writeFileSync(at('p.md'), 'p\n')
+    await run.toolFinished('guard')
+    await run.finish()
+    const { files, others } = await recordOf(vault, run.id)
+    expect([names(files), names(others)]).toEqual([['.daemon/processes/start.sh'], []])
+})
+
+test('a note whose process was killed ends with it', async () => {
+    const vault = tempDir('bismuth-claims-')
+    recordingStarted(vault, 'run')
+    const script = `const { openUserWrites } = await import(${JSON.stringify(join(import.meta.dir, '../src/daemonRuns/userWrites.ts'))})
+openUserWrites(${JSON.stringify(vault)}).add(['a.md'])
+process.kill(process.pid, 'SIGKILL')`
+    const file = join(tempDir('bismuth-claims-'), 'killed.ts')
+    writeFileSync(file, script)
+    const from = Date.now()
+    expect(Bun.spawnSync([process.execPath, file]).signalCode).toBe('SIGKILL')
+    const isTheirs = (from: number) => othersWroteBetween(vault, 'run', from, Date.now())('a.md')
+    // the first look since still counts it
+    expect(isTheirs(from)).toBe(true)
+    await Bun.sleep(5)
+    expect(isTheirs(Date.now())).toBe(false)
+    expect(isTheirs(from)).toBe(true)
+    recordingEnded(vault, 'run')
+})
+
+test.skipIf(process.platform === 'win32')('a marker on this computer that was moved and put back is another one', async () => {
+    const vault = tempDir('bismuth-claims-')
+    recordingStarted(vault, 'run')
+    const isTheirs = () => othersWroteBetween(vault, 'run', 0, Date.now())('other.md')
+    expect(isTheirs()).toBe(false)
+    await Bun.sleep(20)
+    const [marker, aside] = [keptMarker(vault, 'run'), join(vault, 'aside')]
+    renameSync(marker, aside)
+    renameSync(aside, marker)
+    expect(isTheirs()).toBe(true)
+    recordingEnded(vault, 'run')
 })

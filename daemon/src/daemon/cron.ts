@@ -1356,6 +1356,15 @@ async function startJob(
     await markRunning(ctx, job.name, listedAt)
     onListed(listedAt)
     const startDetail = cronStartDetail(opts.reason, job, opts.changedPaths)
+    // Seeded before the run, so a page the run files is new to the announcer however it got there.
+    await seedPageNotices(ctx)
+
+    // Only the running cron's own definition is held, not its siblings, which the person may edit
+    // while this one runs. Process definitions are rarely edited, so all of them are.
+    const ownCronFile = join(ctx.cronsDir, `${job.file}.md`)
+    const guarded = { vault: ctx.root, cronFile: ownCronFile, processesDir: ctx.processesDir, tag }
+    // Before the recording: what it puts back of a run that goes on is no change of this one's.
+    const guard = await guardDefinitions(guarded)
     // Recording starts before the `started` event so the event can name the run. A skipped run
     // returned above and records nothing.
     const run = await beginRun(
@@ -1372,14 +1381,6 @@ async function startJob(
     })
     console.log(`${tag} started (${startDetail})`)
 
-    // Seeded before the run, so a page the run files is new to the announcer however it got there.
-    await seedPageNotices(ctx)
-
-    // Only the running cron's own definition is held, not its siblings, which the person may edit
-    // while this one runs. Process definitions are rarely edited, so all of them are.
-    const ownCronFile = join(ctx.cronsDir, `${job.file}.md`)
-    const guarded = { vault: ctx.root, cronFile: ownCronFile, processesDir: ctx.processesDir, tag }
-    const guard = await guardDefinitions(guarded)
     const watch = cronSeams.watchSession(ctx.root)
     // The recorder sees what the guard puts back as a tool call of the run's own, so it cancels the
     // edits it undoes and the files it restored are not listed. Opened lazily: a run that touched
@@ -1390,6 +1391,7 @@ async function startJob(
         guardOpen = true
         await run.recorder?.toolStarted('guard', {
             paths: [ownCronFile, ctx.processesDir],
+            putsBack: true,
         })
     }
     const restoreGuards = async () => {

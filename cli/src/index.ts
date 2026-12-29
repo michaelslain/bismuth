@@ -7,6 +7,7 @@ import { namedFileInTheWay } from '../../core/src/heldFolder'
 import { registry, resolveCommand } from './registry'
 import { guardLinkedWrites } from '../../core/src/linkedWrite'
 import { guardOutsideWrites } from '../../core/src/outsideWrite'
+import { noteOwnWrites } from './ownWrites'
 import { argsToRun, runAsking, thisCommand } from './outsideWrite'
 import { cliGateChannel, gateCliInvocation, agentWriteRoots } from '../../core/src/visibilityCliGate'
 
@@ -139,6 +140,9 @@ const agent = cliGateChannel()
 if (agent) {
     guardLinkedWrites(agent, { oneCommand: cmdKey !== 'serve' })
     guardOutsideWrites(agentWriteRoots(argv), () => thisCommand(argv))
+} else if (cmdKey !== 'serve') {
+    // the server that `serve` runs writes for agents too, and notes what is the person's itself
+    noteOwnWrites(argv)
 }
 
 try {

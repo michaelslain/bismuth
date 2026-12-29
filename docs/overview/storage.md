@@ -133,7 +133,7 @@ The `BISMUTH_HOME` environment variable puts the home in another folder, and [in
 | `tmp/` | Pasted files staged for chat | Yes; entries older than 24 hours are pruned at boot |
 | `outside-writes.json` | Where you let agents [write outside a vault](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault), per vault, whether you turned on [`agents.fullAuto`](../settings/reference.md#agents) there, and the questions that wait (mode `0600`) | Yes; agents ask again |
 | `moves/` | What recent moves and renames changed in the notes that link to them, one file per vault (mode `0600`), so that [moving back](../vault/wikilinks-tags.md#what-happens-to-links-when-a-note-moves-or-is-renamed) restores those links | Yes; a move back then follows links like any move |
-| `user-writes/` | What you saved while a daemon run was being [recorded](../daemon/run-changes.md#recording), one folder per vault (mode `0700`), deleted when the last run ends | Yes while no run is going |
+| `user-writes/` | Which runs are being [recorded](../daemon/run-changes.md#recording) and what you saved meanwhile, one folder per vault (mode `0700`), deleted when the last run ends | Yes while no run is going |
 | `trusted-commands.json` | Approved `run:` status-bar commands per vault | Yes; each command asks for approval again |
 | `models/`, `cache/recall/` | The embedding, relevance and speech models and the memory vectors for recall | Yes; they download or recompute |
 | `cache/pdf-text/` | The text read from each vault PDF, one file per PDF in a folder per vault, so semantic search does not read every PDF again at boot | Yes; PDFs are read again |

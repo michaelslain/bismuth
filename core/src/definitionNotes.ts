@@ -5,7 +5,7 @@
 // script of that run could add a note of its own.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash, randomUUID } from 'node:crypto'
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync } from 'node:fs'
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { writeFileAtomicSync } from './atomicWrite'
 import { bismuthHome } from './bismuthHome'
@@ -21,8 +21,11 @@ export type SetKey = { key: string; value?: unknown }
  *  counts only where that was theirs too, since a script may have changed the rest. Of a text that was not, the settings in
  *  `keys` still count, which are all that they changed then. With `movedFrom`, vault-relative, they gave the process that
  *  had this path a new name, and it was made of what that one held: of a text that was not theirs only the name counts.
- *  `isMovedAway`: it did not go, but has another name. */
-export type DefinitionChange = { id: string; at: number; text: string | null; from?: string[]; keys?: SetKey[]; movedFrom?: string; isMovedAway?: boolean }
+ *  `takenFrom` says the same of a cron, and of either one that came from outside its folder, such as the trash; a daemon of an
+ *  earlier version knows nothing of it and takes the text for theirs. `fileAt`: when the file in the trash was last changed or
+ *  moved, by the disk. `link`: what was moved is a link, which holds this. `isMovedAway`: it did not go, but is at `movedTo`,
+ *  vault-relative, which may be in the trash, and `left` is the hash of what it held then. */
+export type DefinitionChange = { id: string; at: number; text: string | null; from?: string[]; keys?: SetKey[]; movedFrom?: string; takenFrom?: string; fileAt?: number; link?: string; isMovedAway?: boolean; movedTo?: string; left?: string }
 
 /** `path` is vault-relative. The changes are in the order they were made, from the last that says what the whole file is. */
 export type DefinitionNote = { path: string; changes: DefinitionChange[] }
@@ -33,7 +36,12 @@ const KEPT = 50
 const KEPT_FROM = 500
 
 const DEFINITION = /^\.daemon\/(crons|processes)\/[^/]+\.md$/
+/** Whether `path`, vault-relative, is in the trash. */
+export const isTrashed = (path: string): boolean => path.startsWith('.trash/')
 const PROCESS = /^\.daemon\/processes\/[^/]+\.md$/
+
+/** What tells that the definition `to` was at `from`. */
+const originOf = (from: string, to: string): Pick<DefinitionChange, 'movedFrom' | 'takenFrom'> => (PROCESS.test(from) && PROCESS.test(to) ? { movedFrom: from } : { takenFrom: from })
 
 /** `given`, vault-relative, by the name that the daemon knows a definition by: a `.daemon`, or a folder in it, that is a link
  *  to a folder of the vault has its files by another path too. Undefined for any other file, and for one behind a link: a
@@ -87,7 +95,7 @@ let lastAt = 0
 /** The time of now, and always a later one than the last: what is noted within a millisecond keeps its order. */
 const nextAt = (): number => (lastAt = Math.max(Date.now(), lastAt + 0.001))
 
-const isOfMove = (c: DefinitionChange) => c.movedFrom !== undefined || c.isMovedAway === true
+const isOfMove = (c: DefinitionChange) => c.movedFrom !== undefined || c.takenFrom !== undefined || c.isMovedAway === true
 
 /** `before` and then `next`. A whole text stands for all before it, but for those up to the last move: the changes
  *  of the other name rest on them, and what had this name before the move is known by that. */
@@ -147,12 +155,16 @@ export function noteDefinitions(vault: string, paths: readonly string[], top?: s
         )
 }
 
+/** What is moved: a file with this text, or a link that holds this. */
+type Moved = ({ text: string } | { link: string }) & { fileAt?: number }
+
 type OnWrite = {
     wrote: (was: string | null | undefined, text: string) => void
     /** It got this name, and was at `from`, an absolute path, before. */
-    cameFrom: (from: string, text: string) => void
-    wentAway: () => void
-    /** It was moved to or from here, and is no plain file: whose it is cannot be told, now or later. */
+    cameFrom: (from: string, what: Moved) => void
+    /** It is at `to`, an absolute path, now, and held `text`. */
+    wentAway: (to: string, text?: string) => void
+    /** It was moved to or from here, and is neither a plain file nor a link: whose it is cannot be told, now or later. */
     isUnknown: () => void
 }
 
@@ -176,15 +188,35 @@ export function writingDefinition(path: string): (text: string) => void {
     return text => on.wrote(was, asBytes(text))
 }
 
+const linkAt = (path: string): string | undefined => {
+    try {
+        return lstatSync(path).isSymbolicLink() ? readlinkSync(path) : undefined
+    } catch {
+        return undefined
+    }
+}
+
+/** A script can set every other time of a file. */
+const changedAt = (path: string): number | undefined => {
+    try {
+        return lstatSync(path).ctimeMs
+    } catch {
+        return undefined
+    }
+}
+
 /** To be called right before the file at the absolute `from` gets the name `to`, and what it returns right after: a move is
  *  over only once the links to the file have followed, and a cron run can end before that. */
 export function movingDefinition(from: string, to: string): () => void {
     const [there, here] = [from, to].map(p => watched.getStore()?.get(p))
-    const text = there || here ? look(from) : undefined
+    if (!there && !here) return () => {}
+    const text = look(from)
+    const link = typeof text === 'string' ? undefined : linkAt(from)
+    const fileAt = changedAt(from)
     return () => {
-        if (typeof text !== 'string') return [there, here].forEach(on => on?.isUnknown())
-        here?.cameFrom(from, text)
-        there?.wentAway()
+        if (typeof text !== 'string' && link === undefined) return [there, here].forEach(on => on?.isUnknown())
+        here?.cameFrom(from, { ...(link === undefined ? { text: text as string } : { link }), fileAt })
+        there?.wentAway(to, text ?? undefined)
     }
 }
 
@@ -204,6 +236,7 @@ export async function notingWrites<T>(vault: string, paths: readonly string[], r
     // count as a new file
     const names = new Map(paths.map(p => [resolve(vault, p), definitionPath(vault, p)]))
     const nameOf = (path: string) => names.get(resolve(vault, path)) ?? definitionPath(vault, path) ?? path
+    const nameAt = (full: string) => nameOf(toPosix(relative(resolve(vault), full)))
     if (all.length === 0) return run()
     const add = (path: string, before: string | null, text: string | null) =>
         note(vault, nameOf(path), () => ({ text, ...(text !== null && { from: [textHash(before)], ...(keysOf && { keys: keysOf(path) }) }) }), top)
@@ -215,17 +248,17 @@ export async function notingWrites<T>(vault: string, paths: readonly string[], r
             // what is no plain file, such as a link, is not told from one that is not there
             if (was !== undefined) add(path, was, text)
         },
-        cameFrom: (from, text) => {
+        cameFrom: (from, what) => {
             written.add(path)
-            const [movedFrom, movedTo] = [nameOf(toPosix(relative(resolve(vault), from))), nameOf(path)]
-            // `none` is for a daemon of an earlier version, which takes it for a new file.
-            // A file from anywhere else was the person's to begin with, and a run holds no cron but its own
-            if (PROCESS.test(movedFrom) && PROCESS.test(movedTo)) note(vault, movedTo, () => ({ text, from: [textHash(text), 'none'], movedFrom }), top)
-            else add(path, null, text)
+            const to = nameOf(path)
+            const name = nameAt(from)
+            const origin = { ...originOf(name, to), ...(isTrashed(name) && { fileAt: what.fileAt }) }
+            // `none` is for a daemon of an earlier version, which takes it for a new file
+            note(vault, to, () => ('text' in what ? { text: what.text, from: [textHash(what.text), 'none'], ...origin } : { text: null, link: what.link, ...origin }), top)
         },
-        wentAway: () => {
+        wentAway: (to, text) => {
             written.add(path)
-            note(vault, nameOf(path), () => ({ text: null, isMovedAway: true }), top)
+            note(vault, nameOf(path), () => ({ text: null, isMovedAway: true, movedTo: nameAt(to), ...(text !== undefined && { left: textHash(text) }) }), top)
         },
         isUnknown: () => void written.add(path),
     })

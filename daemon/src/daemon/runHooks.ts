@@ -23,6 +23,7 @@ import type { RunKind } from '../../../core/src/daemonRuns/types.ts'
 import { logActivity } from '../lib/activityLog'
 import type { VaultContext } from '../lib/config.ts'
 import { isOwnFolder } from '../lib/ownFolder.ts'
+import { putBackProcesses } from './leftovers.ts'
 
 export type HooksForQuery = NonNullable<SdkOptions['hooks']>
 
@@ -277,6 +278,8 @@ export async function trackedSession<R>(
     session: (recorder: RunRecorder | undefined) => Promise<R>,
     start: RunStarter = startRunRecorder,
 ): Promise<R> {
+    // what a run that goes on did to a process is put back during this one, which would then list it as a change
+    putBackProcesses(ctx.root)
     const run = await beginRun(ctx, opts, start)
     const startedAt = Date.now()
     await logActivity(ctx, {

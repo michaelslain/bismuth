@@ -14,6 +14,7 @@
 //
 // Each line goes to this computer's own folder too, `~/.bismuth/user-writes/<vault>/`, made while a run is recorded. The
 // two are read apart, so that a line in the vault that says something else of a save changes nothing of what is there.
+// It holds a marker for each run as well, and a save is noted while either marker is there.
 //
 // A note covers a time RANGE, from just before the write starts to just after it ends, because a
 // snapshot can land anywhere inside a save; the recorder asks which paths were being written in the
@@ -89,6 +90,9 @@ function dropNotes(): void {
 }
 
 const recDir = (vault: string) => join(stateDir(vault), RECORDING)
+/** The markers on this computer, beside the notes at {@link keptDir}. */
+const keptRecDir = (vault: string) => join(keptDir(vault), RECORDING)
+const markersOf = (vault: string, id: string) => [recDir(vault), keptRecDir(vault)].map(dir => join(dir, id))
 
 /** `a//b/`, `./a`, `x/../a` and `/a` all read as `a`; `''` and `.` are the vault root. Accents are
  *  composed, the form git reports. */
@@ -197,10 +201,12 @@ export function writtenCovers(written: ReadonlySet<string>, path: string): boole
  *  two paths. */
 const keptDir = (vault: string) => bismuthHome('user-writes', vaultCacheKey(realOf(resolve(vault))))
 
-/** Makes {@link keptDir}, for this person alone. Where it cannot be made, the notes in the vault are all there is. */
-function makeKept(kept: string): void {
+/** Makes {@link keptDir} with the marker `id`, for this person alone. Where it cannot be made, what is in the vault is all
+ *  there is. */
+function makeKept(kept: string, id: string, marker: string): void {
     try {
-        mkdirSync(kept, { recursive: true, mode: 0o700 })
+        mkdirSync(join(kept, RECORDING), { recursive: true, mode: 0o700 })
+        writeFileSync(join(kept, RECORDING, id), marker, { mode: 0o600 })
     } catch (e) {
         console.error(`[daemon-runs] ${kept}: ${e instanceof Error ? e.message : String(e)}`)
     }
@@ -220,6 +226,7 @@ export function recordingStarted(vault: string, id: string): void {
     const refuse = (dir: string) => new Error(`${dir} leads out of the vault`)
     if (!isDaemonFolder(vault, stateDir(vault))) throw refuse(stateDir(vault))
     const kept = keptDir(vault)
+    const marker = `${Date.now()} ${process.pid}`
     for (let attempt = 0; attempt < 2; attempt++) {
         try {
             mkdirSync(stateDir(vault), { recursive: true })
@@ -227,13 +234,13 @@ export function recordingStarted(vault: string, id: string): void {
                 // Old notes go before the marker does: once it exists, a write may be noted at any moment.
                 if (!hasMarkers(RECORDING)) {
                     dropNotes()
-                    dropKept(kept)
+                    if (!holdsMarker(join(kept, RECORDING))) dropKept(kept)
                 }
-                makeKept(kept)
+                makeKept(kept, id, marker)
                 mkdirSync(RECORDING, { recursive: true })
                 return inDaemonFolder(vault, RECORDING, () => {
                     rmSync(id, { force: true })
-                    writeFileSync(id, `${Date.now()} ${process.pid}`, { flag: 'wx' })
+                    writeFileSync(id, marker, { flag: 'wx' })
                 })
             })
             if (!made?.result) throw refuse(recDir(vault))
@@ -243,6 +250,7 @@ export function recordingStarted(vault: string, id: string): void {
             if (attempt === 1) throw e
         }
     }
+    markers.set(runKey(vault, id), markerIds(vault, id))
     // the files are there and measured before the run does anything, so one that goes missing later shows
     append(vault, { started: id }, id)
     if (!noteLines(vault, id)) seen.set(runKey(vault, id), null)
@@ -253,6 +261,7 @@ export function recordingEnded(vault: string, id: string): void {
     // one that began there is taken away whatever the rules say by now: left behind, it would have each save noted there
     const isThere = isMarker(join(recDir(vault), id))
     seen.delete(runKey(vault, id))
+    markers.delete(runKey(vault, id))
     inDaemonFolder(vault, recDir(vault), () => rmSync(id, { force: true }), () => isThere)
     const clear = () => {
         try {
@@ -263,7 +272,8 @@ export function recordingEnded(vault: string, id: string): void {
         }
     }
     inDaemonFolder(vault, stateDir(vault), clear, () => isThere)
-    if (!holdsMarker(recDir(vault))) dropKept(keptDir(vault))
+    rmSync(join(keptRecDir(vault), id), { force: true })
+    if (!holdsMarker(recDir(vault)) && !holdsMarker(keptRecDir(vault))) dropKept(keptDir(vault))
 }
 
 /** Forget every recording and every note: the daemon calls it when it starts, since a run that was
@@ -322,10 +332,13 @@ function hasMarkers(dir: string): boolean {
     }
 }
 
-/** Whether the run `id` is recording now: its marker exists and the process that wrote it lives. */
-export function recordingActive(vault: string, id: string): boolean {
+/** Whether the run `id` is recording now: a marker of it exists and the process that wrote that lives. */
+export const recordingActive = (vault: string, id: string): boolean => markersOf(vault, id).some(isLive)
+
+function isLive(marker: string): boolean {
+    // a pipe in its place is never read
+    if (!isMarker(marker)) return false
     try {
-        const marker = join(recDir(vault), id)
         const age = Date.now() - statSync(marker).mtimeMs
         const pid = Number(readFileSync(marker, 'utf8').split(' ')[1])
         if (!Number.isInteger(pid) || pid <= 0) return age < STALE_MS
@@ -337,16 +350,15 @@ export function recordingActive(vault: string, id: string): boolean {
 
 /** Some run is recording. Drops the markers of dead recorders on the way. */
 function anyRecording(vault: string): boolean {
-    const dir = recDir(vault)
-    let names: string[]
-    try {
-        names = readdirSync(dir)
-    } catch {
-        return false
-    }
+    const names = [recDir(vault), keptRecDir(vault)].flatMap(dir => {
+        try {
+            return readdirSync(dir).filter(name => isMarker(join(dir, name)))
+        } catch {
+            return []
+        }
+    })
     let live = false
-    for (const name of names) {
-        if (!isMarker(join(dir, name))) continue
+    for (const name of new Set(names)) {
         if (recordingActive(vault, name)) live = true
         else recordingEnded(vault, name)
     }
@@ -384,16 +396,20 @@ function append(vault: string, o: object, run?: string): void {
     }
 }
 
-/** Which notes file of this process is there now, or null. The last run out removes it, and the next one starts
- *  another. */
-function notesFile(vault: string, name = WRITES): string | null {
+/** Tells the file at `path` from another one at the same place later; null where there is none. With `isStill`, from itself
+ *  after a move too. */
+function identityOf(path: string, isStill = false): string | null {
     try {
-        const st = statSync(join(stateDir(vault), name))
-        return `${st.ino}:${st.birthtimeMs}`
+        const st = statSync(path)
+        return `${st.ino}:${st.birthtimeMs}${isStill ? `:${st.ctimeMs}` : ''}`
     } catch {
         return null
     }
 }
+
+/** Which notes files of this process are there now. The last run out removes them, and the next one starts others. A daemon
+ *  of an earlier version then drops the shared file alone. */
+const notesFiles = (vault: string) => [join(stateDir(vault), WRITES), join(stateDir(vault), SHARED_WRITES), join(keptDir(vault), WRITES)].map(path => identityOf(path))
 
 /** `paths` in every spelling; `['']` (anything) when there are none or one of them is not a path. */
 function notedPaths(vault: string, paths: readonly unknown[]): string[] {
@@ -413,34 +429,65 @@ function notedPaths(vault: string, paths: readonly unknown[]): string[] {
  * `beginLongUserWrite`, which also sees a run that starts in the middle of it.
  */
 export function beginUserWrite(vault: string, paths: string[]): (() => void) | undefined {
-    if (!existsSync(recDir(vault)) || !anyRecording(vault)) return undefined
-    const n = noteId()
-    const b = Date.now()
-    const p = notedPaths(vault, paths)
-    let file: string | null = null
-    let shared: string | null = null
-    // The note is written again when the runs that were listening ended and another one started. A daemon of an earlier
-    // version then drops the shared file alone.
-    const put = () => {
-        if (file !== null && file === notesFile(vault) && shared === notesFile(vault, SHARED_WRITES)) return
-        if (file !== null && !anyRecording(vault)) return
-        append(vault, { n, b, p })
-        file = notesFile(vault)
-        shared = notesFile(vault, SHARED_WRITES)
+    if (!isListening(vault)) return undefined
+    const writes = openUserWrites(vault)
+    writes.add(paths)
+    return writes.end
+}
+
+const isListening = (vault: string) => (existsSync(recDir(vault)) || existsSync(keptRecDir(vault))) && anyRecording(vault)
+
+export type OpenWrites = {
+    /** The person is about to write `paths` too (as in {@link beginUserWrite}). */
+    add: (paths: string[]) => void
+    /** All of them are over. */
+    end: () => void
+}
+
+/** Notes of writes that come one after another and end together, of any number: those of one command. A run that starts in
+ *  the middle is told of all that came before. */
+export function openUserWrites(vault: string): OpenWrites {
+    const notes: { n: string; b: number; p: string[] }[] = []
+    /** The files that the notes are in. */
+    let files: (string | null)[] = []
+    const isThere = () => {
+        const now = notesFiles(vault)
+        return files.some(f => f !== null) && files.every((f, i) => f === now[i])
     }
-    put()
+    // The notes are written again when the runs that were listening ended and another one started
+    const put = (added?: (typeof notes)[number]) => {
+        if (isThere()) return added && append(vault, added)
+        if (!isListening(vault)) return
+        for (const note of notes) append(vault, note)
+        files = notesFiles(vault)
+    }
     const watch = setInterval(put, WATCH_MS)
     watch.unref?.()
     let ended = false
-    return () => {
-        if (ended) return
-        ended = true
-        clearInterval(watch)
-        put()
-        if (file !== null && file === notesFile(vault)) append(vault, { n, e: Date.now() })
+    return {
+        add: paths => {
+            const note = { n: noteId(), b: Date.now(), p: notedPaths(vault, paths) }
+            notes.push(note)
+            put(note)
+        },
+        end: () => {
+            if (ended) return
+            ended = true
+            clearInterval(watch)
+            put()
+            const now = notesFiles(vault)
+            if (files.some((f, i) => f !== null && f === now[i])) for (const { n } of notes) append(vault, { n, e: Date.now() })
+        },
     }
 }
 
+/** The guard of a run that goes on put `paths` back as the run found them. Nobody else changed them, but it is no change of
+ *  the run's either. */
+export function notePutBack(vault: string, paths: string[]): void {
+    if (!isListening(vault)) return
+    const now = Date.now()
+    append(vault, { n: noteId(), b: now, e: now, p: notedPaths(vault, paths), g: true })
+}
 /** Keep a write of any length noted: `begin` (a `beginUserWrite`) is asked at once, again while no
  *  run is recording, and once more at the end. Call the result when the write is over. */
 export function watchUserWrite(begin: () => (() => void) | undefined): () => void {
@@ -467,15 +514,16 @@ export function beginLongUserWrite(vault: string, paths: string[]): () => void {
 }
 
 /** The run `run` has a tool call open that writes exactly `paths` (normalized spellings), since
- *  `fromMs`. Returns the function to call once the call is over. */
+ *  `fromMs`. `putsBack`: it puts back what the run changed. Returns the function to call once the call is over. */
 export function noteToolWindow(
     vault: string,
     run: string,
     paths: string[],
     fromMs: number = Date.now(),
+    putsBack = false,
 ): () => void {
     const n = noteId()
-    append(vault, { n, b: fromMs, p: paths, r: run }, run)
+    append(vault, { n, b: fromMs, p: paths, r: run, ...(putsBack && { g: true }) }, run)
     let ended = false
     return () => {
         if (ended) return
@@ -489,7 +537,8 @@ export function noteUserWrite(vault: string, paths: string[]): void {
     beginUserWrite(vault, paths)?.()
 }
 
-type Note = { b: number; e: number; p: string[]; r?: string }
+/** `g`: what was changed is put back there. */
+type Note = { b: number; e: number; p: string[]; r?: string; g?: boolean }
 
 const isGone = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT'
 
@@ -545,6 +594,19 @@ function isWritable(path: string): boolean {
 /** What each notes file, by its path, held when a run this process records last looked; null once one was gone, or began with something
  *  else, which only a script of the run makes it while the run goes on. */
 const seen = new Map<string, Map<string, string> | null>()
+/** Which files the markers of each run that this process records were when it began. */
+const markers = new Map<string, (string | null)[]>()
+
+/** What syncs a vault can touch the marker there. */
+const markerIds = (vault: string, id: string) => markersOf(vault, id).map((path, i) => identityOf(path, i === 1))
+
+/** Whether the run `id` has the markers it began with. One that was gone for a while was not there for a save to see. */
+const hasOwnMarkers = (vault: string, id: string): boolean => {
+    const now = markerIds(vault, id)
+    // one that this process did not begin, as in a test of the notes alone, has only to be there
+    const began = markers.get(runKey(vault, id)) ?? [now[0]!, null]
+    return now[0] !== null && began.every((was, i) => was === null || was === now[i])
+}
 const runKey = (vault: string, run: string) => `${vault}\0${run}`
 
 /** The notes whose range meets `fromMs`..`toMs` (inclusive). One still open counts until it ends. */
@@ -552,8 +614,11 @@ function notesBetween(vault: string, fromMs: number, toMs: number, run?: string)
     const anything: Note[] = [{ b: fromMs, e: toMs, p: [''] }]
     // led out since the run began, so no save was noted: any change may be the person's
     if (!isDaemonFolder(vault, stateDir(vault))) return anything
-    // without its marker no save is noted
-    if (run !== undefined && !existsSync(join(recDir(vault), run))) return anything
+    // without its marker no save is noted, by an app of an earlier version or by any: what is there again now was away
+    if (run !== undefined && !hasOwnMarkers(vault, run)) {
+        if (markers.has(runKey(vault, run))) seen.set(runKey(vault, run), null)
+        return anything
+    }
     const told = noteLines(vault, run)?.map(notesIn)
     if (!told || told.includes(null)) return anything
     return told.flatMap(notes => notes ?? []).filter(w => w.b <= toMs && w.e >= fromMs)
@@ -564,7 +629,7 @@ function notesIn(lines: string[]): Note[] | null {
     const notes = new Map<string, Note>()
     for (const line of lines) {
         if (!line) continue
-        let o: { n?: string; b?: number; e?: number; p?: string[]; r?: string }
+        let o: { n?: string; b?: number; e?: number; p?: string[]; r?: string; g?: boolean }
         try {
             o = JSON.parse(line)
         } catch {
@@ -574,13 +639,25 @@ function notesIn(lines: string[]): Note[] | null {
         if (typeof o.n !== 'string') continue
         // each is there twice, and the shared file may have lost the line that ends it
         if (typeof o.b === 'number' && Array.isArray(o.p)) {
-            if (!notes.has(o.n)) notes.set(o.n, { b: o.b, e: Number.POSITIVE_INFINITY, p: o.p, r: o.r })
+            if (!notes.has(o.n)) notes.set(o.n, { b: o.b, e: typeof o.e === 'number' ? o.e : Number.POSITIVE_INFINITY, p: o.p, r: o.r, g: o.g })
         } else if (typeof o.e === 'number') {
             const w = notes.get(o.n)
             if (w) w.e = o.e
         }
     }
+    for (const [n, w] of notes) if (w.e === Number.POSITIVE_INFINITY) w.e = endedAt(n)
     return [...notes.values()]
+}
+
+/** When each note whose process ended without saying so was first seen to be over. */
+const goneAt = new Map<string, number>()
+
+/** When an open note `n` ended: its process may have been killed, and what it wrote is there by then. */
+function endedAt(n: string): number {
+    const pid = Number(/^(\d+)-/.exec(n)?.[1])
+    if (!Number.isSafeInteger(pid) || pid <= 0 || pidAlive(pid)) return Number.POSITIVE_INFINITY
+    if (!goneAt.has(n)) goneAt.set(n, Date.now())
+    return goneAt.get(n)!
 }
 
 /** Paths the app was writing at any moment between `fromMs` and `toMs` (inclusive), normalized. A
@@ -593,26 +670,34 @@ export function userWritesBetween(vault: string, fromMs: number, toMs: number): 
     )
 }
 
-/**
- * A test for whether a change to a vault-relative path between `fromMs` and `toMs` can be someone
- * else's than the run `run`'s: the app was writing it, or another run had a file tool open on it.
- * A write in the app also covers what a move or a delete carries along: the file's ink, its
- * companion note, and the trash.
- */
-export function othersWroteBetween(
-    vault: string,
-    run: string,
-    fromMs: number,
-    toMs: number,
-): (path: string) => boolean {
+export type OtherWrites = {
+    /** Whether a change to a vault-relative path can be someone else's: the app was writing it, or another run had a file tool
+     *  open on it. A write in the app also covers what a move or a delete carries along: the file's ink, its companion note,
+     *  and the trash. */
+    isOthers: (path: string) => boolean
+    /** Whether that path was put back meanwhile as a run found it. */
+    isPutBack: (path: string) => boolean
+}
+
+/** Who else than the run `run` wrote between `fromMs` and `toMs`. */
+export function otherWritesBetween(vault: string, run: string, fromMs: number, toMs: number): OtherWrites {
     const written = new Set<string>()
+    const putBack = new Set<string>()
     for (const w of notesBetween(vault, fromMs, toMs, run)) {
         if (w.r === run) continue
         for (const p of w.p) {
+            if (w.g) {
+                // a link can lead the folder that was put back to the whole vault
+                if (p !== '') putBack.add(p)
+                continue
+            }
             written.add(p)
             if (w.r !== undefined || p === '') continue
             for (const carried of [...sidecarsOf(p), '.trash']) written.add(carried)
         }
     }
-    return coverer(written)
+    return { isOthers: coverer(written), isPutBack: coverer(putBack) }
 }
+
+/** {@link OtherWrites.isOthers} alone. */
+export const othersWroteBetween = (vault: string, run: string, fromMs: number, toMs: number) => otherWritesBetween(vault, run, fromMs, toMs).isOthers

@@ -318,10 +318,11 @@ test('the notes of a run on this computer are this person\'s alone, closed to ag
     const kept = join(all, vaultCacheKey(vault))
     // the app may have the vault open by another path
     noteUserWrite(linked, ['a.md'])
-    const [name, ...more] = readdirSync(kept)
+    // beside the markers of the runs
+    const [name, ...more] = readdirSync(kept).filter(f => f !== 'recording')
     expect(more).toEqual([])
     expect(readFileSync(join(kept, name!), 'utf8')).toContain('a.md')
-    if (process.platform !== 'win32') expect([statSync(kept).mode & 0o777, statSync(join(kept, name!)).mode & 0o777]).toEqual([0o700, 0o600])
+    if (process.platform !== 'win32') expect(['', name!, 'recording', 'recording/run'].map(f => statSync(join(kept, f)).mode & 0o777)).toEqual([0o700, 0o600, 0o700, 0o600])
     expect(machineDenyPaths()).toContain(all)
     recordingStarted(vault, 'second')
     recordingEnded(vault, 'run')

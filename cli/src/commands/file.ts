@@ -114,8 +114,7 @@ export const commands: CommandMap = {
             const vault = requireVault(args)
             const [path] = positionals(args)
             if (!path) fail('delete: <path> required')
-            const deleted = await checkedMove(vault, [path, trashPathFor(path)], () => deleteEntry(vault, path))
-            noteOwn(vault, path, null)
+            const deleted = await checkedMove(vault, [path, trashPathFor(path)], () => notingOwn(vault, [path], async () => deleteEntry(vault, path)))
             out(deleted, args)
         },
     },
@@ -127,8 +126,7 @@ export const commands: CommandMap = {
             const vault = requireVault(args)
             const [trashPath, to] = positionals(args)
             if (!trashPath || !to) fail('restore: <trashPath> <to> required')
-            await moveSynced(vault, trashPath, to)
-            noteOwn(vault, to)
+            await notingOwn(vault, [trashPath, to], () => moveSynced(vault, trashPath, to))
             out({ ok: true }, args)
         },
     },

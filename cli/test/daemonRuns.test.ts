@@ -152,6 +152,70 @@ test('in an agent channel daemon undo works on a run of visible files only', asy
     expect(readFileSync(join(vault, 'plan.md'), 'utf8')).toBe('a\nb\n')
 })
 
+/** A vault with a run that has a tool call open, as while its script works, and what ends both. */
+async function openRun() {
+    const vault = temp('bismuth-cli-runs-')
+    known(vault)
+    for (const d of ['crons', 'processes', 'memory']) mkdirSync(join(vault, '.daemon', d), { recursive: true })
+    const files = { '.settings': 'daemon:\n  enabled: true\n', 'a.md': '- [ ] a\n', 'b.md': 'b\n', 'c.md': 'c\n', 'd.md': 'see [[c]]\n', 'e.md': 'e\n', 'run.md': 'run\n', '.daemon/processes/p.md': 'p\n' }
+    for (const [path, text] of Object.entries(files)) writeFileSync(join(vault, path), text)
+    writeFileSync(join(vault, '.daemon', 'memory', 'old.md'), 'old\n')
+    await commitVault(join(vault, '.daemon', 'memory'), 'init')
+    await commitVault(vault, 'init')
+    const run = await startRunRecorder(vault, { kind: 'cron', name: 't' })
+    await run.toolStarted('sh', {})
+    return {
+        vault,
+        end: async () => {
+            await run.toolFinished('sh')
+            await run.finish()
+            const { files, others } = (await readRun(join(vault, '.daemon'), run.id))!
+            return { id: run.id, files: files.map(f => f.path).sort(), others: others.map(f => f.path).sort() }
+        },
+    }
+}
+
+test('what the person writes with a command while a tool of a run works is theirs, and stays when the run is put back', async () => {
+    const { vault, end } = await openRun()
+    const read = (path: string) => readFileSync(join(vault, path), 'utf8')
+    writeFileSync(join(vault, 'run.md'), 'by the run\n')
+    const mine = [
+        ['write', 'new/n.md', '--content', 'mine'],
+        ['task', 'toggle', 'a.md', '1'],
+        ['prop', 'set', 'b.md', 'k', 'v'],
+        ['move', 'c.md', 'moved.md'],
+        ['delete', 'e.md'],
+        ['write', '.daemon/processes/p.md', '--content', 'my process'],
+        ['memory', 'remember', '--name', 'mine', '--content', 'a fact of mine', '--description', 'mine'],
+    ]
+    for (const args of mine) {
+        const r = await cli([...args, '--vault', vault])
+        expect([args.join(' '), r.code, r.code === 0 ? '' : r.stderr]).toEqual([args.join(' '), 0, ''])
+    }
+    const { id, files, others } = await end()
+    expect(files).toEqual(['run.md'])
+    for (const path of ['new/n.md', 'a.md', 'b.md', 'c.md', 'moved.md', 'd.md', 'e.md', 'mine.md']) expect(others).toContain(path)
+    const undone = await cli(['daemon', 'undo', id, '--vault', vault])
+    expect([undone.code, undone.stderr]).toEqual([0, ''])
+    expect(read('run.md')).toBe('run\n')
+    expect(read('new/n.md')).toContain('mine')
+    expect(read('a.md')).toStartWith('- [x] a')
+    expect(read('b.md')).toContain('k: v')
+    expect(read('d.md')).toBe('see [[moved]]\n')
+    expect(read('.daemon/processes/p.md')).toContain('my process')
+    expect([existsSync(join(vault, 'c.md')), existsSync(join(vault, 'e.md')), existsSync(join(vault, 'moved.md'))]).toEqual([false, false, true])
+}, 60_000)
+
+test('what an agent writes with a command while a tool of its run works is the run’s', async () => {
+    const { vault, end } = await openRun()
+    expect((await cli(['write', 'a.md', '--content', 'by the agent', '--vault', vault], 'daemon')).code).toBe(0)
+    // the person only looks, and saves a snapshot of all
+    expect((await cli(['read', 'b.md', '--vault', vault])).code).toBe(0)
+    expect((await cli(['backup', '--vault', vault])).code).toBe(0)
+    const { files, others } = await end()
+    expect([files, others]).toEqual([['a.md'], []])
+}, 60_000)
+
 test('daemon cron templates lists id, name, when, what it does and its uses for each template', async () => {
     const r = await cli(['daemon', 'cron', 'templates'])
     expect(r.code).toBe(0)

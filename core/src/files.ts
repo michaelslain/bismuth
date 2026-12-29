@@ -30,7 +30,7 @@ import { mapWithConcurrency } from './concurrency'
 import { BASE_EXT, isBasePath, readBaseConfigRaw } from './bases/baseFile'
 import { createFileAtomic, replaceFileAtomic, renameWithRetrySync } from './atomicWrite'
 import { atChecked, makeFolder, makeFolderFor, openAt, writeChecked } from './checkedWrite'
-import { checkedPlaces, checkOutsideWrite, movedMeanwhile, worksForAgent } from './outsideWrite'
+import { checkedPlaces, checkOutsideWrite, movedMeanwhile, tellWrite, worksForAgent } from './outsideWrite'
 import { makeHeld, refuseLinkToNothing } from './heldFolder'
 import { canHoldBoth, renameHeld, type Places } from './heldRename'
 import { entryAt, isSame } from './protectedCopy'
@@ -1122,6 +1122,7 @@ function carrySidecars(
 /** Every rename of an entry of the vault, by plain names that the caller has checked, in the folders it found at
  *  `places`. One that is not among those is looked up, and checked, here. */
 export function renameInVault(root: string, from: string, to: string, places?: Places, beforeRename?: BeforeRename): void {
+    tellWrite(join(root, from), join(root, to))
     if (canHoldBoth()) {
         const missing = [from, to].filter(p => !places?.has(dirname(p)))
         const found = missing.length > 0 ? checkedPlaces(missing.map(p => join(root, p)), { replaces: true, ahead: true, moves: true }) : []
@@ -1186,7 +1187,9 @@ export function deleteEntry(
     makePlace(root, trashPath, places)
     // asked before it moves: a relative link leads nowhere from the trash
     const wasDir = statSync(fromAbs).isDirectory()
+    const noteMove = movingDefinition(fromAbs, join(root, trashPath))
     renameInVault(root, path, trashPath, places, beforeRename)
+    noteMove()
     // Sidecars ride into the trash under the SAME stamped name, so a later restore
     // (moveEntry(trashPath, to)) carries them back to the restored path automatically.
     carrySidecars(root, path, trashPath, wasDir, places, beforeRename)

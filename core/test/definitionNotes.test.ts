@@ -151,7 +151,7 @@ test('a move is noted before the links to the file have followed, and says where
             moveEntry(vault, PATH, to)
             // the run can end here
             expect(notes()).toEqual({
-                [PATH]: [{ text: 'two', from: [textHash('one')] }, { text: null, isMovedAway: true }],
+                [PATH]: [{ text: 'two', from: [textHash('one')] }, { text: null, isMovedAway: true, movedTo: to, left: textHash('two') }],
                 [to]: [{ text: 'two', from: [textHash('two'), 'none'], movedFrom: PATH }],
             })
             writeFileSync(join(vault, to), 'evil')
@@ -161,11 +161,11 @@ test('a move is noted before the links to the file have followed, and says where
     expect(notes()[to]).toHaveLength(1)
     const [gone, came] = [PATH, to].map(p => definitionNotes(vault, 0, top).find(n => n.path === p)!.changes.at(-1)!.at)
     expect(came).toBeLessThan(gone!)
-    // from anywhere but the processes it is a new one
+    // from anywhere else it says from where
     writeFileSync(join(vault, from), 'cron')
     await notingWrites(vault, [from, moved], () => moveEntry(vault, from, moved), { top })
     await notingWrites(vault, ['n.md', copied], () => moveEntry(vault, 'n.md', copied), { top })
-    expect([notes()[moved], notes()[copied]]).toEqual([[{ text: 'cron', from: ['none'] }], [{ text: 'n', from: ['none'] }]])
+    expect([notes()[moved], notes()[copied]]).toEqual([[{ text: 'cron', from: [textHash('cron'), 'none'], takenFrom: from }], [{ text: 'n', from: [textHash('n'), 'none'], takenFrom: 'n.md' }]])
     // one that fails moves nothing
     writeFileSync(join(vault, PATH), 'again')
     await expect(notingWrites(vault, [PATH, to], () => moveEntry(vault, PATH, to), { top })).rejects.toThrow()

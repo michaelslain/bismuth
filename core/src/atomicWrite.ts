@@ -8,7 +8,7 @@ import { createError } from './error'
 import { dirname } from 'node:path'
 import { atChecked, knowMade, mustMake, openAt, ownsEveryName, takenMeanwhile } from './checkedWrite'
 import { renameWithRetry, renameWithRetrySync, tmpPath } from './tmpFile'
-import { worksForAgent, type CheckOptions } from './outsideWrite'
+import { tellWrite, worksForAgent, type CheckOptions } from './outsideWrite'
 
 export type AtomicWriteOptions = {
     /** File mode, applied when the tmp file is CREATED. The rename moves that same inode onto the
@@ -56,6 +56,7 @@ function writeTmpSync(tmp: string, data: string | Uint8Array, { mode, sync }: At
 /** Write `name` whole or not at all, by its path or by its name in the folder this process stands in. A link there is
  *  replaced, not followed. A name that nothing had when the write was checked must still be so. */
 export function replaceHere(name: string, data: string | Uint8Array, opts: AtomicWriteOptions = {}): void {
+    tellWrite(name)
     if (mustMake(name)) {
         if (!createHere(name, data, { mode: opts.mode, whole: true })) throw takenMeanwhile(name)
         return
@@ -88,6 +89,7 @@ function syncDirSync(file: string): void {
 /** {@link createFileAtomic} in the folder this process stands in; a link there counts as taken. `whole`: on a drive
  *  without hard links the name is looked at first and then taken, for a file that must not be read half done. */
 export function createHere(name: string, data: string | Uint8Array, { mode, whole = false }: { mode?: number; whole?: boolean } = {}): boolean {
+    tellWrite(name)
     const tmp = tmpPath(name)
     try {
         writeTmpSync(tmp, data, { mode, sync: true })
@@ -224,6 +226,7 @@ export async function createFileAtomic(
     opts: { mode?: number; check?: CheckOptions } = {},
 ): Promise<boolean> {
     if (worksForAgent()) return atChecked(file, opts.check ?? OWN, at => createHere(at, data, { mode: opts.mode }))
+    tellWrite(file)
     const tmp = tmpPath(file)
     try {
         await writeTmp(tmp, data, { ...opts, sync: true })
@@ -257,6 +260,7 @@ export async function writeFileAtomic(
     opts: AtomicWriteOptions = {},
 ): Promise<void> {
     if (worksForAgent()) return writeFileAtomicSync(file, data, opts)
+    tellWrite(file)
     const tmp = tmpPath(file)
     try {
         await writeTmp(tmp, data, opts)
@@ -313,6 +317,7 @@ export async function replaceFileAtomic(
         // a place outside every vault, which only the person's own setup names
         if (stood) return
     }
+    tellWrite(file)
     const old = await stat(file).catch(e => {
         if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
         throw e
