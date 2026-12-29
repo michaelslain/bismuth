@@ -268,6 +268,18 @@ describe('remember/forget and memory-note visibility', () => {
         expect(existsSync(noteFile('secret'))).toBe(true)
     })
 
+    test('an agent forgets a memory that is a link to another, and that one stays', async () => {
+        seed('kept')
+        symlinkSync('kept.md', noteFile('linked'))
+        guardOutsideWrites({ vaults: [noVaultDir] })
+        try {
+            expect((await forget({ name: 'linked' }, memDir, { channel: 'chat' })).ok).toBe(true)
+        } finally {
+            unguardOutsideWrites()
+        }
+        expect([existsSync(noteFile('linked')), existsSync(noteFile('kept'))]).toEqual([false, true])
+    })
+
     test('chat forget: refused on hidden, allowed on chat-only', async () => {
         seed('secret', 'hidden')
         seed('chatty', 'chat-only')

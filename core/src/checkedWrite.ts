@@ -3,13 +3,14 @@
 // leads a link elsewhere between the two has the write land where nobody checked. So a process that works for an agent
 // writes standing in the very folder that was checked, by a bare name, and follows no link there. A process that works
 // for the person writes by the path it was given.
-import { closeSync, constants, fchmodSync, fstatSync, ftruncateSync, lstatSync, openSync, readFileSync, unlinkSync, writeFileSync, type BigIntStats } from 'node:fs'
+import { closeSync, constants, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync, type BigIntStats } from 'node:fs'
 import { basename, dirname } from 'node:path'
 import { createError } from './error'
+import { makeHeld, refuseLinkToNothing } from './heldFolder'
 import { checkedLanding, movedMeanwhile, namesInVaults, type CheckOptions } from './outsideWrite'
+import { isSamePlace } from './samePlace'
 import { SETTLED_MS, standIn } from './standIn'
 import { renameWithRetrySync, sleepSync, tmpPath } from './tmpFile'
-import { normalizeForCompare } from './visibility'
 
 /** Checks a write to `abs` and has `work` do it, which must not wait for anything. It is given the path to write at.
  *  `stands`: that is a bare name in the folder where the write was checked to land, and a link at it is one that a
@@ -17,12 +18,29 @@ import { normalizeForCompare } from './visibility'
 export function atChecked<T>(abs: string, check: CheckOptions, work: (at: string, stands: boolean) => T): T {
     const landing = checkedLanding(abs, check)
     if (landing === null) return work(abs, false)
-    const folder = normalizeForCompare(dirname(landing))
-    const done = standIn(dirname(landing), real => (normalizeForCompare(real) === folder ? { result: work(basename(landing), true) } : undefined))
+    const done = standIn(dirname(landing), real => (isSamePlace(real, dirname(landing)) ? { result: work(basename(landing), true) } : undefined))
     if (done) return done.result
     // says what is wrong with a folder that cannot be entered
     lstatSync(dirname(landing))
     throw movedMeanwhile(abs)
+}
+
+/** Makes the folder `dir`, and those above it that are missing, where they are checked to land. */
+export function makeFolder(dir: string, check: CheckOptions = {}): void {
+    const landing = checkedLanding(dir, { ...check, replaces: false, ahead: true })
+    if (landing === null) return void mkdirSync(dir, { recursive: true })
+    refuseLinkToNothing(dir)
+    makeHeld(landing, () => movedMeanwhile(dir))
+}
+
+/** {@link makeFolder} for the folder of `file`, by the check of a write to that. */
+export function makeFolderFor(file: string, check: CheckOptions = {}): void {
+    // one that is there needs no check of its own
+    if (statSync(dirname(file), { throwIfNoEntry: false })?.isDirectory()) return
+    const landing = checkedLanding(file, { ...check, ahead: true })
+    if (landing === null) return void mkdirSync(dirname(file), { recursive: true })
+    refuseLinkToNothing(dirname(file))
+    makeHeld(dirname(landing), () => movedMeanwhile(file))
 }
 
 /** Follows no link at the last name, on the systems that can be told so. */

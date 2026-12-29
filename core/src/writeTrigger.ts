@@ -2,10 +2,11 @@ import { basename, dirname, join } from 'node:path'
 import { lstatSync, mkdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { AppError } from './error'
 import { inKeptFolder, makeKeptFolder, TRIES } from './keptFolder'
+import { makeHeld } from './heldFolder'
 import { checkedLanding, checkOutsideWrite, movedMeanwhile, type CheckOptions } from './outsideWrite'
+import { isSamePlace } from './samePlace'
 import { standIn } from './standIn'
 import { isStrayPlace } from './strayLink'
-import { normalizeForCompare } from './visibility'
 
 const TRIGGERS = '.triggers'
 
@@ -103,10 +104,11 @@ export function writeTrigger(dir: string, base: string): void {
     const folder = landing === null ? undefined : dirname(landing)
     // told by the place itself: a check asked from inside a folder of processes refuses all of them
     const checkIs = (real: string, place: string | undefined) => {
-        if (place !== undefined && normalizeForCompare(real) !== normalizeForCompare(place)) throw movedMeanwhile(triggerDir)
+        if (place !== undefined && !isSamePlace(real, place)) throw movedMeanwhile(triggerDir)
     }
     if (isCrons) makeKeptFolder(dirname(home), '.daemon/crons', join(TRIGGERS, base))
-    else mkdirSync(dir, { recursive: true })
+    else if (folder === undefined) mkdirSync(dir, { recursive: true })
+    else makeHeld(dirname(folder), () => movedMeanwhile(triggerDir))
     untilDropped(dir, () =>
         standIn(dir, above => {
             if (isCrons && isStrayPlace(dirname(home), '.daemon/crons', above))

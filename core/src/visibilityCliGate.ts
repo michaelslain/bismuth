@@ -75,7 +75,7 @@
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { isEntry } from '@bismuth/memory'
+import { isEntry, readPlainBytesSync } from '@bismuth/memory'
 import { realpathLoose } from './realPath'
 import { bismuthHome } from './bismuthHome'
 import { claudeConfigDir } from './claudeSettings'
@@ -101,6 +101,7 @@ import {
     normalizeForCompare,
     otherCheckoutForms,
     checkoutsAround,
+    gitFolderOf,
     hasGit,
     repositoryOf,
     resolveFolderVisibility,
@@ -109,10 +110,12 @@ import {
     type DenyEntry,
     type VisibilityChannel,
 } from './visibility'
-import { followed, hiddenOutsideCheck, leadsToProtected } from './strayLink'
+import { composed, Kinship, type Checkout } from './repoKinship'
+import { followed, hiddenOutsideCheck, landsOnProtected, leadsToProtected } from './strayLink'
 import { LEGACY_SETTINGS_FILE, SETTINGS_FILE } from './settings'
 import { readFolderVisibilityResult } from './folderVisibility'
 import { nameFoldFor } from './diskNames'
+import { isSamePlace } from './samePlace'
 import { readRegisteredVaultRoots, registeredVaultRoots } from './vaultRegistry'
 
 /** Which channel this MCP server is serving, from `BISMUTH_MCP_CHANNEL`.
@@ -806,17 +809,21 @@ export function agentWriteRoots(args: string[], env: Record<string, string | und
     const ofMemory = memory && basename(memory) === 'memory' && basename(dirname(memory)) === '.daemon' ? dirname(dirname(memory)) : undefined
     const own = env.BISMUTH_VAULT || findVaultRoot(process.cwd()) || undefined
     // a vault with no settings yet is known by this machine's list, or by the app that has it open
-    const known = [...registeredVaultRoots(), ...readRunRecords().map(r => r.vault)].map(vaultPlace)
-    const named = namedVaults(args, env).map(r => resolve(r))
-    const vaults = [own, ofMemory].filter((r): r is string => !!r).map(r => ({ path: resolve(r), real: vaultPlace(r) }))
-    // the outer one of two nested folders comes first
-    for (const r of [...named].sort((a, b) => a.length - b.length)) {
+    const known = knownPlaces()
+    const named = [...namedVaults(args, env), ...(ofMemory ? [ofMemory] : [])].map(r => resolve(r))
+    const vaults: WriteRoot[] = []
+    // the session's own first, whose person is asked. Its command can set these too, so they count as any other name does.
+    // Then the outer one of two nested folders.
+    for (const r of [...[own, ofMemory].filter((r): r is string => !!r).map(r => resolve(r)), ...[...named].sort((a, b) => a.length - b.length)]) {
         if (vaults.some(v => isInFolder(r, v.path))) continue
         const around = vaultAround(r, known)
         if (around) vaults.push(around)
     }
     return { vaults, others: named.filter(r => !vaults.some(v => isInFolder(r, v.path))) }
 }
+
+/** Where the vaults of this machine are: those on its list, and those an app has open. */
+const knownPlaces = (): string[] => [...registeredVaultRoots(), ...readRunRecords().map(r => r.vault)].map(vaultPlace)
 
 /** The nearest vault that `r` is, or is in: one of `known`, by their real places, or a folder with settings. As `r`
  *  spells it, since the command's paths go by that spelling and a vault may be reached over a link. By its real place
@@ -918,9 +925,13 @@ async function rulesHideAFolder(vault: string, channel: VisibilityChannel): Prom
     return Object.values(rules.map).some(v => !(channel === 'chat' ? isVisibleToChat : isVisibleToDaemon)(v))
 }
 
+/** `unsure`: the answer for a new file outside the vault, where another vault may hide its folder and that cannot be told.
+ *  True unless given. */
+type ClosedCheck = (real: string, unsure?: boolean) => boolean
+
 /** Whether a place that a path leads to is closed: one of {@link closedPlaces} or inside one, or one where nothing is
  *  yet in a folder that a rule hides, which is not closed whole when a note in it is shown. */
-async function shutBy(entries: DenyEntry[], vault: string, channel: VisibilityChannel): Promise<(real: string) => boolean> {
+async function shutBy(entries: DenyEntry[], vault: string, channel: VisibilityChannel): Promise<ClosedCheck> {
     const shut = new Set(closedPlaces(entries, vault).map(p => normalizeForCompare(p)))
     const isIn = (p: string): boolean => shut.has(p) || (p !== dirname(p) && isIn(dirname(p)))
     const rules = await readFolderVisibilityResult(vault)
@@ -928,11 +939,11 @@ async function shutBy(entries: DenyEntry[], vault: string, channel: VisibilityCh
     const root = realOrResolved(vault)
     const visible = channel === 'chat' ? isVisibleToChat : isVisibleToDaemon
     const isOutsideHidden = hiddenOutsideCheck(vault, channel)
-    return real => {
+    return (real, unsure) => {
         if (isIn(normalizeForCompare(real))) return true
         const rel = relative(root, real)
         if (!rel || existsSync(real)) return false
-        if (climbsOut(rel) || isAbsolute(rel)) return isOutsideHidden(dirname(real))
+        if (climbsOut(rel) || isAbsolute(rel)) return isOutsideHidden(dirname(real), unsure)
         const folder = dirname(rel).split(sep).join('/')
         // the memory notes go by their own `visibility` alone
         if (`${folder}/`.startsWith('.daemon/memory/')) return false
@@ -949,14 +960,24 @@ export async function closedPlaceCheck(
     vault: string,
     channel: VisibilityChannel,
     list: () => Promise<DenyEntry[]> = () => buildDenyPaths(vault, channel),
-): Promise<(real: string) => boolean> {
+): Promise<ClosedCheck> {
     const entries = await list()
     const isShut = await shutBy(entries, vault, channel)
     const hides = hidesAnything(entries) || (await rulesHideAFolder(vault, channel))
     const kept = [...AGENT_PROTECTED_PATHS.map(p => join(vault, p)), outsideWritesFile(), ...(hides ? [...vaultWriteProtectedPaths(vault), ...machineDenyPaths()] : [])].map(place)
-    return real => {
+    return (real, unsure) => {
         const at = normalizeForCompare(real)
-        return kept.some(k => at === k || at.startsWith(`${k}/`)) || findDeniedEntry(entries, real) !== undefined || isShut(real)
+        return kept.some(k => at === k || at.startsWith(`${k}/`)) || findDeniedEntry(entries, real) !== undefined || isShut(real, unsure)
+    }
+}
+
+/** Whether `rel` is outside the vault by its own name, however the way to the vault is spelled. The person is asked about a
+ *  write there, so what cannot be told of it is theirs to judge. */
+function isOutsideByName(vault: string, rel: string): boolean {
+    const root = realOrResolved(vault)
+    for (let p = resolve(vault, rel); ; p = dirname(p)) {
+        if (p === resolve(vault) || isSamePlace(leadsTo(p), root)) return false
+        if (p === dirname(p)) return true
     }
 }
 
@@ -975,13 +996,21 @@ export async function closedLinks(
     const realRoot = realOrResolved(vault)
     const realOf = (rel: string) => leadsTo(resolve(root, rel))
     const look = () => (typeof rels === 'function' ? rels() : rels).map(rel => ({ rel, real: realOf(rel) }))
-    const isAstray = ({ rel, real }: { rel: string; real: string }) => normalizeForCompare(real) !== normalizeForCompare(resolve(realRoot, relative(root, resolve(root, rel))))
+    const isAstray = ({ rel, real }: { rel: string; real: string }) => !isSamePlace(real, resolve(realRoot, relative(root, resolve(root, rel))))
     const linked = look().filter(isAstray)
     if (linked.length === 0) return []
     const isClosed = await closedPlaceCheck(vault, channel, list)
     // the walk of a large vault takes long enough for a script to lead a link elsewhere, or to make one
-    const closed = [...linked, ...look().filter(isAstray)].filter(({ rel, real }) => isClosed(real) || leadsToProtected(resolve(root, rel), root))
+    const closed = [...linked, ...look().filter(isAstray)].filter(({ rel, real }) => isClosed(real, !isOutsideByName(root, rel)) || leadsToProtected(resolve(root, rel), root))
     return [...new Set(closed.map(c => c.rel))]
+}
+
+/** Whether the path `rel` in the vault is led by a link to `real`, a place closed to `channel` as {@link closedLinks}
+ *  has it. The place is the one given, for a caller that found where the path leads and writes nowhere else. */
+export async function isClosedLanding(vault: string, rel: string, real: string, channel: VisibilityChannel, list?: () => Promise<DenyEntry[]>): Promise<boolean> {
+    const straight = resolve(realOrResolved(vault), relative(resolve(vault), resolve(vault, rel)))
+    if (isSamePlace(real, straight)) return false
+    return (await closedPlaceCheck(vault, channel, list))(real, !isOutsideByName(vault, rel)) || landsOnProtected(vault, real)
 }
 
 /** The first of {@link closedLinks}. */
@@ -1000,7 +1029,9 @@ export async function mayCopyFrom(folder: string, files: string[], channel: Visi
     const source = realpathSync(folder)
     const reals = [...new Set([source, ...files.map(f => leadsTo(resolve(f)))])]
     // the session's own vault may lie in the folder of another agent
-    const own = process.env.BISMUTH_VAULT && realOrResolved(process.env.BISMUTH_VAULT)
+    const named = process.env.BISMUTH_VAULT && realOrResolved(process.env.BISMUTH_VAULT)
+    // the command can set that itself, so it must be a vault
+    const own = named && (hasSettingsFile(named) || knownPlaces().includes(vaultPlace(named))) ? named : undefined
     const kept = [bismuthHome(), join(claudeConfigDir(), 'projects'), join(homedir(), '.claude/projects'), ...machineDenyPaths(), ...helperSecretPaths(homedir(), process.env, own && isInFolder(source, own) ? own : undefined)].map(place)
     const isUnder = (path: string, dir: string) => path === dir || path.startsWith(dir.endsWith('/') ? dir : `${dir}/`)
     const at = place(source)
@@ -1022,22 +1053,40 @@ export async function mayCopyFrom(folder: string, files: string[], channel: Visi
         }
     // a checkout of a vault kept elsewhere may lack its rules: a file there is closed when the same one in the vault is
     const twins = new Set<string>()
+    const copies: Copy[] = []
+    const kin = new Kinship()
     const tops = [...seen].filter(hasGit)
     if (tops.length > 0) {
         const theirs = [...vaults].flatMap(checkoutsAround).map(top => ({ top, repository: repositoryOf(top) }))
         for (const top of tops) {
             const { names, checkouts } = repositoryOf(top)
-            const related = theirs.filter(t => t.top !== top && [...t.repository.names].some(n => names.has(n))).map(t => t.top)
+            const by = checkoutAt(top)
+            // the history of these cannot be read, so only a file with the same text counts as theirs
+            const unsure = new Set<string>()
+            const isRelated = (t: (typeof theirs)[number]) => {
+                if ([...t.repository.names].some(n => names.has(n))) return true
+                const of = checkoutAt(t.top)
+                const isShared = by !== undefined && of !== undefined && kin.isShared(by, of)
+                if (isShared === undefined) unsure.add(t.top)
+                return isShared !== false
+            }
+            const related = theirs.filter(t => t.top !== top && isRelated(t)).map(t => t.top)
             for (const checkout of new Set([...checkouts, ...related])) {
                 const inCheckout = (path: string) => join(checkout, relative(top, path))
                 for (const dir of [...seen].filter(d => isInFolder(d, top)).map(inCheckout)) if (hasSettingsFile(dir)) vaults.add(realOrResolved(dir))
                 const around = findVaultRoot(checkout)
                 if (around) vaults.add(realOrResolved(around))
-                for (const real of reals) if (isInFolder(real, top)) twins.add(leadsTo(inCheckout(real)))
+                const inTop = reals.filter(real => isInFolder(real, top))
+                const isUnsure = unsure.has(checkout) && !checkouts.has(checkout)
+                for (const real of inTop) if (!isUnsure || hasSameText(inCheckout(real), real)) twins.add(leadsTo(inCheckout(real)))
+                const of = checkoutAt(checkout)
+                if (by && of) copies.push({ of, by, isUnsure, rels: inTop.filter(isFile).map(real => relative(top, real).split(sep).join('/')) })
             }
         }
     }
     // one that lies in no vault, such as in a second worktree beside it, tells nothing: a vault closes those as a whole
+    const moved = copies.map(c => movedSince(c, kin))
+    for (const m of moved) for (const path of m.twins) twins.add(leadsTo(path))
     const copied = [...new Set([...reals, ...[...twins].filter(t => [...vaults].some(v => isInFolder(t, v)))])]
     for (const vault of vaults) {
         const entries = await buildDenyPaths(vault, channel).catch((e: unknown) => {
@@ -1046,8 +1095,72 @@ export async function mayCopyFrom(folder: string, files: string[], channel: Visi
         if (!hidesAnything(entries) && !(await rulesHideAFolder(vault, channel))) continue
         const isShut = await shutBy(entries, vault, channel)
         if (copied.some(r => findDeniedEntry(entries, r) !== undefined || isShut(r))) return false
+        const hidden = entries.filter(isNoteEntry).map(e => leadsTo(e.abs))
+        try {
+            if (moved.some(m => m.holds(hidden))) return false
+        } catch {
+            // a hidden file that cannot be read may be the same, and the error would name it
+            return false
+        }
     }
     return true
+}
+
+const isFile = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isFile() === true
+
+const bytesOf = (path: string) => readPlainBytesSync(path)
+
+/** Whether both are files with the same text, false where one cannot be read. */
+function hasSameText(a: string, b: string): boolean {
+    try {
+        return isFile(a) && isFile(b) && statSync(a).size === statSync(b).size && bytesOf(a).equals(bytesOf(b))
+    } catch {
+        return false
+    }
+}
+
+/** The files `rels` of the checkout `by`, and `of`, another checkout of its repository, or with `isUnsure` one that may be. */
+type Copy = { of: Checkout; by: Checkout; rels: string[]; isUnsure: boolean }
+
+function checkoutAt(top: string): Checkout | undefined {
+    const git = gitFolderOf(top)
+    return git === undefined ? undefined : { top, git }
+}
+
+/** What became, in the checkout `of`, of the files `rels` of another checkout of the same repository, where not each has
+ *  its old name. `twins` are the places that they were moved to or from by a commit of either. `holds` tells whether one
+ *  of them may be one of the files `hidden`: it has the same text, or it is gone from where the last commit of `of` has
+ *  it and one of `hidden` is in no commit yet, which may be the same under a name that git was not told. */
+function movedSince({ of, by, rels, isUnsure }: Copy, kin: Kinship): { twins: string[]; holds: (hidden: string[]) => boolean } {
+    // one that has its name and its text still is judged by that name alone
+    const others = rels.filter(rel => !hasSameText(join(of.top, rel), join(by.top, rel)))
+    if (others.length === 0) return { twins: [], holds: () => false }
+    const namesOf = kin.names([of, by])
+    const names = others.map(rel => [...namesOf(rel)])
+    const twins = isUnsure ? [] : names.flat().map(rel => join(of.top, rel))
+    return {
+        twins,
+        holds: hidden => {
+            const inside = hidden.filter(h => isInFolder(h, of.top) && isFile(h))
+            const bySize = new Map<number, string[]>()
+            for (const h of inside) bySize.set(statSync(h).size, [...(bySize.get(statSync(h).size) ?? []), h])
+            const isCopyOf = (rel: string) => {
+                const at = join(by.top, rel)
+                const alike = bySize.get(statSync(at).size) ?? []
+                if (alike.length === 0) return false
+                const bytes = bytesOf(at)
+                // a file with nothing in it tells nothing
+                return bytes.toString().trim() !== '' && alike.some(h => bytesOf(h).equals(bytes))
+            }
+            if (others.some(isCopyOf)) return true
+            if (isUnsure) return false
+            const gone = names.filter(n => !n.some(rel => existsSync(join(of.top, rel))))
+            if (inside.length === 0 || gone.length === 0) return false
+            const known = kin.known(of)
+            // what git is told to ignore is in no commit either
+            return gone.some(n => n.some(rel => known.has(composed(rel)))) && inside.some(h => !known.has(composed(relative(of.top, h).split(sep).join('/'))))
+        },
+    }
 }
 
 /** Where the commands that take no path from the vault read and write by themselves, by command. `.daemon/processes`

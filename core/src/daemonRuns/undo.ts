@@ -25,7 +25,6 @@
 
 import {
     lstat,
-    mkdir,
     mkdtemp,
     readFile,
     readdir,
@@ -38,10 +37,11 @@ import { closeSync, constants, fchmodSync, linkSync, lstatSync, openSync, readFi
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, sep } from 'node:path'
 import { renameWithRetrySync } from '../atomicWrite'
-import { atChecked, openAt, removeChecked } from '../checkedWrite'
+import { atChecked, makeFolderFor, openAt, removeChecked } from '../checkedWrite'
 import { mapWithConcurrency } from '../concurrency'
 import { pidAlive } from '../daemonState'
 import { AppError } from '../error'
+import { makeHeld } from '../heldFolder'
 import { holdNote } from '../noteWriteLock'
 import { DAEMON_PAGE_RE } from '../daemonPages'
 import { binaryForCompanion } from '../fileKinds'
@@ -50,7 +50,7 @@ import { checkOutsideWrite } from '../outsideWrite'
 import { manifestKey, movedSyncPairs, readManifest } from '../gcal/manifest'
 import { deleteEntrySynced, deleteHeldEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
 import { normalizeForCompare } from '../visibility'
-import { areaRoot, gitRaw, inRuns, pinRun, poolSize, readBlob, readFileBlob, readRun, runsDir, writeBlob, writeRun } from './store'
+import { areaRoot, gitRaw, inRuns, makeRuns, pinRun, poolSize, readBlob, readFileBlob, readRun, writeBlob, writeRun } from './store'
 import { beginUserWrite, recordingActive } from './userWrites'
 import { vaultPathOf } from './writePaths'
 import type { LeftReason, RunFile, RunRecord, UndoResult } from './types'
@@ -660,7 +660,7 @@ async function writeGuardedNow(job: Job, it: Item, expected: Cur, data: Bytes): 
         // the folders may be gone (a deleted file's folder); nothing in the path is a symlink
         const found = bytesOf(await inspect(it.root, segs))
         if (!same(found, expected)) return 'conflict'
-        await mkdir(dir, { recursive: true })
+        makeHeld(join(realpathSync.native(it.root), ...segs.slice(0, -1)), () => new Unreadable())
         const r = atOwnPlace(it, at => replaceExpected(at, join(dirname(at), tmpName(job.run, it)), expected, data))
         done = r === 'ok'
         return r
@@ -795,7 +795,7 @@ async function moveItem(job: Job, it: Item, to: Item): Promise<'ok' | LeftReason
     const moved: typeof pairs = []
     try {
         for (const p of pairs) {
-            await mkdir(dirname(join(vault, p.to)), { recursive: true })
+            makeFolderFor(join(vault, p.to), { replaces: true })
             renameInVault(vault, p.from, p.to)
             moved.push(p)
         }
@@ -991,7 +991,7 @@ function tried(change: () => void): boolean {
  *  A dead lock is taken over. */
 async function takeFileLock(vault: string, id: string): Promise<Lock> {
     const daemonDir = join(vault, '.daemon')
-    await mkdir(runsDir(daemonDir), { recursive: true })
+    makeRuns(daemonDir)
     const tag = `${process.pid}-${Math.random().toString(36).slice(2, 10)}`
     const token = `${process.pid} ${tag}`
     const isTaken = inRuns(daemonDir, `${id}.lock`, file => {

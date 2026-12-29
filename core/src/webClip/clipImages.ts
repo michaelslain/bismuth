@@ -1,13 +1,12 @@
 // Saves the pictures a clipped page shows into the vault, so the note keeps them when the site
 // removes them. A picture that does not download stays linked to the web, as it would be without
 // this step: a save never fails because of a picture.
-import { lstat, mkdir } from 'node:fs/promises'
-import { dirname, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { createFileAtomic } from '../atomicWrite'
-import { removeChecked } from '../checkedWrite'
+import { makeFolderFor, removeChecked } from '../checkedWrite'
 import { stripCode } from '../wikilinks'
 import { fetchImage, IMAGE_TYPES, type FetchedImage } from './fetchPage'
-import { removeMade } from '../newNoteFile'
+import { firstMissing, removeMade } from '../newNoteFile'
 
 /** The download step and its time limit. Tests replace them. */
 export const clipImagesDeps = { fetchImage, imagesMs: 60_000 }
@@ -80,20 +79,6 @@ export function pictureStem(name: string): string {
 }
 
 /** Downloads the pictures, a few at a time, until the page's byte budget or time is spent. */
-/** The outermost folder on the way to `abs` that does not exist yet, or undefined. */
-async function firstMissing(abs: string): Promise<string | undefined> {
-    let missing: string | undefined
-    for (let dir = abs; ; dir = dirname(dir)) {
-        try {
-            await lstat(dir)
-            return missing
-        } catch {
-            missing = dir
-        }
-        if (dirname(dir) === dir) return missing
-    }
-}
-
 async function downloadAll(urls: string[], referer: string): Promise<Map<string, FetchedImage>> {
     const got = new Map<string, FetchedImage>()
     const stop = new AbortController()
@@ -159,7 +144,8 @@ export async function keepImages(
     try {
         // Known before the mkdir, so a mkdir that fails halfway is undone too.
         firstMade = await firstMissing(absFolder)
-        await mkdir(absFolder, { recursive: true })
+        const { type } = [...got.values()][0]!
+        makeFolderFor(resolve(absFolder, `${stem}-${n}.${IMAGE_TYPES[type]}`), { replaces: true })
         await opts.checkFolder?.()
         for (const url of urls) {
             const image = got.get(url)

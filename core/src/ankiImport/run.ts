@@ -14,6 +14,7 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { attachmentTarget } from '../../../app/src/attachmentPath'
 import { writeFileAtomicSync } from '../atomicWrite'
+import { checkedMove } from '../noteWriteLock'
 import { checkOutsideWrite } from '../outsideWrite'
 import { todayISO } from '../dates'
 import { whyStopped } from '../diskError'
@@ -286,24 +287,26 @@ export async function importAnki(
     // what this run created.
     const written = new WrittenFiles()
     let count = 0
-    const put = (rel: string, data: string | Uint8Array) => {
-        const abs = resolveInVault(vault, rel)
-        // lstat, not exists: a dangling symlink or a file that appeared since the plan is not ours to replace
-        if (lstatSync(abs, { throwIfNoEntry: false }) !== undefined)
-            throw new Error(`${rel} appeared since the import was planned and was left alone`)
-        checkOutsideWrite(abs)
-        written.makeDir(dirname(abs))
-        const done = written.start(abs)
-        writeFileAtomicSync(abs, data, { check: { replaces: true } })
-        done()
-        count++
-    }
+    const put = (rel: string, data: () => string | Uint8Array) =>
+        // held to where it leads now: a script can lead a folder to a hidden one after the check of the plan
+        checkedMove(vault, [rel], () => {
+            const abs = resolveInVault(vault, rel)
+            // lstat, not exists: a dangling symlink or a file that appeared since the plan is not ours to replace
+            if (lstatSync(abs, { throwIfNoEntry: false }) !== undefined)
+                throw new Error(`${rel} appeared since the import was planned and was left alone`)
+            checkOutsideWrite(abs)
+            written.makeDirFor(abs, { replaces: true })
+            const done = written.start(abs)
+            writeFileAtomicSync(abs, data(), { check: { replaces: true } })
+            done()
+            count++
+        }, { moves: false })
     try {
         for (const m of planned.values()) {
-            put(m.rel, m.read())
+            await put(m.rel, () => m.read())
             reclaim(m.size)
         }
-        for (const f of files) if (!done.has(f.rel)) put(f.rel, f.text)
+        for (const f of files) if (!done.has(f.rel)) await put(f.rel, () => f.text)
     } catch (e) {
         const left = written.undo().map(p => relative(vault, p))
         const rest = left.length === 0 ? 'and nothing else changed' : `except for ${left.join(', ')}`

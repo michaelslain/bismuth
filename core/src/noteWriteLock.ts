@@ -93,12 +93,28 @@ async function underFileLock<T>(root: string, key: string, work: (stillHeld: () 
     }
 }
 
-let checkHold: ((root: string, rel: string) => Promise<void>) | undefined
+/** Throws for a path that may not be written, or renamed or deleted for `moves`. What it returns is called once that is
+ *  done. */
+type CheckHold = (root: string, rel: string, opts: { moves: boolean }) => Promise<(() => void) | void>
+
+let checkHold: CheckHold | undefined
 
 /** Have this process run `check` on every note it holds to write, once it holds it and before any work on it. What `check`
- *  throws, the caller of {@link holdNote} gets. An agent's `bismuth` refuses a note this way (linkedWrite.ts). */
-export function checkEveryHold(check: (root: string, rel: string) => Promise<void>): void {
+ *  throws, the caller of {@link holdNote} gets. An agent's `bismuth` refuses a note this way (linkedWrite.ts). Undefined for
+ *  no check, as in a process that works for the person. */
+export function checkEveryHold(check: CheckHold | undefined): void {
     checkHold = check
+}
+
+/** Run `work`, which renames or deletes the entries `rels`, or with `moves` false makes or replaces them, once each passed the check of {@link checkEveryHold}. */
+export async function checkedMove<T>(root: string, rels: string[], work: () => T | Promise<T>, { moves = true } = {}): Promise<T> {
+    const releases: ((() => void) | void)[] = []
+    try {
+        if (checkHold) for (const rel of rels) releases.push(await checkHold(root, rel, { moves }))
+        return await work()
+    } finally {
+        for (const release of releases) release?.()
+    }
 }
 
 /** Run `work` once every earlier holder of this note, in this process and in any other, is done.
@@ -116,11 +132,21 @@ export function holdNote<T>(
     const check = ordersOnly ? undefined : checkHold
     const lock = () =>
         underFileLock(root, name, async stillHeld => {
-            await check?.(root, rel)
-            return work(stillHeld)
+            const release = await check?.(root, rel, { moves: false })
+            try {
+                return await work(stillHeld)
+            } finally {
+                release?.()
+            }
         })
     // before the lock, which makes a file, and again under it: a link can be led elsewhere during the wait
-    const locked = check ? async () => (await check(root, rel), lock()) : lock
+    const locked = check
+        ? async () => {
+              const release = await check(root, rel, { moves: false })
+              release?.()
+              return lock()
+          }
+        : lock
     const run = (held.get(key) ?? Promise.resolve()).then(locked, locked)
     const settled = run.catch(() => {})
     held.set(key, settled)

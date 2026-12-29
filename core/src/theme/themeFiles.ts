@@ -2,9 +2,9 @@
 // The fs half of custom themes: `<vault>/.themes/*.yaml`. Desktop / CLI / server only —
 // the pure parse and validate lives in customTheme.ts.
 
-import { lstat, mkdir, readdir, readFile } from 'node:fs/promises'
+import { lstat, readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { writeChecked } from '../checkedWrite'
+import { makeFolderFor, writeChecked } from '../checkedWrite'
 import { checkOutsideWrite } from '../outsideWrite'
 import {
     THEMES_DIR,
@@ -93,8 +93,8 @@ export async function writeCustomThemeFile(
     if ((await isLink(dir)) === true)
         throw new Error(`${THEMES_DIR} is a symlink: refusing to write`)
     checkOutsideWrite(join(vault, themeFilePath(name)), { ahead: true })
-    await mkdir(dir, { recursive: true })
     const file = join(vault, themeFilePath(name))
+    makeFolderFor(file)
     if ((await isLink(file)) === true)
         throw new Error(`${themeFilePath(name)} is a symlink: refusing to write`)
     writeChecked(file, yamlText)

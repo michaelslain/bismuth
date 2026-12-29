@@ -1,9 +1,9 @@
 // core/src/guardedRename.ts
 // The rename of an entry of the vault. A script an agent runs may write in the vault but not in `.settings` or
 // `.daemon/processes`, and it can put a link in place of a folder between the checks of a move and the rename, which
-// then takes a protected file away, or puts the entry in place of one. No system call that Bun has holds both folders
-// still, so this looks at both ends once the rename is done, and puts back what should not have moved: for that it
-// stands in the folder that gets it.
+// then takes a protected file away, or puts the entry in place of one. Where the system can hold both folders still,
+// heldRename.ts does it. This is for the others: it looks at both ends once the rename is done, and puts back what should
+// not have moved: for that it stands in the folder that gets it.
 import { linkSync, lstatSync, mkdirSync, readdirSync, statSync, symlinkSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { renameWithRetrySync } from './atomicWrite'
@@ -37,18 +37,22 @@ function folderAt(path: string): Entry | undefined {
     }
 }
 
-/** In the sandbox of an agent's shell on Linux, a folder that holds a hidden note is a mount of its own
- *  (`sessionAllowWrite`), and nothing can be renamed out of it or into it. */
+/** The error to throw for `e` of a rename. In the sandbox of an agent's shell on Linux, a folder that holds a hidden note
+ *  is a mount of its own (`sessionAllowWrite`), and nothing can be renamed out of it or into it. */
+export function crossMount(e: unknown): unknown {
+    if ((e as NodeJS.ErrnoException).code !== 'EXDEV' || !process.env.SANDBOX_RUNTIME) return e
+    return createError(
+        'EXDEV',
+        'this shell is sandboxed because the vault hides notes, so it cannot move files between these folders; call the bismuth_cli MCP tool with the same arguments',
+        409,
+    )
+}
+
 function renameEntry(fromAbs: string, toAbs: string): void {
     try {
         renameWithRetrySync(fromAbs, toAbs)
     } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'EXDEV' || !process.env.SANDBOX_RUNTIME) throw e
-        throw createError(
-            'EXDEV',
-            'this shell is sandboxed because the vault hides notes, so it cannot move files between these folders; call the bismuth_cli MCP tool with the same arguments',
-            409,
-        )
+        throw crossMount(e)
     }
 }
 

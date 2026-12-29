@@ -14,7 +14,7 @@ import {
     utimesSync,
     writeFileSync,
 } from 'node:fs'
-import * as fsp from 'node:fs/promises'
+import * as fs from 'node:fs'
 import { join } from 'node:path'
 import { tempDir } from './helpers'
 import { personalGit, restoreGit } from './support/personalGit'
@@ -1330,16 +1330,17 @@ test('`check` judges the very record that is applied, and a refusal writes nothi
 
 /** Has `swap` run once the folder of a file that is put back was looked at, right before the file is written. */
 function betweenLookAndWrite(folder: string, swap: () => void) {
-    const mkdir = fsp.mkdir
+    const lstat = fs.lstatSync
     let isDone = false
-    return spyOn(fsp, 'mkdir').mockImplementation((async (path: string, opts: object) => {
-        const made = await mkdir(path, opts)
+    return spyOn(fs, 'lstatSync').mockImplementation(((path: string, opts: object) => {
+        const seen = lstat(path, opts)
+        // makeHeld looks at it last, before anything is written
         if (path === folder && !isDone) {
             isDone = true
             swap()
         }
-        return made
-    }) as typeof mkdir)
+        return seen
+    }) as typeof lstat)
 }
 
 for (const place of ['outside', 'inside'] as const)

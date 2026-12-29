@@ -8,7 +8,6 @@ import {
     fchmodSync,
     lstatSync,
     lutimesSync,
-    mkdirSync,
     readlinkSync,
     rmdirSync,
     rmSync,
@@ -19,7 +18,8 @@ import {
 } from 'node:fs'
 import { dirname } from 'node:path'
 import { readPlainBytesSync } from '@bismuth/memory'
-import { atChecked, openAt, removeChecked } from './checkedWrite'
+import { atChecked, makeFolder, makeFolderFor, openAt, removeChecked } from './checkedWrite'
+import type { CheckOptions } from './outsideWrite'
 import { renameWithRetrySync, tmpPath } from './tmpFile'
 import { leadsTo } from './visibility'
 
@@ -50,12 +50,22 @@ export class WrittenFiles {
 
     /** Makes the folder `dir`, and those above it that are missing. */
     makeDir(dir: string): void {
+        this.#make(dir, () => makeFolder(dir))
+    }
+
+    /** {@link makeDir} for the folder of `file`, by the check of a write to that. */
+    makeDirFor(file: string, check: CheckOptions = {}): void {
+        this.#make(dirname(file), () => makeFolderFor(file, check))
+    }
+
+    #make(dir: string, make: () => void): void {
         const missing: string[] = []
-        for (let d = dir; !existsSync(d); d = dirname(d)) missing.push(d)
-        for (const d of missing.reverse()) {
-            this.#beforeDir?.(d)
-            mkdirSync(d)
-            this.#dirs.push(d)
+        for (let d = dir; !existsSync(d); d = dirname(d)) missing.unshift(d)
+        for (const d of missing) this.#beforeDir?.(d)
+        try {
+            make()
+        } finally {
+            this.#dirs.push(...missing.filter(d => existsSync(d)))
         }
     }
 

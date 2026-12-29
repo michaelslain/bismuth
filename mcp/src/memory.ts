@@ -2,10 +2,10 @@
 // server ONLY when the daemon is enabled for this vault. They delegate to the shared
 // @bismuth/memory graph, so these tools, the daemon writer, and the relay collect-hook all
 // read/write ONE note format against <vault>/.daemon/memory.
-import { mkdir, realpath } from 'node:fs/promises'
-import { dirname, join, relative, resolve } from 'node:path'
+import { realpath } from 'node:fs/promises'
+import { basename, join, relative, resolve } from 'node:path'
 import { replaceFileAtomic } from '../../core/src/atomicWrite'
-import { removeChecked } from '../../core/src/checkedWrite'
+import { makeFolderFor, removeChecked } from '../../core/src/checkedWrite'
 import { findVaultRoot } from '../../core/src/findVaultRoot'
 import { readDaemonEnabledSync } from '../../core/src/settings'
 import { holdNote } from '../../core/src/noteWriteLock'
@@ -113,7 +113,7 @@ async function holdMemoryNote<T>(dir: string, path: string, work: () => Promise<
     // before the folder and its locks are made, and by the vault's own path: the holds below go by the real one
     checkOutsideWrite(resolve(path), { replaces: removes, ahead: true, own: true, notes: true })
     // A folder that is not there yet has no real path, and would lock under two names at once.
-    await mkdir(given, { recursive: true })
+    makeFolderFor(join(given, basename(path)), { replaces: removes, own: true, notes: true })
     const real = await realpath(given).catch(() => given)
     const note = relative(given, resolve(path))
     const hold = (root: string, folder: string, run: () => Promise<T>) =>
@@ -128,7 +128,7 @@ async function holdMemoryNote<T>(dir: string, path: string, work: () => Promise<
 /** Writes a note where its place was checked, whatever a script does to the folder meanwhile. */
 const CHECKED_DISK: NoteDisk = {
     replace: async (path, text) => {
-        await mkdir(dirname(path), { recursive: true })
+        makeFolderFor(path, { own: true, notes: true })
         await replaceFileAtomic(path, text, { check: { own: true, notes: true } })
     },
     remove: async path => removeChecked(path, { own: true, notes: true }),

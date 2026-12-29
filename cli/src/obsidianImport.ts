@@ -309,7 +309,7 @@ export async function importObsidian(
         if (isInside(relIn(dir))) notes?.folder(relIn(dir))
     })
     const put = (path: string, write: (placing: Placing) => void) => {
-        written.makeDir(dirname(path))
+        written.makeDirFor(path)
         const done = written.start(path)
         const rel = relIn(path)
         write((stat, isPlaced) => {

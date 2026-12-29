@@ -213,14 +213,17 @@ export const commands: CommandMap = {
             let [path] = positionals(args)
             if (!path) fail('<basePath> required')
             if (!/\.md$/i.test(path) && !isBasePath(path)) path += BASE_EXT
-            createEntry(vault, path, 'file') // EEXIST guard
             // emptyCalendarFile returns JSONL; an explicit `.md` path keeps the markdown form.
             let text = emptyCalendarFile({ title: flag(args, 'title') })
             if (!isBasePath(path)) {
                 const parsed = parseCalendarFile(text)
                 text = serializeCalendarFile(parsed.frontmatter, parsed.events, 'md')
             }
-            await writeNote(vault, path, text)
+            const rel = path
+            await holdNote(vault, rel, async () => {
+                createEntry(vault, rel, 'file') // EEXIST guard
+                await writeNote(vault, rel, text)
+            })
             out({ ok: true, path }, args)
         },
     },

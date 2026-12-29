@@ -45,7 +45,7 @@ async function writeFromTemplate(
         now: new Date(),
         title: noteStem(rel),
     })
-    await holdNote(vault, rel, () => writeNote(vault, rel, text))
+    await writeNote(vault, rel, text)
 }
 
 /** `--template-folder`, else the vault's `.settings` `templates.folder` (schema default `Templates`). */
@@ -144,8 +144,10 @@ export const commands: CommandMap = {
                 }
             }
 
-            createEntry(vault, rel, 'file')
-            if (templateRaw) await writeFromTemplate(vault, templateRaw, rel)
+            await holdNote(vault, rel, async () => {
+                createEntry(vault, rel, 'file')
+                if (templateRaw) await writeFromTemplate(vault, templateRaw, rel)
+            })
 
             out({ path: rel, created: true }, args)
         },

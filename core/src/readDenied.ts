@@ -3,12 +3,12 @@
 // resolves, so a symlink to a hidden file reads as hidden. On Windows a name has spellings no string
 // comparison can expand (`PRIVAT~1` is the 8.3 short name of `Private`), and a short name that resolves
 // to nothing is refused outright.
-import { realpathSync } from 'node:fs'
+import { lstatSync, realpathSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { foldCase } from './diskNames'
 import { resolveInVault } from './files'
 import { toPosix } from './posixPath'
-import { isDeniedPath, isNoteEntry, isWorktreeEntry, type DenyEntry } from './visibility'
+import { isDeniedPath, isNoteEntry, isWorktreeEntry, leadsTo, type DenyEntry } from './visibility'
 import { normalizeVaultRel } from './writeGate'
 
 /** A segment in 8.3 short-name form (`PRIVAT~1`), which Windows expands to a long name. */
@@ -52,9 +52,21 @@ export function writeDeniedPath(
     return isDeniedPath(denied, real, platform) || holdsDenied(denied, real)
 }
 
+/** More than any system follows in one name. */
+const MAX_LINKS = 64
+
+function isLink(path: string): boolean {
+    try {
+        return lstatSync(path).isSymbolicLink()
+    } catch {
+        return false
+    }
+}
+
 /** The vault-relative path `rel` really writes to once symlinks resolve: the realpath of its
- *  nearest existing ancestor, with the rest of `rel` appended. Null when that lands outside
- *  the vault or nothing on the way can be resolved. */
+ *  nearest existing ancestor, with the rest of `rel` appended. A link to nothing is followed too:
+ *  a write there makes the file it names. Null when that lands outside the vault or nothing on
+ *  the way can be resolved. */
 export function vaultRealRel(vault: string, rel: string): string | null {
     try {
         // `.native` returns Windows long names, so an 8.3 spelling (`PRIVAT~1`) resolves to its own
@@ -62,11 +74,19 @@ export function vaultRealRel(vault: string, rel: string): string | null {
         const root = realpath(vault)
         let probe = resolveInVault(vault, rel)
         const tail: string[] = []
+        let links = 0
         for (;;) {
             let real: string
             try {
                 real = realpath(probe)
             } catch {
+                if (isLink(probe)) {
+                    // `..` in a link goes up from where the names before it lead
+                    const to = leadsTo(probe)
+                    if (to === probe || ++links > MAX_LINKS) return null
+                    probe = to
+                    continue
+                }
                 const parent = dirname(probe)
                 if (parent === probe) return null
                 tail.unshift(basename(probe))

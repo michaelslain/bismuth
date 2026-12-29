@@ -17,7 +17,7 @@ import { SEEDED_CRONS, setPendingEnabled, withEnabled } from './seededCronSwitch
 // Every function tolerates missing/malformed files and NEVER throws (a daemon
 // that has never run yet, or a partially-written file, degrades to empty/null).
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import {
     readFileSync,
     writeFileSync,
@@ -42,7 +42,7 @@ import { CRON_TEMPLATES, cronFileText } from './cronTemplates'
 import { writeTrigger } from './writeTrigger'
 import { SETTINGS_FILE } from './settings'
 import { AppError } from './error'
-import { atChecked, writeChecked } from './checkedWrite'
+import { atChecked, makeFolderFor, writeChecked } from './checkedWrite'
 import { checkOutsideWrite, type CheckOptions } from './outsideWrite'
 
 export { daemonMachineDir, registeredVaultRoots } from './vaultRegistry'
@@ -954,7 +954,7 @@ function createDaemonFile(
         if (subdir === 'crons') makeInOwnCrons(home, `${slug}.md`, crons => crons.create(`${slug}.md`, text))
         else {
             checkOutsideWrite(file, { ...KEEPS, replaces: true })
-            mkdirSync(dirname(file), { recursive: true })
+            makeFolderFor(file, { ...KEEPS, replaces: true })
             writeChecked(file, text, { ...KEEPS, replaces: true, flag: 'wx' })
         }
     } catch (err) {

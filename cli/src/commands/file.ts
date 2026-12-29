@@ -8,8 +8,9 @@ import {
     createEntry,
     listTree,
     checkMove,
+    trashPathFor,
 } from '../../../core/src/files'
-import { holdNote, vaultRelative } from '../../../core/src/noteWriteLock'
+import { checkedMove, holdNote, vaultRelative } from '../../../core/src/noteWriteLock'
 import { moveWithLinks } from '../../../core/src/linkFix/moveLinks'
 import { moveEntrySynced } from '../../../core/src/gcal/moveSynced'
 import { tellAppMoved } from '../tellAppMoved'
@@ -105,11 +106,11 @@ export const commands: CommandMap = {
     delete: {
         summary: 'Move a vault entry to the trash',
         usage: '<path> [--vault <dir>]',
-        run: args => {
+        run: async args => {
             const vault = requireVault(args)
             const [path] = positionals(args)
             if (!path) fail('delete: <path> required')
-            out(deleteEntry(vault, path), args)
+            out(await checkedMove(vault, [path, trashPathFor(path)], () => deleteEntry(vault, path)), args)
         },
     },
 
@@ -128,11 +129,11 @@ export const commands: CommandMap = {
     mkdir: {
         summary: 'Create a directory in the vault',
         usage: '<path> [--vault <dir>]',
-        run: args => {
+        run: async args => {
             const vault = requireVault(args)
             const [path] = positionals(args)
             if (!path) fail('mkdir: <path> required')
-            createEntry(vault, path, 'dir')
+            await checkedMove(vault, [path], () => createEntry(vault, path, 'dir'), { moves: false })
             out({ ok: true }, args)
         },
     },

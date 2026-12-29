@@ -30,7 +30,7 @@ import { paletteOfSettings } from '../../../app/src/export/settingsPalette'
 import { settingsOf } from '../../../app/src/settingsOfFile'
 import { setCustomThemesFeed } from '../../../app/src/customThemes'
 import { readSettings } from '../../../core/src/settings'
-import { writeChecked } from '../../../core/src/checkedWrite'
+import { writeOut } from '../writeOut'
 import { buildThemesFeed } from '../../../core/src/theme/customTheme'
 import { readCustomTheme } from '../../../core/src/theme/themeFiles'
 import { isBuiltinTheme } from '../../../core/src/theme/tokens'
@@ -166,12 +166,12 @@ async function run(args: string[]): Promise<void> {
     // before producing bytes), kept for when a headless PNG rasterizer lands.
     if (res.files && res.files.length > 1) {
         checkOutsideWrite(res.files.map(f => f.filename), { ahead: true })
-        for (const f of res.files) writeChecked(f.filename, f.bytes)
+        for (const f of res.files) await writeOut(f.filename, f.bytes)
         out(`wrote ${res.files.map(f => f.filename).join(', ')}`, args)
         return
     }
     const outPath = flag(args, 'out') ?? res.filename
-    writeChecked(outPath, res.bytes)
+    await writeOut(outPath, res.bytes)
     out(`wrote ${outPath}`, args)
 }
 

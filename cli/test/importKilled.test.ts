@@ -163,11 +163,13 @@ test('an agent takes back what an agent left, and not what a person s import did
     const agentIn = (out: string) => ({ BISMUTH_AGENT_CHANNEL: 'daemon', BISMUTH_VAULT: join(out, '..') })
     const asAgent = (src: string, out: string) => spawnCli(['import', 'obsidian', src, '--out', out], { ...process.env, ...agentIn(out) })
     const persons = vaultToImport()
+    writeFileSync(join(persons.out, '../.settings'), '')
     const left = await killMidway(persons.src, persons.out)
     expect((await asAgent(persons.src, persons.out)).err).toContain('not empty')
     expect(filesIn(persons.out).sort()).toEqual(left.sort())
 
     const { src, out } = vaultToImport()
+    writeFileSync(join(out, '../.settings'), '')
     await killMidway(src, out, agentIn(out))
     const next = await asAgent(src, out)
     expect(next.err).toBe('')

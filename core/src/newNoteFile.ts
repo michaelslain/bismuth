@@ -2,11 +2,14 @@
 // Makes a new note under a name taken from its text, in a folder the person picked in `.settings`:
 // a saved web page, a jot that is its own note. Never overwrites a file, and never writes where the
 // calling agent cannot see. A folder may be a link to one the person keeps outside the vault.
-import { lstat, mkdir, open, realpath, rmdir, unlink } from 'node:fs/promises'
-import { posix, resolve, sep } from 'node:path'
+import { closeSync, openSync, rmSync, writeFileSync } from 'node:fs'
+import { lstat, realpath, rmdir } from 'node:fs/promises'
+import { basename, dirname, posix, resolve, sep } from 'node:path'
 import { createFileAtomic } from './atomicWrite'
+import { makeFolderFor } from './checkedWrite'
 import { AppError } from './error'
 import { isCompanionable } from './fileKinds'
+import { standAt } from './heldFolder'
 import { holdNote } from './noteWriteLock'
 import { checkOutsideWrite, worksForAgent } from './outsideWrite'
 import { realpathLoose } from './realPath'
@@ -54,10 +57,12 @@ export async function refuseHiddenFolder(vault: string, folder: string) {
 export function folderStays(root: string, folder: string): () => void {
     const before = realpathLoose(resolve(root, folder))
     return () => {
-        if (realpathLoose(resolve(root, folder)) !== before)
-            throw new AppError('NOTE_BAD_FOLDER', `the folder "${folder}" leads somewhere else than it did. try again`, 409)
+        if (realpathLoose(resolve(root, folder)) !== before) throw ledElsewhere(folder)
     }
 }
+
+const ledElsewhere = (folder: string) =>
+    new AppError('NOTE_BAD_FOLDER', `the folder "${folder}" leads somewhere else than it did. try again`, 409)
 
 /** Refuses a folder whose deepest existing part is a symlink (or sits under one) that resolves into a
  *  dot-folder of the vault. */
@@ -71,17 +76,20 @@ export async function refuseDotFolder(root: string, folder: string) {
             probe = posix.dirname(probe) === '.' ? '' : posix.dirname(probe)
             continue
         }
-        const real = await realpath(abs)
-        if (real !== root && !real.startsWith(root + sep)) return
-        const inside = real.slice(root.length + 1)
-        if (inside.split(sep).some(p => p.startsWith('.')))
-            throw new AppError(
-                'NOTE_BAD_FOLDER',
-                `the folder "${folder}" leads into a hidden folder. choose another folder`,
-                400,
-            )
-        return
+        return refuseDotPlace(root, await realpath(abs), folder)
     }
+}
+
+/** {@link refuseDotFolder} for the real place `real` that `folder` was found to lead to. */
+function refuseDotPlace(root: string, real: string, folder: string): void {
+    if (real !== root && !real.startsWith(root + sep)) return
+    const inside = real.slice(root.length + 1)
+    if (inside.split(sep).some(p => p.startsWith('.')))
+        throw new AppError(
+            'NOTE_BAD_FOLDER',
+            `the folder "${folder}" leads into a hidden folder. choose another folder`,
+            400,
+        )
 }
 
 function graphemes(s: string): string[] {
@@ -122,26 +130,31 @@ export function safeFileName(title: string): string {
     return name
 }
 
-/** Writes a file that must not exist yet; false when one does. A write that fails halfway leaves no
- *  file behind, so trying again does not leave a cut-off note beside the whole one. */
-async function writeNew(abs: string, text: string): Promise<boolean> {
+/** Writes a file that must not exist yet, in the folder whose real place is `real`; false when one does. A write that
+ *  fails halfway leaves no file behind, so trying again does not leave a cut-off note beside the whole one. */
+async function writeNew(abs: string, real: string, text: string): Promise<boolean> {
     if (worksForAgent()) return createFileAtomic(abs, text, { check: { replaces: true } })
-    let file
-    try {
-        file = await open(abs, 'wx')
-    } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false
-        throw e
-    }
-    try {
-        await file.writeFile(text)
-    } catch (e) {
-        await file.close().catch(() => {})
-        await unlink(abs).catch(() => {})
-        throw e
-    }
-    await file.close()
-    return true
+    const name = basename(abs)
+    const done = standAt(real, () => {
+        let fd: number
+        try {
+            fd = openSync(name, 'wx')
+        } catch (e) {
+            if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false
+            throw e
+        }
+        try {
+            writeFileSync(fd, text)
+        } catch (e) {
+            closeSync(fd)
+            rmSync(name, { force: true })
+            throw e
+        }
+        closeSync(fd)
+        return true
+    })
+    if (!done) throw ledElsewhere(basename(dirname(abs)))
+    return done.result
 }
 
 const numbered = (name: string, i: number) => (i === 0 ? `${name}.md` : `${name} ${i}.md`)
@@ -174,11 +187,15 @@ export async function createNewNote(
     const channel = agentChannel()
     const entries = channel ? await agentDenyEntries(vault) : []
     const absFolder = resolve(vault, folder)
-    checkOutsideWrite(await firstFree(absFolder, name, taken), { replaces: true, ahead: true })
-    const firstMade = await mkdir(absFolder, { recursive: true })
+    const first = await firstFree(absFolder, name, taken)
+    checkOutsideWrite(first, { replaces: true, ahead: true })
+    // Known before it is made, so one that fails halfway is undone too.
+    const firstMade = await firstMissing(absFolder)
     try {
+        makeFolderFor(first, { replaces: true })
         // The folder may have become a link since it was checked.
-        await refuseDotFolder(await realpath(vault), folder)
+        const real = await realpath(absFolder)
+        refuseDotPlace(await realpath(vault), real, folder)
         stays()
         for (let i = 0; i < 10000; i++) {
             const file = numbered(name, i)
@@ -187,7 +204,7 @@ export async function createNewNote(
             if (channel && isDeniedPath(entries, rel))
                 throw new AppError('NOTE_NOT_VISIBLE', NOT_VISIBLE, 403)
             // Under the note's hold: whoever looks for this path and then makes it waits, and finds it.
-            if (await holdNote(vault, rel, () => writeNew(resolve(absFolder, file), text))) return rel
+            if (await holdNote(vault, rel, () => writeNew(resolve(absFolder, file), real, text))) return rel
         }
         throw new AppError(
             'NOTE_NAME_TAKEN',
@@ -197,6 +214,20 @@ export async function createNewNote(
     } catch (e) {
         await removeMade(absFolder, firstMade)
         throw e
+    }
+}
+
+/** The outermost folder on the way to `abs` that is not there, or undefined. */
+export async function firstMissing(abs: string): Promise<string | undefined> {
+    let missing: string | undefined
+    for (let dir = abs; ; dir = dirname(dir)) {
+        try {
+            await lstat(dir)
+            return missing
+        } catch {
+            missing = dir
+        }
+        if (dirname(dir) === dir) return missing
     }
 }
 

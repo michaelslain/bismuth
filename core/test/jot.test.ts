@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test'
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { appendJot, jotNotePath, readJotConfig, resolveJotNote, saveJotNote } from '../src/jot'
 import { jotBullet, jotNoteText, jotPlace, jotStamp, jotTitle } from '../src/jotText'
+import { createNewNote } from '../src/newNoteFile'
 import { parseFrontmatter } from '../src/frontmatter'
 import { loadSchemaSet, resolveNoteSchema } from '../src/schema/namedSchemas'
 import { parseCards } from '../src/srs/parser'
@@ -192,6 +193,18 @@ describe('saveJotNote', () => {
         const p = Bun.spawn(['bash', '-c', `trap '' XFSZ; ulimit -f 1000; exec "$0" -e "$1"`, process.execPath, run])
         expect((await new Response(p.stdout).text()).trim()).toBe('EFBIG')
         expect(readdirSync(vault)).not.toContain('Jots')
+    })
+
+    // Windows moves no folder a process stands in, and makes no link unasked
+    test.skipIf(process.platform === 'win32')('a folder that a script leads elsewhere gets no note there', async () => {
+        const vault = makeVault({ 'Jots/a.md': 'a', '.daemon/processes/mail.md': 'm' })
+        const swap = () => {
+            renameSync(join(vault, 'Jots'), join(vault, 'Jots-aside'))
+            symlinkSync(join(vault, '.daemon/processes'), join(vault, 'Jots'))
+        }
+        await expect(createNewNote(vault, 'Jots', 'evil', 'command: x', new Set(), swap)).rejects.toThrow('leads somewhere else than it did')
+        expect(readdirSync(join(vault, '.daemon/processes'))).toEqual(['mail.md'])
+        expect(readdirSync(join(vault, 'Jots-aside'))).toEqual(['a.md'])
     })
 
     test('the panel names the note or the folder a jot went to', () => {

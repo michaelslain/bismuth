@@ -1272,6 +1272,9 @@ export function repositoryOf(top: string): { names: Set<string>; checkouts: Set<
     return { names, checkouts }
 }
 
+/** The git folder of the checkout at `top`, by its real place. Undefined when what it has holds no history. */
+export const gitFolderOf = (top: string): string | undefined => gitFoldersOf(top).map(realOr).find(isGitFolder)
+
 /** The git folder that the `.git` of the checkout at `top` is, or names. */
 function gitFoldersOf(top: string): string[] {
     const dot = join(top, '.git')

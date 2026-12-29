@@ -6,6 +6,7 @@ import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFi
 import { basename, dirname, join } from 'node:path'
 import { deleteEntry, moveEntry, writeNote } from '../src/files'
 import { renameGuarded, type BeforeRename, type GuardedRename } from '../src/guardedRename'
+import { withoutHolding } from '../src/heldRename'
 import { deleteEntrySynced, moveEntrySynced } from '../src/gcal/moveSynced'
 import { manifestKey, readManifest, writeManifest } from '../src/gcal/manifest'
 import { holdNote } from '../src/noteWriteLock'
@@ -40,6 +41,13 @@ afterEach(() => {
 
 /** Has the machine know these vaults. */
 const register = (...vaults: string[]) => writeFileSync(join(process.env.BISMUTH_DAEMON_DIR!, 'vaults.json'), JSON.stringify(vaults))
+
+/** The rename as where the system cannot hold two folders still: it looks at both ends afterwards. heldRename.test.ts has
+ *  the other one. */
+const looksAfterwards = () => {
+    beforeEach(() => withoutHolding(true))
+    afterEach(() => withoutHolding(false))
+}
 
 describe.skipIf(isWindows)('a folder with links to itself in it', () => {
     test('is moved and deleted at once', async () => {
@@ -306,6 +314,7 @@ describe.skipIf(isWindows)('through a linked folder', () => {
 })
 
 describe.skipIf(isWindows)('a trash swapped for a link just before the rename', () => {
+    looksAfterwards()
     const other = () => vaultWith()
     const keptAway = () => {
         const v = vaultWith()
@@ -489,6 +498,7 @@ describe.skipIf(isWindows)('a trash swapped for a link just before the rename', 
 })
 
 for (const lasts of [true, false]) describe.skipIf(isWindows)(`a folder swapped for a link just before the rename${lasts ? '' : ', and back right after it'}`, () => {
+    looksAfterwards()
     /** Leads the folder `at` to `to` from the first rename to `when` on. */
     const swapAt = (vault: string, at: string, to: string, when: (name: string) => boolean = () => true) => (name: string) => {
         if (!when(name) || lstatSync(join(vault, at)).isSymbolicLink()) return
@@ -938,6 +948,7 @@ for (const lasts of [true, false]) describe.skipIf(isWindows)(`a folder swapped 
 })
 
 describe.skipIf(isWindows)('an entry that comes back beside another after a refused delete or move', () => {
+    looksAfterwards()
     /** Leads the folder of `to` to the definitions, and has `taken` made at the old name once the entry has left it. */
     const refuse = (vault: string, from: string, taken: () => void) => (to: string) => {
         if (to === from) return void (existsSync(join(vault, from)) || taken())
@@ -992,6 +1003,7 @@ describe.skipIf(isWindows)('an entry that comes back beside another after a refu
 })
 
 describe.skipIf(isWindows)('a folder led to the definitions in the moment something is put back', () => {
+    looksAfterwards()
     /** A move whose folders `swap` leads elsewhere; the callbacks run between the looks and the steps of a way back. */
     const move = (vault: string, more: Partial<GuardedRename>) => () =>
         renameGuarded(vault, 'src/p.md', 'dst/p.md', { freeName: rel => rel, trashName: name => `.trash/1-${name}`, trashRefusal: () => 'the trash', ...more })

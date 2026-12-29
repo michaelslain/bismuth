@@ -12,6 +12,7 @@ import { fileExists, resolveInVault } from '../../../core/src/files'
 import { isPdfPath } from '../../../core/src/fileKinds'
 import { createError } from '../../../core/src/error'
 import { atChecked } from '../../../core/src/checkedWrite'
+import { writingTo } from '../writeOut'
 import { checkOutsideWrite } from '../../../core/src/outsideWrite'
 import { requireTool } from '../../../core/src/marker'
 import { findTool, ocrmypdfArgs, parsePages, runTool, stderrTail, type OcrOptions } from '../ocr'
@@ -50,7 +51,7 @@ async function addTextLayer(abs: string, opts: OcrOptions): Promise<LayerResult>
                 500,
             )
         // minutes after the check above, so the file is looked for in the folder checked now
-        atChecked(abs, { replaces: true }, (at, stands) => renameSync(stands ? basename(tmp) : tmp, at))
+        await writingTo([abs], () => atChecked(abs, { replaces: true }, (at, stands) => renameSync(stands ? basename(tmp) : tmp, at)), { replaces: true })
     } finally {
         rmSync(tmp, { force: true })
     }

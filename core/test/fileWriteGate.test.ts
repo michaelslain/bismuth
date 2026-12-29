@@ -155,6 +155,43 @@ describe('PUT /file by channel', () => {
     )
 
     test(
+        'a link to a file that is not there yet counts as the place where that would be made',
+        withServer(
+            { ...FILES, '.settings': 'folderVisibility:\n  Private: hidden\n', 'Private/a.md': 'a\n' },
+            async (vault, put) => {
+                for (const path of ['to-hidden.md', 'chain.md', 'relative.md', 'folder/new.md', 'to-cron.md', 'up.md', 'up-hidden.md', 'proc.md'])
+                    for (const headers of [{}, CHAT]) expect((await put({ path, contents: 'x' }, headers)).status, path).toBe(403)
+                expect(readdirSync(join(vault, 'Private')).sort()).toEqual(['In', 'a.md'])
+                expect(readdirSync(join(vault, 'Private/In'))).toEqual(['Deep'])
+                expect([existsSync(join(vault, '.daemon/crons/evil.md')), existsSync(join(vault, '.daemon/processes/evil.md'))]).toEqual([false, false])
+                expect((await put({ path: 'to-open.md', contents: 'open\n' }, CHAT)).status).toBe(200)
+                expect(read(vault, 'later.md')).toBe('open\n')
+                expect((await put({ path: 'to-hidden.md', contents: 'mine\n' }, OWNER)).status).toBe(200)
+                expect(read(vault, 'Private/new.md')).toBe('mine\n')
+            },
+            vault => {
+                symlinkSync(join(vault, 'Private/new.md'), join(vault, 'to-hidden.md'))
+                symlinkSync('to-hidden.md', join(vault, 'chain.md'))
+                symlinkSync('Private/other.md', join(vault, 'relative.md'))
+                symlinkSync(join(vault, 'Private/Sub'), join(vault, 'folder'))
+                symlinkSync(join(vault, '.daemon/crons/evil.md'), join(vault, 'to-cron.md'))
+                symlinkSync(join(vault, 'later.md'), join(vault, 'to-open.md'))
+                // `..` goes up from where a link leads: by the text alone these three stay in open folders
+                mkdirSync(join(vault, 'd'))
+                mkdirSync(join(vault, 'Private/In/Deep'), { recursive: true })
+                mkdirSync(join(vault, '.daemon/crons'), { recursive: true })
+                mkdirSync(join(vault, '.daemon/processes'), { recursive: true })
+                symlinkSync('../.daemon/crons', join(vault, 'd/c'))
+                symlinkSync('d/c/../crons/evil.md', join(vault, 'up.md'))
+                symlinkSync('../Private/In/Deep', join(vault, 'd/p'))
+                symlinkSync('d/p/../evil.md', join(vault, 'up-hidden.md'))
+                symlinkSync('.daemon/crons', join(vault, 's'))
+                symlinkSync('s/../processes/evil.md', join(vault, 'proc.md'))
+            },
+        ),
+    )
+
+    test(
         'the owner writes every one of them',
         withServer(FILES, async (vault, put) => {
             for (const path of ['.settings', '.daemon/crons/a.md', '.mods/m/mod.json', 'secret.md']) {

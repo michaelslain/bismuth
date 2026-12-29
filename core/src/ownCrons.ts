@@ -1,11 +1,11 @@
 // The folder of crons, `<vault>/.daemon/crons`, for the commands that switch, make or delete a cron for the person. A
 // script can leave a link in its place, or put one there at any moment, and a note in the folder it leads to would be
 // taken for a cron. So each command does its work standing in the folder, by bare names, once that is judged.
-import { closeSync, constants, existsSync, lstatSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, existsSync, lstatSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { readPlainSync } from '@bismuth/memory'
 import { replaceHere } from './atomicWrite'
-import { openAt, writeChecked } from './checkedWrite'
+import { makeFolderFor, openAt, writeChecked } from './checkedWrite'
 import { AppError } from './error'
 import { assertKeptKnown, makeKeptFolder } from './keptFolder'
 import { checkOutsideWrite, movedMeanwhile, type CheckOptions } from './outsideWrite'
@@ -150,6 +150,6 @@ export function makeInOwnCrons(daemonDir: string, name: string, work: (crons: Cr
     assertOwnCrons(home)
     checkOutsideWrite(file, { ...KEEPS, replaces: true, ahead: true, ...(isInVault(home) && { vault: dirname(home) }) })
     if (isInVault(home)) makeKeptFolder(dirname(home), CRONS, name)
-    else mkdirSync(dirname(file), { recursive: true })
+    else makeFolderFor(file, { ...KEEPS, replaces: true })
     if (!inOwnCrons(home, work)) throw movedMeanwhile(file)
 }

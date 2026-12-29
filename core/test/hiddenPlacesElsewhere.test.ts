@@ -982,7 +982,7 @@ describe('any other link to what another vault hides', () => {
         expect(['A', 'A/deep', 'O', 'Open'].map(isRestricted)).toEqual([true, true, false, false])
         const isClosed = await closedPlaceCheck(vault, 'chat')
         const at = ['Private/new.md', 'Private/deep/new.md', 'Private/y.md', 'Open/new.md'].map(p => join(other, p))
-        expect(at.map(isClosed)).toEqual([true, true, false, false])
+        expect(at.map(p => isClosed(p))).toEqual([true, true, false, false])
     })
 
     test('memory kept in another vault goes by a rule set there at once', async () => {

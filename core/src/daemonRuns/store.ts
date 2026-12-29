@@ -4,15 +4,17 @@
 // small pin commit per run (a ref under refs/bismuth), so `git gc` never drops a before or after.
 
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, readdir, rm } from 'node:fs/promises'
+import { readFile, readdir, rm } from 'node:fs/promises'
 import { cpus } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { replaceHere } from '../atomicWrite'
-import { atChecked } from '../checkedWrite'
+import { atChecked, makeFolderFor } from '../checkedWrite'
+import { makeHeld, refuseLinkToNothing } from '../heldFolder'
 import { movedMeanwhile } from '../outsideWrite'
+import { isSamePlace } from '../samePlace'
 import { standIn } from '../standIn'
 import { isInLinkedDaemon } from '../strayLink'
-import { leadsTo, normalizeForCompare } from '../visibility'
+import { leadsTo } from '../visibility'
 import { gitEnv, gitSetup, snapshotsLeaveFolder } from '../backup'
 import { recordingActive } from './userWrites'
 import type { RunArea, RunRecord } from './types'
@@ -46,9 +48,21 @@ function idTime(id: string): number | null {
 /** Write a record atomically: a temp file in the same folder, then a rename. */
 export async function writeRun(daemonDir: string, r: RunRecord): Promise<void> {
     if (!ID_RE.test(r.id)) throw new Error(`invalid run id: ${r.id}`)
-    const dir = runsDir(daemonDir)
-    await mkdir(dir, { recursive: true })
+    makeRuns(daemonDir)
     inRuns(daemonDir, `${r.id}.json`, at => replaceHere(at, JSON.stringify(r)))
+}
+
+/** The folder of the records in a `.daemon` that the person keeps elsewhere as a whole; undefined in any other. */
+const linkedRuns = (daemonDir: string): string | undefined =>
+    isInLinkedDaemon(dirname(daemonDir), join(runsDir(daemonDir), 'x')) ? join(leadsTo(daemonDir), relative(daemonDir, runsDir(daemonDir))) : undefined
+
+/** Makes the folder of the records, where {@link inRuns} works. */
+export function makeRuns(daemonDir: string): void {
+    const file = join(runsDir(daemonDir), 'x')
+    const folder = linkedRuns(daemonDir)
+    if (folder === undefined) return makeFolderFor(file, { replaces: true, own: true })
+    refuseLinkToNothing(dirname(file))
+    makeHeld(folder, () => movedMeanwhile(file))
 }
 
 /** Has `work`, which must not wait for anything, change the file `name` in the folder of the records. In a process that
@@ -56,9 +70,9 @@ export async function writeRun(daemonDir: string, r: RunRecord): Promise<void> {
  *  whole needs no yes. */
 export function inRuns<T>(daemonDir: string, name: string, work: (at: string) => T): T {
     const file = join(runsDir(daemonDir), name)
-    if (isInLinkedDaemon(dirname(daemonDir), file)) {
-        const folder = join(leadsTo(daemonDir), relative(daemonDir, dirname(file)))
-        const done = standIn(folder, real => (normalizeForCompare(real) === normalizeForCompare(folder) ? { result: work(name) } : undefined))
+    const folder = linkedRuns(daemonDir)
+    if (folder !== undefined) {
+        const done = standIn(folder, real => (isSamePlace(real, folder) ? { result: work(name) } : undefined))
         if (!done) throw movedMeanwhile(file)
         return done.result
     }

@@ -1,7 +1,6 @@
 import { join, dirname, basename, relative, resolve, sep } from 'node:path'
 import { keepingFileId } from './fileId'
 import {
-    mkdirSync,
     existsSync,
     writeFileSync,
     statSync,
@@ -28,10 +27,14 @@ import type { TreeEntry } from './graph'
 import { mapWithConcurrency } from './concurrency'
 import { BASE_EXT, isBasePath, readBaseConfigRaw } from './bases/baseFile'
 import { createFileAtomic, replaceFileAtomic, renameWithRetrySync } from './atomicWrite'
-import { atChecked, openAt, writeChecked } from './checkedWrite'
-import { checkOutsideWrite, movedMeanwhile, worksForAgent } from './outsideWrite'
+import { atChecked, makeFolder, makeFolderFor, openAt, writeChecked } from './checkedWrite'
+import { checkedPlaces, checkOutsideWrite, movedMeanwhile, worksForAgent } from './outsideWrite'
+import { makeHeld, refuseLinkToNothing } from './heldFolder'
+import { canHoldBoth, renameHeld, type Places } from './heldRename'
+import { entryAt, isSame } from './protectedCopy'
+import { isSamePlace } from './samePlace'
 import { standIn } from './standIn'
-import { leadsTo, normalizeForCompare } from './visibility'
+import { leadsTo } from './visibility'
 import { fileKey, forgetNote, noteMoved, noteWritten } from './noteIdentity'
 import { toPosix } from './posixPath'
 import {
@@ -446,7 +449,7 @@ export async function writeNote(
 ): Promise<void> {
     const full = resolveInVault(root, rel)
     checkOutsideWrite(full)
-    mkdirSync(dirname(full), { recursive: true })
+    makeFolderFor(full)
     // a replacement would go through where a note marked read-only refuses a write
     await access(full, constants.W_OK).catch(e => {
         if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
@@ -503,7 +506,7 @@ export async function writeBinaryAtomic(
 ): Promise<void> {
     const full = resolveInVault(root, rel)
     checkOutsideWrite(full)
-    mkdirSync(dirname(full), { recursive: true })
+    makeFolderFor(full)
     const before = fileKey(full)
     await keepingFileId(root, rel, () => replaceFileAtomic(full, bytes, { check: {} }))
     noteWritten(full, before)
@@ -661,11 +664,11 @@ export async function withFileLock<T>(
     const daemon = join(resolve(root), '.daemon')
     const folder = isTheirs ? join(leadsTo(daemon), relative(daemon, dirname(path))) : undefined
     if (isTheirs) statSync(daemon) // a link that leads nowhere, as to a disk that is not there, gets nothing made
-    mkdirSync(folder ?? dirname(path), { recursive: true })
+    if (folder === undefined) makeFolderFor(path, check)
+    else makeHeld(folder, () => movedMeanwhile(path))
     const atLock = <R>(work: (lock: string) => R): R => {
         if (folder === undefined) return work(path)
-        const at = normalizeForCompare(folder)
-        const done = standIn(folder, real => (normalizeForCompare(real) === at ? { result: work(basename(path)) } : undefined))
+        const done = standIn(folder, real => (isSamePlace(real, folder) ? { result: work(basename(path)) } : undefined))
         if (!done) throw movedMeanwhile(path)
         return done.result
     }
@@ -749,7 +752,7 @@ export function lockedIn(root: string, dir: string): string[] {
 export async function createBinary(root: string, rel: string, bytes: Uint8Array): Promise<boolean> {
     const full = resolveInVault(root, rel)
     checkOutsideWrite(full, { replaces: true })
-    mkdirSync(dirname(full), { recursive: true })
+    makeFolderFor(full, { replaces: true })
     return createFileAtomic(full, bytes, { check: { replaces: true } })
 }
 
@@ -981,8 +984,8 @@ export function sidecarPairs(from: string, to: string): SidecarPair[] {
 
 /** Throws where a move of `from` to `to` would, by a link, take from or put outside the vault what the person has not
  *  allowed: the entry, and each sidecar kept in a folder of its own. What goes to the trash is named without its stamp,
- *  which is another at every try. */
-function checkMoved(root: string, from: string, to: string, toTrash: boolean): void {
+ *  which is another at every try. Returns where the folders of these lead, which is where the renames take place. */
+function checkMoved(root: string, from: string, to: string, toTrash: boolean): Places {
     ;[from, to] = [plainPath(root, from), plainPath(root, to)]
     const inTrash = (path: string) => `.trash/${basename(path)}`
     const folders = new Set([dirname(from), dirname(to)])
@@ -996,7 +999,15 @@ function checkMoved(root: string, from: string, to: string, toTrash: boolean): v
         const trigger = `.daemon/pages/.triggers/${pageSlugOf(from)}`
         if (PAGE_MD_RE.test(from) && existsSync(join(root, trigger))) paths.push(trigger)
     }
-    checkOutsideWrite(paths.map(p => join(root, p)), { replaces: true })
+    const places = checkedPlaces(paths.map(p => join(root, p)), { replaces: true })
+    return new Map(paths.map((p, i) => [dirname(p), places[i]!]))
+}
+
+/** Makes the folder of `rel` where the move was checked to put it. */
+function makePlace(root: string, rel: string, places: Places): void {
+    const [place] = places.has(dirname(rel)) ? [places.get(dirname(rel))!] : checkedPlaces([join(root, rel)], { replaces: true, ahead: true })
+    refuseLinkToNothing(dirname(join(root, rel)))
+    makeHeld(place!, () => movedMeanwhile(rel))
 }
 
 function sameFile(a: string, b: string): boolean {
@@ -1014,6 +1025,7 @@ function carrySidecars(
     from: string,
     to: string,
     wasDir: boolean,
+    places: Places,
     beforeRename?: BeforeRename,
 ): void {
     const pairs = wasDir ? [] : sidecarPairs(from, to)
@@ -1021,7 +1033,7 @@ function carrySidecars(
     // pending trigger for its slug so the daemon never fires an action for a page that's gone.
     if (!wasDir && PAGE_MD_RE.test(from) && !PAGE_MD_RE.test(to)) {
         try {
-            removeState(root, `.daemon/pages/.triggers/${pageSlugOf(from)}`, beforeRename)
+            removeState(root, `.daemon/pages/.triggers/${pageSlugOf(from)}`, places, beforeRename)
         } catch {
             /* best-effort */
         }
@@ -1047,12 +1059,12 @@ function carrySidecars(
                 if (kind === 'content') {
                     checkTrash(root)
                     const trashPath = stampedTrashPath(t.split('/').pop()!)
-                    mkdirSync(dirname(join(root, trashPath)), { recursive: true })
-                    renameInVault(root, t, trashPath, beforeRename)
-                } else removeState(root, t, beforeRename)
+                    makePlace(root, trashPath, places)
+                    renameInVault(root, t, trashPath, places, beforeRename)
+                } else removeState(root, t, places, beforeRename)
             }
-            mkdirSync(dirname(tAbs), { recursive: true })
-            renameInVault(root, f, t, beforeRename)
+            makePlace(root, t, places)
+            renameInVault(root, f, t, places, beforeRename)
         } catch (e) {
             // best-effort: the note/file operation itself already succeeded
             console.error(`[files] could not carry ${f} along`, e)
@@ -1063,8 +1075,14 @@ function carrySidecars(
     for (const p of [{ from, to }, ...pairs]) noteMoved(resolve(root, p.from), resolve(root, p.to))
 }
 
-/** Every rename of an entry of the vault, by plain names that the caller has checked: {@link renameGuarded}. */
-export function renameInVault(root: string, from: string, to: string, beforeRename?: BeforeRename): void {
+/** Every rename of an entry of the vault, by plain names that the caller has checked, in the folders it found at
+ *  `places`. One that is not among those is looked up, and checked, here. */
+export function renameInVault(root: string, from: string, to: string, places?: Places, beforeRename?: BeforeRename): void {
+    if (canHoldBoth()) {
+        const missing = [from, to].filter(p => !places?.has(dirname(p)))
+        const found = missing.length > 0 ? checkedPlaces(missing.map(p => join(root, p)), { replaces: true, ahead: true }) : []
+        return renameHeld(root, from, to, { places: new Map([...(places ?? []), ...missing.map((p, i) => [dirname(p), found[i]!] as const)]), beforeRename })
+    }
     try {
         renameGuarded(root, from, to, { freeName: rel => uniqueAssetPath(root, rel), trashName: stampedTrashPath, trashRefusal: trashIsLink, beforeRename })
     } catch (e) {
@@ -1075,17 +1093,17 @@ export function renameInVault(root: string, from: string, to: string, beforeRena
 
 /** Removes a file of the app's own bookkeeping. It gets another name first, which tells whether it is the one meant: a
  *  script can lead its folder to files that decide what the daemon runs. */
-function removeState(root: string, rel: string, beforeRename?: BeforeRename): void {
+function removeState(root: string, rel: string, places: Places, beforeRename?: BeforeRename): void {
     const there = lstatSync(join(root, rel), { throwIfNoEntry: false })
     if (!there || there.isDirectory()) return
     const gone = `${dirname(rel)}/.${crypto.randomUUID()}.gone`
-    renameInVault(root, rel, gone, beforeRename)
+    renameInVault(root, rel, gone, places, beforeRename)
     rmSync(join(root, gone), { force: true })
 }
 
 /** Sends to `.trash` what a person made that stands at a sidecar name of `to`, when the sidecar of `from` is
  *  about to take that name. Throws when it cannot. */
-function trashOrphans(root: string, from: string, to: string, beforeRename?: BeforeRename): void {
+function trashOrphans(root: string, from: string, to: string, places: Places, beforeRename?: BeforeRename): void {
     for (const { from: f, to: t, kind } of sidecarPairs(from, to)) {
         const [fAbs, tAbs] = [join(root, f), join(root, t)]
         if (kind !== 'content' || !existsSync(tAbs) || sameFile(fAbs, tAbs)) continue
@@ -1093,8 +1111,8 @@ function trashOrphans(root: string, from: string, to: string, beforeRename?: Bef
         if (!existsSync(fAbs)) continue
         checkTrash(root)
         const trashPath = stampedTrashPath(basename(t))
-        mkdirSync(dirname(join(root, trashPath)), { recursive: true })
-        renameInVault(root, t, trashPath, beforeRename)
+        makePlace(root, trashPath, places)
+        renameInVault(root, t, trashPath, places, beforeRename)
     }
 }
 
@@ -1120,14 +1138,14 @@ export function deleteEntry(
     }
     checkFolder(root, path)
     checkPageFolders(root, path, trashPath)
-    checkMoved(root, path, trashPath, true)
-    mkdirSync(dirname(join(root, trashPath)), { recursive: true })
+    const places = checkMoved(root, path, trashPath, true)
+    makePlace(root, trashPath, places)
     // asked before it moves: a relative link leads nowhere from the trash
     const wasDir = statSync(fromAbs).isDirectory()
-    renameInVault(root, path, trashPath, beforeRename)
+    renameInVault(root, path, trashPath, places, beforeRename)
     // Sidecars ride into the trash under the SAME stamped name, so a later restore
     // (moveEntry(trashPath, to)) carries them back to the restored path automatically.
-    carrySidecars(root, path, trashPath, wasDir, beforeRename)
+    carrySidecars(root, path, trashPath, wasDir, places, beforeRename)
     return { trashPath }
 }
 
@@ -1142,10 +1160,15 @@ export function createEntry(
     checkOutsideWrite(abs, { ahead: kind === 'file' })
     forgetNote(abs)
     if (kind === 'dir') {
-        mkdirSync(abs, { recursive: true })
+        makeFolder(abs)
     } else {
-        mkdirSync(dirname(abs), { recursive: true })
-        writeChecked(abs, '')
+        makeFolderFor(abs)
+        try {
+            writeChecked(abs, '', { flag: 'wx' })
+        } catch (e) {
+            if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw createError('EEXIST', `already exists: ${path}`, 409)
+            throw e
+        }
     }
 }
 
@@ -1182,9 +1205,9 @@ export async function listTemplates(
 /**
  * The checks a move makes before touching disk: not into itself, the source exists, the
  * destination is free (a case-only rename of the same file counts as free). Throws the move's own
- * AppError; returns both absolute paths.
+ * AppError; returns both absolute paths, and where their folders lead.
  */
-export function checkMove(root: string, from: string, to: string): { fromAbs: string; toAbs: string } {
+export function checkMove(root: string, from: string, to: string): { fromAbs: string; toAbs: string; places: Places } {
     if (to === from || to.startsWith(from + '/')) {
         throw createError('EINVAL', 'cannot move an entry into itself')
     }
@@ -1214,27 +1237,32 @@ export function checkMove(root: string, from: string, to: string): { fromAbs: st
                 409,
             )
     }
-    checkMoved(root, from, to, false)
-    return { fromAbs, toAbs }
+    return { fromAbs, toAbs, places: checkMoved(root, from, to, false) }
 }
 
 export function moveEntry(root: string, from: string, to: string, beforeRename?: BeforeRename): void {
     ;[from, to] = [plainPath(root, from), plainPath(root, to)]
-    const { toAbs } = checkMove(root, from, to)
+    const { fromAbs, toAbs, places } = checkMove(root, from, to)
     checkFolder(root, from)
     checkFolder(root, to)
     checkPageFolders(root, from, to)
-    mkdirSync(dirname(toAbs), { recursive: true })
-    renameInVault(root, from, to, beforeRename)
+    makePlace(root, to, places)
+    // asked before it moves: once it has, something else may move or delete it
+    const wasDir = statSync(fromAbs).isDirectory()
+    const moved = entryAt(fromAbs)
+    renameInVault(root, from, to, places, beforeRename)
     // Ink that a file gone earlier left at the new name must not become this one's: where it cannot go to
-    // the trash, the move is put back.
+    // the trash, the move is put back, unless something else has the file by now.
     try {
-        if (!statSync(toAbs).isDirectory()) trashOrphans(root, from, to, beforeRename)
+        if (!wasDir) trashOrphans(root, from, to, places, beforeRename)
     } catch (e) {
-        renameInVault(root, to, from, beforeRename)
-        throw e
+        if (isSame(entryAt(toAbs), moved)) {
+            renameInVault(root, to, from, places, beforeRename)
+            throw e
+        }
+        console.error(`[files] the ink left at ${to} could not go to the trash`, e)
     }
     // Image-markup sidecars follow their file (and restores carry them back — see
     // carrySidecars). Co-located .draw sidecars inside a moved directory moved with it already.
-    carrySidecars(root, from, to, statSync(toAbs).isDirectory(), beforeRename)
+    carrySidecars(root, from, to, wasDir, places, beforeRename)
 }

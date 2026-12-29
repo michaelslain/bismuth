@@ -52,6 +52,21 @@ test('a run of the hidden words holds it, whatever the case, the line breaks and
     expect(await held([say(words.slice(2, 1 + RUN_WORDS).join(' '))])).toBe(false)
 })
 
+test('a letter that is another in the other case is the same letter', async () => {
+    put('.settings', 'folderVisibility:\n  Private: hidden\n')
+    put('Private/Straße.md', 'der Schlüssel zur großen Straße liegt unter dem weißen Stein\n')
+    expect(await held([say('DER SCHLÜSSEL ZUR GROSSEN STRASSE LIEGT UNTER DEM WEISSEN STEIN')])).toBe(true)
+    expect(await held([say('cat private/STRASSE.md')])).toBe(true)
+    put('.settings', 'folderVisibility:\n  Private: hidden\n  Große Reise: hidden\n')
+    put('Große Reise/a.md', 'x\n')
+    expect(await held([say('cat "GROSSE REISE/gone.md"')])).toBe(true)
+    expect(await held([say('die große Reise war schön')])).toBe(false)
+    // and the other way round
+    put('.settings', 'folderVisibility:\n  Private: hidden\n  GROSSE FAHRT: hidden\n')
+    put('GROSSE FAHRT/a.md', 'x\n')
+    expect(await held([say('cat "Große Fahrt/gone.md"')])).toBe(true)
+})
+
 test('a whole short line of the hidden note holds it', async () => {
     expect(await held([say('is PIN: 4471 right')])).toBe(true)
 })

@@ -5,7 +5,7 @@ import { carryFolderRules, type CarriedFolderRules } from '../movedFolderRules'
 import { withSyncLock } from './lock'
 import { readdirSync, realpathSync, statSync, type Dirent, type Stats } from 'node:fs'
 import { isAbsolute, join, sep } from 'node:path'
-import { holdNote, lockFileName, NOTE_LOCK_DIR, noteLockName, vaultRelative } from '../noteWriteLock'
+import { checkedMove, holdNote, lockFileName, NOTE_LOCK_DIR, noteLockName, vaultRelative } from '../noteWriteLock'
 import {
     movedSyncPairs,
     normaliseBasePath as normalise,
@@ -87,9 +87,10 @@ function carryRules(vault: string, f: string, t: string) {
 }
 
 function moveHeld(vault: string, f: string, t: string, opts: SyncedOpts): Promise<void> {
+    // The trash too, which takes ink or a companion note left at the new name.
     // Under the note's hold, so a save that read `from` cannot write it back after it left: its write
     // waits, finds the file gone and follows the move (app/src/editor/bufferSaver.ts).
-    return holdEntry(vault, f, othersDone => moveEntrySyncedNow(vault, f, t, opts, othersDone))
+    return holdEntry(vault, f, othersDone => checkedMove(vault, [f, t, trashPathFor(t)], () => moveEntrySyncedNow(vault, f, t, opts, othersDone)))
 }
 
 /** What a read-and-write-back can hold: text the app reads and writes whole. A binary is only ever
@@ -238,13 +239,14 @@ export async function deleteEntrySynced(
     const p = normalise(path)
     // Under the hold of every file it takes away, as a move is: a write already under way lands
     // first instead of bringing the note back after it went to the trash.
-    return holdEntry(vault, p, othersDone => deleteEntrySyncedNow(vault, p, opts, othersDone))
+    return holdEntry(vault, p, othersDone => checkedMove(vault, [p, trashPathFor(p)], () => deleteEntrySyncedNow(vault, p, opts, othersDone)))
 }
 
 /** `deleteEntrySynced` for a caller that already holds the file at `path` (`holdNote`): taking the
  *  hold again would wait for the caller's own. */
 export function deleteHeldEntrySynced(vault: string, path: string, opts: SyncedOpts = {}): Promise<{ trashPath: string }> {
-    return deleteEntrySyncedNow(vault, normalise(path), opts, NO_WAIT)
+    const p = normalise(path)
+    return checkedMove(vault, [p, trashPathFor(p)], () => deleteEntrySyncedNow(vault, p, opts, NO_WAIT))
 }
 
 async function deleteEntrySyncedNow(vault: string, p: string, opts: SyncedOpts, othersDone: () => Promise<void>): Promise<{ trashPath: string }> {

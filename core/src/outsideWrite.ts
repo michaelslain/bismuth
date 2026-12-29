@@ -14,8 +14,9 @@ import { allowOnce, commandPrint, isAlwaysAllowed, takeOnce, type Command } from
 import { toPosix } from './posixPath'
 import { followed, namesProtected, protectedPlaces } from './strayLink'
 import { readRegisteredVaultRoots } from './vaultRegistry'
+import { isSamePlace } from './samePlace'
 import { standIn } from './standIn'
-import { AGENT_PROTECTED_PATHS } from './visibility'
+import { AGENT_PROTECTED_PATHS, leadsTo } from './visibility'
 
 export type OutsideWrite = {
     /** The vault's real folder. */
@@ -154,6 +155,8 @@ type Guard = {
     /** The vaults whose list was asked what this run may reach. */
     asked: Set<string>
     blocked?: OutsideWrite
+    /** Where a path must lead as long as a hold on it lasts: {@link pinLanding}. */
+    pins: Map<string, Set<{ to: string }>>
     /** What was let through to be written at once, in the vault or out of it. */
     passed: Set<string>
 }
@@ -183,11 +186,14 @@ export function guardOutsideWrites({ vaults, others = [] }: { vaults: (string | 
     const roots = vaults.flatMap(v => (typeof v === 'string' ? spelled([v]) : [v.path, v.real]))
     const first = vaults[0]
     // the inner one of two nested vaults comes first: a path belongs to the nearest
-    guard = { primary: typeof first === 'object' ? first.path : first, roots: [...new Set(roots)].sort((a, b) => b.length - a.length), others: spelled(others), command, allowed: new Set(), filled: [], asked: new Set(), passed: new Set() }
+    guard = { primary: typeof first === 'object' ? first.path : first, roots: [...new Set(roots)].sort((a, b) => b.length - a.length), others: spelled(others), command, allowed: new Set(), filled: [], asked: new Set(), pins: new Map(), passed: new Set() }
 }
 
 /** Whether this process works for an agent, so that its writes are checked. */
 export const worksForAgent = (): boolean => guard !== undefined
+
+/** The vaults whose files this process writes for an agent, each once. */
+export const guardedVaults = (): string[] => [...new Set((guard?.roots ?? []).map(vaultPlace))]
 
 /** Where a write to `path` leaves the vaults of this process, null when it stays in them. */
 function leaves(path: string, root: string | undefined, replaces: boolean, vault?: string): OutsideWrite | null {
@@ -278,6 +284,34 @@ function landsOffLimits(path: string, root: string | undefined, landing: string,
 
 const offLimits = () => createError('NOTE_NOT_VISIBLE', 'refused: that leads to files that are off-limits to this agent', 403)
 
+/** Whether `path` leads to where every hold on it found it to lead. */
+function isPinned(path: string, landing: string): boolean {
+    const pins = guard!.pins.get(path)
+    return !pins || [...pins].every(p => isSamePlace(p.to, landing))
+}
+
+/** Looks up once where `abs` leads, for a check of that very place, and has every write that this process checks until
+ *  `release` refused where the path, or its folder, leads elsewhere by then. `moves` is for a rename or a delete, which
+ *  goes by the folder alone. Null in a process that works for the person. */
+export function pinLanding(abs: string, { moves = false }: { moves?: boolean } = {}): { landing: string; release: () => void } | null {
+    if (!guard) return null
+    const { pins } = guard
+    const path = resolve(abs)
+    const [folder, landing] = [landingOf(dirname(path), false), landingOf(path, moves)]
+    if (folder === null || landing === null) throw circle(path)
+    const own: [string, { to: string }][] = [[dirname(path), { to: folder }], ...(moves ? [] : [[path, { to: landing }] as [string, { to: string }]])]
+    for (const [at, pin] of own) pins.set(at, (pins.get(at) ?? new Set()).add(pin))
+    const release = () => {
+        for (const [at, pin] of own) if (pins.get(at)?.delete(pin) && pins.get(at)!.size === 0) pins.delete(at)
+    }
+    // looked up apart, so the two may tell of two folders
+    if (moves && dirname(landing) !== folder) {
+        release()
+        throw movedMeanwhile(path)
+    }
+    return { landing, release }
+}
+
 /** Why a write to `abs` is refused, or where it lands: null for a path that is not checked. */
 type Verdict = { out: OutsideWrite } | { landing: string | null }
 
@@ -291,6 +325,8 @@ function verdict(abs: string, opts: CheckOptions, kept = keptPlaces()): Verdict 
     // looked up once: a script may lead a link elsewhere between two looks, and what is judged is what is written
     const landing = landingOf(path, replaces)
     if (landing === null) throw circle(path)
+    // a link at the name itself is no part of the way to a write that takes its place
+    if (!(replaces ? isPinned(dirname(path), dirname(landing)) : isPinned(path, landing))) throw movedMeanwhile(path)
     // no yes is for that
     if (own && opts.notes && kept().some(k => k.places.some(p => isWithin(landing, p)))) throw offLimits()
     if (own ? landsInAnother(path, root!, landing, kept()) : landsOffLimits(path, root, landing, opts, kept())) throw offLimits()
@@ -337,6 +373,13 @@ export function checkOutsideWrite(abs: string | string[], opts: CheckOptions = {
  *  a writer have. */
 export function checkedLanding(abs: string, opts: CheckOptions = {}): string | null {
     return guard ? judge([abs], opts)[0]! : null
+}
+
+/** {@link checkOutsideWrite}, with where the folder of each path leads: by the check, or as it is now for one that is not
+ *  checked. */
+export function checkedPlaces(paths: string[], opts: CheckOptions = {}): string[] {
+    const landings = guard ? judge(paths, opts) : []
+    return paths.map((p, i) => (landings[i] ? dirname(landings[i]) : leadsTo(dirname(p))))
 }
 
 function judge(paths: string[], opts: CheckOptions): (string | null)[] {

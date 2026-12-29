@@ -24,6 +24,7 @@ for (const who of ['person', 'agent'] as const)
         const vault = tempDir('bismuth-finder-tags-')
         const [src, out] = [join(vault, 'src'), join(vault, 'out')]
         mkdirSync(src)
+        writeFileSync(join(vault, '.settings'), '')
         const files = ['note.md', 'picture.png', 'board.base']
         writeFileSync(join(src, 'note.md'), 'text')
         writeFileSync(join(src, 'picture.png'), 'pixels')

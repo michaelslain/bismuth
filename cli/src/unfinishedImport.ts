@@ -13,7 +13,7 @@ import { checkOutsideWrite, movedMeanwhile } from '../../core/src/outsideWrite'
 import { processStart } from '../../core/src/processStart'
 import { standIn } from '../../core/src/standIn'
 import { tmpKey } from '../../core/src/tmpFile'
-import { normalizeForCompare } from '../../core/src/visibility'
+import { isSamePlace } from '../../core/src/samePlace'
 
 /** Entries at the top of a folder that Bismuth or the system puts there by itself. */
 export const SEED_ENTRIES = new Set(['.settings', '.daemon', '.git', '.DS_Store'])
@@ -139,7 +139,7 @@ function atRealPlace(path: string, work: (name: string) => void): void {
     checkOutsideWrite(path, { replaces: true })
     const dir = dirname(path)
     const done = standIn(dir, real => {
-        if (normalizeForCompare(real) !== normalizeForCompare(dir)) return false
+        if (!isSamePlace(real, dir)) return false
         work(basename(path))
         return true
     })

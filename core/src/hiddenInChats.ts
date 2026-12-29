@@ -16,6 +16,7 @@ import { readPlainSync, readPlainBytesSync } from '@bismuth/memory'
 import { lstatSync, readdirSync, statSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
 import { linesOf } from '../../memory/src/logLines'
+import { foldCase } from './diskNames'
 import { walkDir } from './files'
 import { readFolderVisibilityResult } from './folderVisibility'
 import { realpathLoose } from './realPath'
@@ -75,10 +76,33 @@ const WORD = (() => {
     return t
 })()
 
+/** The letters that lower case alone does not bring to one spelling: `ß` for `SS`, `ς` for `σ`. `Σ` is one of them for
+ *  what stands around it. */
+const foldsFurther = (() => {
+    let re: RegExp | undefined
+    return () => {
+        if (re) return re
+        let letters = 'Σ'
+        for (let i = 0x80; i < 0x10000; i++) {
+            const c = String.fromCharCode(i)
+            // half of a surrogate pair is no letter
+            if (c.isWellFormed() && foldCase(c) !== c.toLowerCase().normalize('NFC')) letters += c
+        }
+        return (re = new RegExp(`[${letters}]`))
+    }
+})()
+
+/** {@link foldCase} for a long text, most of which has no such letter. */
+export function foldText(text: string): string {
+    // eslint-disable-next-line no-control-regex
+    if (/^[\x00-\x7f]*$/.test(text)) return text.toLowerCase()
+    return foldsFurther().test(text) ? foldCase(text) : text.normalize('NFC').toLowerCase().normalize('NFC')
+}
+
 /** Calls `word` with a hash of each word, case and Unicode form folded. An escaped `\n`, `\t` or `\r` (JSON
  *  printed inside a string) separates words like the character it stands for. */
 function eachWord(text: string, word: (hash: number) => void): void {
-    const s = /[^\x00-\x7f]/.test(text) ? text.normalize('NFKC').toLowerCase() : text
+    const s = /[^\x00-\x7f]/.test(text) ? foldText(text.normalize('NFKC')) : text
     let h = 0
     let open = false
     for (let i = 0; i < s.length; i++) {
@@ -220,9 +244,9 @@ function quotesIn(notes: DenyEntry[]): { runs: Runs; lines: Runs } {
     return { runs, lines }
 }
 
-/** A path as it is typed: any case, its spaces plain or escaped. */
+/** A path as it stands in text that went through {@link foldCase}, its spaces plain or escaped. */
 const typed = (path: string) =>
-    path.normalize('NFC').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\\\? ')
+    foldCase(path).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\\\? ')
 const AWAY = '(?<![\\p{L}\\p{N}])'
 
 /** The vault and the folders it stands in, as a path starts with them. One can share its name with a hidden
@@ -488,7 +512,7 @@ export async function chatsHoldingHidden(
                         Runs.find(plain, byName)
                     }
                     if (request) return
-                    const written = plain.normalize('NFC')
+                    const written = foldText(plain)
                     if (inFolder(written) || [...stemmed].some(k => stemAt(k, written))) named = true
                 })
                 if (named) break

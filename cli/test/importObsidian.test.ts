@@ -2,7 +2,7 @@
 // would, then the written vault read back through Bismuth's own base pipeline.
 import { expect, onTestFinished, test as bunTest } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -409,6 +409,119 @@ test('an agent takes no hidden note from a git checkout or a clone of a vault, k
     })
     const took = await Promise.all([go(join(tmp, 'clone/Open'), 'chat'), go(plain, 'chat'), go(join(tmp, 'tree'), 'owner')])
     for (const r of took) expect(r, r.said).toMatchObject({ ok: true, wrote: true })
+}, 60_000)
+
+test('an agent takes no hidden note from a clone that names no vault, nor one that was renamed since', async () => {
+    const tmp = scratch()
+    const git = (cwd: string, ...args: string[]) => {
+        const r = Bun.spawnSync(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd })
+        expect(r.exitCode, `${args.join(' ')}: ${r.stderr}`).toBe(0)
+    }
+    /** A vault that is known, and a clone of it with no remotes, made before `later` changed the vault. */
+    const clonedVault = async (name: string, later: (vault: string) => Promise<unknown>, how: string[] = []) => {
+        const vault = join(tmp, name)
+        const long = (what: string) => Array.from({ length: 12 }, (_, i) => `${what} line ${i}\n`).join('')
+        await Bun.write(join(vault, 'Closed/n.md'), long('closed text'))
+        await Bun.write(join(vault, 'Open/n.md'), long('open text'))
+        git(vault, 'init', '-q')
+        git(vault, 'add', '-A')
+        git(vault, 'commit', '-qm', name)
+        const clone = join(tmp, `${name} clone`)
+        git(tmp, 'clone', '-q', ...how, pathToFileURL(vault).href, clone)
+        git(clone, 'remote', 'remove', 'origin')
+        await Bun.write(join(vault, '.settings'), 'folderVisibility:\n  Closed: hidden\n  Away: hidden\n')
+        writeRunRecord({ vault, port: 1, pid: process.pid } as never)
+        await later(vault)
+        return clone
+    }
+    const commit = (vault: string) => (git(vault, 'add', '-A'), git(vault, 'commit', '-qm', 'later'))
+    const nothing = async () => {}
+    const move = async (vault: string) => {
+        mkdirSync(join(vault, 'Away'))
+        renameSync(join(vault, 'Closed/n.md'), join(vault, 'Away/m.md'))
+        await Bun.write(join(vault, '.settings'), 'folderVisibility:\n  Away: hidden\n')
+    }
+    const edit = async (vault: string) => writeFileSync(join(vault, 'Away/m.md'), readFileSync(join(vault, 'Away/m.md'), 'utf8') + 'and more\n')
+    const no: [string, string][] = [
+        ['no remotes', await clonedVault('plain', nothing)],
+        ['a shallow clone', await clonedVault('shallow', async v => commit(v), ['--depth', '1'])],
+        ['renamed in the vault', await clonedVault('renamed', async v => (await move(v), await edit(v), commit(v)))],
+        ['renamed in the vault, no commit yet', await clonedVault('fresh', move)],
+        ['renamed and changed in the vault, no commit yet', await clonedVault('changed', async v => (await move(v), await edit(v)))],
+    ]
+    no.push([
+        'renamed in the vault and kept from git',
+        await clonedVault('ignored', async v => {
+            await Bun.write(join(v, '.gitignore'), 'Away/\n')
+            await move(v)
+            await edit(v)
+        }),
+    ])
+    no.push([
+        'moved in the vault, with a few words left at the old name',
+        await clonedVault('stub', async v => {
+            await move(v)
+            await edit(v)
+            writeFileSync(join(v, 'Closed/n.md'), 'moved to another folder\n')
+            commit(v)
+        }),
+    ])
+    no.push([
+        'renamed in the vault by a merge',
+        await clonedVault('merged', async v => {
+            git(v, 'checkout', '-qb', 'side')
+            await Bun.write(join(v, 'side.md'), 'side')
+            git(v, 'add', 'side.md')
+            git(v, 'commit', '-qm', 'side')
+            git(v, 'checkout', '-q', '-')
+            await Bun.write(join(v, 'main.md'), 'main')
+            git(v, 'add', 'main.md')
+            git(v, 'commit', '-qm', 'main')
+            git(v, 'merge', '-q', '--no-ff', '--no-commit', 'side')
+            await move(v)
+            await edit(v)
+            commit(v)
+        }),
+    ])
+    const own = await clonedVault('own', nothing)
+    mkdirSync(join(own, 'Notes'))
+    renameSync(join(own, 'Closed/n.md'), join(own, 'Notes/x.md'))
+    no.push(['renamed in the clone', own])
+    const there = await clonedVault('there', nothing)
+    mkdirSync(join(there, 'Notes'))
+    git(there, 'mv', 'Closed/n.md', 'Notes/x.md')
+    writeFileSync(join(there, 'Notes/x.md'), readFileSync(join(there, 'Notes/x.md'), 'utf8') + 'and more\n')
+    commit(there)
+    no.push(['renamed and changed in the clone, by a commit', there])
+    let n = 0
+    const go = async (from: string) => {
+        const into = join(tmp, `v${n++}`)
+        await Bun.write(join(into, '.settings'), '')
+        const r = await runAs(['import', 'obsidian', from, '--out', join(into, 'copy'), '--vault', into], { channel: 'chat', via: 'mcp' })
+        return { ok: r.code === 0, said: r.stdout + r.stderr, wrote: existsSync(join(into, 'copy')) }
+    }
+    const left = await Promise.all(no.map(([, from]) => go(from)))
+    left.forEach((r, i) => {
+        expect(r, no[i]![0]).toMatchObject({ ok: false, wrote: false })
+        expect(r.said).not.toMatch(/closed text|Closed\/n/)
+    })
+    // what is open in the vault is open in its clone, also under a new name, and another repository is no copy
+    const other = join(tmp, 'other')
+    await Bun.write(join(other, 'Closed/n.md'), 'its own text')
+    git(other, 'init', '-q')
+    commit(other)
+    const unborn = join(tmp, 'unborn')
+    await Bun.write(join(unborn, 'a.md'), 'a')
+    git(unborn, 'init', '-q')
+    const reopened = await clonedVault('reopened', async v => (renameSync(join(v, 'Open/n.md'), join(v, 'Open/m.md')), commit(v)))
+    // the history of this vault cannot be read, which says nothing of a folder that is no copy of it
+    const damaged = await clonedVault('damaged', nothing)
+    rmSync(join(tmp, 'damaged/.git/objects'), { recursive: true })
+    mkdirSync(join(tmp, 'damaged/.git/objects'))
+    const yes = [join(no[0]![1], 'Open'), join(reopened, 'Open'), other, unborn]
+    const took = await Promise.all(yes.map(go))
+    took.forEach((r, i) => expect(r, `${yes[i]} ${r.said}`).toMatchObject({ ok: true, wrote: true }))
+    expect(await go(damaged), 'a copy of the damaged vault').toMatchObject({ ok: false, wrote: false })
 }, 60_000)
 
 test('the report of an import goes under a name the source does not use, where it is kept in the copy', async () => {

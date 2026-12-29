@@ -345,13 +345,13 @@ export function otherVaultsCheck(vault: string, counts?: (level: Visibility) => 
     return { isHidden, places }
 }
 
-/** Tells of a folder outside `vault` whether another vault hides it from `channel`, or may. */
-export function hiddenOutsideCheck(vault: string, channel: VisibilityChannel): (real: string) => boolean {
+/** Tells of a folder outside `vault` whether another vault hides it from `channel`. `unsure`: the answer where that cannot be told. */
+export function hiddenOutsideCheck(vault: string, channel: VisibilityChannel): (real: string, unsure?: boolean) => boolean {
     const top = normalizeForCompare(leadsTo(resolve(vault)))
     let others: OtherVaults | undefined
-    return real => {
+    return (real, unsure = true) => {
         if (isWithin(normalizeForCompare(real), top)) return false
-        return (others ??= otherVaultsCheck(vault, level => !isVisibleToChannel(level, channel))).isHidden(real, false) !== false
+        return (others ??= otherVaultsCheck(vault, level => !isVisibleToChannel(level, channel))).isHidden(real, false) ?? unsure
     }
 }
 

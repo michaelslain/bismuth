@@ -18,9 +18,10 @@
  * runtime, so a daemon that adds a field is forward-compatible and one that drops a required
  * field degrades to skipping those lines.
  */
-import { appendFileSync, mkdirSync, readdirSync } from 'node:fs'
+import { readdirSync } from 'node:fs'
 import { readPlainSync } from '@bismuth/memory'
 import { writeFileAtomicSync } from './atomicWrite'
+import { makeFolderFor, writeChecked } from './checkedWrite'
 import { mayWriteAt } from './outsideWrite'
 import { join } from 'node:path'
 
@@ -159,11 +160,8 @@ export function appendActivity(daemonDir: string, event: ActivityEvent): void {
         const day = new Date(event.ts).toISOString().slice(0, 10)
         const file = join(logsDir, `activity-${day}.jsonl`)
         if (!mayWriteAt(file)) return
-        mkdirSync(logsDir, { recursive: true })
-        appendFileSync(
-            file,
-            `${JSON.stringify(event)}\n`,
-        )
+        makeFolderFor(file, { own: true })
+        writeChecked(file, `${JSON.stringify(event)}\n`, { own: true, flag: 'a' })
     } catch {
         // observability, not work: a full disk must not fail the repair it describes
     }

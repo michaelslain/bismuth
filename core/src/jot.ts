@@ -5,10 +5,9 @@
 // The bullet is appended to the file, never written back as part of the whole note: a jot arrives
 // while the note may be open and being saved elsewhere, and rewriting a copy read a moment earlier
 // would drop whatever landed in between.
-import { closeSync, constants, fstatSync, mkdirSync, readSync, writeSync } from 'node:fs'
+import { closeSync, constants, fstatSync, readSync, writeSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
-import { dirname } from 'node:path'
-import { atChecked, openAt } from './checkedWrite'
+import { atChecked, makeFolderFor, openAt } from './checkedWrite'
 import { createError } from './error'
 import { listMarkdown, resolveInVault } from './files'
 import { jotBullet, jotNoteText, jotTitle } from './jotText'
@@ -101,7 +100,7 @@ export function appendJot(root: string, rel: string, text: string, at?: Date): v
     refuseEmpty(text)
     const full = resolveInVault(root, rel)
     checkOutsideWrite(full, { ahead: true })
-    mkdirSync(dirname(full), { recursive: true })
+    makeFolderFor(full)
     atChecked(full, {}, (name, stands) => {
         const fd = openAt(name, stands, constants.O_RDWR | constants.O_APPEND | constants.O_CREAT, 0o644)
         try {

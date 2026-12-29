@@ -5,8 +5,9 @@
 // the path themselves, because a note can be hidden later. A rewritten line has a new fingerprint.
 // It is not under `.daemon/state`, which is closed to a job's shell in a vault that hides notes.
 import { createHash } from 'node:crypto'
-import { appendFile, mkdir, readFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { join, posix } from 'node:path'
+import { makeFolderFor, writeChecked } from './checkedWrite'
 import { createError } from './error'
 import { listMarkdown } from './files'
 import { commentMarks } from './noteComments'
@@ -39,8 +40,8 @@ export function commentedLineEntry(job: string, path: string, md: string, line: 
 
 export async function rememberCommentedLine(vault: string, entry: string): Promise<void> {
     if (!mayWriteAt(file(vault))) return
-    await mkdir(join(vault, '.daemon'), { recursive: true })
-    await appendFile(file(vault), entry)
+    makeFolderFor(file(vault), { own: true })
+    writeChecked(file(vault), entry, { own: true, flag: 'a' })
 }
 
 /** The 1-based lines of the note `md` that `job` commented on before and that read the same since. A

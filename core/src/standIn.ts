@@ -1,9 +1,24 @@
 // Work in a folder that cannot be exchanged for another meanwhile. A path is looked up anew by every call, so a script
 // that swaps a folder for a link between a check and what follows it has the two reach different places. A process
 // that stands in a folder keeps that very folder, whatever its path leads to by then, and the system says where it is.
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync, type BigIntStats } from 'node:fs'
-import { parse, resolve } from 'node:path'
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync, statSync, type BigIntStats } from 'node:fs'
+import { dirname, parse, resolve } from 'node:path'
 import { NO_WAIT } from '@bismuth/memory'
+
+/** The real place of the folder this process stands in. */
+export function whereStood(): string {
+    try {
+        // not process.cwd(), which on Windows is the path that was entered, links and all
+        return realpathSync.native('.')
+    } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EACCES') throw e
+        // macOS gives no real place of a folder that cannot be listed. The path is one when no part of it is a link.
+        const at = process.cwd()
+        const [entry, here] = [lstatSync(at, { bigint: true }), statSync('.', { bigint: true })]
+        if (entry.ino !== here.ino || entry.dev !== here.dev || realpathSync.native(dirname(at)) !== dirname(at)) throw e
+        return at
+    }
+}
 
 /** Run `work` with this process standing in `dir`, so that a bare file name there is one in that folder. It is given
  *  the folder's real place. A bare folder name is one in the folder already stood in, whatever its path leads to by
@@ -23,8 +38,7 @@ export function standIn<T>(dir: string, work: (real: string) => T): T | undefine
         return undefined
     }
     try {
-        // not process.cwd(), which on Windows is the path that was entered, links and all
-        return work(realpathSync.native('.'))
+        return work(whereStood())
     } finally {
         try {
             process.chdir(back)

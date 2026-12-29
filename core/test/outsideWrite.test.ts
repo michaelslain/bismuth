@@ -67,7 +67,7 @@ describe('the vaults of a command', () => {
     })
 
     test("the session's own vault may be a link to a folder that comes later, as on a drive that is mounted late", () => {
-        const { top } = nested(() => [])
+        const { top } = nested(o => [join(o, '../own')])
         const [late, link] = [join(top, 'late'), join(top, 'own')]
         symlinkSync(late, link)
         const roots = agentWriteRoots([], { BISMUTH_VAULT: link })
@@ -75,6 +75,25 @@ describe('the vaults of a command', () => {
         guardOutsideWrites(roots)
         mkdirSync(late)
         checkOutsideWrite(join(link, 'x.md'))
+    })
+
+    test('a folder that the environment alone calls a vault is none, and a vault that is known or has settings is one', () => {
+        const { top, outer, inner } = nested(o => [o])
+        const plain = join(top, 'plain')
+        mkdirSync(join(plain, '.daemon/memory'), { recursive: true })
+        for (const env of [{ BISMUTH_VAULT: plain }, { BISMUTH_VAULT: outer, BISMUTH_MEMORY_DIR: join(plain, '.daemon/memory') }]) {
+            const roots = agentWriteRoots([], env)
+            expect(roots.vaults.some(v => v.real === plain)).toBe(false)
+            expect(roots.others).toEqual([plain])
+            guardOutsideWrites(roots)
+            expect(() => checkOutsideWrite(join(plain, 'x.md'))).toThrow('not a vault')
+            unguardOutsideWrites()
+        }
+        expect(agentWriteRoots([], { BISMUTH_VAULT: outer }).vaults[0]).toEqual({ path: outer, real: outer })
+        // a folder of a vault stands for the vault, as one that is named does
+        expect(agentWriteRoots([], { BISMUTH_VAULT: join(inner, 'sub') }).vaults[0]).toEqual({ path: outer, real: outer })
+        writeFileSync(join(plain, '.settings'), '')
+        expect(agentWriteRoots([], { BISMUTH_VAULT: plain }).vaults[0]).toEqual({ path: plain, real: plain })
     })
 
     test('a link that is led out of the vault once the vaults are known lets nothing out', () => {

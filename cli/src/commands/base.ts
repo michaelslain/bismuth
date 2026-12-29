@@ -3,7 +3,7 @@
 // resolve a SourceSpec to a uniform Row[], or mutate a base's GFM table rows.
 // Mutating commands call core directly — the app's file watcher picks up the
 // writes live, no HTTP server required.
-import { lstatSync, rmSync } from 'node:fs'
+import { lstatSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { CommandMap } from '../types'
 import {
@@ -17,16 +17,18 @@ import {
     requireVault,
 } from '../args'
 import { todayISO } from '../../../core/src/dates'
+import { removeChecked } from '../../../core/src/checkedWrite'
 import { checkOutsideWrite } from '../../../core/src/outsideWrite'
 import {
     createEntry,
     deleteEntry,
+    trashPathFor,
     fileExists,
     listMarkdown,
     readNote,
     writeNote,
 } from '../../../core/src/files'
-import { holdNote } from '../../../core/src/noteWriteLock'
+import { checkedMove, holdNote } from '../../../core/src/noteWriteLock'
 import { setFrontmatterKey } from '../../../core/src/frontmatter'
 import { parseBaseFile, FRONTMATTER_RE } from '../../../core/src/bases/parse'
 import {
@@ -186,8 +188,10 @@ export const commands: CommandMap = {
 
             // Reserve the path first (throws EEXIST if a file is already there — no clobbering
             // an existing note), then write the real config.
-            createEntry(vault, rel, 'file')
-            await writeNote(vault, rel, text)
+            await holdNote(vault, rel, async () => {
+                createEntry(vault, rel, 'file')
+                await writeNote(vault, rel, text)
+            })
 
             const result: Record<string, unknown> = {
                 ok: true,
@@ -544,40 +548,48 @@ export const commands: CommandMap = {
                     )
                     // the new file and the old one's way to the trash, before either is written
                     checkOutsideWrite([to, from, `.trash/${basename(from)}`].map(p => join(vault, p)), { replaces: true, ahead: true })
-                    createEntry(vault, to, 'file')
-                    try {
-                        // A held sync lock fails here, before anything is written; the lock then
-                        // covers the write AND the re-key.
-                        if (linked)
-                            await withSyncLock(async () => {
+                    await holdNote(vault, to, async () => {
+                        createEntry(vault, to, 'file')
+                        try {
+                            // A held sync lock fails here, before anything is written; the lock then
+                            // covers the write AND the re-key.
+                            if (linked)
+                                await withSyncLock(async () => {
+                                    await writeNote(vault, to, outText)
+                                    const r = rekeyBaseSyncUnlocked(
+                                        vault,
+                                        from,
+                                        to,
+                                        {
+                                            claimLegacy,
+                                        },
+                                    )
+                                    // Trash inside the lock: a failure puts the key back, and no
+                                    // queued sync can see Cal.md again under the old key.
+                                    try {
+                                        await checkedMove(vault, [from, trashPathFor(from)], () => deleteEntry(vault, from))
+                                    } catch (e) {
+                                        r.restore()
+                                        throw e
+                                    }
+                                })
+                            else {
                                 await writeNote(vault, to, outText)
-                                const r = rekeyBaseSyncUnlocked(
-                                    vault,
-                                    from,
-                                    to,
-                                    {
-                                        claimLegacy,
-                                    },
-                                )
-                                // Trash inside the lock: a failure puts the key back, and no
-                                // queued sync can see Cal.md again under the old key.
+                                await checkedMove(vault, [from, trashPathFor(from)], () => deleteEntry(vault, from))
+                            }
+                        } catch (err) {
+                            // Leave no half-made target behind, so a rerun succeeds. With the old file gone
+                            // from its place, the new one is the only copy there, and stays.
+                            if (lstatSync(join(vault, from), { throwIfNoEntry: false })) {
                                 try {
-                                    deleteEntry(vault, from)
-                                } catch (e) {
-                                    r.restore()
-                                    throw e
+                                    removeChecked(join(vault, to))
+                                } catch {
+                                    /* the first error says what went wrong */
                                 }
-                            })
-                        else {
-                            await writeNote(vault, to, outText)
-                            deleteEntry(vault, from)
+                            }
+                            throw err
                         }
-                    } catch (err) {
-                        // Leave no half-made target behind, so a rerun succeeds. With the old file gone
-                        // from its place, the new one is the only copy there, and stays.
-                        if (lstatSync(join(vault, from), { throwIfNoEntry: false })) rmSync(join(vault, to), { force: true })
-                        throw err
-                    }
+                    })
                 }
                 return `${dryRun ? 'would migrate' : 'migrated'} ${from} -> ${to} (${rows} rows${droppedNote})`
             }
