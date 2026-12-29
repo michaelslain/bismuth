@@ -331,10 +331,10 @@ A restricted node and every edge touching it are dropped on a lowered channel.
 |---|---|---|---|
 | `GET /base` | `?file=` required | `{config, rows}` from parsing the base. `404 not found`. | path-gated; none |
 | `POST /rows` | `{spec}` | `Row[]` | filtered; none |
-| `POST /row/update` | `{file, index, note}` | `ok` | invalidates `file` |
-| `POST /rows/update` | `{file, updates: [{index, note}]}` | `ok` | invalidates `file` |
-| `POST /row/delete` | `{file, index}` | `ok` | invalidates `file` |
-| `POST /row/reorder` | `{file, from, to}` | `ok` | invalidates `file` |
+| `POST /row/update` | `{file, index, note, was?}` | `ok` | invalidates `file` |
+| `POST /rows/update` | `{file, updates: [{index, note, was?}]}` | `ok` | invalidates `file` |
+| `POST /row/delete` | `{file, index, was?}` | `ok` | invalidates `file` |
+| `POST /row/reorder` | `{file, from, to, was?}` | `ok` | invalidates `file` |
 
 `spec` in `POST /rows` is a source, one of:
 
@@ -347,6 +347,11 @@ A restricted node and every edge touching it are dropped on a lowered channel.
 
 `index: null` in `POST /row/update` appends a row; an integer replaces that row.
 `POST /rows/update` applies a batch to one file in a single parse and write: replacements apply in order, then appends in order, and any non-integer or out-of-range index fails the whole batch with `400` before anything is written.
+
+`was` names the row by what it read when the caller saw it, because an index is a place in a list that can be older than the file.
+The row at the index is written when it still reads so, otherwise the one row that does. When no row or several rows do, the answer is `409` and nothing is written, the rest of a batch included. A batch skips a row whose `note` equals its `was`. A reorder moves `to` as far as the row itself had moved.
+Without `was`, the write goes to whatever row is at the index. A `was` that is not an object is a `400`.
+
 `POST /row/delete` and `POST /row/reorder` read the file first, so a missing file is `404`.
 Base format and sources are in the [bases overview](../bases/overview.md).
 
@@ -410,13 +415,13 @@ Card syntax and scheduling are in [flashcards](../flashcards/srs.md).
 | `GET /cards/all` | none | Every card. | filtered; none |
 | `GET /cards/note` | `?path=` required | Every card parsed from one note. | path-gated; none |
 | `GET /cards/due` | `?deck=` optional | Cards due today, each with an `id`. | filtered; none |
-| `POST /cards/review` | row form or markdown form | `ok` | invalidates `file` for rows, full for markdown cards |
+| `POST /cards/review` | row form or markdown form | `{note}`, the row as it reads after the review, for the row form (`{}` when the base is hidden from the caller); `ok` for the markdown form | invalidates `file` for rows, full for markdown cards |
 
 `POST /cards/review` takes one of two bodies:
 
 | Form | Body |
 |---|---|
-| Base row | `{file, index, response, dueField?, easeField?, intervalField?}` |
+| Base row | `{file, index, response, was?, dueField?, easeField?, intervalField?}`, with `was` as in [bases and rows](#bases-and-rows) |
 | Markdown card | `{id, response, question?}`, where `id` is `notePath::cardIndex::subIndex` |
 
 `response` is `again`, `hard`, `good` or `easy`; anything else is a `400`. The three field names choose which scheduling columns to advance; give all three or none. Errors: `400 missing cardId` when neither form is complete, `400 row not found: <file>#<index>`, and `404` for an unknown markdown card id.

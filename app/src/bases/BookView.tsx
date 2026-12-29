@@ -2210,8 +2210,8 @@ const BookView: Component<BookViewProps> = props => {
             list,
             { rows: () => props.rows, refs },
             {
-                rowDelete: (base, index) => api.rowDelete(base, index),
-                rowReorder: (base, from, to) => api.rowReorder(base, from, to),
+                rowDelete: (base, index, was) => api.rowDelete(base, index, was),
+                rowReorder: (base, from, to, was) => api.rowReorder(base, from, to, was),
                 intake: (file, base) => intakeFiles({ files: [file] }, base),
             },
         )

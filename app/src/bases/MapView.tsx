@@ -263,7 +263,7 @@ export function MapView(props: {
                     lat,
                     lng,
                 )
-                await api.rowUpdate(row.file.path, row.index!, note)
+                await api.rowUpdate(row.file.path, row.index!, note, storedNote(row))
             } else {
                 await api.setProperties([
                     { path: row.file.path, key: latField, value: lat },
@@ -284,7 +284,7 @@ export function MapView(props: {
         try {
             if (canWriteStoredRow(row)) {
                 const note = withoutCoords(storedNote(row), latField, lngField)
-                await api.rowUpdate(row.file.path, row.index!, note)
+                await api.rowUpdate(row.file.path, row.index!, note, storedNote(row))
             } else {
                 await api.deleteProperty(row.file.path, latField)
                 await api.deleteProperty(row.file.path, lngField)

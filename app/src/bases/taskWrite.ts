@@ -20,7 +20,7 @@ import type { Row } from '../../../core/src/bases/types'
  *
  * `Row.index` is the write-back handle, and a row can legitimately lack one (a note row, a
  * task-line row, a row from a body shape that does not stamp it). `JSON.stringify` DROPS an
- * undefined value, so an unguarded `api.rowUpdate(path, row.index!, note)` sends a body with
+ * undefined value, so an unguarded `api.rowUpdate(path, row.index!, …)` sends a body with
  * no `index` key at all — which the server now rejects with a 400 rather than appending a
  * duplicate or deleting row 0, but a 400 the user cannot explain is still a bad outcome.
  * A row that fails this test gets NO write affordance: read-only is correct and safe.
@@ -120,9 +120,9 @@ const isDate = (v: unknown): v is string =>
  *  write that starts from a row a view is holding — a cell edit, a kanban column drag, a
  *  calendar drag-to-reschedule — must build its `note` from this, never from `row.note`:
  *
- *      api.rowUpdate(basePath, row.index!, { ...storedNote(row), due: newDate })
+ *      api.rowUpdate(basePath, row.index!, { ...storedNote(row), due: newDate }, storedNote(row))
  */
-export function storedNote(row: Row): StoredTask {
+export function storedNote(row: Pick<Row, 'note' | 'derived'>): StoredTask {
     const out: StoredTask = { ...row.note }
     for (const key of row.derived ?? []) delete out[key]
     return out
@@ -154,6 +154,9 @@ function nextOccurrence(note: StoredTask): StoredTask | undefined {
     }
     return advanced ? out : undefined
 }
+
+/** The fields a status change writes. */
+export const STATUS_KEYS = ['status', 'done'] as const
 
 /** Mark a stored task done: stamp the done date unless one is already present (mirroring
  *  `withDone`, which leaves a hand-written date alone) and spawn the next occurrence. */

@@ -778,10 +778,11 @@ export const Bidirectional: Story = {
         setBiRows(DECK)
         biSpy = spyApi(['reviewCardRow'], {
             reviewCardRow: (...args) => {
-                const [, index, , fields] = args as [
+                const [, index, , , fields] = args as [
                     string,
                     number,
                     string,
+                    object,
                     { due: string },
                 ]
                 setBiRows(rows =>
@@ -836,7 +837,7 @@ export const Bidirectional: Story = {
         // twice.
         const calls = biSpy!.named('reviewCardRow')
         expect(calls).toHaveLength(2)
-        const cols = calls.map(c => (c.args[3] as { due: string }).due)
+        const cols = calls.map(c => (c.args[4] as { due: string }).due)
         expect(cols).toEqual(['due', 'dueBack'])
         expect(calls.map(c => c.args[1])).toEqual([0, 0])
         expect(reviewed.n).toBe(2)
@@ -986,7 +987,7 @@ export const DeleteWithUndo: Story = {
         await waitFor(() =>
             expect(document.activeElement).toBe(canvasElement.querySelector('[data-flip-card]')),
         )
-        expect(spy.named('rowDelete')[0].args).toEqual([UNDO_DELETE_BASE_PATH, 0])
+        expect(spy.named('rowDelete')[0].args).toEqual([UNDO_DELETE_BASE_PATH, 0, DECK[0].note])
         const toast = toasts().at(-1)!
         expect(toast.message).toBe(`deleted card ${before}`)
         expect(toast.action?.label).toBe('undo')
@@ -997,7 +998,7 @@ export const DeleteWithUndo: Story = {
         expect(spy.named('rowCreate')).toHaveLength(1)
         expect(spy.named('rowReorder')).toHaveLength(1)
         expect(spy.named('rowCreate')[0].args[1]).toMatchObject({ front: before })
-        expect(spy.named('rowReorder')[0].args).toEqual([UNDO_DELETE_BASE_PATH, 3, 0])
+        expect(spy.named('rowReorder')[0].args).toEqual([UNDO_DELETE_BASE_PATH, 3, 0, DECK[0].note])
     },
 }
 

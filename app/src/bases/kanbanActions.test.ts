@@ -1,3 +1,4 @@
+import { rowsAsked } from './rowVersions'
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test'
 import { createSignal } from 'solid-js'
 import type {
@@ -323,7 +324,7 @@ test('dropCard within the same column writes no status, only orders', async () =
 
 test('dropCard on stored rows writes the column status onto every card it writes', async () => {
     // A card moved into Doing a moment ago still holds status Todo in the server rows until the
-    // refetch lands; a second move in Doing must not write that stale status back.
+    // refetch lands; a second move in Doing leaves its status alone (quickDrags.test.ts reads the file after).
     const calls: Call[] = []
     install(calls)
     const stored = (name: string, index: number, status: string): Row => ({
@@ -351,8 +352,8 @@ test('dropCard on stored rows writes the column status onto every card it writes
             body: {
                 file: 'board.base.jsonl',
                 updates: [
-                    { index: 1, note: { title: 'b', status: 'Doing', order: 0 } },
-                    { index: 0, note: { title: 'a', status: 'Doing', order: 1 } },
+                    { index: 1, note: { title: 'b', status: 'Doing', order: 0 }, was: { title: 'b', status: 'Doing' } },
+                    { index: 0, note: { title: 'a', status: 'Todo', order: 1 }, was: { title: 'a', status: 'Todo' } },
                 ],
             },
         },
@@ -505,10 +506,11 @@ const storedTask = (index: number, note: Record<string, unknown>): Row =>
     normalizeStoredTaskRow({ file: placeholderFile('b', 'b.md'), note, formula: {}, index })
 const rent = (over: Record<string, unknown> = {}) =>
     storedTask(0, { description: 'rent', status: 'todo', due: '2026-09-12', recurrence: 'every month', ...over })
-type Updates = { file: string; updates: { index: number | null; note: Record<string, unknown> }[] }
+type Updates = { file: string; updates: { index: number | null; note: Record<string, unknown>; was?: unknown }[] }
 
 /** Drop `row` from column `from` onto `targetKey`, beside `others`; the writes it made. */
 async function dropTask(row: Row, from: string, targetKey: string, others: Row[] = [], tasks = true) {
+    rowsAsked()() // each case starts from rows just fetched
     const calls: Call[] = []
     install(calls)
     const h = harness({
@@ -534,6 +536,7 @@ test('a repeating task dropped on done or cancelled writes its next occurrence i
                 done: todayISO(),
                 order: 0,
             },
+            was: { description: 'rent', status: 'todo', due: '2026-09-12', recurrence: 'every month', order: 4 },
         },
         {
             index: null,
@@ -565,12 +568,12 @@ test('a drop that resolves nothing new writes no next occurrence', async () => {
     expect(await status(rent(), 'todo', 'waiting')).toEqual([[0, 'waiting', undefined]])
 })
 
-test('a card moved a moment ago keeps its status and spawns nothing on the next drop', async () => {
+test('a neighbour in the column gets its place and nothing else', async () => {
     const stale = storedTask(1, { description: 'gym', status: 'todo', due: '2026-09-12', recurrence: 'every week' })
     const { updates } = await dropTask(rent(), 'todo', 'done', [stale])
     expect(updates.map(u => [u.index, u.note.description, u.note.status])).toEqual([
         [0, 'rent', 'done'],
-        [1, 'gym', 'done'],
+        [1, 'gym', 'todo'],
         [null, 'rent', 'todo'],
     ])
 })

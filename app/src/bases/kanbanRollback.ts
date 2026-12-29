@@ -45,13 +45,13 @@ export async function writeStatus(
             const note = { ...storedNote(r) }
             if (value === undefined) delete note[statusKey]
             else note[statusKey] = value
-            return { path: r.file.path, index: r.index!, note }
+            return { path: r.file.path, index: r.index!, note, was: storedNote(r), sets: [statusKey] }
         })
         for (const [path, group] of groupUpdatesByPath(items))
             jobs.push(
                 api.rowUpdateMany(
                     path,
-                    group.map(g => ({ index: g.index, note: g.note })),
+                    group.map(({ index, note, was, sets }) => ({ index, note, was, sets })),
                 ),
             )
     }

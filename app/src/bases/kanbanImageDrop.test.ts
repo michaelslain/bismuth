@@ -3,9 +3,11 @@ import {
     isImagePath,
     imageEmbed,
     appendEmbedToValue,
+    imageDropRefusal,
     markdownDropTarget,
 } from './kanbanImageDrop'
 import { isImageFile } from '../fileIntake'
+import { placeholderFile, type Row } from '../../../core/src/bases/types'
 
 describe('isImagePath', () => {
     test('accepts known image extensions, case-insensitive', () => {
@@ -125,4 +127,16 @@ describe('markdownDropTarget', () => {
     test('no columns at all → nowhere visible to drop', () => {
         expect(markdownDropTarget([], kindOf, writable)).toBe(null)
     })
+})
+
+test("only a card with a description of its own takes an image, never a note's task or problem", () => {
+    const row = (note: Row['note'], more: Partial<Row> = {}): Row => ({
+        file: placeholderFile('a', 'a.md'),
+        note,
+        formula: {},
+        ...more,
+    })
+    expect(imageDropRefusal(row({ title: 'a note' }))).toBeUndefined()
+    expect(imageDropRefusal(row({ description: 'a stored row' }, { index: 0 }))).toBeUndefined()
+    expect(imageDropRefusal(row({ description: 'a task', line: 3, raw: '- [ ] a task' }))).toContain("a note's task")
 })

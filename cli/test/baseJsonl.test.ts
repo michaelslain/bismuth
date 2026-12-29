@@ -250,6 +250,55 @@ describe('path resolution + format preservation', () => {
     })
 })
 
+describe('row commands on a base that changed', () => {
+    const ROWS = '{"type":"base","view":"table"}\n{"id":9}\n{"id":1,"t":"a"}\n{"id":9007199254740993}\n'
+
+    test('--was writes to the row that reads so, or fails and writes nothing', async () => {
+        const vault = makeVault({ 'T.base.jsonl': ROWS })
+        const row = (...args: string[]) => cli(vault, 'row', ...args)
+        let r = await row('update', 'T.base.jsonl', '0', '--json', '{"id":1,"t":"b"}', '--was', '{"t":"a","id":1}')
+        expect(r.code, r.stderr).toBe(0)
+        // a number the caller read rounded still leads to its row
+        r = await row('reorder', 'T.base.jsonl', '3', '2', '--was', '{"id":9007199254740993}')
+        expect(r.code, r.stderr).toBe(0)
+        const after = '{"type":"base","view":"table"}\n{"id":9}\n{"id":9007199254740993}\n{"id":1,"t":"b"}\n'
+        expect(read(vault, 'T.base.jsonl')).toBe(after)
+        for (const args of [
+            ['update', 'T.base.jsonl', '2', '--json', '{"id":1}', '--was', '{"id":1,"t":"a"}'],
+            ['delete', 'T.base.jsonl', '2', '--was', '{"id":1,"t":"a"}'],
+            ['reorder', 'T.base.jsonl', '2', '0', '--was', '{"id":1,"t":"a"}'],
+        ]) {
+            r = await row(...args)
+            expect(r.code).not.toBe(0)
+            expect(r.stderr).toContain('changed since it was read')
+        }
+        // --was with its value forgotten is not a delete by place (the helper puts --vault after it)
+        r = await cli(vault, 'row', 'delete', '--vault', vault, 'T.base.jsonl', '2', '--was')
+        expect(r.code).not.toBe(0)
+        expect(read(vault, 'T.base.jsonl')).toBe(after)
+        r = await cli(vault, 'card', 'review', '--file', 'T.base.jsonl', '--index', '0', '--response', 'good', '--was', '{"id":7}')
+        expect(r.stderr).toContain('changed since it was read')
+        expect(read(vault, 'T.base.jsonl')).toBe(after)
+        r = await row('delete', 'T.base.jsonl', '0', '--was', '{"id":1,"t":"b"}')
+        expect(r.code, r.stderr).toBe(0)
+        expect(read(vault, 'T.base.jsonl')).toBe('{"type":"base","view":"table"}\n{"id":9}\n{"id":9007199254740993}\n')
+    })
+
+    test('--json with a number too large to hold is refused and writes nothing', async () => {
+        const vault = makeVault({ 'T.base.jsonl': ROWS })
+        for (const args of [
+            ['add', 'T.base.jsonl'],
+            ['update', 'T.base.jsonl', '0'],
+            ['set', 'T.base.jsonl', '--match', 'id=1'],
+        ]) {
+            const r = await cli(vault, 'row', ...args, '--json', '{"in":[9007199254740993]}')
+            expect(r.code).not.toBe(0)
+            expect(r.stderr).toContain('9007199254740993 in --json is too large')
+        }
+        expect(read(vault, 'T.base.jsonl')).toBe(ROWS)
+    })
+})
+
 describe('base migrate', () => {
     test('re-keys Google sync state onto the migrated path', async () => {
         const vault = makeVault({ 'Cal.md': mdCalendar() })
@@ -467,6 +516,27 @@ describe('base migrate', () => {
         expect(r.code).not.toBe(0)
         r = await cli(vault, 'base', 'migrate')
         expect(r.code).not.toBe(0)
+    })
+
+    test('keeps every digit of a large number and names each comment it drops', async () => {
+        const vault = makeVault({
+            'List.md':
+                '---\ntype: base\n# how it looks\nview: table\nbig: 9007199254740993\n---\n- id: 9007199254740993 # the first\n  title: a # b\n- id: 2\n- [x, y]\n',
+            'Table.md':
+                '---\ntype: base\nview: table\n---\n| id | title |\n| --- | --- |\n| 12345678901234567890 | # not a comment |\n',
+        })
+        const dry = await cli(vault, 'base', 'migrate', 'List.md', '--dry-run')
+        const run = await cli(vault, 'base', 'migrate', 'List.md')
+        const said =
+            'List.md -> List.base.jsonl (3 rows, dropped 3 comments)\n  line 3: # how it looks\n  line 7: # the first\n  line 8: # b'
+        expect(dry.stdout).toContain(`would migrate ${said}`)
+        expect(run.stdout).toContain(`migrated ${said}`)
+        const list = read(vault, 'List.base.jsonl').split('\n')
+        expect(list[0]).toContain('"big":9007199254740993')
+        expect(list.slice(1)).toEqual(['{"id":9007199254740993,"title":"a"}', '{"id":2}', '{"0":"x","1":"y"}', ''])
+        const table = await cli(vault, 'base', 'migrate', 'Table.md')
+        expect(table.stdout).toContain('(1 rows)')
+        expect(read(vault, 'Table.base.jsonl')).toContain('{"id":12345678901234567890,"title":"# not a comment"}')
     })
 
     test('migrating the legacy google sync base keeps sync targeting it', async () => {

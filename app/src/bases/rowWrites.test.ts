@@ -89,6 +89,16 @@ test('commitDelete of a note row trashes it and returns an undo that restores it
     expect(changed).toBe(2)
 })
 
+test("a note's task has no name or properties of its own, and is never the note it is in", async () => {
+    const calls: Call[] = []
+    install(calls)
+    const task: Row = { ...noteRow, note: { description: 'buy paint', line: 3, raw: '- [ ] buy paint' } }
+    expect(await commitMeta(task, 'description', '![[wall.png]]')).toBe(false)
+    expect(await commitRename(task, { type: 'kanban' }, 'other')).toBe('notes/a.md')
+    await (await commitDelete(task))()
+    expect(calls).toEqual([])
+})
+
 test('commitDelete of a stored row deletes by index and its undo re-creates the row at its old position', async () => {
     const calls: Call[] = []
     install(calls)
@@ -100,7 +110,7 @@ test('commitDelete of a stored row deletes by index and its undo re-creates the 
         index: 1,
     }
     const undo = await commitDelete(stored)
-    expect(calls[0]).toEqual({ verb: 'post', path: '/row/delete', body: { file: 'tasks.md', index: 1 } })
+    expect(calls[0]).toEqual({ verb: 'post', path: '/row/delete', body: { file: 'tasks.md', index: 1, was: { title: 'x' } } })
     expect(toasts().at(-1)!.message).toBe('deleted row')
     await undo()
     expect(calls[1]).toEqual({
@@ -111,7 +121,7 @@ test('commitDelete of a stored row deletes by index and its undo re-creates the 
     expect(calls[2]).toEqual({
         verb: 'post',
         path: '/row/reorder',
-        body: { file: 'tasks.md', from: 3, to: 1 },
+        body: { file: 'tasks.md', from: 3, to: 1, was: { title: 'x' } },
     })
 })
 

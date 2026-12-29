@@ -16,6 +16,7 @@ import {
     reinsertTaskBlock,
     TASK_PRIORITIES,
 } from './taskEditSave'
+import { rowsAsked } from './rowVersions'
 
 const originalBase = apiBase()
 afterEach(() => setTransport(httpTransport(originalBase)))
@@ -26,6 +27,7 @@ const NOTE_TEXT = '# Site\n\nintro\n- [ ] hero [high] [due 2026-10-01]\n'
 let note: string
 
 beforeEach(() => {
+    rowsAsked()() // each test starts from rows just read
     posts = []
     note = NOTE_TEXT
     setTransport({

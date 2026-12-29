@@ -40,7 +40,7 @@ The visibility gate for agents checks the same root when no `--vault`, `--dir` o
 | `--pretty` | every command that prints JSON | Indents JSON with two spaces. |
 | `--api <url>` | server commands | Base URL of a running server. See [Which commands need a running server](#which-commands-need-a-running-server). |
 | `--json` | `backends`, `backends setup-free`, `backends update`, `doctor` | Prints JSON instead of a readable report. |
-| `--json '<body>'` | `api`, `row add`, `row update`, `row set`, `calendar` writes | A JSON object value for the command's body. A different flag from the one above. |
+| `--json '<body>'` | `api`, `row add`, `row update`, `row set`, `calendar` writes | A JSON object value for the command's body. A different flag from the one above. Except in `api`, a number too large to keep every digit of, such as `9007199254740993`, is refused and nothing is written: write it as text. |
 | `BISMUTH_DAEMON_DIR` | `daemon` | Machine-level daemon directory. Default `~/.bismuth/daemon`. Per-vault crons and processes live under `<vault>/.daemon` and are addressed with `--vault`. |
 | `BISMUTH_EMAIL_CONFIG` | `daemon email` | The email bridge's mail-account file. Default `~/.bismuth/email.json`. |
 | `BISMUTH_MEMORY_DIR` | `memory` | Memory directory when `--memory` is absent. The app's terminal tabs set it. |
@@ -197,16 +197,18 @@ Reads, validates and edits Bases, and resolves a source to rows. A base is a `<n
 | `base migrate-queries` | `[--dry-run]` | Rewrites `query` blocks whose `tasks:` holds Tasks-query text into `tasks:` plus `where:` and `sort:`. | no |
 | `rows` | `[--of '[[Base]]' \| --where EXPR \| --files [EXPR] \| --tasks EXPR \| --links [--where EXPR]]` | Resolves one source to rows. `--files` lists every file the sidebar lists (images and PDFs too), filtered by an optional expression. `--links` returns one row per broken link or lonely note, and `--where` filters those rows. Without a selector it returns every note. | no |
 | `row add` | `<basePath> --json '{...}'` | Appends a row to a collection. | no |
-| `row update` | `<basePath> <index> --json '{...}'` | Replaces the row at a 0-based index. Fields given the value they had keep their text. | no |
+| `row update` | `<basePath> <index> --json '{...}' [--was '{...}']` | Replaces the row at a 0-based index. Fields given the value they had keep their text. | no |
 | `row set` | `<basePath> --match <field>=<value> --json '{...}'` | Merges the fields into the one row of a collection whose `<field>` equals `<value>` and keeps the fields it does not name. A `null` value removes that field. Exits `1` when no row or several rows match, or when the base is a view. | no |
-| `row delete` | `<basePath> <index>` | Removes the row at an index. | no |
-| `row reorder` | `<basePath> <from> <to>` | Moves a row between indices. | no |
+| `row delete` | `<basePath> <index> [--was '{...}']` | Removes the row at an index. | no |
+| `row reorder` | `<basePath> <from> <to> [--was '{...}']` | Moves a row between indices. | no |
+
+`--was` on a `row` command or `card review --file` is the row as you read it. The command writes to the row that still reads so, at whatever place in the file, and exits `1` without writing when no row reads so. Without `--was` it writes to whatever row is at the index.
 
 `base create` writes a blank value and lists the key under `missing` when its layout needs configuration it was not given: `kanban` needs `--group-by`, `map` needs `--lat` and `--lng`, and `bar`, `line`, `stat` and `heatmap` need `--x`. `source` defaults to `notes`.
 
 A `<basePath>` or `<path>` argument to `base read`, `base validate`, `base render`, `base migrate`, every `row` command, every `calendar` command and `card review --file` is used as written when it ends in `.md` or `.jsonl`. With no extension it resolves to `<path>.base.jsonl` when that file exists, otherwise to `<path>.md`.
 
-`base migrate` prints one line per base, `migrated <from> -> <to> (<n> rows)`, or `would migrate …` under `--dry-run`. When the body held lines that are neither table rows nor list items, such as YAML comments, the parentheses read `(<n> rows, dropped <k> non-row lines)`. A markdown base whose table has a header and no rows migrates as an empty base, and the parentheses read `(0 rows, dropped the table header (no rows))`. It carries a base's Google Calendar sync settings and sync state onto the new file, including a `googleCalendar.basePath` setting written as `./Calendar.md` or `Calendar.md`. The write, the sync re-key and the trash of the markdown file run under one sync lock, and a failed write leaves no `.base.jsonl` behind. It refuses, with a non-zero exit, when the target `.base.jsonl` already exists, when the file is not a `type: base` markdown note, when the body does not read in full (a YAML error, a list entry that is not a row, or text outside the table), and when the base has Google sync state and a sync is running. A base or target hidden from an agent is refused as `not available: <from>`. With `--all`, a refused base prints `skipped <path>: <reason>` and the run continues; with no markdown bases it prints `no markdown bases to migrate`.
+`base migrate` prints one line per base, `migrated <from> -> <to> (<n> rows)`, or `would migrate …` under `--dry-run`. Numbers keep every digit they have in the markdown file, and `.inf` and `.nan` become text. JSON Lines has no comments, so a base with YAML comments loses them: the parentheses read `(<n> rows, dropped <k> comments)`, and a line per comment follows, `  line <l>: # <text>`, with its line in the markdown file. A markdown base whose table has a header and no rows migrates as an empty base, and the parentheses read `(0 rows, dropped the table header (no rows))`. It carries a base's Google Calendar sync settings and sync state onto the new file, including a `googleCalendar.basePath` setting written as `./Calendar.md` or `Calendar.md`. The write, the sync re-key and the trash of the markdown file run under one sync lock, and a failed write leaves no `.base.jsonl` behind. It refuses, with a non-zero exit, when the target `.base.jsonl` already exists, when the file is not a `type: base` markdown note, when the body does not read in full (a YAML error, a list entry that is not a row, or text outside the table), and when the base has Google sync state and a sync is running. A base or target hidden from an agent is refused as `not available: <from>`. With `--all`, a refused base prints `skipped <path>: <reason>` and the run continues; with no markdown bases it prints `no markdown bases to migrate`.
 
 ```bash
 bismuth base migrate Trips.md --dry-run --vault <vault>
@@ -298,7 +300,7 @@ Lists and reviews flashcards. Syntax, scheduling and the `flashcards` tag requir
 | `card due` | `[--deck <name>]` | Lists cards due today, optionally for one deck. | no |
 | `card note` | `<path>` | Lists the cards in one note regardless of due date. | no |
 | `card review` | `<id> <response>` | Reviews a markdown card. `<id>` is `notePath::cardIndex::subIndex`; `<response>` is `again`, `hard`, `good` or `easy`. | no |
-| `card review` | `--file <base> --index <n> --response <again\|hard\|good\|easy> [--dueField <c> --easeField <c> --intervalField <c>]` | Reviews a base row and rewrites its scheduling columns. | no |
+| `card review` | `--file <base> --index <n> --response <again\|hard\|good\|easy> [--dueField <c> --easeField <c> --intervalField <c>] [--was '{...}']` | Reviews a base row and rewrites its scheduling columns. | no |
 
 The row form activates when both `--file` and `--index` are present. The three field flags apply only when all three are given; otherwise the default column names are used.
 

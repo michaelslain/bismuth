@@ -13,6 +13,7 @@ import { placeholderFile } from './types'
 import type { Row } from './types'
 import type { BaseConfig } from './types'
 import { createError } from '../error'
+import { ROW_CHANGED, rowKey } from './rowKey'
 
 type Meta = { name: string; path: string }
 
@@ -81,6 +82,32 @@ function rebuild({ text, rows, config, list, path }: ForWrite, mayRespell = fals
     return head && body && !head.endsWith('\n') ? `${head}\n${body}` : head + body
 }
 
+/** What a row read when the caller last saw it. */
+export type RowWas = Record<string, unknown>
+
+/** Finds rows by what they read. A caller's index is a place in a list that can be older than the file. */
+function rowFinder(rows: Row[]) {
+    let placesOf: Map<string, number[]> | undefined
+    /** The place of the row the caller means by `index`: that place when the row there reads as `was`, else
+     *  the one row that does. Refused when none or several do. With no `was`, `index` itself. */
+    return (index: number, was?: RowWas): number => {
+        const inRange = Number.isInteger(index) && index >= 0 && index < rows.length
+        if (was === undefined) {
+            if (!inRange) throw createError('EINVAL', `row index out of range: ${index}`)
+            return index
+        }
+        const key = rowKey(was)
+        if (inRange && rowKey(rows[index].note) === key) return index
+        placesOf ??= Map.groupBy(rows.keys(), i => rowKey(rows[i].note))
+        const places = placesOf.get(key) ?? []
+        if (places.length !== 1) throw createError('ECONFLICT', ROW_CHANGED, 409)
+        return places[0]
+    }
+}
+
+/** `rowFinder` for one row. */
+export const findRow = (rows: Row[], index: number, was?: RowWas): number => rowFinder(rows)(index, was)
+
 /**
  * Insert (index === null) or replace (0 <= index < rows.length) a row in a base file.
  *
@@ -102,6 +129,7 @@ export function upsertRow(
     meta: Meta,
     index: number | null,
     note: Record<string, unknown>,
+    was?: RowWas,
 ): string {
     if (!meta.name || !meta.path)
         throw createError('EINVAL', 'meta.name and meta.path are required')
@@ -114,9 +142,8 @@ export function upsertRow(
     }
     if (index == null) rows.push(newRow)
     else {
-        if (!Number.isInteger(index) || index < 0 || index >= rows.length)
-            throw createError('EINVAL', `row index out of range: ${index}`)
-        rows[index] = { ...newRow, index }
+        const at = findRow(rows, index, was)
+        rows[at] = { ...newRow, index: at }
     }
     return rebuild(base)
 }
@@ -145,7 +172,7 @@ export function upsertRow(
 export function upsertRows(
     text: string,
     meta: Meta,
-    updates: Array<{ index: number | null; note: Record<string, unknown> }>,
+    updates: Array<{ index: number | null; note: Record<string, unknown>; was?: RowWas }>,
 ): string {
     if (!meta.name || !meta.path)
         throw createError('EINVAL', 'meta.name and meta.path are required')
@@ -153,18 +180,28 @@ export function upsertRows(
     const { rows } = base
     const blank = rows[0]?.file ?? placeholderFile(meta.name, meta.path)
 
-    // Validate the whole batch first — nothing is mutated until every index is known good.
-    for (const u of updates) {
-        if (u.index === null) continue
-        if (!Number.isInteger(u.index) || u.index < 0 || u.index >= rows.length)
-            throw createError('EINVAL', `row index out of range: ${u.index}`)
-    }
+    // Find every row first — nothing is mutated until each update has one.
+    const find = rowFinder(rows)
+    const namedBy = new Map<number, number>()
+    const places = updates.map(({ index, note, was }) => {
+        if (index === null) return null
+        // A row written back as it was read has nothing to save, so a change to it since stops nothing.
+        if (was && rowKey(was) === rowKey(note)) return undefined
+        const at = find(index, was)
+        // Two rows of the caller's list that now lead to one: only one of them is still there.
+        if ((namedBy.get(at) ?? index) !== index)
+            throw createError('ECONFLICT', ROW_CHANGED, 409)
+        namedBy.set(at, index)
+        return at
+    })
+    if (places.every(at => at === undefined)) return text
 
-    for (const u of updates) {
-        const row: Row = { file: blank, note: u.note, formula: {} }
-        if (u.index === null) rows.push(row)
-        else rows[u.index] = { ...row, index: u.index }
-    }
+    updates.forEach(({ note }, i) => {
+        const at = places[i]
+        const row: Row = { file: blank, note, formula: {} }
+        if (at === null) rows.push(row)
+        else if (at !== undefined) rows[at] = { ...row, index: at }
+    })
     return rebuild(base)
 }
 
@@ -228,40 +265,32 @@ export function patchRowWhere(
     return rebuild(base)
 }
 
-/** Remove the row at `index` from a base file. */
-export function deleteRow(text: string, meta: Meta, index: number): string {
+/** Remove the row at `index` from a base file; with `was`, the row that reads so. */
+export function deleteRow(text: string, meta: Meta, index: number, was?: RowWas): string {
     const base = parseForWrite(text, meta)
     const { rows } = base
-    // `Number.isInteger` first, matching upsertRow and reorderRow: every comparison with NaN
-    // is false, so the range check alone let `NaN` through to `splice(NaN, 1)` → `splice(0, 1)`
-    // (row 0 deleted), and `2.5` through to `splice(2.5, 1)` (row 2 deleted). Neither is
-    // reachable from today's four callers, which all guard at their own boundary — but the
-    // next caller inherits whatever this function actually enforces, not what they enforce.
-    if (!Number.isInteger(index) || index < 0 || index >= rows.length)
-        throw createError('EINVAL', `row index out of range: ${index}`)
-    rows.splice(index, 1)
+    // The index is checked by the finder: `splice(undefined, 1)` and `splice(NaN, 1)` remove row 0.
+    rows.splice(findRow(rows, index, was), 1)
     return rebuild(base)
 }
 
-/** Move the row at `from` to position `to` (drag-reorder), rewriting the row order. */
+/** Move the row at `from` to position `to` (drag-reorder), rewriting the row order. `to` is a place in the
+ *  list `from` is in: when `was` finds the row further down or up, `to` moves with it. */
 export function reorderRow(
     text: string,
     meta: Meta,
     from: number,
     to: number,
+    was?: RowWas,
 ): string {
     const base = parseForWrite(text, meta)
     const { rows } = base
-    // `Number.isInteger` first: every comparison with NaN is false, so a non-number `from`
-    // sailed straight through the two range checks below and `rows.splice(undefined, 1)`
-    // coerced to `splice(0, 1)` — moving row 0 whichever row the caller meant. Same shape as
-    // the guard on the row update/delete routes.
-    if (!Number.isInteger(from) || from < 0 || from >= rows.length)
-        throw createError('EINVAL', `row index out of range: ${from}`)
+    const at = findRow(rows, from, was)
     if (!Number.isInteger(to) || to < 0 || to >= rows.length)
         throw createError('EINVAL', `row index out of range: ${to}`)
-    if (from === to) return text
-    const [moved] = rows.splice(from, 1)
-    rows.splice(to, 0, moved)
+    const end = Math.max(0, Math.min(rows.length - 1, to + at - from))
+    if (at === end) return text
+    const [moved] = rows.splice(at, 1)
+    rows.splice(end, 0, moved)
     return rebuild(base)
 }

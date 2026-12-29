@@ -37,6 +37,7 @@ import {
     isProblemRow,
     isStoredPlaceholder,
     setStoredTaskStatus,
+    STATUS_KEYS,
     storedNote,
     type StoredTask,
     type StoredTaskWrite,
@@ -279,37 +280,39 @@ export function createKanbanActions(deps: KanbanActionsDeps) {
                 // A repeating task's next occurrence, appended in the same write as the drop that
                 // resolved it, so the series is never left with no open task.
                 const spawned: StoredTask[] = []
-                const items: { path: string; index: number | null; note: StoredTask }[] = newList
+                type Item = { path: string; index: number; note: StoredTask; was: StoredTask; sets?: readonly string[] } | { path: string; index: null; note: StoredTask; after: number }
+                const items: Item[] = newList
                     .filter(r => !isStoredPlaceholder(r))
                     .map((r, k) => {
-                        // Every card written here belongs to the target column, so each gets its
-                        // status: a card moved a moment ago still holds its old one until the
-                        // refetch lands, and writing that stale note back would move it back.
+                        // Only the dragged card's column changes. A neighbour moved or ticked a
+                        // moment ago still shows its old status here until the refetch lands;
+                        // `rowUpdateMany` keeps what it reads by now.
                         const stored = storedNote(r)
-                        const moved =
-                            statusKey !== null &&
-                            ((r === dragged && from !== targetKey) ||
-                                String(r.note[statusKey] ?? '') !== targetKey)
+                        const moved = statusKey !== null && r === dragged && from !== targetKey
                         let note: StoredTask = stored
                         if (moved && taskStatus) {
-                            const was = r === dragged ? (from ?? '') : String(r.note.status ?? '')
-                            const write = storedTaskMove(r, was, targetKey)
+                            const write = storedTaskMove(r, from ?? '', targetKey)
                             note = write.note
-                            // Only the dragged card's: the drop that moved a sibling here wrote its own.
-                            if (r === dragged && write.next) spawned.push(write.next)
+                            if (write.next) spawned.push(write.next)
                         } else if (moved && statusKey !== null)
                             note = { ...stored, [statusKey]: targetKey }
                         return {
                             path: r.file.path,
                             index: r.index!,
                             note: { ...note, [ORDER_KEY]: k },
+                            was: stored,
+                            // Meant even where the row already shows them so: every card's place, and
+                            // the column of the card that was dragged to it.
+                            sets: [ORDER_KEY, ...(!moved || statusKey === null ? [] : taskStatus ? STATUS_KEYS : [statusKey])],
                         }
                     })
-                for (const note of spawned) items.push({ path: dragged.file.path, index: null, note })
+                for (const note of spawned) items.push({ path: dragged.file.path, index: null, note, after: dragged.index! })
                 for (const [path, group] of groupUpdatesByPath(items))
                     await api.rowUpdateMany(
                         path,
-                        group.map(g => ({ index: g.index, note: g.note })),
+                        group.map(g =>
+                            g.index === null ? { index: g.index, note: g.note, after: g.after } : { index: g.index, note: g.note, was: g.was, sets: g.sets },
+                        ),
                     )
                 return
             }

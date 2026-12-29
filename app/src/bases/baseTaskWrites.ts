@@ -19,7 +19,10 @@ import {
     canWriteStoredRow,
     isProblemRow,
     setStoredTaskStatus,
+    STATUS_KEYS,
+    storedNote,
     toggleStoredTask,
+    type StoredTask,
     type StoredTaskWrite,
 } from './taskWrite'
 import {
@@ -30,10 +33,10 @@ import {
 
 export type TaskWriteDeps = {
     api: {
-        rowUpdate: (path: string, index: number, note: Record<string, unknown>) => Promise<unknown>
+        rowUpdate: (path: string, index: number, note: StoredTask, was: StoredTask, sets?: readonly string[]) => Promise<unknown>
         rowUpdateMany: (
             path: string,
-            updates: { index: number | null; note: Record<string, unknown> }[],
+            updates: ({ index: number; note: StoredTask; was: StoredTask; sets?: readonly string[] } | { index: null; note: StoredTask; after?: number })[],
         ) => Promise<unknown>
         rowCreate: (path: string, note: Record<string, unknown>) => Promise<unknown>
     }
@@ -69,27 +72,31 @@ export type TaskWrites = {
     /** Put `row`'s box to `char`, for a view that opens its own status menu. */
     setTaskChar: (row: Row, char: string) => void
     /** Rewrite a stored row, and append the recurrence the write spawned. */
-    writeStored: (target: { path: string; index: number }, write: StoredTaskWrite) => void
+    writeStored: (target: StoredTarget, write: StoredTaskWrite) => void
     addTask: () => Promise<void>
     writeFailed: (what: string) => (err: unknown) => void
 }
 
-export function storedTarget(row: Row): { path: string; index: number } | null {
+/** Which stored row a write goes to: its file, its place, and what it read there. */
+export type StoredTarget = { path: string; index: number; was: StoredTask }
+
+export function storedTarget(row: Row): StoredTarget | null {
     const path = row.file.path
     const index = row.index
     if (!path || index === undefined || !canWriteStoredRow(row)) return null
-    return { path, index }
+    return { path, index, was: storedNote(row) }
 }
 
 /** Rewrite a stored row and append the next occurrence it spawned, as one write. */
 export function saveStoredTask(
     api: Pick<TaskWriteDeps['api'], 'rowUpdate' | 'rowUpdateMany'>,
-    { path, index }: { path: string; index: number },
+    { path, index, was }: StoredTarget,
     { note, next }: StoredTaskWrite,
 ): Promise<unknown> {
+    const sets = note.status === was.status ? undefined : STATUS_KEYS
     return next
-        ? api.rowUpdateMany(path, [{ index, note }, { index: null, note: next }])
-        : api.rowUpdate(path, index, note)
+        ? api.rowUpdateMany(path, [{ index, note, was, sets }, { index: null, note: next, after: index }])
+        : api.rowUpdate(path, index, note, was, sets)
 }
 
 export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
@@ -104,7 +111,7 @@ export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
     // Rewrite the row, then APPEND a spawned recurrence if the write produced one (appended, not
     // inserted: a base's rows carry their own sort). Both in ONE write, so a repeating task is never
     // left resolved with no next occurrence.
-    const writeStored = (target: { path: string; index: number }, write: StoredTaskWrite) => {
+    const writeStored = (target: StoredTarget, write: StoredTaskWrite) => {
         void saveStoredTask(deps.api, target, write)
             .catch(writeFailed('save the task'))
             .finally(() => void deps.refetchAll())

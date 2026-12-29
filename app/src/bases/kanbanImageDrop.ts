@@ -10,13 +10,23 @@
 // neither the card face nor the edit modal renders (both show the title + declared PROPERTIES) — so
 // the picture was written to disk and shown nowhere ("the image is invisibly attached"). The drop
 // now targets the card's markdown property, which BOTH surfaces already render.
+import type { Row } from '../../../core/src/bases/types'
 import { basename, IMAGE_EXT } from '../fileIntake'
+import { isNoteTask, isProblemRow, isStoredPlaceholder } from './taskWrite'
 
 /** Is this filename/path an image we accept for a card attachment (by extension)? Case-insensitive. */
 export function isImagePath(path: string): boolean {
     const base = basename(path)
     const dot = base.lastIndexOf('.')
     return dot !== -1 && IMAGE_EXT.has(base.slice(dot + 1).toLowerCase())
+}
+
+/** Why a card takes no image, or undefined when it does. A note's task and a link problem have no
+ *  description of their own: their file is the note they are in. */
+export function imageDropRefusal(row: Row): string | undefined {
+    if (isNoteTask(row)) return "add image unavailable // a note's task has no description of its own"
+    if (isProblemRow(row)) return 'add image unavailable // this card is a problem in a note'
+    if (isStoredPlaceholder(row)) return 'add image unavailable // this card is still being saved'
 }
 
 /** The `![[name]]` wikilink embed for an attachment basename. */

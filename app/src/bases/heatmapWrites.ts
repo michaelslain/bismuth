@@ -58,15 +58,16 @@ export interface WriteRow {
     index?: number
     /** The file a write targets: the base file for a base-owned row, the note itself for query. */
     path: string
+    /** As the file holds it (`storedNote`): what a write names the row by. */
     note: Record<string, unknown>
 }
 
 export type WriteIntent =
     | { kind: 'none' }
     | { kind: 'create'; note: Record<string, unknown> }
-    | { kind: 'update'; index: number; note: Record<string, unknown> }
-    | { kind: 'delete'; index: number }
-    | { kind: 'delete-many'; indices: number[] }
+    | { kind: 'update'; index: number; note: Record<string, unknown>; was: Record<string, unknown> }
+    | { kind: 'delete'; index: number; was: Record<string, unknown> }
+    | { kind: 'delete-many'; rows: { index: number; was: Record<string, unknown> }[] }
     | { kind: 'set-property'; path: string; key: string; value: number }
 
 /** Decide the write for saving a typed number on a day — the `edit` action's Enter/blur. Base
@@ -98,8 +99,8 @@ export function planSetValue(params: {
         return { kind: 'create', note: { [xKey]: date, [yKey]: entered } }
     }
     if (row.index === undefined) return { kind: 'none' }
-    if (entered === undefined || entered === 0) return { kind: 'delete', index: row.index }
-    return { kind: 'update', index: row.index, note: { ...row.note, [yKey]: entered } }
+    if (entered === undefined || entered === 0) return { kind: 'delete', index: row.index, was: row.note }
+    return { kind: 'update', index: row.index, note: { ...row.note, [yKey]: entered }, was: row.note }
 }
 
 /** A day's rows as write handles, read off a chart built over `rows`: `buildChartData`'s
@@ -136,12 +137,11 @@ export function planToggle(params: {
 }): WriteIntent {
     const { xKey, date, rows } = params
     if (rows.length === 0) return { kind: 'create', note: { [xKey]: date } }
-    const indices = rows
-        .map(r => r.index)
-        .filter((i): i is number => i !== undefined)
-        .sort((a, b) => b - a)
-    if (indices.length === 0) return { kind: 'none' }
-    return { kind: 'delete-many', indices }
+    const stored = rows
+        .flatMap(r => (r.index === undefined ? [] : [{ index: r.index, was: r.note }]))
+        .sort((a, b) => b.index - a.index)
+    if (stored.length === 0) return { kind: 'none' }
+    return { kind: 'delete-many', rows: stored }
 }
 
 /** The write seam HeatmapView is handed by BaseView — undefined when the view has no write

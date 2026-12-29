@@ -3,6 +3,8 @@
 import { resolve } from 'node:path'
 import { findVaultRoot } from '../../core/src/findVaultRoot'
 import { blockedWrite } from '../../core/src/outsideWrite'
+import { roundedNumber } from '../../core/src/bases/exactNumbers'
+import type { RowWas } from '../../core/src/bases/rowOps'
 
 /** A `--name` token. `---` and `-- text` are values, not flags. */
 const isFlag = (a: string): boolean => /^--[A-Za-z]/.test(a)
@@ -154,21 +156,22 @@ export function memoryDir(args: string[]): string | undefined {
 export function parseJsonFlag(
     args: string[],
     name: string,
-    opts: { required: true },
+    opts: { required: true; rounded?: boolean },
 ): Record<string, unknown>
 export function parseJsonFlag(
     args: string[],
     name: string,
-    opts?: { required?: false },
+    opts?: { required?: false; rounded?: boolean },
 ): Record<string, unknown> | undefined
 export function parseJsonFlag(
     args: string[],
     name: string,
-    opts?: { required?: boolean },
+    opts?: { required?: boolean; rounded?: boolean },
 ): Record<string, unknown> | undefined {
     const raw = flag(args, name)
     if (raw === undefined) {
-        if (opts?.required) fail(`--${name} '{...}' required`)
+        // A flag whose value is missing is not a flag left out: a write must not go ahead without it.
+        if (opts?.required || bool(args, name)) fail(`--${name} '{...}' required`)
         return undefined
     }
     let parsed: unknown
@@ -179,6 +182,11 @@ export function parseJsonFlag(
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
         return fail(`--${name} must be a JSON object`)
+    const rounded = opts?.rounded ? undefined : roundedNumber(raw)
+    if (rounded !== undefined)
+        return fail(
+            `${rounded} in --${name} is too large to keep every digit of; write it as text: "${rounded}"`,
+        )
     return parsed as Record<string, unknown>
 }
 
@@ -213,4 +221,10 @@ export function out(data: unknown, args: string[] = []): void {
 export function outFailing(result: unknown, args: string[]): void {
     out(result, args)
     process.exitCode = 1
+}
+
+/** `--was '{...}'`: the row as it was read. The write then goes to the row that still reads so, wherever it
+ *  is by now, or fails. A number is compared as it reads back, so a rounded one still finds its row. */
+export function wasFlag(args: string[]): RowWas | undefined {
+    return parseJsonFlag(args, 'was', { rounded: true })
 }

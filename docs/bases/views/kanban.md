@@ -148,7 +148,7 @@ Clicking a card opens the **edit card** modal, focused on whatever you clicked: 
 
 Dropping an image file from Finder or the desktop onto a card, or onto the modal's markdown field, copies it into the vault's attachment folder (`attachments.folder` in `.settings`, resolved relative to the card's note) and appends an `![[file name]]` embed to the card's first writable `markdown` property. The image shows on the card at once.
 
-Accepted types are the image extensions the app recognises (`png`, `jpg`, `jpeg`, `gif`, `webp`, `svg`, `avif` and others). If the board has no writable markdown property, a toast says so and nothing is written. See [Attachments](../../vault/attachments.md) for where attachments land.
+Accepted types are the image extensions the app recognises (`png`, `jpg`, `jpeg`, `gif`, `webp`, `svg`, `avif` and others). If the board has no writable markdown property, or the card shows a task of a note, a toast says so and nothing is copied or written. See [Attachments](../../vault/attachments.md) for where attachments land.
 
 ## Show a board as tasks
 

@@ -147,7 +147,7 @@ describe('createTaskWrites', () => {
     })
     test('a stored task and the next occurrence it spawns are one write', async () => {
         const { log, w } = setup()
-        w.writeStored({ path: 'boards/t.md', index: 1 }, { note: {}, next: {} })
+        w.writeStored({ path: 'boards/t.md', index: 1, was: {} }, { note: {}, next: {} })
         await settle()
         expect(log).toEqual(['write boards/t.md 1 ', 'refetchAll'])
     })
@@ -163,7 +163,7 @@ describe('createTaskWrites', () => {
             },
             failureToast: (message, err) => said.push(message, (err as Error).message),
         })
-        w.writeStored({ path: 'boards/t.md', index: 1 }, { note: {} })
+        w.writeStored({ path: 'boards/t.md', index: 1, was: {} }, { note: {} })
         await settle()
         expect(said).toEqual(['Could not save the task: nope', 'nope'])
     })

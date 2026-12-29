@@ -342,6 +342,26 @@ describe('localBackend dispatch (no HTTP / no Bun)', () => {
         expect(files['Cal.md']).toContain('id: 3')
     })
 
+    test('a row write that says what it read follows that row, or is refused', async () => {
+        const { fa, files } = memVault({ 'Cal.md': `${BASE_TWO_ROWS}\n| 3 | C |` })
+        setFileAccess(fa)
+        const be = createLocalBackend({ vault: '/v' })
+        const c = { id: 3, title: 'C' }
+        await be.dispatch('POST', '/row/reorder', { file: 'Cal.md', from: 9, to: 0, was: c })
+        await be.dispatch('POST', '/row/update', { file: 'Cal.md', index: 2, note: { id: 3, title: 'C2' }, was: c })
+        const before = files['Cal.md']
+        expect(before.match(/title: .*/g)).toEqual(['title: C2', 'title: A', 'title: B'])
+        for (const [path, body] of [
+            ['/row/update', { index: 0, note: { id: 7 }, was: c }],
+            ['/rows/update', { updates: [{ index: 0, note: { id: 7 }, was: c }] }],
+            ['/row/delete', { index: 0, was: c }],
+            ['/row/reorder', { from: 0, to: 1, was: c }],
+            ['/cards/review', { index: 0, response: 'good', was: c }],
+        ] as const)
+            await expect(be.dispatch('POST', path, { file: 'Cal.md', ...body })).rejects.toThrow(/changed since/)
+        expect(files['Cal.md']).toBe(before)
+    })
+
     test('row/delete rejects a non-integer NUMBER, not just a missing key', async () => {
         // NaN survives this transport (no JSON round trip), and every comparison with it is
         // false — so the range check alone would let it through to splice(0, 1)

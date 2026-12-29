@@ -137,6 +137,8 @@ export const ownerToken = (): string | undefined =>
 
 import { trackWrite } from './writesUnderWay'
 import { noteSave } from './running/savesUnderWay'
+import { isResolvedStatus } from '../../core/src/taskReorder'
+import { forgetRow, onRowNow, rowLanded, rowNow, rowsAsked, type RowEdit, type RowNote } from './bases/rowVersions'
 import { transcriptionStarted } from './running/transcriptionsUnderWay'
 import { keepOrigin } from './fileOrigin'
 import { buildAssetUrl } from './preview/assetUrl'
@@ -152,7 +154,7 @@ import type { MarkerSetupState, MarkerStatus } from '../../core/src/markerSetup'
 import type { TextLine } from '../../core/src/visionOcr'
 import type { GraphData, TreeEntry, ViewLayout } from '../../core/src/graph'
 import type { SearchOpts, SearchResult } from './searchOpts'
-import type { Task } from '../../core/src/tasks'
+import type { Task, TaskStatus } from '../../core/src/tasks'
 import type { ReviewResponse } from '../../core/src/srs/types'
 import type { Row, ParsedBase, SourceSpec } from '../../core/src/bases/types'
 import type { Schema } from '../../core/src/schema/types'
@@ -552,6 +554,30 @@ const whereItIs = <T>(path: string, mark: MoveMark, write: (at: string) => Promi
 const postJson = <T>(path: string, body: unknown) =>
     transport.postJson<T>(path, body)
 
+/** The last row write out for each base. Each waits for the one before it, so what a row reads by then is known. */
+const rowQueue = new Map<string, Promise<unknown>>()
+const inRowOrder = <T>(file: string, write: () => Promise<T>): Promise<T> => {
+    const mine = rowQueue.get(file)?.then(write) ?? write() // with none out it leaves at once, as a closing window needs
+    const settled = mine.catch(() => {})
+    rowQueue.set(file, settled)
+    void settled.then(() => rowQueue.get(file) === settled && rowQueue.delete(file))
+    return noteSave(file, trackWrite(mine)) // one still waiting its turn is not sent yet, and a quit waits for it too
+}
+
+/** Sends row edits made from the rows a view shows as edits of what those rows read by now. */
+const sendRowEdits = (file: string, edits: RowEdit[], send: (as: ReturnType<typeof onRowNow>[]) => Promise<Response>) =>
+    inRowOrder(file, async () => {
+        const out = edits.map(e => onRowNow(file, e))
+        try {
+            const res = await send(out)
+            out.forEach((e, i) => rowLanded(file, e.index, edits[i].was, e.note, edits[i].note))
+            return res
+        } catch (err) {
+            for (const e of edits) forgetRow(file, e.index, e.was)
+            throw err
+        }
+    })
+
 // In-flight /rows POSTs, keyed by serialized SourceSpec, so identical concurrent
 // resolutions share one request (dedup) — see `api.resolveRows`. Each entry also carries the
 // server `version` its caller issued it at: a call made once the version has moved on (a write
@@ -666,8 +692,12 @@ export const api = {
     tree: () => getJson<TreeEntry[]>('/tree'),
     /** `fresh`: a view starting on this name, so the server sends none of its saves to a note that had the
      *  name before. */
-    read: (path: string, opts?: { fresh?: boolean }) =>
-        onceMoved(path, () => getText(`/file?path=${encodeURIComponent(path)}${opts?.fresh ? `&fresh=${WINDOW_ID}` : ''}`)),
+    read: (path: string, opts?: { fresh?: boolean }) => {
+        const here = rowsAsked(path)
+        return onceMoved(path, () => getText(`/file?path=${encodeURIComponent(path)}${opts?.fresh ? `&fresh=${WINDOW_ID}` : ''}`)).then(
+            text => (here(), text),
+        )
+    },
     // Absolute URL to a vault file's BINARY bytes (image/PDF/audio/video), resolved
     // filename-first by the backend. Used as the `src` of an embed widget. Honors the
     // window's bound backend via the transport so multi-window/?api= previews load correctly.
@@ -768,25 +798,44 @@ export const api = {
         const key = JSON.stringify(spec)
         const inflight = rowsInflight.get(key)
         if (!fresh && inflight && inflight.version === version) return inflight.promise
-        const p = postJson<Row[]>('/rows', { spec }).finally(() => {
-            if (rowsInflight.get(key)?.promise === p) rowsInflight.delete(key)
-        })
+        const here = rowsAsked()
+        const p = postJson<Row[]>('/rows', { spec })
+            .then(rows => (here(), rows))
+            .finally(() => {
+                if (rowsInflight.get(key)?.promise === p) rowsInflight.delete(key)
+            })
         rowsInflight.set(key, { version, promise: p })
         return p
     },
     rowCreate: (file: string, note: Record<string, unknown>) =>
-        noteSave(file, post('/row/update', { file, index: null, note })),
-    rowUpdate: (file: string, index: number, note: Record<string, unknown>) =>
-        noteSave(file, post('/row/update', { file, index, note })),
-    rowUpdateMany: (
-        file: string,
-        updates: Array<{
-            index: number | null
-            note: Record<string, unknown>
-        }>,
-    ) => noteSave(file, post('/rows/update', { file, updates })),
-    rowDelete: (file: string, index: number) =>
-        noteSave(file, post('/row/delete', { file, index })),
+        noteSave(file, post('/row/update', { file, index: null, note })), // it moves no row, so it waits for none
+    // `was`, in every write to a stored row: what the row read in the list the caller holds (`storedNote(row)`).
+    // `index` is a place in that list, which can be older than the file. The write goes to the row that reads
+    // so, wherever it is by now, and is refused when it was changed or is gone.
+    // `sets`: fields the write means to set even where `note` has them as `was` does (rowVersions.ts).
+    rowUpdate: (file: string, index: number, note: RowNote, was: RowNote, sets?: readonly string[]) =>
+        sendRowEdits(file, [{ index, note, was, sets }], ([row]) => post('/row/update', { file, ...row })),
+    /** Several rows of one file in one write; `index: null` appends. `after` is the place of the task a new row is
+     *  the next occurrence of: it is left out when an earlier write from the same list has resolved that task. */
+    rowUpdateMany: (file: string, updates: Array<RowEdit | { index: null; note: RowNote; after?: number }>) => {
+        const edits = updates.filter(u => u.index !== null)
+        return sendRowEdits(file, edits, async rows => {
+            const next = rows.values()
+            const resolved = (index?: number) => rows.some(r => r.index === index && isResolvedStatus(r.was.status as TaskStatus))
+            return post('/rows/update', {
+                file,
+                updates: updates.flatMap(u => (u.index !== null ? next.next().value! : resolved(u.after) ? [] : { index: null, note: u.note })),
+            })
+        })
+    },
+    rowDelete: (file: string, index: number, was: RowNote) =>
+        inRowOrder(file, async () => {
+            try {
+                return await post('/row/delete', { file, index, was: rowNow(file, index, was) })
+            } finally {
+                forgetRow(file, index, was)
+            }
+        }),
     /** Broken and lonely notes: apply a row's fix to its note. `undo` puts the text back. */
     linkAccept: (id: string, path: string, fix: LinkFix) =>
         postJson<{ undo: LinkUndo }>('/links/accept', { id, path, fix }),
@@ -800,8 +849,9 @@ export const api = {
         postJson<{ suggested: number; failed: number }>('/links/suggest', { ids }),
     /** The vault's first `links` base, made at the vault root when there is none. */
     linksBase: () => postJson<{ path: string; created: boolean }>('/links/base', {}),
-    rowReorder: (file: string, from: number, to: number) =>
-        noteSave(file, post('/row/reorder', { file, from, to })),
+    /** `was` is undefined only for a row the caller has not read, such as one it just made. */
+    rowReorder: (file: string, from: number, to: number, was: RowNote | undefined) =>
+        inRowOrder(file, () => post('/row/reorder', { file, from, to, was: was && rowNow(file, from, was) })),
     /** Transcribe an image or PDF (all its pages, or `pages`) into its companion note. */
     transcribe: (body: {
         file: string
@@ -970,19 +1020,26 @@ export const api = {
         file: string,
         index: number,
         response: ReviewResponse,
+        was: RowNote,
         fields?: { due: string; ease: string; interval: string },
     ) =>
-        post('/cards/review', {
-            file,
-            index,
-            response,
-            ...(fields
-                ? {
-                      dueField: fields.due,
-                      easeField: fields.ease,
-                      intervalField: fields.interval,
-                  }
-                : {}),
+        inRowOrder(file, async () => {
+            const body = {
+                file,
+                index,
+                was: rowNow(file, index, was),
+                response,
+                ...(fields ? { dueField: fields.due, easeField: fields.ease, intervalField: fields.interval } : {}),
+            }
+            try {
+                const r = await post('/cards/review', body)
+                // Core works out the new schedule, so the row as it now reads comes from its answer.
+                const { note } = ((await r.json().catch(() => null)) ?? {}) as { note?: RowNote }
+                if (note) rowLanded(file, index, was, note)
+            } catch (e) {
+                forgetRow(file, index, was)
+                throw e
+            }
         }),
 
     setProperty: (path: string, key: string, value: unknown) =>

@@ -44,6 +44,9 @@ describe('edit cards', () => {
     test('a refused reorder puts the list back, so the next write hits its own row', () => {
         expect(got.cards).toEqual({ row0: 'one', said: true })
     })
+    test('a card changed elsewhere is shown as the file has it, so a retry is not refused again', () => {
+        expect(got.changedElsewhere).toEqual(['theirs', 'two'])
+    })
 })
 
 describe('heatmap', () => {

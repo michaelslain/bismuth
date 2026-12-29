@@ -3,17 +3,15 @@
 // row and field starts and ends; only a changed field and a new row are written fresh.
 import { isAlias, isMap, isScalar, isSeq, stringify, YAMLParseError, type Node, type Pair, type YAMLMap, type YAMLSeq } from 'yaml'
 import { createError } from '../error'
-import { isRecord } from '../isRecord'
 import { rowKey } from './rowKey'
 import { looksLikeTable, orderedNote, parseListSource, readBody, type ListSource } from './rows'
 import { tableCellTexts } from './table'
+import { commentsOf, type Comment } from './yamlCommentList'
 
 type Note = Record<string, unknown>
 
 /** A row to write: its content, and the position it was read from (absent for a new row). */
 export type RowOut = { note: Note; from?: number }
-
-type Comment = { offset: number; source: string }
 
 /** Marks the end of a kept `|+` value, which would read any blank line after it as its own. */
 const OPEN_END = '\0'
@@ -45,16 +43,6 @@ function closed(text: string, eol: string): string {
 }
 
 const indented = (text: string, pad: string) => text.replace(/\n(?=[^\r\n])/g, `\n${pad}`)
-
-/** Every comment under a source token of the parser. */
-function commentsOf(token: unknown, out: Comment[] = []): Comment[] {
-    if (Array.isArray(token)) for (const t of token) commentsOf(t, out)
-    else if (isRecord(token)) {
-        if (token.type === 'comment') out.push(token as Comment)
-        for (const part of ['start', 'props', 'key', 'sep', 'value', 'items', 'end']) commentsOf(token[part], out)
-    }
-    return out
-}
 
 /** Where a node's own text ends, comments and blank lines after it left out. */
 function endOf(node: unknown): number {

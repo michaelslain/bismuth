@@ -15,5 +15,5 @@ export async function restoreRowAt(
     const meta = { name: fileBasename(path), path }
     const count = parseBaseFile(await api.read(path), meta).rows.length
     await api.rowCreate(path, note)
-    if (index < count) await api.rowReorder(path, count, index)
+    if (index < count) await api.rowReorder(path, count, index, note)
 }

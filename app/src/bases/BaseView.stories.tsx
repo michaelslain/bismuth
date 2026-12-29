@@ -669,6 +669,7 @@ export const FlashcardsOfAnotherBase: Story = {
         type RowPost = {
             index: number
             note: Record<string, unknown>
+            was?: Record<string, unknown>
             response: ReviewResponse
             dueField?: string
             easeField?: string
@@ -685,8 +686,8 @@ export const FlashcardsOfAnotherBase: Story = {
                 )
                 return upsertRow(linkedDeckText, meta, b.index, note)
             }
-            if (path === '/row/update') return upsertRow(linkedDeckText, meta, b.index, b.note)
-            if (path === '/row/delete') return deleteRow(linkedDeckText, meta, b.index)
+            if (path === '/row/update') return upsertRow(linkedDeckText, meta, b.index, b.note, b.was)
+            if (path === '/row/delete') return deleteRow(linkedDeckText, meta, b.index, b.was)
             return undefined
         }
         setTransport({

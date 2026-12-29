@@ -129,11 +129,12 @@ export function basesMutatingRoutes(
 ): Record<string, Handler> {
     const { mutatingHandler, cfg } = ctx
     return {
-        // index === null appends a row; otherwise the row at index is replaced.
+        // index === null appends a row; otherwise the row at index is replaced. With `was`, what the
+        // caller read there, these routes write to the row that reads so or answer 409 (rowOps.ts).
         'POST /row/update': mutatingHandler(
             async req => {
-                const { file, index, note } = (await req.json()) as RowUpdate & { file: string }
-                await updateRow(cfg.vault, file, index, note)
+                const { file, index, note, was } = (await req.json()) as RowUpdate & { file: string }
+                await updateRow(cfg.vault, file, index, note, was)
                 return ok()
             },
             b => b.file,
@@ -150,8 +151,8 @@ export function basesMutatingRoutes(
 
         'POST /row/delete': mutatingHandler(
             async req => {
-                const { file, index } = (await req.json()) as { file: string; index?: number }
-                await removeRow(cfg.vault, file, index)
+                const { file, index, was } = (await req.json()) as { file: string; index?: number; was?: unknown }
+                await removeRow(cfg.vault, file, index, was)
                 return ok()
             },
             b => b.file,
@@ -159,8 +160,8 @@ export function basesMutatingRoutes(
 
         'POST /row/reorder': mutatingHandler(
             async req => {
-                const { file, from, to } = (await req.json()) as { file: string; from: number; to: number }
-                await moveRow(cfg.vault, file, from, to)
+                const { file, from, to, was } = (await req.json()) as { file: string; from: number; to: number; was?: unknown }
+                await moveRow(cfg.vault, file, from, to, was)
                 return ok()
             },
             b => b.file,
@@ -174,6 +175,7 @@ export function basesMutatingRoutes(
                     question?: string
                     file?: string
                     index?: number
+                    was?: RowUpdate['was']
                     // Which scheduling columns to advance — a bidirectional reverse review passes
                     // the `*Back` triple so each direction schedules independently. Default: forward.
                     dueField?: string
@@ -188,8 +190,9 @@ export function basesMutatingRoutes(
                     )
                 // Row-based review (flashcard base): advance scheduling columns on the row.
                 if (body.file != null && body.index != null) {
-                    await reviewRow(cfg.vault, body.file, body.index, body, ctx.appConfig.srs)
-                    return ok()
+                    const note = await reviewRow(cfg.vault, body.file, body.index, body, ctx.appConfig.srs)
+                    // hidden while the review was written: the row is not told
+                    return ok((await ctx.hiddenNow(req, body.file)) ? {} : { note })
                 }
                 // Legacy: inline note card identified by `${notePath}::${cardIndex}::${subIndex}`.
                 if (!body.id)

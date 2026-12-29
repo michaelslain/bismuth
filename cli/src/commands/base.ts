@@ -15,6 +15,7 @@ import {
     parseJsonFlag,
     positionals,
     requireVault,
+    wasFlag,
 } from '../args'
 import { todayISO } from '../../../core/src/dates'
 import { removeChecked } from '../../../core/src/checkedWrite'
@@ -50,6 +51,7 @@ import {
     isBasePath,
     serializeBaseJsonl,
     mutateBaseConfig,
+    mdBaseComments,
 } from '../../../core/src/bases/baseFile'
 import { loadAppConfig } from '../../../core/src/settings'
 import { createError } from '../../../core/src/error'
@@ -373,8 +375,8 @@ export const commands: CommandMap = {
 
     'row update': {
         summary:
-            "Replace the row at <index> in a base's table (fields from --json)",
-        usage: "<basePath> <index> --json '{...}'",
+            "Replace the row at <index> in a base's table (fields from --json). --was, the row as you read it, writes to the row that still reads so, wherever it is by now, or fails",
+        usage: "<basePath> <index> --json '{...}' [--was '{...}']",
         run: async args => {
             const vault = requireVault(args)
             const [givenPath, indexStr] = positionals(args)
@@ -382,9 +384,10 @@ export const commands: CommandMap = {
             const basePath = resolveBasePath(vault, givenPath)
             const index = intArg(indexStr, '<index>')
             const note = requireJson(args)
+            const was = wasFlag(args)
             await holdNote(vault, basePath, async () => {
                 const { text, name } = await readBase(vault, basePath)
-                const next = upsertRow(text, { name, path: basePath }, index, note)
+                const next = upsertRow(text, { name, path: basePath }, index, note, was)
                 await writeNote(vault, basePath, next)
             })
             out({ ok: true }, args)
@@ -420,17 +423,19 @@ export const commands: CommandMap = {
     },
 
     'row delete': {
-        summary: "Remove the row at <index> from a base's table",
-        usage: '<basePath> <index>',
+        summary:
+            "Remove the row at <index> from a base's table. --was, the row as you read it, removes the row that still reads so, wherever it is by now, or fails",
+        usage: "<basePath> <index> [--was '{...}']",
         run: async args => {
             const vault = requireVault(args)
             const [givenPath, indexStr] = positionals(args)
             if (!givenPath) fail('<basePath> required')
             const basePath = resolveBasePath(vault, givenPath)
             const index = intArg(indexStr, '<index>')
+            const was = wasFlag(args)
             await holdNote(vault, basePath, async () => {
                 const { text, name } = await readBase(vault, basePath)
-                const next = deleteRow(text, { name, path: basePath }, index)
+                const next = deleteRow(text, { name, path: basePath }, index, was)
                 await writeNote(vault, basePath, next)
             })
             out({ ok: true }, args)
@@ -438,8 +443,9 @@ export const commands: CommandMap = {
     },
 
     'row reorder': {
-        summary: "Move a base's table row from one position to another",
-        usage: '<basePath> <from> <to>',
+        summary:
+            "Move a base's table row from one position to another. --was, the row as you read it, moves the row that still reads so, or fails",
+        usage: "<basePath> <from> <to> [--was '{...}']",
         run: async args => {
             const vault = requireVault(args)
             const [givenPath, fromStr, toStr] = positionals(args)
@@ -447,9 +453,10 @@ export const commands: CommandMap = {
             const basePath = resolveBasePath(vault, givenPath)
             const from = intArg(fromStr, '<from>')
             const to = intArg(toStr, '<to>')
+            const was = wasFlag(args)
             await holdNote(vault, basePath, async () => {
                 const { text, name } = await readBase(vault, basePath)
-                const next = reorderRow(text, { name, path: basePath }, from, to)
+                const next = reorderRow(text, { name, path: basePath }, from, to, was)
                 await writeNote(vault, basePath, next)
             })
             out({ ok: true }, args)
@@ -523,15 +530,12 @@ export const commands: CommandMap = {
                         `${from} has body text but no parseable rows — fix the table/list first`,
                         400,
                     )
-                // Lines that are neither a table row nor a YAML list item or its continuation.
-                const dropped = bodyLines.filter(
-                    l => !/^(\||-|\s)/.test(l),
-                ).length
-                const droppedNote = headerOnly
-                    ? ', dropped the table header (no rows)'
-                    : dropped
-                      ? `, dropped ${dropped} non-row lines`
-                      : ''
+                // Comments are all a conversion drops: a body with anything else unread was refused above.
+                const comments = mdBaseComments(text)
+                const droppedNote =
+                    (headerOnly ? ', dropped the table header (no rows)' : '') +
+                    (comments.length ? `, dropped ${comments.length} comment${comments.length === 1 ? '' : 's'}` : '')
+                const droppedLines = comments.map(c => `\n  line ${c.line}: ${c.text}`).join('')
                 // The legacy global Google sync setting names this base by path; carry it onto the
                 // migrated base so sync keeps matching after the rename.
                 const gc = (await loadAppConfig(vault)).googleCalendar
@@ -602,7 +606,7 @@ export const commands: CommandMap = {
                         }
                     })
                 }
-                return `${dryRun ? 'would migrate' : 'migrated'} ${from} -> ${to} (${rows} rows${droppedNote})`
+                return `${dryRun ? 'would migrate' : 'migrated'} ${from} -> ${to} (${rows} rows${droppedNote})${droppedLines}`
             }
 
             if (!all) {

@@ -40,7 +40,7 @@ export async function updateTask(
     opts?: { categoryField?: string },
 ): Promise<void> {
     if (isProblemRow(row) || !canWriteStoredRow(row)) throw new Error('task is not editable')
-    await api.rowUpdate(row.file.path, row.index!, patchedNote(row, patch, opts))
+    await api.rowUpdate(row.file.path, row.index!, patchedNote(row, patch, opts), storedNote(row))
 }
 
 /** A stored row's note as it is stored, with `patch` applied. */
@@ -74,7 +74,7 @@ export function patchedNote(
 /** Delete a STORED row via `rowDelete`. */
 export async function deleteTask(row: Row): Promise<void> {
     if (isProblemRow(row) || !canWriteStoredRow(row)) throw new Error('task is not editable')
-    await api.rowDelete(row.file.path, row.index!)
+    await api.rowDelete(row.file.path, row.index!, storedNote(row))
 }
 
 /** Move a task LINE to another note (`to`: a taskFile-style ref — wikilink, bare name, or

@@ -20,6 +20,7 @@ import { focusColumnHeaderButton, kanbanView } from '../ui/_kanbanProbes'
 import { spiedTransport } from '../ui/_kanbanSpiedTransport'
 import type { Transport } from '../api'
 import { toasts } from '../ui/toastStore'
+import { ToastHost } from '../ui/ToastHost'
 
 const meta = {
     title: 'Bases/KanbanView/Stored rows',
@@ -689,5 +690,36 @@ export const StoredAddPendingInert: Story = {
         expect(kanbanCalls.some(c => c.path === '/row/delete')).toBe(false)
         expect(kanbanCalls.some(c => c.path === '/move')).toBe(false)
         expect(canvas.getByText('ghost card')).toBeVisible()
+    },
+}
+
+/** An image dropped on a card that shows a note's task: the card's file is the note the task is in, so the
+ *  board says so, and neither uploads the image nor writes a property into that note. */
+export const ImageOnTaskCard: Story = {
+    render: () => {
+        const view = kanbanView({ order: ['description'] })
+        const config = sampleBaseConfig({ view })
+        const { transport, calls } = spiedTransport()
+        kanbanCalls = calls
+        setTransport(transport)
+        const task: Row = {
+            file: syntheticBaseFile('notes/week.md'),
+            note: { description: 'buy paint', status: 'Todo', line: 3, raw: '- [ ] buy paint' },
+            formula: {},
+        }
+        return (
+            <>
+                <KanbanView result={runView(config, [task])} config={config} basePath="boards/tasks.md" onChange={noop} />
+                <ToastHost />
+            </>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const card = canvasElement.querySelector<HTMLElement>('[data-testid="kanban-card"]')!
+        const dataTransfer = new DataTransfer()
+        dataTransfer.items.add(new File(['x'], 'wall.png', { type: 'image/png' }))
+        card.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }))
+        await waitFor(() => expect(toasts().at(-1)?.message).toContain("a note's task has no description"))
+        expect(kanbanCalls).toEqual([])
     },
 }

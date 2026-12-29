@@ -670,6 +670,7 @@ export function FlashcardsView(props: {
                             path!,
                             c.index,
                             response,
+                            storedNote(c.r),
                             scheduleColumns(c.dir, baseSchedule()),
                         )
                     } catch (e) {
@@ -817,11 +818,8 @@ export function FlashcardsView(props: {
             editTarget,
             async (c, path) => {
                 try {
-                    await api.rowUpdate(path, c.index, {
-                        ...c.r.note,
-                        [frontField()]: front,
-                        [backField()]: back,
-                    })
+                    const was = storedNote(c.r)
+                    await api.rowUpdate(path, c.index, { ...was, [frontField()]: front, [backField()]: back }, was)
                 } catch (e) {
                     pushFailureToast(`Could not save the card: ${(e as Error).message}`, e)
                     return
@@ -840,12 +838,13 @@ export function FlashcardsView(props: {
     // every other field are untouched. Mirrors EditCardsModal's per-card "reset progress".
     const resetCurrentCard = () =>
         withCard(current(), async (c, path) => {
+            const was = storedNote(c.r)
             const next = stripSchedule(
-                c.r.note,
+                was,
                 resetKeys(baseSchedule(), bidirectional()),
             )
             try {
-                await api.rowUpdate(path, c.index, next)
+                await api.rowUpdate(path, c.index, next, was)
             } catch (e) {
                 pushFailureToast(`Could not reset the card: ${(e as Error).message}`, e)
                 return
@@ -896,7 +895,7 @@ export function FlashcardsView(props: {
             // these (normal mode: its due, ungraded directions; cram: every direction).
             const removed = queue().filter(it => it.index === c.index).length
             try {
-                await api.rowDelete(basePath, c.index)
+                await api.rowDelete(basePath, c.index, note)
             } catch (e) {
                 pushFailureToast(`Could not delete the card: ${(e as Error).message}`, e)
                 return

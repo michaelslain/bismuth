@@ -2,10 +2,13 @@
 // content (not path): JSON Lines (`.base.jsonl`: line 1 is the config object, every later line
 // one row object) or markdown (`type: base` frontmatter + a YAML-list or GFM-table body).
 // Every text-in/text-out base function dispatches through `baseFormatOf`.
-import { parse as parseYaml } from 'yaml'
+import { parse as parseYaml, parseDocument } from 'yaml'
 import type { Row } from './types'
 import { syntheticBaseFile } from './types'
-import { parseRows, unreadBody, type UnreadRows } from './rows'
+import { looksLikeTable, readBody, unreadBody, type UnreadRows } from './rows'
+import { tableCellTexts } from './table'
+import { exactJS, exactNumber, losesDigits } from './exactNumbers'
+import { yamlComments } from './yamlCommentList'
 import {
     mutateFrontmatter,
     setFrontmatterKey,
@@ -307,13 +310,40 @@ export function mutateBaseConfig(
     })
 }
 
-/** A markdown base (frontmatter + YAML-list or GFM-table body) as a JSONL base. Throws
- *  PARSE_ERROR, naming `path`, on a body that does not read in full. */
+/** The rows of a markdown body, each number JavaScript would round held as its digits. */
+function exactRows(body: string): Raw[] {
+    const { rows, list } = readBody(body, { name: '', path: '' }, 1)
+    if (!rows.length) return []
+    if (list) return (exactJS(list.doc) as unknown[]).filter(r => r && typeof r === 'object').map(r => ({ ...(r as Raw) }))
+    const cells = tableCellTexts(body)
+    return rows.map((r, i) =>
+        Object.fromEntries(
+            Object.entries(r.note).map(([k, v]) => {
+                const text = typeof v === 'number' ? cells[i]?.[k] : undefined
+                return [k, text !== undefined && losesDigits(text) ? exactNumber(text) : v]
+            }),
+        ),
+    )
+}
+
+/** The comments of a markdown base, which JSON Lines has no place for, with their lines in the file. */
+export function mdBaseComments(mdText: string): { line: number; text: string }[] {
+    const m = mdText.match(FRONTMATTER_RE)
+    const body = m ? m[3] : mdText
+    return [
+        ...(m ? yamlComments(m[2], 2) : []),
+        ...(looksLikeTable(body.trim()) ? [] : yamlComments(body, mdText.slice(0, mdText.length - body.length).split('\n').length)),
+    ]
+}
+
+/** A markdown base (frontmatter + YAML-list or GFM-table body) as a JSONL base, every number with the digits
+ *  it has there. Its comments are lost: `mdBaseComments` lists them. Throws PARSE_ERROR, naming `path`, on a
+ *  body that does not read in full. */
 export function convertMdBaseToJsonl(mdText: string, path = 'this base'): string {
     const m = mdText.match(FRONTMATTER_RE)
-    const raw = (m ? safeYamlObject(m[2]) : null) ?? {}
+    const raw = m && safeYamlObject(m[2]) ? (exactJS(parseDocument(m[2])) as Raw) : {}
     const body = m ? m[3] : mdText
-    const rows = parseRows(body, { name: '', path: '' })
+    const rows = exactRows(body)
     const unread =
         unreadMarkdownBody(mdText) ??
         (rows.length === 0 && body.trim().startsWith('#') ? { what: 'only comments' } : null)
@@ -324,10 +354,7 @@ export function convertMdBaseToJsonl(mdText: string, path = 'this base'): string
                 ? `${path}: ${unread.what}, so it was not converted; fix it first`
                 : `${path} has body text but no parseable rows (${unread.what}); fix the table or list first`,
         )
-    return serializeBaseJsonl(
-        raw,
-        rows.map(r => r.note),
-    )
+    return serializeBaseJsonl(raw, rows)
 }
 
 /** Set one config key: line 1 of a JSON Lines base (rows untouched), else a frontmatter key.

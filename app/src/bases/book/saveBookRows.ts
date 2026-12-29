@@ -3,7 +3,9 @@
 // moves, written one at a time because every write shifts the positions the next one names.
 // The writes are handed in, so this module imports no api and a test can record the calls.
 
-import { planDeletes, planMoves } from '../bookRowPlan'
+import type { Row } from '../../../../core/src/bases/types'
+import { applyRowOps, planDeletes, planMoves } from '../bookRowPlan'
+import { storedNote } from '../taskWrite'
 
 /** A tile of the page sorter. A PDF opened on its own edits the PDF itself, one page per tile; a
  *  book base edits its rows, one tile per row (a PDF row is all of its pages), and never the files. */
@@ -15,16 +17,18 @@ export type Staged =
     // `textOf` = the same page, whose text it keeps (nothing new was written on it)
     | { key: string; kind: 'with'; from: number; marksOf?: number; textOf?: number }
 
+type Note = Record<string, unknown>
+
 export type BookRowWrites = {
-    rowDelete: (base: string, index: number) => Promise<unknown>
-    rowReorder: (base: string, from: number, to: number) => Promise<unknown>
+    rowDelete: (base: string, index: number, was: Note) => Promise<unknown>
+    rowReorder: (base: string, from: number, to: number, was: Note | undefined) => Promise<unknown>
     /** Copies a dropped file into the book; the paths it landed (none when it was rejected). */
     intake: (file: File, base: string) => Promise<string[]>
 }
 
 export type BookRowSource = {
-    /** The base's rows, each with its stored position in the base file. Read afresh after every await. */
-    rows: () => readonly { index?: number }[]
+    /** The base's rows, each with its stored position and what it reads in the base file. Read afresh after every await. */
+    rows: () => readonly Pick<Row, 'index' | 'note' | 'derived'>[]
     /** The pages as the book reads them, each naming the row it came from. Read afresh after every await. */
     refs: () => readonly { rowIndex: number }[]
 }
@@ -36,6 +40,8 @@ export async function saveBookRows(base: string, list: readonly Staged[], source
         .map(r => r.index)
         .filter((i): i is number => i !== undefined)
         .sort((a, b) => a - b)
+    // what each of those rows reads: a write names its row by it, as well as by its place
+    const notes = new Map<number | string, Note>(source.rows().flatMap(r => (r.index === undefined ? [] : [[r.index, storedNote(r)]])))
     const ids: (number | string)[] = [...all]
     const kept = new Set(list.flatMap(st => (st.kind === 'page' ? [st.at] : [])))
     const removed = new Set(
@@ -44,7 +50,12 @@ export async function saveBookRows(base: string, list: readonly Staged[], source
             .flatMap((r, at) => (kept.has(at) ? [] : [source.rows()[r.rowIndex]?.index].filter((x): x is number => x !== undefined))),
     )
     const del = planDeletes(ids, removed)
-    for (const o of del.ops) if (o.op === 'delete') await writes.rowDelete(base, o.index)
+    let left = ids
+    for (const o of del.ops) {
+        if (o.op !== 'delete') continue
+        await writes.rowDelete(base, o.index, notes.get(left[o.index])!)
+        left = applyRowOps(left, [o])
+    }
     const rows = del.rows
     const order: (number | string)[] = []
     for (const st of list) {
@@ -59,5 +70,10 @@ export async function saveBookRows(base: string, list: readonly Staged[], source
             }
         }
     }
-    for (const o of planMoves(rows, order)) if (o.op === 'move') await writes.rowReorder(base, o.from, o.to)
+    let now = rows
+    for (const o of planMoves(rows, order)) {
+        if (o.op !== 'move') continue
+        await writes.rowReorder(base, o.from, o.to, notes.get(now[o.from]))
+        now = applyRowOps(now, [o])
+    }
 }

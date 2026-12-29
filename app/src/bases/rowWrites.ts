@@ -21,7 +21,7 @@ import { baseNameOf } from '../../../core/src/bases/baseFile'
 import { fileBasename } from '../../../core/src/pathUtils'
 import { propertyNoteFor } from '../../../core/src/fileKinds'
 import { BASE_EXT, isBasePath } from '../../../core/src/bases/baseFile'
-import { canWriteStoredRow, isProblemRow, storedNote } from './taskWrite'
+import { canWriteStoredRow, isNoteTask, isProblemRow, storedNote } from './taskWrite'
 import { restoreRowAt } from './restoreRow'
 import { storedTitleColumn, writableKey } from './kanbanMeta'
 import { parentOf, joinPath } from '../fileTreeOps'
@@ -79,7 +79,8 @@ export async function commitRename(
     newTitle: string,
     onChanged?: () => void,
 ): Promise<string | undefined> {
-    if (isProblemRow(row)) return row.file.path // the note's own name is not the row's
+    // the note's own name is not the row's, nor that of a task in it
+    if (isProblemRow(row) || isNoteTask(row)) return row.file.path
     const t = newTitle.trim()
     if (!t) return row.file.path
     if (canWriteStoredRow(row)) {
@@ -87,7 +88,7 @@ export async function commitRename(
         if (key === null) return row.file.path
         const note = { ...storedNote(row), [key]: t }
         try {
-            await api.rowUpdate(row.file.path, row.index!, note)
+            await api.rowUpdate(row.file.path, row.index!, note, storedNote(row))
             onChanged?.()
             return row.file.path
         } catch (e) {
@@ -129,25 +130,29 @@ export async function commitRename(
 export const commitMeta = (row: Row, id: string, value: unknown, onChanged?: () => void): Promise<boolean> =>
     trackWrite(writeMeta(row, id, value, onChanged)) // it may read the note first, which a quit has to wait for too
 
+/** Whether `row` already has `value` in `key`; an empty value is an absent one. */
+const sameValue = (row: Row, key: string, value: unknown): boolean =>
+    JSON.stringify(value === '' ? null : (value ?? null)) ===
+    JSON.stringify((row.note as Record<string, unknown>)[key] ?? null)
+
 async function writeMeta(
     row: Row,
     id: string,
     value: unknown,
     onChanged?: () => void,
 ): Promise<boolean> {
-    if (isProblemRow(row)) return false // its properties are the problem's, not the note's
+    // its properties are the problem's or the task's, not the note's
+    if (isProblemRow(row) || isNoteTask(row)) return false
     const key = writableKey(id)
     if (key === null) return false
-    const current = (row.note as Record<string, unknown>)[key] ?? null
-    const next =
-        value === null || value === undefined || value === '' ? null : value
-    if (JSON.stringify(next) === JSON.stringify(current)) return true // unchanged — no write
+    if (sameValue(row, key, value)) return true // unchanged — no write
+    const next = value === '' ? null : (value ?? null)
     try {
         if (canWriteStoredRow(row)) {
             const note = { ...storedNote(row) }
             if (next === null) delete note[key]
             else note[key] = next
-            await api.rowUpdate(row.file.path, row.index!, note)
+            await api.rowUpdate(row.file.path, row.index!, note, storedNote(row))
         } else {
             // An image's or PDF's properties live in its companion note, made on the first
             // write; a file with no property note (a drawing, a sheet, a base) takes none.
@@ -239,7 +244,8 @@ export function createRowWriter(opts: {
                 // A value that did not land is not carried into the next write.
                 if ((await opts.setMeta(r, id, value)) === false) return r
                 const key = writableKey(id)
-                if (key === null) return r
+                // Nor is one the row already had: nothing was written, so a computed column stays computed.
+                if (key === null || sameValue(r, key, value)) return r
                 const note = { ...(r.note as Record<string, unknown>) }
                 if (value === null || value === undefined || value === '') delete note[key]
                 else note[key] = value
@@ -259,7 +265,7 @@ export async function commitDelete(
     /** Names a STORED row in the toast (`deleted <title>`); default `deleted row`. */
     title?: string,
 ): Promise<() => Promise<void>> {
-    if (isProblemRow(row)) return async () => {} // never trash the note a problem is in
+    if (isProblemRow(row) || isNoteTask(row)) return async () => {} // never trash the note a problem or a task is in
     const path = row.file.path
     const fail = (e: unknown): (() => Promise<void>) => {
         pushFailureToast(`Delete failed: ${(e as Error).message}`, e)
@@ -271,7 +277,7 @@ export async function commitDelete(
         const index = row.index!
         const note = storedNote(row)
         try {
-            await api.rowDelete(path, index)
+            await api.rowDelete(path, index, note)
         } catch (e) {
             return fail(e)
         }

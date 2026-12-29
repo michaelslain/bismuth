@@ -114,7 +114,7 @@ interface FileAccess {
 
 The property and row writes are the ones the server runs, in `core/src/noteEdits.ts`. Each of them reads the note and writes it back inside `holdNote` (`core/src/noteWriteLock.ts`), so a save and a task toggle of one note at once both land. The device has no lock files: the app is the only writer, and the hold's per-note queue orders its writes.
 
-A row update, delete or reorder whose `index` is missing or not an integer is refused with a 400, because an omitted index would otherwise append a duplicate row or delete the first one.
+A row update, delete or reorder whose `index` is missing or not an integer is refused with a 400, because an omitted index would otherwise append a duplicate row or delete the first one. With `was`, what the row read, each of them follows that row or is refused with a 409 ([the routes](../api/http-reference.md#bases-and-rows)).
 
 ### Change detection
 

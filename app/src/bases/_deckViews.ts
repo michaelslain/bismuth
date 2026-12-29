@@ -7,6 +7,7 @@ const { createComponent, render } = await import('solid-js/web')
 const { setTransport } = await import('../api')
 const { fakeTransport } = await import('../ui/_fakeTransport')
 const { toasts } = await import('../ui/toastStore')
+const { ROW_CHANGED } = await import('../../../core/src/bases/rowKey')
 const { settings } = await import('../settings')
 const { parseBase } = await import('../../../core/src/bases/parse')
 const { PaneChromeContext, createPaneChrome } = await import('../ui/paneChrome')
@@ -188,6 +189,34 @@ for (const [name, yaml] of [['plain', 'view: table\n'], ['ordered', 'view: table
     byText('save').click()
     await settle()
     out[`reset_${name}`] = calls.map(c => [c.path, c.body.key, c.body.value ?? null])
+    m.done()
+}
+
+// ── the cards list after a card was changed elsewhere ──
+{
+    server()
+    const base = fakeTransport()
+    setTransport({
+        ...base,
+        post: async () => {
+            throw new Error(ROW_CHANGED)
+        },
+        getText: async () => '{"type":"base"}\n{"front":"theirs","back":"1"}\n{"front":"two","back":"2"}\n',
+    })
+    const m = mount(() =>
+        createComponent(EditCardsModal, {
+            rows: deck(),
+            basePath: 'cards.base.jsonl',
+            frontField: 'front',
+            backField: 'back',
+            onClose() {},
+            onChanged() {},
+        }),
+    )
+    await settle()
+    byLabel("Reset this card's progress")!.click()
+    await settle()
+    out.changedElsewhere = [...document.querySelectorAll<HTMLTextAreaElement>('[data-cell="front"] textarea')].map(t => t.value).filter(Boolean)
     m.done()
 }
 

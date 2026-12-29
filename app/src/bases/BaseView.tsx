@@ -12,7 +12,7 @@ import {
 } from 'solid-js'
 import { flatPartLine } from '../../../core/src/bases/partOptions'
 import { api, cacheScope } from '../api'
-import { isProblemRow } from './taskWrite'
+import { isProblemRow, storedNote } from './taskWrite'
 import { loadPreviewView, persistPreviewViewFor, savePreviewView } from '../preview/previewViewMemory'
 import { serverVersion, lastChange } from '../serverVersion'
 import { changeAffectsView, type ViewDeps } from './changeRelevance'
@@ -927,7 +927,7 @@ export function BaseView(props: {
         const toWrite = (r: Row): WriteRow => ({
             index: r.index,
             path: r.file.path,
-            note: r.note,
+            note: storedNote(r),
         })
         const rowsFor = (date: string): WriteRow[] =>
             rowsOnDay(chart.points, rowsAll, date, toWrite)
@@ -959,10 +959,10 @@ export function BaseView(props: {
                         await api.rowCreate(path, intent.note)
                         break
                     case 'update':
-                        await api.rowUpdate(path, intent.index, intent.note)
+                        await api.rowUpdate(path, intent.index, intent.note, intent.was)
                         break
                     case 'delete':
-                        await api.rowDelete(path, intent.index)
+                        await api.rowDelete(path, intent.index, intent.was)
                         break
                     case 'set-property':
                         await api.setProperty(intent.path, intent.key, intent.value)
@@ -987,7 +987,7 @@ export function BaseView(props: {
                         await api.rowCreate(path, intent.note)
                         break
                     case 'delete-many':
-                        for (const index of intent.indices) await api.rowDelete(path, index)
+                        for (const { index, was } of intent.rows) await api.rowDelete(path, index, was)
                         break
                 }
                 await refetchAll()

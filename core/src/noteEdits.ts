@@ -8,10 +8,11 @@ import { getFileAccess } from './fileAccess'
 import { holdNote } from './noteWriteLock'
 import { AppError } from './error'
 import { fileBasename } from './pathUtils'
+import { isRecord } from './isRecord'
 import { isBasePath } from './bases/basePath'
 import { deleteBaseConfigKey, setBaseConfigKey } from './bases/baseFile'
 import { parseBaseFile } from './bases/parse'
-import { deleteRow, reorderRow, upsertRow, upsertRows } from './bases/rowOps'
+import { deleteRow, findRow, reorderRow, upsertRow, upsertRows, type RowWas } from './bases/rowOps'
 import { propertyNoteFor } from './fileKinds'
 import { applyReviewToRow, scheduleFieldsFrom } from './srs/reviewRow'
 import type { SrsConfig } from './srs/scheduler'
@@ -107,7 +108,14 @@ export async function setProperties(
 
 // ---- rows -----------------------------------------------------------------------------------------------
 
-export type RowUpdate = { index?: number | null; note: Record<string, unknown> }
+/** `was`: what the row read when the caller saw it. The write then goes to
+ *  the row that reads so, wherever it is by now, or is refused (409). Without it, to whatever is at `index`. */
+export type RowUpdate = { index?: number | null; note: Record<string, unknown>; was?: RowWas }
+
+function checkedWas(was: unknown): RowWas | undefined {
+    if (was === undefined || isRecord(was)) return was as RowWas | undefined
+    throw new AppError('EINVAL', 'was must be the row as it was read, an object', 400)
+}
 
 /** A MISSING index is not an append. `JSON.stringify` drops an undefined value, so a caller holding a row with
  *  no write-back handle (Row.index) sends no `index` at all; read as an append, that duplicates the row the
@@ -120,7 +128,7 @@ function checkedIndex(index: unknown): number | null {
 /** Write rows of one base, in one write. A base not made yet is made by its first row. */
 export async function updateRows(vault: string, file: string, updates: unknown): Promise<void> {
     if (!Array.isArray(updates)) throw new AppError('EINVAL', 'updates must be an array', 400)
-    const rows = (updates as RowUpdate[]).map(u => ({ index: checkedIndex(u.index), note: u.note }))
+    const rows = (updates as RowUpdate[]).map(u => ({ index: checkedIndex(u.index), note: u.note, was: checkedWas(u.was) }))
     await holdNote(vault, file, async () => {
         const text = (await readIfThere(vault, file)) ?? ''
         const base = { name: fileBasename(file), path: file }
@@ -128,34 +136,48 @@ export async function updateRows(vault: string, file: string, updates: unknown):
     })
 }
 
-export async function updateRow(vault: string, file: string, index: unknown, note: Record<string, unknown>): Promise<void> {
+export async function updateRow(vault: string, file: string, index: unknown, note: Record<string, unknown>, was?: unknown): Promise<void> {
     const at = checkedIndex(index)
+    const read = checkedWas(was)
     await holdNote(vault, file, async () => {
         const text = (await readIfThere(vault, file)) ?? ''
-        await (await getFileAccess()).writeNote(vault, file, upsertRow(text, { name: fileBasename(file), path: file }, at, note))
+        await (await getFileAccess()).writeNote(vault, file, upsertRow(text, { name: fileBasename(file), path: file }, at, note, read))
     })
 }
 
 /** The index is checked here because `rows.splice(undefined, 1)` removes the FIRST row. */
-export async function removeRow(vault: string, file: string, index: unknown): Promise<void> {
+export async function removeRow(vault: string, file: string, index: unknown, was?: unknown): Promise<void> {
     if (!Number.isInteger(index))
         throw new AppError('EINVAL', `row index must be an integer, got ${JSON.stringify(index)}`, 400)
-    await edit(vault, file, text => deleteRow(text, { name: fileBasename(file), path: file }, index as number))
+    const read = checkedWas(was)
+    await edit(vault, file, text => deleteRow(text, { name: fileBasename(file), path: file }, index as number, read))
 }
 
-export async function moveRow(vault: string, file: string, from: number, to: number): Promise<void> {
-    await edit(vault, file, text => reorderRow(text, { name: fileBasename(file), path: file }, from, to))
+export async function moveRow(vault: string, file: string, from: number, to: number, was?: unknown): Promise<void> {
+    const read = checkedWas(was)
+    await edit(vault, file, text => reorderRow(text, { name: fileBasename(file), path: file }, from, to, read))
 }
 
-export type RowReview = { response: ReviewResponse; dueField?: string; easeField?: string; intervalField?: string }
+export type RowReview = { response: ReviewResponse; was?: RowWas; dueField?: string; easeField?: string; intervalField?: string }
 
-/** Review the card a base's row holds: advance the scheduling columns the review names. */
-export async function reviewRow(vault: string, file: string, index: number, review: RowReview, srs: SrsConfig): Promise<void> {
+/** Review the card a base's row holds: advance the scheduling columns the review names. Resolves to the row
+ *  as it now reads. */
+export async function reviewRow(
+    vault: string,
+    file: string,
+    index: number,
+    review: RowReview,
+    srs: SrsConfig,
+): Promise<Record<string, unknown>> {
+    const was = checkedWas(review.was)
+    let note: Record<string, unknown> = {}
     await edit(vault, file, text => {
         const base = { name: fileBasename(file), path: file }
-        const row = parseBaseFile(text, base).rows[index]
-        if (!row) throw new AppError('EINVAL', `row not found: ${file}#${index}`, 400)
-        const note = applyReviewToRow(row.note, review.response, todayISO(), srs, scheduleFieldsFrom(review))
-        return upsertRow(text, base, index, note)
+        const { rows } = parseBaseFile(text, base)
+        if (!was && !rows[index]) throw new AppError('EINVAL', `row not found: ${file}#${index}`, 400)
+        const at = findRow(rows, index, was)
+        note = applyReviewToRow(rows[at].note, review.response, todayISO(), srs, scheduleFieldsFrom(review))
+        return upsertRow(text, base, at, note)
     })
+    return note
 }

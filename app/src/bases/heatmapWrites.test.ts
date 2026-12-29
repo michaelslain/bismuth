@@ -128,6 +128,7 @@ describe('planSetValue', () => {
             kind: 'update',
             index: 3,
             note: { date: '2026-09-14', words: 99, mood: 'ok' },
+            was: { date: '2026-09-14', words: 10, mood: 'ok' },
         })
     })
 
@@ -140,7 +141,7 @@ describe('planSetValue', () => {
             row: { index: 3, path: 'Journal.md', note: { date: '2026-09-14', words: 10 } },
             entered: undefined,
         })
-        expect(intent).toEqual({ kind: 'delete', index: 3 })
+        expect(intent).toEqual({ kind: 'delete', index: 3, was: { date: '2026-09-14', words: 10 } })
     })
 
     test('base origin, existing row, entered 0: deletes rather than leaving a phantom zero', () => {
@@ -152,7 +153,7 @@ describe('planSetValue', () => {
             row: { index: 3, path: 'Journal.md', note: { words: 10 } },
             entered: 0,
         })
-        expect(intent).toEqual({ kind: 'delete', index: 3 })
+        expect(intent).toEqual({ kind: 'delete', index: 3, was: { words: 10 } })
     })
 
     test('base origin, row with no index: refuses to write', () => {
@@ -247,7 +248,7 @@ describe('planToggle', () => {
             date: '2026-09-14',
             rows: [{ index: 5, path: 'Habits.md', note: {} }],
         })
-        expect(intent).toEqual({ kind: 'delete-many', indices: [5] })
+        expect(intent).toEqual({ kind: 'delete-many', rows: [{ index: 5, was: {} }] })
     })
 
     test('several rows: deletes all of them, highest index first', () => {
@@ -260,7 +261,7 @@ describe('planToggle', () => {
                 { index: 4, path: 'Habits.md', note: {} },
             ],
         })
-        expect(intent).toEqual({ kind: 'delete-many', indices: [7, 4, 2] })
+        expect(intent).toEqual({ kind: 'delete-many', rows: [7, 4, 2].map(index => ({ index, was: {} })) })
     })
 
     test('rows with no index: no write', () => {
@@ -297,7 +298,7 @@ describe('a day whose stored row the view hides', () => {
                 row,
                 entered: 30,
             }),
-        ).toEqual({ kind: 'update', index: 1, note: { date: '2026-11-02', pushups: 30 } })
+        ).toEqual({ kind: 'update', index: 1, note: { date: '2026-11-02', pushups: 30 }, was: stored[1].note })
     })
     test('a visible row wins, and a query view never reaches for hidden rows', () => {
         expect(dayRow('base', [stored[0]], () => [stored[1]])).toBe(stored[0])

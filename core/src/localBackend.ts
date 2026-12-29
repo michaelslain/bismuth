@@ -330,7 +330,7 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                 return 'ok'
             }
             case 'POST /row/update': {
-                await updateRow(vault, b.file, b.index, b.note)
+                await updateRow(vault, b.file, b.index, b.note, b.was)
                 emit([b.file])
                 return 'ok'
             }
@@ -340,12 +340,12 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                 return 'ok'
             }
             case 'POST /row/delete': {
-                await removeRow(vault, b.file, b.index)
+                await removeRow(vault, b.file, b.index, b.was)
                 emit([b.file])
                 return 'ok'
             }
             case 'POST /row/reorder': {
-                await moveRow(vault, b.file, b.from, b.to)
+                await moveRow(vault, b.file, b.from, b.to, b.was)
                 emit([b.file])
                 return 'ok'
             }
@@ -372,9 +372,9 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                     )
                 const srs = await srsConfig()
                 if (b.file != null && b.index != null) {
-                    await reviewRow(vault, b.file, b.index, b as RowReview, srs)
+                    const note = await reviewRow(vault, b.file, b.index, b as RowReview, srs)
                     emit([b.file])
-                    return 'ok'
+                    return { note }
                 }
                 if (!b.id) throw new AppError('EINVAL', 'missing cardId', 400)
                 await applyReview(

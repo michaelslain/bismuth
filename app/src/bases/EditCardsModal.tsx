@@ -10,6 +10,9 @@ import ModalHeader from '../ui/ModalHeader'
 import ModalBody from '../ui/ModalBody'
 import ModalFooter from '../ui/ModalFooter'
 import styles from './EditCardsModal.module.css'
+import { parseBaseFile } from '../../../core/src/bases/parse'
+import { ROW_CHANGED, rowKey } from '../../../core/src/bases/rowKey'
+import { fileBasename } from '../../../core/src/pathUtils'
 import type { Row } from '../../../core/src/bases/types'
 import { api } from '../api'
 import { pushUndoToast } from '../undoToast'
@@ -109,24 +112,37 @@ export function EditCardsModal(props: {
     const edit = <T,>(fn: () => Promise<T>, before?: Note[]): Promise<T | undefined> =>
         locked(fn, before).catch((e: Error) => {
             pushFailureToast(`Could not save the cards: ${e.message}`, e)
+            if (e.message.includes(ROW_CHANGED)) void showFile()
             return undefined
         })
+
+    /** A card was changed elsewhere: show the file's cards, or every retry is refused too. A card that reads
+     *  the same stays the same object, so its field keeps what is being typed in it. */
+    const showFile = async () => {
+        const shown = cards()
+        const text = await api.read(props.basePath).catch(() => null)
+        if (text === null || cards() !== shown) return
+        const same = Map.groupBy(shown, c => rowKey(c))
+        const meta = { name: fileBasename(props.basePath), path: props.basePath }
+        setCards(parseBaseFile(text, meta).rows.map(r => same.get(rowKey(r.note))?.shift() ?? { ...r.note }))
+    }
 
     // ── List-mode mutations (array position === backend row index) ────────
     const commitCell = (index: number, field: string, value: string) =>
         edit(async () => {
+            const was = cards()[index]
             const next = cards().map((n, i) =>
                 i === index ? { ...n, [field]: value } : n,
             )
             setCards(next)
-            await api.rowUpdate(props.basePath, index, next[index])
+            await api.rowUpdate(props.basePath, index, next[index], was)
         })
 
     // Deletes are immediate; the toast's `undo` re-appends the card and moves it back into place.
     const removeCard = (index: number) =>
         edit(async () => {
             const gone = cards()[index]
-            await api.rowDelete(props.basePath, index)
+            await api.rowDelete(props.basePath, index, gone)
             setCards(removeAt(cards(), index))
             pushUndoToast(`deleted ${deletedLabel(gone, ff())}`, () =>
                 restoreCard(index, gone),
@@ -154,9 +170,10 @@ export function EditCardsModal(props: {
     // new again, without touching front/back or any other field.
     const resetCard = (index: number) =>
         edit(async () => {
-            const stripped = stripSchedule(cards()[index], resetColumns())
+            const was = cards()[index]
+            const stripped = stripSchedule(was, resetColumns())
             setCards(cards().map((n, i) => (i === index ? stripped : n)))
-            await api.rowUpdate(props.basePath, index, stripped)
+            await api.rowUpdate(props.basePath, index, stripped, was)
         })
 
     // "Reset all" is inline two-step: the first click just arms it (label flips to a
@@ -169,11 +186,12 @@ export function EditCardsModal(props: {
         clearTimeout(resetAllTimer)
         setConfirmResetAll(false)
         return edit(async () => {
-            const stripped = cards().map(n => stripSchedule(n, resetColumns()))
+            const was = cards()
+            const stripped = was.map(n => stripSchedule(n, resetColumns()))
             setCards(stripped)
             await api.rowUpdateMany(
                 props.basePath,
-                stripped.map((note, index) => ({ index, note })),
+                stripped.map((note, index) => ({ index, note, was: was[index] })),
             )
         })
     }
@@ -203,7 +221,7 @@ export function EditCardsModal(props: {
         if (busy() || from === to) return false
         const before = cards()
         setCards(moveItem(before, from, to))
-        void edit(() => api.rowReorder(props.basePath, from, to), before)
+        void edit(() => api.rowReorder(props.basePath, from, to, before[from]), before)
         return true
     }
 

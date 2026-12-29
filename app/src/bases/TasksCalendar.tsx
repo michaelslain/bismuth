@@ -37,8 +37,8 @@ import {
 } from './taskScope'
 import { appendTaskLine } from './taskCreate'
 import { writeLost } from '../writesUnderWay'
-import { canWriteStoredRow, isProblemRow, storedNote } from './taskWrite'
-import { createTaskWrites } from './baseTaskWrites'
+import { isProblemRow } from './taskWrite'
+import { createTaskWrites, storedTarget } from './baseTaskWrites'
 import {
     cancelTaskUndoable,
     changeLine,
@@ -387,11 +387,9 @@ const TasksCalendar: Component<TasksCalendarProps> = props => {
         const row = rows().find(
             r => r.file.path === ref.path && r.index === ref.index,
         )
-        if (!row || !canWriteStoredRow(row)) return
-        writes.writeStored(
-            { path: ref.path, index: ref.index },
-            { note: { ...storedNote(row), [ref.field]: date } },
-        )
+        const target = row && storedTarget(row)
+        if (!target) return
+        writes.writeStored(target, { note: { ...target.was, [ref.field]: date } })
     }
 
     // No real EventStore is ever read in this register (every view component below only

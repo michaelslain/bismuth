@@ -235,7 +235,7 @@ Editing a row changes only the fields you change. Every other row, every comment
 
 A write that cannot be made without changing another row is refused with `PARSE_ERROR` and changes nothing, for example when the edited value holds a YAML anchor another row uses.
 
-A row's `file.name` is empty in both formats because stored rows are not separate notes. Row commands such as `bismuth row update` address a row by its zero-based position, and `bismuth row set --match <field>=<value>` addresses it by a field's value; see [the CLI reference](../cli/reference.md).
+A row's `file.name` is empty in both formats because stored rows are not separate notes. Row commands such as `bismuth row update` address a row by its zero-based position (with `--was`, by what it reads), and `bismuth row set --match <field>=<value>` addresses it by a field's value; see [the CLI reference](../cli/reference.md).
 
 ## How do I convert a markdown base to `.base.jsonl`?
 
@@ -295,7 +295,7 @@ interface Row {
 }
 ```
 
-`index` and `derived` are write-back handles, not data, so they sit beside `note`. `POST /row/update` and `POST /row/delete` address a stored row by `index`; a row without one gets no write affordance. A write strips exactly the keys `derived` names, so a computed value such as `resolved` is never saved as a stale column, and a user column with the same name always wins.
+`index` and `derived` are write-back handles, not data, so they sit beside `note`. `POST /row/update` and `POST /row/delete` address a stored row by `index` together with the note it read, so a list older than the file never changes another row ([the routes](../api/http-reference.md#bases-and-rows)); a row without an index gets no write affordance. A write strips exactly the keys `derived` names, so a computed value such as `resolved` is never saved as a stale column, and a user column with the same name always wins.
 
 `FileMeta.name` is the basename without extension, `path` is vault-relative, `folder` is empty at the root, `tags` have no leading `#`, and `links` are wikilink targets without `.md`, heading or alias. `embeds` holds `![[...]]` targets the same way, and `backlinks` the names of the vault notes linking to or embedding the file, set over the whole vault by `fillBacklinks`.
 

@@ -196,6 +196,8 @@ export const Bidirectional: Story = {
             'cards/geography.md',
             0,
             { front: 'Capital of France?', back: 'Paris' },
+            // the card as it was read, so the write finds it by more than its place
+            SCHEDULED[0].note,
         ])
     },
 }
@@ -220,9 +222,10 @@ export const CustomScheduleFields: Story = {
         expect(spy.named('rowUpdateMany')).toHaveLength(0)
         await userEvent.click(body().getByRole('button', { name: /click again to confirm/ }))
         await waitFor(() => expect(spy.named('rowUpdateMany')).toHaveLength(1))
-        const updates = spy.named('rowUpdateMany')[0].args[1] as { index: number; note: object }[]
+        const updates = spy.named('rowUpdateMany')[0].args[1] as { index: number; note: object; was: object }[]
         expect(updates.map(u => u.index)).toEqual([0, 1])
         expect(updates[0].note).toEqual({ front: 'Capital of France?', back: 'Paris', dueBack: 'keep' })
+        expect(updates[0].was).toMatchObject({ next: '2026-10-01', ef: 2.5, iv: 4 })
     },
 }
 
@@ -247,7 +250,7 @@ export const DeleteWithUndo: Story = {
     play: async () => {
         await userEvent.click(within(cardRows()[0] as HTMLElement).getByLabelText('Delete card'))
         await waitFor(() => expect(cardRows()).toHaveLength(1))
-        expect(spy.named('rowDelete')[0].args).toEqual(['cards/geography.md', 0])
+        expect(spy.named('rowDelete')[0].args).toEqual(['cards/geography.md', 0, ROWS[0].note])
         const toast = toasts().at(-1)!
         expect(toast.message).toBe('deleted Capital of France?')
         expect(toast.action?.label).toBe('undo')
@@ -258,7 +261,7 @@ export const DeleteWithUndo: Story = {
             front: 'Capital of France?',
             back: 'Paris',
         })
-        expect(spy.named('rowReorder')[0].args).toEqual(['cards/geography.md', 1, 0])
+        expect(spy.named('rowReorder')[0].args).toEqual(['cards/geography.md', 1, 0, ROWS[0].note])
         const first = cardRows()[0].querySelector('[data-cell="front"] textarea') as HTMLTextAreaElement
         expect(first.value).toBe('Capital of France?')
     },
@@ -274,7 +277,7 @@ export const ReorderByKeyboard: Story = {
         handle.focus()
         await userEvent.keyboard('{ArrowDown}')
         await waitFor(() => expect(spy.named('rowReorder')).toHaveLength(1))
-        expect(spy.named('rowReorder')[0].args).toEqual(['cards/geography.md', 0, 1])
+        expect(spy.named('rowReorder')[0].args).toEqual(['cards/geography.md', 0, 1, ROWS[0].note])
         const first = cardRows()[0].querySelector('[data-cell="front"] textarea') as HTMLTextAreaElement
         expect(first.value).toBe('Capital of Japan?')
     },
@@ -318,7 +321,7 @@ export const UndoAfterClose: Story = {
             front: 'Capital of France?',
             back: 'Paris',
         })
-        expect(spy.named('rowReorder')[0].args).toEqual(['cards/geography.md', 1, 0])
+        expect(spy.named('rowReorder')[0].args).toEqual(['cards/geography.md', 1, 0, ROWS[0].note])
     },
 }
 

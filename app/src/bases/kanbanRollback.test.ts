@@ -40,8 +40,8 @@ describe('writeStatus', () => {
         expect(many).toHaveLength(2)
         expect(many.map(c => c[1]).sort()).toEqual(['a.md', 'b.md'])
         expect(many.find(c => c[1] === 'a.md')![2]).toEqual([
-            { index: 0, note: { x: 1, status: 'done' } },
-            { index: 1, note: { status: 'done' } },
+            { index: 0, note: { x: 1, status: 'done' }, was: { x: 1 }, sets: ['status'] },
+            { index: 1, note: { status: 'done' }, was: {}, sets: ['status'] },
         ])
         expect(set).toHaveLength(1)
         expect(set[0][1]).toEqual([{ path: 'n.md', key: 'status', value: 'done' }])
@@ -60,7 +60,7 @@ describe('writeStatus', () => {
     test('stored row cleared with undefined reaches rowUpdateMany without the key', async () => {
         calls.length = 0
         await writeStatus([stored('a.md', 0, { x: 1, status: 'a' })], 'status', undefined)
-        expect(calls).toEqual([['many', 'a.md', [{ index: 0, note: { x: 1 } }]]])
+        expect(calls).toEqual([['many', 'a.md', [{ index: 0, note: { x: 1 }, was: { x: 1, status: 'a' }, sets: ['status'] }]]])
     })
 
     test('settles every write before rejecting with the first failure', async () => {

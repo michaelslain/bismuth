@@ -1861,6 +1861,75 @@ test('POST /row/reorder rejects a missing index instead of moving row 0', async 
     }
 })
 
+// Values whose text in the file, in core and in the JSON the app gets are three different things.
+const ODD_BASES = {
+    'Odd.md':
+        '---\ntype: base\nview: table\n---\n\n- id: 1\n- id: 9007199254740993\n  day: 2026-10-08\n  at: 2026-10-08T09:00:00Z\n  none: ~\n  nan: .nan\n  tags: [a, { b: 1.50 }]\n  text: "007"\n',
+    'Odd.base.jsonl':
+        '{"type":"base","view":"table"}\n{"id":1}\n{"id":9007199254740993,"day":"2026-10-08","none":null,"f":1.50,"tags":["a",{"b":2}]}\n',
+}
+for (const [file, text] of Object.entries(ODD_BASES))
+    test(`a row sent back as /base answered it is found again: ${file}`, async () => {
+        const { vault, memory } = await makeSampleVault()
+        await writeNote(vault, file, text)
+        const server = createServer({ vault, memory, port: 0 })
+        const base = `http://localhost:${server.port}`
+        const post = (path: string, body: unknown) =>
+            ownerFetch(`${base}${path}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+            })
+        try {
+            const { rows } = await (await ownerFetch(`${base}/base?file=${file}`)).json()
+            const was = rows[1].note
+            // named by the wrong place, so only what it reads can lead to it
+            expect((await post('/row/reorder', { file, from: 5, to: 0, was })).status).toBe(200)
+            const moved = await readNote(vault, file)
+            expect(moved.indexOf('9007199254740993')).toBeLessThan(moved.search(/id"?: ?1\b/))
+            expect((await post('/row/update', { file, index: 1, note: { ...rows[1].note, seen: true }, was })).status).toBe(200)
+            // it reads otherwise now, so what was read before leads nowhere
+            const before = await readNote(vault, file)
+            for (const [path, body] of [
+                ['/row/update', { file, index: 0, note: { id: 5 }, was }],
+                ['/rows/update', { file, updates: [{ index: 0, note: { id: 5 }, was }] }],
+                ['/row/delete', { file, index: 0, was }],
+                ['/row/reorder', { file, from: 0, to: 1, was }],
+                ['/cards/review', { file, index: 0, response: 'good', was }],
+            ] as const) {
+                const res = await post(path, body)
+                expect([path, res.status]).toEqual([path, 409])
+            }
+            expect((await post('/row/delete', { file, index: 0, was: 'x' })).status).toBe(400)
+            expect((await post('/row/delete', { file, index: 0, was: [{ id: 1 }] })).status).toBe(400)
+            expect(await readNote(vault, file)).toBe(before)
+        } finally {
+            server.stop(true)
+        }
+    })
+
+test('POST /cards/review follows its row and answers with it as it now reads', async () => {
+    const { vault, memory } = await makeSampleVault()
+    const card = { front: '2+2', back: 4 }
+    await writeNote(vault, 'D.base.jsonl', `{"type":"base","view":"flashcards"}\n{"front":"new"}\n${JSON.stringify(card)}\n`)
+    const server = createServer({ vault, memory, port: 0 })
+    try {
+        const res = await ownerFetch(`http://localhost:${server.port}/cards/review`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ file: 'D.base.jsonl', index: 0, response: 'good', was: card }),
+        })
+        const { note } = await res.json()
+        expect(note).toMatchObject(card)
+        expect(note.due).toBeTruthy()
+        const lines = (await readNote(vault, 'D.base.jsonl')).trim().split('\n')
+        expect(lines[1]).toBe('{"front":"new"}')
+        expect(JSON.parse(lines[2])).toEqual(note)
+    } finally {
+        server.stop(true)
+    }
+})
+
 test('POST /cards/review (row-based) advances a flashcard base row', async () => {
     const { vault, memory } = await makeSampleVault()
     await writeNote(

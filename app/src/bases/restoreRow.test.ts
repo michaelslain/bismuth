@@ -39,7 +39,7 @@ test('restoreRowAt re-creates the row then moves it from the end back to its old
     await restoreRowAt('tasks.md', { title: 'x' }, 1)
     expect(calls).toEqual([
         { path: '/row/update', body: { file: 'tasks.md', index: null, note: { title: 'x' } } },
-        { path: '/row/reorder', body: { file: 'tasks.md', from: 3, to: 1 } },
+        { path: '/row/reorder', body: { file: 'tasks.md', from: 3, to: 1, was: { title: 'x' } } },
     ])
 })
 

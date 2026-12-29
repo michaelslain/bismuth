@@ -120,16 +120,40 @@ describe('recovery', () => {
         h.backend.failWrites(new Error('disk full'))
         h.type(' world')
         h.hidePage() // the page hides: the buffer is stashed and written in place, and the write fails
-        await h.until(() => h!.toasts().some(t => t.includes("Couldn't save a.md")), 'the failure toast')
+        const refused = () => h!.toasts().filter(t => t.includes("Couldn't save a.md")).length
+        await h.until(() => refused() > 0, 'the failure toast')
         expect(h.backend.files.get('a.md')).toBe('hello')
         expect(stashKeys()).toHaveLength(1)
+        const before = refused()
         h.dispose()
+        // Closing saves once more. The next editor brings a disk of its own, which would take that save.
+        await h.until(() => refused() > before, 'the closing save to be refused too')
+        expect(stashKeys()).toHaveLength(1)
 
         h = await mountEditor({ path: 'a.md', files: { 'a.md': 'hello' }, initialText: 'hello' })
         await h.until(() => h!.text() === 'hello world', 'the stash to be merged in')
         await h.until(() => h!.backend.files.get('a.md') === 'hello world', 'the recovered text to be written')
         await h.until(() => stashKeys().length === 0, 'the stash to be cleared')
     })
+
+    for (const slow of [false, true])
+        test(`a note left and opened again while its last save is ${slow ? 'still writing' : 'on its way'} shows the typing and keeps it`, async () => {
+            h = await mountEditor({ path: 'a.md', files: { 'a.md': 'hello', 'b.md': 'other' }, editor: { autoSaveDelay: 60_000 } })
+            await h.until(() => h!.text() === 'hello')
+            const hold = slow ? h.backend.hold() : undefined
+            h.type(' world')
+            h.setPath('b.md')
+            if (slow) await h.until(() => h!.backend.writing() > 0, 'the save to start')
+            h.setPath('a.md')
+            if (slow) await h.until(() => h!.text() === 'hello world', 'the stash to be merged in')
+            hold?.release()
+            await h.until(() => h!.backend.files.get('a.md') === 'hello world', 'the save to land')
+            h.echo('a.md')
+            await h.until(() => h!.text() === 'hello world', 'the typing to be shown')
+            await h.until(() => stashKeys().length === 0, 'the stash to be cleared')
+            expect(h.backend.files.get('a.md')).toBe('hello world')
+            expect(h.backend.files.get('b.md')).toBe('other')
+        })
 
     test('a window that closes with typing pending stashes it and sends a keep-alive write', async () => {
         h = await mountEditor({

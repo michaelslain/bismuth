@@ -32,7 +32,7 @@ import {
 } from './kanbanActions'
 import KanbanAddColumn from './KanbanAddColumn'
 import KanbanColumn from './KanbanColumn'
-import { markdownDropTarget, isImagePath } from './kanbanImageDrop'
+import { imageDropRefusal, markdownDropTarget, isImagePath } from './kanbanImageDrop'
 import {
     isFileDrag,
     uploadsFromFiles,
@@ -654,6 +654,9 @@ export function KanbanView(props: {
         uploads: ImageUpload[],
     ): Promise<void> {
         if (uploads.length === 0) return
+        // Asked before the upload, which would leave a file no card shows.
+        const refused = imageDropRefusal(row)
+        if (refused) return void pushToast(refused)
         const id = markdownDropTarget(
             metaCols(),
             kindOfProperty,
@@ -672,7 +675,8 @@ export function KanbanView(props: {
                 value: () => String(resolveProperty(id, row) ?? ''),
             })
             if (landed === 0) return // nothing landed (uploadImageEmbeds already toasted why)
-            await actions.setMetaProperty(row, id, next)
+            // a write that failed has said so
+            if (!(await actions.setMetaProperty(row, id, next))) return
             const label =
                 row.file.path.split('/').pop()?.replace(/\.md$/, '') ??
                 row.file.path
