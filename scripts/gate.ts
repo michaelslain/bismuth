@@ -46,6 +46,7 @@ import {
 } from './passCache'
 import { dirname, basename } from 'node:path'
 import { ensureTimings, testPhases, timingsFile } from './fastTests'
+import { giveWay } from './person'
 import { isTestFile } from './testGraph'
 import {
     changedSince,
@@ -269,6 +270,7 @@ function quickChecks(steps: GatePlan, passed: boolean): boolean {
 }
 
 async function main(): Promise<void> {
+    giveWay()
     if (process.env.BISMUTH_SKIP_GATE === '1') {
         process.stdout.write(
             '\x1b[33m[gate] skipped (BISMUTH_SKIP_GATE=1)\x1b[0m\n',

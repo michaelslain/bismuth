@@ -42,6 +42,7 @@ import {
     writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
+import { giveWay } from './person'
 import {
     ensureTimings,
     runPhases,
@@ -436,6 +437,7 @@ function parseArgs(argv: string[]) {
 }
 
 async function main(): Promise<void> {
+    giveWay()
     const args = parseArgs(process.argv.slice(2))
     const tier: Tier = args.full ? 'full' : 'fast'
     const prefix = args.full ? 'gate:tree --full' : 'gate:tree'

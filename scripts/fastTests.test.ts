@@ -163,6 +163,7 @@ test('a run takes 4 workers beside another that shares the lock, and all of them
             lock,
             env: { ...process.env, BISMUTH_TEST_WORKERS: undefined },
             machine: () => ({ cores: 15, busy: 0, freeMemory: 64 * GB, load: 13 }),
+            person: () => false,
             onPhase: p => (args = p.args),
         })
         return args.at(-1)

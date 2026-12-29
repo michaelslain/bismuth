@@ -39,6 +39,7 @@ import {
     SLOW_HANG_MS,
     stopHungRun,
 } from './testHang'
+import { giveWay } from './person'
 import { clearRun, guardRun } from './testLeftovers'
 import {
     appendHistory,
@@ -347,6 +348,8 @@ export async function runPhases(
         lock?: string
         /** The machine a parallel phase is sized to; machineNow() unless a test passes another. */
         machine?: () => Machine
+        /** Is a person using the machine? personHere() unless a test passes another. */
+        person?: () => boolean
         /** Where a hung run's log goes; hangDir() unless a test passes another. */
         hangLogs?: string
     },
@@ -378,6 +381,7 @@ export async function runPhases(
             abort: opts.abort,
             askedAt,
             shared: shared ? DEFAULT_NEED : undefined,
+            person: opts.person,
         })
         sharing = shared
         return !!release
@@ -390,7 +394,7 @@ export async function runPhases(
         if (!max) return p
         const others = reservations(lock, process.pid)
         // Beside another run, or with one about to join, this run keeps to its share of the machine.
-        const most = hasCompany(lock) ? Math.min(max, MIN_SHARE_WORKERS) : max
+        const most = hasCompany(lock, undefined, opts.person) ? Math.min(max, MIN_SHARE_WORKERS) : max
         const workers = fitWorkers(most, (opts.machine ?? machineNow)(), others)
         reserveCores(lock, workers * CORES_PER_WORKER)
         if (workers < max && !opts.quiet)
@@ -515,6 +519,7 @@ export async function runPhases(
 
 if (import.meta.main) {
     const timings = timingsFile()
+    giveWay()
     ensureTimings(timings)
     const dirs = process.argv.slice(2)
     const phases = testPhases({ files: 'all', dirs, timings })

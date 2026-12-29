@@ -4,7 +4,8 @@
 // files beside them (macOS `fseventsd` drops events), so a phase that runs them, or the slow suites,
 // holds the lock alone. The parallel phase of a run can share it: several runs hold it at once while
 // the machine has room for one more (`hasRoom`: free cores and memory against what a run of that
-// kind has used, up to BISMUTH_TEST_SLOTS runs). The lock is a directory,
+// kind has used, up to BISMUTH_TEST_SLOTS runs). While a person uses the machine or it runs on its
+// battery (scripts/person.ts), only one of them may be a long run. The lock is a directory,
 // `<main checkout>/.claude/coord/test.lock`, shared by every worktree of the repo; `mkdir` is the
 // atomic test-and-set. Its `owner` file names the holder:
 //
@@ -53,6 +54,7 @@ import {
 } from 'node:fs'
 import { cpus, freemem, loadavg, platform } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { personHere } from './person.ts'
 
 const HELD_ENV = 'BISMUTH_TEST_LOCK_HELD'
 const POLL_MS = 500
@@ -247,6 +249,9 @@ export function membersPath(lock: string): string {
     return join(lock, 'members')
 }
 
+/** What the marker of a waiting run with only seconds of work holds; a long run's is empty. */
+const SHORT = 'short'
+
 /** The folder of markers for waiting runs that can share. */
 export function sharedWaitingPath(lock: string): string {
     return `${lock}.shared`
@@ -268,6 +273,7 @@ function members(lock: string): { pid: number; line: string }[] {
         if (!alive(pid)) {
             rmSync(join(dir, name), { force: true })
             rmSync(join(reservedPath(lock), name), { force: true })
+            rmSync(join(shortPath(lock), name), { force: true })
             continue
         }
         try {
@@ -279,16 +285,35 @@ function members(lock: string): { pid: number; line: string }[] {
     return live.sort((a, b) => a.pid - b.pid)
 }
 
+/** The folder of markers for members with only seconds of work. */
+export function shortPath(lock: string): string {
+    return join(lock, 'short')
+}
+
+/** Is a long run among the members of a shared lock, other than `except`? One from a checkout that
+ *  leaves no marker counts as long. */
+export function longMember(lock: string, except?: number): boolean {
+    return members(lock).some(
+        m => m.pid !== except && !existsSync(join(shortPath(lock), String(m.pid))),
+    )
+}
+
 /** Does this run share the lock with another, or is one about to join it? A waiter behind a run that
- *  needs the lock whole cannot join, and with a `cap` of 1 none can. */
-export function hasCompany(lock: string, cap = slotCap()): boolean {
+ *  needs the lock whole cannot join, with a `cap` of 1 none can, and with a `person` at the machine a
+ *  long one cannot. */
+export function hasCompany(lock: string, cap = slotCap(), person = personHere): boolean {
     const pids = members(lock).map(m => m.pid)
     if (!pids.includes(process.pid) || cap <= 1) return false
+    if (pids.length > 1) return true
     const next = waitingRuns(lock)[0]
-    return (
-        pids.length > 1 ||
-        (!!next && existsSync(join(sharedWaitingPath(lock), String(next.pid))))
-    )
+    if (!next) return false
+    try {
+        const kind = readFileSync(join(sharedWaitingPath(lock), String(next.pid)), 'utf8')
+        return kind === SHORT || !longMember(lock) || !person()
+    } catch {
+        // No marker: it needs the lock whole.
+        return false
+    }
 }
 
 /** Runs sharing the lock now; 0 when it is free or held whole. */
@@ -542,6 +567,8 @@ function tryJoin(
     need: Need,
     cap: number,
     machine: () => Machine,
+    short: boolean,
+    person: () => boolean,
 ): number {
     return (
         guarded(dir, () => {
@@ -551,6 +578,10 @@ function tryJoin(
                 writeFileSync(join(membersPath(dir), String(process.pid)), line)
                 // Counted at a full run's cores until its parallel phase sizes its workers.
                 reserveCores(dir, DEFAULT_NEED.cores)
+                if (short) {
+                    mkdirSync(shortPath(dir), { recursive: true })
+                    writeFileSync(join(shortPath(dir), String(process.pid)), '')
+                }
             }
             if (!existsSync(dir) || isStale(dir, readOwner(dir))) {
                 if (existsSync(dir)) {
@@ -568,6 +599,7 @@ function tryJoin(
             const live = reservations(dir)
             // Held whole: by an older checkout, a whole run or a hand-made lock.
             if (!live.length) return 0
+            if (!short && longMember(dir) && person()) return 0
             if (!hasRoom(machine, live, need, cap)) return 0
             enter()
             if (!ownerAlive(readOwner(dir)))
@@ -584,6 +616,7 @@ function leaveShared(dir: string): void {
         const done = guarded(dir, () => {
             rmSync(join(membersPath(dir), String(process.pid)), { force: true })
             rmSync(join(reservedPath(dir), String(process.pid)), { force: true })
+            rmSync(join(shortPath(dir), String(process.pid)), { force: true })
             const owner = readOwner(dir)
             const rest = members(dir)
             if (!rest.length) {
@@ -615,6 +648,8 @@ export type LineOptions = {
     cap?: number
     /** Reads the machine's load; machineNow() unless a test passes another. */
     machine?: () => Machine
+    /** Is a person using the machine? personHere() unless a test passes another. */
+    person?: () => boolean
 }
 
 type Place = {
@@ -636,6 +671,7 @@ function joinLine(
         askedAt,
         cap = slotCap(),
         machine = machineNow,
+        person = personHere,
     }: LineOptions,
 ): Place {
     const started = Date.now()
@@ -651,7 +687,7 @@ function joinLine(
         // The marker first: a waiter file without one reads as a run that needs the lock whole.
         if (shared) {
             mkdirSync(sharedWaitingPath(dir), { recursive: true })
-            writeFileSync(sharedFile, '')
+            writeFileSync(sharedFile, short ? SHORT : '')
         } else rmSync(sharedFile, { force: true })
         mkdirSync(waitingPath(dir), { recursive: true })
         writeFileSync(
@@ -689,6 +725,7 @@ function joinLine(
             (!!shared &&
                 holding > 0 &&
                 !wholeAhead &&
+                (short || !longMember(dir) || !person()) &&
                 hasRoom(machine, reservations(dir), shared, cap))
         // Counted in polls, not time: every waiter stops polling while the machine sleeps.
         freePolls = canEnter ? freePolls + 1 : 0
@@ -696,7 +733,7 @@ function joinLine(
             // First, so a run killed from here on leaves a lock that names a dead pid.
             const acquiredAt = Date.now()
             const held = shared
-                ? tryJoin(dir, label, acquiredAt, shared, cap, machine)
+                ? tryJoin(dir, label, acquiredAt, shared, cap, machine, short, person)
                 : tryTake(dir)
                   ? 1
                   : 0

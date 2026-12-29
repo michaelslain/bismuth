@@ -421,8 +421,14 @@ test('hasCompany: a run sharing the lock with another, or with one next in line 
     expect(hasCompany(lock)).toBe(false)
     mkdirSync(membersPath(lock), { recursive: true })
     put(membersPath(lock), process.pid)
-    expect(hasCompany(lock)).toBe(true)
-    expect(hasCompany(lock, 1)).toBe(false)
+    const [away, here] = [() => false, () => true]
+    expect(hasCompany(lock, 9, away)).toBe(true)
+    expect(hasCompany(lock, 1, away)).toBe(false)
+    // With a person at the machine a second long run stays out, and a short one joins.
+    writeFileSync(join(sharedWaitingPath(lock), String(b.pid)), '')
+    expect(hasCompany(lock, 9, here)).toBe(false)
+    writeFileSync(join(sharedWaitingPath(lock), String(b.pid)), 'short')
+    expect(hasCompany(lock, 9, here)).toBe(true)
     // A run that needs the lock whole stands before it, so nobody joins.
     put(waitingPath(lock), a.pid, 1)
     expect(hasCompany(lock)).toBe(false)
@@ -437,13 +443,13 @@ function sharer(
     lock: string,
     name: string,
     order: string,
-    { shared = true, holdMs = 600, cap = 3, cores = 100, busy = 0 } = {},
+    { shared = true, holdMs = 600, cap = 3, cores = 100, busy = 0, short = false, person = false } = {},
 ) {
     const env = { ...process.env }
     delete env.BISMUTH_TEST_LOCK_HELD
     // A made-up machine, idle by default so the cap alone decides, however busy the machine running
     // the test is.
-    const opts = `{ pollMs: 50, turnPolls: 10_000, cap: ${cap}, machine: () => ({ cores: ${cores}, busy: ${busy}, freeMemory: 1e12, load: 0 })${shared ? ', shared: { cores: 1, memory: 1 }' : ''} }`
+    const opts = `{ pollMs: 50, turnPolls: 10_000, cap: ${cap}, short: ${short}, person: () => ${person}, machine: () => ({ cores: ${cores}, busy: ${busy}, freeMemory: 1e12, load: 0 })${shared ? ', shared: { cores: 1, memory: 1 }' : ''} }`
     return Bun.spawn(
         [
             process.execPath,
@@ -488,6 +494,17 @@ test('no more runs share the lock than the cap allows', async () => {
         most = Math.max(most, open)
     }
     expect(most).toBe(2)
+}, 30_000)
+
+test('with a person at the machine long runs hold the lock one at a time, and a short one joins', async () => {
+    const { lock, order } = freshLock()
+    const first = sharer(lock, 'a', order, { holdMs: 1500, person: true })
+    await waitFor(() => existsSync(order))
+    const second = sharer(lock, 'b', order, { holdMs: 300, person: true })
+    await waitFor(() => waiters(lock).length === 1)
+    const short = sharer(lock, 's', order, { holdMs: 100, person: true, short: true })
+    expect(await Promise.all([first, second, short].map(r => r.exited))).toEqual([0, 0, 0])
+    expect(readFileSync(order, 'utf8').trim()).toBe('a( s( s) a) b( b)')
 }, 30_000)
 
 test('two runs arrive 2 s apart on a busy machine: the second waits, though its CPU sample shows room', async () => {
