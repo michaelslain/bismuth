@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { groupTemplates, matchTemplates, stepTemplate, type TemplateItem } from './templateItems'
+import { matchTemplates, orderTemplates, type TemplateItem } from './templateItems'
 
 const item = (id: string, group: string, over: Partial<TemplateItem> = {}): TemplateItem => ({
     id,
@@ -7,6 +7,7 @@ const item = (id: string, group: string, over: Partial<TemplateItem> = {}): Temp
     group,
     does: '',
     uses: [],
+    example: '',
     ...over,
 })
 const ITEMS = [
@@ -24,15 +25,7 @@ test('a search looks at the name, the heading, the sentence and the uses, for ev
     expect(ids(matchTemplates(ITEMS, 'monday midterm'))).toEqual([])
 })
 
-test('groups follow the given order, drop empty ones and keep an unnamed one last', () => {
-    const out = groupTemplates(ITEMS, ['study', 'tidy up', 'look back'])
-    expect(out.map(g => g.group)).toEqual(['study', 'look back', 'elsewhere'])
-})
-
-test('stepping stops at both ends and starts at the first when the picked one is gone', () => {
-    expect(stepTemplate(ITEMS, 'weekly review', 1)).toBe('exam prep')
-    expect(stepTemplate(ITEMS, 'weekly review', -1)).toBe('weekly review')
-    expect(stepTemplate(ITEMS, 'loose', 1)).toBe('loose')
-    expect(stepTemplate(ITEMS, 'gone', 1)).toBe('weekly review')
-    expect(stepTemplate([], 'gone', 1)).toBeUndefined()
+test('the order follows the given groups, with an unnamed one last and each group in its own order', () => {
+    const out = orderTemplates([item('b', 'elsewhere'), ...ITEMS, item('a', 'study')], ['study', 'look back'])
+    expect(ids(out)).toEqual(['exam prep', 'a', 'weekly review', 'b', 'loose'])
 })

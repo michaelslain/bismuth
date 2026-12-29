@@ -40,8 +40,7 @@ export const StartANote: Story = {
     },
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
-        await userEvent.click(await canvas.findByRole('button', { name: 'book' }))
-        await userEvent.click(canvas.getByRole('button', { name: 'start a note' }))
+        await userEvent.click(await canvas.findByRole('button', { name: 'start a note: book' }))
         await waitFor(() => expect(canvas.getByTestId('opened')).toHaveTextContent('opened Book 2.md'))
         await expect(await api.read('Book.md')).toBe('my own book notes\n')
         await expect(await api.read('Book 2.md')).toContain('## Why')

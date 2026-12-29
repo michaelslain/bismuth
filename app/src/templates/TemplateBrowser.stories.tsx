@@ -1,4 +1,4 @@
-// Visual spec for <TemplateBrowser>: pick a name, read it, press the button.
+// Visual spec for <TemplateBrowser>: a wall of templates, each with its own button.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal } from 'solid-js'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
@@ -14,6 +14,9 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
+/** Longer than the time in which a second press counts as the first one again. */
+const pause = () => new Promise(done => setTimeout(done, 700))
+
 function Host(props: { width?: string; fails?: boolean }) {
     const [ids, setIds] = createSignal<string[]>([])
     return (
@@ -22,7 +25,6 @@ function Host(props: { width?: string; fails?: boolean }) {
                 items={CRON_ITEMS}
                 groups={CRON_GROUPS}
                 actionLabel="add"
-                sourceLabel="instructions"
                 onAction={async t => {
                     if (props.fails) throw new Error('no')
                     setIds(prev => [...prev, t.id])
@@ -33,20 +35,44 @@ function Host(props: { width?: string; fails?: boolean }) {
         </div>
     )
 }
-const shown = (el: HTMLElement) =>
-    el.querySelector<HTMLElement>('[data-testid="template-detail"]')!.dataset.template
 
-/** Pick another name, add it, and take it out again. */
-export const PickAndAdd: Story = {
+/** Two quick presses both happen, and an added one is taken out again. */
+export const AddAndRemove: Story = {
     render: () => <Host />,
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
-        await expect(shown(canvasElement)).toBe('weekly-review')
-        await userEvent.click(canvas.getByRole('button', { name: 'exam prep' }))
-        await expect(shown(canvasElement)).toBe('exam-prep')
-        await userEvent.click(canvas.getByRole('button', { name: 'add' }))
-        await userEvent.click(await canvas.findByRole('button', { name: 'remove' }))
-        await canvas.findByRole('button', { name: 'add' })
+        const press = (name: string) => canvas.getByRole('button', { name }).click()
+        press('add: exam prep')
+        press('add: link notes')
+        await canvas.findByRole('button', { name: 'remove: link notes' })
+        await expect(canvas.getAllByTestId('template-added')).toHaveLength(2)
+        await pause()
+        await userEvent.click(canvas.getByRole('button', { name: 'remove: exam prep' }))
+        await canvas.findByRole('button', { name: 'add: exam prep' })
+    },
+}
+
+/** A double click, a double Enter and a held Enter each count once, and the focus stays on the button. */
+export const PressedTwice: Story = {
+    render: () => <Host />,
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        const button = canvas.getByRole('button', { name: 'add: flashcards' })
+        const reads = (word: string) => expect(button).toHaveAccessibleName(`${word}: flashcards`)
+        await userEvent.dblClick(button)
+        await pause()
+        await reads('remove')
+        await userEvent.keyboard('{Enter}{Enter}')
+        await pause()
+        await reads('add')
+        // What a browser sends for a held Enter: a keydown and a click per repeat, for longer than the pause.
+        for (let i = 0; i < 20; i++) {
+            button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: i > 0, bubbles: true }))
+            button.click()
+            await new Promise(done => setTimeout(done, 50))
+            await reads('remove')
+        }
+        await expect(button).toHaveFocus()
     },
 }
 
@@ -55,23 +81,27 @@ export const AddFails: Story = {
     render: () => <Host fails />,
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
-        await userEvent.click(canvas.getByRole('button', { name: 'add' }))
-        await waitFor(() => expect(canvas.getByRole('button', { name: 'add' })).not.toBeDisabled())
+        const button = canvas.getByRole('button', { name: 'add: exam prep' })
+        await userEvent.click(button)
+        await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'false'))
+        await expect(canvas.queryByTestId('template-added')).toBeNull()
     },
 }
 
-/** 440px: the names, then the one you opened, with the way back. */
-export const Narrow: Story = {
-    render: () => <Host width="440px" />,
+/** The search looks at what a template is for as well as its name. */
+export const Search: Story = {
+    render: () => <Host />,
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
-        const index = canvas.getByTestId('template-index')
-        const detail = () => canvas.getByTestId('template-detail')
-        await expect(detail()).not.toBeVisible()
-        await userEvent.click(canvas.getByRole('button', { name: 'flashcards' }))
-        await expect(detail()).toBeVisible()
-        await expect(index).not.toBeVisible()
-        await userEvent.click(canvas.getByRole('button', { name: 'all templates' }))
-        await expect(index).toBeVisible()
+        const find = canvas.getByLabelText('find a template')
+        await userEvent.type(find, 'midterm')
+        await expect(canvas.getAllByTestId('template-entry').map(e => e.dataset.template)).toEqual(['exam-prep'])
+        await userEvent.clear(find)
+        await userEvent.type(find, 'zzz')
+        await expect(canvas.getByText('no template for that')).toBeInTheDocument()
+        await userEvent.clear(find)
     },
 }
+
+/** 360px: one column, on smaller sheets. */
+export const Narrow: Story = { render: () => <Host width="360px" /> }

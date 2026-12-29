@@ -39,17 +39,17 @@ const fresh = (opts: { off?: boolean; own?: boolean } = {}) => () => {
 }
 const undo = () => toasts().at(-1)!.action!.onClick()
 
-/** Add puts the cron in, the button turns into `[remove]`, and the toast's undo takes it out. */
+/** Add puts the cron in, the button turns into `remove`, and the toast's undo takes it out. */
 export const AddAndUndo: Story = {
     render: fresh(),
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
-        await userEvent.click(await canvas.findByRole('button', { name: 'add' }))
-        await canvas.findByRole('button', { name: 'remove' })
+        await userEvent.click(await canvas.findByRole('button', { name: 'add: weekly review' }))
+        await canvas.findByRole('button', { name: 'remove: weekly review' })
         await expect(toasts().at(-1)!.message).toBe('added weekly review // runs sundays at 18:00')
-        await expect(canvas.getByTestId('template-meta').textContent).toBe('added // runs sundays at 18:00')
+        await expect(canvas.getAllByTestId('template-added')).toHaveLength(1)
         undo()
-        await canvas.findByRole('button', { name: 'add' })
+        await canvas.findByRole('button', { name: 'add: weekly review' })
     },
 }
 
@@ -59,16 +59,18 @@ export const RemoveKeepsYourEdits: Story = {
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
         const path = '.daemon/crons/weekly-review.md'
-        await userEvent.click(await canvas.findByRole('button', { name: 'add' }))
-        const remove = await canvas.findByRole('button', { name: 'remove' })
+        await userEvent.click(await canvas.findByRole('button', { name: 'add: weekly review' }))
+        const remove = await canvas.findByRole('button', { name: 'remove: weekly review' })
         const edited = `${await api.read(path)}\nAlso list the books I finished.\n`
         await api.write(path, edited)
+        // A press right after the add would count as the same one.
+        await new Promise(done => setTimeout(done, 700))
         await userEvent.click(remove)
-        await canvas.findByRole('button', { name: 'add' })
+        await canvas.findByRole('button', { name: 'add: weekly review' })
         await waitFor(() => expect(toasts().at(-1)!.message).toBe('removed weekly review'))
         await expect(await api.read(path)).toBe('')
         undo()
-        await canvas.findByRole('button', { name: 'remove' })
+        await canvas.findByRole('button', { name: 'remove: weekly review' })
         await expect(await api.read(path)).toBe(edited)
     },
 }
@@ -78,11 +80,9 @@ export const YourOwnCron: Story = {
     render: fresh({ own: true }),
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
-        await waitFor(() =>
-            expect(canvas.getByTestId('template-meta').textContent).toBe('added // runs sundays at 18:00'),
-        )
-        await expect(canvas.queryByRole('button', { name: 'remove' })).toBeNull()
-        await expect(canvas.queryByRole('button', { name: 'add' })).toBeNull()
+        await canvas.findByTestId('template-added')
+        await expect(canvas.queryByRole('button', { name: 'remove: weekly review' })).toBeNull()
+        await expect(canvas.queryByRole('button', { name: 'add: weekly review' })).toBeNull()
     },
 }
 
@@ -94,15 +94,14 @@ export const DaemonOff: Story = {
     },
 }
 
-/** The grammar check: its page names the tag that marks a note, and adding it switches it on. */
+/** The grammar check: its words name the tag that marks a note, and adding it switches it on. */
 export const GrammarCheck: Story = {
     render: fresh(),
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
-        await userEvent.click(await canvas.findByRole('button', { name: 'grammar check' }))
-        await expect(canvas.getByText(/notes tagged grammar-check/)).toBeInTheDocument()
-        await userEvent.click(canvas.getByRole('button', { name: 'add' }))
-        await canvas.findByRole('button', { name: 'remove' })
+        await expect(await canvas.findByText(/notes tagged grammar-check/)).toBeInTheDocument()
+        await userEvent.click(canvas.getByRole('button', { name: 'add: grammar check' }))
+        await canvas.findByRole('button', { name: 'remove: grammar check' })
         await expect(await api.read('.daemon/crons/grammar-check.md')).toContain('enabled: true')
     },
 }

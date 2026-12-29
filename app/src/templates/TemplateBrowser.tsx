@@ -1,18 +1,17 @@
-// app/src/templates/TemplateBrowser.tsx: pick a template. The names sit in an index across the top
-// and the picked one is spelled out under them. It knows nothing about what a template becomes: the
-// caller gives the items, the button's word and what pressing it does. A narrow pane has no room for
-// both parts, so it shows the names, or the one you opened.
-import { createMemo, createSignal, Show, type Component } from 'solid-js'
+// app/src/templates/TemplateBrowser.tsx: pick a template from a wall of small pages, each with its
+// words and its button beside it, and a search over them. It knows nothing about what a template
+// becomes: the caller gives the items, the button's word and what pressing it does.
+import { createMemo, createSignal, For, Show, type Component } from 'solid-js'
+import SearchBar from '../ui/SearchBar'
 import TabScope from '../ui/TabScope'
-import TextButton from '../ui/TextButton'
-import TemplateDetail from './TemplateDetail'
-import TemplateIndex from './TemplateIndex'
-import { groupTemplates, matchTemplates, type TemplateItem } from './templateItems'
+import Text from '../ui/Text'
+import TemplateEntry from './TemplateEntry'
+import { matchTemplates, orderTemplates, type TemplateItem } from './templateItems'
 import styles from './TemplateBrowser.module.css'
 
 export type TemplateBrowserProps = {
     items: readonly TemplateItem[]
-    /** The headings, in order. */
+    /** The kinds of use, in the order the wall runs through them. */
     groups: readonly string[]
     /** The button's word, such as `add`. */
     actionLabel: string
@@ -22,34 +21,31 @@ export type TemplateBrowserProps = {
     onRemove?: (item: TemplateItem) => void | Promise<void>
     /** False for an added template that must not be removed here. Every one can be by default. */
     removable?: (id: string) => boolean
-    /** What a template's own text is called, such as `instructions`. */
-    sourceLabel?: string
     class?: string
 }
 
 const TemplateBrowser: Component<TemplateBrowserProps> = props => {
     const [query, setQuery] = createSignal('')
-    const [id, setId] = createSignal<string>()
-    const [opened, setOpened] = createSignal(false)
-    const [busy, setBusy] = createSignal(false)
-    const hits = createMemo(() =>
-        groupTemplates(matchTemplates(props.items, query()), props.groups).flatMap(g => g.items),
-    )
-    // A search that drops the picked one shows its first hit, and clearing it brings the pick back.
-    const picked = createMemo(() => hits().find(t => t.id === id()) ?? hits()[0])
+    const [busy, setBusy] = createSignal<readonly string[]>([])
+    const hits = createMemo(() => matchTemplates(orderTemplates(props.items, props.groups), query()))
 
-    const run = async (act: (() => void | Promise<void>) | undefined) => {
-        if (!act || busy()) return
-        setBusy(true)
-        try {
-            await act()
-        } catch {
-            // The caller reports the failure; the button comes back below.
-        } finally {
-            setBusy(false)
-        }
+    let last: Promise<void> = Promise.resolve()
+    /** Presses run one after another, so two quick ones both happen; a template that is still waiting or
+     *  running takes no second press. */
+    const run = (id: string, act: () => void | Promise<void>) => {
+        if (busy().includes(id)) return
+        setBusy(ids => [...ids, id])
+        last = last.then(async () => {
+            try {
+                await act()
+            } catch {
+                // The caller reports the failure; the button comes back below.
+            } finally {
+                setBusy(ids => ids.filter(x => x !== id))
+            }
+        })
     }
-    const removable = (t: TemplateItem) => !!props.onRemove && (props.removable?.(t.id) ?? true)
+    const removable = (id: string) => !!props.onRemove && (props.removable?.(id) ?? true)
 
     return (
         <div
@@ -57,39 +53,40 @@ const TemplateBrowser: Component<TemplateBrowserProps> = props => {
             data-testid="template-browser"
         >
             <TabScope>
-                <TemplateIndex
-                    class={[styles.index, opened() ? styles.away : ''].filter(Boolean).join(' ')}
-                    items={hits()}
-                    groups={props.groups}
-                    query={query()}
-                    onQuery={setQuery}
-                    picked={picked()?.id}
-                    onPick={(next, open) => {
-                        setId(next)
-                        if (open) setOpened(true)
-                    }}
-                    added={props.added}
+                <SearchBar
+                    class={styles.search}
+                    value={query()}
+                    onInput={q => setQuery(q)}
+                    placeholder="find a template"
+                    aria-label="find a template"
                 />
-                <div class={[styles.pane, opened() ? '' : styles.away].filter(Boolean).join(' ')}>
-                    <TextButton quiet class={styles.back} onClick={() => setOpened(false)}>
-                        all templates
-                    </TextButton>
-                    <Show when={picked()?.id} keyed>
-                        <TemplateDetail
-                            item={picked()!}
-                            actionLabel={props.actionLabel}
-                            onAction={t => void run(() => props.onAction(t))}
-                            added={props.added?.(picked()!.id)}
-                            onRemove={
-                                removable(picked()!)
-                                    ? t => void run(() => props.onRemove?.(t))
-                                    : undefined
-                            }
-                            busy={busy()}
-                            sourceLabel={props.sourceLabel}
-                        />
-                    </Show>
-                </div>
+                <Show
+                    when={hits().length > 0}
+                    fallback={
+                        <Text size="ui" tone="muted">
+                            no template for that
+                        </Text>
+                    }
+                >
+                    <div class={styles.wall}>
+                        <For each={hits()}>
+                            {t => (
+                                <TemplateEntry
+                                    item={t}
+                                    actionLabel={props.actionLabel}
+                                    onAction={() => run(t.id, () => props.onAction(t))}
+                                    added={props.added?.(t.id)}
+                                    onRemove={
+                                        removable(t.id)
+                                            ? () => run(t.id, () => props.onRemove?.(t))
+                                            : undefined
+                                    }
+                                    busy={busy().includes(t.id)}
+                                />
+                            )}
+                        </For>
+                    </div>
+                </Show>
             </TabScope>
         </div>
     )

@@ -12,8 +12,6 @@ export const CRON_TEMPLATE_ITEMS: readonly TemplateItem[] = CRON_TEMPLATES.map(t
     does: t.does,
     uses: t.uses,
     example: t.example,
-    examplePage: t.makesNote,
-    source: t.body.trim(),
 }))
 
 /** The cron this template became, or one that already has its name: the server takes neither file

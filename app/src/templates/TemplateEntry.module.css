@@ -1,0 +1,30 @@
+/* TemplateEntry.module.css: TemplateEntry.tsx is the ONLY importer. The sheet keeps one width on the
+   whole wall; a narrow pane (TemplateBrowser is the size container) gives it less. */
+.entry {
+    display: grid;
+    grid-template-columns: 180px minmax(0, 1fr);
+    align-items: start;
+    gap: var(--sp-6);
+    min-width: 0;
+}
+.words {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-4);
+    min-width: 0;
+}
+.head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--sp-4);
+}
+.action {
+    align-self: flex-start;
+}
+@container (max-width: 400px) {
+    .entry {
+        grid-template-columns: 130px minmax(0, 1fr);
+        gap: var(--sp-5);
+    }
+}

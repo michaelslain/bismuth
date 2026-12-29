@@ -9,7 +9,7 @@ import { settings } from '../settings'
 import TemplateBrowser from '../templates/TemplateBrowser'
 import type { TemplateItem } from '../templates/templateItems'
 import Text from '../ui/Text'
-import { pushFailureToast } from '../ui/toastStore'
+import { pushFailureToast, pushToast } from '../ui/toastStore'
 import { pushUndoToast } from '../undoToast'
 import { CRON_TEMPLATE_ITEMS, cronOfTemplate } from './cronTemplateItems'
 import { daemonSnapshot, refreshDaemonSnapshot } from './daemonSnapshotStore'
@@ -44,7 +44,7 @@ const CronTemplates: Component<CronTemplatesProps> = props => {
             pushUndoToast(`removed ${t.name}`, async () => {
                 await refreshDaemonSnapshot()
                 // Added again since: that file is the newer one.
-                if (cronOf(t.id)) return
+                if (cronOf(t.id)) return void pushToast(`${t.name} is already added again`)
                 await api.write(path, text)
                 await refreshDaemonSnapshot()
             })
@@ -68,7 +68,6 @@ const CronTemplates: Component<CronTemplatesProps> = props => {
                 added={id => !!cronOf(id)}
                 onRemove={remove}
                 removable={id => cronOf(id)?.file === id}
-                sourceLabel="instructions"
             />
         </div>
     )

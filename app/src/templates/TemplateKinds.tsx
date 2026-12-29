@@ -1,5 +1,5 @@
 // app/src/templates/TemplateKinds.tsx: the kinds of template (crons, notes) as vertical tabs left of
-// the index, drawn like the names in TemplateIndex: muted, full ink on hover, the open one accent and
+// the wall, words alone: muted, full ink on hover, the open one accent and
 // bold. A narrow pane lays them in a row (TemplatesPage is the size container).
 import { For, type Component } from 'solid-js'
 import PlainButton from '../ui/PlainButton'

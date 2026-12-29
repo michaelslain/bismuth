@@ -52,8 +52,7 @@ export const Notes: Story = {
     },
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
-        await userEvent.click(await canvas.findByRole('button', { name: 'book' }))
-        await userEvent.click(canvas.getByRole('button', { name: 'start a note' }))
+        await userEvent.click(await canvas.findByRole('button', { name: 'start a note: book' }))
         await waitFor(() => expect(canvas.getByTestId('opened')).toHaveTextContent('opened Book 2.md'))
         await expect(await api.read('Book.md')).toBe('my own book notes\n')
         await expect(await api.read('Book 2.md')).toContain('tags:')
@@ -78,7 +77,7 @@ export const Crons: Story = {
     },
     play: async ({ canvasElement }) => {
         const canvas = within(canvasElement)
-        await userEvent.click(await canvas.findByRole('button', { name: 'exam prep' }))
-        await expect(canvas.getByRole('button', { name: 'add' })).toBeInTheDocument()
+        await userEvent.click(await canvas.findByRole('button', { name: 'add: exam prep' }))
+        await canvas.findByRole('button', { name: 'remove: exam prep' })
     },
 }

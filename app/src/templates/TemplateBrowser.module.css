@@ -1,42 +1,19 @@
-/* TemplateBrowser.module.css: TemplateBrowser.tsx is the ONLY importer. The index keeps its height and
-   the picked template scrolls under it. The browser is a size container: TemplateIndex's columns
-   measure it too. */
+/* TemplateBrowser.module.css: TemplateBrowser.tsx is the ONLY importer. The search and the wall scroll
+   together. The browser is a size container: TemplateEntry measures it too. */
 .browser {
-    display: flex;
-    flex-direction: column;
     height: 100%;
     min-height: 0;
+    overflow-y: auto;
+    box-sizing: border-box;
+    padding: var(--sp-6) var(--sp-7) var(--sp-7);
     container-type: inline-size;
 }
-.index {
-    flex: none;
-    border-bottom: var(--rule-soft);
+.search {
+    max-width: 320px;
+    margin-bottom: var(--sp-7);
 }
-.pane {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    padding: var(--sp-7);
-}
-.back {
-    display: none;
-}
-/* A narrow pane shows the names, or the one you opened: `.away` is the part left out. */
-@container (max-width: 560px) {
-    .index {
-        flex: 1;
-        min-height: 0;
-        overflow-y: auto;
-        border: 0;
-    }
-    .pane {
-        padding: var(--sp-6) var(--sp-5);
-    }
-    .back {
-        display: inline-flex;
-        margin-bottom: var(--sp-5);
-    }
-    .away {
-        display: none;
-    }
+.wall {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr));
+    gap: var(--sp-7);
 }

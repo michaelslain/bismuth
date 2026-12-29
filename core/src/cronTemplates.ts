@@ -21,9 +21,6 @@ export type CronTemplate = {
     uses: readonly string[]
     /** What one run could leave behind, as markdown. */
     example: string
-    /** A run writes a note of its own, so its example is drawn as a page; one that adds to your notes
-     *  or suggests changes has none. */
-    makesNote: boolean
     /** The cron file's frontmatter besides `name` and `enabled`, as written. */
     frontmatter: Record<string, string>
     /** The instructions the daemon gets. */
@@ -42,7 +39,6 @@ export const CRON_TEMPLATES: readonly CronTemplate[] = [
             'have your day replanned when a meeting moves',
             'find out early that a week is too full',
         ],
-        makesNote: true,
         example: 'Three tasks have a time now.\n\n- thu 10:00 to 11:30: *essay outline*, due friday\n- thu 14:00 to 14:30: *call the bank*, due today\n- fri 09:00 to 10:00: *essay outline*, the rest\n\nNo room before its due date: *tax form*, due today.',
         frontmatter: {
             schedule: '0 7 * * *',
@@ -97,7 +93,6 @@ Write to the calendar with bismuth calendar plan --set only, never with another 
             'spread late work over the next days',
             'catch a task you forgot',
         ],
-        makesNote: false,
         example: '- call the bank: was monday, now thursday\n- return the book: was 2 december, now friday\n- renew the passport: was 28 november, now tomorrow',
         frontmatter: {
             schedule: '0 17 * * 1-5',
@@ -131,7 +126,6 @@ Change no note and no task yourself. Only the approved action changes due dates,
             'plan monday from what is still open',
             'pick up something you started and dropped',
         ],
-        makesNote: true,
         example: 'Most of the week went to the launch: the post is written and the venue is booked.\n\n- 6 tasks finished\n- 2 still open, the invites first\n- one loose thread: the talk idea',
         frontmatter: {
             schedule: '0 18 * * 0',
@@ -168,7 +162,6 @@ Change nothing in the vault. The page is the only thing you write.
             'look back on trips, exams and deadlines',
             'find the tasks that have waited longest',
         ],
-        makesNote: true,
         example: 'November was about the thesis and the move.\n\n- 24 tasks finished, the first draft among them\n- moved house on the 14th\n- 3 tasks overdue, the oldest from october',
         frontmatter: {
             schedule: '0 18 1 * *',
@@ -206,7 +199,6 @@ Change nothing in the vault. The page is the only thing you write.
             'learn the words you write down',
             'remember names and dates from a book',
         ],
-        makesNote: false,
         example: 'Three cards added to *attention*.\n\n- What does the spotlight model compare attention to?\n- Who ran the 1956 study on working memory?\n- What is a change blindness test?',
         frontmatter: {
             schedule: '0 20 * * *',
@@ -244,7 +236,6 @@ End with one line saying how many cards you added to how many notes. When there 
             'start on a quiz before the night before',
             'get a plan for every exam in finals week',
         ],
-        makesNote: true,
         example: 'Biology, friday at 10:00. Four days left.\n\n- mon: *cells*, 40 minutes\n- tue: *genetics*, then its flashcards\n- wed: a past paper\n- thu: a light review',
         frontmatter: {
             schedule: '0 16 * * *',
@@ -279,7 +270,6 @@ Do not add or change calendar events, notes or tasks.
             'decide what to read first',
             'find a PDF later by what it is about',
         ],
-        makesNote: false,
         example: 'A 1992 paper by Robin Dunbar. It argues that the size of a primate group follows the size of its brain, and predicts groups of about 150 for people.',
         frontmatter: {
             on: 'file-change',
@@ -312,7 +302,6 @@ Never change the PDF itself, and never touch the text of its note. When there wa
             'find old notes on the same question',
             'grow your graph without linking by hand',
         ],
-        makesNote: false,
         example: 'At the end of *talk idea*:\n\n- note taking\n- conference 2025',
         frontmatter: {
             schedule: '0 21 * * *',
@@ -349,7 +338,6 @@ End with one line saying how many links you added to how many notes. When there 
             'keep the top of your vault short',
             'find where an old note belongs',
         ],
-        makesNote: false,
         example: '- *pasta* to recipes\n- *talk idea* to ideas\n- *lease* to house',
         frontmatter: {
             schedule: '0 10 * * 6',
@@ -386,7 +374,6 @@ Move nothing yourself. Only the approved action moves notes, and nothing else ch
             'catch typos in a post before it goes out',
             'see what you get wrong in a new language',
         ],
-        makesNote: false,
         example: 'Three comments in *cover letter*.\n\n- *have went*: "have gone"\n- *their is*: "there is"\n- *I look forward to hear*: "to hearing"',
         frontmatter: {
             schedule: '0 22 * * *',

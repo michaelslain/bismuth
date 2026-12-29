@@ -1,5 +1,5 @@
 /* TemplateKinds.module.css: TemplateKinds.tsx is the ONLY importer. States are colour and weight,
-   nothing drawn (DESIGN.md), as in TemplateIndex. */
+   nothing drawn (DESIGN.md). */
 .kinds {
     flex: none;
     display: flex;

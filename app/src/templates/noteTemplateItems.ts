@@ -10,7 +10,6 @@ export const NOTE_TEMPLATE_ITEMS: readonly TemplateItem[] = NOTE_TEMPLATES.map(t
     does: t.does,
     uses: t.uses,
     example: t.example,
-    examplePage: true,
 }))
 
 /** The paths a new note named `name` tries, in order: `Name.md`, then `Name 2.md`, and on. */

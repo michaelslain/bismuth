@@ -32,7 +32,7 @@ restart: on-failure
 
 ## Add a ready-made cron
 
-The daemon comes with cron templates, listed on the `crons` tab of the templates page: press `browse templates` in the toolbar of the [crons page](overview.md#the-inbox-crons-services-and-log-pages), or run the **Open templates** command, which opens the tab the page showed last. Search by name or by what you want done, or move through the names with the arrow keys. Each template shows what it does, what to use it for, an example of what it leaves you, and its `instructions`, the prompt the daemon gets.
+The daemon comes with cron templates, listed on the `crons` tab of the templates page: press `browse templates` in the toolbar of the [crons page](overview.md#the-inbox-crons-services-and-log-pages), or run the **Open templates** command, which opens the tab the page showed last. Search by name or by what you want done. Each template shows a small page with an example of what it leaves you, what it does, when it runs and its button; one you have says `added` beside its name. The prompt the daemon gets is in the cron's file once you add it.
 
 Press `add` to add the cron, switched on. It first runs at its next scheduled time, not at once; the toast's `undo` removes it. `remove` on an added template deletes its cron file, and that toast's `undo` writes the file back with any edits you made. While the daemon is off, an added cron waits until you turn it on. From the CLI:
 

@@ -1,0 +1,21 @@
+/* TemplateSheet.module.css: TemplateSheet.tsx is the ONLY importer. A letter sheet's proportions, the
+   same as a drawing page's, with what does not fit fading out at its foot. */
+.sheet {
+    width: 100%;
+    aspect-ratio: 816 / 1056;
+    box-sizing: border-box;
+}
+.clip {
+    height: 100%;
+    overflow: hidden;
+    padding: var(--sp-4) var(--sp-5);
+    box-sizing: border-box;
+    mask-image: linear-gradient(to bottom, var(--fg) 90%, transparent 98%);
+}
+.mini {
+    zoom: 0.58;
+}
+/* a picture of a note offers nothing to press, such as a quote's copy glyph */
+.mini button {
+    visibility: hidden;
+}

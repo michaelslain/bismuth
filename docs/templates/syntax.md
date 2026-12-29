@@ -140,7 +140,7 @@ Bismuth ships ready-made templates for meetings, lectures, books, papers, projec
 
 A template of your own with the same name replaces the ready-made one: with `Templates/Book.md` (or `Templates/Book Template.md`) in the vault, the picker shows yours only.
 
-To browse them, choose **New note from a template** in the sidebar's `+` menu: the templates page opens on its `notes` tab. The **Open templates** command opens the page on the tab it showed last. Each template says what it does, lists what to use it for and shows an example note filled in. `start a note` makes a note named after the template (`Book.md`, or `Book 2.md` when that name is taken) and opens it. The `crons` tab next to it holds the [cron templates](../daemon/crons-and-processes.md).
+To browse them, choose **New note from a template** in the sidebar's `+` menu: the templates page opens on its `notes` tab. The **Open templates** command opens the page on the tab it showed last. Each template shows a small page with an example note filled in, what it does and its own button. `start a note` makes a note named after the template (`Book.md`, or `Book 2.md` when that name is taken) and opens it. The `crons` tab next to it holds the [cron templates](../daemon/crons-and-processes.md).
 
 Some of them start with a `tags` property. It is left out when you insert the template anywhere but the top of a note without properties, where it would be plain text.
 
