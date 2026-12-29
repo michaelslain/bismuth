@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -32,4 +33,15 @@ export function installedBinaryName(
 /** The per-vault cache directory key: sha1 hex of the vault path. */
 export function vaultCacheKey(vault: string): string {
     return createHash('sha1').update(vault).digest('hex')
+}
+
+/** The name of the file in the folder `moves` for the vault at `root` (linkFix/moveStore.ts). */
+export function movesFileOf(root: string): string {
+    let real = root
+    try {
+        real = realpathSync.native(root)
+    } catch {
+        // no such folder: the name as given
+    }
+    return `${createHash('sha256').update(real).digest('hex').slice(0, 24)}.json`
 }

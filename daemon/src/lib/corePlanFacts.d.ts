@@ -18,5 +18,6 @@ export function isDeniedPath(deny: CoreDenyEntry[], rel: string): boolean
 export function factsDiffer(a: PlanFacts, b: PlanFacts): boolean
 export function plannedCalendars(vault: string): Promise<(path: string) => boolean>
 
-/** Mirrors core/src/visibilityFilter.ts: those of `paths`, which changed, that `channel` may be told of. */
-export function shownPaths(vault: string, channel: 'chat' | 'daemon', paths: string[]): Promise<string[]>
+/** Mirrors core/src/visibilityFilter.ts: those of `paths`, which changed, that `channel` may be told of. `gone`: hidden files that
+ *  are no longer there. */
+export function shownPaths(vault: string, channel: 'chat' | 'daemon', paths: string[], gone?: CoreDenyEntry[]): Promise<string[]>

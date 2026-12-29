@@ -150,6 +150,7 @@ The `BISMUTH_HOME` environment variable puts the home in another folder, and [in
 | `goose-home/` | A stand-in home folder of links for goose on such a model | Yes; it is rebuilt. It is read-only, so run `chmod u+w` on it first |
 | `agents/bin/` | The free agent's binary | Yes; set it up again from the chat setup |
 | `agent-env.sh` | The shell snippet Claude Code sources before every Bash command in a session Bismuth starts (the chat, daemon sessions, `claude` in a terminal tab): it puts `~/.bismuth/bin` on `PATH` and then sources your own `CLAUDE_ENV_FILE`. Core rewrites it whenever it differs | Yes; the next session writes it again |
+| `shell/` | The scripts and sandbox profiles that keep an agent in a vault that hides nothing out of [what another vault hides](../vault/visibility.md#the-shell-of-a-vault-that-hides-nothing). One folder for each set of hidden places | Yes, with no chat open; the next session writes what it needs |
 | `notifier` | The path of the notification helper inside the installed app | Yes; the app rewrites it on launch |
 | `.daemon-installed`, `.mcp-registrations.json` | Install markers and the MCP registration ledger | Avoid; the install logic reads them |
 

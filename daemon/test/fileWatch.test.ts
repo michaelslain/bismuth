@@ -15,6 +15,7 @@ import {
     stopFileWatch,
     type FileWatcher,
 } from '../src/daemon/fileWatch.ts'
+import { forgetHidden, learnHidden } from '../src/daemon/goneHidden.ts'
 import {
     announceNewPages,
     forgetPageNotices,
@@ -320,4 +321,41 @@ test('a cron is not told of a hidden note that changed, nor of any when that can
     expect(await shownTo(ctx, paths)).toEqual(shown)
     writeFileSync(join(root, '.settings'), 'folderVisibility: [\n')
     expect(await shownTo(ctx, paths)).toEqual([])
+})
+
+test('a cron is not told the name of a deleted note that only its own frontmatter hid', async () => {
+    root = mkdtempSync(join(tmpdir(), 'bismuth-filewatch-'))
+    const ctx = { root } as VaultContext
+    const own = (level: string) => `---\nvisibility: ${level}\n---\nx`
+    writeFileSync(join(root, '.settings'), '')
+    for (const [name, text] of Object.entries({ 'secret.md': own('hidden'), 'chat.md': own('chat-only'), 'shown.md': own('hidden'), 'open.md': 'x' })) writeFileSync(join(root, name), text)
+    await learnHidden(root)
+    writeFileSync(join(root, 'shown.md'), 'x')
+    await learnHidden(root)
+    for (const name of ['secret.md', 'chat.md', 'shown.md', 'open.md']) rmSync(join(root, name))
+    const paths = ['secret.md', 'secret.md~', '.secret.md.swp', 'secret.md.draw', 'chat.md', 'shown.md', 'open.md']
+    for (let i = 0; i < 3; i++) {
+        await learnHidden(root)
+        expect(await shownTo(ctx, paths)).toEqual(['shown.md', 'open.md'])
+    }
+    writeFileSync(join(root, 'secret.md'), 'x')
+    await learnHidden(root)
+    expect(await shownTo(ctx, paths)).toContain('secret.md')
+    forgetHidden(root)
+})
+
+test('the watcher learns what is hidden before it is deleted, for a vault with such a cron', async () => {
+    root = mkdtempSync(join(tmpdir(), 'bismuth-filewatch-'))
+    const ctx = { root, daemonDir: join(root, '.daemon'), cronsDir: join(root, '.daemon/crons') } as VaultContext
+    mkdirSync(ctx.cronsDir, { recursive: true })
+    writeFileSync(join(ctx.cronsDir, 'c.md'), '---\nname: c\non: file-change\nwatch: "**"\nenabled: true\n---\nx')
+    writeFileSync(join(root, 'secret.md'), '---\nvisibility: hidden\n---\nx')
+    startFileWatch(ctx, DEBOUNCE_MS, () => {}, async () => {})
+    try {
+        await sleep(DEBOUNCE_MS * 2)
+        rmSync(join(root, 'secret.md'))
+        expect(await shownTo(ctx, ['secret.md', 'gone.md'])).toEqual(['gone.md'])
+    } finally {
+        stopFileWatch(ctx)
+    }
 })

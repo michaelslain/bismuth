@@ -53,6 +53,8 @@ Verified by `core/test/visibility.test.ts` on the chat channel and `core/test/vi
 | Every name of one file is as hidden as the strictest one, across the vaults of this computer | Yes |
 | A `visibility` in UTF-16 text is read, with or without a byte order mark | Yes |
 | A path that another vault hides is refused to a session and a command that name it | Yes |
+| The shell of a session in a vault that hides nothing reads and writes nothing that another vault hides | Yes, where the system has a sandbox |
+| What another vault hides is not changed by a session's file tools, and the rest of its settings can be | Yes |
 | Frontmatter whose closing fence is past 512 bytes still parses; past 64 KiB it reads as `hidden` | Yes |
 | A drawing's `.draw.png` and `.draw.pdf` exports inherit the drawing's level; an explicit `all` still wins for itself | Yes |
 | A symlinked directory is walked; both absolute spellings are denied; a cycle ends; a symlink to a file is enforced | Yes |

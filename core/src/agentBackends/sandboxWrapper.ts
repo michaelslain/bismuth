@@ -267,9 +267,35 @@ export function buildSeatbeltProfile(denyPaths: string[], profileFolder?: string
     return `${lines.join('\n')}\n`
 }
 
+/**
+ * PURE. The profile for a process in a vault that hides nothing, which keeps it from the places `shut` of other vaults and
+ * from writing the files `kept`, and leaves all else as it is. A place must not move either, so no folder above one can be
+ * renamed. `folder` holds the profile. What it starts through another program, such as `open`, is not held.
+ */
+export function buildShellProfile(shut: string[], kept: string[], folder: string): string {
+    const closed = Array.from(new Set(shut)).sort()
+    const readOnly = Array.from(new Set(kept)).sort()
+    const ancestors = new Set<string>()
+    for (const p of [...closed, ...readOnly, join(folder, 'x')]) for (let d = dirname(p); d !== dirname(d); d = dirname(d)) ancestors.add(d)
+    return `${[
+        '(version 1)',
+        '(allow default)',
+        ...denyEach('file-read* file-write* file-link', closed, subpath),
+        ...readOnly.map(p => `(deny file-write* file-link ${regex(`^${pattern(p, true)}(/|$)`)})`),
+        ...denyEach('file-write-unlink', Array.from(ancestors).sort(), literal),
+        `(deny file-write* ${subpath(folder)})`,
+        // programs of the system that cannot run in a sandbox: `ps` runs as root, and `swift build` and the like start a
+        // sandbox of their own with the other
+        ...['/bin/ps', '/usr/bin/sandbox-exec'].map(p => `(allow process-exec (literal "${p}") (with no-sandbox))`),
+    ].join('\n')}\n`
+}
+
 /** The env each profile's process is started with, by profile path. It names folders the profile opens,
  *  so it goes wherever the profile does. */
 const profileEnv = new Map<string, string[]>()
+
+/** From now on a process under the profile at `path` is started with `env`, each as `NAME=value`. */
+export const setProfileEnv = (path: string, env: string[]): void => void profileEnv.set(path, env)
 
 /** Keep the temp and cache folders of the process started under the profile at `path` until it has ended. */
 export function keepProfileFolders(path: string, exited: Promise<unknown>): void {

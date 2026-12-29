@@ -140,9 +140,25 @@ const NESTED_CODE = new RegExp(`/(${CLAUDE_PROJECT_CODE.map(p => normalizeForCom
 /** `path` as a tool is given it, and without the spaces around it, which Claude Code may leave out. */
 const spellings = (path: string): string[] => Array.from(new Set([path, path.trim()]))
 
+/** Every place that a call of a file tool may write, by the names in its path and by the links on it where a `..` follows
+ *  one, null for one that cannot be told. None for any other call. */
+export function placesByName(tool: string, input: unknown, cwd: string): (string | null)[] {
+    const path = ((input ?? {}) as Record<string, unknown>)[FILE_KEY[tool] ?? '']
+    if (typeof path !== 'string') return []
+    return spellings(path).flatMap(p => {
+        const whole = fromHome(p).startsWith(sep) ? fromHome(p) : `${cwd}${sep}${fromHome(p)}`
+        const places = [writePlace(resolve(whole))]
+        // the system goes up from where the link leads
+        if (climbsFromLink(whole)) places.push(writePlace(join(realpathSync.native(dirname(whole)), basename(whole))))
+        return places
+    })
+}
+
+const fromHome = (path: string): string => (path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(1)) : path)
+
 /** Where a tool that is given `path` writes, or null when that cannot be told. */
 function landing(path: string, cwd: string): string | null {
-    const home = path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(1)) : path
+    const home = fromHome(path)
     return climbsFromLink(home.startsWith(sep) ? home : `${cwd}${sep}${home}`) ? null : writePlace(resolve(cwd, home))
 }
 

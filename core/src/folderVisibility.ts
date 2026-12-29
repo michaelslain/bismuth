@@ -64,20 +64,21 @@ export async function readFolderVisibilityResult(
             return { ok: false, reason: e.message }
         throw e
     }
-    return rulesOf(doc)
+    return folderRulesOf(doc)
 }
 
 /** {@link readFolderVisibilityResult}, for a check that cannot wait. */
 export function readFolderVisibilitySync(vault: string): FolderVisibilityResult {
     try {
-        return rulesOf(readVaultSettingsDocSync(vault, { strict: true }))
+        return folderRulesOf(readVaultSettingsDocSync(vault, { strict: true }))
     } catch (e) {
         if (e instanceof VaultSettingsParseError) return { ok: false, reason: e.message }
         throw e
     }
 }
 
-function rulesOf(doc: unknown): FolderVisibilityResult {
+/** What settings that are read already say of folders, as {@link readFolderVisibilityResult} has it. */
+export function folderRulesOf(doc: unknown): FolderVisibilityResult {
     if (doc === null || doc === undefined) return { ok: true, map: {} }
     // a mistyped `- ` makes a list of the settings, and the rules in it are still the person's
     if (typeof doc !== 'object' || Array.isArray(doc))

@@ -60,7 +60,7 @@ The text of hidden ink is as hidden as the file. When a PDF or image, its compan
 
 ## How it works
 
-`core/src/inkText.ts` keeps the text in `~/.bismuth/cache/ink-text/`, one JSON Lines file per vault, keyed by a hash of the pen strokes. A moved or copied drawing therefore keeps its text, and changed strokes have none until they are read. The text of ink that is in no file is kept for 30 days, so a file restored from the trash has its text back. The pictures handed to an engine wait in the same folder while it reads them. The folder is closed to every agent's shell (`machineDenyPaths` in `core/src/visibility.ts`).
+`core/src/inkText.ts` keeps the text in `~/.bismuth/cache/ink-text/`, one JSON Lines file per vault, keyed by a hash of the pen strokes. A moved or copied drawing therefore keeps its text, and changed strokes have none until they are read. The text of ink that is in no file is kept for 30 days, so a file restored from the trash has its text back. The pictures handed to an engine wait beside it, in a folder for each vault, while it reads them. All of it is closed to every agent's shell (`machineDenyPaths` in `core/src/visibility.ts`).
 
 `core/src/inkRead.ts` reads ink. `syncInkText` is the background pass, called at boot and by `core/src/server/invalidation.ts` on file changes; `readInk` serves the command. `core/src/drawing/inkRaster.ts` draws the pen strokes black on white and cuts tall ink into bands, and `readInkPicture` in `core/src/transcribe.ts` hands each picture to the engine that reads scans. On-device, `recognizeInk` in `app/src-tauri/vision/main.swift` picks the language.
 

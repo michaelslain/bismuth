@@ -173,7 +173,7 @@ Sunday is 0 and `7` never matches. Names (`MON`, `JAN`), macros (`@hourly`) and 
 
 ## Run a cron when a file changes
 
-A cron with `on: file-change` and a `watch` pattern fires when a matching vault file changes. `watch` is a Bun glob matched against each changed path relative to the vault: `inbox.md` matches one file, `journal/**` matches everything under `journal/`, `*.md` matches notes in the vault root. A change to a note [hidden from the daemon](../vault/visibility.md) starts none, and its name is not in the prompt.
+A cron with `on: file-change` and a `watch` pattern fires when a matching vault file changes. `watch` is a Bun glob matched against each changed path relative to the vault: `inbox.md` matches one file, `journal/**` matches everything under `journal/`, `*.md` matches notes in the vault root. A change to a note [hidden from the daemon](../vault/visibility.md) starts none, and its name is not in the prompt. That holds for a hidden note you delete or rename too, also when only its own `visibility` hid it, unless you hid it within the last seconds.
 
 ```markdown
 ---
@@ -368,7 +368,7 @@ An agent's `daemon process` command asks through `askFirst` in `core/src/definit
 
 ### The file watcher
 
-Each vault has one recursive `fs.watch` (`daemon/src/daemon/fileWatch.ts`), never one per cron. It debounces raw events for 2 seconds, drops any path under `.daemon/`, re-reads the cron files, drops what is hidden from the daemon (`shownTo`, which drops all of it when that cannot be told), and fires each enabled file-change cron whose `watch` matches a path in the batch. It then shows the batch to the `reactTo` crons.
+Each vault has one recursive `fs.watch` (`daemon/src/daemon/fileWatch.ts`), never one per cron. It debounces raw events for 2 seconds, drops any path under `.daemon/`, re-reads the cron files, drops what is hidden from the daemon (`shownTo`, and `goneHidden.ts` for a deleted note, which drops all of it when that cannot be told), and fires each enabled file-change cron whose `watch` matches a path in the batch. It then shows the batch to the `reactTo` crons.
 
 ### Task and event changes
 
@@ -385,4 +385,4 @@ Each vault has one recursive `fs.watch` (`daemon/src/daemon/fileWatch.ts`), neve
 
 The upgrade rule depends on `PRIOR_SEED_HASHES` in `daemon/src/daemon/seeds.ts`, an append-only list of the SHA-256 of every earlier stock body of each default cron. A hash missing from the list does not raise an error: the daemon treats that stock file as customized and never upgrades it. To change `dream`, append the SHA-256 of the outgoing body to `PRIOR_SEED_HASHES.dream`, then edit `defaultCrons.ts`. Never list the current body. The hash is taken without the frontmatter `enabled:` line (`stripEnabled` in `core/src/seededCronSwitch.ts`), so a cron switched on or off still matches its stock version, and core edits that line as text (`withEnabled`) rather than through a YAML round-trip. `bun test daemon` walks the git history of `defaultCrons.ts` and fails, naming the hash to add, if any shipped body is neither current nor listed.
 
-Source: `daemon/src/daemon/{cron,definitionGuard,keptNotice,leftovers,sessionWatch,processOrigin,heldDefinitions,oldCopies,cronPrompt,triggers,awakeTimeout,fileWatch,reactCron,incrementalCron,brainReport,nowFacts,process,defaultCrons,seeds,pages}.ts`, `daemon/src/lib/{frontmatter,config,drainTriggers,activityLog}.ts`, `core/src/backup.ts`, `core/src/daemon.ts` (`createCronFromTemplate`), `core/src/{definitionFiles,definitionHead,processChange,definitionNotes}.ts`, `core/src/cronTemplates.ts`, `core/src/planFacts.ts`, `core/src/planFactsText.ts`, `app/src/daemon/CronTemplates.tsx`, `app/src/templates/`, `core/src/seededCronSwitch.ts`, `core/src/schema/cronSchema.ts`
+Source: `daemon/src/daemon/{cron,definitionGuard,keptNotice,leftovers,sessionWatch,processOrigin,heldDefinitions,oldCopies,cronPrompt,triggers,awakeTimeout,fileWatch,goneHidden,reactCron,incrementalCron,brainReport,nowFacts,process,defaultCrons,seeds,pages}.ts`, `daemon/src/lib/{frontmatter,config,drainTriggers,activityLog}.ts`, `core/src/backup.ts`, `core/src/daemon.ts` (`createCronFromTemplate`), `core/src/{definitionFiles,definitionHead,processChange,definitionNotes}.ts`, `core/src/cronTemplates.ts`, `core/src/planFacts.ts`, `core/src/planFactsText.ts`, `app/src/daemon/CronTemplates.tsx`, `app/src/templates/`, `core/src/seededCronSwitch.ts`, `core/src/schema/cronSchema.ts`

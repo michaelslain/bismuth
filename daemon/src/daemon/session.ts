@@ -17,6 +17,7 @@ import {
     withOtherVaults,
     sessionAllowWrite,
     sandboxFailIfUnavailable,
+    settingsOfOthers,
     type DenyEntry,
     hidesAnything,
     TOOLS_OFF_WHEN_HIDING,
@@ -32,9 +33,10 @@ import { buildDaemonPersona, DAEMON_PERSONA_CHANNELS } from './persona.ts'
 import { armSessionTimeout } from './awakeTimeout.ts'
 import { recorderHooks, type HooksForQuery } from './runHooks.ts'
 import { claudeHoldsFolders, closedByClaudeSettings } from '../../../core/src/claudeSettings.ts'
-import { guardSearches, guardWrites } from '../../../core/src/agentWriteGuard.ts'
+import { guardOthersSettings, guardSearches, guardWrites } from '../../../core/src/agentWriteGuard.ts'
 import { holdHidden, writeReach } from '../../../core/src/agentWriteReach.ts'
 import { claudeRules, READ_ONLY_SHELL_NOTE } from '../../../core/src/claudeRules.ts'
+import { closedShell } from '../../../core/src/closedShell.ts'
 import type { RunRecorder } from '../../../core/src/daemonRuns/recorder.ts'
 
 // The compiled daemon binary doesn't bundle the Agent SDK's native CLI, and runs under launchd with
@@ -399,13 +401,20 @@ export function buildQueryOptions(
         const reach = writeReach(ctx.root, denyEntries, { sources: options.settingSources })
         options.hooks = guardWrites(rules.readOnlyShell ? holdHidden(reach, denyEntries) : reach, options.hooks as HooksForQuery | undefined)
     } else {
-        // Nothing of its own to hide: the rules for what the other vaults of this machine hide are all it gets.
+        // Nothing of its own to hide: it gets the rules for what the other vaults of this machine hide, and a shell that
+        // is kept out of it.
+        const shell = closedShell(denyEntries, ctx.root, { env: options.env, sources: options.settingSources })
+        if (shell) {
+            options.env = { ...options.env, ...shell.env }
+            options.settings = shell.settings
+        }
         const { deny } = claudeRules(denyEntries, ctx.root, { claudeBin: tools.claudeBin })
         if (deny.length > 0) {
             options.managedSettings = { permissions: { deny } }
             options.hooks = guardSearches(denyEntries, options.hooks as HooksForQuery | undefined)
         }
     }
+    if (settingsOfOthers(denyEntries).length > 0) options.hooks = guardOthersSettings(denyEntries, options.hooks as HooksForQuery | undefined)
 
     return options
 }

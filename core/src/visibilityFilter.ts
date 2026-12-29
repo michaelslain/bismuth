@@ -294,12 +294,14 @@ export async function folderRestricted(
 const isTemp = (rel: string) => /^\..*\.tmp$/.test(posix.basename(rel))
 
 /** Those of `paths`, vault files that changed, that `channel` may be told of. What is gone is judged by its folder, as
- *  no list names it, and the trash is left out where anything is hidden. Throws when what is hidden cannot be told. */
-export async function shownPaths(vault: string, channel: VisibilityChannel, paths: string[]): Promise<string[]> {
+ *  no list names it, and by `gone`: the files hidden so far that are no longer there, which may have hidden themselves.
+ *  The trash is left out where anything is hidden. Throws when what is hidden cannot be told. */
+export async function shownPaths(vault: string, channel: VisibilityChannel, paths: string[], gone: DenyEntry[] = []): Promise<string[]> {
     const deny = await buildDenyPaths(vault, channel)
     const isRestricted = await folderRestricted(vault, channel)
     const rules = await readFolderVisibilityResult(vault)
-    const hidesAny = deny.length > 0 || !rules.ok || Object.keys(rules.map).length > 0
+    const hidesAny = deny.length + gone.length > 0 || !rules.ok || Object.keys(rules.map).length > 0
+    const isHidden = (p: string) => isDeniedPath(deny, p) || (gone.length > 0 && isDeniedPath(gone, p))
     // `.secret.md.swp`, `secret.md~`, `.#secret.md` and `secret.md.draw` name the note they stand beside
     const isBeside = (p: string) => {
         const [dir, base] = [posix.dirname(p), posix.basename(p)]
@@ -308,7 +310,7 @@ export async function shownPaths(vault: string, channel: VisibilityChannel, path
         const names = Array.from({ length: signs + 1 }, (_, n) => `${base.slice(n)}.`)
         if (base.startsWith('.~lock.')) names.push(`${base.slice('.~lock.'.length)}.`)
         return names.some(name =>
-            Array.from(name.matchAll(/[.~#]/g)).some(at => at.index > 0 && isDeniedPath(deny, posix.join(dir, name.slice(0, at.index)))),
+            Array.from(name.matchAll(/[.~#]/g)).some(at => at.index > 0 && isHidden(posix.join(dir, name.slice(0, at.index)))),
         )
     }
     const isFile = (p: string) => {
@@ -319,7 +321,7 @@ export async function shownPaths(vault: string, channel: VisibilityChannel, path
         }
     }
     return paths.filter(p => {
-        if (isTemp(p) || isDeniedPath(deny, p) || (deny.length > 0 && isBeside(p))) return false
+        if (isTemp(p) || isHidden(p) || (deny.length + gone.length > 0 && isBeside(p))) return false
         if (p === '.trash' || p.startsWith('.trash/')) return !hidesAny
         if (isFile(p)) return true
         const dir = posix.dirname(p)

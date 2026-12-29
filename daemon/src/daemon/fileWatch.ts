@@ -30,6 +30,7 @@ import {
 import { startReacting, stopReacting } from './reactCron.ts'
 import { isPagesPath } from './pageNotices.ts'
 import { shownPaths } from '../lib/corePlanFacts.js'
+import { forgetHidden, goneHidden, learnHidden } from './goneHidden.ts'
 import type { VaultContext } from '../lib/config.ts'
 import { invalidateBrain } from '../lib/coreBrain.js'
 
@@ -135,16 +136,23 @@ const watchers = new Map<string, FileWatcher>() // keyed by ctx.root, mirrors pr
 /** `paths` without those hidden from the daemon: a cron's prompt names what changed. None when that cannot be told. */
 export async function shownTo(ctx: VaultContext, paths: string[]): Promise<string[]> {
     try {
-        return await shownPaths(ctx.root, 'daemon', paths)
+        return await shownPaths(ctx.root, 'daemon', paths, await goneHidden(ctx.root))
     } catch (e) {
         console.error('[watch] cannot tell what is hidden, so no cron starts on this change', e)
         return []
     }
 }
 
+/** Looks at what is hidden while the files are there, for a vault with a cron that is told of changed files. */
+async function learn(ctx: VaultContext): Promise<void> {
+    if ((await loadCronJobs(ctx)).some(j => j.on === 'file-change' && j.enabled)) await learnHidden(ctx.root)
+    else forgetHidden(ctx.root)
+}
+
 async function flush(ctx: VaultContext, paths: string[]): Promise<void> {
     const jobs = await loadCronJobs(ctx)
     let shown: string[] | undefined
+    await learn(ctx)
     for (const job of jobs) {
         if (job.on !== 'file-change' || !job.enabled) continue
         if (!paths.some(p => matchesWatch(job.watch, p))) continue
@@ -173,7 +181,9 @@ export function startFileWatch(
         onFlush: all => {
             invalidate(ctx.root)
             if (all.some(isPagesPath)) void announce(ctx).catch(() => {})
-            if (all.some(isCronFile)) void noteCronChanges(ctx).catch(() => {})
+            if (!all.some(isCronFile)) return
+            void noteCronChanges(ctx).catch(() => {})
+            void learn(ctx).catch(() => {})
         },
         onBatch: paths => {
             void flush(ctx, paths)
@@ -182,6 +192,7 @@ export function startFileWatch(
     if (!fw) return
     watchers.set(ctx.root, fw)
     startReacting(ctx, file => fireReactingCron(ctx, file))
+    void learn(ctx).catch(() => {})
     // what changed while the daemon was off
     void noteCronChanges(ctx).catch(() => {})
 }
@@ -192,6 +203,7 @@ export function stopFileWatch(ctx: VaultContext): void {
     if (!fw) return
     fw.close()
     watchers.delete(ctx.root)
+    forgetHidden(ctx.root)
     stopReacting(ctx)
 }
 
@@ -199,5 +211,6 @@ export function stopFileWatch(ctx: VaultContext): void {
 export function stopAllFileWatches(): void {
     for (const fw of watchers.values()) fw.close()
     watchers.clear()
+    forgetHidden()
     stopReacting()
 }

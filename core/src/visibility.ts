@@ -35,12 +35,13 @@ import { toPosix } from './posixPath'
 import { FRONTMATTER_REGEX, parseFrontmatterData } from './frontmatter'
 import { isBasePath } from './bases/basePath'
 import { outsideWritesFile } from './outsideWriteStore'
-import { bismuthHome } from './bismuthHome'
+import { bismuthHome, movesFileOf, vaultCacheKey } from './bismuthHome'
 import { readFolderVisibilityResult, readFolderVisibilitySync } from './folderVisibility'
 import { outsideLinks, type OutsideLinks } from './outsideLinks'
 import { ownPlace } from './ownName'
-import { otherVaults, otherVaultsCheck } from './strayLink'
+import { otherVaults, otherVaultsCheck, protectedPlaces } from './strayLink'
 import { ownerTokenDenyPaths } from './ownerToken'
+import { runRecordPath } from './runRegistry'
 import { mapWithConcurrency } from './concurrency'
 import { foldCase, nameFoldFor, type NameFold } from './diskNames'
 import { claudeProjectDirs, decodeText, isNoFile, NO_WAIT, NOT_A_FILE, readChatVisibility, restrictedChatFiles } from '@bismuth/memory'
@@ -406,7 +407,7 @@ async function listVisibilityFiles(
             const error = new VisibilityUndeterminedError(
                 `cannot list ${relDir === '' ? 'the vault root' : relDir}: ${e instanceof Error ? e.message : String(e)}`,
             )
-            if (relDir === '' || (e as NodeJS.ErrnoException)?.code !== 'EPERM' || !inAgentSandbox()) throw error
+            if (relDir === '' || (e as NodeJS.ErrnoException)?.code !== 'EPERM' || !inShutShell()) throw error
             // closed by a rule of its own, by whichever path the walk met it
             own ??= [...worktreeFolders(root), ...runFolders(root)]
             if (own.some(p => isWithin(canonDir, p))) return
@@ -1213,11 +1214,17 @@ function hiddenBeside(canonicalRoot: string, channel: VisibilityChannel, outside
 const elsewhereByList = new WeakMap<DenyEntry[], { elsewhere: HiddenElsewhere; outside: OutsideLinks }>()
 
 /** Whether the rules of another vault hide more or less of what links of this one lead to than when `entries`, a list
- *  {@link buildDenyPaths} returned, was made, or a link outside this vault changed. No change in this vault tells of that. */
+ *  {@link buildDenyPaths} returned, was made, or a link outside this vault changed. For a list of {@link withOtherVaults}
+ *  also whether a single note there was hidden or shown. No change in this vault tells of that. */
 export async function changedElsewhere(entries: DenyEntry[]): Promise<boolean> {
     const by = elsewhereByList.get(entries)
     const others = othersByList.get(entries)
-    return (by?.elsewhere.hasChanged() ?? false) || (others !== undefined && haveOthersChanged(others)) || ((await by?.outside.hasChanged()) ?? false)
+    return (
+        (by?.elsewhere.hasChanged() ?? false) ||
+        (others !== undefined && haveOthersChanged(others)) ||
+        ((await by?.outside.hasChanged()) ?? false) ||
+        (others !== undefined && (await haveNotesOfOthersChanged(entries, others)))
+    )
 }
 
 /** The folder rules of each vault besides the one at `own`, as text to compare; undefined for rules that cannot be read. */
@@ -1228,6 +1235,36 @@ const rulesOfOthers = (own: string): Map<string, string | undefined> =>
  *  a save, say nothing of a change. */
 const haveOthersChanged = ({ own, rules: was }: Others): boolean =>
     Array.from(rulesOfOthers(own)).some(([of, rules]) => rules !== undefined && was.get(of) !== rules)
+
+/** What the vault at `root` closes to a session in the one at the real place `own`. Undefined when that cannot be told. */
+const placesIn = (root: string, own: string, channel: VisibilityChannel): Promise<Places | undefined> =>
+    buildDenyPaths(root, channel).then(theirs => besides(theirs, own, realOr(root)), () => undefined)
+
+/** Whether `path` or a folder around it is one of `places`. */
+function isUnder(path: string, places: Set<string>): boolean {
+    for (let at = path; ; at = dirname(at)) {
+        if (places.has(at)) return true
+        if (dirname(at) === at) return false
+    }
+}
+
+/** Whether another vault hides something that `entries` or a shell made for them does not close, or shows a file that it hid, which takes a walk of
+ *  each. A vault that cannot be read says nothing of a change. */
+async function haveNotesOfOthersChanged(entries: DenyEntry[], { own, channel, was, shut }: Others): Promise<boolean> {
+    const isOther = async (root: string) => {
+        const now = await placesIn(root, own, channel)
+        if (!now) return false
+        const before = was.get(root)
+        if (!before) return true
+        const hidden = new Set(now.paths)
+        const top = realOr(root)
+        // the shell is told of fewer whole folders than the file tools
+        const alone = now.alone.filter(p => root === top || !isWithin(p, root))
+        if (shut && alone.some(p => !isUnder(p, shut))) return true
+        return now.paths.some(p => !before.has(p) && !entryOfOthers(entries, p, process.platform)) || Array.from(before).some(p => !hidden.has(p) && existsSync(p))
+    }
+    return (await Promise.all((otherVaults(own) ?? []).map(isOther))).includes(true)
+}
 
 /**
  * `entries`, the list of a session in `vault`, which from now on also closes what the other vaults of this machine hide
@@ -1246,10 +1283,11 @@ export async function withOtherVaults(entries: DenyEntry[], vault: string, chann
     const found = await Promise.all(
         roots.map(async root => {
             const top = realOr(root)
-            const theirs = await buildDenyPaths(root, channel).catch(() => null)
-            const places = theirs ? besides(theirs, own, top) : { ...NONE, paths: closedWhole(top, own) }
+            const told = await placesIn(root, own, channel)
+            const whole = told ? [] : closedWhole(top, own)
+            const places = told ?? { ...NONE, paths: whole, alone: whole }
             // the list has each path by the link that the vault is known by as well: those follow the real ones
-            return { root, top, places: root === top ? places : { ...places, paths: places.paths.filter(p => !isWithin(p, root)) } }
+            return { root, top, was: told && new Set(told.paths), places: root === top ? places : { ...places, paths: places.paths.filter(p => !isWithin(p, root)), alone: places.alone.filter(p => !isWithin(p, root)) } }
         }),
     )
     const lists: Others['lists'] = []
@@ -1260,16 +1298,47 @@ export async function withOtherVaults(entries: DenyEntry[], vault: string, chann
         const paths = foldUp(places.paths, Math.max(LEAST_OF_ONE, Math.floor(room / (queue.length - n))), keptOpen, top)
         room = Math.max(0, room - paths.length)
         const byLink = root === top ? [] : paths.filter(p => isWithin(p, top)).map(p => join(root, relative(top, p)))
-        lists.push({ root, entries: entriesOf([...paths, ...byLink], places) })
+        lists.push({ root, alone: places.alone, entries: entriesOf([...paths, ...byLink], places) })
     }
     const ruleSets = lists.map(l => buildAgentDeny(l.entries, 'linux'))
     if (Buffer.byteLength(JSON.stringify(Array.from(new Set(ruleSets.flat())))) > MOST_BYTES) {
         const most = lists[ruleSets.reduce((at, rules, i) => (rules.length > ruleSets[at]!.length ? i : at), 0)]!.root
         throw new VisibilityUndeterminedError(`the other vaults on this computer hide more places than a session can be told, most of them the vault at ${most}`)
     }
-    othersByList.set(entries, { own, lists, rules })
+    const hiding = roots.filter(root => lists.some(l => l.root === root) || limitsAgents(rules.get(root)))
+    othersByList.set(entries, { own, channel, lists, rules, hiding, was: new Map(found.map(f => [f.root, f.was])), kept: Array.from(new Set(hiding.flatMap(settingsFilesOf))) })
     return entries
 }
+
+/** Whether folder rules, as {@link rulesOfOthers} has them, keep a folder from any agent. Those that cannot be read may. */
+const limitsAgents = (rules: string | undefined): boolean => rules === undefined || Object.values(JSON.parse(rules) as Record<string, unknown>).some(level => level !== 'all')
+
+/** The settings files of the vault at `root`: by name, and by each link that leads to one. A link that leads to a folder
+ *  around one is none: this vault may be in that folder too. */
+function settingsFilesOf(root: string): string[] {
+    const named = ['.settings', 'settings.yaml'].map(p => join(root, p))
+    const real = new Set(named.map(leadsTo))
+    return [...named.flatMap(bothSpellings), ...protectedPlaces(root).filter(p => real.has(leadsTo(p)))]
+}
+
+/** The settings files of each other vault that keeps something from agents, for a list of {@link withOtherVaults}. They say
+ *  what is hidden there. A session may read them. */
+export const settingsOfOthers = (entries: DenyEntry[]): string[] => othersByList.get(entries)?.kept ?? []
+
+/** The numbers on the disk of the files with a second name that the other vaults hide, for a list of {@link withOtherVaults}.
+ *  A shell that is kept from those files cannot look them up itself. */
+export function secondNamesOfOthers(entries: DenyEntry[]): string[] {
+    const hidden = Array.from(othersByList.get(entries)?.was.values() ?? []).flatMap(places => Array.from(places ?? []))
+    const ids = hidden.flatMap(p => {
+        const st = lstatSync(p, { bigint: true, throwIfNoEntry: false })
+        return st?.isFile() && st.nlink > 1n ? [`${st.dev}:${st.ino}`] : []
+    })
+    // one variable holds no more than about 100,000 letters
+    return Array.from(new Set(ids)).slice(0, 2_500)
+}
+
+/** The other vaults that keep something from agents, of this channel or of another, for a list of {@link withOtherVaults}. */
+export const vaultsThatHide = (entries: DenyEntry[]): string[] => othersByList.get(entries)?.hiding ?? []
 
 /** How many paths of other vaults the rules of a session name: all rules have to fit in one argument of a command line.
  *  Fewer beside rules of the vault itself, which go to a sandbox that writes several for each. */
@@ -1318,8 +1387,9 @@ function closedWhole(root: string, own: string): string[] {
 }
 
 /** What a list of {@link buildDenyPaths} closes, as paths alone. `folders` are those among `paths` that are hidden whole. */
-type Places = { paths: string[]; kinds: Map<string, DenyEntry['kind']>; folders: string[]; repos: string[]; unseen: string[]; worktrees: string[]; later: NamesIn[]; depth: number }
-const NONE: Places = { paths: [], kinds: new Map(), folders: [], repos: [], unseen: [], worktrees: [], later: [], depth: 0 }
+/** `alone` is `paths` without the git worktrees that are closed for the copies they may hold. */
+type Places = { paths: string[]; alone: string[]; kinds: Map<string, DenyEntry['kind']>; folders: string[]; repos: string[]; unseen: string[]; worktrees: string[]; later: NamesIn[]; depth: number }
+const NONE: Places = { paths: [], alone: [], kinds: new Map(), folders: [], repos: [], unseen: [], worktrees: [], later: [], depth: 0 }
 
 /** The places `entries` closes that are neither in the folder `own` nor around it, one path for a folder that is hidden
  *  whole. So is a hidden trash: no session of this vault puts anything there. What is hidden in `own` itself is in its own
@@ -1330,8 +1400,13 @@ function besides(entries: DenyEntry[], own: string, top: string): Places {
         ? entries.filter(e => e.kind === undefined && inTrash(e.rel)).flatMap(e => absForms(e).filter(f => f.endsWith(`/${e.rel}`)).map(f => f.slice(0, f.length - e.rel.length) + e.rel.split('/', 1)[0]))
         : []
     const folders = [...(wholeByList.get(entries) ?? []), ...trash].filter(isBeside)
+    const paths = absDenyPaths(entries).filter(isBeside)
+    // git's own list of worktrees may name any place, and one that is hidden by itself or by a rule stays so
+    const hides = new Set([...absDenyPaths(entries.filter(e => e.kind !== 'runs')), ...(ruledByList.get(entries) ?? [])])
+    const trees = new Set((worktreesByList.get(entries) ?? []).filter(p => !hides.has(p)))
     return {
-        paths: foldInto(absDenyPaths(entries).filter(isBeside), folders),
+        paths: foldInto(paths, folders),
+        alone: foldInto(paths.filter(p => !trees.has(p)), folders.filter(f => !trees.has(f))),
         kinds: new Map(entries.flatMap(e => absForms(e).map(f => [f, e.kind] as const))),
         folders,
         repos: entries[0]?.repos?.filter(isBeside) ?? [],
@@ -1451,6 +1526,8 @@ export function unseenForms(entries: DenyEntry[]): string[] {
 /** Every spelling of each folder that is hidden whole: a rule hides it and nothing visible is in it. By the
  *  list {@link buildDenyPaths} returned. One rule for such a folder stands in for a rule per file. */
 const wholeByList = new WeakMap<DenyEntry[], string[]>()
+/** Those of {@link wholeByList} that a rule hides, without the worktrees that are closed for the copies they may hold. */
+const ruledByList = new WeakMap<DenyEntry[], string[]>()
 
 /** Where Claude Code checks out a git worktree. It runs git itself, outside its sandbox, so a worktree of a
  *  vault holds a copy of every committed note, the hidden ones too, under a path no rule of the person names. */
@@ -1472,8 +1549,19 @@ const nestedByList = new WeakMap<DenyEntry[], string[]>()
 const againByList = new WeakMap<DenyEntry[], (path: string) => boolean>()
 
 /** What the other vaults of this machine hide, by the list of a session of this one ({@link withOtherVaults}): `lists`
- *  has theirs, without what is in this vault, at the real place `own`, or holds it. `rules` are theirs as they were. */
-type Others = { own: string; lists: { root: string; entries: DenyEntry[] }[]; rules: Map<string, string | undefined> }
+ *  has theirs, without what is in this vault, at the real place `own`, or holds it. `rules` are theirs as they were, `was`
+ *  is every place that each of them hid, `hiding` is {@link vaultsThatHide}, `shut`
+ *  is what {@link shutPlacesOfOthers} answered and `kept` is {@link settingsOfOthers}. */
+type Others = {
+    own: string
+    channel: VisibilityChannel
+    lists: { root: string; alone: string[]; entries: DenyEntry[] }[]
+    rules: Map<string, string | undefined>
+    hiding: string[]
+    was: Map<string, Set<string> | undefined>
+    shut?: Set<string>
+    kept: string[]
+}
 const othersByList = new WeakMap<DenyEntry[], Others>()
 
 /** The lists that hide the whole trash. */
@@ -2121,7 +2209,7 @@ async function walkDenyEntries(
 
     applyStemInheritance(resolved, fold)
     // the sandbox of an agent's shell closes such a file by itself, and keeps from this process what would tell
-    const looksOutside = !opts.isAlone && Array.from(byFile(resolved).values()).some(hasMoreNames) && !inAgentSandbox()
+    const looksOutside = !opts.isAlone && Array.from(byFile(resolved).values()).some(hasMoreNames) && !inShutShell()
     const others = looksOutside ? await hiddenFilesIn(elsewhere.vaults(), channel) : undefined
     const isHiddenFile = (id: string) => looksOutside && (elsewhere.isHiddenFile(id) || !others || others.has(id))
     // a level that a file has by its second name reaches those named like it, which may have a second name too
@@ -2243,7 +2331,8 @@ async function walkDenyEntries(
     nestedByList.set(list, Array.from(dirs).flatMap(([rel, real]) => (rel.endsWith(`/${CLAUDE_FOLDER}`) && !worktrees.some(w => isWithin(real, w)) ? [real] : [])))
     laterWorktreesByList.set(list, places.later)
     const wholeRels = whole.filter(p => isWithin(p, canonicalRoot)).map(p => p.slice(canonicalRoot.length + 1))
-    wholeByList.set(list, [...whole, ...wholeRels.flatMap(mirrored), ...worktrees])
+    ruledByList.set(list, [...whole, ...wholeRels.flatMap(mirrored)])
+    wholeByList.set(list, [...ruledByList.get(list)!, ...worktrees])
     if (trashHidden) trashHiddenLists.add(list)
     const again = closedAgain({ files: resolved.filter(f => !isVisibleToChannel(f.visibility, channel)), byRule, dirs, roots: [canonicalRoot, root], mirrored })
     if (again) againByList.set(list, again)
@@ -2948,9 +3037,47 @@ export function sandboxDenyRead(
                   ...unseen.flatMap(f => [f, join(f, '.git')]),
               ]
             : []),
-        ...(others?.lists ?? []).flatMap(l => sandboxDenyRead(l.entries, l.root)).filter(p => !isWithin(others!.own, p)),
+        ...(others ? hiddenByOthers(others) : []),
     ]
 }
+
+const hiddenByOthers = ({ own, lists }: Others): string[] => lists.flatMap(l => sandboxDenyRead(l.entries, l.root)).filter(p => !isWithin(own, p))
+
+/** What Bismuth keeps for the vault at `root` outside it, with text or names out of its notes or the key of its core. */
+const storesOf = (root: string): string[] =>
+    [root, realOr(root)].flatMap(v => [
+        runRecordPath(v),
+        bismuthHome('cache', 'summaries', `${vaultCacheKey(v)}.jsonl`),
+        bismuthHome('cache', 'cluster-names', `${vaultCacheKey(v)}.json`),
+        bismuthHome('cache', 'ink-text', `${vaultCacheKey(v)}.jsonl`),
+        bismuthHome('cache', 'ink-text', `${vaultCacheKey(v)}-pictures`),
+        bismuthHome('user-writes', vaultCacheKey(v)),
+        ...['pdf-text', 'vault-vectors', 'chat-vectors'].map(dir => bismuthHome('cache', dir, vaultCacheKey(v))),
+        bismuthHome('cache', 'recall', vaultCacheKey(join(v, '.daemon', 'memory'))),
+        bismuthHome('moves', movesFileOf(v)),
+    ])
+
+/**
+ * Every place outside the vault that the shell of a session in one that hides nothing is kept from, for a list of
+ * {@link withOtherVaults}: the notes and chats that the other vaults hide, their run records, and what Bismuth keeps of
+ * their text ({@link storesOf}). Each is named by itself, however many there are, since a folder closed around them would
+ * take the notes beside them away. What holds much more than those stays open for the same reason: the git history, the
+ * worktrees, the error log, the doctor's backups.
+ */
+export function shutPlacesOfOthers(entries: DenyEntry[]): string[] {
+    const others = othersByList.get(entries)
+    if (!others) return []
+    const { own, lists } = others
+    const hidden = lists.flatMap(({ root, alone, entries: list }) => {
+        const hasNotes = unseenForms(list).length > 0 || list.some(isNoteEntry)
+        return [...alone, ...unseenForms(list), ...(hasNotes ? runFolders(root) : [])]
+    })
+    others.shut = new Set([...hidden.filter(p => !isWithin(own, p)), ...storesOfOthers(entries)])
+    return Array.from(others.shut)
+}
+
+/** What Bismuth keeps of the text of the other vaults that hide something ({@link storesOf}), for a list of {@link withOtherVaults}. */
+export const storesOfOthers = (entries: DenyEntry[]): string[] => (othersByList.get(entries)?.lists ?? []).flatMap(l => storesOf(l.root)).flatMap(bothSpellings)
 
 /**
  * What an agent's own shell may not write either: the hidden files, the git history and the run records, and
@@ -2972,7 +3099,7 @@ export function sandboxDenyWrite(
     if (!hidesAnything(entries)) return []
     const notes = unseenForms(entries).length > 0 || entries.some(isNoteEntry)
     const hidden = notes ? [...absDenyPaths(entries), ...gitHistoryPaths(vaultRoot, entries), ...runFolders(vaultRoot), ...(worktreesByList.get(entries) ?? [])] : []
-    const rules = [...AGENT_PROTECTED_PATHS.flatMap(p => bothSpellings(join(vaultRoot, p))), ...readOnly]
+    const rules = [...AGENT_PROTECTED_PATHS.flatMap(p => bothSpellings(join(vaultRoot, p))), ...readOnly, ...settingsOfOthers(entries)]
     if (platform !== 'darwin')
         return sandboxForms(withStandIns([...mountPlaces([...hidden, ...(nestedByList.get(entries) ?? [])], platform), ...rulePlaces(rules, platform)].filter(p => existsSync(p))))
     const { paths, named } = foldedFor(hidden, entries, platform)
@@ -3041,7 +3168,7 @@ export const bracketsOpen = (path: string): string => path.replace(/[[\]]/g, '?'
 /** `paths` as Claude Code's sandbox needs them on Linux. It reads a path with a pattern character as a
  *  pattern, where `[1]` is the one character `1`, so such a path is listed with its brackets left to `?` as
  *  well. */
-const sandboxForms = (paths: string[]): string[] => Array.from(new Set(paths.flatMap(p => [p, bracketsOpen(p)])))
+export const sandboxForms = (paths: string[]): string[] => Array.from(new Set(paths.flatMap(p => [p, bracketsOpen(p)])))
 
 /**
  * `path` as a pattern from its first letter on. Claude Code's macOS sandbox adds rules for every folder above a
@@ -3262,10 +3389,18 @@ export function closedToThisShell(path: string): boolean {
 }
 
 /** Whether this process runs inside the sandbox an agent is started in. Claude Code marks its own; in
- *  Bismuth's ({@link buildSandboxDenyPaths}) the folder of the run records is shut. */
+ *  Bismuth's ({@link buildSandboxDenyPaths}) the folder of the run records is shut. A shell marked {@link OTHERS_SHUT}
+ *  is no such sandbox: some of these are shut there, and it may start another agent and ask the person. */
 export function inAgentSandbox(env: AgentEnv = process.env): boolean {
-    return !!env.SANDBOX_RUNTIME || machineDenyPaths().some(closedToThisShell)
+    return !!env.SANDBOX_RUNTIME || (!env[OTHERS_SHUT] && machineDenyPaths().some(closedToThisShell))
 }
+
+/** Set for a shell that is kept from what other vaults hide and from nothing else (closedShell.ts), to `1` and then
+ *  {@link secondNamesOfOthers}, with a space between them. */
+export const OTHERS_SHUT = 'BISMUTH_OTHER_VAULTS_SHUT'
+
+/** Whether something hidden is shut to this process by the system, so that looking at the disk does not tell what it is. */
+export const inShutShell = (env: AgentEnv = process.env): boolean => !!env[OTHERS_SHUT] || inAgentSandbox(env)
 
 /** Vault paths an AI session may never name, even in a vault that restricts nothing: the rule files
  *  and the daemon's process definitions (`command:` is spawned unsandboxed by the daemon). The CLI

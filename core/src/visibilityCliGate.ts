@@ -84,6 +84,7 @@ import { vaultPlace, type WriteRoot } from './outsideWrite'
 import { readRunRecords } from './runRegistry'
 import { findVaultRoot } from './findVaultRoot'
 import {
+    absDenyPaths,
     AGENT_PROTECTED_PATHS,
     buildDenyPaths,
     closedPlaces,
@@ -92,9 +93,11 @@ import {
     helperSecretPaths,
     hiddenCounts,
     hidesAnything,
+    inShutShell,
     isNoteEntry,
     isVisibleToChat,
     isVisibleToDaemon,
+    OTHERS_SHUT,
     isWorktreeEntry,
     leadsTo,
     machineDenyPaths,
@@ -1270,14 +1273,58 @@ async function aroundOwnVault(
 }
 
 /**
- * The argument of a command that names a place outside the vaults it works in, `roots`, that another vault of this
- * machine hides from `channel`: by itself or through a link, there already or to be made. A path counts from the working
- * directory and from each of `roots`, and a name that is none there only where the working directory has it. The other
- * vaults are read only when an argument leads outside. One whose rules cannot be read is closed whole.
+ * The argument of a command that names a file outside the vaults it works in, `roots`, which is a second name (a hard
+ * link) of a note that one of them, the vault of the session or another vault of this machine hides from `channel`. Every
+ * name opens the same file, and only its number on the disk tells.
  */
-async function hiddenByOtherVault(args: string[], roots: string[], channel: VisibilityChannel): Promise<string | undefined> {
+async function secondNameOutside(args: string[], roots: string[], env: Record<string, string | undefined>, channel: VisibilityChannel): Promise<string | undefined> {
+    const files = placesOutside(args, roots).flatMap(({ p, places }) =>
+        places.flatMap(at => {
+            const st = lookAt(at)
+            return st?.isFile() && st.nlink > 1n ? [{ p, id: `${st.dev}:${st.ino}` }] : []
+        }),
+    )
+    if (files.length === 0) return undefined
+    // such a shell cannot look at the hidden notes, and one of a vault that hides nothing is told their numbers
+    if (inShutShell()) return files.find(f => process.env[OTHERS_SHUT]?.split(' ').includes(f.id))?.p
+    const session = [env.BISMUTH_VAULT, findVaultRoot(process.cwd())].flatMap(v => (v && existsSync(v) ? [realOrResolved(v)] : []))
+    for (const vault of new Set([...roots.map(realOrResolved), ...session, ...knownVaultsHere()])) {
+        // one that cannot be read says nothing of a file outside it, and is closed by itself
+        const list = await buildDenyPaths(vault, channel, { isAlone: true }).catch(() => [])
+        const hidden = new Set(absDenyPaths(list).flatMap(at => {
+            const st = lstatSync(at, { bigint: true, throwIfNoEntry: false })
+            return st ? [`${st.dev}:${st.ino}`] : []
+        }))
+        const hit = files.find(f => hidden.has(f.id))
+        if (hit) return hit.p
+    }
+    return undefined
+}
+
+/** What is at a place an argument may name, or undefined where nothing can be opened: a text that is no path, too. */
+function lookAt(path: string) {
+    try {
+        return statSync(path, { bigint: true })
+    } catch {
+        return undefined
+    }
+}
+
+/** The vaults of this machine that are on the disk, at their real places. Throws when the list of them cannot be read. */
+function knownVaultsHere(): string[] {
+    let registered: string[]
+    try {
+        registered = readRegisteredVaultRoots()
+    } catch (e) {
+        throw new Error(`this computer's list of vaults cannot be read, so nothing tells which vaults are on this computer: ${e instanceof Error ? e.message : String(e)}`)
+    }
+    return Array.from(new Set([...registered, ...readRunRecords().map(r => r.vault)].filter(v => existsSync(v)).map(realOrResolved)))
+}
+
+/** The arguments of a command that lead outside the vaults it works in, `roots`, each with the real places it may name. */
+function placesOutside(args: string[], roots: string[]): { p: string; places: string[] }[] {
     const command = (args[0] ?? '').toLowerCase()
-    if (command === 'history') return undefined
+    if (command === 'history') return []
     const own = roots.map(place)
     const isIn = (at: string, folder: string) => at === folder || at.startsWith(folder.endsWith('/') ? folder : `${folder}/`)
     const placesOf = (p: string) => {
@@ -1286,16 +1333,21 @@ async function hiddenByOtherVault(args: string[], roots: string[], channel: Visi
         const here = isNamed || !inRoots.some(isEntry) ? openedFrom(process.cwd(), p, command).filter(o => isNamed || isEntry(o)) : []
         return [...inRoots, ...here].map(leadsTo).filter(real => !own.some(o => isIn(normalizeForCompare(real), o)))
     }
-    const outside = pathsIn(args, command).map(p => ({ p, places: placesOf(p) })).filter(o => o.places.length > 0)
+    return pathsIn(args, command).map(p => ({ p, places: placesOf(p) })).filter(o => o.places.length > 0)
+}
+
+/**
+ * The argument of a command that names a place outside the vaults it works in, `roots`, that another vault of this
+ * machine hides from `channel`: by itself or through a link, there already or to be made. A path counts from the working
+ * directory and from each of `roots`, and a name that is none there only where the working directory has it. The other
+ * vaults are read only when an argument leads outside. One whose rules cannot be read is closed whole.
+ */
+async function hiddenByOtherVault(args: string[], roots: string[], channel: VisibilityChannel): Promise<string | undefined> {
+    const outside = placesOutside(args, roots)
     if (outside.length === 0) return undefined
-    let registered: string[]
-    try {
-        registered = readRegisteredVaultRoots()
-    } catch (e) {
-        throw new Error(`this computer's list of vaults cannot be read, so nothing tells which vaults are on this computer: ${e instanceof Error ? e.message : String(e)}`)
-    }
-    const known = [...registered, ...readRunRecords().map(r => r.vault)].filter(v => existsSync(v)).map(realOrResolved)
-    for (const vault of new Set(known)) {
+    const own = roots.map(place)
+    const isIn = (at: string, folder: string) => at === folder || at.startsWith(folder.endsWith('/') ? folder : `${folder}/`)
+    for (const vault of knownVaultsHere()) {
         const top = place(vault)
         if (own.includes(top)) continue
         const isClosed = await closedPlaceCheck(vault, channel).catch(() => (real: string) => isIn(normalizeForCompare(real), top))
@@ -1336,6 +1388,12 @@ async function resolveAndDecide(
         const elsewhere = safe ? undefined : await hiddenByOtherVault(args, roots, channel)
         if (elsewhere !== undefined)
             return { allowed: false, reason: `Refused: "${elsewhere}" is or leads to what another vault on this computer marks off-limits to AI sessions. Do not try to reach it another way.` }
+        const twice = safe ? undefined : await secondNameOutside(args, roots, env, channel)
+        if (twice !== undefined)
+            return {
+                allowed: false,
+                reason: `Refused: "${twice}" is a second name of a note marked off-limits to AI sessions. Do not try to reach it another way.`,
+            }
         for (const root of roots) {
             const vault = enclosingVault(root)
             if (vault !== undefined) {

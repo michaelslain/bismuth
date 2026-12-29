@@ -30,6 +30,7 @@ import {
     type DenyEntry,
     type VisibilityChannel,
 } from '../visibility'
+import { profileForOthers } from '../closedShell'
 import { BACKENDS, type BackendId } from './catalog'
 import {
     checkSandboxWrapperAvailability,
@@ -41,7 +42,8 @@ import {
 
 export type Confinement =
     | { kind: 'open' }
-    | { kind: 'wrapped'; key: string; profilePath: string }
+    /** `elsewhere`: the vault hides nothing, and the profile keeps the agent from what other vaults hide alone. */
+    | { kind: 'wrapped'; key: string; profilePath: string; elsewhere?: true }
     /** `profilePath` is the same hidden set as a Seatbelt profile, for the processes codex starts
      *  outside its own sandbox (its MCP servers). Null where there is no wrapper. */
     | { kind: 'codex'; key: string; args: string[]; profilePath: string | null }
@@ -261,6 +263,24 @@ function binaryStamp(bin: string): string {
     }
 }
 
+/** For an agent in a vault that hides nothing: a profile that keeps it from what the other vaults of this computer hide and
+ *  leaves all else as it is. Open where the system has none for it, since a chat in such a vault works there all the same. */
+async function keptFromOthers(backendId: BackendId, cwd: string): Promise<Confinement> {
+    const { visibilityGate, selfSandboxes } = BACKENDS[backendId].capabilities
+    if (visibilityGate.chat !== 'wrapper-macos' || !checkSandboxWrapperAvailability({ selfSandboxes }).available) return { kind: 'open' }
+    const others = await withOtherVaults([], cwd, 'chat').catch(() => undefined)
+    if (!others) {
+        console.warn('[visibility] this agent can read what other vaults hide: what that is could not be told')
+        return { kind: 'open' }
+    }
+    const profile = profileForOthers(others)
+    if (!profile) return { kind: 'open' }
+    const { path, shut } = profile
+    if ((await check(path, a => wrapArgv(a, path), shut, cwd)) === 'held') return { kind: 'wrapped', key: path, profilePath: path, elsewhere: true }
+    console.warn('[visibility] this agent can read what other vaults hide: the sandbox for it did not start or did not hold')
+    return { kind: 'open' }
+}
+
 export async function resolveConfinement(
     backendId: BackendId,
     cwd: string,
@@ -285,7 +305,7 @@ export async function resolveConfinement(
             // its sandbox closes what the other vaults here hide too. A held turn has the lists of its vaults
             plans.push({ vault, entries: vault === cwd ? await withOtherVaults(plan.entries, vault, channel) : plan.entries })
         }
-        if (plans.length === 0) return { kind: 'open' }
+        if (plans.length === 0) return turnHold(cwd) ? { kind: 'open' } : await keptFromOthers(backendId, cwd)
         const { notes, chats } = hiddenCounts(plans.flatMap(p => p.entries))
         const backend = BACKENDS[backendId]
         const gate = backend.capabilities.visibilityGate.chat

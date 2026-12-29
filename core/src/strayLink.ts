@@ -5,7 +5,7 @@ import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync, statSyn
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import { readFolderVisibilitySync, type FolderVisibilityResult } from './folderVisibility'
 import { readRegisteredVaultRoots, registeredVaultRoots } from './vaultRegistry'
-import { AGENT_PROTECTED_PATHS, inAgentSandbox, isVisibleToChannel, leadsTo, normalizeForCompare, type Visibility, type VisibilityChannel } from './visibility'
+import { AGENT_PROTECTED_PATHS, inShutShell, isVisibleToChannel, leadsTo, normalizeForCompare, type Visibility, type VisibilityChannel } from './visibility'
 
 /** Both in the form of {@link normalizeForCompare}, which has `/` between names on every system. */
 const isWithin = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`)
@@ -265,7 +265,7 @@ function walkHidden(root: string, { askedBy, rules = readFolderVisibilitySync(ro
         try {
             return look()
         } catch (e) {
-            if (onFile === undefined && (e as NodeJS.ErrnoException).code === 'EPERM' && inAgentSandbox()) return shut
+            if (onFile === undefined && (e as NodeJS.ErrnoException).code === 'EPERM' && inShutShell()) return shut
             throw e
         }
     }

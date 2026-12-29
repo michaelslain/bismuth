@@ -47,6 +47,8 @@ async function installedKeepsToolsLocal(bin: string): Promise<boolean> {
 /** `c`, or a refusal when the installed cline may run its tools outside the process `c` confines. */
 export async function holdClineTools(c: Confinement, bin: string): Promise<Confinement> {
     if (c.kind !== 'wrapped' || (await installedKeepsToolsLocal(bin))) return c
+    // nothing of this vault is hidden, so an old cline works in it as it does where there is no sandbox
+    if (c.elsewhere) return { kind: 'open' }
     return {
         kind: 'refused',
         message:
@@ -55,7 +57,7 @@ export async function holdClineTools(c: Confinement, bin: string): Promise<Confi
     }
 }
 
-/** The env a cline chat runs with, over the user's own values. An open vault keeps the user's own hub
+/** The env a cline chat runs with, over the user's own values. An open agent keeps the user's own hub
  *  setting, so nothing changes where nothing is hidden. Under a profile the process runs its tools itself,
  *  and the hub's record is also looked for at a path that cannot exist (the profile folder is
  *  write-denied), so a `cline` command the agent runs in its shell neither finds the user's hub nor can

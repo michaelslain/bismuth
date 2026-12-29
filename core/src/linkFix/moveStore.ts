@@ -7,11 +7,11 @@
 // It is a help and never a condition: a store that cannot be read or written makes a move back follow the links the
 // way any move does.
 import { createHash } from 'node:crypto'
-import { mkdirSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { readPlainSync } from '../../../memory/src/plainFile'
 import { writeFileAtomicSync } from '../atomicWrite'
-import { bismuthHome } from '../bismuthHome'
+import { bismuthHome, movesFileOf } from '../bismuthHome'
 import { withFileLock } from '../files'
 import { isRecord } from './values'
 import type { Edit } from './rewrite'
@@ -35,16 +35,6 @@ const KEPT_CHARS = 8 * 1024 * 1024
 export const hashOf = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 32)
 
 export const movesDir = (): string => bismuthHome('moves')
-
-function fileOf(root: string): string {
-    let real = root
-    try {
-        real = realpathSync.native(root)
-    } catch {
-        // no such folder: the name as given
-    }
-    return `${createHash('sha256').update(real).digest('hex').slice(0, 24)}.json`
-}
 
 const isEdit = (v: unknown): v is Edit =>
     isRecord(v) && Number.isInteger(v.start) && Number.isInteger(v.end) && typeof v.text === 'string' && (v.start as number) >= 0 && (v.end as number) >= (v.start as number)
@@ -70,20 +60,20 @@ function read(path: string): DoneMove[] {
 /** Whether one of the last moves took `a` to `b`, or `b` to `a`, by itself or in a folder, and links followed it. */
 export const wasMoved = (root: string, a: string, b: string): boolean => {
     const isWay = (from: string, to: string) => (a === from && b === to) || (a.startsWith(`${from}/`) && b === to + a.slice(from.length))
-    return read(join(movesDir(), fileOf(root))).some(m => isWay(m.from, m.to) || isWay(m.to, m.from))
+    return read(join(movesDir(), movesFileOf(root))).some(m => isWay(m.from, m.to) || isWay(m.to, m.from))
 }
 
 /** Runs `work` while no other process finishes the vault's owed moves. `isHeld` is asked before each step of it. */
 export async function finishingAlone(root: string, work: (isHeld: () => boolean) => Promise<void>): Promise<void> {
     const dir = movesDir()
     mkdirSync(dir, { recursive: true, mode: 0o700 })
-    await withFileLock(dir, `finish-${fileOf(root)}`, work)
+    await withFileLock(dir, `finish-${movesFileOf(root)}`, work)
 }
 
 /** Has `change` make the new list of the vault's moves out of the kept one, oldest first, held against every other
  *  process. Null keeps the list. Never throws: `change` sees no moves then, and nothing is kept. */
 export async function changeDone(root: string, change: (moves: DoneMove[]) => DoneMove[] | null): Promise<void> {
-    const file = fileOf(root)
+    const file = movesFileOf(root)
     let isAsked = false
     try {
         const dir = movesDir()

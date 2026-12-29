@@ -2371,7 +2371,7 @@ async function runTurnLegacy(
     // explicit respawn — see docs/vault/visibility.md's "Mid-session change" table). This also covers
     // a session whose MODE was locked to "run" for an unrelated reason (an old opencode with no
     // `serve` support) at a point when the vault had nothing restricted yet.
-    const confinement = await resolveConfinement(
+    let confinement = await resolveConfinement(
         'opencode',
         s.cwd,
         s.bin,
@@ -2412,6 +2412,8 @@ async function runTurnLegacy(
     if (sessions.get(s.id) !== s) return
     // A wrapped `run` of an opencode 2 needs `--standalone` to keep its tools inside the wrapper;
     // without a known version that cannot be told, so nothing is sent.
+    // Where only other vaults hide something, the chat works as it does without a wrapper.
+    if (confinement.kind === 'wrapped' && confinement.elsewhere && major === null) confinement = { kind: 'open' }
     if (confinement.kind === 'wrapped' && major === null)
         return refuseTurn(
             s,
@@ -2571,7 +2573,7 @@ async function runTurnLegacy(
     const failed = (exitCode !== 0 && !wasAborting) || sandboxApplyFailed
     if (failed && !sawErrorFrame) {
         const message = sandboxApplyFailed
-            ? 'This vault hides files from AI sessions, and macOS could not start the sandbox that keeps opencode away from them, so opencode was not started.'
+            ? `${confinement.kind === 'wrapped' && confinement.elsewhere ? 'Another vault on this computer' : 'This vault'} hides files from AI sessions, and macOS could not start the sandbox that keeps opencode away from them, so opencode was not started.`
             : stderr.trim().split('\n').slice(-3).join('\n').trim() ||
               `opencode exited with code ${exitCode}`
         emit(

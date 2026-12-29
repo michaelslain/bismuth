@@ -16,8 +16,9 @@ import { isTurnFolder } from '../agentBackends/localModelProbe'
 import { claudeHoldsFolders, closedByClaudeSettings, type SettingSource } from '../claudeSettings'
 import { chatWriteReach, holdHidden } from '../agentWriteReach'
 import { claudeRules, READ_ONLY_SHELL_NOTE, type ClaudeRules } from '../claudeRules'
+import { closedShell } from '../closedShell'
 import { skillsAtStart, skillsFromElsewhere } from '../sessionSkills'
-import { guardSearches, guardWrites, refusalFor, type SessionHooks } from '../agentWriteGuard'
+import { guardOthersSettings, guardSearches, guardWrites, refusalFor, type SessionHooks } from '../agentWriteGuard'
 import {
     sessionAllowWrite,
     TOOLS_OFF_WHEN_HIDING,
@@ -216,7 +217,7 @@ export function spawnChatQuery(
     const disallowedTools = hidesAnything(denyEntries) ? [...TOOLS_OFF_WHEN_HIDING] : []
     // The sandbox holds the shell alone. The file tools are held to the same places here, and no agent is
     // started in a worktree. In the one mode that asks before a write, the person decides about each.
-    const guard: SessionHooks = reach ? guardWrites(reach, {}, mode => mode === 'default') : rules.deny.length > 0 ? guardSearches(denyEntries) : {}
+    const guard: SessionHooks = guardOthersSettings(denyEntries, reach ? guardWrites(reach, {}, mode => mode === 'default') : rules.deny.length > 0 ? guardSearches(denyEntries) : {})
     // Only a sandboxed shell needs it: an open one reads the run registry like any other CLI call.
     const held = turnHold(session.cwd) !== undefined
     const appAccess = hidesAnything(denyEntries) && !held
@@ -234,6 +235,9 @@ export function spawnChatQuery(
 
     let q: Query
     try {
+        const spawnEnv = claudeSpawnEnv(session.local ? withoutCloudEnv('claude', process.env) : process.env)
+        // In a vault that hides nothing the shell has no sandbox: it is kept from what other vaults hide by this alone.
+        const shell = held ? undefined : closedShell(denyEntries, session.cwd, { env: spawnEnv, sources: tierIsLean(tier) ? CLAUDE_TURN_OPTIONS.settingSources : undefined })
         q = query({
             prompt: session.input,
             options: {
@@ -251,11 +255,8 @@ export function spawnChatQuery(
                 // claudeSpawnEnv adds the augmented PATH: a Finder-launched app hands core launchd's
                 // bare PATH, and without it the session's own Bash cannot find `bismuth`.
                 env: {
-                    ...claudeSpawnEnv(
-                        session.local
-                            ? withoutCloudEnv('claude', process.env)
-                            : process.env,
-                    ),
+                    ...spawnEnv,
+                    ...shell?.env,
                     ...session.local?.env,
                     // Cap the CLI's own retries (default 10, minutes of backoff on a 500) unless the
                     // user set it; each retry reaches the chat as a `retry` frame.
@@ -277,6 +278,7 @@ export function spawnChatQuery(
                     ...(appAccess ? appAccess.env : {}),
                     ...(held ? HELD_TURN_ENV : {}),
                 },
+                ...(shell ? { settings: shell.settings } : {}),
                 includePartialMessages: true,
                 // The lean profile (small window): the vault's own CLAUDE.md and skills, Bismuth's MCP
                 // server alone, five tools (claudeBudget.ts). A one-turn folder has none.
@@ -547,7 +549,7 @@ export function spawnChatQuery(
                               ],
                           },
                       }
-                    : rules.deny.length > 0
+                    : guard.PreToolUse
                       ? { hooks: guard }
                       : {}),
                 disallowedTools,

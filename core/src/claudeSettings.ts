@@ -14,7 +14,8 @@ const ALL_SOURCES: readonly SettingSource[] = ['user', 'project', 'local']
 
 export type Settings = {
     permissions?: { deny?: unknown }
-    sandbox?: { filesystem?: { denyRead?: unknown } }
+    sandbox?: { enabled?: unknown; filesystem?: { denyRead?: unknown } }
+    env?: Record<string, string>
     autoMemoryDirectory?: unknown
     hooks?: Record<string, unknown>
     enabledPlugins?: Record<string, unknown>

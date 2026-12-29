@@ -6,7 +6,7 @@
 //  - `readInk`: one file, asked for (`bismuth ink`), with the engine the `transcription` settings name.
 import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { bismuthHome } from './bismuthHome'
+import { bismuthHome, vaultCacheKey } from './bismuthHome'
 import { mapWithConcurrency } from './concurrency'
 import { inkDocumentOf, inkFileOf, isDrawPath } from './drawing/inkPages'
 import type { Stroke } from './drawing/model'
@@ -37,17 +37,17 @@ async function unitsOf(vault: string, doc: string): Promise<InkUnit[]> {
     return drawingUnits(await fa.readNote(vault, draw))
 }
 
-/** Where the pictures of ink wait to be read: in the store's own folder, because agents are kept out of it and
- *  not out of the temp folder, and the ink may be a hidden note's. */
-const pictureRoot = (): string => bismuthHome('cache', 'ink-text')
+/** Where the pictures of ink wait to be read: in a folder of the store for each vault, because agents are kept
+ *  out of it and not out of the temp folder, and the ink may be a hidden note's. */
+const pictureRoot = (vault: string): string => bismuthHome('cache', 'ink-text', `${vaultCacheKey(vault)}-pictures`)
 const PICTURES = 'picture-'
 /** Longer than any picture takes: an older folder is one a killed process left. */
 const PICTURES_LEFT_MS = 60 * 60 * 1000
 
-async function sweepPictures(): Promise<void> {
-    for (const name of await readdir(pictureRoot()).catch(() => [])) {
+async function sweepPictures(vault: string): Promise<void> {
+    for (const name of await readdir(pictureRoot(vault)).catch(() => [])) {
         if (!name.startsWith(PICTURES)) continue
-        const dir = join(pictureRoot(), name)
+        const dir = join(pictureRoot(vault), name)
         const s = await stat(dir).catch(() => null)
         if (s && Date.now() - s.mtimeMs > PICTURES_LEFT_MS) await rm(dir, { recursive: true, force: true }).catch(() => {})
     }
@@ -62,8 +62,8 @@ async function readStrokes(
 ): Promise<InkReading> {
     // loaded when ink is read, not at boot: it brings the native canvas
     const { inkToPngs } = await import('./drawing/inkRaster')
-    await mkdir(pictureRoot(), { recursive: true })
-    const dir = await mkdtemp(join(pictureRoot(), PICTURES))
+    await mkdir(pictureRoot(vault), { recursive: true })
+    const dir = await mkdtemp(join(pictureRoot(vault), PICTURES))
     try {
         const parts: string[] = []
         const sure: number[] = []
@@ -246,7 +246,7 @@ async function run(vault: string, pass: Pass): Promise<void> {
 
 /** The documents that hold ink, once the readings of ink in no file are sorted out. */
 async function survey(vault: string): Promise<string[]> {
-    await sweepPictures()
+    await sweepPictures(vault)
     const live = new Set<string>()
     const inked: string[] = []
     let whole = true
