@@ -16,7 +16,7 @@ import {
     type IconLibraryJson,
 } from './registry'
 import { LUCIDE_ALIASES } from './lucideAliases'
-import { rankIcons } from '../ui/gallery/sources'
+import { mixIconsAndEmoji, rankIcons, withCurrentShown } from '../ui/gallery/sources'
 import libraryJson from '../assets/icons/icon-library.json'
 
 test('before install, a name outside the 142 is pending, not missing', () => {
@@ -122,4 +122,55 @@ test('the picker ranks by name first, then by meaning', () => {
             .every(i => !i.core),
     ).toBe(true)
     expect(names('').slice(0, firstNonCore)).toContain('Robot')
+})
+
+test('the file icon picker lists icons and emoji together', () => {
+    installIconLibrary(libraryJson as unknown as IconLibraryJson)
+    const all = libraryIconList()
+    const values = (q: string) => mixIconsAndEmoji(all, q).items.map(i => i.value)
+
+    // on open the most-used emoji lead, and every icon is still there
+    const open = values('')
+    expect(open[0]).toBe('😂')
+    expect(open.filter(v => all.some(i => i.name === v))).toHaveLength(all.length)
+
+    // a search: icons named so, then the emoji, then the looser icon hits
+    const house = values('house')
+    expect(house[0]).toBe('House')
+    expect(house.indexOf('🏠')).toBeGreaterThan(house.indexOf('HouseSimple'))
+    expect(house.indexOf('🏠')).toBeLessThan(house.indexOf('Warehouse'))
+
+    // near misses only when nothing matched: `house` finds no horse, `rocekt` still finds the rocket
+    expect(house).not.toContain('🐎')
+    expect(values('rocekt')[0]).toBe('🚀')
+    expect(values('xqzkbw')).toEqual([])
+
+    // an icon's name typed as words is still its name
+    expect(values('graduation cap')[0]).toBe('GraduationCap')
+    expect(values('shopping cart')[0]).toBe('ShoppingCart')
+    expect(values('arrow up')[0]).toBe('ArrowUp')
+    expect(values('-')).not.toContain('Acorn')
+
+    // a broad search shows both kinds within the cells there are
+    for (const q of ['people', 'sh', 'in', 'man']) {
+        const { items, total } = mixIconsAndEmoji(all, q, 300)
+        const icons = items.filter(i => all.some(a => a.name === i.value))
+        expect(items.length).toBe(Math.min(300, total))
+        expect(icons.length).toBeGreaterThanOrEqual(Math.min(rankIcons(all, q).length, 150))
+        expect(items.length - icons.length).toBeGreaterThan(20)
+    }
+})
+
+test('the icon a file wears is in the open list, first when the list is cut before it', () => {
+    const items = Array.from({ length: 300 }, (_, i) => ({ id: `${i}`, label: `${i}`, value: `${i}` }))
+    const source = { placeholder: '', search: () => ({ items, total: 900 }) }
+    const first = (current: string | undefined, q = '') =>
+        withCurrentShown(source, current).search(q).items[0]
+    expect(first('🏡')).toEqual({ id: 'house_with_garden', label: 'house with garden', value: '🏡' })
+    expect(first('Yarn').value).toBe('Yarn')
+    expect(withCurrentShown(source, 'Yarn').search('').items).toHaveLength(300)
+    // already listed, nothing set, or searching: the list as it is
+    expect(first('7').value).toBe('0')
+    expect(first(undefined).value).toBe('0')
+    expect(first('Yarn', 'x').value).toBe('0')
 })

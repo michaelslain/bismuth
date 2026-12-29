@@ -256,6 +256,17 @@ export function rankEmoji(
     return dedupeByChar(ranked, limit)
 }
 
+// Only the emoji a query really names (rankEmoji's phase 1), never a near miss: for a list where emoji stand
+// among other results, which a typo's guesses would crowd out.
+export function matchEmoji(query: string, limit = 50): EmojiEntry[] {
+    const q = query.toLowerCase().trim()
+    return rankEmoji(
+        q ? EMOJI_DATA.filter(e => score(e, q) !== null) : EMOJI_DATA,
+        query,
+        limit,
+    )
+}
+
 // Ranked search over the bundled dataset.
 export function searchEmoji(query: string, limit = 50): EmojiEntry[] {
     return rankEmoji(EMOJI_DATA, query, limit)

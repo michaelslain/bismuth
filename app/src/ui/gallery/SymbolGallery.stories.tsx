@@ -10,7 +10,7 @@ import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal } from 'solid-js'
 import { expect, waitFor, within } from 'storybook/test'
 import SymbolGallery from './SymbolGallery'
-import { iconSource, emojiSource } from './sources'
+import { iconSource, emojiSource, iconOrEmojiSource } from './sources'
 import Button from '../Button'
 import TextButton from '../TextButton'
 
@@ -51,6 +51,13 @@ export const IconSourceWithCurrentAndClear: Story = {
 export const EmojiSource: Story = {
     render: () => (
         <SymbolGallery source={emojiSource} onPick={noop} onClose={noop} />
+    ),
+}
+
+/** Both in one grid (a file's or folder's icon): the most-used emoji lead, the icons follow. */
+export const IconOrEmojiSource: Story = {
+    render: () => (
+        <SymbolGallery source={iconOrEmojiSource} onPick={noop} onClose={noop} />
     ),
 }
 

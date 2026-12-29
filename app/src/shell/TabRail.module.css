@@ -179,6 +179,15 @@
 .tab-rail:not(.hover-off):hover .tab-rail-toggle,
 .tab-rail:has(input:focus) .tab-rail-toggle,
 .tab-rail.rail-pinned .tab-rail-toggle { display: contents; }
+/* Its own press just narrowed the rail: a line of its own above the actions, packed to the window's edge, so
+   it is under the resting pointer from the first frame of the narrowing to the last. A rename widens the rail again, and the button goes back
+   to the toolbar's end. */
+.tab-rail.toggle-kept:not(.rail-pinned):not(:has(input:focus)) .tab-rail-toggle {
+  display: flex;
+  flex: 0 0 100%;
+  order: -1;
+  justify-content: flex-end;
+}
 
 /* The scrollable row list fills the middle. */
 .tab-rail-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: max(var(--sp-4), var(--list-lead)) 0 var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-1); }

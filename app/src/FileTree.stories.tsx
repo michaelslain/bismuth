@@ -415,6 +415,44 @@ export const NativeOsDropUpload: Story = {
     },
 }
 
+/** Right-click a file or folder, **Set Icon…**: the picker lists emoji and icons together, and the one picked
+ *  is the row's icon. The play gives a note one emoji by search and Enter, and a folder another by a click. */
+export const SetIconToEmoji: Story = {
+    render: () => {
+        setTransport(fakeTransport({ tree: [...TREE] }))
+        return (
+            <Sidebar>
+                <FileTree
+                    onOpen={noop}
+                    startItemDrag={noop}
+                    dropHighlight={noDrop}
+                />
+            </Sidebar>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        const body = within(document.body)
+        const openPicker = async (label: RegExp, name: string) => {
+            fireEvent.contextMenu(await canvas.findByText(label))
+            await userEvent.click(await body.findByText('Set Icon…'))
+            return body.findByPlaceholderText(`Set icon or emoji — ${name}`)
+        }
+        const field = await openPicker(/Housing/, 'Housing.md')
+        // the icon library loads on first use
+        await body.findByRole('button', { name: 'red heart' })
+        await userEvent.type(field, 'house with garden')
+        await userEvent.keyboard('{Enter}')
+        await canvas.findByText('🏡')
+
+        await openPicker(/reading/, 'reading')
+        await userEvent.click(await body.findByRole('button', { name: 'fire' }))
+        await canvas.findByText('🔥')
+        await waitFor(() =>
+            expect(body.queryByPlaceholderText(/^Set icon/)).toBeNull(),
+        )
+    },
+}
 
 /** Task 7's #44 regression guard. CodeMirror's own `historyKeymap` sets `preventDefault` but not
  *  `stopPropagation` on Mod-z/Mod-Shift-z, so a REDO keystroke still bubbles to this window-level

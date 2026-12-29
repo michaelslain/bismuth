@@ -49,11 +49,12 @@
 // `.tab-rail:hover .tab-rail-row:hover .tab-pin` — real-pointer-only, rest on
 // `bench/moduleClassCheck.ts` alone to prove the class names still reach the DOM.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { expect, waitFor } from 'storybook/test'
+import { expect, fireEvent, waitFor, within } from 'storybook/test'
 import { TabRail } from './TabRail'
 import { TabRailRow } from './TabRailRow'
 import { CommandButton } from './CommandButton'
 import EdgeHandle from './EdgeHandle'
+import PanelToggle from './PanelToggle'
 import { dragWidth } from '../edgeResize'
 import { Index, Show, createSignal } from 'solid-js'
 import { DragGhost } from './DragGhost'
@@ -440,6 +441,78 @@ export const WithEdge: Story = {
         await waitFor(() =>
             expect(getComputedStyle(chevron).visibility).toBe('visible'),
         )
+    },
+}
+
+/** "Hide tab rail" pressed twice: the first press narrows the rail and its button stays under the pointer,
+ *  first in the column, so the second one brings the rail back and never lands on "New tab". The button goes
+ *  once the pointer leaves the rail. */
+export const HidePressedTwice: Story = {
+    render: () => {
+        const [pinned, setPinned] = createSignal(true)
+        return (
+            <div
+                style={{
+                    display: 'grid',
+                    'grid-template-columns': `1fr ${pinned() ? 232 : 46}px`,
+                    height: '500px',
+                    border: '1px solid var(--border-soft)',
+                    background: 'var(--bg)',
+                }}
+            >
+                <div />
+                <TabRail
+                    actions={threeActions()}
+                    pinned={pinned()}
+                    toggle={
+                        <PanelToggle
+                            panel="tab rail"
+                            open={pinned()}
+                            side="right"
+                            onToggle={() => setPinned(v => !v)}
+                        />
+                    }
+                >
+                    {rows}
+                </TabRail>
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        const rail = canvasElement.querySelector('[data-tab-rail]')!
+        const hide = canvas.getByRole('button', { name: 'hide tab rail' })
+        const box = hide.getBoundingClientRect()
+        const x = box.left + box.width / 2
+        const y = box.top + box.height / 2
+        const under = () =>
+            document.elementFromPoint(x, y)?.closest('button')?.getAttribute('aria-label')
+        fireEvent.pointerEnter(rail)
+        fireEvent.click(hide)
+        // every frame of the narrowing, not only its end
+        const end = performance.now() + 400
+        while (performance.now() < end) {
+            await expect(under()).toBe('keep tab rail open')
+            await new Promise(requestAnimationFrame)
+        }
+        fireEvent.click(hide)
+        await waitFor(() => expect(under()).toBe('hide tab rail'))
+        fireEvent.click(hide)
+        await waitFor(() => expect(under()).toBe('keep tab rail open'))
+        // a rename meanwhile widens the rail: every button is in reach, the toggle back at the end
+        const field = document.createElement('input')
+        canvasElement.querySelector('[data-tabstrip]')!.append(field)
+        field.focus()
+        await waitFor(() => expect(under()).toBe('keep tab rail open'))
+        const right = canvasElement.querySelector(`.${styles['tab-rail-inner']}`)!.getBoundingClientRect().right
+        // polled: the surface widens over its transition
+        await waitFor(() => {
+            for (const b of canvasElement.querySelectorAll('[role="toolbar"] button'))
+                expect(b.getBoundingClientRect().right).toBeLessThanOrEqual(right)
+        })
+        field.remove()
+        fireEvent.pointerLeave(rail)
+        await waitFor(() => expect(under()).toBe('New tab'))
     },
 }
 

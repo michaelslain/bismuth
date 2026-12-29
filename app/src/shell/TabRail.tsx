@@ -18,8 +18,9 @@ import IconBar from '../ui/IconBar'
 
 export function TabRail(props: {
     actions: JSX.Element
-    /** The `<PanelToggle>` at the end of the toolbar. Drawn only while the rail is wide: a column of icons
-     *  has no end to put it at, and pointing at the rail brings it. */
+    /** The `<PanelToggle>` at the end of the toolbar. Drawn while the rail is wide, and after it was
+     *  pressed to narrow the rail, until the pointer leaves: a column of icons has no end to put it at, and
+     *  pointing at the rail brings it. */
     toggle?: JSX.Element
     children: JSX.Element
     /** Hold the rail expanded without the pointer on it (Alt+Shift+S / "Toggle tab rail"). */
@@ -42,6 +43,9 @@ export function TabRail(props: {
     // unpin from the keyboard with the pointer elsewhere therefore never suppresses the next hover.
     const [pointerIn, setPointerIn] = createSignal(false)
     const [hoverOff, setHoverOff] = createSignal(false)
+    // Hidden by its own toggle: the button stays in the narrow column, first, until the pointer leaves the
+    // rail, so a second press undoes the first. Without it the first action (New tab) lands under the pointer.
+    const [toggleKept, setToggleKept] = createSignal(false)
     createEffect(
         on(
             () => !!props.pinned,
@@ -58,6 +62,7 @@ export function TabRail(props: {
             onPointerLeave={() => {
                 setPointerIn(false)
                 setHoverOff(false)
+                setToggleKept(false)
             }}
             data-hover-off={hoverOff() ? 'true' : undefined}
             class={styles['tab-rail']}
@@ -65,6 +70,7 @@ export function TabRail(props: {
                 [styles['rail-pinned']]: props.pinned,
                 [styles['resizing']]: props.resizing,
                 [styles['hover-off']]: hoverOff(),
+                [styles['toggle-kept']]: hoverOff() && toggleKept(),
                 [styles['side-left']]: props.side === 'left',
             }}
             data-rail-side={props.side === 'left' ? 'left' : 'right'}
@@ -82,7 +88,12 @@ export function TabRail(props: {
                 >
                     {props.actions}
                     <Show when={props.toggle}>
-                        <div class={styles['tab-rail-toggle']}>{props.toggle}</div>
+                        <div
+                            class={styles['tab-rail-toggle']}
+                            onClick={() => setToggleKept(true)}
+                        >
+                            {props.toggle}
+                        </div>
                     </Show>
                 </IconBar>
                 <div class={styles['tab-rail-list']} data-tabstrip="vertical">

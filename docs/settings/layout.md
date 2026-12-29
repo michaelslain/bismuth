@@ -26,12 +26,12 @@ Three palette commands flip these keys and write `.settings`: **Move sidebar to 
 
 ## Show and hide the sidebar and the tab rail
 
-Each panel has a button at the right end of its own toolbar, and the button goes away with its panel.
+Each panel has a button at the right end of its own toolbar, and the button goes away with its panel (the rail's once the pointer has left it).
 
 | Panel | Hide it | Bring it back |
 |---|---|---|
 | sidebar | Press its button, `Alt+S`, or its edge line. | Press the small arrow at the middle of the window's edge, or `Alt+S`. |
-| tab rail | Press its button, `Alt+Shift+S`, or its edge line. The rail goes back to a column of icons. | Point at the icons and the rail widens over the note. Press its button to keep it open beside the note, or press `Alt+Shift+S`. |
+| tab rail | Press its button, `Alt+Shift+S`, or its edge line. The rail goes back to a column of icons, and on the right edge the pressed button stays under the pointer until you move off the rail, so a second press undoes the first. | Point at the icons and the rail widens over the note. Press its button to keep it open beside the note, or press `Alt+Shift+S`. |
 
 The commands **Toggle sidebar** and **Toggle tab rail** do the same. The rail's button is lit while the rail is kept open.
 

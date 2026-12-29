@@ -41,7 +41,7 @@
 // "centered"` canvas has no intrinsic height, so it would collapse to zero. Uses
 // `parameters: { layout: "fullscreen" }` + a `height: 100vh` wrapper instead.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
 import { createSignal, onMount } from 'solid-js'
 import { AppFrame } from './AppFrame'
 import { TopStrip } from './TopStrip'
@@ -504,12 +504,15 @@ const hideBothAndBringBack = async (root: HTMLElement) => {
 
     await userEvent.click(railButton())
     await waitFor(() => expect(track('--rail-w')).toBe('46px'))
+    // it stays under the pointer that pressed it, and goes once the pointer leaves the rail
+    expect(drawn(railButton())).toBe(true)
+    fireEvent.pointerLeave(rail)
     await waitFor(() => expect(drawn(railButton())).toBe(false))
 }
 
 /** Each panel's button ends its own toolbar and goes with the panel. Press the sidebar's: the sidebar
  *  hides and an arrow stays on the window's edge; press the arrow to bring it back. Press the rail's: the
- *  rail goes back to its column of icons; point at it and the button is there to keep it open. */
+ *  rail goes back to its column of icons, the button with it until the pointer leaves; point at it and the button is there to keep it open. */
 export const PanelButtons: Story = {
     render: () => <PanelButtonsFrame />,
     play: async ({ canvasElement }) => hideBothAndBringBack(canvasElement),

@@ -1551,7 +1551,7 @@ export function FileTree(props: {
             <Show when={iconPicker()}>
                 {p => (
                     <IconPicker
-                        title={`Set icon — ${p().node.name}`}
+                        title={`Set icon or emoji — ${p().node.name}`}
                         current={p().node.icon}
                         onPick={name => applyIcon(p().node, p().isDir, name)}
                         onClear={() => applyIcon(p().node, p().isDir, '')}

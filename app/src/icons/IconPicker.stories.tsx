@@ -1,14 +1,14 @@
 // Visual spec for <IconPicker> — the file-tree "Set icon" picker. This is a thin preset over
-// the shared <SymbolGallery> (see IconPicker.tsx's header): it fixes `source={iconSource}` and
+// the shared <SymbolGallery> (see IconPicker.tsx's header): it fixes `source={iconOrEmojiSource}` and
 // `clearLabel="reset to default icon"`, nothing else. `ui/gallery/SymbolGallery.stories.tsx`
 // already covers the gallery's generic behaviour in depth (search, keyboard nav, the WebKit
 // focus-guard regression, current-highlight, clear) — this file's job is narrower: prove the
 // PRESET itself wires those shared pieces correctly with IconPicker's own props/labels, matching
-// exactly how FileTree.tsx calls it (title `Set icon — ${name}`, current=node.icon,
+// exactly how FileTree.tsx calls it (title `Set icon or emoji — ${name}`, current=node.icon,
 // onClear clearing the icon override).
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal } from 'solid-js'
-import { expect, within } from 'storybook/test'
+import { expect, waitFor, within } from 'storybook/test'
 import { IconPicker } from './IconPicker'
 import TextButton from '../ui/TextButton'
 
@@ -29,7 +29,7 @@ const noop = () => {}
 export const Default: Story = {
     render: () => (
         <IconPicker
-            title="Set icon — Untitled.md"
+            title="Set icon or emoji — Untitled.md"
             onPick={noop}
             onClose={noop}
         />
@@ -38,7 +38,7 @@ export const Default: Story = {
         // Modal portals to document.body, so search here rather than canvasElement.
         const body = within(document.body)
         await expect(
-            body.getByPlaceholderText('Set icon — Untitled.md'),
+            body.getByPlaceholderText('Set icon or emoji — Untitled.md'),
         ).toBeInTheDocument()
         await expect(
             body.queryByText('reset to default icon'),
@@ -51,7 +51,7 @@ export const Default: Story = {
 export const WithCurrentIconAndReset: Story = {
     render: () => (
         <IconPicker
-            title="Set icon — Project Roadmap.md"
+            title="Set icon or emoji — Project Roadmap.md"
             current="BookOpen"
             onPick={noop}
             onClear={noop}
@@ -63,6 +63,48 @@ export const WithCurrentIconAndReset: Story = {
         await expect(
             body.getByText('reset to default icon'),
         ).toBeInTheDocument()
+    },
+}
+
+/** The current icon is an emoji: its cell is the highlighted one, among the emoji that lead the list. */
+export const CurrentIsEmoji: Story = {
+    render: () => (
+        <IconPicker
+            title="Set icon or emoji — Project Roadmap.md"
+            current="🔥"
+            onPick={noop}
+            onClear={noop}
+            onClose={noop}
+        />
+    ),
+    play: async () => {
+        const cell = await within(document.body).findByRole('button', {
+            name: 'fire',
+        })
+        await waitFor(() =>
+            expect(cell).toHaveAttribute('aria-selected', 'true'),
+        )
+    },
+}
+
+/** The current icon is one the open list is too long to reach: it comes first, marked. */
+export const CurrentBeyondTheList: Story = {
+    render: () => (
+        <IconPicker
+            title="Set icon or emoji — Housing.md"
+            current="🏡"
+            onPick={noop}
+            onClear={noop}
+            onClose={noop}
+        />
+    ),
+    play: async () => {
+        const cell = await within(document.body).findByRole('button', {
+            name: 'house with garden',
+        })
+        await waitFor(() =>
+            expect(cell).toHaveAttribute('aria-selected', 'true'),
+        )
     },
 }
 
@@ -99,7 +141,7 @@ export const Interactive: Story = {
                 </span>
                 {open() && (
                     <IconPicker
-                        title="Set icon — Housing.md"
+                        title="Set icon or emoji — Housing.md"
                         current={icon()}
                         onPick={name => {
                             setIcon(name)

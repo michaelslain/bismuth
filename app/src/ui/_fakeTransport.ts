@@ -473,6 +473,11 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
         const at = tree.findIndex(e => e.path === path)
         if (at >= 0) tree[at] = { ...tree[at]!, theme }
     }
+    /** The icon a row wears: a file's `icon` property, a folder's own setting. */
+    const iconInTree = (path: string, icon: string | undefined) => {
+        const at = tree.findIndex(e => e.path === path)
+        if (at >= 0) tree[at] = { ...tree[at]!, icon }
+    }
     const trash = new Map<string, string>()
     const seedRows = seed.rows
     const rowsSource: (spec: SourceSpec) => Row[] =
@@ -767,9 +772,15 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
             const row = rowIndex.get(p)
             if (row) row.note[key] = value
             if (key === 'theme') themeInTree(p, String(value))
+            if (key === 'icon') iconInTree(p, String(value))
             return new Response('ok')
         }
         if (pathname === '/file-theme') return new Response('ok')
+        if (pathname === '/folder-icon') {
+            const { path: p, icon } = body as { path: string; icon: string }
+            iconInTree(p, icon || undefined)
+            return new Response('ok')
+        }
         if (pathname === '/delete-property') {
             const { path: p, key } = body as { path: string; key: string }
             const raw = files.get(p)
@@ -777,6 +788,7 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
             const row = rowIndex.get(p)
             if (row) delete row.note[key]
             if (key === 'theme') themeInTree(p, undefined)
+            if (key === 'icon') iconInTree(p, undefined)
             return new Response('ok')
         }
         return new Response('ok')
