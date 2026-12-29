@@ -1,6 +1,6 @@
 // app/src/shell/TabRail.tsx
 // The app's ONLY tab presentation — a vertical rail on either edge. Collapsed (46px) it shows just the
-// action toolbar + tab icons; expanded (232px, via :hover / :focus-within) it widens toward the
+// action toolbar + tab icons; expanded (232px, via :hover, or while a tab is being renamed) it widens toward the
 // editor without reflowing it. Lifted out of App.tsx verbatim.
 //
 // TabRailRow.tsx now has its OWN module (TabRailRow.module.css, task 11 of ds-conformance). This
@@ -18,6 +18,9 @@ import IconBar from '../ui/IconBar'
 
 export function TabRail(props: {
     actions: JSX.Element
+    /** The `<PanelToggle>` at the end of the toolbar. Drawn only while the rail is wide: a column of icons
+     *  has no end to put it at, and pointing at the rail brings it. */
+    toggle?: JSX.Element
     children: JSX.Element
     /** Hold the rail expanded without the pointer on it (Alt+Shift+S / "Toggle tab rail"). */
     pinned?: boolean
@@ -78,6 +81,9 @@ export function TabRail(props: {
                     class={styles['tab-rail-actions']}
                 >
                     {props.actions}
+                    <Show when={props.toggle}>
+                        <div class={styles['tab-rail-toggle']}>{props.toggle}</div>
+                    </Show>
                 </IconBar>
                 <div class={styles['tab-rail-list']} data-tabstrip="vertical">
                     {props.children}

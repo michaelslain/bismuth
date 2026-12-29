@@ -282,6 +282,7 @@ import {
 } from './feedback/feedbackInterviewState'
 import { TabRail } from './shell/TabRail'
 import { TabRailRow } from './shell/TabRailRow'
+import PanelToggle from './shell/PanelToggle'
 import { AppFrame } from './shell/AppFrame'
 import { EditorPane } from './shell/EditorPane'
 import EdgeHandle from './shell/EdgeHandle'
@@ -3419,6 +3420,12 @@ export default function App() {
                             <For each={modToolbar('sidebar')}>
                                 {t => <ToolbarButton btn={t} />}
                             </For>
+                            <PanelToggle
+                                panel="sidebar"
+                                open={sidebarVisible()}
+                                side={sidebarSide()}
+                                onToggle={toggleSidebar}
+                            />
                         </>
                     }
                     waiting={
@@ -3591,7 +3598,7 @@ export default function App() {
             rail={
                 /* The tab rail — the app's ONLY tab presentation (the horizontal strip is gone). The rail cell reserves the COLLAPSED width in AppFrame's grid (on the
           `layout.tabRailSide` edge); .tab-rail-inner is absolutely anchored to that edge and widens
-          toward the editor, OVER it, on hover (via CSS :hover / :focus-within), so the editor never
+          toward the editor, OVER it, on hover or while a tab is renamed (CSS :hover / :has(input:focus)), so the editor never
           reflows. Top-to-bottom: the +/terminal/chat action TOOLBAR, then the scrollable
           tab-row list. Collapsed (48px) the toolbar wraps into a centered single-icon column
           aligned with the tab icons below; expanded (240px) it lays out as horizontal rows.
@@ -3623,6 +3630,14 @@ export default function App() {
                                 }
                                 onResizeEnd={endEdgeResize}
                                 onActivate={toggleTabRail}
+                            />
+                        }
+                        toggle={
+                            <PanelToggle
+                                panel="tab rail"
+                                open={tabRailPinned()}
+                                side={tabRailSide()}
+                                onToggle={toggleTabRail}
                             />
                         }
                         actions={

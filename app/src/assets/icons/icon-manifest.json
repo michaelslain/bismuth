@@ -8,7 +8,7 @@
   "counts": {
     "total": 149,
     "svg": 149,
-    "custom": 2,
+    "custom": 3,
     "missing": 0
   },
   "icons": {
@@ -494,8 +494,9 @@
     },
     "PanelRight": {
       "kind": "svg",
-      "body": "<path fill=\"currentColor\" d=\"M216 40H40a16 16 0 0 0-16 16v144a16 16 0 0 0 16 16h176a16 16 0 0 0 16-16V56a16 16 0 0 0-16-16M40 56h40v144H40Zm176 144H96V56h120z\"/>",
-      "viewBox": "0 0 256 256"
+      "body": "<path fill=\"currentColor\" d=\"M216 40H40a16 16 0 0 0-16 16v144a16 16 0 0 0 16 16h176a16 16 0 0 0 16-16V56a16 16 0 0 0-16-16M40 56h120v144H40Zm176 144h-40V56h40z\"/>",
+      "viewBox": "0 0 256 256",
+      "custom": true
     },
     "Pen": {
       "kind": "svg",

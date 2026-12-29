@@ -5,13 +5,13 @@
 
    TabRailRow.tsx now has its OWN module, TabRailRow.module.css — the two used to share this file
    because eight hover/focus selectors span both components' classes (`.tab-rail:hover
-   .tab-rail-label`, `.tab-rail:focus-within .tab-rail-row.pinned .tab-pin`, …). Splitting a
+   .tab-rail-label`, `.tab-rail:has(input:focus) .tab-rail-row.pinned .tab-pin`, …). Splitting a
    hashed class straight down the middle of a compound selector would break it silently behind a
    green build, so every selector that used to pair a TabRail-owned ancestor class
    (`.tab-rail`/`.rail-pinned`) with a TabRailRow-owned descendant class now reaches the ancestor
    through a stable, UNHASHED `data-*` attribute instead: `[data-tab-rail]` mirrors `.tab-rail`,
    `[data-rail-pinned]` mirrors `.rail-pinned`. Both are set on the root `<div>` in TabRail.tsx.
-   `:hover`/`:focus-within` are plain CSS pseudo-classes and work identically on an attribute
+   `:hover`/`:has(input:focus)` are plain CSS pseudo-classes and work identically on an attribute
    selector as on a class selector — this changes NOTHING about when the rail expands, only how
    the selector spells "the rail root". Those moved rules now live in TabRailRow.module.css, next
    to the classes they actually affect; see that file for the full list.
@@ -38,7 +38,7 @@
 /* ── Vertical tab rail (ui.verticalTabs) ─────────────────────────────────────────────
    `ui.verticalTabs` hides the horizontal .tabbar and renders a .tab-rail on either
    edge of the app instead (App.tsx, in AppFrame's rail cell — outermost on its edge, or second when the sidebar shares that edge). Collapsed it's a
-   narrow icon column; on HOVER (or focus-within, so an in-rail rename stays open) it
+   narrow icon column; on HOVER (or while a rename field in it has the focus) it
    widens toward the editor to reveal each tab's full name, then collapses on mouseleave.
 
    The .tab-rail cell reserves the COLLAPSED width in the grid (--rail-w, 46px — tokens/spacing.css's
@@ -80,17 +80,20 @@
    `toggle-tab-rail` command (Alt+Shift+S), which persists in localStorage exactly the way the left
    sidebar's own toggle does. */
 .tab-rail:not(.hover-off):hover .tab-rail-inner,
-.tab-rail:focus-within .tab-rail-inner,
+.tab-rail:has(input:focus) .tab-rail-inner,
 .tab-rail.rail-pinned .tab-rail-inner {
   width: var(--tab-rail-width, 232px); /* expanded: icon + full name + close/pin — appearance.tabRailWidth, set by dragging the edge */
 }
+/* ONLY A FIELD HOLDS IT OPEN, NEVER ANY FOCUS. A pressed button keeps the focus after the pointer has
+   gone, and the graph never takes it, so `:focus-within` left the rail open over the graph until the
+   next click (tabRailHold.test.ts, story `PressedButtonLetsGo`). */
 /* The lift belongs to the UNPINNED flyout only: pinned, the rail is part of the layout rather than
    something floating over the editor, so it carries none. Written as a `:not(.rail-pinned)` condition
    instead of a later `box-shadow: none` override because the hover selector above out-ranks any
    same-looking pinned rule ((0,4,0) vs (0,3,0)) — a pinned rail under the pointer used to grow the
    lift back. Here the pinned rail simply never matches. */
 .tab-rail:not(.rail-pinned):not(.hover-off):hover .tab-rail-inner,
-.tab-rail:not(.rail-pinned):focus-within .tab-rail-inner {
+.tab-rail:not(.rail-pinned):has(input:focus) .tab-rail-inner {
   box-shadow: var(--rail-lift);
   /* over the note, a see-through rail is as solid as a menu */
   background: var(--clear-menu, var(--paper-layer) var(--rail));
@@ -111,7 +114,7 @@
   transition: right calc(0.22s * var(--motion-scale)) var(--ease);
 }
 .tab-rail:not(.hover-off):hover .rail-edge,
-.tab-rail:focus-within .rail-edge,
+.tab-rail:has(input:focus) .rail-edge,
 .tab-rail.rail-pinned .rail-edge { right: var(--tab-rail-width, 232px); }
 /* `.hover-off`: the rail was just UNPINNED under the pointer (its edge line or chevron clicked).
    Without it, the pointer still resting on the rail would hold it open by `:hover` and the unpin
@@ -138,7 +141,7 @@
   transition: left calc(0.22s * var(--motion-scale)) var(--ease);
 }
 .tab-rail.side-left:not(.hover-off):hover .rail-edge,
-.tab-rail.side-left:focus-within .rail-edge,
+.tab-rail.side-left:has(input:focus) .rail-edge,
 .tab-rail.side-left.rail-pinned .rail-edge { left: var(--tab-rail-width, 232px); }
 .tab-rail.side-left.resizing .rail-edge { transition: none; }
 @media (prefers-reduced-motion: reduce) { .tab-rail.side-left .rail-edge { transition: none; } }
@@ -160,16 +163,22 @@
    each square block back by its extra width. Centred, the stack sits right of
    the tab icons in the collapsed column. */
 .tab-rail-inner > .tab-rail-actions { justify-content: flex-start; }
-/* LEFT-ALIGNED, NOWRAP ONLY WHILE EXPANDED (hover/focus-within) OR PINNED. IconBar's own
+/* LEFT-ALIGNED, NOWRAP ONLY WHILE EXPANDED (hover/rename) OR PINNED. IconBar's own
    `layout="wrap"` centres + wraps for the 46px collapsed strip; once the rail widens to 232px
    there is room for one row, and a left-packed row matches the tab rows' own left-aligned icons
    below it — centring the same icons in five times the width would float them mid-rail instead. */
 .tab-rail:not(.hover-off):hover .tab-rail-actions,
-.tab-rail:focus-within .tab-rail-actions,
+.tab-rail:has(input:focus) .tab-rail-actions,
 .tab-rail.rail-pinned .tab-rail-actions {
   justify-content: flex-start;
   flex-wrap: nowrap;
 }
+/* The toolbar's last button, only while the rail is wide. `contents`: the button places itself at the
+   toolbar's end. */
+.tab-rail-toggle { display: none; }
+.tab-rail:not(.hover-off):hover .tab-rail-toggle,
+.tab-rail:has(input:focus) .tab-rail-toggle,
+.tab-rail.rail-pinned .tab-rail-toggle { display: contents; }
 
 /* The scrollable row list fills the middle. */
 .tab-rail-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: max(var(--sp-4), var(--list-lead)) 0 var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-1); }

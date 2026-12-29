@@ -12,7 +12,7 @@
 // grid filling the rest. The play functions carry the geometry checks (cell order, the sidebar edge
 // strip's x and z-order, track widths) that cannot live in a bun test — Solid cannot mount there.
 //
-// ELEVEN STORIES — the ONLY coverage the grid template will ever have; without them a broken
+// THE GRID STORIES — the ONLY coverage the grid template will ever have; without them a broken
 // `grid-template-columns` ships green. `Default` — sidebar visible, rail present, rail unpinned
 // (asserts `--rail-w: 46px`). `SidebarHidden` — `.layout[data-sidebar-hidden]`, the highest-consequence
 // Trap-1 instance in the whole plan (a missed hash means the sidebar never hides — see
@@ -53,6 +53,7 @@ import { TabRailRow } from './TabRailRow'
 import { StatusBar } from './StatusBar'
 import { GraphFloater } from './GraphFloater'
 import EdgeHandle from './EdgeHandle'
+import PanelToggle from './PanelToggle'
 import { GraphView } from '../GraphView'
 import { sampleGraphData } from '../ui/_graphFixtures'
 import Text from '../ui/Text'
@@ -67,11 +68,16 @@ const noop = () => {}
 /** The real shell slots for one story. Called inside `render` so each story gets its own
  *  components and its own floater placement (what App.tsx's `placeFloater` does: snap the
  *  `position: fixed` floater onto the sidebar's graph slot in `onMount`). */
-const frame = (p: Partial<FrameProps> = {}) => {
+const frame = (
+    p: Partial<FrameProps> = {},
+    onToggleRail: () => void = noop,
+    onToggleSidebar: () => void = noop,
+) => {
     const sidebarSide = p.sidebarSide ?? 'left'
     const tabRailSide = p.tabRailSide ?? 'right'
-    const sidebarHidden = p.sidebarHidden ?? false
-    const railPinned = p.railPinned ?? false
+    // read at use: the stories with live buttons change them after mount
+    const sidebarHidden = () => p.sidebarHidden ?? false
+    const railPinned = () => p.railPinned ?? false
     let slot: HTMLDivElement | undefined
     let floater: HTMLDivElement | undefined
     onMount(() => {
@@ -85,14 +91,14 @@ const frame = (p: Partial<FrameProps> = {}) => {
     return (
         <Wrap>
             <AppFrame
-                sidebarHidden={sidebarHidden}
+                sidebarHidden={sidebarHidden()}
                 switcherActive={false}
                 hasRail={true}
-                railPinned={railPinned}
+                railPinned={railPinned()}
                 topStrip={<TopStrip mac={false} dragRegion={false} />}
                 sidebar={
                     <Sidebar
-                        visible={!sidebarHidden}
+                        visible={!sidebarHidden()}
                         graphCollapsed={false}
                         graphSlotRef={el => (slot = el)}
                         side={sidebarSide}
@@ -101,6 +107,12 @@ const frame = (p: Partial<FrameProps> = {}) => {
                                 <CommandButton icon="Search" label="Search" onClick={noop} />
                                 <CommandButton icon="Inbox" label="Inbox" onClick={noop} />
                                 <CommandButton icon="Settings" label="Settings" onClick={noop} />
+                                <PanelToggle
+                                    panel="sidebar"
+                                    open={!sidebarHidden()}
+                                    side={sidebarSide}
+                                    onToggle={onToggleSidebar}
+                                />
                             </>
                         }
                         tree={
@@ -137,7 +149,15 @@ const frame = (p: Partial<FrameProps> = {}) => {
                 rail={
                     <TabRail
                         side={tabRailSide}
-                        pinned={railPinned}
+                        pinned={railPinned()}
+                        toggle={
+                            <PanelToggle
+                                panel="tab rail"
+                                open={railPinned()}
+                                side={tabRailSide}
+                                onToggle={onToggleRail}
+                            />
+                        }
                         actions={
                             <>
                                 <CommandButton icon="Plus" label="New tab" onClick={noop} />
@@ -148,8 +168,8 @@ const frame = (p: Partial<FrameProps> = {}) => {
                             <EdgeHandle
                                 panel="tab rail"
                                 edge={tabRailSide}
-                                open={railPinned}
-                                onActivate={noop}
+                                open={railPinned()}
+                                onActivate={onToggleRail}
                             />
                         }
                     >
@@ -193,13 +213,13 @@ const frame = (p: Partial<FrameProps> = {}) => {
                     <GraphFloater
                         docked={true}
                         dockSide={sidebarSide}
-                        parked={sidebarHidden}
+                        parked={sidebarHidden()}
                         ref={el => (floater = el)}
                     >
                         <GraphView
                             fill
                             mini
-                            visible={!sidebarHidden}
+                            visible={!sidebarHidden()}
                             graph={sampleGraphData(8)}
                             onOpen={noop}
                             mode="2nd"
@@ -224,8 +244,9 @@ const frame = (p: Partial<FrameProps> = {}) => {
                     <EdgeHandle
                         panel="sidebar"
                         edge={sidebarSide}
-                        open={!sidebarHidden}
-                        onActivate={noop}
+                        open={!sidebarHidden()}
+                        reveal={sidebarHidden() && sidebarSide !== tabRailSide}
+                        onActivate={onToggleSidebar}
                     />
                 }
                 {...p}
@@ -430,6 +451,74 @@ export const NoStatusBar: Story = {
     play: async ({ canvasElement }) => {
         expect(canvasElement.textContent).not.toContain(STATUS_LOCATION)
     },
+}
+
+/** Both panels hidden and brought back by their own buttons and what each leaves behind. */
+const PanelButtonsFrame = (props: { mirrored?: boolean }) => {
+    const [pinned, setPinned] = createSignal(true)
+    const [hidden, setHidden] = createSignal(false)
+    return frame(
+        {
+            tabRailSide: props.mirrored ? 'left' : 'right',
+            sidebarSide: props.mirrored ? 'right' : 'left',
+            get railPinned() {
+                return pinned()
+            },
+            get sidebarHidden() {
+                return hidden()
+            },
+        },
+        () => setPinned(v => !v),
+        () => setHidden(v => !v),
+    )
+}
+
+const hideBothAndBringBack = async (root: HTMLElement) => {
+    const layout = root.querySelector('[data-sidebar-side]') as HTMLElement
+    const track = (name: string) => getComputedStyle(layout).getPropertyValue(name).trim()
+    const rail = root.querySelector('[data-tab-rail]') as HTMLElement
+    const arrow = root.querySelector('[data-edge-button]:has([aria-label$=" sidebar"])') as HTMLElement
+    const shown = (el: HTMLElement) => getComputedStyle(el).visibility === 'visible'
+    const railButton = () => rail.querySelector('button[aria-label$=" open"], button[aria-label="hide tab rail"]') as HTMLElement
+    const drawn = (el: HTMLElement) => el.getClientRects().length > 0
+
+    await waitFor(() => expect(track('--rail-w')).toBe('232px'))
+    // each button ends its own toolbar
+    for (const button of [railButton(), root.querySelector('[data-sidebar-toolbar] [aria-label="hide sidebar"]') as HTMLElement]) {
+        const bar = (button.closest('[role="toolbar"]') as HTMLElement).getBoundingClientRect()
+        const gap = bar.right - button.getBoundingClientRect().right
+        expect(gap).toBeGreaterThanOrEqual(0)
+        expect(gap).toBeLessThan(16)
+    }
+    expect(shown(arrow)).toBe(false)
+
+    await userEvent.click(root.querySelector('[data-sidebar-toolbar] [aria-label="hide sidebar"]') as HTMLElement)
+    await waitFor(() => expect(track('--sidebar-w')).toBe('0px'))
+    // nothing points at the edge, and the arrow is there
+    await waitFor(() => expect(shown(arrow)).toBe(true))
+    // at rest it takes no press of its own: what is under it does, and brings the sidebar back
+    expect(getComputedStyle(arrow).pointerEvents).toBe('none')
+    // the press lands on the edge under the arrow in the app; here the arrow's own button is pressed
+    ;(arrow.querySelector('button') as HTMLElement).click()
+    await waitFor(() => expect(track('--sidebar-w')).not.toBe('0px'))
+
+    await userEvent.click(railButton())
+    await waitFor(() => expect(track('--rail-w')).toBe('46px'))
+    await waitFor(() => expect(drawn(railButton())).toBe(false))
+}
+
+/** Each panel's button ends its own toolbar and goes with the panel. Press the sidebar's: the sidebar
+ *  hides and an arrow stays on the window's edge; press the arrow to bring it back. Press the rail's: the
+ *  rail goes back to its column of icons; point at it and the button is there to keep it open. */
+export const PanelButtons: Story = {
+    render: () => <PanelButtonsFrame />,
+    play: async ({ canvasElement }) => hideBothAndBringBack(canvasElement),
+}
+
+/** The same with the panels on each other's side. */
+export const PanelButtonsMirrored: Story = {
+    render: () => <PanelButtonsFrame mirrored />,
+    play: async ({ canvasElement }) => hideBothAndBringBack(canvasElement),
 }
 
 const CHAT = `${CHAT_PREFIX}finances`

@@ -129,7 +129,7 @@ The table lists every term in alphabetical order, with a one-line definition and
 | status bar | The strip along the bottom of the window with readouts such as the inbox count; it can be hidden. | [Shell layout](../settings/layout.md) |
 | switcher | The `Mod+O` search takeover: file names, note contents and an AI fallback in one panel; the app's only search surface. | [Getting started](getting-started.md#step-6-find-anything-with-the-switcher) |
 | tab | One entry in the tab rail; it holds a tree of one or more panes. | [Getting started](getting-started.md#step-7-use-tabs-and-split-panes) |
-| tab rail | The column of open tabs, with its own toolbar; it sits on the right by default and widens on hover. | [Shell layout](../settings/layout.md) |
+| tab rail | The column of open tabs, with its own toolbar; it sits on the right by default, widens on hover, and stays open while the button at the end of its toolbar is lit. | [Shell layout](../settings/layout.md#show-and-hide-the-sidebar-and-the-tab-rail) |
 | tag | A label from the `tags` frontmatter key or an inline `#tag`; each tag is a node in the graph. | [Wikilinks and tags](../vault/wikilinks-tags.md) |
 | task | A markdown checkbox line whose dates, priority and recurrence are bracketed fields, such as `[due 2026-09-14]`, or a row of a base in tasks mode. A view whose source is `tasks` lists the checkbox lines; a collection in tasks mode stores its own. | [Task syntax](../tasks/syntax.md) |
 | theme | A named set of colour tokens: `ink`, `paper`, `cathode`, `riso`, `blueprint` and `chalkboard` are built in, and a custom theme is a `.themes/<name>.yaml` file. | [Themes](../settings/themes.md) |

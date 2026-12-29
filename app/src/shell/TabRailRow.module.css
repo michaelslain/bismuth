@@ -6,11 +6,11 @@
    that file's header for the full history of why the two were one file for so long). Eight
    hover/focus selectors used to span both components — a compound selector qualifying one of
    THIS file's classes (`.tab-rail-label`, `.tab-x`, `.tab-pin`) from TabRail's `:hover`/
-   `:focus-within`/`.rail-pinned` root state. Splitting the hash meant that ancestor half could no
+   `:has(input:focus)`/`.rail-pinned` root state. Splitting the hash meant that ancestor half could no
    longer be spelled as a class selector (`.tab-rail`/`.rail-pinned` hash independently over
    there), so those rules now reach the rail root through the stable, UNHASHED attributes
    `[data-tab-rail]`/`[data-rail-pinned]` that TabRail.tsx sets on its own root — see that file.
-   `:hover`/`:focus-within` behave identically on an attribute selector as on a class selector, so
+   `:hover`/`:has(input:focus)` behave identically on an attribute selector as on a class selector, so
    nothing about WHEN these reveal changed, only how the ancestor is spelled.
 
    `active` AND `pinned` hash too, as co-riding state classes on `.tab-rail-row` — both fully local
@@ -28,8 +28,8 @@
 
    WHAT THE BASELINE CANNOT REACH: `bench/cssBaseline.ts` records the resting state of every
    Storybook story; CSS `:hover` follows the real pointer and `userEvent.hover` only dispatches
-   events without moving it, so no story can pose it. `:focus-within` DOES follow real focus, and
-   the `shell-tabrail--expanded` story's `play` calls `.focus()` on a close button to reach it —
+   events without moving it, so no story can pose it. `:has(input:focus)` DOES follow real focus, and
+   the `shell-tabrail--expanded` story renames a tab to reach it —
    covering five of the eight hover/focus rules below. The remaining three rest on
    `bench/moduleClassCheck.ts` alone (proves the class name still reaches the DOM, not the hovered
    appearance): `.tab-rail-row:hover`, `[data-tab-rail]:not([data-hover-off]):hover .tab-rail-row:hover .tab-x`,
@@ -103,17 +103,17 @@
    to the reveal side instead, so the label is visible-for-hit-testing before its fade-in starts. */
 .tab-rail-label { flex-grow: 0; visibility: hidden; opacity: 0; transition: opacity calc(0.16s * var(--motion-scale)) var(--ease-std), visibility 0s linear calc(0.16s * var(--motion-scale)); }
 /* A PINNED RAIL MUST REVEAL EVERYTHING A HOVERED ONE DOES. Widening to 232px is only half of
-   expanding — the labels, close buttons and pin buttons all fade in off `:hover`/`:focus-within`,
+   expanding — the labels, close buttons and pin buttons all fade in off `:hover`/`:has(input:focus)`,
    so a pinned rail that only got the width was 232px of blank space with bare icons in it. Every
    reveal selector below therefore carries a `[data-rail-pinned]` twin.
    ANCESTOR REACHED VIA `[data-tab-rail]` (see this file's header) — was `.tab-rail` before the
    module split. */
-[data-tab-rail]:not([data-hover-off]):hover .tab-rail-label, [data-tab-rail]:focus-within .tab-rail-label,
+[data-tab-rail]:not([data-hover-off]):hover .tab-rail-label, [data-tab-rail]:has(input:focus) .tab-rail-label,
 [data-tab-rail][data-rail-pinned] .tab-rail-label { flex-grow: 1; visibility: visible; opacity: 1; transition: opacity calc(0.16s * var(--motion-scale)) var(--ease-std), visibility 0s; }
 /* Restores the row's real gap the moment the rail is expanded — every row gets this, not just a
    hovered one, exactly like the label reveal above (an expanded rail is never short on width, so
    there is nothing left to protect by keeping this at 0). */
-[data-tab-rail]:not([data-hover-off]):hover .tab-rail-row, [data-tab-rail]:focus-within .tab-rail-row,
+[data-tab-rail]:not([data-hover-off]):hover .tab-rail-row, [data-tab-rail]:has(input:focus) .tab-rail-row,
 [data-tab-rail][data-rail-pinned] .tab-rail-row { gap: var(--sp-5); }
 
 /* Close / pin trailing button. Hidden until the rail is expanded; the close X then shows
@@ -145,11 +145,11 @@
 [data-tab-rail]:not([data-hover-off]):hover .tab-rail-row:hover .tab-pin,
 [data-tab-rail][data-rail-pinned] .tab-rail-row:hover .tab-x,
 [data-tab-rail][data-rail-pinned] .tab-rail-row:hover .tab-pin,
-[data-tab-rail]:focus-within .tab-rail-row.pinned .tab-pin { opacity: 1; pointer-events: auto; }
+[data-tab-rail]:has(input:focus) .tab-rail-row.pinned .tab-pin { opacity: 1; pointer-events: auto; }
 /* A trailing button joins the row's flex flow only while it SHOWS, so a name is cut at a button a
    person can see or at the row's end, never at room kept for a hidden one. The pin shows on every
    pinned row of an open rail; the close X only on the row under the pointer. */
-[data-tab-rail]:not([data-hover-off]):hover .tab-pin, [data-tab-rail]:focus-within .tab-pin,
+[data-tab-rail]:not([data-hover-off]):hover .tab-pin, [data-tab-rail]:has(input:focus) .tab-pin,
 [data-tab-rail][data-rail-pinned] .tab-pin,
 [data-tab-rail]:not([data-hover-off]):hover .tab-rail-row:hover .tab-x,
 [data-tab-rail][data-rail-pinned] .tab-rail-row:hover .tab-x { position: static; transform: none; flex: 0 0 auto; }

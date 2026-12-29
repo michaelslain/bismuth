@@ -20,11 +20,11 @@ export type EdgeHandleView = {
 
 const opposite = (side: EdgeSide): EdgeSide => (side === 'left' ? 'right' : 'left')
 
-/** The sidebar, a PDF's bookmarks column and a preview's scratch strip hide/show; the rail
- *  pins/unpins. */
+/** The sidebar, a PDF's bookmarks column and a preview's scratch strip hide/show. The pointer
+ *  on the rail's edge has already opened it for the moment, so there the toggle keeps it open. */
 const ACTIONS: Record<EdgePanel, { open: string; closed: string }> = {
     sidebar: { open: 'hide sidebar', closed: 'show sidebar' },
-    'tab rail': { open: 'unpin tab rail', closed: 'pin tab rail' },
+    'tab rail': { open: 'hide tab rail', closed: 'keep tab rail open' },
     bookmarks: { open: 'hide bookmarks', closed: 'show bookmarks' },
     scratch: { open: 'hide scratch', closed: 'show scratch' },
 }

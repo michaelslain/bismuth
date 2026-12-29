@@ -2,7 +2,7 @@
 // The grab strip on a panel's edge line — the left sidebar's right edge and the tab rail's left
 // edge. One gesture surface, three ways in:
 //   • DRAG it to resize the panel (a pointer that travels more than DRAG_SLOP px is a drag);
-//   • CLICK it to run the panel's toggle (hide/show the sidebar, pin/unpin the rail) — the same
+//   • CLICK it to run the panel's toggle (hide/show the sidebar, keep the rail open or hide it) — the same
 //     command as its keybinding, so the line and Alt+S / Alt+Shift+S are one action;
 //     (Without `onActivate` the strip only resizes: no click action, no button.)
 //   • HOVER it (or focus it) and a chevron button springs out at the line's vertical centre,
@@ -29,7 +29,7 @@ const DRAG_SLOP = 3
 
 export type EdgeHandleProps = {
     /** Which panel this strip belongs to. Names the strip ("sidebar edge") and its toggle
-     *  ("hide sidebar", "pin tab rail"). */
+     *  ("hide sidebar", "keep tab rail open"). */
     panel: EdgePanel
     /** The window edge the panel sits against. Where the button opens (away from the panel, over the
      *  editor) and which way the chevron points follow from this and `open` — derived once, in
@@ -43,7 +43,7 @@ export type EdgeHandleProps = {
     resizable?: boolean
     /** The panel is FULLY hidden, so this strip is all that is left of it at the window's edge:
      *  widen the hover zone so reaching toward that side of the screen reveals the button, rather
-     *  than demanding the pointer land on a 6px sliver. Only the sidebar ever hides fully (either side) —
+     *  than demanding the pointer land on a 6px sliver, and keep the button out without the pointer. Only the sidebar ever hides fully (either side) —
      *  the tab rail always keeps its 46px column, so its line stays a thin strip. */
     reveal?: boolean
     onResizeStart?: () => void
@@ -88,8 +88,8 @@ function EdgeHandle(props: EdgeHandleProps) {
             setDragging(false)
             props.onResizeEnd?.()
         } else if (!cancelled) {
-            // A strip focused earlier (Tab, or a story's play) would otherwise keep the rail open
-            // through `:focus-within` after a pointer click — the pointer is now the input.
+            // A strip focused earlier (Tab, or a story's play) would otherwise keep its chevron out
+            // after a pointer click — the pointer is now the input.
             el.blur()
             props.onActivate?.()
         }
@@ -122,8 +122,8 @@ function EdgeHandle(props: EdgeHandleProps) {
             onPointerMove={onPointerMove}
             onPointerUp={e => finish(e, false)}
             onPointerCancel={e => finish(e, true)}
-            // A click must not FOCUS the strip: the rail's `:focus-within` would then hold it open
-            // after a click that just unpinned it. Reached by keybinding, never by Tab.
+            // A click must not FOCUS the strip: `.edge:focus` would then keep the chevron out once the
+            // pointer has gone. Reached by keybinding, never by Tab.
             onMouseDown={e => e.preventDefault()}
             onKeyDown={onKeyDown}
         >
@@ -133,8 +133,7 @@ function EdgeHandle(props: EdgeHandleProps) {
                     class={styles['pop']}
                     data-edge-button
                     {...gestureStops}
-                    // Not focused by a click either: focus left on this button would hold the rail
-                    // open through `:focus-within` after the click that just unpinned it.
+                    // Not focused by a click either: the focus stays where the person was typing.
                     onMouseDown={e => {
                         e.preventDefault()
                         e.stopPropagation()

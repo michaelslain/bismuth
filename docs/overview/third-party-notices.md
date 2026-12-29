@@ -53,9 +53,9 @@ Bismuth's interface icons (`<Icon>`, `app/src/icons/`) are drawn from Phosphor R
 - **Copyright**: Phosphor Icons
 - **License**: MIT. See the upstream repository's `LICENSE`.
 
-**Changes made.** `bun run icons:svg` (in `app/`, running `app/scripts/build-icon-svgs.ts`) writes two files of unmodified Phosphor Regular SVG bodies:
+**Changes made.** `bun run icons:svg` (in `app/`, running `app/scripts/build-icon-svgs.ts`) writes two files of Phosphor Regular SVG bodies, unmodified except for `PanelRight`:
 
-- `app/src/assets/icons/icon-manifest.json` holds the app's own chrome icons. `app/src/icons/iconNames.ts` declares the canonical, set-independent icon names, and `app/src/icons/iconMap.ts` maps each to a Phosphor Regular slug or to a hand-authored custom mark (`Regex` and `WholeWord`, used by the editor find panel). The manifest is imported statically, so chrome icons resolve synchronously.
+- `app/src/assets/icons/icon-manifest.json` holds the app's own chrome icons. `app/src/icons/iconNames.ts` declares the canonical, set-independent icon names, and `app/src/icons/iconMap.ts` maps each to a Phosphor Regular slug or to a custom mark: `Regex` and `WholeWord`, hand-authored for the editor find panel, and `PanelRight`, Phosphor's `sidebar-simple` mirrored. The manifest is imported statically, so chrome icons resolve synchronously.
 - `app/src/assets/icons/icon-library.json` holds every icon `@phosphor-icons/core` lists, each with its search terms (slug, tags, categories). `app/src/icons/iconLibrary.ts` loads it lazily, only when the icon picker opens or a note names an icon outside the canonical set. This is what a person picks from.
 
 The manifest's own `source` and `counts` fields record the package version and breakdown at generation time.

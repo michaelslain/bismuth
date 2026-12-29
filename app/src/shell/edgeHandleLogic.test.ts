@@ -22,8 +22,8 @@ describe('edgeHandleView', () => {
     test('the toggle is named for what it will do, not what it is', () => {
         expect(edgeHandleView('sidebar', 'left', true).action).toBe('hide sidebar')
         expect(edgeHandleView('sidebar', 'left', false).action).toBe('show sidebar')
-        expect(edgeHandleView('tab rail', 'right', true).action).toBe('unpin tab rail')
-        expect(edgeHandleView('tab rail', 'right', false).action).toBe('pin tab rail')
+        expect(edgeHandleView('tab rail', 'right', true).action).toBe('hide tab rail')
+        expect(edgeHandleView('tab rail', 'right', false).action).toBe('keep tab rail open')
         expect(edgeHandleView('bookmarks', 'right', true).action).toBe('hide bookmarks')
         expect(edgeHandleView('scratch', 'right', true).action).toBe('hide scratch')
     })

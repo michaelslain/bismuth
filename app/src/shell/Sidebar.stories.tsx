@@ -35,6 +35,7 @@ import { For, onCleanup, onMount } from 'solid-js'
 import sidebarStyles from './Sidebar.module.css'
 import { Sidebar } from './Sidebar'
 import { CommandButton } from './CommandButton'
+import PanelToggle from './PanelToggle'
 import { GraphFloater } from './GraphFloater'
 import { GraphView } from '../GraphView'
 import { sampleGraphData } from '../ui/_graphFixtures'
@@ -148,6 +149,44 @@ export const Default: Story = {
             </Wrap>
         )
     },
+}
+
+const hideButtonEnds = async (root: HTMLElement) => {
+    const bar = root.querySelector('[data-sidebar-toolbar]')!.getBoundingClientRect()
+    const button = root.querySelector('[aria-label="hide sidebar"]')!.getBoundingClientRect()
+    await expect(bar.right - button.right).toBeGreaterThanOrEqual(0)
+    await expect(bar.right - button.right).toBeLessThan(16)
+}
+
+const withHideButton = (buttons: number) => (
+    <Wrap>
+        <Sidebar
+            visible={true}
+            graphCollapsed={true}
+            graphSlotRef={noop}
+            toolbar={
+                <>
+                    <For each={Array.from({ length: buttons })}>
+                        {() => <CommandButton icon="Search" label="Search" onClick={noop} />}
+                    </For>
+                    <PanelToggle panel="sidebar" open side="left" onToggle={noop} />
+                </>
+            }
+            tree={treeStub}
+        />
+    </Wrap>
+)
+
+/** An empty `toolbar:` list: the hide button is alone, still at the far end. */
+export const OnlyHideButton: Story = {
+    render: () => withHideButton(0),
+    play: async ({ canvasElement }) => hideButtonEnds(canvasElement),
+}
+
+/** More buttons than the sidebar is wide: the hide button stays in view over the ones that run out. */
+export const CrowdedToolbar: Story = {
+    render: () => withHideButton(16),
+    play: async ({ canvasElement }) => hideButtonEnds(canvasElement),
 }
 
 /** The graph section's `collapsed` state class — `display: none` — reached when a tab already

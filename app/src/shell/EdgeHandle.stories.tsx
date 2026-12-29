@@ -8,7 +8,7 @@
 // FOCUS the strip in `play` — the chevron springs out on `:focus` exactly as it does on `:hover`.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal, type JSX } from 'solid-js'
-import { expect } from 'storybook/test'
+import { expect, waitFor } from 'storybook/test'
 import EdgeHandle from './EdgeHandle'
 import { dragWidth } from '../edgeResize'
 import Text from '../ui/Text'
@@ -256,6 +256,20 @@ export const SidebarButton: Story = {
 export const SidebarHiddenButton: Story = {
     render: () => <SidebarDemo hidden />,
     play: async ({ canvasElement }) => focusEdge(canvasElement, 'toggle-sidebar', 8),
+}
+
+/** Hidden sidebar with the pointer nowhere near: the chevron stays, because nothing else on screen says
+ *  that the sidebar can come back. Pressed, the sidebar shows and the chevron goes. */
+export const SidebarHiddenAtRest: Story = {
+    render: () => <SidebarDemo hidden />,
+    play: async ({ canvasElement }) => {
+        const pop = canvasElement.querySelector<HTMLElement>('[data-edge-button]')!
+        await expect(getComputedStyle(pop).visibility).toBe('visible')
+        pop.querySelector('button')!.click()
+        await waitFor(() => expect(getComputedStyle(pop).visibility).toBe('hidden'))
+        pop.querySelector('button')!.click()
+        await waitFor(() => expect(getComputedStyle(pop).visibility).toBe('visible'))
+    },
 }
 
 /** The rail's line, mirrored: the chevron springs out LEFTWARD, `‹` — pin the rail open. */

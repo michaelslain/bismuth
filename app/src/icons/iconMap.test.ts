@@ -23,12 +23,12 @@ test('ICON_MAP has no stray entries beyond the canonical 149', () => {
     expect(stray).toEqual([])
 })
 
-test('counts: 147 slug entries, 2 custom, 0 known-missing', () => {
+test('counts: 146 slug entries, 3 custom, 0 known-missing', () => {
     const entries = Object.values(ICON_MAP)
-    expect(entries.filter(e => e.kind === 'slug').length).toBe(147)
-    expect(entries.filter(e => e.kind === 'custom').length).toBe(2)
+    expect(entries.filter(e => e.kind === 'slug').length).toBe(146)
+    expect(entries.filter(e => e.kind === 'custom').length).toBe(3)
     expect(KNOWN_MISSING.length).toBe(0)
-    // 147 + 2 + 0 === 149, the whole canonical set, asserted directly rather than trusting addition.
+    // 146 + 3 + 0 === 149, the whole canonical set, asserted directly rather than trusting addition.
     expect(entries.length + KNOWN_MISSING.length).toBe(ICON_NAMES.length)
 })
 
@@ -64,6 +64,13 @@ test('Regex and WholeWord are hand-authored PATH marks — no <text>, no font', 
     })
 })
 
+test('PanelRight is not PanelLeft: its column is on the right', () => {
+    const right = ICON_MAP.PanelRight
+    expect(right.kind).toBe('custom')
+    expect(right.kind === 'custom' && right.body).toContain('M40 56h120v144H40Zm176 144h-40V56h40z')
+    expect(ICON_MAP.PanelLeft).toEqual({ kind: 'slug', slug: 'sidebar-simple' })
+})
+
 test('named icons resolve to their recorded slug, not merely to something', () => {
     // Absolute expected values — asserting only "it has an entry" could never fail against a
     // scrambled table.
@@ -92,7 +99,6 @@ test('no two names share a slug by copy-paste accident, except the deliberate pa
     const allowedPairs = [
         // Phosphor's `list` IS the hamburger; List and Menu are the same picture by design.
         ['List', 'Menu'],
-        ['PanelLeft', 'PanelRight'],
         ['Undo2', 'RotateCcw'],
     ].map(pair => [...pair].sort().join(','))
     const unexpectedDuplicates = [...bySlug.values()]

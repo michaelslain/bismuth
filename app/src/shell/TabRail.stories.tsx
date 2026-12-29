@@ -1,6 +1,6 @@
 // Visual spec for <TabRail> — the app's ONLY tab presentation, a right-edge vertical rail.
 // Collapsed (46px, `--rail-w`) it shows just the action toolbar + tab icons; expanded (232px, via
-// :hover / :focus-within / the Alt+Shift+S pin) it widens leftward over the editor without
+// :hover / a rename in progress / the Alt+Shift+S pin) it widens leftward over the editor without
 // reflowing it. (This header said 48px for a while; nothing anywhere is 48 — shell/AppFrame.module.css
 // sets `.layout[data-has-rail] { --rail-w: 46px }` and `.tab-rail-inner` hardcodes the
 // same 46.)
@@ -22,21 +22,22 @@
 // sliver rendering, and why `visibility` rather than `display: none` is what keeps the opacity
 // transition able to run on reveal). Its own `play` proves that: zero labels with a nonzero
 // `offsetWidth`, icons unaffected.
-// `Expanded` — a `play` that calls `.focus()` on the first row's close button, so
-// `:focus-within` fires and `.tab-rail-inner` resolves to 232px with labels at `opacity: 1`. This
+// `Expanded` — a third tab is being renamed and its field has the focus, so
+// `:has(input:focus)` matches and `.tab-rail-inner` resolves to 232px with labels at `opacity: 1`. This
 // is the ONLY way five of the eight reveal rules get any coverage at all — `:hover` cannot be
 // posed from a story (CSS `:hover` follows the physical pointer; `userEvent.hover` dispatches
-// events without moving it), but `:focus-within` follows real focus and `element.focus()` sets it.
+// events without moving it), but `:has(input:focus)` follows real focus and `element.focus()` sets it.
+// `PressedButtonLetsGo` is the other half: focus on a button must NOT hold the rail.
 // The width assertion makes the story fail loudly if the mechanism stops working, rather than
 // quietly recording a collapsed rail as if it were expanded.
 //
 // THE WIDTH ASSERTION MUST BE POLLED, and this is the whole reason `Expanded` needs `waitFor` while
 // `Pinned` below does not. `.tab-rail-inner` carries `transition: width 0.22s var(--ease)`, so
-// `:focus-within` does not SET 232px — it starts an animation towards it. Reading
+// `:has(input:focus)` does not SET 232px — it starts an animation towards it. Reading
 // `getComputedStyle(inner).width` on the line after `.focus()` samples the transition's start value,
 // i.e. the collapsed 46px, and `expect(...).toBe(...)` on a plain string never retries. Measured in
 // a real (non-reduced-motion) Chrome: t=0 → 46px, t=30ms → 149.9px, t=150ms → 230.7px, t=300ms →
-// 232px, with `.tab-rail:focus-within` matching from t=0 throughout. It measures 232px under
+// 232px, with `.tab-rail:has(input:focus)` matching from t=0 throughout. It measures 232px under
 // `bench/probeStory.ts` for the same reason it read red under `bench/playCheck.ts`: probeStory
 // passes `--force-prefers-reduced-motion` (which the `@media` block at the top of
 // TabRail.module.css answers with `transition: none`, so the width lands instantly), and playCheck
@@ -162,6 +163,27 @@ const rows = (
     </>
 )
 
+/** A third tab whose name is being typed: the one thing that holds an unpinned rail open. */
+const renamingRow = () => (
+    <TabRailRow
+        label="reading list"
+        icon="File"
+        active={false}
+        pinned={false}
+        dragging={false}
+        renaming={true}
+        onActivate={noop}
+        onPointerDown={noop}
+        onAuxClick={noop}
+        onDblClick={noop}
+        onContextMenu={noop}
+        onClose={noop}
+        onUnpin={noop}
+        onCommitRename={noop}
+        onCancelRename={noop}
+    />
+)
+
 const actions = () => (
     <>
         <CommandButton icon="Plus" label="New tab" onClick={noop} />
@@ -226,26 +248,31 @@ export const Collapsed: Story = {
     },
 }
 
-/** `:focus-within` — a `play` focuses the first row's close button, expanding the rail to 232px
+/** A rename in progress — its field has the focus, expanding the rail to 232px
  *  with labels visible. Asserted (polled through the 0.22s width transition — see the header) so
  *  the story fails loudly if the mechanism breaks. */
 export const Expanded: Story = {
     render: () => (
         <Wrap>
-            <TabRail actions={actions()}>{rows}</TabRail>
+            <TabRail actions={actions()}>
+                {rows}
+                {renamingRow()}
+            </TabRail>
         </Wrap>
     ),
     play: async ({ canvasElement }) => {
-        const closeBtn = canvasElement.querySelector('[data-tab-rail-close]')
-        if (!(closeBtn instanceof HTMLElement))
-            throw new Error('close button not found')
-        closeBtn.focus()
+        const field = await waitFor(() => {
+            const el = canvasElement.querySelector('input')
+            if (!el) throw new Error('rename field not found')
+            return el
+        })
+        field.focus()
         const inner = canvasElement.querySelector(
             `.${styles['tab-rail-inner']}`,
         )
         if (!(inner instanceof HTMLElement))
             throw new Error('.tab-rail-inner not found')
-        // `:focus-within` matches immediately; the 0.22s width transition it triggers does not.
+        // `:has(input:focus)` matches immediately; the 0.22s width transition it triggers does not.
         // Poll for the finished 232px rather than sampling the animation's 46px start value.
         await waitFor(() => expect(getComputedStyle(inner).width).toBe('232px'))
         // The flyout of a RIGHT-edge rail carries the mirrored lift, so its depth cue falls inside the
@@ -267,9 +294,32 @@ export const Expanded: Story = {
     },
 }
 
+/** A button in the rail that was pressed keeps the focus once the pointer has gone, and on the graph
+ *  tab nothing takes it away. The rail must still narrow: only a rename in progress holds it open. */
+export const PressedButtonLetsGo: Story = {
+    render: () => (
+        <Wrap>
+            <TabRail actions={actions()}>{rows}</TabRail>
+        </Wrap>
+    ),
+    play: async ({ canvasElement }) => {
+        const button = canvasElement.querySelector('[role="toolbar"] button')
+        const inner = canvasElement.querySelector(
+            `.${styles['tab-rail-inner']}`,
+        )
+        if (!(button instanceof HTMLElement) || !(inner instanceof HTMLElement))
+            throw new Error('rail button or surface not found')
+        button.focus()
+        await expect(document.activeElement).toBe(button)
+        // longer than the width transition, so a rail that starts to open is caught open
+        await new Promise(r => setTimeout(r, 400))
+        await expect(getComputedStyle(inner).width).toBe('46px')
+    },
+}
+
 /** PINNED (Alt+Shift+S / the "Toggle tab rail" command) — held open with no pointer on it and
  *  nothing focused inside it, which is the whole point: `Expanded` above only reaches 232px
- *  because its `play` focuses a close button. Asserts the width the same way, plus the two things
+ *  because a tab in it is being renamed. Asserts the width the same way, plus the two things
  *  that distinguish pinned from hovered: the action toolbar left-aligns to match the tab rows
  *  under it (centred is correct only for the 46px strip), and the lift shadow is dropped, since a
  *  pinned rail is part of the layout rather than something temporarily covering the editor. */
@@ -431,20 +481,23 @@ export const CollapsedLeft: Story = {
     },
 }
 
-/** `:focus-within` on a left rail — widens RIGHTWARD to 232px carrying the lift shadow. */
+/** A rename in progress on a left rail — widens RIGHTWARD to 232px carrying the lift shadow. */
 export const ExpandedLeft: Story = {
     render: () => (
         <Wrap>
             <TabRail actions={actions()} side="left">
                 {rows}
+                {renamingRow()}
             </TabRail>
         </Wrap>
     ),
     play: async ({ canvasElement }) => {
-        const closeBtn = canvasElement.querySelector('[data-tab-rail-close]')
-        if (!(closeBtn instanceof HTMLElement))
-            throw new Error('close button not found')
-        closeBtn.focus()
+        const field = await waitFor(() => {
+            const el = canvasElement.querySelector('input')
+            if (!el) throw new Error('rename field not found')
+            return el
+        })
+        field.focus()
         const inner = canvasElement.querySelector(
             `.${styles['tab-rail-inner']}`,
         )

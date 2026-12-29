@@ -8,9 +8,10 @@
 // Three kinds of entry, deliberately not silently conflated:
 //   - { kind: 'slug' } — resolved against @iconify-json/ph's icons.json by build-icon-svgs.ts.
 //     142 of these, each verified present (`!!data.icons[slug]`) before this file was written.
-//   - { kind: 'custom' } — a hand-authored inline SVG body, for the two names Phosphor genuinely
-//     has no concept for but the app cannot leave blank: Regex ('.*') and WholeWord ('[W]'), both
-//     visible controls in the editor find panel. Stroked paths (never text) at Phosphor's native
+//   - { kind: 'custom' } — a hand-authored inline SVG body, for the names Phosphor genuinely
+//     has no art for but the app cannot leave blank: Regex ('.*') and WholeWord ('[W]'), both
+//     visible controls in the editor find panel, and PanelRight, the mirror of PanelLeft. Regex and
+//     WholeWord are stroked paths (never text) at Phosphor's native
 //     0-256 viewBox and 16-unit stroke so they sit at the same visual weight as their neighbours.
 //   - absent from this file entirely — see KNOWN_MISSING below (empty today). A GENUINE gap only.
 //
@@ -128,7 +129,12 @@ export const ICON_MAP: Record<string, PhosphorEntry> = {
     Palette: { kind: 'slug', slug: 'palette' },
     PanelBottom: { kind: 'slug', slug: 'square-half-bottom' },
     PanelLeft: { kind: 'slug', slug: 'sidebar-simple' },
-    PanelRight: { kind: 'slug', slug: 'sidebar-simple' },
+    // Phosphor has only the left-hand `sidebar-simple`; this is its path with the column on the right.
+    PanelRight: {
+        kind: 'custom',
+        viewBox: '0 0 256 256',
+        body: '<path fill="currentColor" d="M216 40H40a16 16 0 0 0-16 16v144a16 16 0 0 0 16 16h176a16 16 0 0 0 16-16V56a16 16 0 0 0-16-16M40 56h120v144H40Zm176 144h-40V56h40z"/>',
+    },
     Pen: { kind: 'slug', slug: 'pen' },
     Pencil: { kind: 'slug', slug: 'pencil-simple' },
     PenTool: { kind: 'slug', slug: 'pen-nib' },

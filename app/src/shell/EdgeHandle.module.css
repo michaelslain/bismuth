@@ -91,8 +91,21 @@
     transform: translate(var(--sp-4), -50%) scale(0.5);
     transform-origin: right center;
 }
+/* ALL THAT IS LEFT OF A HIDDEN PANEL: the chevron stays out without the pointer, because nothing else on
+   screen says that the panel is there to bring back. At rest it stands against the window's edge, with
+   nothing behind it and no clicks of its own, so it covers neither a table's first letter nor a fold
+   arrow; the reveal zone under it takes the press. Pointed at, it springs to its usual place. */
+.edge.reveal .pop {
+    opacity: 1;
+    visibility: visible;
+    transform: translate(calc(-1 * var(--sp-4)), -50%);
+}
+.edge.reveal.button-left .pop { transform: translate(var(--sp-4), -50%); }
+.edge.reveal:not(:hover, :focus) .chip { background: none; }
 .edge:hover .pop,
-.edge:focus .pop {
+.edge:focus .pop,
+.edge.reveal:hover .pop,
+.edge.reveal:focus .pop {
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
@@ -123,5 +136,7 @@
     .line,
     .pop,
     .edge:hover .pop,
-    .edge:focus .pop { transition: none; }
+    .edge:focus .pop,
+    .edge.reveal:hover .pop,
+    .edge.reveal:focus .pop { transition: none; }
 }

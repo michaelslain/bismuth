@@ -1,0 +1,12 @@
+/* PanelToggle.module.css: single owner PanelToggle.tsx.
+   Pushes the button to the far end of the toolbar it is the last child of. In a toolbar with more buttons
+   than its width holds it stays in view, over the ones that run out of the panel. */
+.end {
+    display: flex;
+    flex: 0 0 auto;
+    margin-inline-start: auto;
+    position: sticky;
+    right: 0;
+    background: var(--clear-stick, var(--rail));
+    backdrop-filter: var(--clear-blur, none);
+}

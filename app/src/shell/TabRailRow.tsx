@@ -6,7 +6,7 @@
 //
 // IMPORTS ITS OWN `./TabRailRow.module.css` (task 11 of ds-conformance — split out of the formerly
 // shared `TabRail.module.css`). The eight hover/focus selectors that used to span TabRail.tsx and
-// this file (`.tab-rail:hover .tab-rail-label`, `.tab-rail:focus-within .tab-rail-row.pinned
+// this file (`.tab-rail:hover .tab-rail-label`, `.tab-rail:has(input:focus) .tab-rail-row.pinned
 // .tab-pin`, …) now reach TabRail's root state through the stable, UNHASHED
 // `[data-tab-rail]`/`[data-rail-pinned]` attributes TabRail.tsx sets on itself, rather than a class
 // selector this file's module can no longer share. See TabRailRow.module.css's header.

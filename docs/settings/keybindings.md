@@ -234,7 +234,7 @@ Notes on individual actions:
 - `graph-focus-node` resets the view when no node is hovered. It is bound to both `Z` and `Shift+Z` because a bare `Z` would not match Shift+Z.
 - `graph-zoom-in` lists three alternatives for keyboards where the labelled plus needs Shift.
 - `zoom-in`, `zoom-out` and `zoom-reset` zoom the whole app window, not a note. The level is a per-machine preference, not a `.settings` value.
-- `toggle-tab-rail` pins the right tab rail open, or lets it return to expanding on hover. It is the sidebar's `Alt+S` plus Shift.
+- `toggle-tab-rail` pins the right tab rail open, or lets it return to expanding on hover. It is the sidebar's `Alt+S` plus Shift, and the button at the end of [the rail's toolbar](layout.md#show-and-hide-the-sidebar-and-the-tab-rail) does the same.
 
 ## Shared panel ids: ui-dismiss and ui-confirm
 
