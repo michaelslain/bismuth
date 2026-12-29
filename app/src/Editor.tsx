@@ -642,6 +642,7 @@ function insertTextAtSelection(target: EditorView, text: string): void {
     view.dispatch({
         changes: { from, to, insert: text },
         selection: { anchor: from + text.length },
+        userEvent: 'input.drop',
     })
 }
 

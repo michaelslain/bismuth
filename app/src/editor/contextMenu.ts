@@ -226,6 +226,7 @@ export function editorContextMenu(options: EditorMenuOptions = {}): Extension {
                             view.dispatch({
                                 changes: { from, to, insert: text },
                                 selection: { anchor: from + text.length },
+                                userEvent: 'input.paste',
                             })
                         })
                         .catch(() => {

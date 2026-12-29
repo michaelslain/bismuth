@@ -184,6 +184,9 @@ for (const [name, md, left] of [
     ['a quote', '> ```\n> [[In]]\n> ```\n> [[Out]]', '[[Out]]'],
     ['a quote that ends', '> ```\n> [[In]]\n[[Out]]', '[[Out]]'],
     ['a list item that ends', '- ```\n  [[In]]\n- [[Out]]', '[[Out]]'],
+    ['a list item over it that ends', '- a\n  ```\n  [[In]]\n- [[Out]]', '[[Out]]'],
+    ['a quote in a list item', '- > ```\n  > [[In]]\n  > ```\n  [[Out]]', '[[Out]]'],
+    ['a quoted list item that ends', '> - a\n>   ```\n>   [[In]]\n> [[Out]]', '[[Out]]'],
     ['a list in a quote', '> - ```\n>   [[In]]\n>   ```\n> [[Out]]', '[[Out]]'],
     ['a fence shown in a fence', '```\n```js\n[[In]]\n```\n[[Out]]', '[[Out]]'],
 ] as const)

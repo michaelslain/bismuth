@@ -53,18 +53,32 @@ export const continuesText = (rest: string): boolean =>
     !/^[ \t]*>/.test(rest) && !ITEM.test(rest) && !RULE.test(rest) && !INTERRUPTS.test(rest) && !MATH_FENCE.test(rest) && !opensFence(rest)
 
 // A `Text` is immutable, so one scan per document serves every caller. Callers only read the result.
-const scanned = new WeakMap<Text, ListItem[]>()
+const scanned = new WeakMap<Text, Scan>()
+
+type Scan = {
+    items: ListItem[]
+    /** The 1-based lines that are only a number and read as the end of a sentence. */
+    sentenceEnds: Set<number>
+}
 
 /** Every list item of the document, in order. Text in code, math, properties and side by side
  *  columns holds none. A line that is only a number, `2.`, is an item where it counts on in a list:
  *  anywhere else it is a sentence's last word, or a number still being typed. `bare` says so for the
- *  lines it knows, by where the delimiter is. */
-export function listItems(doc: Text, bare?: (delimAt: number) => boolean | undefined): ListItem[] {
+ *  lines it knows, by where the delimiter is. With a space after it, `2. `, it always is one. */
+export const listItems = (doc: Text, bare?: (delimAt: number) => boolean | undefined): ListItem[] =>
+    scan(doc, bare).items
+
+/** Whether line `n` (1-based) is only a number and the end of a sentence: one that is no item, or one
+ *  with a space after it, `1999. `, right under text and counting on from nothing. */
+export const endsSentence = (doc: Text, n: number): boolean => scan(doc).sentenceEnds.has(n)
+
+function scan(doc: Text, bare?: (delimAt: number) => boolean | undefined): Scan {
     const cached = bare ? undefined : scanned.get(doc)
     if (cached) return cached
     const out: ListItem[] = []
+    const sentenceEnds = new Set<number>()
     const lines = [...doc.iterLines()]
-    const skip = notLists(doc, lines)
+    const { skip, fenced } = notLists(doc, lines)
     // The open items, outermost first, and for each of them (and the document) the list that the next
     // item directly inside it would join.
     let open: ListItem[] = []
@@ -73,6 +87,8 @@ export function listItems(doc: Text, bare?: (delimAt: number) => boolean | undef
     let blank = false
     // Whether the line above is text left of the item it would continue: a sentence, not a list.
     let paragraph = false
+    // The line above, when it is text: the item it opens, or 'text' under one or outside a list.
+    let above: ListItem | 'text' | null = null
     let from = 0
     lines.forEach((text, i) => {
         const lineFrom = from
@@ -83,23 +99,28 @@ export function listItems(doc: Text, bare?: (delimAt: number) => boolean | undef
             open = []
             joins = new Map()
             quote = depth
+            above = null
         }
         const rest = text.slice(prefix.length)
-        if (!skip.has(i) && !rest.trim()) {
-            blank = true
+        if (!rest.trim()) {
+            // An empty line of code in an item is that item's.
+            if (!skip.has(i)) blank = true
             paragraph = false
+            above = null
             return
         }
         /** Whether a line that is only a number stands in a list's count, above or below it. */
         const countsAsItem = (digits: string, delim: string, indent: string): boolean => {
             const known = bare?.(lineFrom + text.length - 1)
             if (known !== undefined) return known
-            if (paragraph) return false
+            return !paragraph && countsOn(digits, delim, indent)
+        }
+        const countsOn = (digits: string, delim: string, indent: string): boolean => {
             const column = columnOf(indent)
             const holder = open.findLast(it => column >= Math.min(it.contentColumn, it.column + 2))
             const list = joins.get(holder ?? null)
-            const above = list?.kind === delim ? list.items[list.items.length - 1] : undefined
-            if (above?.number === Number(digits) - 1) return true
+            const last = list?.kind === delim ? list.items[list.items.length - 1] : undefined
+            if (last?.number === Number(digits) - 1 && !sentenceEnds.has(last.line)) return true
             for (let n = i + 1; n < lines.length; n++) {
                 const below = lines[n]!
                 const marks = quoteMarks(below)
@@ -109,21 +130,32 @@ export function listItems(doc: Text, bare?: (delimAt: number) => boolean | undef
                 if (quoteDepth(marks) !== quote || at < column) return false
                 if (at > column) continue
                 const next = ITEM.exec(line)
-                // Two bare numbers do not vouch for each other: `1998.`, `1999.`.
-                return next?.[4] === delim && !!next[5] && Number(next[3]) === Number(digits) + 1
+                // Two numbers alone do not vouch for each other: `1998.`, `1999.`.
+                return next?.[4] === delim && !!next[6] && Number(next[3]) === Number(digits) + 1
             }
             return false
         }
         const read = skip.has(i) || RULE.test(rest) ? null : ITEM.exec(rest)
-        const m = read && read[3] && !read[5] && !read[6] && !countsAsItem(read[3], read[4]!, read[1]!) ? null : read
+        /** Whether a number alone with a space after it, `1999. `, goes on with the text above it. */
+        const goesOn = (digits: string, delim: string, indent: string): boolean => {
+            if (Number(digits) === 1 || !above) return false
+            if (above !== 'text' && columnOf(indent) < above.contentColumn) return false
+            return !countsOn(digits, delim, indent)
+        }
+        const alone = read?.[3] && !read[6] ? read : null
+        const args = alone && ([alone[3]!, alone[4]!, alone[1]!] as const)
+        const ends = !!args && (alone[5] ? goesOn(...args) : !countsAsItem(...args))
+        if (ends) sentenceEnds.add(i + 1)
+        const m = ends && !alone![5] ? null : read
         if (!m) {
+            above = !skip.has(i) && (ends || continuesText(rest)) ? 'text' : null
             const inside = open[open.length - 1]
             paragraph =
                 !skip.has(i) && !INTERRUPTS.test(rest) && !RULE.test(rest) &&
                 !(inside && columnOf(/^[ \t]*/.exec(rest)![0]) >= inside.contentColumn)
-            // Text right under an item continues it. Anything else closes what it stands left of, and
-            // the list it stands beside.
-            if (blank || skip.has(i) || INTERRUPTS.test(rest) || RULE.test(rest)) {
+            // Text right under an item continues it, and under its code it does not. Anything else
+            // closes what it stands left of, and the list it stands beside.
+            if (blank || skip.has(i) || fenced.has(i - 1) || INTERRUPTS.test(rest) || RULE.test(rest)) {
                 const column = columnOf(/^[ \t]*/.exec(rest)![0])
                 while (open.length && column < open[open.length - 1]!.contentColumn) open.pop()
                 joins.delete(open[open.length - 1] ?? null)
@@ -165,14 +197,17 @@ export function listItems(doc: Text, bare?: (delimAt: number) => boolean | undef
         open.push(item)
         blank = false
         paragraph = false
+        above = ends ? 'text' : item
     })
-    if (!bare) scanned.set(doc, out)
-    return out
+    const result = { items: out, sentenceEnds }
+    if (!bare) scanned.set(doc, result)
+    return result
 }
 
-/** The 0-based lines that hold no list whatever they look like. */
-function notLists(doc: Text, lines: string[]): Set<number> {
+/** The 0-based lines that hold no list whatever they look like, and those of them that are fenced code. */
+function notLists(doc: Text, lines: string[]): { skip: Set<number>; fenced: Set<number> } {
     const skip = new Set<number>()
+    const fenced = new Set<number>()
     const add = (first: number, last: number) => {
         for (let n = first; n <= last; n++) skip.add(n)
     }
@@ -203,6 +238,7 @@ function notLists(doc: Text, lines: string[]): Set<number> {
         if (line) {
             code = line !== 'close'
             add(own, i)
+            fenced.add(i)
         } else if (MATH_FENCE.test(body)) {
             // Only a closed pair is a block (mathBlock.ts).
             let end = i + 1
@@ -214,5 +250,5 @@ function notLists(doc: Text, lines: string[]): Set<number> {
             }
         }
     })
-    return skip
+    return { skip, fenced }
 }

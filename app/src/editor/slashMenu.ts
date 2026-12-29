@@ -4,6 +4,7 @@
 // browser — mirroring wikilink.ts / tag.ts. The CodeMirror wiring lives in slashComplete.ts.
 
 import { writeColumns } from '../../../core/src/noteColumns'
+import { fenceReader, opensFence, type FenceLine } from './fences'
 
 /** One insertable thing offered by the `/` menu. `snippet` is the literal text to insert,
  *  with a single `$0` marking where the caret lands (see parseSnippet); `keywords` widen
@@ -58,16 +59,23 @@ export function parseSnippet(raw: string): { text: string; caret: number } {
     return { text: raw.slice(0, i) + raw.slice(i + 2), caret: i }
 }
 
-/** Are we inside a fenced code block at line `index`? Counts fence lines strictly ABOVE the
- *  current one — an odd count means we're in a block, so the slash menu (which inserts
- *  markdown) should stay quiet. Covers both ``` and ~~~ fences (CommonMark allows either,
- *  and `stripCode` in core treats them alike), plus ```query fences; indented fences too. */
+/** Whether line `index` is in a fenced code block, where the slash menu (which inserts markdown)
+ *  stays quiet. A ```query fence counts too. */
 export function inCodeFence(lines: string[], index: number): boolean {
-    let inBlock = false
-    for (let i = 0; i < index; i++) {
-        if (/^\s*(?:```|~~~)/.test(lines[i])) inBlock = !inBlock
-    }
-    return inBlock
+    const read = fenceReader()
+    let kind: FenceLine = null
+    for (const line of lines.slice(0, index + 1)) kind = read(line)
+    return kind === 'body' || kind === 'close'
+}
+
+/** A fenced snippet put after `before` on its line, where that is only a list item's marker or
+ *  indentation: the lines under it stand under it, as the item ends its code otherwise. */
+export function underItem(snippet: { text: string; caret: number }, before: string): { text: string; caret: number } {
+    const lead = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*/.exec(before)![0]
+    if (!lead || lead !== before || !opensFence(snippet.text.split('\n')[0]!)) return snippet
+    const pad = '\n' + lead.replace(/[^\t]/g, ' ')
+    const upTo = snippet.text.slice(0, snippet.caret)
+    return { text: snippet.text.replaceAll('\n', pad), caret: upTo.replaceAll('\n', pad).length }
 }
 
 // Is `needle` a subsequence of `hay` (chars in order, gaps allowed)? Both lowercased by the

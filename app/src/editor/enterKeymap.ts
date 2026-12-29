@@ -1,7 +1,8 @@
 // app/src/editor/enterKeymap.ts
 // Enter handling for the note editor: `enterLine` runs the first of these that applies.
 //   0. closeMathBlock (mathBlockTyping.ts) — after an opening `$$`, adds its closing `$$`, then
-//      continueItemCode — in code that opened on a list marker's line, keeps under the item.
+//      continueItemCode — in the code of a list item, keeps under the item, then
+//      keepSentenceNumber — under a sentence that ends in `1999.`, keeps the number.
 //   1. continueMarkupOutsideMath — continues list/blockquote markup, but ONLY when the
 //      caret is actually inside a list/blockquote (it returns false otherwise). The next
 //      bullet always opens on the very next line: see `continueMarkupTight`.
@@ -18,7 +19,7 @@
 // list. This keymap must precede `defaultKeymap` so its Enter wins.
 //
 // It also carries Backspace → `deleteMarkupBackward` (deletes a list marker) and `listNumbers`, which
-// keeps a numbered list counting on after any edit. Every editor
+// keeps a numbered list counting on after any edit, and `itemCodePaste`. Every editor
 // that mounts it builds `markdown({ addKeymap: false })`: markdown()'s own keymap binds the
 // stock Enter at the same Prec.high, and sitting earlier in the extension tree it would win
 // and the bindings below would never run.
@@ -37,9 +38,10 @@ import {
     type Extension,
 } from '@codemirror/state'
 import { isInMathBlock } from './mathBlock'
-import { listItems } from './listItems'
+import { endsSentence, listItems } from './listItems'
+import { itemCodePaste } from './itemCodePaste'
 import { listNumbers } from './listNumbers'
-import { columnOf, fenceAt } from './fences'
+import { fenceAt } from './fences'
 import { closeMathBlock, stepOntoMathCloser } from './mathBlockTyping'
 
 // An ordered-list line: indent, number, delimiter (`.` or `)`), gap, content.
@@ -202,18 +204,37 @@ const continueMarkupTight: StateCommand = ({ state, dispatch }) =>
         },
     })
 
-/** Enter in code that opened on a list marker's line: the new line stays under the item's text, since
+/** Enter in code that belongs to a list item: the new line stays under the item's text, since
  *  one left of it would end the item and the code with it. */
 export const continueItemCode: StateCommand = ({ state, dispatch }) => {
     const { main, ranges } = state.selection
     if (ranges.length !== 1 || !main.empty) return false
     const line = state.doc.lineAt(main.head)
     const fence = fenceAt(state.doc, line.number)
-    if (!fence?.marks || line.number === fence.close) return false
-    const lead = line.number === fence.open ? fence.marks : /^[ \t]*/.exec(line.text)![0]
+    if (!fence?.column || line.number === fence.close) return false
+    const lead = (line.number === fence.open && fence.marks) || /^[ \t]*/.exec(line.text)![0]
     if (main.head < line.from + lead.length) return false
-    const own = line.number !== fence.open && line.text.trim()
-    const insert = state.lineBreak + (own ? lead : ' '.repeat(columnOf(fence.marks)))
+    const own = lead !== fence.marks && line.text.trim()
+    const insert = state.lineBreak + (own ? lead : ' '.repeat(fence.column))
+    dispatch(
+        state.update({
+            changes: { from: main.head, insert },
+            selection: EditorSelection.cursor(main.head + insert.length),
+            scrollIntoView: true,
+            userEvent: 'input',
+        }),
+    )
+    return true
+}
+
+/** Enter after a number that ends a sentence, `1999.` alone on its line: CodeMirror takes it for an
+ *  empty item and would delete it. The new line starts where this one does. */
+export const keepSentenceNumber: StateCommand = ({ state, dispatch }) => {
+    const { main, ranges } = state.selection
+    if (ranges.length !== 1 || !main.empty) return false
+    const line = state.doc.lineAt(main.head)
+    if (!endsSentence(state.doc, line.number) || line.text.slice(main.head - line.from).trim()) return false
+    const insert = state.lineBreak + /^[ \t>]*/.exec(line.text)![0]
     dispatch(
         state.update({
             changes: { from: main.head, insert },
@@ -229,12 +250,14 @@ export const continueItemCode: StateCommand = ({ state, dispatch }) => {
 export const enterLine: Command = view =>
     closeMathBlock(view) ||
     continueItemCode(view) ||
+    keepSentenceNumber(view) ||
     continueMarkupOutsideMath(view) ||
     continueOrderedList(view) ||
     insertNewline(view)
 
 export const enterKeymap: Extension = [
     listNumbers,
+    itemCodePaste,
     Prec.high(stepOntoMathCloser),
     Prec.high(
         keymap.of([

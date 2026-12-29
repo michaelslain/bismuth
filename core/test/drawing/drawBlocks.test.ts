@@ -5,6 +5,7 @@ import {
     writeDrawBlock,
     insertDrawBlock,
 } from '../../src/drawing/drawBlocks'
+import { scanNoteInk } from '../../src/drawing/noteInk'
 import { encodeStrokes } from '../../src/drawing/inkCodec'
 import type { Stroke } from '../../src/drawing/model'
 
@@ -198,6 +199,70 @@ describe('writeDrawBlock', () => {
         const next: Stroke[] = [{ t: 'pen', c: 'fg', w: 9, pts: [7, 8, 200, 9, 10, 200] }]
         const out = writeDrawBlock(indented, b, next)
         expect(out).toBe(`- item\n\t\`\`\`draw\n\t${encodeStrokes(next)}\n\t\`\`\`\n`)
+    })
+})
+
+describe('a draw fence in a list item', () => {
+    const F = '```'
+    test('one the item ends has no lines of the note in it', () => {
+        expect(scanDrawBlocks(`- a\n  ${F}draw\n- b\nmore\n${F}js\nx\n${F}\nend`)).toEqual([])
+        expect(scanDrawBlocks(`- a\n  ${F}draw\n  ${payload}\n- b\nmore\n${F}\nx\n${F}\nend`)).toMatchObject([{ fromLine: 2, toLine: 3 }])
+        expect(scanDrawBlocks(`- a\n  ${F}draw\n- b\n\nOne.\n${F}draw\n${payload}\n${F}`).map(b => b.fromLine)).toEqual([6])
+    })
+
+    test('ink left of the item is still read, and goes in under it when written', () => {
+        const text = `- a\n  ${F}draw\n${payload}\n  ${F}\n- b`
+        const [b] = scanDrawBlocks(text)
+        expect(b.strokes).toEqual(strokes)
+        expect(writeDrawBlock(text, b, strokes)).toBe(`- a\n  ${F}draw\n  ${payload}\n  ${F}\n- b`)
+    })
+
+    test('a drawing with nothing left in it is still a drawing', () => {
+        expect(scanDrawBlocks(`- a\n  ${F}draw\n${encodeStrokes([])}\n  ${F}\n- b`).length).toBe(1)
+    })
+
+    test('ink written over an empty line stands under the item', () => {
+        const text = `- a\n  ${F}draw block\n\n  ${F}\n- [ ] t`
+        expect(writeDrawBlock(text, scanDrawBlocks(text)[0], strokes)).toBe(
+            `- a\n  ${F}draw block\n  ${payload}\n  ${F}\n- [ ] t`,
+        )
+    })
+})
+
+describe('a draw fence nothing closes', () => {
+    const F = '```'
+    const write = (text: string) => writeDrawBlock(text, scanDrawBlocks(text)[0], strokes)
+    test('gets its closing line, once', () => {
+        const want = `x\n${F}draw\n${payload}\n${F}`
+        expect(write(`x\n${F}draw`)).toBe(want)
+        expect(write(`x\n${F}draw\n`)).toBe(`${want}\n`)
+        expect(write(`x\n${F}draw\n${payload}`)).toBe(want)
+        expect(write(`- a\n  ${F}draw`)).toBe(`- a\n  ${F}draw\n  ${payload}\n  ${F}`)
+    })
+    test('keeps the text it held', () => {
+        expect(write(`x\n${F}draw\nsome words\nmore`)).toBe(`x\n${F}draw\n${payload}\n${F}\nsome words\nmore`)
+        // Words of base64 letters alone read as part of the ink before them.
+        const plain = encodeStrokes([{ t: 'pen', c: '#000', w: 2, pts: [1, 2, 3, 4, 5, 6] }])
+        expect(plain).not.toEndWith('=')
+        for (const nl of ['\n', '\r\n'])
+            for (const after of ['Thanks', '\nThe rest', 'Thanks, all.\n', `\n${F}\ncode\n${F}`]) {
+                const [text, want] = [plain, `${payload}\n  ${F}`].map(p => `- a\n  ${F}draw\n  ${p}\n${after}`.replaceAll('\n', nl))
+                expect(write(text)).toBe(want)
+            }
+    })
+    test('takes nothing of the note around its column', () => {
+        const plain = encodeStrokes([{ t: 'pen', c: '#000', w: 2, pts: [1, 2, 3, 4, 5, 6] }])
+        for (const held of [plain, 'words']) {
+            const text = `<!-- columns -->\nleft\n${F}draw\n${held}\n<!-- column -->\nright\n<!-- /columns -->\n\nafter`
+            const [b] = scanNoteInk(text)
+            expect(writeDrawBlock(text, b, strokes)).toBe(
+                text.replace(`draw\n${held}`, `draw\n${payload}\n${F}${held === plain ? '' : `\n${held}`}`),
+            )
+        }
+    })
+    test('keeps the line endings of the note', () => {
+        expect(write(`x\r\n${F}draw`)).toBe(`x\r\n${F}draw\r\n${payload}\r\n${F}`)
+        expect(write(`x\r\n${F}draw\r\n${payload}`)).toBe(`x\r\n${F}draw\r\n${payload}\r\n${F}`)
     })
 })
 

@@ -1,9 +1,10 @@
 // Which lines of a note are fenced code, by CommonMark's rule: a fence opens with a run of 3+
 // backticks or tildes and closes only on a run of the same character at least as long. A shorter
-// or different run inside it is content. One that opens on a list marker's own line (`- ```js`)
-// belongs to that item: a line left of the item's text ends it too.
+// or different run inside it is content. One in a list item, on its marker's own line (`- ```js`) or
+// under its text, belongs to that item: a line left of the item's text ends it too. One four columns or
+// more right of the words around it opens nothing.
 import type { Text } from '@codemirror/state'
-import { columnOf } from '../../../core/src/codeFences'
+import { columnOf, itemColumns } from '../../../core/src/codeFences'
 
 export { columnOf }
 
@@ -15,7 +16,7 @@ const LEAD = /^[ \t]*/
 
 export type FenceLine = 'open' | 'body' | 'close' | null
 
-/** Whether `line` would open a fence, met outside one. */
+/** Whether `line` would open a fence, met outside one, when it is not too deep for that. */
 export const opensFence = (line: string): boolean => OPEN_RE.test(line)
 
 /** Takes off a line up to `column` columns of the space it starts with. */
@@ -32,25 +33,32 @@ function opening(line: string): { marks: string; run: string; info: string } | n
     return open && { marks, run: open[1]!, info: open[2]!.trim() }
 }
 
-/** A reader fed a document's lines in order, from the top. It says what each one is to a fence,
- *  null for a line outside every fence. */
-export function fenceReader(): (line: string) => FenceLine {
+/** Reads a document's lines in order. `column()` is where the text of the list item the last fence
+ *  opened in starts, 0 outside one. */
+function reader() {
     let close: RegExp | null = null
     let column = 0
-    return line => {
+    const items = itemColumns()
+    const read = (line: string): FenceLine => {
         if (close && column && line.trim() && columnOf(LEAD.exec(line)![0]) < column) close = null
         if (close) {
             if (!close.test(line)) return 'body'
             close = null
             return 'close'
         }
+        const item = items.column(line)
         const open = opening(line)
-        if (!open) return null
-        column = columnOf(open.marks)
+        if (!open || (!open.marks && columnOf(LEAD.exec(line)![0]) >= items.limit())) return null
+        column = open.marks ? columnOf(open.marks) : item
         close = new RegExp(`^\\s*${open.run[0]}{${open.run.length},}\\s*$`)
         return 'open'
     }
+    return { read, column: () => column }
 }
+
+/** A reader fed a document's lines in order, from the top. It says what each one is to a fence,
+ *  null for a line outside every fence. */
+export const fenceReader = (): ((line: string) => FenceLine) => reader().read
 
 export type Fence = {
     /** 1-based line of the opening fence. */
@@ -66,6 +74,8 @@ export type Fence = {
     info: string
     /** The list markers in front of it on its line, or ''. */
     marks: string
+    /** The column the text of the list item it is in starts at, 0 outside one. */
+    column: number
 }
 
 // A `Text` is immutable, so one scan per document serves every caller of a keystroke or a caret
@@ -80,7 +90,7 @@ export function scanFences(doc: Text): Fence[] {
     const text = doc.toString()
     // Without either run there is no fence, and most notes skip the line walk.
     if (text.includes('```') || text.includes('~~~')) {
-        const read = fenceReader()
+        const { read, column } = reader()
         let n = 0
         for (const line of doc.iterLines()) {
             n++
@@ -88,10 +98,10 @@ export function scanFences(doc: Text): Fence[] {
             const fence = fences[fences.length - 1]
             if (kind === 'open') {
                 const { marks, run, info } = opening(line)!
-                fences.push({ open: n, close: doc.lines + 1, last: n, marker: run, info, marks })
+                fences.push({ open: n, close: doc.lines + 1, last: n, marker: run, info, marks, column: column() })
             } else if (kind === 'close') fence!.close = fence!.last = n
             // The empty lines between an item and what ends it are not its code.
-            else if (kind === 'body' && (line.trim() || columnOf(line) >= columnOf(fence!.marks))) fence!.last = n
+            else if (kind === 'body' && (line.trim() || columnOf(line) >= fence!.column)) fence!.last = n
         }
     }
     scanned.set(doc, fences)

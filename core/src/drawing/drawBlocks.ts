@@ -1,6 +1,6 @@
 import { decodeStrokes, encodeStrokes } from './inkCodec'
 import type { Stroke } from './model'
-import { readFences, type Fences } from '../codeFences'
+import { columnOf, readFences, type Fences } from '../codeFences'
 
 // Locates ` ```draw ` fences in a note's markdown text, associates each with the block it
 // decorates, and reads/writes a note's ink without disturbing the rest of the document. Kept
@@ -77,10 +77,12 @@ export function scanDrawBlocks(text: string): DrawBlock[] {
     while (i < lines.length) {
         const line = stripCr(lines[i])
         const m = line.match(FENCE_MARKER_RE)
-        if (!m) {
+        const kind = m?.[2] === '```' ? drawFenceKind(m[3].trim()) : null
+        if (!kind) {
             i++
-            // Code that opens on a list marker's line is skipped whole: its closing fence opens nothing.
-            if (ITEM_FENCE_RE.test(line)) {
+            // Any other code is skipped whole: a fence-looking line inside it (a ```draw example in a
+            // wider ```` fence) is content, and its closing fence opens nothing.
+            if (m || ITEM_FENCE_RE.test(line)) {
                 fences ??= readFences(lines.map(stripCr))
                 const closer = fences.closer.get(i - 1)
                 if (closer !== undefined && closer >= 0) i = closer + 1
@@ -89,62 +91,95 @@ export function scanDrawBlocks(text: string): DrawBlock[] {
             continue
         }
 
-        const markerChar = m[2][0]
-        const markerLen = m[2].length
-        const info = m[3].trim()
-        const closeRe = new RegExp(`^\\s*${markerChar}{${markerLen},}\\s*$`)
-
         let closeIdx = -1
         for (let j = i + 1; j < lines.length; j++) {
-            if (closeRe.test(stripCr(lines[j]))) {
+            if (CLOSER.test(stripCr(lines[j]))) {
                 closeIdx = j
                 break
             }
         }
 
-        const kind =
-            markerChar === '`' && markerLen === 3 ? drawFenceKind(info) : null
+        fences ??= readFences(lines.map(stripCr))
+        let itemEnd = i + 1
+        while (fences.code[itemEnd] && !fences.closer.has(itemEnd)) itemEnd++
+        // One too deep to open anything is text, and is read as a fence that ends at once.
+        const closer = fences.closer.get(i)
+        const endsWithItem = closer === undefined || (closer === -1 && itemEnd < lines.length)
 
-        if (kind) {
-            const payloadLines = lines.slice(i + 1, closeIdx === -1 ? lines.length : closeIdx)
-            const payload = payloadLines.map(stripCr).join('\n').trim()
+        // Its list item or quote ends before anything closes it, or nothing does: then the ink is its first
+        // line alone, and what follows is the note's own. Ink at the margin is still ink.
+        const inkAt = closeIdx !== -1 && !endsWithItem ? -1 : inkLine(lines, i + 1)
+        const closes =
+            closeIdx !== -1 &&
+            (!endsWithItem ||
+                (inkAt !== -1 &&
+                    firstText(lines, inkAt + 1) === closeIdx &&
+                    columnOf(leadOf(lines[closeIdx])) >= columnOf(leadOf(line))))
+        if (endsWithItem && inkAt === -1) {
+            i = itemEnd
+            continue
+        }
+        const strokes = closes
+            ? (strokesOf(lines.slice(i + 1, closeIdx).map(stripCr).join('\n')) ?? [])
+            : inkAt === -1
+              ? []
+              : strokesOf(lines[inkAt])!
 
-            let strokes: Stroke[] = []
-            try {
-                strokes = payload ? decodeStrokes(payload) : []
-            } catch {
-                strokes = []
+        // The nearest non-blank line above, skipping blanks. A fence marker line counts: a
+        // fence sitting under a closing ``` decorates that code block.
+        let attachedToLine: number | null = null
+        if (kind === 'attached') {
+            for (let k = i - 1; k >= 0; k--) {
+                if (stripCr(lines[k]).trim() === '') continue
+                attachedToLine = k + 1
+                break
             }
-
-            // The nearest non-blank line above, skipping blanks. A fence marker line counts: a
-            // fence sitting under a closing ``` decorates that code block.
-            let attachedToLine: number | null = null
-            if (kind === 'attached') {
-                for (let k = i - 1; k >= 0; k--) {
-                    if (stripCr(lines[k]).trim() === '') continue
-                    attachedToLine = k + 1
-                    break
-                }
-            }
-
-            const toLine = closeIdx === -1 ? lines.length : closeIdx + 1
-
-            blocks.push({
-                fromLine: i + 1,
-                toLine,
-                strokes,
-                standalone: kind === 'standalone',
-                attachedToLine,
-            })
         }
 
-        // Whether or not this fence is a draw fence, its whole body is consumed here — a
-        // nested fence-looking line inside it (e.g. a ```draw example quoted inside a wider
-        // ```` fence) is content, not a real fence, and must never be scanned on its own.
-        i = closeIdx === -1 ? lines.length : closeIdx + 1
+        const runsOut = !endsWithItem || firstText(lines, inkAt + 1) === -1
+        const toLine = closes ? closeIdx + 1 : runsOut ? lines.length : inkAt + 1
+
+        blocks.push({
+            fromLine: i + 1,
+            toLine,
+            strokes,
+            standalone: kind === 'standalone',
+            attachedToLine,
+        })
+
+        // What is still the fence's code opens no other one.
+        i = closes ? toLine : endsWithItem ? Math.max(toLine, itemEnd) : lines.length
     }
 
     return blocks
+}
+
+/** A line that closes a draw fence. */
+export const CLOSER = /^\s*`{3,}\s*$/
+
+/** The spaces and tabs a line starts with. */
+const leadOf = (line: string) => /^[ \t]*/.exec(line)![0]
+
+/** The strokes `payload` holds, or null when it is not ink. */
+function strokesOf(payload: string): Stroke[] | null {
+    if (!payload.trim()) return null
+    try {
+        return decodeStrokes(payload.trim())
+    } catch {
+        return null
+    }
+}
+
+/** The 0-based first line from `from` on that is not blank, or -1. */
+const firstText = (lines: string[], from: number): number => {
+    for (let n = from; n < lines.length; n++) if (stripCr(lines[n]).trim()) return n
+    return -1
+}
+
+/** That line when it is ink, or -1. */
+const inkLine = (lines: string[], from: number): number => {
+    const n = firstText(lines, from)
+    return n !== -1 && strokesOf(stripCr(lines[n])) ? n : -1
 }
 
 export function writeDrawBlock(text: string, block: DrawBlock, strokes: Stroke[]): string {
@@ -161,12 +196,22 @@ export function writeDrawBlock(text: string, block: DrawBlock, strokes: Stroke[]
     const sample = oldPayloadLines[0] ?? lines[openIdx]
     const eol = sample.endsWith('\r') ? '\r' : ''
     const prefixMatch = stripCr(sample).match(/^(\s*)/)
-    const prefix = prefixMatch ? prefixMatch[1] : ''
+    // Left of its fence it would end the list item the fence is in.
+    const lead = leadOf(lines[openIdx])
+    const own = prefixMatch ? prefixMatch[1] : ''
+    const prefix = columnOf(own) < columnOf(lead) ? lead : own
 
     const payload = prefix + encodeStrokes(strokes) + eol
     const before = lines.slice(0, openIdx + 1)
-    const after = lines.slice(closeIdx)
-    return [...before, payload, ...after].join('\n')
+    if (closeIdx > openIdx && CLOSER.test(stripCr(lines[closeIdx])))
+        return [...before, payload, ...lines.slice(closeIdx)].join('\n')
+    // Nothing closes the fence: it gets its closing line, and everything but the ink stays under it.
+    const inkAt = inkLine(lines, openIdx + 1)
+    const held = lines.slice(inkAt === -1 ? openIdx + 1 : inkAt + 1)
+    const cr = lines.some(l => l.endsWith('\r')) ? '\r' : ''
+    before[openIdx] = stripCr(before[openIdx]) + cr
+    const close = lead + '```' + (held.length ? cr : '')
+    return [...before, prefix + encodeStrokes(strokes) + cr, close, ...held].join('\n')
 }
 
 export function insertDrawBlock(

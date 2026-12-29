@@ -92,8 +92,8 @@ const isBlank = (s: string): boolean => s.trim() === ''
 
 /** Collect the run of more-indented lines beneath line `i` (blank lines extend the
  *  region only when a deeper line follows). Returns the last region line, or `i`. A fenced block
- *  whose opening fence is deeper belongs to the region whole, whatever its body's indent, so a
- *  fold never ends partway through code. */
+ *  whose opening fence is deeper belongs to the region whole, so a fold never ends partway through
+ *  code. */
 function indentRegionEnd(
     doc: Text,
     i: number,

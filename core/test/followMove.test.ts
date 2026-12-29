@@ -102,8 +102,8 @@ describe('a link that could end up at another file', () => {
 describe('code', () => {
     for (const open of ['- ```js', '1. ```js', '> ```js', '- [ ] a\n  ```js', '```js'])
         test(`${JSON.stringify(open)} opens a block, and the links below it follow`, () => {
-            const close = open.startsWith('>') ? '> ```' : '  ```'
-            const text = `${open}\n${open.startsWith('>') ? '>' : ' '} a = "[[Alpha]]"\n${close}\nafter [[Alpha]]`
+            const under = open.startsWith('>') ? '> ' : open.startsWith('1.') ? '   ' : '  '
+            const text = `${open}\n${under}a = "[[Alpha]]"\n${under}\`\`\`\nafter [[Alpha]]`
             expect(note(text, 'Alpha.md', 'Omega.md')).toBe(text.replace('after [[Alpha]]', 'after [[Omega]]'))
         })
     test('an empty block and backticks in one line end where they end', () => {

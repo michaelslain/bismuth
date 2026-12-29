@@ -107,7 +107,7 @@ The keybindings `toggle-draw-mode`, `exit-draw-mode`, `ink-undo` and `ink-redo` 
 
 ### The fence format
 
-`drawFenceKind(info)` in `drawBlocks.ts` maps the normalized info string to `attached` (`draw`), `standalone` (`draw block`) or `null`. `scanDrawBlocks(text)` follows CommonMark fence rules: a fence opens with a run of backticks or tildes and closes only on the same character with a run at least as long. Only a three-backtick run can open a draw fence, and a fence's whole body is consumed in one step so a nested fence-looking line is content. Each result carries the fence's line range, its decoded strokes, `standalone`, and for an attached fence `attachedToLine`, the nearest non-blank line above it.
+`drawFenceKind(info)` in `drawBlocks.ts` maps the normalized info string to `attached` (`draw`), `standalone` (`draw block`) or `null`. `scanDrawBlocks(text)` follows CommonMark fence rules: a fence opens with a run of backticks or tildes and closes only on the same character with a run at least as long. Only a three-backtick run can open a draw fence, and a fence's whole body is consumed in one step so a nested fence-looking line is content. A fence that nothing closes, or that its list item ends first, holds its first line as ink; `writeDrawBlock` gives it a closing line and keeps every other line under it. Each result carries the fence's line range, its decoded strokes, `standalone`, and for an attached fence `attachedToLine`, the nearest non-blank line above it.
 
 The payload is `[version byte][deflated JSON header][deflated point stream]`, base64-encoded. Points are delta-coded per stroke as zigzag varints. A payload that fails to decode reads as no strokes.
 

@@ -122,6 +122,20 @@ describe('insertViaQueryBuilder', () => {
         view.destroy()
     })
 
+    test('in a list item the block goes in under the item', () => {
+        const view = mountView('- /query\nafter')
+        let bridge!: QueryBuilderBridge
+        insertViaQueryBuilder(view, 2, 8, b => {
+            bridge = b
+        })
+        bridge.onConfirm('of: notes')
+        const lines = view.state.doc.toString().split('\n')
+        expect(lines[0]).toStartWith('- ```')
+        expect(lines.slice(1, lines.indexOf('after')).filter(l => l && !l.startsWith('  '))).toEqual([])
+        expect(lines).toContain('  of: notes')
+        view.destroy()
+    })
+
     test('cancel (onClose) inserts nothing and tears the update listener down', () => {
         const view = mountView('/query')
         const before = view.state.facet(EditorView.updateListener).length

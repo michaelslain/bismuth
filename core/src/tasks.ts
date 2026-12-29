@@ -12,6 +12,7 @@ import {
     reorderTaskBlocks,
     isResolvedStatus,
     collectBlock,
+    endWithCode,
     statusFromChar,
     statusToChar,
 } from './taskReorder'
@@ -59,7 +60,7 @@ export {
 
 /**
  * Permanently remove every resolved (done/cancelled) task item — head line plus its
- * indented children — from the content. Returns the rewritten content and the number of
+ * indented children and its code — from the content. Returns the rewritten content and the number of
  * task items removed; a checkbox inside a fenced code block is left alone. Pure; git keeps the history. Backs the "Archive tasks" commands.
  */
 export function archiveResolvedTasks(content: string): {
@@ -83,7 +84,9 @@ export function archiveResolvedTasks(content: string): {
             if (isResolvedStatus(it.status)) removed++
             else out.push(...it.lines)
         }
-        i = end
+        // The code an archived task holds under a blank line goes with it.
+        const last = items[items.length - 1]
+        i = isResolvedStatus(last.status) ? endWithCode(lines, end - last.lines.length, end, fences) : end
     }
     return { content: out.join(eol), removed }
 }

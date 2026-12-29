@@ -204,7 +204,7 @@ describe('scanFoldables — fenced code is code, not structure', () => {
 
     test('a fence nested under a bullet folds with it whole', () => {
         const t = doc(
-            ['- step', '    ```sh', '# at the margin', '    ```', 'after'].join(
+            ['- step', '    ```sh', '  # left of the fence', '    ```', 'after'].join(
                 '\n',
             ),
         )

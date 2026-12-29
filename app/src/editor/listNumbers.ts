@@ -3,10 +3,10 @@
 // Keeps a numbered list counting on after an edit. The new numbers join the edit's own transaction,
 // so one undo takes both back.
 import {
+    ChangeSet,
     EditorState,
     MapMode,
     Transaction,
-    type ChangeSet,
     type ChangeSpec,
     type Extension,
     type Text,
@@ -59,8 +59,24 @@ function itemsOf(before: Text, after: Text, changes: ChangeSet, kind: EditKind) 
 /** What the edit does to the numbers of the lists it changes, against the document after it. A list
  *  none of whose items came, went or moved is left as it is. */
 export function renumbered(before: Text, after: Text, changes: ChangeSet, kind: EditKind): ChangeSpec[] {
+    let moved = ChangeSet.empty(after.length)
+    let doc = after
+    // Text that moves in with its item belongs to it again, so the items below it are in the same list
+    // again: they are counted once it has. Each round moves in the next list that grows a digit.
+    for (let round = 0; ; round++) {
+        const { numbers, deeper } = count(before, doc, changes.compose(moved), kind)
+        const more = deeper.length > 0 && round < 9
+        const next = ChangeSet.of(more ? deeper : [...numbers, ...deeper], doc.length)
+        moved = moved.compose(next)
+        if (!more) return moved.empty ? [] : [moved]
+        doc = next.apply(doc)
+    }
+}
+
+/** The numbers to write, and the spaces that keep what is nested in an item nested. */
+function count(before: Text, after: Text, changes: ChangeSet, kind: EditKind): { numbers: ChangeSpec[]; deeper: ChangeSpec[] } {
     const { olds, items } = itemsOf(before, after, changes, kind)
-    if (!items.some(it => it.number !== null)) return []
+    if (!items.some(it => it.number !== null)) return { numbers: [], deeper: [] }
 
     // An item is the same one after the edit when its marker's last character is still there.
     const byDelim = new Map(items.map(it => [it.delimAt, it]))
@@ -235,8 +251,7 @@ export function renumbered(before: Text, after: Text, changes: ChangeSet, kind: 
             } else write(it, previous + 1, !old)
         }
     }
-    for (const [from, spaces] of deeper) out.push({ from, insert: ' '.repeat(spaces) })
-    return out
+    return { numbers: out, deeper: [...deeper].map(([from, spaces]) => ({ from, insert: ' '.repeat(spaces) })) }
 }
 
 /** The part of a line that decides what list it belongs to: for an item everything up to its text. */

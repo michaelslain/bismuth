@@ -15,25 +15,108 @@ export function columnOf(text: string, tab = 4, start = 0): number {
     return col
 }
 
+const LEAD = /^[ \t]*/
+const LIST_MARK = /^[ \t]*(?:[-*+]|\d{1,9}[.)])(?=[ \t])/
+/** `* * *` and `- - -` are rules, not items. */
+const RULE = /^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/
+
+/** A task's checkbox, which its words come after. */
+const BOX = /^\[.\][ \t]+/
+
+export type ItemColumns = {
+    /** The column the text of the innermost list item `line` is in starts at, 0 outside every item. */
+    column: (line: string) => number
+    /** The column from which on a fence on that line opens nothing: four right of where the words
+     *  around it start, a task's after its checkbox. Such a line is text, or code by its indent. */
+    limit: () => number
+}
+
+/** A reader fed the lines of a note outside code, in order. A line right of its item's text stays in
+ *  the item, also under a blank line, and one left of it ends the item. */
+export function itemColumns(): ItemColumns {
+    // The open items, outermost first, and where the words of each start.
+    const open: number[] = []
+    const words: number[] = []
+    const column = (line: string): number => {
+        let first = 0
+        while (line[first] === ' ' || line[first] === '\t') first++
+        const blank = first === line.length || !line.trim()
+        if (!blank && open.length) {
+            const width = columnOf(line.slice(0, first))
+            while (open.length && width < open.at(-1)!) {
+                open.pop()
+                words.pop()
+            }
+        }
+        // Most lines hold no marker, and every reader of a note runs this on each of them.
+        if (blank || !/[-*+\d]/.test(line[first]!) || RULE.test(line)) return open.at(-1) ?? 0
+        // `- 1. text` opens two.
+        for (let at = 0; ; ) {
+            const mark = LIST_MARK.exec(line.slice(at))
+            if (!mark) return open.at(-1) ?? 0
+            at += mark[0].length
+            const marked = columnOf(line.slice(0, at))
+            const text = at + LEAD.exec(line.slice(at))![0].length
+            const column = columnOf(line.slice(0, text))
+            // An empty item, or one whose text is indented code, starts right after its marker.
+            const own = text === line.length || column - marked > 4 ? marked + 1 : column
+            open.push(own)
+            words.push(own + (BOX.exec(line.slice(text))?.[0].length ?? 0))
+        }
+    }
+    return { column, limit: () => (words.at(-1) ?? 0) + 4 }
+}
+
+/** How many `>` marks a line starts with. */
+export function quotesOf(line: string): number {
+    let quotes = 0
+    for (const ch of line) {
+        if (ch === '>') quotes++
+        else if (ch !== ' ' && ch !== '\t') break
+    }
+    return quotes
+}
+
+/** `itemColumns` for a whole note: a line in a quote is read among that quote's own lines, without its
+ *  `>` marks. */
+export function noteItemColumns(): ItemColumns {
+    const items = itemColumns()
+    let quoted = itemColumns()
+    let depth = 0
+    const column = (line: string): number => {
+        const own = items.column(line)
+        const quotes = quotesOf(line)
+        if (quotes !== depth) {
+            quoted = itemColumns()
+            depth = quotes
+        }
+        return quotes ? quoted.column(unquote(line, quotes)!) : own
+    }
+    return { column, limit: () => (depth ? quoted : items).limit() }
+}
+
 type Open = {
     fence: string
     /** How many `>` markers the opener sat inside: each line of the fence carries them. */
     quotes: number
-    /** Column the list item's text starts at, when the fence opened after a list marker: a
-     *  written line indented less ends the item and the fence with it. 0 outside a list item. */
+    /** Column the text of the list item it is in starts at: a written line indented less ends the
+     *  item and the fence with it. */
     indent: number
 }
 
-function opener(line: string): Open | null {
+/** The fence `line` opens. `item` and `limit` are what `noteItemColumns` says of the line. */
+function opener(line: string, item: number, limit: number): Open | null {
     const m = OPENER.exec(line)
     if (!m) return null
     // A backtick run followed by another backtick on the line is inline code, not a fence.
     if (m[2][0] === '`' && m[3].includes('`')) return null
     const prefix = m[1]
-    const quotes = (prefix.match(/>/g) ?? []).length
-    const afterQuotes = prefix.replace(/^(?:[ \t]*>)*/, '')
+    const quotes = quotesOf(prefix)
+    const afterQuotes = unquote(prefix, quotes)!
     const inList = /[-*+.)][ \t]+$/.test(afterQuotes)
-    return { fence: m[2], quotes, indent: inList ? columnOf(afterQuotes) : 0 }
+    const at = columnOf(afterQuotes)
+    if (!inList && at >= limit) return null
+    return { fence: m[2], quotes, indent: inList ? at : item }
 }
 
 /** The line with `n` quote markers taken off, or null when it has fewer: the quote ended. */
@@ -56,18 +139,16 @@ export type Fences = {
     closer: Map<number, number>
 }
 
-const LIST_ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+/
-
 /** Every fenced code block in a note. An unclosed fence runs to the end of its list item or
  *  quote, or to the end of the note. A fence indented under a list item's text belongs to the
- *  item, as a fence written after its marker does. */
+ *  item, as a fence written after its marker does. One four columns or more right of the words around
+ *  it opens nothing. */
 export function readFences(lines: string[]): Fences {
     const code: boolean[] = []
     const closer = new Map<number, number>()
     let open: Open | null = null
     let openAt = -1
-    // The text column of the list item the lines are in, 0 outside one.
-    let item = 0
+    const items = noteItemColumns()
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i]
         if (open) {
@@ -87,12 +168,8 @@ export function readFences(lines: string[]): Fences {
             closer.set(openAt, -1)
             open = null
         }
-        const width = /^[ \t]*/.exec(line)![0].length
-        const marker = LIST_ITEM.exec(line)
-        if (marker) item = marker[0].length
-        else if (line.trim() !== '' && width < item) item = 0
-        open = opener(line)
-        if (open && open.indent === 0 && open.quotes === 0 && item > 0 && width >= item) open.indent = item
+        const item = items.column(line)
+        open = opener(line, item, items.limit())
         if (open) openAt = i
         code.push(open !== null)
     }

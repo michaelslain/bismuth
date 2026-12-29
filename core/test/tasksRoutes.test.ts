@@ -35,7 +35,7 @@ test('/tasks/move appends the block to the destination and removes it from the s
 })
 
 test('/tasks/move and /tasks/delete take a child code block whole', async () => {
-    const task = '- [ ] a\n\t```\n\tx\n\nunindented\n\t```\n'
+    const task = '- [ ] a\n\t```\n\tx\n\n  - [ ] less indented\n\t```\n'
     const vault = makeVault({ 'a.md': `${task}- [ ] b\n`, 'b.md': '', 'c.md': `${task}- [ ] b\n` })
     await post(vault, '/tasks/move', { path: 'a.md', line: 0, to: 'b' })
     expect(await readNote(vault, 'a.md')).toBe('- [ ] b\n')

@@ -4,7 +4,7 @@
 // This module imports nothing with runtime IO: a type from tasks.ts (erased at build) and the
 // import-free codeFences.ts.
 import type { TaskStatus } from './tasks'
-import { readFences, type Fences } from './codeFences'
+import { columnOf, readFences, type Fences } from './codeFences'
 
 // `- `, `* `, or `+ ` bullet, then `[<one char>]`, then a space and the body. Mirrors
 // tasks.ts's TASK_LINE — kept local here so this module stays IO-free (no tasks.ts runtime).
@@ -110,6 +110,27 @@ export function collectBlock(
         }
     }
     return { items, end: i }
+}
+
+const ITEM_MARK = /^(?:[ \t]*>)*[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)/
+
+/** Where the item at `lines[start]`, whose own lines end at `end`, ends when it goes: after the last
+ *  code block it holds under a blank line, and the text right under that, else at `end`. Left behind, that code would read as code
+ *  of something else, or as text, and could take in the tasks under it. A list item after the blank
+ *  line stays, and so does the code in it. */
+export function endWithCode(lines: string[], start: number, end: number, fences: Fences = readFences(lines)): number {
+    const mark = ITEM_MARK.exec(lines[start])
+    if (!mark || fences.code[start]) return end
+    const column = columnOf(mark[0])
+    let last = end
+    for (let i = end; i < lines.length; i++) {
+        if (!lines[i].trim()) continue
+        const outside = !fences.code[i] || fences.closer.has(i)
+        if (columnOf(/^[ \t]*/.exec(lines[i])![0]) < column) break
+        if (outside && ITEM_MARK.test(lines[i])) break
+        if (!outside || fences.closer.has(i) || (last > end && last === i)) last = i + 1
+    }
+    return last
 }
 
 /**

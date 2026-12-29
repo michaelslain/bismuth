@@ -363,7 +363,16 @@ describe('every editor that mounts enterKeymap turns off markdown()’s keymap',
     }
 })
 
-describe('continueItemCode (Enter in code that opened on a list marker line)', () => {
+describe('continueItemCode (Enter in the code of a list item)', () => {
+    test('code under the item text keeps its indent', () => {
+        const enter = (doc: string) => run(doc, doc.length, continueItemCode)
+        expect(enter('- a\n  ```js')).toEqual(['- a\n  ```js\n  ', 14, true])
+        expect(enter('1. a\n\n   ```\n     x')[0]).toBe('1. a\n\n   ```\n     x\n     ')
+        expect(enter('-\ta\n\t```')[0]).toBe('-\ta\n\t```\n\t')
+        expect(enter('- a\n  ```\n  x\n  ```')[2]).toBe(false)
+        expect(enter('- a\n  ```\nb')[2]).toBe(false)
+        expect(enter('a\n  ```')[2]).toBe(false)
+    })
     test('after the opening fence, the new line starts under the item text', () => {
         const doc = '10. ```js'
         expect(run(doc, doc.length, continueItemCode)).toEqual(['10. ```js\n    ', 14, true])

@@ -187,9 +187,11 @@ Scripts edit task lines through the HTTP task routes, which rewrite only the tar
 | Route | Effect |
 |---|---|
 | `POST /tasks/update` | sets or clears the description, `due`, `scheduled`, `start` and priority; `done`, `created`, `cancelled`, `[every ...]` and tags are kept |
-| `POST /tasks/delete` | removes the task and its deeper-indented lines |
+| `POST /tasks/delete` | removes the task, its deeper-indented lines and its code blocks |
 | `POST /tasks/move` | appends the task, unchanged, to another note, then removes it from the source; a failed move leaves it in the source |
 | `POST /tasks/create` | appends `- [ ] <text>` to a note, creating the note if it does not exist |
+
+Deleting, moving or archiving a task takes the code blocks under its text along, also after a blank line, with the text between and right under them. A sub-task after a blank line stays, and so does the code under it.
 
 Request and response shapes are in the [HTTP API reference](../api/http-reference.md).
 
@@ -199,7 +201,7 @@ Completed tasks sink, fold and can be archived, per block. A block is a run of c
 
 - **Sink.** Checking a task moves resolved items below the open ones in the same block, keeping the relative order of each group. A resolved parent moves with its children.
 - **Fold.** In the editor's live preview, a block that has both open and resolved items shows a `▾ N completed` toggle above the trailing run of resolved items. Collapsing hides that run as `▸ N completed`. The run never hides while the caret is inside it, and folding never changes the file.
-- **Archive.** Two commands permanently remove resolved items (and their children): "Archive completed tasks (this note)" and "Archive completed tasks (all notes)". The same is available as `bismuth task archive [<file>]`. Archiving takes a git snapshot of the vault first, from the app and the command alike; if the snapshot fails or git is not installed, nothing is removed and the message says why, with backups on or off.
+- **Archive.** Two commands permanently remove resolved items (with their children and code blocks): "Archive completed tasks (this note)" and "Archive completed tasks (all notes)". The same is available as `bismuth task archive [<file>]`. Archiving takes a git snapshot of the vault first, from the app and the command alike; if the snapshot fails or git is not installed, nothing is removed and the message says why, with backups on or off.
 
 ```markdown
 - [ ] a                          - [ ] a

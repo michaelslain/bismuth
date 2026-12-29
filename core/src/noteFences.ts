@@ -1,6 +1,7 @@
 // core/src/noteFences.ts
 // The code of a note as a page draws it: fences, also behind a list's or a quote's mark, and code spans. Every
 // reader of links, embeds and tags goes by it (`stripCode` in wikilinks.ts). Pure.
+import { columnOf, noteItemColumns, quotesOf } from './codeFences'
 
 /** A fenced block: its info string, where the text inside starts and ends, and where the whole block does. */
 export type Fence = { info: string; start: number; end: number; from: number; to: number }
@@ -8,13 +9,11 @@ export type Fence = { info: string; start: number; end: number; from: number; to
 const MARK = /[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))/y
 const OPEN = /[ \t]*(`{3,}(?!.*`)|~{3,})(.*)/y
 
-const widthOf = (space: string) => space.replace(/\t/g, '    ').length
-
-/** Where the text of `line` starts behind `quotes` quote marks; -1 when it has fewer. */
+/** Where the text of `line` starts behind `quotes` quote marks and the space after them; -1 when it has fewer. */
 function behindQuotes(line: string, quotes: number): number {
     let at = 0
     for (let i = 0; i < quotes; i++) {
-        const mark = /[ \t]*>/y
+        const mark = /[ \t]*>[ \t]?/y
         mark.lastIndex = at
         if (!mark.test(line)) return -1
         at = mark.lastIndex
@@ -22,33 +21,37 @@ function behindQuotes(line: string, quotes: number): number {
     return at
 }
 
-type Opened = { marks: string; info: string; quotes: number; item: number }
+type Opened = { marks: string; info: string; quotes: number; item: number; at: number }
 
-/** The fence that `line` opens, alone or right behind a list's or a quote's marks. `item` is how far in the list item
- *  around it stands, -1 without one. */
+/** The fence that `line` opens, alone or right behind a list's or a quote's marks. `item` is the column the text of
+ *  the list item whose mark is on the line starts at, 0 without one, and `at` the one the fence does. */
 function opening(line: string): Opened | null {
     let at = 0
     let quotes = 0
     let quoteEnd = 0
-    let item = -1
+    let inItem = false
     for (;;) {
         MARK.lastIndex = at
         const mark = MARK.exec(line)
         if (!mark) break
-        const start = at
         at = MARK.lastIndex
-        if (mark[0].endsWith('>')) [quotes, quoteEnd, item] = [quotes + 1, at, -1]
-        else if (item === -1) item = widthOf(line.slice(quoteEnd, start) + mark[0].match(/^[ \t]*/)![0])
+        if (mark[0].endsWith('>')) [quotes, quoteEnd, inItem] = [quotes + 1, at, false]
+        else inItem = true
     }
     OPEN.lastIndex = at
     const open = OPEN.exec(line)
-    return open && { marks: open[1]!, info: open[2]!, quotes, item }
+    if (!open) return null
+    // The space after a quote's mark belongs to the mark, as `behindQuotes` reads it.
+    if (quotes && /[ \t]/.test(line[quoteEnd]!)) quoteEnd++
+    const text = line.slice(quoteEnd, line.indexOf(open[1]!, at))
+    return { marks: open[1]!, info: open[2]!, quotes, item: inItem ? columnOf(text) : 0, at: columnOf(text) }
 }
 
 /** The fenced blocks of `md`. One ends at its closing line, where its quote or list item ends, or with the text. */
 export function fencesOf(md: string): Fence[] {
     const out: Fence[] = []
     if (!md.includes('```') && !md.includes('~~~')) return out
+    const items = noteItemColumns()
     let open: (Opened & { from: number; start: number }) | null = null
     const close = (end: number, to: number) => {
         if (open) out.push({ info: open.info, start: Math.min(open.start, md.length), end: Math.max(open.start, end), from: open.from, to })
@@ -62,7 +65,7 @@ export function fencesOf(md: string): Fence[] {
             const text = behindQuotes(line, open.quotes)
             const rest = text === -1 ? '' : line.slice(text)
             const space = rest.match(/^[ \t]*/)![0]
-            const isOut = text === -1 || (open.item !== -1 && rest.trim() !== '' && widthOf(space) <= open.item)
+            const isOut = text === -1 || (open.item > 0 && rest.trim() !== '' && columnOf(space) < open.item)
             if (isOut) close(at - 1, at - 1)
             else {
                 const marks = rest.trim()
@@ -74,8 +77,14 @@ export function fencesOf(md: string): Fence[] {
             }
         }
         if (!open) {
+            const column = items.column(line)
             const found = opening(line)
-            if (found) open = { ...found, from: at, start: to + 1 }
+            // A quote inside the item (`- > `) ends the code by itself.
+            const around = found?.quotes === quotesOf(line)
+            const item = found?.item || (around ? column : 0)
+            // Four columns or more right of the words around it, it opens nothing.
+            const deep = !!found && !found.item && found.at >= (around ? items.limit() : 4)
+            if (found && !deep) open = { ...found, item, from: at, start: to + 1 }
         }
         at = to + 1
     }

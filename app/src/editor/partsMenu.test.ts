@@ -37,6 +37,9 @@ test('a formula is not cut, and an unclosed code block does not swallow the part
     expect(add('$$\na\n\nb\n$$\nafter', 3)[0]).toBe('$$\na\n\nb\n$$\n\n[]\n\nafter')
     expect(add('one\n```js\nx', 9)).toEqual(['one\n\n[]\n\n```js\nx', 1])
     expect(add('```js\nx', 7)[0]).toBe('[]\n\n```js\nx')
+    expect(add('- a\n  ```js\n  x\n\ntext', 8)[0]).toBe('- a\n  ```js\n  x\n\n[]\n\ntext')
+    expect(add('- a\n  ```js\n  x', 8)[0]).toBe('- a\n  ```js\n  x\n\n[]\n')
+    expect(add('> ```\n> x\n\ntext', 8)[0]).toBe('> ```\n> x\n\n[]\n\ntext')
 })
 
 test('text right above a block ends where the block starts', () => {

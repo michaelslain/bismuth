@@ -4,6 +4,7 @@ import {
     matchSlashPrefix,
     parseSnippet,
     inCodeFence,
+    underItem,
     filterSlashItems,
     SLASH_ITEMS,
 } from './slashMenu'
@@ -100,6 +101,22 @@ test('inCodeFence: true inside a ~~~ tilde fence', () => {
 test("inCodeFence: handles indented fences (the doc-comment's load-bearing claim)", () => {
     expect(inCodeFence(['  ```', '  code', '  ```', 'after'], 1)).toBe(true)
     expect(inCodeFence(['  ```', '  code', '  ```', 'after'], 3)).toBe(false)
+})
+
+test('inCodeFence: false under a list item whose code nothing closes', () => {
+    expect(inCodeFence(['- a', '  ```', '  /h'], 2)).toBe(true)
+    expect(inCodeFence(['- a', '  ```', '  x', '', '/h'], 4)).toBe(false)
+})
+
+test('underItem: a code block in a list item closes under its text', () => {
+    const code = { text: '```\n\n```', caret: 4 }
+    expect(underItem(code, '- ')).toEqual({ text: '```\n  \n  ```', caret: 6 })
+    expect(underItem(code, '  ').text).toBe('```\n  \n  ```')
+    expect(underItem(code, '\t10. ').text).toBe('```\n\t    \n\t    ```')
+    expect(underItem(code, '')).toBe(code)
+    expect(underItem(code, '> ')).toBe(code)
+    const table = { text: '| a |\n| - |', caret: 2 }
+    expect(underItem(table, '- ')).toBe(table)
 })
 
 // --- filterSlashItems: keyword-aware ranking ---

@@ -22,6 +22,7 @@ import {
     filterSlashItems,
     parseSnippet,
     inCodeFence,
+    underItem,
     type SlashItem,
 } from './slashMenu'
 import { extractFrontmatterBoundary } from './frontmatterUtils'
@@ -124,14 +125,17 @@ export function slashSource(
                     window.dispatchEvent(new Event('bismuth-insert-template'))
                     return
                 }
-                const snippet = parseSnippet(item.snippet)
+                const before = textBefore.slice(0, match.from)
+                const block = item.part || item.id.startsWith('columns-')
+                // Columns and parts are blocks, which a list marker in front would undo.
+                const unmarked = block && LIST_MARKER.test(before)
+                const parsed = parseSnippet(item.snippet)
+                const snippet = unmarked ? parsed : underItem(parsed, before)
                 let { text, caret } = snippet
                 let start = applyFrom
-                if (item.part || item.id.startsWith('columns-')) {
+                if (block) {
                     const { doc } = view.state
                     const line = doc.lineAt(applyTo)
-                    // Columns and parts are blocks, which a list marker in front would undo.
-                    const unmarked = LIST_MARKER.test(doc.sliceString(line.from, applyFrom))
                     const drawnPart = item.part && !item.reTrigger
                     let above = ''
                     if (unmarked) {

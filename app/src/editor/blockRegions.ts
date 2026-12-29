@@ -17,7 +17,7 @@ import { extractFrontmatterBoundary } from './frontmatterUtils'
 import { type TableBlock, groupTableBlocks } from './tableModel'
 import { scanHtmlBlocks } from './htmlPreview'
 import { scanCallouts, type CalloutHeader } from './callout'
-import { columnOf, outdented, scanFences } from './fences'
+import { outdented, scanFences } from './fences'
 import { columnsIn, outsideColumns } from './columnsDoc'
 import { BUTTON_FENCE_LANG } from '../../../core/src/buttons/buttonBlock'
 import { isDiagramLang } from './diagramInks'
@@ -178,7 +178,7 @@ export function computeBlockRegions(note: Text, inColumn = false): BlockRegions 
     // Materialize the doc once; reused for the fence/HTML fast-path checks and the frontmatter
     // boundary below (which previously did its own doc.toString()).
     const full = doc.toString()
-    for (const { open, close: j, last, marker, info: lang, marks } of scanFences(doc)) {
+    for (const { open, close: j, last, marker, info: lang, marks, column } of scanFences(doc)) {
         // ```query is owned by queryBlock.ts, ```graph by graphBlock.ts,
         // ```live-graph by liveGraphBlock.ts, ```button by buttonBlock.ts,
         // ```mermaid and ```vega-lite by diagramBlock.ts, and ```draw
@@ -207,12 +207,11 @@ export function computeBlockRegions(note: Text, inColumn = false): BlockRegions 
         // headings until the closer arrives.
         const end = Math.min(j - 1, last)
         const body = end > open ? doc.sliceString(doc.line(open + 1).from, doc.line(end).to) : ''
-        const column = columnOf(marks)
         const block: CodeBlock = {
             open,
             close: j,
             lang,
-            body: marks ? body.split('\n').map(l => outdented(l, column)).join('\n') : body,
+            body: column ? body.split('\n').map(l => outdented(l, column)).join('\n') : body,
             marks,
         }
         fenceLines.add(open)

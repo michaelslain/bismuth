@@ -473,6 +473,15 @@ describe('reinsertTaskBlock anchor', () => {
             ),
         ).toBe('top\n- p\n    - new\n- b\n- c\n')
     })
+    test('steps past no line that stood right under the block', () => {
+        const note = '- p\n- [ ] a\n\n  ```\n  x\n  ```\n  - [ ] child\n- b\n'
+        const { content, removed } = removeTaskItem(note, 1)
+        expect(content).toBe('- p\n  - [ ] child\n- b\n')
+        expect(reinsertTaskBlock(content, removed, 1, '- p', '  - [ ] child')).toBe(note)
+        expect(reinsertTaskBlock(content.replace('- p\n', '- p\n    new\n'), removed, 1, '- p', '  - [ ] child')).toBe(
+            note.replace('- p\n', '- p\n    new\n'),
+        )
+    })
     test('the block was the anchor first child: it lands before the later children', () => {
         expect(
             reinsertTaskBlock(

@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test'
+import { codeFenceMask } from '../src/codeFences'
+import { archiveResolvedTasks } from '../src/tasks'
 import {
     updateTaskLineFields,
     taskItemRange,
@@ -131,8 +133,6 @@ describe('removeTaskItem', () => {
 describe('a task with a code block under it', () => {
     const blocks = {
         'a blank line': ['    ```', '    x', '', '    y', '    ```'],
-        // a fence left of the task's text stays open over a column-0 line
-        'unindented text': ['\t```', 'x', '\t```'],
     }
     for (const [name, block] of Object.entries(blocks)) {
         test(`is removed whole when the block holds ${name}`, () => {
@@ -144,6 +144,38 @@ describe('a task with a code block under it', () => {
             expect(removed).toEqual(task)
         })
     }
+
+    test('text left of the task ends its code: it stays, and so does every task under it', () => {
+        for (const pad of ['\t', '    ']) {
+            const content = `- [ ] a\n${pad}\`\`\`\nx\n${pad}\`\`\`\n- [ ] b\nafter\n`
+            expect(codeFenceMask(content.split('\n'))).toEqual([false, true, false, false, false, false, false])
+            const { content: out, removed } = removeTaskItem(content, 0)
+            expect(out).toBe(`x\n${pad}\`\`\`\n- [ ] b\nafter\n`)
+            expect(removed).toEqual(['- [ ] a', `${pad}\`\`\``])
+            // What stays opens no code of its own.
+            expect(codeFenceMask(out.split('\n'))).not.toContain(true)
+        }
+    })
+
+    test('takes the code it holds under a blank line, whatever its closing line stands under', () => {
+        for (const code of ['\t```\n\t- [x] sample\n\t```', '    ```\n    x\n  ```', '  text\n\n  ```\n  x\n\n  ```', '  ```\n  x\n  ```\n  more\n  text', '  ```']) {
+            const { content: out, removed } = removeTaskItem(`- [ ] a\n\n${code}\n- [ ] b\n`, 0)
+            expect(out).toBe('- [ ] b\n')
+            expect(removed).toEqual(['- [ ] a', '', ...code.split('\n')])
+            const archived = archiveResolvedTasks(`- [x] a\n\n${code}\n- [ ] b\n`)
+            expect(archived).toEqual({ content: '- [ ] b\n', removed: 1 })
+        }
+    })
+
+    test('leaves text, tasks and their code under a blank line', () => {
+        for (const after of ['  text', '  - [ ] child\n\n    ```\n    x\n    ```', '  - ```\n    x\n    ```\n    more', '  -\n    ```\n    x\n    ```', '  > - [ ] quoted\n\n  ```\n  x\n  ```', '```\nx\n```']) {
+            expect(removeTaskItem(`- [ ] a\n\n${after}\n- [ ] b`, 0).content).toBe(`\n${after}\n- [ ] b`)
+            expect(archiveResolvedTasks(`- [x] a\n\n${after}\n- [ ] b`).content).toBe(`\n${after}\n- [ ] b`)
+        }
+        // An open task's code stays with it while the done one above goes.
+        const open = '- [ ] b\n\n  ```\n  x\n  ```'
+        expect(archiveResolvedTasks(`- [x] a\n${open}`).content).toBe(open)
+    })
 
     test('a line that is not a task takes its deeper lines only', () => {
         const lines = ['- item', '  more', '', '  after']

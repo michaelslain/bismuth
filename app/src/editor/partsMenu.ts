@@ -33,8 +33,9 @@ export function insertBlock(state: EditorState, pos: number, snippet: string, be
     const fences = scanFences(state.facet(columnHostFacet) ? doc : outsideColumns(doc))
     const fence = fences.find(f => line.number >= f.open && line.number <= f.last)
     const { text, caret } = parseSnippet(snippet)
-    // Nothing closes this fence, so all that follows it is code: the block goes above it.
-    if (fence && fence.close > doc.lines) {
+    // Nothing closes this fence, so all that follows it is code: the block goes above it. One in a list
+    // item ends with the item, which a block under it does.
+    if (fence && fence.close > doc.lines && fence.last === doc.lines && !fence.column) {
         const { from } = doc.line(fence.open)
         const before = fence.open > 1 && doc.line(fence.open - 1).text.trim() ? '\n' : ''
         return {
@@ -46,7 +47,7 @@ export function insertBlock(state: EditorState, pos: number, snippet: string, be
     }
     const math = fence ? null : mathBlockAt(state, line.from)
     if (fence || math) {
-        line = doc.line(fence ? fence.close : math!.close)
+        line = doc.line(fence ? fence.last : math!.close)
         ended = true
     }
     const blocks = state.facet(columnHostFacet) ? [] : columnsIn(doc)

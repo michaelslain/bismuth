@@ -180,6 +180,31 @@ describe('the numbers follow an edit', () => {
     test('Enter after a sentence that ends in a number keeps the number', () => {
         expect(edit('I was born in\n1999.|').run(enterLine).text()).toBe('I was born in\n1999.\n')
         expect(edit('1. a|\n1999.').run(continueOrderedList).text()).toBe('1. a\n2. \n1999.')
+        for (const [text, below] of [
+            ['I was born in\n1999. ', ''],
+            ['in\n1998. \n1999. ', ''],
+            ['> in\n> 1999. ', '> '],
+            ['1. a\nborn in\n1999.', ''],
+            ['1. a\n   born in\n   1999. ', '   '],
+            ['1. born in\n   1999. ', '   '],
+            ['1999.', ''],
+        ])
+            expect(edit(text + '|').run(enterLine).text()).toBe(`${text}\n${below}`)
+        expect(edit('in\n1999. |\nThen more').run(enterLine).text()).toBe('in\n1999. \n\nThen more')
+    })
+    test('Enter on an empty item still ends the list', () => {
+        for (const [text, left] of [
+            ['1. a\n2. ', '1. a\n'],
+            ['3. a\n7. b\n12. ', '3. a\n7. b\n'],
+            ['1. a\n   more\n2. ', '1. a\n   more\n'],
+            ['in\n3. a\n4. ', 'in\n3. a\n'],
+            ['text\n1. ', 'text\n'],
+            ['text\n\n5. ', 'text\n\n'],
+            ['# H\n5. ', '# H\n'],
+            ['- [ ] t\n    1. ', '- [ ] t\n'],
+        ])
+            expect(edit(text + '|').run(enterLine).text()).toBe(left)
+        expect(edit('1. a\n2. |').run(indentLines).text()).toBe('1. a\n    1. ')
     })
     test('an empty item stays one when the item it counted on from goes', () => {
         expect(edit('1. a\n2. b|\n3.').run(deleteLine).text()).toBe('1. a\n2.')
@@ -192,6 +217,24 @@ describe('the numbers follow an edit', () => {
         )
         expect(edit('9. a|\n   - x\n   > q\n   - y').run(enter).text()).toBe('9. a\n10. \n    - x\n    > q\n    - y')
         expect(edit('8. a|\n9. b\nlazy\n   - x').run(enter).text()).toBe('8. a\n9. \n10. b\nlazy\n    - x')
+    })
+    test('Enter at the end of item 9 counts on past the text under it', () => {
+        expect(edit('8. a\n9. b|\n\n   text\n10. c').run(enter).text()).toBe('8. a\n9. b\n10. \n\n    text\n11. c')
+        expect(edit('9. b|\n\n   text\n\n   - more\n10. c\n11. d').run(enter).text()).toBe(
+            '9. b\n10. \n\n    text\n\n    - more\n11. c\n12. d',
+        )
+        expect(edit('> 99. b|\n>\n>     text\n> 100. c').run(enter).text()).toBe('> 99. b\n> 100. \n>\n>      text\n> 101. c')
+        expect(edit('8. x\n9. a|\n   ```\n   code\n\n10. b\n11. c').run(enter).text()).toBe(
+            '8. x\n9. a\n10. \n    ```\n    code\n\n11. b\n12. c',
+        )
+        expect(edit('1. x|\n2. a\n   ```\n   code\n\n   more\n   ```\n3. b').run(enter).text()).toBe(
+            '1. x\n2. \n3. a\n   ```\n   code\n\n   more\n   ```\n4. b',
+        )
+        expect(edit('9. a|\n   ```\n   x\n\ntext\n\n10. b\n11. c').run(enter).text()).toEndWith('text\n\n10. b\n11. c')
+        expect(edit('1. a|\n   ```\n   x\n\ntext\n2. b').run(enter).text()).toEndWith('text\n2. b')
+        expect(edit('1. a|\n   $$\n   x\n   $$\nwhere x is small\n2. b').run(enter).text()).toEndWith('small\n3. b')
+        const both = '9. b|\n\n   text\n10. c'
+        expect(edit(both).run(enter, undo as any).text()).toBe(both.replace('|', ''))
     })
     test('one undo takes the edit and the numbers back', () => {
         const doc = '1. a\n2. b\n3. c'

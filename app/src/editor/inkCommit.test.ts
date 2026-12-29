@@ -26,6 +26,7 @@ import { scaleStrokes, translateStrokes } from '../drawing/lasso'
 import { STANDALONE_PAD } from './drawBlock'
 import { standaloneHeight } from './drawBlockGeometry'
 import type { DrawBlock } from '../../../core/src/drawing/drawBlocks'
+import { encodeStrokes } from '../../../core/src/drawing/inkCodec'
 import type { Stroke } from '../../../core/src/drawing/model'
 import {
     insertDrawBlock,
@@ -1685,6 +1686,15 @@ function reorderNote(): string {
 }
 
 describe('planReorder', () => {
+    test('a drawing nothing closes is closed as it moves, and takes in no other', () => {
+        const ink = (x: number) => encodeStrokes([{ t: 'pen', c: 'fg', w: 5, pts: [x, 2, 180, 3, 4, 180] }])
+        const F = '```'
+        const text = `- a\n  ${F}draw block\n  ${ink(1)}\n- b\n\ntext\n\n${F}draw block\n${ink(2)}\n${F}\n\nend`
+        expect(planReorder(text, scanDrawBlocks(text)[0], 6)).toBe(
+            `- a\n- b\n\ntext\n\n  ${F}draw block\n  ${ink(1)}\n  ${F}\n\n${F}draw block\n${ink(2)}\n${F}\n\nend`,
+        )
+    })
+
     test('moves the fence down the note and carries its ink with it byte-for-byte', () => {
         const text = reorderNote()
         const block = scanDrawBlocks(text)[0]

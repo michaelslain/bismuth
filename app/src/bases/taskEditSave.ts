@@ -187,14 +187,14 @@ export async function saveTaskEdit(
  *  note shifted and the anchor occurs exactly once, the block goes right after it; otherwise
  *  `index`, clamped to the note's current length (before a trailing newline's empty tail), so a
  *  note that shrank since the delete still gets the block back rather than an error. Whichever
- *  way `at` was chosen it then steps past any lines indented deeper than the block's own head:
- *  at delete time the line after the block was at or above the block's indent, so a deeper line
- *  now sitting there is new and belongs to the line above, not to the block. Pure. */
+ *  way `at` was chosen it then steps past any lines indented deeper than the block's own head,
+ *  which belong to the line above, up to `below`, the line that sat right under the block. Pure. */
 export function reinsertTaskBlock(
     content: string,
     block: string[],
     index: number,
     anchor?: string,
+    below?: string,
 ): string {
     const eol = content.includes('\r\n') ? '\r\n' : '\n'
     const lines = content.split(/\r?\n/)
@@ -211,6 +211,7 @@ export function reinsertTaskBlock(
     while (
         at < lines.length &&
         lines[at].trim() !== '' &&
+        lines[at] !== below &&
         leadingWidth(lines[at]) > head
     )
         at++
@@ -228,16 +229,16 @@ export async function deleteTaskUndoable(
     if (isProblemRow(row)) throw new Error('task is not editable')
     const path = row.file.path
     if (isLine(row)) {
-        const { removed, at, anchor } = await rewriteNoteTask(
+        const { removed, at, anchor, below } = await rewriteNoteTask(
             path,
             pickOf(row),
             (before, at) => {
                 const { content, removed } = removeTaskItem(before, at)
-                return { after: content, removed, at, anchor: before.split(/\r?\n/)[at - 1] }
+                return { after: content, removed, at, anchor: before.split(/\r?\n/)[at - 1], below: content.split(/\r?\n/)[at] }
             },
         )
         return async () => {
-            await rewrite(path, text => ({ after: reinsertTaskBlock(text, removed, at, anchor) }))
+            await rewrite(path, text => ({ after: reinsertTaskBlock(text, removed, at, anchor, below) }))
         }
     }
     const note = { ...storedNote(row) }

@@ -55,6 +55,32 @@ describe('codeFenceMask', () => {
         expect(codeFenceMask(['> ```', '> x', '> ```', '> y'])).toEqual([true, true, true, false])
     })
 
+    test('a fence under an item ends with the innermost item it reaches', () => {
+        expect(codeFenceMask(['- a', '    1. b', '  ```', '  x', '- c'])).toEqual([false, false, true, true, false])
+        expect(codeFenceMask(['-\ta', '\t```', '\tx', 'c'])).toEqual([false, true, true, false])
+        expect(codeFenceMask(['> - a', '>   ```', '>   x', '> - c'])).toEqual([false, true, true, false])
+        expect(codeFenceMask(['>  - ```', '>    x', '> c'])).toEqual([true, true, false])
+    })
+
+    test('a line left of the item text ends its code, whether tabs or spaces indent it', () => {
+        // Under it, a fence four columns in is text; one two columns in opens code of its own.
+        for (const [pad, opens] of [['\t', false], ['    ', false], ['  ', true]] as const)
+            expect(codeFenceMask(['- [ ] a', `${pad}\`\`\``, `${pad}x`, 'left', `${pad}\`\`\``, '- [ ] b'])).toEqual([
+                false, true, true, false, opens, opens,
+            ])
+    })
+
+    test('a fence four columns right of the words around it opens nothing', () => {
+        const opens = (...lines: string[]) => codeFenceMask(lines).at(-1)
+        const F = '```'
+        expect([`   ${F}`, `    ${F}`, `\t${F}`, `    ~~~`].map(l => opens('text', l))).toEqual([true, false, false, false])
+        expect([5, 6].map(n => opens('- a', ' '.repeat(n) + F))).toEqual([true, false])
+        // A task's words start after its box.
+        expect([6, 9, 10].map(n => opens('- [ ] a', ' '.repeat(n) + F))).toEqual([true, true, false])
+        expect(opens('- a', '\t- b', `\t\t${F}`)).toBe(true)
+        expect([`>    ${F}`, `>     ${F}`].map(l => opens(l))).toEqual([true, false])
+    })
+
     test('a closer with text after it does not close', () => {
         expect(codeFenceMask(['```', '``` not a closer', '- [ ] in code'])).toEqual([true, true, true])
     })

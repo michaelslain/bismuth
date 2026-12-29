@@ -10,7 +10,8 @@ import type { Priority } from './tasks'
 import { createError } from './error'
 import { TASK_LINE, readFields } from './taskParse'
 import { parseFields, formatDateField, DATE_KEYS } from './taskFields'
-import { collectBlock, leadingWidth } from './taskReorder'
+import { readFences } from './codeFences'
+import { collectBlock, endWithCode, leadingWidth } from './taskReorder'
 import { COMMENT_TOKEN, carryComments, commentTokens, editAroundComments } from './noteComments'
 
 export type TaskPatch = {
@@ -112,15 +113,16 @@ export function checkTaskLine(content: string, line: number, raw?: string): stri
 /**
  * The line range `[start, end)` of the task ITEM at `lines[start]`: the head line plus what
  * `collectBlock` (taskReorder.ts) keeps under it, never a sibling: the deeper-indented non-blank
- * lines, and a child's code block whole. A line that is not a task takes only those
+ * lines, a child's code block whole, and code it holds under a blank line. A line that is not a task takes only those
  * deeper-indented lines.
  */
 export function taskItemRange(
     lines: string[],
     start: number,
 ): { start: number; end: number } {
-    const item = collectBlock(lines, start).items[0]
-    if (item) return { start, end: start + item.lines.length }
+    const fences = readFences(lines)
+    const item = collectBlock(lines, start, fences).items[0]
+    if (item) return { start, end: endWithCode(lines, start, start + item.lines.length, fences) }
     const baseIndent = leadingWidth(lines[start])
     let end = start + 1
     while (

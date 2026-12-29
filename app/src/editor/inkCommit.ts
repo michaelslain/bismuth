@@ -112,6 +112,7 @@
 // other rule, which is a whole class of defect rather than one bug.
 import { splitStrokeAtSeams } from '../../../core/src/drawing/splitStroke'
 import {
+    CLOSER,
     insertDrawBlock,
     writeDrawBlock,
     type DrawBlock,
@@ -859,6 +860,14 @@ export function planReorder(
     // "the slot directly above the fence (block.fromLine - 1) through the slot directly below
     // it (block.toLine)" — every drop that would put the fence back exactly where it is.
     if (afterLine >= from && afterLine <= to) return text
+    // A fence nothing closes would take in what it lands above: it gets its closing line first.
+    if (to === from + 1 || !CLOSER.test(lines[to - 1])) {
+        const closed = writeDrawBlock(text, block, block.strokes)
+        const again = scanNoteInk(closed).find(b => b.fromLine === block.fromLine)
+        if (!again) return text
+        const grown = closed.split('\n').length - lines.length
+        return planReorder(closed, again, afterLine > from ? afterLine + grown : afterLine)
+    }
 
     const fence = lines.slice(from, to)
     const rest = [...lines.slice(0, from), ...lines.slice(to)]
