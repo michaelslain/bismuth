@@ -34,7 +34,8 @@ import { isSameFolder } from './diskNames'
 import { hasThemeProperty, movedThemePaths } from './fileThemes'
 import { readNote, writeNote } from './files'
 import { holdNote } from './noteWriteLock'
-import { migrateDreamSwitch } from './seededCronSwitch'
+import { isOwnCrons } from './ownCrons'
+import { isDreamSwitchKept, migrateDreamSwitch } from './seededCronSwitch'
 import { loadRegistry, BUILTIN_PROPERTIES } from './schema/registry'
 import { loadSchemaSet, type PropertySchemaSet } from './schema/namedSchemas'
 import { SETTINGS_SCHEMA, DEFAULTS } from './schema/settingsSchema'
@@ -858,6 +859,11 @@ function moveKeys(doc: Document, warn: boolean): boolean {
     return mutated
 }
 
+/** Whether `daemon.dream` is on in `doc` and the dream cron has no switch yet to hold that, as while a link keeps its
+ *  folder closed. The setting waits until it has. */
+const owesDream = (vault: string, doc: Document): boolean =>
+    doc.getIn(['daemon', 'dream']) === true && !isDreamSwitchKept(join(vault, '.daemon'))
+
 /**
  * Delete any RETIRED_KEYS pair still present in `doc`. A hand-written comment sitting directly
  * above a removed key is not dropped with it: it is carried onto the key that now takes its place
@@ -865,11 +871,12 @@ function moveKeys(doc: Document, warn: boolean): boolean {
  * file's last — to the end of the file, so it
  * still survives the rewrite (reconcile's "unknown keys are never touched" doesn't apply here,
  * since a retired key is a KNOWN key this era's schema deliberately no longer has). Returns true if
- * anything was removed.
+ * anything was removed. `isDreamOwed` keeps `daemon.dream`: its value is nowhere else yet.
  */
-function pruneRetiredKeys(doc: Document): boolean {
+function pruneRetiredKeys(doc: Document, isDreamOwed: boolean): boolean {
     let mutated = false
     for (const path of RETIRED_KEYS) {
+        if (isDreamOwed && path.join('.') === 'daemon.dream') continue
         if (!deleteKey(doc, path, true)) continue
         dropEmptiedSections(doc, path.slice(0, -1))
         mutated = true
@@ -890,7 +897,10 @@ export function retiredKeysPresent(vault: string): string[] {
         return []
     }
     if (doc.errors.length || !isMap(doc.contents)) return []
+    // it stays while the crons are closed
+    const isDreamHeld = owesDream(vault, doc) && !isOwnCrons(join(vault, '.daemon'))
     return RETIRED_KEYS.filter(path => {
+        if (isDreamHeld && path.join('.') === 'daemon.dream') return false
         const parent = path.length > 1 ? doc.getIn(path.slice(0, -1), true) : doc.contents
         return isMap(parent) && !!findPair(parent as YAMLMap, path[path.length - 1])
     }).map(path => path.join('.'))
@@ -1051,7 +1061,7 @@ async function reconcilePass(vault: string, write: boolean): Promise<boolean> {
     const migratedAppearance = migrateLegacyAppearance(doc) || migrateFirstThemes(vault, doc)
     // Before the prune drops daemon.dream: its value moves into the dream cron's own switch.
     migrateDreamSwitch(join(vault, '.daemon'), doc.getIn(['daemon', 'dream']) === true)
-    const pruned = [dropRetiredIcon(doc), pruneRetiredKeys(doc)].some(Boolean)
+    const pruned = [dropRetiredIcon(doc), pruneRetiredKeys(doc, owesDream(vault, doc))].some(Boolean)
     const stripped = stripMaterializedDefaults(doc) // last: counts the migrated values as they now are
     if (
         renamed ||

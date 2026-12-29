@@ -6,14 +6,15 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { readPlainSync } from '@bismuth/memory'
 import { replaceHere } from './atomicWrite'
 import { makeFolderFor, openAt, writeChecked } from './checkedWrite'
-import { allowCommand, isAllowedPlace, ledTo } from './daemonFolders'
+import { allowCommand, isAllowedPlace, ledTo, mayDaemonWriteIn } from './daemonFolders'
 import { assertNoHiddenNote } from './definitionFiles'
 import { AppError } from './error'
+import { fullAutoOf } from './fullAuto'
 import { assertKeptKnown, makeKeptFolder, unknownFolder } from './keptFolder'
 import { checkOutsideWrite, movedMeanwhile, worksForAgent, type CheckOptions } from './outsideWrite'
 import { readHere, standIn } from './standIn'
 import { daemonPlaceKind, isLinkToProtected, isProtectedPlace, isStrayLink, isStrayPlace } from './strayLink'
-import { leadsTo } from './visibility'
+import { leadsTo, normalizeForCompare } from './visibility'
 
 const CRONS = '.daemon/crons'
 
@@ -29,9 +30,14 @@ function refusal(vault: string): AppError {
 /** Whether `home` is the `.daemon` of a vault, and not a folder on its own. */
 const isInVault = (home: string) => basename(home) === '.daemon'
 
-/** Whether the person said yes to the crons being kept in `real`, by the command that lets the daemon write there. An
- *  agent's command goes by what the folder is alone, and none by a yes to what decides what is hidden or runs. */
-const isAllowedHere = (vault: string, real: string) => !worksForAgent() && isAllowedPlace(vault, real) && !isProtectedPlace(vault, real)
+/** Whether `real` is the whole vault, or a folder around it: every note there would be a cron. */
+const holdsVault = (vault: string, real: string) => `${normalizeForCompare(leadsTo(vault))}/`.startsWith(`${normalizeForCompare(real)}/`.replace('//', '/'))
+
+/** Whether the person said yes to the crons being kept in `real`, by the command that lets the daemon write there or by
+ *  full auto, with which the daemon runs them there too. An agent's command goes by what the folder is alone, and none by
+ *  a yes to what decides what is hidden or runs. */
+const isAllowedHere = (vault: string, real: string) =>
+    !worksForAgent() && (isAllowedPlace(vault, real) || (fullAutoOf(vault) === 'on' && !holdsVault(vault, real) && mayDaemonWriteIn(vault, real))) && !isProtectedPlace(vault, real)
 
 /** Whether `real`, where the folder of crons of `vault` leads, is none that these commands work in. */
 export const isStrayCrons = (vault: string, real: string): boolean => isStrayPlace(vault, CRONS, real) && !isAllowedHere(vault, real)

@@ -6,7 +6,7 @@ import type { CommandMap } from '../types'
 import { fail, out, positionals, requireVault } from '../args'
 import { isDaemonFolder, ledTo } from '../../../core/src/daemonFolders'
 import { resolveInVault } from '../../../core/src/files'
-import { outsideWriteAt } from '../../../core/src/outsideWrite'
+import { outsideWriteAt, vaultPlace } from '../../../core/src/outsideWrite'
 import { toPosix } from '../../../core/src/posixPath'
 import { allowAlways, allowedPlaces, canAllowAlways, forgetPlace } from '../../../core/src/outsideWriteStore'
 import { isProtectedPlace } from '../../../core/src/strayLink'
@@ -73,7 +73,9 @@ export const commands: CommandMap = {
             personOnly()
             const [place] = positionals(args)
             if (!place) fail('usage: bismuth link-writes forget <place>')
-            if (!forgetPlace(requireVault(args), place)) return fail(`${resolve(place)} is not in \`bismuth link-writes list\``)
+            const vault = requireVault(args)
+            // by the path as given first: a link may stand by now where a place was allowed
+            if (!forgetPlace(vault, place) && !forgetPlace(vault, vaultPlace(place))) return fail(`${resolve(place)} is not in \`bismuth link-writes list\``)
             out({ ok: true }, args)
         },
     },

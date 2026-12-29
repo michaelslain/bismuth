@@ -19,6 +19,7 @@ import { join } from 'node:path'
 import { tempDir } from './helpers'
 import { personalGit, restoreGit } from './support/personalGit'
 import { commitVault } from '../src/backup'
+import { bismuthHome, vaultCacheKey } from '../src/bismuthHome'
 import { startRunRecorder } from '../src/daemonRuns/recorder'
 import { gitRaw, inRuns, readBlob, readRun, runsDir, writeBlob, writeRun } from '../src/daemonRuns/store'
 import { redoRun, undoHooks, undoRun } from '../src/daemonRuns/undo'
@@ -1585,3 +1586,45 @@ test('a save of the person stays when the run takes the notes of it away before 
         expect(read(vault, 'a.md'), harm).toBe('mine')
     }
 })
+
+test.each(['cut back', 'about another file', 'ended early', 'its own'])('a save of the app, another process, stays with its notes in the vault %s', async how => {
+    const vault = await vaultWith({ 'a.md': 'old', 'b.md': 'old' })
+    const state = join(vault, '.daemon/state')
+    const module = join(import.meta.dir, '../src/daemonRuns/userWrites.ts')
+    const save = `import { beginUserWrite } from ${JSON.stringify(module)}
+        import { writeFileSync } from 'node:fs'
+        const end = beginUserWrite(${JSON.stringify(vault)}, ['a.md'])
+        writeFileSync(${JSON.stringify(join(vault, 'a.md'))}, 'mine')
+        end()`
+    const id = await recorded(vault, () => {
+        const own = readdirSync(state).filter(n => n.startsWith('user-writes'))
+        const app = Bun.spawnSync([process.execPath, '-e', save], { env: { ...process.env }, timeout: 20_000 })
+        expect(app.exitCode, app.stderr.toString()).toBe(0)
+        const theirs = readdirSync(state).filter(n => n.startsWith('user-writes') && !own.includes(n))
+        expect(theirs).toHaveLength(1)
+        const shared = 'user-writes.jsonl'
+        if (how === 'cut back') {
+            rmSync(join(state, theirs[0]!))
+            put(state, shared, `${read(state, shared).split('\n')[0]}\n`)
+        } else
+            for (const name of [theirs[0]!, shared]) {
+                const say = (line: string) => {
+                    if (!line.includes('"n"')) return line
+                    const o = JSON.parse(line)
+                    if (o.p && how === 'about another file') o.p = ['zz.md']
+                    if (o.p && how === 'its own') o.r = readdirSync(join(state, 'recording'))[0]
+                    if (how === 'ended early') o.p ? (o.b = 1) : (o.e = 2)
+                    return JSON.stringify(o)
+                }
+                put(state, name, read(state, name).split('\n').map(say).join('\n'))
+            }
+        put(vault, 'b.md', 'of the run')
+    })
+    const r = await rec(vault, id)
+    expect([r.files.map(f => f.path), r.others.map(f => f.path)]).toEqual([['b.md'], ['a.md']])
+    await undoRun(vault, id)
+    expect([read(vault, 'a.md'), read(vault, 'b.md')]).toEqual(['mine', 'old'])
+    // nothing of the run stays on this computer
+    const kept = bismuthHome('user-writes', vaultCacheKey(realpathSync(vault)))
+    expect(existsSync(kept)).toBe(false)
+}, 30_000)

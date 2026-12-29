@@ -15,12 +15,13 @@
 // `GIT_LIMIT_MS`, and after two failed snapshots in a row an area is no longer recorded for that run.
 // What could not be recorded is said on the record (`unrecorded: 'failed'`), beside what was.
 
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { openTreeSnapshots, snapshotsLeaveFolder, type TreeSnapshots } from '../backup'
 import { isProbe } from '../liveWatch'
 import { PLAN_STATE_FILE } from '../planStateFile'
+import { leadsTo } from '../visibility'
 import { areaRoot, gitRaw, newRunId, pinRun, writeRun } from './store'
 import {
     foldPath,
@@ -59,6 +60,21 @@ const MAX_FAILS = 2
 const log = (what: string, e: unknown) =>
     console.error(`[daemon-runs] ${what}: ${e instanceof Error ? e.message : String(e)}`)
 
+/** The files the daemon keeps for itself, by their names in `.daemon` (docs/daemon/storage.md). In a `.daemon` that is a
+ *  link to a folder of the vault git leaves none of them out, and a note of the person's may be in a folder of the same
+ *  name, so each is told by its whole name. */
+const KEPT_BY_DAEMON = new RegExp(
+    `^\\.daemon/(${[
+        String.raw`(crons|processes|pages|buttons)/\..*`,
+        String.raw`logs/(activity-[\d-]+\.jsonl|\.errored-chats\.jsonl|[^/]+\.(stdout|stderr)\.log|runs/([^/]+\.json|[^/]+\.lock|\.[^/]+\.tmp)|sessions/.+\.jsonl?)`,
+        String.raw`state/(cron-seen\.json|user-writes[^/]*\.jsonl|recording/[0-9a-z]{9}-[0-9a-z]{10}|moves-owed/[^/]+\.json)`,
+        String.raw`(logs|state)/(.*/)?\.[0-9a-f]{16}\.\d+\.\d+\.tmp`,
+        String.raw`locks/(\.[0-9a-f]{16}|\.?large-move)\.lock(\.[^/]+)?`,
+        String.raw`tmp/sandbox/[^/]+\.sb`,
+        String.raw`calendar-plan\.json|commented-lines|session-ids?(-legacy)?|codex-session-id`,
+    ].join('|')})$`,
+)
+
 /** Paths that are the daemon's own machinery, never a change worth listing. */
 function isMachinery(vaultRel: string): boolean {
     if (vaultRel === '.daemon/logs' || vaultRel.startsWith('.daemon/logs/')) return true
@@ -68,6 +84,14 @@ function isMachinery(vaultRel: string): boolean {
     // the app's file watcher drops a probe file in the vault while it starts, even mid-run
     if (isProbe(vaultRel)) return true
     return vaultRel.split('/').some(s => s === '.triggers' || s === '.state')
+}
+
+/** The folder of the vault, not the vault itself, that a link in place of its whole `.daemon` leads to, vault-relative.
+ *  Null for a `.daemon` that is a folder, or that is kept outside. */
+function linkedDaemon(vault: string): string | null {
+    const rel = relative(leadsTo(vault), leadsTo(join(vault, '.daemon')))
+    if (rel === '' || rel === '.daemon' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null
+    return normalizeWritePath(rel)
 }
 
 /** `link`: a symlink before or after, so its blobs are not a file's contents. */
@@ -173,6 +197,8 @@ class Recording {
     private readonly open = new Map<string, OpenTool>()
     private areas: AreaState[] = []
     private foldCase = false
+    /** {@link linkedDaemon} as the run found it: a script of the run can lead the link elsewhere. */
+    private linked: string | null = null
     private done: Promise<{ run: string; files: number } | undefined> | null = null
     private readonly dir: string
 
@@ -188,6 +214,7 @@ class Recording {
     /** First snapshots. Anything but 'ok' is why the vault repo cannot be recorded. */
     async begin(): Promise<'ok' | 'no-repo' | 'failed'> {
         this.foldCase = foldsCase(this.vault)
+        this.linked = linkedDaemon(this.vault)
         for (const area of AREAS) {
             const state = await repoState(this.vault, area, this.limitMs)
             if (state === 'none') {
@@ -286,6 +313,12 @@ class Recording {
         }
     }
 
+    /** Whether the vault-relative `path` is a file the daemon keeps for itself in {@link linked}. */
+    private isKeptInLinked(path: string): boolean {
+        const at = normalizeWritePath(path)
+        return this.linked !== null && at.startsWith(`${this.linked}/`) && KEPT_BY_DAEMON.test(`.daemon${at.slice(this.linked.length)}`)
+    }
+
     /** Resolve what a tool call can touch, before it runs, and tell the other runs about it. */
     private openTool(t: ToolTouch, fromMs?: number): OpenTool {
         if (!t.paths) return { paths: null, close: () => {} }
@@ -349,7 +382,7 @@ class Recording {
                 const notOurs = othersWroteBetween(this.vault, id, st.prev.at, Date.now())
                 for (const { link, ...c } of changes) {
                     const rel = st.area === 'memory' ? `.daemon/memory/${c.path}` : c.path
-                    if (isMachinery(rel)) continue
+                    if (isMachinery(rel) || this.isKeptInLinked(rel)) continue
                     const claimed =
                         !link && !notOurs(rel) && [...st.tools].some(t => this.couldTouch(t, rel))
                     addEdit(claimed ? this.record.files : this.record.others, st.area, c.path, c)

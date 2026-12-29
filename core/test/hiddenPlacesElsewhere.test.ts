@@ -8,10 +8,11 @@ import { isKeptUnknown, makeKeptFolder, writeKept } from '../src/keptFolder'
 import { isDaemonFolder } from '../src/daemonFolders'
 import { moveEntry } from '../src/files'
 import { guardOutsideWrites, unguardOutsideWrites } from '../src/outsideWrite'
-import { allowAlways, outsideWritesFile } from '../src/outsideWriteStore'
+import { allowAlways, outsideWritesFile, setFullAuto } from '../src/outsideWriteStore'
 import { daemonPlaceKind, isStrayLink } from '../src/strayLink'
 import { createCron, createCronFromTemplate, createProcess, deleteCron, deleteProcess, runCron, setCronEnabled, setProcessEnabled } from '../src/daemon'
-import { migrateDreamSwitch } from '../src/seededCronSwitch'
+import { migrateDreamSwitch, pendingEnabled, withEnabled } from '../src/seededCronSwitch'
+import { reconcileSettings, retiredKeysPresent, setSettingInFile } from '../src/settings'
 import { loadShownNotes } from '../src/shownMemory'
 import { closedPlaceCheck } from '../src/visibilityCliGate'
 import { folderRestricted } from '../src/visibilityFilter'
@@ -1225,4 +1226,124 @@ describe('a folder of the daemon that leads elsewhere, for the person\'s own com
         expect(readdirSync(join(vault, 'Private'))).toEqual(['a.md'])
         expect(readFileSync(join(vault, 'Private/a.md'), 'utf8')).toBe(text)
     }, 15_000)
+})
+
+describe('full auto and a .daemon/crons that is a link to a folder of the vault', () => {
+    const STOCK = '---\nname: dream\n---\nbody\n'
+    const autoVault = () => {
+        const vault = vaultWith({ '.settings': 'agents:\n  fullAuto: true\ndaemon:\n  dream: true\n', 'Crons/dream.md': STOCK, 'Private/dream.md': STOCK })
+        register(vault)
+        linkAt(vault, '.daemon/crons', join(vault, 'Crons'))
+        return vault
+    }
+
+    test('the old dream setting is carried over, as the daemon runs the crons there', async () => {
+        const vault = autoVault()
+        setFullAuto(vault, true)
+        try {
+            await reconcileSettings(vault)
+            expect(readFileSync(join(vault, 'Crons/dream.md'), 'utf8')).toBe(withEnabled(STOCK, true))
+            expect(readFileSync(join(vault, '.settings'), 'utf8')).not.toContain('dream')
+            // with no file of it yet, the choice waits there
+            rmSync(join(vault, 'Crons/dream.md'))
+            expect(migrateDreamSwitch(join(vault, '.daemon'), true)).toBe(true)
+            expect(pendingEnabled(join(vault, '.daemon'), 'dream')).toBe(true)
+        } finally {
+            setFullAuto(vault, false)
+        }
+    })
+
+    test('so it is after a yes to the folder, and a dream.md there that is a link to a note stays as it is', () => {
+        const vault = autoVault()
+        try {
+            allowAlways(vault, join(vault, 'Crons'), true)
+            expect(migrateDreamSwitch(join(vault, '.daemon'), true)).toBe(true)
+            expect(readFileSync(join(vault, 'Crons/dream.md'), 'utf8')).toBe(withEnabled(STOCK, true))
+            linkAt(vault, 'Crons/dream.md', join(vault, 'Open/o.md'))
+            expect(migrateDreamSwitch(join(vault, '.daemon'), true)).toBe(false)
+            expect(readFileSync(join(vault, 'Open/o.md'), 'utf8')).toBe('x')
+        } finally {
+            rmSync(outsideWritesFile(), { force: true })
+        }
+    })
+
+    test('a dream.md that hides itself, or a folder that is gone, keeps nobody from the settings', async () => {
+        const vault = autoVault()
+        setFullAuto(vault, true)
+        try {
+            const mine = '---\nvisibility: hidden\n---\nmine\n'
+            writeFileSync(join(vault, 'Crons/dream.md'), mine)
+            await setSettingInFile(vault, ['editor', 'spellcheck'], false)
+            expect(readFileSync(join(vault, 'Crons/dream.md'), 'utf8')).toBe(mine)
+            rmSync(join(vault, 'Crons'), { recursive: true })
+            writeFileSync(join(vault, '.settings'), 'agents:\n  fullAuto: true\ndaemon:\n  dream: true\n')
+            await reconcileSettings(vault)
+            // the choice waits in the settings until the crons can have it
+            expect(readFileSync(join(vault, '.settings'), 'utf8')).toContain('dream: true')
+            expect(await reconcileSettings(vault)).toBe(false)
+            mkdirSync(join(vault, 'Crons'))
+            writeFileSync(join(vault, 'Crons/dream.md'), STOCK)
+            await reconcileSettings(vault)
+            expect(readFileSync(join(vault, 'Crons/dream.md'), 'utf8')).toBe(withEnabled(STOCK, true))
+            expect(readFileSync(join(vault, '.settings'), 'utf8')).not.toContain('dream')
+        } finally {
+            setFullAuto(vault, false)
+        }
+    })
+
+    test('not where the link leads to the whole vault', () => {
+        const vault = autoVault()
+        writeFileSync(join(vault, 'dream.md'), 'I dreamt')
+        writeFileSync(join(vault, 'todo.md'), 'mine')
+        setFullAuto(vault, true)
+        try {
+            linkAt(vault, '.daemon/crons', vault)
+            expect(migrateDreamSwitch(join(vault, '.daemon'), true)).toBe(false)
+            expect(() => deleteCron('todo', join(vault, '.daemon'))).toThrow('is a link to another folder')
+            expect(readFileSync(join(vault, 'dream.md'), 'utf8')).toBe('I dreamt')
+        } finally {
+            setFullAuto(vault, false)
+        }
+    })
+
+    test('while the folder takes a yes, the choice stays in the settings and is no key to clean up', async () => {
+        const vault = autoVault()
+        await reconcileSettings(vault)
+        expect(readFileSync(join(vault, '.settings'), 'utf8')).toContain('dream: true')
+        expect(retiredKeysPresent(vault)).toEqual([])
+        try {
+            allowAlways(vault, join(vault, 'Crons'), true)
+            expect(retiredKeysPresent(vault)).toEqual(['daemon.dream'])
+            await reconcileSettings(vault)
+            expect(readFileSync(join(vault, 'Crons/dream.md'), 'utf8')).toBe(withEnabled(STOCK, true))
+            expect(retiredKeysPresent(vault)).toEqual([])
+        } finally {
+            rmSync(outsideWritesFile(), { force: true })
+        }
+    })
+
+    test('not into a hidden folder, one that keeps processes, for an agent, or while the person did not turn it on', () => {
+        const vault = autoVault()
+        const home = join(vault, '.daemon')
+        const isUntouched = (at: string) => {
+            expect(migrateDreamSwitch(home, true)).toBe(false)
+            expect(readFileSync(join(vault, at, 'dream.md'), 'utf8')).toBe(STOCK)
+        }
+        isUntouched('Crons') // the setting is there, but not noted on this computer
+        setFullAuto(vault, true)
+        try {
+            guardOutsideWrites({ vaults: [vault] })
+            isUntouched('Crons')
+            unguardOutsideWrites()
+            writeFileSync(join(vault, '.settings'), 'agents:\n  fullAuto: true\nfolderVisibility:\n  Private: hidden\n')
+            linkAt(vault, '.daemon/crons', join(vault, 'Private'))
+            isUntouched('Private')
+            linkAt(vault, '.daemon/crons', join(vault, 'Crons'))
+            linkAt(vault, '.daemon/processes', join(vault, 'Crons'))
+            isUntouched('Crons')
+        } finally {
+            unguardOutsideWrites()
+            setFullAuto(vault, false)
+        }
+    })
 })

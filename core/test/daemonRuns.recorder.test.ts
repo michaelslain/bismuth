@@ -637,3 +637,26 @@ test('processes that save at once lose none of their notes', async () => {
     recordingEnded(vault, 'r1')
     expect(notesLeft(vault)).toEqual([])
 }, 60_000)
+
+test('with .daemon a link to a folder of the vault, what the daemon keeps there is no change of the run', async () => {
+    const vault = await vaultWith({ 'a.md': 'a', 'Brain/identity.md': 'me', 'Brain/state.md': 'mine', 'Brain/logs/diary.md': 'mine', 'Brain/state/of-things.md': 'mine', 'logs/mine.md': 'mine' })
+    symlinkSync(join(vault, 'Brain'), join(vault, '.daemon'))
+    const run = await startRunRecorder(vault, { kind: 'cron', name: 'x' })
+    await run.toolStarted('sh', {})
+    for (const rel of ['a.md', 'logs/mine.md', 'Brain/state.md', 'Brain/crons/new.md', 'Brain/logs/diary.md', 'Brain/state/of-things.md', 'Brain/logs/activity-2026-01-01.jsonl', 'Brain/logs/web.stdout.log', 'Brain/crons/.running.json', 'Brain/session-ids']) put(vault, rel, 'by the run')
+    noteUserWrite(vault, ['other.md'])
+    await run.toolFinished('sh')
+    await run.toolStarted('sh2', {})
+    put(vault, 'Brain/state/cron-seen.json', '{}')
+    // led elsewhere by the run, it is still what it was when the run began
+    rmSync(join(vault, '.daemon'))
+    symlinkSync(join(vault, 'logs'), join(vault, '.daemon'))
+    put(vault, 'logs/state/x.md', 'by the run')
+    await run.toolFinished('sh2')
+    rmSync(join(vault, '.daemon'))
+    symlinkSync(join(vault, 'Brain'), join(vault, '.daemon'))
+    await run.finish()
+    const r = await runOf(vault, run.id)
+    const all = [...r.files, ...r.others].map(f => f.path).filter(p => p !== '.daemon' && !p.startsWith('logs/logs/')).sort() // the record itself, saved while the link led there
+    expect(all).toEqual(['Brain/crons/new.md', 'Brain/logs/diary.md', 'Brain/state.md', 'Brain/state/of-things.md', 'a.md', 'logs/mine.md', 'logs/state/x.md'])
+})

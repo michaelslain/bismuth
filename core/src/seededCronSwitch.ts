@@ -12,9 +12,10 @@
 //     migrateDreamSwitch copies that value into dream.md (or the saved choice) once; core's
 //     reconcileSettings calls it before pruning the key, and the daemon calls it before seeding,
 //     because either process can reach an upgraded vault first.
-import { existsSync } from 'node:fs'
+import { existsSync, lstatSync } from 'node:fs'
 import { readPlainSync } from '@bismuth/memory'
 import { dirname, join } from 'node:path'
+import { worksForAgent } from './outsideWrite'
 import { inOwnCrons, isOwnCrons, makeInOwnCrons } from './ownCrons'
 import { isStrayLink } from './strayLink'
 
@@ -119,7 +120,7 @@ export function takePendingEnabled(home: string, name: string): boolean | undefi
  * the setting alone held it on or off. With no dream.md yet, a `true` is saved for the daemon to
  * apply when it writes the file (a missing or `false` setting matches the stock `enabled: false`).
  * A dream.md that already has the line is left alone, so this runs once per vault. Returns whether
- * it wrote anything, which it does in no folder of notes that a link leads the crons to. `home` is the vault's `.daemon` dir.
+ * it wrote anything, which it does in no folder that is not the crons' own (ownCrons.ts). `home` is the vault's `.daemon` dir.
  */
 export function migrateDreamSwitch(home: string, legacyOn: boolean): boolean {
     const file = join(home, 'crons', 'dream.md')
@@ -131,12 +132,36 @@ export function migrateDreamSwitch(home: string, legacyOn: boolean): boolean {
         } catch {
             return false
         }
+        if (enabledLine(md) !== undefined) return false
         // a link to another file of the vault is no cron of the person's, and that file is not one to change
-        if (enabledLine(md) !== undefined || isStrayLink(dirname(home), '.daemon/crons/dream.md')) return false
-        inOwnCrons(home, crons => crons.rewrite('dream.md', text => (enabledLine(text) === undefined ? withEnabled(text, legacyOn) : text)))
-        return true
+        if (lstatSync(file).isSymbolicLink() && isStrayLink(dirname(home), '.daemon/crons/dream.md')) return false
+        return isDone(() => inOwnCrons(home, crons => crons.rewrite('dream.md', text => (enabledLine(text) === undefined ? withEnabled(text, legacyOn) : text))))
     }
     if (!legacyOn || pendingEnabled(home, 'dream') !== undefined) return false
-    setPendingEnabled(home, 'dream', true)
-    return true
+    return isDone(() => setPendingEnabled(home, 'dream', true))
+}
+
+/** Whether the dream cron has a switch of its own in `home`, or a saved choice of one. */
+export function isDreamSwitchKept(home: string): boolean {
+    if (!isOwnCrons(home)) return false
+    const file = join(home, 'crons', 'dream.md')
+    // the daemon takes a saved choice only when it makes the file
+    if (!existsSync(file)) return pendingEnabled(home, 'dream') !== undefined
+    try {
+        return enabledLine(readPlainSync(file)) !== undefined
+    } catch {
+        return false
+    }
+}
+
+/** Whether `write` went through. One that is refused, as for a dream.md that hides itself, must not keep the person from
+ *  their settings, which are read and saved right after. An agent's command is stopped by its refusal. */
+function isDone(write: () => void): boolean {
+    try {
+        write()
+        return true
+    } catch (e) {
+        if (worksForAgent()) throw e
+        return false
+    }
 }

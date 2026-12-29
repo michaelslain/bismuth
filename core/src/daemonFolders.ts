@@ -81,10 +81,11 @@ export const mayCommandWriteIn = (vault: string, real: string): boolean => (!isI
 export const isDaemonFolder = (vault: string, dir: string): boolean => mayDaemonWriteIn(vault, leadsTo(dir))
 
 /** Runs `work` standing in `dir`; undefined, with nothing done, where there is no such folder or {@link isDaemonFolder} is
- *  false. `work` names files by their bare names and waits for nothing. */
-export function inDaemonFolder<T>(vault: string, dir: string, work: () => T, isRunThere = false): { result: T } | undefined {
+ *  false. `work` names files by their bare names and waits for nothing. `isRunThere` is asked standing there too, and says
+ *  what it does for {@link mayDaemonWriteIn}. */
+export function inDaemonFolder<T>(vault: string, dir: string, work: () => T, isRunThere: () => boolean = () => false): { result: T } | undefined {
     // judged by where this process stands, since a script can lead `dir` elsewhere at any moment
-    return standIn(dir, real => (mayDaemonWriteIn(vault, real, isRunThere) ? { result: work() } : undefined))
+    return standIn(dir, real => (mayDaemonWriteIn(vault, real, isRunThere()) ? { result: work() } : undefined))
 }
 
 /** Opens the plain file `name` in the folder this process stands in, to be added to. Throws for a link there. A file with a

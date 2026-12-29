@@ -1,8 +1,9 @@
 // Nothing is written or deleted in `.daemon/state` where a link leads it, or a part of it, out of the vault.
 import { expect, test } from 'bun:test'
-import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, sep } from 'node:path'
-import { beginUserWrite, clearRecordings, noteUserWrite, othersWroteBetween, recordingEnded, recordingStarted, userWritesBetween } from '../src/daemonRuns/userWrites'
+import { bismuthHome, vaultCacheKey } from '../src/bismuthHome'
+import { beginUserWrite, clearRecordings, noteToolWindow, noteUserWrite, othersWroteBetween, recordingEnded, recordingStarted, userWritesBetween } from '../src/daemonRuns/userWrites'
 import { appendHere, foldersLedOut, inDaemonFolder, isDaemonFolder, ledTo } from '../src/daemonFolders'
 import { isInLinkedDaemon } from '../src/strayLink'
 import { machineDenyPaths } from '../src/visibility'
@@ -69,6 +70,7 @@ test('a link in place of the notes is taken away, and the file it led to keeps i
         rmSync(file)
         symlinkSync(join(out, 'user-writes.jsonl'), file)
     }
+    Bun.sleepSync(5) // so that the note of the first save has ended
     const from = Date.now()
     beginUserWrite(vault, ['a.md'])?.()
     isUntouched()
@@ -277,4 +279,58 @@ test('what is added to a file of the daemon reaches no note that has the same fi
     expect(readFileSync(log, 'utf8')).toBe('mine\none\n')
     add('two\n')
     expect(readFileSync(log, 'utf8')).toBe('mine\none\ntwo\n')
+})
+
+test('a run that has begun notes nothing in a hidden folder that a link leads to since, whatever yes covers it', () => {
+    const { vault, out, state } = setup()
+    const hidden = join(out, 'Private')
+    mkdirSync(hidden)
+    symlinkSync(hidden, join(vault, 'Private'))
+    writeFileSync(join(vault, '.settings'), 'folderVisibility:\n  Private: hidden\n')
+    allowAlways(vault, out, true)
+    try {
+        recordingStarted(vault, 'run')
+        const close = noteToolWindow(vault, 'run', ['a.md'])
+        const end = beginUserWrite(vault, ['b.md'])
+        renameSync(state, `${state}-was`)
+        symlinkSync(hidden, state)
+        close()
+        end?.()
+        noteToolWindow(vault, 'run', ['c.md'])()
+        noteUserWrite(vault, ['d.md'])
+        expect(readdirSync(hidden)).toEqual([])
+        expect(othersWroteBetween(vault, 'run', 0, Date.now())('d.md')).toBe(true)
+        rmSync(state)
+        renameSync(`${state}-was`, state)
+        recordingEnded(vault, 'run')
+        expect(readdirSync(state)).toEqual([])
+    } finally {
+        rmSync(outsideWritesFile(), { force: true })
+    }
+})
+
+test('the notes of a run on this computer are this person\'s alone, closed to agents, and go with the last run', () => {
+    const { vault } = setup()
+    const linked = join(realpathSync(tempDir('daemon-linked-')), 'vault')
+    symlinkSync(vault, linked)
+    recordingStarted(vault, 'run')
+    const all = bismuthHome('user-writes')
+    const kept = join(all, vaultCacheKey(vault))
+    // the app may have the vault open by another path
+    noteUserWrite(linked, ['a.md'])
+    const [name, ...more] = readdirSync(kept)
+    expect(more).toEqual([])
+    expect(readFileSync(join(kept, name!), 'utf8')).toContain('a.md')
+    if (process.platform !== 'win32') expect([statSync(kept).mode & 0o777, statSync(join(kept, name!)).mode & 0o777]).toEqual([0o700, 0o600])
+    expect(machineDenyPaths()).toContain(all)
+    recordingStarted(vault, 'second')
+    recordingEnded(vault, 'run')
+    expect(existsSync(kept)).toBe(true)
+    recordingEnded(vault, 'second')
+    expect(existsSync(kept)).toBe(false)
+    noteUserWrite(vault, ['b.md'])
+    expect(existsSync(kept)).toBe(false)
+    recordingStarted(vault, 'killed')
+    clearRecordings(vault)
+    expect(existsSync(kept)).toBe(false)
 })

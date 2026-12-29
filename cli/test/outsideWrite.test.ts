@@ -813,6 +813,30 @@ describe('a run of a cron asked for', () => {
         expect((await owner('link-writes', 'allow', '.daemon/logs/sessions')).code).toBe(0)
     }, 60_000)
 
+    test('is taken back by the path of a vault reached over a link, and by the link in it', async () => {
+        const vault = realpathSync(makeVault({ '.settings': '', 'Crons/nightly.md': PLAIN, '.daemon/logs/x': '' }))
+        const linked = join(realpathSync(tempDir('linked-vault-')), 'vault')
+        symlinkSync(vault, linked)
+        symlinkSync(join(vault, 'Crons'), join(vault, '.daemon/crons'))
+        const owner = (...args: string[]) => runCli([...args, '--vault', linked], { channel: 'owner' })
+        const list = async () => JSON.parse((await owner('link-writes', 'list')).stdout)
+        for (const place of ['Crons', 'Crons/', '.daemon/crons']) {
+            expect((await owner('link-writes', 'allow', '.daemon/crons')).code).toBe(0)
+            expect(await list()).toEqual([`${join(vault, 'Crons')}/`])
+            const r = await owner('link-writes', 'forget', `${linked}/${place}`)
+            expect(r.code, r.stderr).toBe(0)
+            expect(await list()).toEqual([])
+        }
+        expect((await owner('link-writes', 'forget', join(linked, 'Crons'))).stderr).toContain('is not in `bismuth link-writes list`')
+        // a place that is a link itself by now goes by its own name
+        const [was, now] = [realpathSync(tempDir('was-')), realpathSync(tempDir('now-'))]
+        for (const at of [was, now]) expect((await owner('link-writes', 'allow', at)).code).toBe(0)
+        rmSync(was, { recursive: true })
+        symlinkSync(now, was)
+        expect((await owner('link-writes', 'forget', was)).code).toBe(0)
+        expect(await list()).toEqual([`${now}/`])
+    }, 60_000)
+
     test('says ok with the crons in the vault', async () => {
         const vault = makeVault({ '.settings': '', '.daemon/crons/nightly.md': PLAIN })
         const r = await runCli(['daemon', 'cron', 'run', 'nightly', '--vault', vault], { channel: 'owner' })
