@@ -14,14 +14,14 @@ import {
     type SemanticUnavailable,
 } from '../../core/src/vaultEmbed'
 import { cliGateChannel } from '../../core/src/visibilityCliGate'
-import { filterByPath } from '../../core/src/visibilityFilter'
+import { filterDocuments } from '../../core/src/visibilityFilter'
 import { hybridSearch, type HybridResult } from '../../core/src/hybridSearch'
 import type { DenyEntry } from '../../core/src/visibility'
 
-/** One semantic hit: a file (note, pdf with `page`, image by its binary path) or a chat
+/** One semantic hit: a file (note, pdf or drawing with `page`, image by its binary path) or a chat
  *  (`path` is `chat <session-id>`, with `date` and `session`). */
 export type SearchHit = Omit<SemanticHit, 'kind'> & {
-    kind?: 'note' | 'pdf' | 'image' | 'chat'
+    kind?: 'note' | 'pdf' | 'image' | 'drawing' | 'chat'
     date?: string
     session?: string
 }
@@ -96,7 +96,7 @@ export async function semanticNeighbours(
         // A live core that answered with a failure is not an absent one: never load a model here.
         if ('error' in r) return fail(`POST /search/semantic → ${r.error}: ${r.message || 'the running server failed the request'}`)
         if ('value' in r) {
-            if (isHits(r.value)) return filterByPath(r.value.hits, deny, h => h.path).slice(0, k)
+            if (isHits(r.value)) return filterDocuments(r.value.hits, deny, h => h.path).slice(0, k)
             if (isUnavailable(r.value)) return r.value
         }
     }
@@ -120,7 +120,7 @@ export async function semanticNeighbours(
           ])
         : await run
     clearTimeout(timer)
-    return !Array.isArray(r) ? r : filterByPath(r, deny, h => h.path)
+    return !Array.isArray(r) ? r : filterDocuments(r, deny, h => h.path)
 }
 
 /** The stderr line `bismuth search` prints when the meaning side did not answer. A sandboxed chat
@@ -181,7 +181,7 @@ export async function hybridQuery(
         if ('error' in r && !(sandboxed && SANDBOX_NOT_ANSWERED.has(r.error)))
             return fail(`POST /search/hybrid → ${r.error}: ${r.message || 'the running server failed the request'}`)
         if ('value' in r && isHybrid(r.value)) {
-            return { ...r.value, hits: filterByPath(r.value.hits, deny, h => h.path) }
+            return { ...r.value, hits: filterDocuments(r.value.hits, deny, h => h.path) }
         }
     }
     // The app did not answer a sandboxed shell, and the compiled CLI cannot run the model: say why

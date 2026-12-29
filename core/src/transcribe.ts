@@ -237,6 +237,31 @@ async function readWithAi(
     return engineFor('ai')(...page)
 }
 
+/** The ai engine as the vault's `transcription` settings name it. */
+const aiTarget = (root: string, settings: TranscriptionSettings): AiTarget => ({
+    vault: root,
+    provider: settings.provider,
+    ...(settings.model ? { model: settings.model } : {}),
+    chatProvider: settings.chatProvider,
+})
+
+/** One picture of the ink on vault file `file`, read by one engine. `picture` is an absolute path outside
+ *  the vault; `ai` refuses a file hidden from ai. */
+export async function readInkPicture(
+    root: string,
+    file: string,
+    picture: string,
+    engine: 'on-device' | 'ai',
+    settings: TranscriptionSettings,
+): Promise<{ text: string; confidence?: number }> {
+    const [page] =
+        engine === 'ai'
+            ? await readWithAi(root, file, picture, 'image', undefined, aiTarget(root, settings))
+            : await engineFor('onDevice')(picture, 'image')
+    const confidence = (page as RecognizedText | undefined)?.confidence
+    return { text: page?.text.trim() ?? '', ...(confidence === undefined ? {} : { confidence }) }
+}
+
 /** A vault-relative page path, or a throw: no traversal, no absolute path, an image, a pdf or an epub. */
 export function checkPageFile(file: unknown): PageFileKind {
     if (typeof file !== 'string' || file === '' || file.startsWith('/') || file.split('/').includes('..'))
@@ -299,12 +324,7 @@ export async function transcribe(
         throw new AppError('EINVAL', 'math must be careful, fast or ai', 400)
     const settings = opts.settings ?? (await readTranscriptionSettings(root))
     const requested: TranscribeEngine = req.engine ?? settings.engine
-    const target: AiTarget = {
-        vault: root,
-        provider: settings.provider,
-        ...(settings.model ? { model: settings.model } : {}),
-        chatProvider: settings.chatProvider,
-    }
+    const target = aiTarget(root, settings)
     const files = await getFileAccess()
     if (!(await files.statNote(root, req.file))) throw new AppError('ENOENT', `no such file: ${req.file}`, 404)
     const companion = companionPathFor(req.file)

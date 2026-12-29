@@ -41,6 +41,7 @@ import * as brain from './commands/brain'
 import * as history from './commands/history'
 import * as ocr from './commands/ocr'
 import * as transcribeCmd from './commands/transcribe'
+import * as ink from './commands/ink'
 import * as pdf from './commands/pdf'
 import * as image from './commands/image'
 import * as summary from './commands/summary'
@@ -93,6 +94,7 @@ const GROUPS: { commands: CommandMap }[] = [
     history,
     ocr,
     transcribeCmd,
+    ink,
     pdf,
     image,
     summary,

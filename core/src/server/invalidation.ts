@@ -35,6 +35,7 @@ import { invalidateBrain } from '../brain'
 import { invalidateRecallDenyPlans } from '../memoryRecall'
 import { syncVaultEmbeddings } from '../vaultEmbed'
 import { syncImageDescriptions } from '../imageDescribe'
+import { syncInkText } from '../inkRead'
 import { migrateDaemonState } from '../daemon'
 import type { RouteContext } from '../routes/context'
 import { isDaemonRuntimeNoise } from './daemonNoise'
@@ -253,6 +254,7 @@ export function createInvalidation(deps: InvalidationDeps) {
                 cfg.vault,
                 changed.length > 0 ? changed : undefined,
             )
+        if (vaultTouched) void syncInkText(cfg.vault, changed.length > 0 ? changed : undefined)
         if (vaultTouched) {
             // The search index covers note bodies (and basenames/headings/tags), so even a content-only edit
             // that's dirty to neither graph nor tree changes search results. When we know exactly which paths

@@ -1,15 +1,15 @@
 import type { DenyEntry } from './visibility'
 
 /** The shared shapes of the semantic sources recall and `bismuth search` draw from beyond memory:
- *  vault files (notes, PDFs, described images), past chats and Bismuth's own docs. Each source module
+ *  vault files (notes, PDFs, images, drawings), past chats and Bismuth's own docs. Each source module
  *  (`vaultEmbed.ts`, `chatEmbed.ts`, `docsEmbed.ts`) ranks against a query vector the caller embedded
  *  once, so one prompt costs one embedding however many sources it reaches. */
 
-export type SourceKind = 'note' | 'pdf' | 'image' | 'chat' | 'docs'
+export type SourceKind = 'note' | 'pdf' | 'image' | 'drawing' | 'chat' | 'docs'
 
 export type SourceHit = {
     kind: SourceKind
-    /** note / pdf / image: the vault-relative path of the file itself (an image's binary, never its
+    /** note / pdf / image / drawing: the vault-relative path of the file itself (an image's binary, never its
      *  companion note). chat: the session id. docs: the docs-relative page path, with `#anchor` when
      *  the hit is one section. */
     id: string
@@ -17,7 +17,7 @@ export type SourceHit = {
     score: number
     /** The best chunk, whitespace collapsed, at most `SOURCE_EXCERPT_CHARS`. */
     excerpt: string
-    /** pdf: the 1-based page the best chunk sits on. */
+    /** pdf / drawing: the 1-based page the best chunk sits on. */
     page?: number
     /** chat: the session's local date, YYYY-MM-DD. */
     date?: string

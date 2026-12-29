@@ -28,6 +28,7 @@ import { pickRead, readState } from './bases/_readModePick'
 import { ToastHost } from './ui/ToastHost'
 import { jsPDF } from 'jspdf'
 import { PreviewView } from './PreviewView'
+import { openAtPage } from './pendingPage'
 import { previewPane } from './preview/previewPanes'
 import { api, setTransport, type Transport } from './api'
 import bookPdfUrl from '../../core/test/drawing/fixtures/pdfkit-highlights.pdf?url'
@@ -4537,5 +4538,32 @@ export const CodePaneRegistersNothing: Story = {
     play: async ({ canvasElement }) => {
         await waitFor(() => expect(canvasElement.querySelector('[data-pane-leaf]')?.textContent).toContain('greet'), { timeout: 8000 })
         await expect(previewPane('story-leaf')).toBeUndefined()
+    },
+}
+
+/** A search hit on handwriting names a page of a PDF: it opens there over the place it was left at, one
+ *  already open goes there, and one read as a book turns to it. */
+const LANDING_PDF_PATH = 'story/opens-at-page.pdf'
+const LANDING_VIEW_KEY = 'story:opens-at-page'
+export const PdfOpensAtPage: Story = {
+    render: () => {
+        setTransport(fakeTransport({}))
+        clearPreviewView(LANDING_VIEW_KEY)
+        savePreviewView(LANDING_VIEW_KEY, { position: { index: 1, yFraction: 0.5, xFraction: 0 } })
+        const [open, setOpen] = createSignal(false)
+        openAtPage(LANDING_PDF_PATH, 6, () => setOpen(true))
+        return (
+            <div style={{ height: '100vh' }}>
+                <Show when={open()}>
+                    <PreviewView path={LANDING_PDF_PATH} tagNames={NO_TAGS} pdfLoad={remountLoad} pdfViewKey={LANDING_VIEW_KEY} />
+                </Show>
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const readout = () => canvasElement.querySelector('[data-testid="page-readout"] button')?.textContent
+        await waitFor(() => expect(readout()).toBe('7/10'), { timeout: 8000 })
+        openAtPage(LANDING_PDF_PATH, 3, () => {})
+        await waitFor(() => expect(readout()).toBe('4/10'), { timeout: 5000 })
     },
 }

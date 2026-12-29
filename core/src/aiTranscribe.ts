@@ -8,21 +8,21 @@ import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { aiEngine, turnOn, type AiDeps } from './aiTurn'
 import { AppError } from './error'
-import { companionPathFor } from './fileKinds'
+import { companionPathFor, inkSidecarFor } from './fileKinds'
 import { readDeniedIn } from './readDenied'
 import { runHeadlessTurn } from './chatProviders/headlessTurn'
 import type { AiTarget } from './transcribe'
 import type { PageText } from './transcript'
 import { aiChecks } from './transcriptChecks'
 
-/** Refuse a vault file hidden from ai chat, or whose companion is: its pages are as hidden as its text.
+/** Refuse a vault file hidden from ai chat, or whose companion or ink is: its pages are as hidden as its text.
  *  Rules that cannot be read refuse too. */
 export async function refuseHiddenPage(root: string, file: string): Promise<void> {
     const { buildDenyPaths } = await import('./visibility')
     const deny = await buildDenyPaths(root, 'chat').catch(() => {
         throw new AppError('FORBIDDEN', 'cannot tell what is hidden from ai, so ai cannot read this file', 403)
     })
-    if (readDeniedIn(root, deny, file) || readDeniedIn(root, deny, companionPathFor(file)))
+    if ([file, companionPathFor(file), inkSidecarFor(file)].some(p => readDeniedIn(root, deny, p)))
         throw new AppError('FORBIDDEN', `${file} is hidden from ai; another engine can read it`, 403)
 }
 

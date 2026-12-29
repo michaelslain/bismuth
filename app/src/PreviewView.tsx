@@ -105,6 +105,7 @@ import {
     persistPreviewViewFor,
     savePreviewView,
 } from './preview/previewViewMemory'
+import { onRevealPage, takePendingPage } from './pendingPage'
 import { loadPaneScroll, savePaneScroll } from './paneScrollMemory'
 import { usePaneChrome } from './ui/paneChrome'
 import { containRect } from '../../core/src/drawing/pageInk'
@@ -209,6 +210,31 @@ export function PreviewView(props: {
         if (!props.pdfLoad && !props.imageSrc) adoptMovedPreviewView(p, () => vaultTree().map(e => e.path))
     }
     untrack(() => followMove(path()))
+    // The leaf id is read untracked (a divider drag rebuilds the pane tree's split accessors, and
+    // must not reload the PDF) and never once the tree disposed it (a read then throws).
+    const paneLeaf = usePaneChrome()?.leafId
+    const paneLeafId = (): string | undefined => {
+        try {
+            return untrack(() => paneLeaf?.())
+        } catch {
+            return undefined
+        }
+    }
+    // A search hit on handwriting names the page to open at. It becomes the remembered place, of this pane
+    // and of the reader, before anything below reads one.
+    const landOnPage = (p: string, page: number) => {
+        if (previewKind(p) !== 'pdf') return
+        const position = { index: page, yFraction: 0, xFraction: 0 }
+        const key = props.pdfViewKey ?? p
+        savePreviewView(key, { position, bookAt: { leaf: page, frac: 0 } })
+        const leaf = paneLeafId()
+        if (leaf) savePaneScroll(leaf, 'pdf', key, position)
+    }
+    const takeLanding = (p: string) => {
+        const page = takePendingPage(p)
+        if (page !== undefined) landOnPage(p, page)
+    }
+    untrack(() => takeLanding(path()))
     // (First, so the state read below is the stored one.)
     // Both start from the remembered state, not a default the effect below corrects: the book reader
     // under this one is built in the same pass, and a late correction lands before the reader's own
@@ -237,6 +263,7 @@ export function PreviewView(props: {
     createEffect(
         on(path, p => {
             followMove(p)
+            takeLanding(p)
             const saved = loadPreviewView(p)
             // An epub has no pages to scroll: it is always read as text.
             setReadView(kind() === 'epub' ? 'text' : saved?.readMode ?? 'pages')
@@ -348,16 +375,6 @@ export function PreviewView(props: {
     const pdfMemoryKey = () => (props.pdfViewKey ?? (props.pdfLoad ? undefined : path()))
     // Where the PDF opens: this pane's own spot (kept per pane, across a restart) first, then the
     // file's last position in any pane (paneScrollMemory.ts).
-    // The leaf id is read untracked (a divider drag rebuilds the pane tree's split accessors, and
-    // must not reload the PDF) and never once the tree disposed it (a read then throws).
-    const paneLeaf = usePaneChrome()?.leafId
-    const paneLeafId = (): string | undefined => {
-        try {
-            return untrack(() => paneLeaf?.())
-        } catch {
-            return undefined
-        }
-    }
     const pdfStartPosition = (): PdfPosition | undefined => {
         const key = pdfMemoryKey()
         if (!key) return undefined
@@ -626,6 +643,14 @@ export function PreviewView(props: {
         }),
     )
     let pdfController: PdfPagesController | undefined
+    let bookController: { jump: (page: number) => void } | undefined
+    onCleanup(
+        onRevealPage(path, page => {
+            landOnPage(path(), page)
+            if (reading()) bookController?.jump(page)
+            else pdfController?.scrollToPage(page, 0, true)
+        }),
+    )
 
     const exitDraw = () => {
         setDrawMode(false)
@@ -1338,6 +1363,7 @@ export function PreviewView(props: {
                         zoom={zoomCtl()}
                         transcription={transcription}
                         start={bookStart()}
+                        controller={c => (bookController = c)}
                         onPosition={at => {
                             bookAt = at
                             if (isEpub()) setEpubAt({ leaf: at.leaf, chapter: at.chapter })

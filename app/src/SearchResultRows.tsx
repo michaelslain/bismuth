@@ -7,7 +7,10 @@
 // SearchView tab) so no surface ever forks a lookalike of the result card.
 import { For, Show } from 'solid-js'
 import { recordUse, fileKey } from './frecency'
-import type { SearchResult } from './searchOpts'
+import type { MatchSnippet, SearchResult } from './searchOpts'
+import { placeOf, type SearchPlace } from './searchPlace'
+import { Icon } from './icons/Icon'
+import { contentIcon } from './tabIds'
 import Label from './ui/Label'
 import PaletteRow from './ui/PaletteRow'
 import PlainButton from './ui/PlainButton'
@@ -28,7 +31,7 @@ export function splitPath(path: string): { name: string; folder: string } {
 
 /**
  * Renders a list of search/AI-prompt results (`.sresult` groups). `onOpen` is called with the
- * bare path AFTER frecency has already been recorded — callers should not double-record.
+ * path, and the place of the match when it is handwriting, AFTER frecency has already been recorded — callers should not double-record.
  *
  * Keyboard-nav integration (the switcher walks these rows with Up/Down like palette rows):
  * `selected` highlights the row at that index; `onRowPointerMove` lets the caller reselect on
@@ -36,7 +39,7 @@ export function splitPath(path: string): { name: string; folder: string } {
  */
 export function SearchResultRows(props: {
     results: SearchResult[]
-    onOpen: (path: string) => void
+    onOpen: (path: string, place?: SearchPlace) => void
     selected?: number
     onRowPointerMove?: (index: number, e: MouseEvent) => void
     /** Fetches the rest of a note's snippets. Given, a note whose count runs past its snippets
@@ -53,9 +56,9 @@ export function SearchResultRows(props: {
         <For each={props.results}>
             {(r, i) => {
                 const parts = splitPath(r.path)
-                const open = () => {
+                const open = (s: MatchSnippet | undefined) => {
                     recordUse(fileKey(r.path))
-                    props.onOpen(r.path)
+                    props.onOpen(r.path, placeOf(s))
                 }
                 return (
                     <div
@@ -76,7 +79,7 @@ export function SearchResultRows(props: {
                 row's shortcut slot, muted — a count is content, not structure. */}
                         <PaletteRow
                             class={styles['sresult-head']}
-                            icon="FileText"
+                            icon={contentIcon(r.path) ?? 'FileText'}
                             selected={props.selected === i()}
                             label={parts.name}
                             sublabel={
@@ -87,7 +90,7 @@ export function SearchResultRows(props: {
                                     {r.matchCount}
                                 </Text>
                             }
-                            onPick={open}
+                            onPick={() => open(r.snippets[0])}
                         />
                         <Show when={r.reason}>
                             <Text
@@ -102,15 +105,23 @@ export function SearchResultRows(props: {
                             {s => (
                                 <PlainButton
                                     class={styles['sresult-snip']}
-                                    onClick={open}
+                                    onClick={() => open(s)}
                                 >
                                     <Text
                                         as="span"
                                         inherit
                                         class={styles['sresult-line']}
+                                        data-ink={s.ink ? '' : undefined}
                                     >
-                                        {s.line}
+                                        <Show when={s.ink} fallback={s.line}>
+                                            <Icon value="PenTool" />
+                                        </Show>
                                     </Text>
+                                    <Show when={s.page}>
+                                        <Text as="span" inherit class={styles['sresult-page']}>
+                                            {`p.${s.page}`}
+                                        </Text>
+                                    </Show>
                                     <Label
                                         lines={2}
                                         class={styles['sresult-text']}

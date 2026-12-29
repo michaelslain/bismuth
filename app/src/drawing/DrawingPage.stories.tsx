@@ -20,6 +20,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { DrawingPage } from './DrawingPage'
 import { setTransport, type Transport } from '../api'
 import { fakeTransport } from '../ui/_fakeTransport'
+import { openAtPage } from '../pendingPage'
 import TextButton from '../ui/TextButton'
 import { parseDoc, type DrawingDoc } from '../../../core/src/drawing/model'
 import canvasStyles from './DrawingCanvas.module.css'
@@ -367,5 +368,31 @@ export const NavigateWithPendingSave: Story = {
         expect(writes.filter(w => w.path === OTHER_PATH)).toEqual([])
         // A's edit was not lost either: leaving A flushed it there.
         expect(writes.map(w => w.path)).toEqual([POPULATED_PATH])
+    },
+}
+
+/** A search hit on handwriting names a page: the drawing opens there, and one already open goes there. */
+export const OpensAtPage: Story = {
+    render: () => {
+        const pages = Array.from({ length: 3 }, () => populatedDoc().pages[0])
+        setTransport(recordingTransport({ 'sketches/three pages.draw': JSON.stringify({ ...populatedDoc(), pages }) }))
+        const [open, setOpen] = createSignal(false)
+        openAtPage('sketches/three pages.draw', 2, () => setOpen(true))
+        return (
+            <div style={{ height: '100vh', display: 'flex', 'flex-direction': 'column' }}>
+                {open() && <DrawingPage path="sketches/three pages.draw" />}
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const topOf = (i: number) => {
+            const page = canvasElement.querySelector(`[data-page-index="${i}"]`)
+            const stage = page?.parentElement
+            return page && stage ? page.getBoundingClientRect().top - stage.getBoundingClientRect().top : NaN
+        }
+        // the last page may be too short to reach the top, but it is the one in view
+        await waitFor(() => expect(Math.abs(topOf(2))).toBeLessThan(260), { timeout: 5000 })
+        openAtPage('sketches/three pages.draw', 1, () => {})
+        await waitFor(() => expect(Math.abs(topOf(1))).toBeLessThan(40))
     },
 }

@@ -50,8 +50,10 @@ function render(h: SourceHit, vault: string): string {
         case 'docs':
             return `- ${id}${h.title ? ` — ${defang(h.title.replace(/\s+/g, ' ').trim())}` : ''} (read: \`bismuth docs read ${id}\`)`
         default: {
-            const label = h.kind === 'pdf' && h.page ? `pdf, page ${h.page}` : h.kind
-            return `- ${id} (${label}) — ${hookOf(h)} (open: \`${defang(join(vault, h.id))}\`)`
+            const label = (h.kind === 'pdf' || h.kind === 'drawing') && h.page ? `${h.kind}, page ${h.page}` : h.kind
+            // a drawing's file holds strokes: its words come from the command that reads them
+            const open = h.kind === 'drawing' ? `read: \`bismuth ink "${id}"\`` : `open: \`${defang(join(vault, h.id))}\``
+            return `- ${id} (${label}) — ${hookOf(h)} (${open})`
         }
     }
 }

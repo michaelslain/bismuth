@@ -61,6 +61,7 @@ const GraphView = lazy(() =>
 )
 import { CommandPalette } from './palette/CommandPalette'
 import { SwitcherBar } from './palette/SwitcherBar'
+import { openAtPlace, type SearchPlace } from './searchPlace'
 import { afterClose, afterToggle, type AppModal } from './appModal'
 import { switcherMatchNodeIds } from './palette/switcherMatches'
 import { TemplatePalette } from './palette/TemplatePalette'
@@ -1181,12 +1182,13 @@ export default function App() {
     }
     // The switcher's pick: into the empty pane that opened it, else (no target, or that pane closed
     // meanwhile) the ordinary open.
-    const openFromSwitcher = (path: string) => {
+    const openFromSwitcher = (path: string, place?: SearchPlace) => {
         const target = switcherTarget()
         setSwitcherTarget(null)
-        if (target && fillPane(target.tabId, target.leafId, resolveCompanionTarget(path)))
-            return
-        openFile(path)
+        const file = resolveCompanionTarget(path)
+        openAtPlace(file, place, () => {
+            if (!target || !fillPane(target.tabId, target.leafId, file)) openFile(path)
+        })
     }
     // A switcher closed without a pick (Escape, a click away) drops its target, so the next open
     // from anywhere else behaves as usual.

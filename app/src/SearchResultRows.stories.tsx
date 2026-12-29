@@ -3,7 +3,7 @@
 // (SearchResult[], app/src/searchOpts.ts) + callbacks out; no IO.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal } from 'solid-js'
-import { expect, within } from 'storybook/test'
+import { expect, userEvent, within } from 'storybook/test'
 import { SearchResultRows } from './SearchResultRows'
 import type { SearchResult } from './searchOpts'
 import Text from './ui/Text'
@@ -225,5 +225,49 @@ export const MoreLine: Story = {
         await expect(
             within(canvasElement).queryByTestId('search-result-more'),
         ).toBeNull()
+    },
+}
+
+/** Matches in handwriting: a pen stands where a typed match has its line number, and a page of a
+ *  drawing or PDF is named before the words. Picking one hands on where it stands. */
+const HANDWRITTEN_RESULTS: SearchResult[] = [
+    {
+        path: 'journal/2026-08-10.md',
+        matchCount: 2,
+        snippets: [
+            { line: 4, before: 'talked through the ', match: 'offsite', after: ' agenda with the team' },
+            { line: 9, before: 'ask about the ', match: 'offsite', after: ' budget', ink: true },
+        ],
+    },
+    {
+        path: 'sketches/floor plan.draw',
+        matchCount: 1,
+        snippets: [{ line: 1, before: 'desks by the window, ', match: 'offsite', after: ' room upstairs', ink: true, page: 2 }],
+    },
+    {
+        path: 'papers/venue contract.pdf',
+        matchCount: 1,
+        snippets: [{ line: 1, before: 'check this against the ', match: 'offsite', after: ' dates before signing, and ask for the smaller room if they are taken', ink: true, page: 14 }],
+    },
+]
+let opened: unknown[] = []
+export const Handwriting: Story = {
+    render: () => {
+        opened = []
+        return (
+            <div style={{ width: '100%', 'max-width': '560px' }}>
+                <SearchResultRows results={HANDWRITTEN_RESULTS} onOpen={(path, place) => opened.push([path, place])} />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await expect(canvas.getByText('p.2')).toBeInTheDocument()
+        for (const words of [/talked through/, /ask about/, /desks by/]) await userEvent.click(canvas.getByRole('button', { name: words }))
+        await expect(opened).toEqual([
+            ['journal/2026-08-10.md', undefined],
+            ['journal/2026-08-10.md', { line: 7 }],
+            ['sketches/floor plan.draw', { page: 2 }],
+        ])
     },
 }

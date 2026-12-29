@@ -487,6 +487,7 @@ export const ClickFileRowOpensIt: Story = {
         await waitFor(() =>
             expect(pickOpenFile).toHaveBeenCalledWith(
                 'projects/Project Roadmap.md',
+                undefined,
             ),
         )
         expect(pickOnClose).toHaveBeenCalledTimes(1)
@@ -514,5 +515,34 @@ export const ReboundConfirmKey: Story = {
         } finally {
             setSettings('keybindings', 'ui-confirm', original)
         }
+    },
+}
+
+/** Words written by hand are found beside typed ones, in a note, a drawing and a PDF. Enter on the first
+ *  opens the page they are on. */
+let openedAt: unknown[] = []
+export const HandwritingMatches: Story = {
+    render: () => {
+        openedAt = []
+        setTransport(
+            withSearch({
+                search: [
+                    { path: 'sketches/floor plan.draw', matchCount: 1, snippets: [{ line: 1, before: 'desks by the window, ', match: 'offsite', after: ' room upstairs', ink: true, page: 2 }] },
+                    { path: 'papers/venue contract.pdf', matchCount: 1, snippets: [{ line: 1, before: 'check against the ', match: 'offsite', after: ' dates', ink: true, page: 14 }] },
+                    { path: 'journal/2026-08-10.md', matchCount: 1, snippets: [{ line: 4, before: 'talked through the ', match: 'offsite', after: ' agenda with the team' }] },
+                ],
+            }),
+        )
+        return <SwitcherBar onClose={noop} openFile={(path, place) => openedAt.push([path, place])} />
+    },
+    play: async ({ canvasElement }) => {
+        await typeQuery(canvasElement, 'offsite')
+        await waitFor(
+            () => expect(within(canvasElement).getByText('in note text and handwriting // 3 files')).toBeInTheDocument(),
+            { timeout: 2000 },
+        )
+        assertListboxStructure(canvasElement)
+        await userEvent.keyboard('{Enter}')
+        await expect(openedAt).toEqual([['sketches/floor plan.draw', { page: 2 }]])
     },
 }

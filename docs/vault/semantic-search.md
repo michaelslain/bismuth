@@ -1,6 +1,6 @@
 # Semantic search
 
-Semantic search ranks the notes, PDFs, images and past chats of a vault by meaning as well as by the words they contain, so a query like "how do I plan a launch" finds a note titled "Release checklist". `bismuth search` blends the keyword ranking and the meaning ranking into one list when the switch is on. The switch, `embeddings.enabled`, is off by default and is shared with the meaning-based channel of memory recall.
+Semantic search ranks the notes, drawings, PDFs, images and past chats of a vault by meaning as well as by the words they contain, so a query like "how do I plan a launch" finds a note titled "Release checklist". `bismuth search` blends the keyword ranking and the meaning ranking into one list when the switch is on. The switch, `embeddings.enabled`, is off by default and is shared with the meaning-based channel of memory recall.
 Read it to decide whether to turn the switch on, to run a blended query, or to change how the index is built.
 
 ```yaml
@@ -23,6 +23,7 @@ Each hit is a path, a score from 0 to 1 and an excerpt of the best matching pass
 |---|---|---|---|
 | `note` | A markdown note. | `open.md` | `path`, `score`, `excerpt`, `kind` |
 | `pdf` | One page of a PDF with a text layer or a transcript. | `papers/a.pdf p.4` | the same, plus `page` |
+| `drawing` | One page of a drawing, found by its [handwriting](ink-text.md). | `sketches/plan.draw p.2` | the same, plus `page` |
 | `image` | An image, found through its description. `path` is the image itself, never its companion note. | `photos/board.png (image)` | the same |
 | `chat` | A past conversation in this vault. | `chat 2026-10-29 <session-id>` | `path` (`chat <session-id>`), `score`, `excerpt`, `kind`, `date`, `session` |
 
@@ -39,7 +40,7 @@ With the key off, recall and search are keyword-only and the helper never starts
 
 Run `bismuth search <query> [--limit n] [--json]`. `--limit` defaults to `10`; `--json` prints the hits as an array of the objects in the table above. `--regex`, `--case` and `--word` switch to literal matching, which stays keyword-only and prints matches with snippets. [The CLI reference](../cli/reference.md) has every flag.
 
-`bismuth map --around <note>` adds a `similar:` line of up to five near files (notes, PDFs and images, never chats) when the switch is on and the answer arrives within two seconds. With the switch off, or when the answer is unavailable or late, the output is unchanged and the exit code stays `0`. `--json` adds a `similar` array in the same case.
+`bismuth map --around <note>` adds a `similar:` line of up to five near files (notes, drawings, PDFs and images, never chats) when the switch is on and the answer arrives within two seconds. With the switch off, or when the answer is unavailable or late, the output is unchanged and the exit code stays `0`. `--json` adds a `similar` array in the same case.
 
 ```text
 # open.md
@@ -94,7 +95,7 @@ A hidden or chat-only note, PDF or image never appears in the hits, the `similar
 
 - Turning the switch off stops background embedding, including a pass already running. Turning it on again rescans the vault and embeds the notes that changed.
 - Core re-embeds changed notes shortly after a file change and after the vault loads at boot.
-- Markdown notes, PDFs (page by page) and images (through the description and text in their companion note) are indexed. A PDF page with a transcription (see [Transcribe pages and handwritten scans](transcription.md)) is indexed by its transcript, which wins over the PDF's own text layer, so a handwritten notebook or a scan is found by what is written on it. Highlight marks and the transcript's marker comments stay out of the index. Past chats are indexed in their own store. Any file or folder whose path has a dot-prefixed segment is skipped, which keeps the `.daemon/` folder out of the index.
+- Markdown notes, PDFs (page by page) and images (through the description and text in their companion note) are indexed. A PDF page with a transcription (see [Transcribe pages and handwritten scans](transcription.md)) is indexed by its transcript, which wins over the PDF's own text layer, so a handwritten notebook or a scan is found by what is written on it. The [text of ink](ink-text.md) drawn on a note, a drawing, a PDF or an image is indexed with it. Highlight marks and the transcript's marker comments stay out of the index. Past chats are indexed in their own store. Any file or folder whose path has a dot-prefixed segment is skipped, which keeps the `.daemon/` folder out of the index.
 - Vectors persist between runs, so a restart embeds only what changed.
 
 ## How it works

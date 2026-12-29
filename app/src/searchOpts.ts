@@ -13,6 +13,10 @@ export interface MatchSnippet {
     before: string
     match: string
     after: string
+    /** The match is handwriting. */
+    ink?: true
+    /** The page the handwriting is on, from 1, in a drawing or on a PDF or image. */
+    page?: number
 }
 
 export interface SearchResult {

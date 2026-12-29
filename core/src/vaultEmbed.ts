@@ -21,7 +21,9 @@ import { extractPdfPageTexts, MAX_PDF_PAGES } from './pdfText'
 import { dropCachedPageTexts, prunePageTexts, readCachedPageTexts, writeCachedPageTexts } from './pdfTextCache'
 import { readTranscript, stripTranscriptMarkers } from './transcript'
 import { stripMarks } from './bookMarks'
-import { binaryForCompanion, companionPathFor, isEpubPath, isImagePath, isPdfPath } from './fileKinds'
+import { binaryForCompanion, companionPathFor, inkSidecarFor, isCompanionable, isEpubPath, isImagePath, isPdfPath } from './fileKinds'
+import { inkDocumentOf, inkFileOf, isDrawPath } from './drawing/inkPages'
+import { inkedDocuments, inkPageTexts, noteWithInk } from './inkText'
 import { fileBasename } from './pathUtils'
 import { extractTags } from './tags'
 import { findDeniedEntry } from './visibility'
@@ -33,6 +35,9 @@ import type { DenyEntry } from './visibility'
  *  vectors), fed by the process-wide embedder. THIS FILE MUST NOT STATICALLY IMPORT
  *  `@huggingface/transformers` or `onnxruntime-node` (`memoryEmbed.test.ts` pins it). */
 
+/** What a vault file is to the index. */
+type DocumentKind = 'note' | 'pdf' | 'image' | 'drawing'
+
 /** One ranked note. `path` is vault-relative with `.md`; `excerpt` is the best chunk, at most 300
  *  chars. */
 export type SemanticHit = {
@@ -40,8 +45,8 @@ export type SemanticHit = {
     score: number
     excerpt: string
     /** What the hit is; absent reads as `note`. An image hit's `path` is the binary, not its companion. */
-    kind?: 'note' | 'pdf' | 'image'
-    /** pdf: the 1-based page of the best chunk. */
+    kind?: DocumentKind
+    /** pdf / drawing: the 1-based page of the best chunk. */
     page?: number
 }
 export type SemanticUnavailable = {
@@ -109,20 +114,23 @@ export function configureVaultEmbed(c: Config = {}): void {
 
 const channel = () => config.channel ?? sharedSemanticChannel()
 
-const kindOf = (path: string): 'note' | 'pdf' | 'image' =>
-    isPdfPath(path) ? 'pdf' : isImagePath(path) ? 'image' : 'note'
+const kindOf = (path: string): DocumentKind =>
+    isPdfPath(path) ? 'pdf' : isImagePath(path) ? 'image' : isDrawPath(path) ? 'drawing' : 'note'
+
+/** A document indexed as one entry per page. */
+const hasPages = (path: string): boolean => isPdfPath(path) || isDrawPath(path)
 
 /** The index key a changed vault path feeds, or null when it feeds none. A note and a PDF are their
  *  own entries; a binary's companion `x.pdf.md` / `photo.png.md` folds into the binary's entry, so
- *  the companion is never a hit of its own; an image itself changes nothing (its description lives
- *  in the companion). An epub's companion stays its own note entry. Dot-prefixed paths stay out. */
+ *  the companion is never a hit of its own, and so does its ink `x.pdf.draw`; an image itself changes
+ *  nothing (its description lives in the companion). Any other drawing is its own entry. An epub's companion stays its own note entry. Dot-prefixed paths stay out. */
 function entryPath(p: string): string | null {
     if (p.split('/').some(seg => seg.startsWith('.'))) return null
     const binary = binaryForCompanion(p)
     // An epub has no text of its own to index: its companion note (the chapters' transcript) is a note.
     if (binary && !isEpubPath(binary)) return binary
     if (p.endsWith('.md') || isPdfPath(p)) return p
-    return null
+    return inkDocumentOf(p)
 }
 
 /** PDFs larger than this are not read for text; their companion still indexes. */
@@ -168,19 +176,30 @@ async function loadSummaryLines(vault: string): Promise<void> {
 /** One MemoryNote per ParsedNote: the object stays the same while the file is unchanged, which is
  *  what lets the store memoize its content hash by identity (memoryEmbed.ts). */
 const memoryNotes = new WeakMap<ParsedNote, MemoryNote>()
+/** The same for a note with ink, whose text also changes when its ink is read. */
+const inkedNotes = new WeakMap<ParsedNote, { ink: string; note: MemoryNote }>()
 
 async function toNote(vault: string, p: ParsedNote): Promise<MemoryNote> {
     const known = memoryNotes.get(p)
     if (known) return known
-    let note: MemoryNote
-    if (p.body !== null) note = memoryNote(p.rel, p.body, p.tags, summaryFor(vault, p.rel))
-    else {
+    let { body, tags } = p
+    if (body === null) {
         // The cache dropped this note's text (raw-bytes budget): parse a fresh copy, uncached.
         const { readNote } = await getFileAccess()
-        const { data, body } = parseFrontmatter(await readNote(vault, p.rel))
-        note = memoryNote(p.rel, body, extractTags(data, body), summaryFor(vault, p.rel))
+        const fresh = parseFrontmatter(await readNote(vault, p.rel))
+        body = fresh.body
+        tags = extractTags(fresh.data, body)
     }
-    memoryNotes.set(p, note)
+    const inked = await noteWithInk(vault, body)
+    if (inked.text === body) {
+        const note = memoryNote(p.rel, body, tags, summaryFor(vault, p.rel))
+        memoryNotes.set(p, note)
+        return note
+    }
+    const had = inkedNotes.get(p)
+    if (had?.ink === inked.text) return had.note
+    const note = memoryNote(p.rel, inked.text, tags, summaryFor(vault, p.rel))
+    inkedNotes.set(p, { ink: inked.text, note })
     return note
 }
 
@@ -213,6 +232,10 @@ function binaryNote(path: string, description: string, content: string, tags: re
     } as MemoryNote
 }
 
+/** A document's pages with the ink on each after its own text. */
+const withInk = (pages: string[], ink: string[]): string[] =>
+    Array.from({ length: Math.max(pages.length, ink.length) }, (_, i) => [pages[i], ink[i]].filter(Boolean).join('\n'))
+
 type PdfCached = { sig: string; companion: ParsedNote | null; notes: MemoryNote[] }
 const pdfCache = new Map<string, PdfCached>()
 /** Forget every PDF's in-memory entries, as a fresh process would hold none (tests; the disk cache stays). */
@@ -220,13 +243,24 @@ export function clearPdfEntryCache(): void {
     pdfCache.clear()
 }
 const imageNotes = new WeakMap<ParsedNote, MemoryNote>()
+/** Notes made of ink, by document: the same object while the words are the same. */
+const inkNotes = new Map<string, { words: string; notes: MemoryNote[] }>()
+
+function inkEntries(vault: string, path: string, words: string, make: () => MemoryNote[]): MemoryNote[] {
+    const key = `${vault}\0${path}`
+    const had = inkNotes.get(key)
+    if (had?.words === words) return had.notes
+    const notes = make()
+    inkNotes.set(key, { words, notes })
+    return notes
+}
 
 /** A store key is `x.pdf` for a PDF's first entry and `x.pdf#p<page>` (`#p<page>.<n>` for a long page's later segments) for each later one. No
  *  such key leaves this file: hits carry the PDF path. */
 const PDF_ENTRY_KEY = /^(.*)#p\d+(?:\.\d+)?$/
 function baseOf(key: string): string {
     const m = PDF_ENTRY_KEY.exec(key)
-    return m && isPdfPath(m[1]!) ? m[1]! : key
+    return m && hasPages(m[1]!) ? m[1]! : key
 }
 
 /** Share of the `MAX_CHUNKS_PER_NOTE` window an entry may fill: chunks break on whitespace, so they
@@ -286,10 +320,12 @@ async function toPdfNotes(vault: string, path: string): Promise<MemoryNote[] | n
         return null
     }
     const comp = await companionOf(vault, path).catch(() => null)
-    const sig = `${stat.size}:${stat.mtimeMs}`
+    const layerSig = `${stat.size}:${stat.mtimeMs}`
+    const ink = await inkPageTexts(vault, path).catch(() => [])
+    const sig = ink.length ? JSON.stringify([layerSig, ink]) : layerSig
     const hit = pdfCache.get(key)
     if (hit && hit.sig === sig && hit.companion === (comp?.parsed ?? null)) return hit.notes
-    const layer = stat.size > MAX_PDF_BYTES ? [] : await pdfLayer(fa, vault, path, sig)
+    const layer = stat.size > MAX_PDF_BYTES ? [] : await pdfLayer(fa, vault, path, layerSig)
     // A page's transcript (the companion's marked block, transcribe.ts) is the deliberate reading of
     // it: a scan or a handwritten notebook has no text layer, or a garbled one from OCR. It wins over
     // the PDF's own text for its page, with highlight marks taken out.
@@ -297,16 +333,34 @@ async function toPdfNotes(vault: string, path: string): Promise<MemoryNote[] | n
     const count = Math.max(layer.length, ...transcript.keys(), 0)
     const pages = Array.from({ length: count }, (_, i) => transcript.get(i + 1) ?? layer[i] ?? '')
     const description = descriptionOf(comp?.c ?? null) || fileBasename(path)
-    const notes = pdfEntries(path, description, comp?.c.tags ?? [], pages)
+    const notes = pdfEntries(path, description, comp?.c.tags ?? [], withInk(pages, ink))
     pdfCache.set(key, { sig, companion: comp?.parsed ?? null, notes })
     return notes
 }
 
-/** An image as one entry, made of its companion note: the description counts as its text. An image
- *  with no companion, or one that says nothing, has nothing to find it by. */
+/** A drawing as one entry per page that has read ink on it. */
+async function toDrawingNotes(vault: string, path: string): Promise<MemoryNote[]> {
+    const pages = await inkPageTexts(vault, path)
+    if (!pages.some(Boolean)) return []
+    return inkEntries(vault, path, JSON.stringify(pages), () => pdfEntries(path, fileBasename(path), [], pages))
+}
+
+/** An image as one entry, made of its companion note and the ink on it: the description counts as its
+ *  text. An image with neither, or a companion that says nothing, has nothing to find it by. */
 async function toImageNote(vault: string, path: string): Promise<MemoryNote | null> {
     const fa = await getFileAccess()
     if (!(await fa.statNote(vault, path))) return null
+    const base = await companionImageNote(vault, path)
+    const ink = (await inkPageTexts(vault, path).catch(() => [])).filter(Boolean).join('\n')
+    if (!ink) return base
+    const content = [base?.content, ink].filter(Boolean).join('\n')
+    const { description, tags } = base?.frontmatter ?? { description: fileBasename(path), tags: [] }
+    return inkEntries(vault, path, JSON.stringify([content, description, tags]), () => [
+        binaryNote(path, description ?? fileBasename(path), content, tags),
+    ])[0]!
+}
+
+async function companionImageNote(vault: string, path: string): Promise<MemoryNote | null> {
     const comp = await companionOf(vault, path)
     if (!comp) return null
     const known = imageNotes.get(comp.parsed)
@@ -323,6 +377,7 @@ async function toImageNote(vault: string, path: string): Promise<MemoryNote | nu
 async function buildEntries(vault: string, p: string): Promise<MemoryNote[]> {
     const kind = kindOf(p)
     if (kind === 'pdf') return (await toPdfNotes(vault, p)) ?? []
+    if (kind === 'drawing') return toDrawingNotes(vault, p)
     const note = kind === 'image' ? await toImageNote(vault, p) : await noteAt(vault, p)
     return note ? [note] : []
 }
@@ -332,11 +387,11 @@ async function noteAt(vault: string, p: string): Promise<MemoryNote | null> {
     return parsed ? toNote(vault, parsed) : null
 }
 
-/** Replace every entry of `p` (a PDF has several) with `fresh`. */
+/** Replace every entry of `p` (a PDF or drawing has several) with `fresh`. */
 function setEntries(notes: Map<string, MemoryNote>, p: string, fresh: MemoryNote[]) {
     // A PDF's keys are remembered per map, so replacing one never walks every key of the vault.
     let keys = pdfKeys.get(notes)
-    if (kindOf(p) === 'pdf') {
+    if (hasPages(p)) {
         if (!keys) pdfKeys.set(notes, (keys = new Map()))
         for (const key of keys.get(p) ?? []) notes.delete(key)
         if (fresh.length) keys.set(p, fresh.map(n => n.name))
@@ -360,7 +415,7 @@ async function readInto(vault: string, notes: Map<string, MemoryNote>, paths: st
 
 async function scan(vault: string, st: VaultState): Promise<void> {
     await loadSummaryLines(vault)
-    const { listMarkdown, listTree } = await getFileAccess()
+    const { listMarkdown, listTree, listFiles } = await getFileAccess()
     const found = new Set<string>()
     for (const p of await listMarkdown(vault)) {
         const e = entryPath(p)
@@ -370,6 +425,7 @@ async function scan(vault: string, st: VaultState): Promise<void> {
         for (const e of await listTree(vault)) {
             if (e.kind === 'file' && isPdfPath(e.path) && entryPath(e.path)) found.add(e.path)
         }
+        for (const d of inkedDocuments(await listFiles(vault))) if (entryPath(inkFileOf(d)!)) found.add(d)
     } catch {}
     const paths = [...found]
     const fresh = new Map<string, MemoryNote>()
@@ -461,11 +517,13 @@ function pageOf(note: MemoryNote, chunkIndex: number): number | undefined {
     return page
 }
 
-/** A denied binary, or one whose companion is denied, is hidden. */
+/** A denied binary, or one whose companion or ink is denied, is hidden. */
 function deniedEntry(deny: DenyEntry[] | undefined, path: string): boolean {
     if (!deny?.length) return false
     if (findDeniedEntry(deny, path)) return true
-    return kindOf(path) !== 'note' && !!findDeniedEntry(deny, companionPathFor(path))
+    const binary = binaryForCompanion(path) ?? path
+    if (!isCompanionable(binary)) return false
+    return [binary, companionPathFor(binary), inkSidecarFor(binary)].some(p => findDeniedEntry(deny, p))
 }
 
 /** The scored entries as documents, best first: each document once, keyed by the file a hit names,
@@ -503,7 +561,7 @@ async function rank(
         const chunk = st.store.bestChunk(queryVec, key)
         const hit: SemanticHit = { path, score, excerpt: excerptOf(note, chunk) }
         if (kind !== 'note') hit.kind = kind
-        if (kind === 'pdf') {
+        if (hasPages(path)) {
             const page = pageOf(note, chunk)
             if (page !== undefined) hit.page = page
         }
@@ -615,7 +673,7 @@ export const isSemanticUnavailable = (
     r: SemanticHit[] | SemanticUnavailable,
 ): r is SemanticUnavailable => !Array.isArray(r)
 
-/** Vault files ranked against a query vector the caller embedded: notes, PDFs and described images
+/** Vault files ranked against a query vector the caller embedded: notes, PDFs, images and drawings
  *  as `SourceHit`s, denied files dropped before `k`. Resolves [] while the index is off or empty. */
 export async function vaultSourceHits(vault: string, q: SourceQuery): Promise<SourceHit[]> {
     const r = ready(vault)
@@ -642,7 +700,7 @@ export async function vaultSourceHits(vault: string, q: SourceQuery): Promise<So
             // a PDF changes when any of its entries does
             hash: (groups.get(entry) ?? [note]).map(hashOf).join('+'),
         }
-        if (kind === 'pdf') {
+        if (hasPages(path)) {
             const page = pageOf(note, chunk)
             if (page !== undefined) hit.page = page
         }
