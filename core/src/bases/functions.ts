@@ -1,10 +1,19 @@
 import type { EvalContext } from './types'
 import { todayISO } from '../dates'
-import { isLink, looseEquals, toNumber, truthy, type Link } from './values'
+import { isLink, looseEquals, textTime, toNumber, truthy, type Link } from './values'
+
+/** A date as text that `date()` reads back as the same time: local, with no zone. Throws for no date,
+ *  so a filter that writes one as text drops the row. */
+function dateText(d: Date): string {
+    if (Number.isNaN(d.getTime())) throw new RangeError('not a date')
+    const two = (n: number) => String(n).padStart(2, '0')
+    const ms = String(d.getMilliseconds()).padStart(3, '0')
+    return `${todayISO(d)}T${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}.${ms}`
+}
 
 export function asString(v: unknown): string {
     if (v === null || v === undefined) return ''
-    if (v instanceof Date) return v.toISOString()
+    if (v instanceof Date) return dateText(v)
     if (isLink(v)) return (v as Link).display ?? (v as Link).path
     return String(v)
 }
@@ -102,7 +111,7 @@ export function callFunction(
         case 'date':
             return args[0] instanceof Date
                 ? args[0]
-                : new Date(asString(args[0]))
+                : new Date(textTime(asString(args[0])))
         case 'duration':
             return parseDurationMs(args[0])
         case 'link':

@@ -19,11 +19,15 @@ export type TaskDropDetail = { ref: TaskRowRef; date: string }
 
 export type TaskDragGhost = { key: string; label: string; x: number; y: number }
 
-const [overDate, setOverDate] = createSignal<string | null>(null)
+const [overCell, setOverCell] = createSignal<HTMLElement | null>(null)
 const [ghost, setGhost] = createSignal<TaskDragGhost | null>(null)
 
-/** The day the dragged chip is over (null when no drag, or off every day). */
-export const taskDragOver = overDate
+/** Whether the dragged chip is over this day cell. The cell, not its date: every open calendar draws
+ *  the same day, and the drop goes to the one under the cursor alone. */
+export const taskDragOver = (cell: HTMLElement | undefined): boolean => {
+    const over = overCell()
+    return over !== null && over === cell
+}
 
 /** The live ghost: which chip (its task key) is dragged, its label, and the cursor. */
 export const taskDragGhost = ghost
@@ -54,7 +58,7 @@ function onMove(e: PointerEvent): void {
     }
     e.preventDefault()
     setGhost({ key: press.key, label: press.label, x: e.clientX, y: e.clientY })
-    setOverDate(dropCellAt(e.clientX, e.clientY)?.getAttribute(TASK_DROP_ATTR) ?? null)
+    setOverCell(dropCellAt(e.clientX, e.clientY))
 }
 
 // A released drag still produces a click on whatever sits under both ends (the day cell, which
@@ -90,7 +94,7 @@ function onKey(e: KeyboardEvent): void {
 function stop(): void {
     press = null
     setGhost(null)
-    setOverDate(null)
+    setOverCell(null)
     document.documentElement.classList.remove('task-dragging')
     window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', onUp)

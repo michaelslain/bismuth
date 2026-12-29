@@ -36,13 +36,17 @@ const MonthCell: Component<MonthCellProps> = props => {
         ...(props.isLastCol ? (['right'] as const) : []),
         ...(props.isLastRow ? (['bottom'] as const) : []),
     ]
+    let cell: HTMLElement | undefined
     return (
         <div
             class={`${styles.cell} ${props.class ?? ''}`.trim()}
             data-testid="month-cell"
             {...{ [TASK_DROP_ATTR]: props.onDropTask ? props.date : undefined }}
-            data-task-over={props.onDropTask && taskDragOver() === props.date ? '' : undefined}
-            ref={el => onTaskDrop(el, (ref, date) => props.onDropTask?.(ref, date))}
+            data-task-over={props.onDropTask && taskDragOver(cell) ? '' : undefined}
+            ref={el => {
+                cell = el
+                onTaskDrop(el, (ref, date) => props.onDropTask?.(ref, date))
+            }}
             onClick={() => props.onOpen()}
         >
             <DayNumber

@@ -765,6 +765,51 @@ export const WeekStartsOnMonday: Story = {
     },
 }
 
+/** Two task calendars open at once: only the day under the cursor wears the accent ring, not the same
+ *  day in the other calendar, and the drop goes to the calendar the cursor is over. */
+export const DragBesideAnotherCalendar: Story = {
+    render: () => {
+        seedCalendarState({ date: new Date(2026, 8, 15), events: [] })
+        const [moved, setMoved] = createSignal('nothing yet')
+        const placed = (name: string) => {
+            const t = placedTask(name, '2026-09-15', 0)
+            t.row.note.line = 4
+            t.field = 'due'
+            return new Map([['2026-09-15', [t]]])
+        }
+        const calendar = (id: string, name: string) => (
+            <div data-testid={id} style={{ flex: '1 1 0', 'min-width': '0', height: '520px' }}>
+                <CalendarFrame>
+                    <MonthView
+                        store={new EventStore(new MemoryBackend())}
+                        placed={placed(name)}
+                        onRescheduleTask={(_, date) => setMoved(`${id} ${date}`)}
+                    />
+                </CalendarFrame>
+            </div>
+        )
+        return (
+            <>
+                <div style={{ display: 'flex', gap: 'var(--space-4)' }}>
+                    {calendar('left', 'water plants')}
+                    {calendar('right', 'pay rent')}
+                </div>
+                <output data-testid="moved">{moved()}</output>
+            </>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        const dayOf = (id: string) => c.getByTestId(id).querySelector('[data-task-drop="2026-09-20"]')!
+        const at = dragTo(c.getByRole('button', { name: /water plants/ }), dayOf('left'))
+        await waitFor(() => expect(dayOf('left').hasAttribute('data-task-over')).toBe(true))
+        expect(dayOf('right').hasAttribute('data-task-over')).toBe(false)
+        releaseAt(at)
+        await waitFor(() => expect(c.getByTestId('moved').textContent).toBe('left 2026-09-20'))
+        expect(canvasElement.querySelector('[data-task-over]')).toBeNull()
+    },
+}
+
 /** Dragging a task chip onto another day reschedules it to THAT day, on pointer events (HTML5
  *  drag-and-drop never reaches the app's WKWebView). Try it: drag `water plants` from the 15th to
  *  any day — mid-drag a ghost follows the cursor and the day under it wears the accent ring; the

@@ -4,6 +4,7 @@
 import { For, Show, type JSX } from 'solid-js'
 import { resolveProperty } from '../../../core/src/bases/query'
 import type { Row } from '../../../core/src/bases/types'
+import { dateCellText } from '../../../core/src/dates'
 import { isLink, type Link } from '../../../core/src/bases/values'
 import { renderInline, hasInlineMarkup } from './markdown'
 import { linkLabel } from './kanbanMeta'
@@ -93,7 +94,7 @@ export function renderValue(id: string, row: Row): JSX.Element {
     if (v instanceof Date) {
         return (
             <Text as="span" inherit class={styles.dateCell}>
-                {v.toISOString().slice(0, 10)}
+                {dateCellText(v)}
             </Text>
         )
     }

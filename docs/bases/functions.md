@@ -21,7 +21,7 @@ An unknown function, an unknown method, or a method on the wrong type returns `u
 | `min(...args)`, `max(...args)` | number | Minimum or maximum after converting each argument to a number. |
 | `now()` | date | The current date and time. |
 | `today()` | date | The current date at local midnight. |
-| `date(v)` | date | A date stays as is; anything else is parsed from its text. |
+| `date(v)` | date | A date stays as is; anything else is parsed from its text. A day without a time is [local midnight](#which-day-is-a-date-without-a-time). |
 | `duration(s)` | number | A duration string in milliseconds, or `NaN` when it is not one. |
 | `link(path, display?)` | link | A link value to a note. |
 | `random()` | number | A number from 0 up to, not including, 1. |
@@ -42,9 +42,9 @@ A property holding date text, such as `2026-10-07` or `2026-10-07T14:30`, compar
 
 A row with no `due` fails `<`, `<=`, `>` and `>=`. Text that is not a date (an empty `due:`, `soon`) fails them too. Text in another form (`Oct 7, 2026`) is read as `date()` reads it. A time in milliseconds, such as `file.mtime`, compares by time.
 
-### Why is my date a day off?
+### Which day is a date without a time?
 
-`date("2026-10-07")` parses a date-only string as midnight UTC, while `today()` is local midnight and `format` reads local time. In a time zone behind UTC, `date("2026-10-07") < today()` is true on 7 October itself, and `date("2026-10-07").format("YYYY-MM-DD")` is `2026-10-06`. To compare, use the property without `date()`: `due < today()`. To call a date method on it, add a time so the string reads as local: `date(due + "T00:00:00").format("MM/DD")`.
+`date("2026-10-07")` is the start of that day where you are, like `today()` and like the property on its own. So `date(due) < today()` and `due < today()` agree, and `date("2026-10-07").format("YYYY-MM-DD")` is `2026-10-07` in every time zone. Text that names a zone, such as `2026-10-07T00:00:00Z`, is that moment, and it can fall on the day before or after where you are.
 
 ## Which file methods are there?
 

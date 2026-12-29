@@ -18,6 +18,7 @@ import { fileBasename as noteLabel } from '../../../core/src/pathUtils'
 import { columnLabel } from './columnLabel'
 import { columnsOf } from './propertyColumns'
 import { declaredPropertyKeys } from '../../../core/src/bases/properties'
+import { shownTaskColumns } from '../../../core/src/bases/query'
 import {
     buildPropertiesYaml,
     duplicatePropertyNames,
@@ -145,11 +146,17 @@ export function BaseSettings(props: {
         duplicateFormulaNames(formulaRows()),
     )
 
+    // A task row holds more than its table shows (`raw`, `line`, …), so with no `order:` only what is
+    // shown starts ticked.
+    const shownTaskCols = createMemo(() => shownTaskColumns(props.config, props.rows))
+
     // Row-derived columns ∪ the base's declared properties ∪ its formulas, so a declared-but-
     // not-yet-populated field (or a brand-new formula) is still offerable.
     const allCols = createMemo(() => [
         ...new Set([
             ...columnsOf(props.rows),
+            // a due date no task has yet is shown, and is no key of any row
+            ...(shownTaskCols() ?? []).map(c => c.replace(/^note\./, '')),
             ...declaredPropertyKeys(props.config),
             ...formulaColumns(formulaRows()),
         ]),
@@ -188,7 +195,7 @@ export function BaseSettings(props: {
     // ---- columns / sort / group / limit ----
     // Every id already in `order:` stays listed (columnsForm.ts), even one no row carries.
     const [colState, setColState] = createSignal(
-        seedColumns(view()?.order, allCols()),
+        seedColumns(view()?.order?.length ? view()!.order : shownTaskCols(), allCols()),
     )
     const [colsTouched, setColsTouched] = createSignal(false)
     // RESET asks for no `order:` at all, so a column added later still shows.
@@ -324,7 +331,7 @@ export function BaseSettings(props: {
         setKind(props.type)
         setMode(view() ? viewMode(view()!) : 'normal')
         setForm(Object.fromEntries(ALL_FIELDS.map(f => [f.key, f.def])))
-        setColState(allCols().map(c => ({ col: c, visible: true })))
+        setColState(seedColumns(shownTaskCols(), allCols()))
         setColsTouched(false)
         setColsReset(true)
         setSort([])

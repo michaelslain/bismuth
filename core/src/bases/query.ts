@@ -204,11 +204,45 @@ function keptWhenDerived(view: ViewConfig): ReadonlySet<string> {
     return viewMode(view) === 'tasks' ? TASK_CORE_COLUMNS : NO_KEPT_COLUMNS
 }
 
+/** What a table of scanned tasks shows whether or not a row holds it: the task, its due date
+ *  beside it (a card and a list row draw the first two as one line), then the rest. */
+const TASK_COLUMNS = ['description', 'due', 'status', 'priority']
+/** Shown once a row holds a value. */
+const TASK_COLUMNS_WHEN_HELD = ['scheduled', 'start', 'recurrence', 'tags', 'done', 'cancelled', 'created']
+
+/** Whether a row is a checkbox line `taskToRow` read. */
+const isScannedTask = ({ note }: Row): boolean =>
+    typeof note.line === 'number' && typeof note.raw === 'string' && typeof note.statusChar === 'string'
+
+/** The columns of checkbox tasks: the fields a person reads, then the note each is in. `taskToRow`
+ *  puts more on a row for filters and write-back (`line`, `raw`, `statusChar`, `resolved`, …). */
+function scannedTaskColumns(rows: Row[]): string[] {
+    const held = TASK_COLUMNS_WHEN_HELD.filter(k =>
+        rows.some(({ note }) => (Array.isArray(note[k]) ? note[k].length > 0 : !!note[k])),
+    )
+    return [...[...TASK_COLUMNS, ...held].map(k => `note.${k}`), 'file.name']
+}
+
+/** The columns of rows that are all checkbox tasks; else undefined. */
+const taskColumnsOf = (rows: Row[]): string[] | undefined =>
+    rows.length > 0 && rows.every(isScannedTask) ? scannedTaskColumns(rows) : undefined
+
 function deriveColumns(
     rows: Row[],
     hidden: Set<string>,
     kept: ReadonlySet<string> = NO_KEPT_COLUMNS,
 ): string[] {
+    const cols = taskColumnsOf(rows) ?? [...unionColumns(rows, kept)]
+    // Drop any column the base has flagged hidden. Match on both the raw column id
+    // (`note.order`) and the bare frontmatter name (`order`) — users may have
+    // written the hide under either form.
+    return cols.filter(
+        c => !hidden.has(c) && !hidden.has(c.replace(/^note\./, '')),
+    )
+}
+
+/** Every key a row holds. */
+function unionColumns(rows: Row[], kept: ReadonlySet<string>): Set<string> {
     const cols = new Set<string>()
     // Seed file.name only when rows are distinct notes (notes source). Base-source rows
     // share a synthetic file.name (the base's own name), so it's meaningless as a column.
@@ -232,12 +266,7 @@ function deriveColumns(
             cols.add(`note.${k}`)
         }
     }
-    // Drop any column the base has flagged hidden. Match on both the raw column id
-    // (`note.order`) and the bare frontmatter name (`order`) — users may have
-    // written the hide under either form.
-    return [...cols].filter(
-        c => !hidden.has(c) && !hidden.has(c.replace(/^note\./, '')),
-    )
+    return cols
 }
 
 // Columns for a base that DECLARES its own property set (`properties:` in list form):
@@ -416,4 +445,17 @@ export function runView(
 
 function applyLimit<T>(arr: T[], limit?: number): T[] {
     return typeof limit === 'number' && limit >= 0 ? arr.slice(0, limit) : arr
+}
+
+/** What a base over checkbox tasks shows while its view names no columns: its filters, declared
+ *  properties and hidden ones count. Undefined when its rows are not all checkbox tasks. */
+export function shownTaskColumns(base: BaseConfig, rows: Row[]): string[] | undefined {
+    const all = taskColumnsOf(rows)
+    if (!all) return undefined
+    try {
+        const { columns } = runView({ ...base, view: { ...base.view, order: undefined } }, rows)
+        return columns.length ? columns : all
+    } catch {
+        return all // the view shows the filter's fault, not a table
+    }
 }

@@ -15,6 +15,7 @@ import { DEFAULT_PALETTE } from './exportTheme'
 import { normalizeCssColor } from './cssColor'
 import { readSolid } from '../settingsCssVars'
 import { MATH_VARS, type MathVars } from './mathCss'
+import { paperTokens } from './paperHues'
 import { PALETTE_TOKENS } from '../ui/palette'
 import { CALLOUT_TYPES, calloutInk } from '../editor/callout'
 import type { ChromeScale, ExportTheme, ThemePalette, TypeScale, PaletteToken } from './types'
@@ -23,8 +24,8 @@ const TOKENS: PaletteToken[] = [...PALETTE_TOKENS]
 
 /**
  * Resolve the current app theme to a palette. `scheme === "dark"` mirrors the app's actual
- * chrome (bg/fg/border read live); `scheme === "light"` keeps the live accent/category
- * tokens + font but swaps in light "paper" chrome (a print-friendly variant).
+ * chrome (bg/fg/border read live); `scheme === "light"` keeps the live font and
+ * the live hues that read on paper (paperHues.ts) but swaps in light "paper" chrome.
  */
 export function readThemePalette(scheme: ExportTheme): ThemePalette {
     return readSolid(() => readLive(scheme))
@@ -56,9 +57,10 @@ function readLive(scheme: ExportTheme): ThemePalette {
             )
         }
 
-        const tokens = Object.fromEntries(
+        const live = Object.fromEntries(
             TOKENS.map(t => [t, lit(`var(--${t})`, fallback.tokens[t])]),
         ) as Record<PaletteToken, string>
+        const tokens = scheme === 'light' ? paperTokens(live, fallback) : live
         // A callout's word is text on the page. The live hues are made for the app's ground, so
         // light paper takes the paper theme's instead, except a type the theme recolours itself.
         const callouts = Object.fromEntries(
@@ -202,7 +204,8 @@ function readLive(scheme: ExportTheme): ThemePalette {
                       head: fallback.head,
                   }
 
-        const onAccent = lit('var(--on-accent)', fallback.onAccent)
+        const onAccent =
+            tokens.accent === live.accent ? lit('var(--on-accent)', fallback.onAccent) : fallback.onAccent
         const math =
             root.getAttribute?.('data-math') === 'own'
                 ? (Object.fromEntries(MATH_VARS.map(k => [k, rootCs.getPropertyValue(`--${k}`).trim()])) as MathVars)

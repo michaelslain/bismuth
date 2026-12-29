@@ -262,9 +262,15 @@ export async function checkPage(vault: string, path: string, text: string): Prom
             const found = await validateBaseText(vault, path, `---\n${'\n'.repeat(at - 2)}${body}\n---\n`)
             const lines = body.split('\n')
             const lineOfKey = (key: string) => Math.max(keyLine(lines, key), 0)
+            // A message about one expression quotes it first, and stands on the line that holds it.
+            const lineOfMessage = (message: string) => {
+                const expr = /^\S+: "(.+)"(?: failed to parse|: )/.exec(message)?.[1]
+                const own = expr === undefined ? -1 : lines.findIndex(l => l.includes(expr))
+                return own >= 0 ? own : lineOfKey(/^\w*/.exec(message)![0])
+            }
             for (const message of found) {
                 const named = /\(line (\d+)\)/.exec(message)?.[1]
-                say(message, named ? Number(named) - at : lineOfKey(/^\w*/.exec(message)![0]))
+                say(message, named ? Number(named) - at : lineOfMessage(message))
             }
             if (problems.length || found.length) return
             const config = parseBase(body)

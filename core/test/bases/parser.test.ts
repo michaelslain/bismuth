@@ -1,5 +1,6 @@
 import { test, expect } from 'bun:test'
-import { parseExpr } from '../../src/bases/parser'
+import { parseExpr, unreadExpr } from '../../src/bases/parser'
+import type { Expr } from '../../src/bases/ast'
 
 test('parses a method call on a member', () => {
     const ast = parseExpr('file.hasTag("book")')
@@ -57,4 +58,26 @@ test('parses chained member + call', () => {
         callee: { type: 'member', name: 'toFixed' },
         args: [{ type: 'num', value: 2 }],
     })
+})
+
+test('the words and, or and not read as the operators', () => {
+    const same = (words: string, signs: string) => expect(parseExpr(words)).toEqual(parseExpr(signs))
+    same('a > 1 and b < 2', 'a > 1 && b < 2')
+    same('a OR b And c', 'a || b && c')
+    same('not a', '!a')
+    same('not a == 1 and b', '!(a == 1) && b')
+    same('a and not (b or c)', 'a && !(b || c)')
+    same('not not a', '!!a')
+    same('list.filter(x => x.a and not x.b)', 'list.filter(x => x.a && !x.b)')
+})
+
+test('a property may still be called and, or or not', () => {
+    const ident = (name: string): Expr => ({ type: 'ident', name })
+    expect(parseExpr('not == 1')).toMatchObject({ op: '==', left: ident('not') })
+    expect(parseExpr('and and or')).toEqual({ type: 'binary', op: '&&', left: ident('and'), right: ident('or') })
+    expect(parseExpr('not')).toEqual(ident('not'))
+    expect(parseExpr('not and a')).toMatchObject({ op: '&&', left: ident('not') })
+    expect(parseExpr('note.not')).toEqual({ type: 'member', object: ident('note'), name: 'not' })
+    expect(unreadExpr('a and b or not c')).toBeUndefined()
+    expect(unreadExpr('a and b c')).toBe('c')
 })

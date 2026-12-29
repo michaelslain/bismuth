@@ -63,7 +63,7 @@ Each Tasks-plugin leaf becomes the Bases expression in the right column. `<field
 | `NOT (<group>)` | `!(<group>)` |
 | `sort by priority\|<field>\|description\|path\|filename\|folder [reverse]` | a sort on that property, descending with `reverse` |
 
-Relative dates (`today`, `tomorrow`, `in 3 days`, `2 days ago`, weekday names) resolve against the
+Relative dates (`today`, `tomorrow`, `in 3 days`, `3 days from now`, `2 days ago`, weekday names) resolve against the
 query's `today` when the block is read. `AND`/`OR` become `&&`/`||`; parentheses keep their meaning.
 
 ## What silently changes a result

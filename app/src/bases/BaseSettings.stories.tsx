@@ -15,6 +15,8 @@ import { spiedTransport } from '../ui/_kanbanSpiedTransport'
 import { fakeTransport } from '../ui/_fakeTransport'
 import type { Transport } from '../api'
 import type { ViewConfig } from '../../../core/src/bases/types'
+import { extractTasks } from '../../../core/src/taskParse'
+import { taskToRow } from '../../../core/src/bases/taskRow'
 import { parseBaseFile } from '../../../core/src/bases/parse'
 import { tabStopsIn } from '../ui/focusStops'
 import TextButton from '../ui/TextButton'
@@ -541,6 +543,30 @@ export const TasksSource: Story = {
             onSaved={noop}
         />
     ),
+}
+
+/** A table over checkbox tasks with no `order:`: only the columns the table shows start ticked, so
+ *  hiding one does not bring in the rest a task row holds (`raw`, `line`, …). */
+export const TasksTableColumns: Story = {
+    render: () => (
+        <BaseSettings
+            type="table"
+            config={{ source: { kind: 'tasks' }, view: { type: 'table' } }}
+            basePath="projects/tasks.md"
+            // as they arrive over HTTP, with no key for a due date that is not set
+            rows={JSON.parse(JSON.stringify(extractTasks('- [ ] pay the rent', 'Inbox.md').map(taskToRow)))}
+            onClose={noop}
+            onSaved={noop}
+        />
+    ),
+    play: async ({ canvasElement }) => {
+        const ticked = () =>
+            [...canvasElement.ownerDocument.querySelectorAll('[data-testid="toggle-row"][aria-checked="true"]')].map(row =>
+                (row.textContent ?? '').replace(/[^a-z]/gi, ''),
+            )
+        await waitFor(() => expect(ticked()).toHaveLength(5))
+        expect(ticked().join(' ')).not.toMatch(/raw|line|statusChar/)
+    },
 }
 
 /** SAVE end to end through a spied fake transport: changing the row limit writes exactly one

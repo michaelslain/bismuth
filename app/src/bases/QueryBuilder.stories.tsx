@@ -165,7 +165,7 @@ export const TasksSource: Story = {
         await pick('ascending', 'descending')
         await userEvent.click(within(document.body).getByText('save'))
         await expect(confirmed).toBe(
-            'tasks: |-\n  not done AND priority is high AND due before in 7 days\n  sort by due reverse\nview: bullets',
+            'tasks: |-\n  not done AND priority is high AND due before 7 days from now\n  sort by due reverse\nview: bullets',
         )
     },
 }

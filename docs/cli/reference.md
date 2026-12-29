@@ -878,7 +878,7 @@ Lists and edits checkbox tasks. Line syntax is in [task syntax](../tasks/syntax.
 
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
-| `task list` | `[--query <expr>]` | Lists every checkbox task. With `--query`, prints `{tasks, errors}` filtered by a Bases filter expression. | no |
+| `task list` | `[--query <expr>]` | Lists every checkbox task. With `--query`, prints `{tasks, errors}` filtered by a Bases filter expression; `errors` names a filter that cannot be read, or the part of one that is dropped. | no |
 | `task toggle` | `<file> <line> [--status <char>]` | Toggles a task's done state at a 1-based line, or sets the status character. Prints `ok`. | no |
 | `task archive` | `[<file>]` | Permanently removes done and cancelled tasks from one note, or the whole vault. Prints `{removed, files}`, plus `skipped: [{file, error}]` when a whole-vault run could not archive a note. | no |
 | `task migrate` | `[--dry-run]` | Rewrites emoji signifiers to bracket fields across the vault. Prints `{changed, files, flagged, skipped}`. | no |

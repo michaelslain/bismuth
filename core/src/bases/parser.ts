@@ -17,6 +17,23 @@ const BINARY_PRECEDENCE: Record<string, number> = {
     '%': 6,
 }
 
+/** The words `and` and `or` where an operator goes. Anywhere else they are property names. */
+const WORD_OPERATORS: Record<string, string> = { and: '&&', or: '||' }
+
+function binaryOperator(t: Token | undefined): string | undefined {
+    if (t?.kind === 'op') return String(t.value)
+    if (t?.kind !== 'ident') return undefined
+    const word = String(t.value).toLowerCase()
+    return Object.hasOwn(WORD_OPERATORS, word) ? WORD_OPERATORS[word] : undefined
+}
+
+/** Whether `t` begins a value right after the word `not`: `not done`, not `not == 1`. */
+function startsNegated(t: Token | undefined): boolean {
+    if (!t || t.kind === 'op') return t?.value === '!'
+    if (t.kind === 'ident') return binaryOperator(t) === undefined
+    return ['number', 'string', 'true', 'false', 'null', 'regex', 'lparen'].includes(t.kind)
+}
+
 class Parser {
     private toks: Token[]
     private i = 0
@@ -123,13 +140,13 @@ class Parser {
     private parseBinary(minPrec: number): Expr {
         let left = this.parseUnary()
         for (;;) {
-            const t = this.peek()
-            if (!t || t.kind !== 'op' || typeof t.value !== 'string') break
-            const prec = BINARY_PRECEDENCE[t.value]
+            const op = binaryOperator(this.peek())
+            if (op === undefined) break
+            const prec = BINARY_PRECEDENCE[op]
             if (prec === undefined || prec < minPrec) break
             this.next()
             const right = this.parseBinary(prec + 1) // left-associative
-            left = { type: 'binary', op: t.value, left, right }
+            left = { type: 'binary', op, left, right }
         }
         return left
     }
@@ -142,6 +159,12 @@ class Parser {
         if (this.isOp('-')) {
             this.next()
             return { type: 'unary', op: '-', operand: this.parseUnary() }
+        }
+        const t = this.peek()
+        // The word covers the whole comparison after it, as in English: `not a == b` is `!(a == b)`.
+        if (t?.kind === 'ident' && String(t.value).toLowerCase() === 'not' && startsNegated(this.peekAt(1))) {
+            this.next()
+            return { type: 'unary', op: '!', operand: this.parseBinary(BINARY_PRECEDENCE['==']!) }
         }
         return this.parsePostfix()
     }

@@ -28,6 +28,8 @@ import {
     type FilterNode,
 } from '../../core/src/bases/types'
 import { parseExpr } from '../../core/src/bases/parser'
+import { exprProblem, taskFilterProblem } from '../../core/src/bases/queryProblems'
+import { looksLikeTaskDsl } from '../../core/src/bases/taskDsl'
 import { notAFilter } from '../../core/src/bases/filters'
 import { partOptionErrors } from '../../core/src/bases/partOptions'
 import {
@@ -37,7 +39,22 @@ import {
 import { todayISO } from '../../core/src/dates'
 import { aiDenyEntries } from '../../core/src/linkFix/rows'
 
-/** Recursively collect bases-expression parse failures out of a FilterNode (a bare
+/** What is wrong with the expression `expr`, quoted, or nothing: it does not parse, or part of it is
+ *  dropped (`problemOf`). */
+function collectExprError(expr: string, label: string, errors: string[], problemOf = exprProblem): void {
+    // The words of a tasks query are not an expression, so only `problemOf` reads them.
+    const words = problemOf === taskFilterProblem && looksLikeTaskDsl(expr)
+    try {
+        if (!words) parseExpr(expr)
+    } catch (e) {
+        errors.push(`${label}: "${expr}" failed to parse — ${e instanceof Error ? e.message : String(e)}`)
+        return
+    }
+    const problem = problemOf(expr)
+    if (problem) errors.push(`${label}: "${expr}": ${problem}`)
+}
+
+/** Recursively collect the problems of the bases expressions out of a FilterNode (a bare
  *  string expr, or an and/or/not tree of them) — the same expressions `passesFilter`
  *  (filters.ts) evaluates at render time, but silently: a parse failure there just
  *  makes the filter act as `false`, with no diagnostic anywhere. `label` is the
@@ -49,13 +66,7 @@ function collectExprErrors(
 ): void {
     if (node === undefined) return
     if (typeof node === 'string') {
-        try {
-            parseExpr(node)
-        } catch (e) {
-            errors.push(
-                `${label}: "${node}" failed to parse — ${e instanceof Error ? e.message : String(e)}`,
-            )
-        }
+        collectExprError(node, label, errors)
         return
     }
     // An empty filter keeps every row, as `passesFilter` reads it.
@@ -298,7 +309,7 @@ export async function validateBaseText(
             }
         }
         if (spec.kind !== 'base' && spec.where)
-            collectExprErrors(spec.where, 'source.where', errors)
+            collectExprError(spec.where, 'source.where', errors, spec.kind === 'tasks' ? taskFilterProblem : exprProblem)
     }
 
     // 4. A `taskFile` the query's own scope cannot see. `taskFile` names the one note
@@ -348,24 +359,11 @@ export async function validateBaseText(
     // tries to evaluate them (metricResults nulls a bad metric at render time rather
     // than throwing, so validate is the only place this surfaces as an error).
     ;(config.view.stats ?? []).forEach((stat, j) => {
-        try {
-            parseExpr(stat.value)
-        } catch (e) {
-            errors.push(
-                `stats[${j}].value: "${stat.value}" failed to parse — ${e instanceof Error ? e.message : String(e)}`,
-            )
-        }
+        collectExprError(stat.value, `stats[${j}].value`, errors)
     })
     const formulas = { ...declaredFormulas(config), ...config.formulas }
-    for (const [formulaName, src] of Object.entries(formulas)) {
-        try {
-            parseExpr(src)
-        } catch (e) {
-            errors.push(
-                `formulas.${formulaName}: "${src}" failed to parse — ${e instanceof Error ? e.message : String(e)}`,
-            )
-        }
-    }
+    for (const [formulaName, src] of Object.entries(formulas))
+        collectExprError(src, `formulas.${formulaName}`, errors)
 
     return errors
 }

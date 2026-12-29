@@ -34,13 +34,17 @@ const AllDayRow: Component<AllDayRowProps> = props => (
         <For each={props.dates}>
             {(d, i) => {
                 const ds = todayISO(d)
+                let cell: HTMLElement | undefined
                 return (
                     <div
                         class={styles.cell}
                         data-testid="allday-cell"
                         {...{ [TASK_DROP_ATTR]: props.onDropTask ? ds : undefined }}
-                        data-task-over={props.onDropTask && taskDragOver() === ds ? '' : undefined}
-                        ref={el => onTaskDrop(el, (ref, date) => props.onDropTask?.(ref, date))}
+                        data-task-over={props.onDropTask && taskDragOver(cell) ? '' : undefined}
+                        ref={el => {
+                            cell = el
+                            onTaskDrop(el, (ref, date) => props.onDropTask?.(ref, date))
+                        }}
                     >
                         <div class={styles.content}>
                             {props.cell(ds)}

@@ -7,7 +7,7 @@ import {
     parseDurationMs,
     shiftDate,
 } from './functions'
-import { compare, isoTime, looseEquals, toNumber, truthy } from './values'
+import { compare, looseEquals, textTime, toNumber, truthy } from './values'
 
 // Regex literals recompile on every evaluation otherwise — a filter/formula
 // evaluated per-row re-compiles the same pattern for every row. Keyed by node
@@ -297,6 +297,5 @@ function dateInstant(v: unknown): number {
     if (v instanceof Date) return v.getTime()
     if (typeof v === 'number') return v
     if (typeof v !== 'string') return NaN
-    const iso = isoTime(v)
-    return Number.isNaN(iso) ? new Date(v).getTime() : iso
+    return textTime(v)
 }

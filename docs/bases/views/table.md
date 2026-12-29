@@ -26,7 +26,7 @@ filters: 'file.hasTag("book")'
 ---
 ```
 
-A base has one layout, and every layout key sits at the top level of the frontmatter. Columns resolve in this order: `order` if it is non-empty, else the base's declared `properties` list, else every `note.*` key seen in the filtered rows.
+A base has one layout, and every layout key sits at the top level of the frontmatter. Columns resolve in this order: `order` if it is non-empty, else the base's declared `properties` list, else every `note.*` key seen in the filtered rows. Checkbox tasks (`source: tasks`) show `description`, `due`, `status` and `priority`, then any other date, the recurrence and the tags once a row has one, then the name of the note.
 
 ## Config keys
 

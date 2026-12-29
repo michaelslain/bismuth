@@ -28,7 +28,7 @@ const DUE_OPTS: SelectOption[] = [
     { value: 'any', label: 'any' },
     { value: 'overdue', label: 'overdue' },
     { value: 'today', label: 'due today' },
-    { value: 'week', label: 'due this week' },
+    { value: 'week', label: 'overdue or in the next 7 days' },
     { value: 'has', label: 'has a due date' },
 ]
 const SORT_OPTS: SelectOption[] = [

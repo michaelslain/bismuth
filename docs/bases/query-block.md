@@ -77,7 +77,7 @@ If `view:` is missing or not a valid layout, the block renders as a `list` for a
 
 A date property compares with `today()` and `now()` by time, so `where: note.due < today()` keeps what is overdue and `where: note.due == today()` what is due today; see [how dates compare](./functions.md#how-do-dates-compare).
 
-Write conditions with `&&` and `||`. The expression language has no `and` keyword, so `!note.resolved and note.priority == "high"` parses as `!note.resolved`, drops the rest silently, and matches every unresolved task.
+Join conditions with `&&` and `||`, or with the words `and` and `or`: `!note.resolved and note.priority == "high"` keeps unresolved tasks of high priority. See [operators](./query-syntax.md#which-operators-are-there).
 
 `sort: note.priority` ranks by urgency (`highest`, `high`, `medium`, `none`, `low`, `lowest`) when both values are those words; every other property sorts by the plain value order. A row missing the sort property sorts last.
 
@@ -218,7 +218,7 @@ Completion works inside a `query` fence. It is written for the flat spec; of the
 
 - A flat block with no `of:` and no `tasks:` is an empty state, not the whole vault.
 - One config key anywhere flips the whole block to config mode and ignores the flat keys.
-- `and`, `or` and a single `=` are not operators: the filter keeps what comes before them and drops the rest. Write `&&`, `||` and `==`.
+- A single `=` is not an operator: it is skipped, and the filter drops what follows. Write `==`.
 - An unknown `view:` layout falls back silently to `list` (tasks) or `table`.
 - A bare `#tag` is not a filter: in a config block, `source: notes where #book` is a YAML comment and shows the whole vault. Write `file.hasTag("book")`; see [sources](./sources.md#what-can-go-wrong-with-a-tag-filter).
 - An unquoted `from: [[Base]]` in a config block is read as a nested list and rebuilt as a string; the flat parser keeps the literal text. Quote it in config blocks.

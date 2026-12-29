@@ -34,32 +34,20 @@ function hasLoneEquals(expr: string): boolean {
     )
 }
 
-/** Why a filter expression does not do what it says, or undefined. */
-function filterProblem(expr: string): string | undefined {
+/** Why an expression, a filter's or a formula's, does not do what it says, or undefined. */
+export function exprProblem(expr: string): string | undefined {
     try {
         if (hasLoneEquals(expr)) return `"=" compares nothing, write ==`
         const rest = unreadExpr(expr)
-        if (!rest) return undefined
-        const word = /^(and|or)\b/i.exec(rest)?.[1]
-        if (word)
-            return `"${word}" ends the filter and what follows is dropped, write ${word.toLowerCase() === 'and' ? '&&' : '||'}`
-        if (/^\s*not\s/i.test(expr)) return `"not" is not read in a filter, write !`
-        return `"${rest}" is dropped: the filter ends before it`
+        return rest ? `"${rest}" is dropped: the expression ends before it` : undefined
     } catch (e) {
         return `"${expr}" cannot be read: ${errorText(e)}`
     }
 }
 
-/** Every expression of a filter tree. What is no filter is `base validate`'s to name. */
-const filterTexts = (node: unknown): string[] =>
-    typeof node === 'string'
-        ? [node]
-        : node && typeof node === 'object'
-          ? Object.values(node).flatMap(list => (Array.isArray(list) ? list.flatMap(filterTexts) : []))
-          : []
-
-function taskFilterProblem(text: string): string | undefined {
-    if (!looksLikeTaskDsl(text)) return filterProblem(text)
+/** `exprProblem` for a filter over tasks, which may be written in the words of a tasks query. */
+export function taskFilterProblem(text: string): string | undefined {
+    if (!looksLikeTaskDsl(text)) return exprProblem(text)
     const unknown = translateTaskDsl(text, todayISO()).unrecognized
     return unknown?.length ? `these filters are not understood and match everything: ${unknown.join(', ')}` : undefined
 }
@@ -100,14 +88,14 @@ export function flatQueryProblems(body: string): QueryProblem[] {
         say('look', `${value('look')} is not one of: ${SLICE_LOOKS.join(', ')}`)
     if (!value('days')) for (const key of ['only', 'look']) if (at.has(key)) say(key, 'is read only with days:')
 
-    const where = value('where') && filterProblem(value('where'))
+    const where = value('where') && exprProblem(value('where'))
     if (where) say('where', where)
     const tasks = !value('of') && value('tasks') && taskFilterProblem(value('tasks'))
     if (tasks) say('tasks', tasks)
     return problems.sort((a, b) => a.line - b.line)
 }
 
-/** The problems of a block that is a whole base config, beyond those any base can have. */
+/** The problems of a block that is a whole base config, beyond those `bismuth base validate` names in any base. */
 export function configQueryProblems(body: string): QueryProblem[] {
     const doc = parseDocument(body, { logLevel: 'error' })
     const bad = doc.errors[0]
@@ -133,23 +121,11 @@ export function configQueryProblems(body: string): QueryProblem[] {
         const line = keyLine(lines, key)
         if (line >= 0) problems.push({ line, message: `${key}: is not read in a block that holds a whole base` })
     }
-    const config = parseBase(body)
-    if (source !== undefined && !config.source)
+    if (source !== undefined && !parseBase(body).source)
         problems.push({
             line: Math.max(keyLine(lines, 'source'), 0),
             message: 'source: is not one of: notes, files, tasks, links, base, so every note is a row',
         })
-
-    // What cannot be read at all is `base validate`'s to say; this is what is dropped without a word.
-    const dropped = (key: string, expr: string, problem: string | undefined) => {
-        if (!problem || problem.includes('cannot be read')) return
-        const own = lines.findIndex(l => l.includes(expr))
-        problems.push({ line: own >= 0 ? own : Math.max(keyLine(lines, key), 0), message: `${key}: ${problem}` })
-    }
-    const spec = config.source
-    if (spec && spec.kind !== 'base' && spec.where)
-        dropped('source', spec.where, spec.kind === 'tasks' ? taskFilterProblem(spec.where) : filterProblem(spec.where))
-    for (const expr of filterTexts(config.filters)) dropped('filters', expr, filterProblem(expr))
     return problems.sort((a, b) => a.line - b.line)
 }
 

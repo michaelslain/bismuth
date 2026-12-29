@@ -253,6 +253,35 @@ test('`base validate` takes the text under a base with a source for a note, not 
     expect((await runCli(vault, 'base', 'validate', 'V.md')).json).toEqual({ ok: true, errors: [] })
 })
 
+test('`base validate` names the end of an expression that is dropped, and passes and, or, not', async () => {
+    const vault = makeVault({
+        'Cut.base.jsonl': '{"type":"base","view":"table","filters":{"and":["a > 1","b == 1 c"]},"formulas":{"f":"a b"}}\n',
+        'Tasks.base.jsonl': '{"type":"base","view":"table","source":"tasks","where":"not done and due before 7 days from now"}\n',
+        'Group.base.jsonl': '{"type":"base","view":"table","source":"tasks","where":"not done AND (priority is high OR due before tomorrow)"}\n',
+        'Words.base.jsonl': '{"type":"base","view":"table","filters":"a > 1 and not b"}\n',
+    })
+    expect((await runCli(vault, 'base', 'validate', 'Cut.base.jsonl')).json.errors).toEqual([
+        'filters.and[1]: "b == 1 c": "c" is dropped: the expression ends before it',
+        'formulas.f: "a b": "b" is dropped: the expression ends before it',
+    ])
+    for (const path of ['Tasks.base.jsonl', 'Group.base.jsonl', 'Words.base.jsonl'])
+        expect((await runCli(vault, 'base', 'validate', path)).json).toEqual({ ok: true, errors: [] })
+})
+
+test('`base render` writes the value of a date formula as its local day', async () => {
+    const vault = makeVault({
+        'Days.base.jsonl': '{"type":"base","view":"table","formulas":{"d":"date(due)","none":"date(gone)"}}\n{"due":"2026-10-07"}\n',
+    })
+    for (const TZ of ['Asia/Tokyo', 'America/Los_Angeles']) {
+        const run = Bun.spawn(['bun', 'run', 'cli/src/index.ts', 'base', 'render', 'Days.base.jsonl', '--vault', vault], {
+            stdout: 'pipe',
+            env: { ...process.env, TZ },
+        })
+        const { groups } = JSON.parse(await new Response(run.stdout).text())
+        expect(groups[0].rows[0].formula).toEqual({ d: '2026-10-07T00:00:00.000', none: null })
+    }
+})
+
 test('`base validate` flags a declared property default that fails its own type', async () => {
     const vault = makeVault({
         'Typed.md':

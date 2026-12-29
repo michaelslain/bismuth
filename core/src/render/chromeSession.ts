@@ -323,7 +323,10 @@ export async function launchChrome(
 
     const targets = new WeakMap<Cdp, string>()
     const newPage = async (): Promise<Cdp> => {
-        const t = await browser('Target.createTarget', { url: 'about:blank' })
+        // Each page is the front tab of a window of its own. As tabs of one window only the front one
+        // draws at full speed: the others get about a frame a second, whatever they report as their
+        // visibility, so a CSS transition a story waits for never moves on while other stories run.
+        const t = await browser('Target.createTarget', { url: 'about:blank', newWindow: true, width, height })
         const a = await browser('Target.attachToTarget', {
             targetId: t.targetId,
             flatten: true,
@@ -359,8 +362,7 @@ export async function launchChrome(
         // the subset that needs it, at the cost of a second code path; dropping CONCURRENCY to 1 fixes
         // it for everything but makes a multi-minute sweep six times slower; the three
         // `--disable-*background*` launch flags above are already applied and do NOT help here — they
-        // throttle background *windows*, and every target here lives in the same headless window, so
-        // Chrome's per-TAB occlusion state (which is what drives visibilityState) is untouched by them.
+        // throttle background *windows*, not the per-TAB occlusion state that drives visibilityState.
         await p('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {})
         return p
     }

@@ -65,6 +65,12 @@ export function isoTime(v: unknown): number {
     return new Date(v.length === 10 ? `${v}T00:00:00` : v.replace(' ', 'T')).getTime()
 }
 
+/** The time a text names, NaN for none: ISO text as `isoTime` reads it, other text as JavaScript does. */
+export function textTime(v: string): number {
+    const iso = isoTime(v)
+    return Number.isNaN(iso) ? new Date(v).getTime() : iso
+}
+
 /** The two times to compare when one side is a Date and the other ISO date text; null otherwise. */
 function dateTextTimes(a: unknown, b: unknown): [number, number] | null {
     const x = a instanceof Date ? a.getTime() : b instanceof Date ? isoTime(a) : NaN

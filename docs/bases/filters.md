@@ -100,7 +100,7 @@ filters:
     - 'due < today()'
 ```
 
-A date without a time is the start of that day where you are, so `due < today()` is false on the due day. Leave out `date()`: it reads a date-only string as midnight UTC, and `date(due) < today()` is also true on the due day in a time zone behind UTC. See [why is my date a day off](./functions.md#why-is-my-date-a-day-off).
+A date without a time is the start of that day where you are, so `due < today()` is false on the due day. `date(due) < today()` reads the same; see [which day a date is](./functions.md#which-day-is-a-date-without-a-time).
 
 ## What happens to a filter that is wrong?
 
@@ -110,7 +110,7 @@ An expression that fails never raises an error. It drops the row, so you see few
 - An ordered comparison (`>`, `<`, `>=`, `<=`) with a missing value is false, so rows without that property drop out.
 - `==` does not convert types: `"10" == 10` is false. Align types first with `number()` or `date()`. Ordered comparison across mismatched types with no date falls back to comparing strings, where `"10" > "9"` is false.
 - A typo in a formula name reads as `undefined`, which is false.
-- The expression parser ignores trailing tokens it does not understand. `!note.resolved and note.priority == "high"` parses as `!note.resolved` and silently drops the rest. Use `&&`.
+- An expression ends at the first word that cannot follow, and the rest is dropped: `price > 5 done` reads as `price > 5`. `bismuth base validate` and `bismuth note check` name what is dropped, and `bismuth task list --query` names it in `errors`.
 
 ### Why did my filter lose its tail?
 

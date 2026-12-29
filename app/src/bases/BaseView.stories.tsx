@@ -31,6 +31,7 @@ import { toasts } from '../ui/toastStore'
 import taskRowStyles from './TaskRow.module.css'
 import tableViewStyles from './TableView.module.css'
 import { syntheticBaseFile } from '../../../core/src/bases/types'
+import { parseQueryBlock } from '../../../core/src/bases/queryBlock'
 import { parseBaseFile } from '../../../core/src/bases/parse'
 import { deleteRow, upsertRow } from '../../../core/src/bases/rowOps'
 import { applyReviewToRow, scheduleFieldsFrom } from '../../../core/src/srs/reviewRow'
@@ -1463,7 +1464,7 @@ export const TasksFromAnotherBase: Story = {
 
 /**
  * `source: tasks` with NO `mode:` — an ordinary cards base over the vault's checkbox lines,
- * exactly the one `docs/bases/sources.md` ships. It must render exactly as it always has: a
+ * exactly the one `docs/bases/sources.md` ships. It renders as any cards base does: a
  * cover, the configured columns, and click-to-open.
  *
  * Tasks mode is a DECLARATION, not a shape the renderer sniffs for. Branching a card body on
@@ -1502,6 +1503,66 @@ export const TaskShapedRowsInNormalMode: Story = {
         expect(
             canvasElement.querySelectorAll(`.${taskRowStyles.taskItem}`).length,
         ).toBe(0)
+    },
+}
+
+const tasksAsTable = (width: string) => {
+    const note = `- [ ] pay the rent [high] [due ${TASK_DATES.overdue}]\n- [ ] water the plants [due ${TASK_DATES.future}]\n`
+    recordingTransport({ rows: extractTasks(note, 'Inbox.md').map(taskToRow) })
+    return (
+        <div style={{ width }}>
+            <BaseView view={parseQueryBlock('tasks: not done AND due before 7 days from now\nview: table')} />
+        </div>
+    )
+}
+
+const showsReadableTasks: Story['play'] = async ({ canvasElement }) => {
+    const heads = () => [...canvasElement.querySelectorAll('th')].map(h => (h.textContent ?? '').trim())
+    await waitFor(() => expect(heads()).toEqual(['description', 'due', 'status', 'priority', 'name']))
+    expect(canvasElement.querySelectorAll('td').length).toBe(10)
+    await document.fonts.ready
+    const cut = () => [...canvasElement.querySelectorAll('td > *')].filter(e => e.scrollWidth > e.clientWidth)
+    await waitFor(() => expect(cut().map(e => e.textContent)).toEqual([]))
+}
+
+/**
+ * A tasks query shown as a table, as **Query builder** writes it, with no `order:`: the columns are the
+ * ones a person reads, the due date among them, and never `statusChar`, `line` or `raw`.
+ */
+export const TasksQueryAsTable: Story = {
+    render: () => tasksAsTable('760px'),
+    play: showsReadableTasks,
+}
+
+/** The same table in a pane narrower than it: the pane scrolls sideways, and every cell is still as wide
+ *  as its words, so no name is cut short. */
+export const TasksQueryAsTableNarrow: Story = {
+    render: () => tasksAsTable('340px'),
+    play: showsReadableTasks,
+}
+
+/** A font that loads while a table is scrolled sets its columns to their words again and leaves the
+ *  scroll where it is, a column dragged wider than its words included. */
+export const TableKeepsScrollWhenAFontLoads: Story = {
+    render: () => {
+        recordingTransport({ rows: extractTasks('- [ ] pay the rent\n', 'Inbox.md').map(taskToRow) })
+        return (
+            <div style={{ width: '340px' }}>
+                <BaseView source={'source: tasks\nview: table\ncolumnWidths:\n  note.description: 600\n'} />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        await waitFor(() => expect(canvasElement.querySelectorAll('td').length).toBe(5))
+        await document.fonts.ready
+        const scroller = [...canvasElement.querySelectorAll('*')].find(
+            e => e.scrollWidth > e.clientWidth && /auto|scroll/.test(getComputedStyle(e).overflowX),
+        )!
+        scroller.scrollLeft = 300
+        const at = scroller.scrollLeft
+        expect(at).toBe(300)
+        document.fonts.dispatchEvent(new Event('loadingdone'))
+        expect(scroller.scrollLeft).toBe(at)
     },
 }
 

@@ -19,6 +19,7 @@ import {
     looksLikeTaskDsl,
     applyTaskSort,
 } from '../../../core/src/bases/taskDsl'
+import { exprProblem } from '../../../core/src/bases/queryProblems'
 import { passesFilter } from '../../../core/src/bases/filters'
 import { toContext } from '../../../core/src/bases/query'
 import { taskToRow } from '../../../core/src/bases/taskRow'
@@ -79,10 +80,12 @@ export const commands: CommandMap = {
             // Diagnostics for a typo'd filter: with degrade-to-true the FILTERING is
             // correct even for an unrecognized leaf, but a user gets no signal at all
             // that part of their query was ignored unless this is surfaced, matching
-            // the old evaluator's errors[].
-            const errors = (translation?.unrecognized ?? []).map(
-                leaf => `unrecognized filter: ${leaf}`,
-            )
+            // the old evaluator's errors[]. An expression whose end is not read, or that does
+            // not parse at all, is named here too.
+            const problem = isDsl ? undefined : exprProblem(query)
+            const errors = problem
+                ? [problem]
+                : (translation?.unrecognized ?? []).map(leaf => `unrecognized filter: ${leaf}`)
             out({ tasks: sorted, errors }, args)
         },
     },

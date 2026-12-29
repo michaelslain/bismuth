@@ -652,3 +652,18 @@ test('an expression that opens like a DSL line is still an expression', () => {
     ])
         expect(looksLikeTaskDsl(expr)).toBe(false)
 })
+
+test('"N days from now" is the same day as "in N days"', () => {
+    for (const days of ['1 day', '7 days']) {
+        expect(w(`due before ${days} from now`)).toBe(w(`due before in ${days}`))
+        const live = (dsl: string) => translateTaskDsl(dsl, TODAY, { liveDates: true }).where
+        expect(live(`due before ${days} from now`)).toBe(live(`due before in ${days}`))
+    }
+    expect(looksLikeTaskDsl('due before 7 days from now')).toBe(true)
+})
+
+test('`not (…)` around an expression is an expression, around query words a query', () => {
+    for (const text of ['not (resolved)', 'not (a == 1)', '(not (resolved))']) expect(looksLikeTaskDsl(text)).toBe(false)
+    for (const text of ['NOT (done)', 'NOT ((due today) OR (done))', 'NOT(priority is high)'])
+        expect(looksLikeTaskDsl(text)).toBe(true)
+})

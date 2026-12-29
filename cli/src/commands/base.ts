@@ -74,6 +74,7 @@ import {
     isValidType,
     type SourceSpec,
 } from '../../../core/src/bases/types'
+import { asString } from '../../../core/src/bases/functions'
 import { runView } from '../../../core/src/bases/query'
 import {
     buildChartData,
@@ -119,6 +120,16 @@ function intArg(raw: string | undefined, label: string): number {
 /** `rawPath` in the spelling the sync manifest is keyed by; a leading `/` means the vault root. */
 const vaultRelative = (rawPath: string): string =>
     normaliseBasePath(rawPath.replace(/^[\\/]+/, ''))
+
+/** `data` as it is printed, each date a formula made as its local time: JSON's own form is UTC, which
+ *  names the day before for a day that starts east of it. */
+const withLocalDates = (data: unknown): unknown =>
+    JSON.parse(
+        JSON.stringify(data, function (this: Record<string, unknown>, key: string, value: unknown) {
+            const held = this[key]
+            return held instanceof Date && value !== null ? asString(held) : value
+        }),
+    )
 
 export const commands: CommandMap = {
     'base create': {
@@ -292,11 +303,11 @@ export const commands: CommandMap = {
                         result.view,
                         todayISO(),
                     )
-                out(payload, args)
+                out(withLocalDates(payload), args)
                 return
             }
 
-            out(result, args)
+            out(withLocalDates(result), args)
         },
     },
 
@@ -338,7 +349,7 @@ export const commands: CommandMap = {
                 aiDeny: () => aiDenyEntries(vault),
                 hidden: hiddenBy(await agentDenyEntries(vault)),
             })
-            out(resolved, args)
+            out(withLocalDates(resolved), args)
         },
     },
 

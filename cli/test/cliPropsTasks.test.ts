@@ -425,6 +425,22 @@ test('`bismuth task list --query` surfaces an unrecognised leaf as a diagnostic,
     expect(errors).toEqual(['unrecognized filter: banana'])
 })
 
+test('`bismuth task list --query` reads and, or and not, and names an expression it cannot read whole', async () => {
+    const vault = makeVault({ 't.md': '- [ ] one [high]\n- [ ] two\n- [x] three [high]' })
+    const list = async (query: string) => {
+        const result = await spawnCli(['task', 'list', '--query', query, '--vault', vault])
+        expect(result.code).toBe(0)
+        const { tasks, errors } = JSON.parse(result.out)
+        return { names: tasks.map((t: any) => t.description), errors }
+    }
+    expect(await list('!note.resolved and note.priority == "high"')).toEqual({ names: ['one'], errors: [] })
+    expect(await list('not note.resolved')).toEqual({ names: ['one', 'two'], errors: [] })
+    expect((await list('note.resolved note.priority')).errors).toEqual([
+        '"note.priority" is dropped: the expression ends before it',
+    ])
+    expect((await list('note.priority == ')).errors[0]).toContain('cannot be read')
+})
+
 const runApp = (...rest: string[]) =>
     Bun.spawn(['bun', 'run', 'cli/src/index.ts', 'app', ...rest], {
         stdout: 'pipe',

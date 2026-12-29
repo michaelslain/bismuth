@@ -28,6 +28,7 @@ import type { AsciiEdge } from '../ui/ascii/AsciiCellEdges'
 import { cellEdgesHtml } from '../ui/ascii/cellEdgesMount'
 import { escapeAttr, escapeHtml } from '../htmlEscape'
 import { resolveColor } from './exportTheme'
+import { readsOn } from './paperHues'
 import { CALLOUT_HUE_SHARE } from '../editor/callout'
 import { mixColors } from './cssColor'
 import { calendarCss, CHIP_FRAME_PX, hourPx, TIME_LINE } from './calendarCss'
@@ -70,10 +71,10 @@ function occurrencesIn(
     )
 }
 
-/** A category or link hue as letters. The live hues are made for the app's ground, so on light paper
- *  they are darkened with the page's ink, as a callout's word is. */
+/** A category or link hue as letters. On light paper one too faint to read is darkened with the page's
+ *  ink, as a callout's word is. */
 const textInk = (color: string, p: ThemePalette): string =>
-    p.scheme === 'light' ? (mixColors(color, p.fg, CALLOUT_HUE_SHARE) ?? color) : color
+    p.scheme === 'light' && !readsOn(color, p.bg) ? (mixColors(color, p.fg, CALLOUT_HUE_SHARE) ?? color) : color
 
 /** An event's place in the hour grid: the block, and the part of it no later lane is laid over. */
 type Slot = DayLayoutItem & {

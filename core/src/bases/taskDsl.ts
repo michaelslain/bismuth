@@ -72,7 +72,7 @@ const ANY_SORT_RE = /^sort by\b/i
 // the DSL's own keywords and holds no expression syntax. A dot alone says nothing, since a
 // filter's argument is often a file name (`path includes notes.md`).
 const DSL_OPENERS = new RegExp(
-    `^(?:done(?![\\w.])|not\\s+done\\b|is\\s+(?:not\\s+)?(?:cancelled|recurring)\\b|priority\\s+is\\b|sort\\s+by\\b|(?:${DATE_ALT})\\s+\\S|(?:path|folder|filename|description|tags?)\\s+(?:includes?|does\\s+not|do\\s+not|regex)\\b|(?:has|no)\\s+(?:tags\\b|(?:${DATE_ALT})\\s+date\\b)|exclude\\s+sub-items\\b|NOT\\s*\\()`,
+    `^(?:done(?![\\w.])|not\\s+done\\b|is\\s+(?:not\\s+)?(?:cancelled|recurring)\\b|priority\\s+is\\b|sort\\s+by\\b|(?:${DATE_ALT})\\s+\\S|(?:path|folder|filename|description|tags?)\\s+(?:includes?|does\\s+not|do\\s+not|regex)\\b|(?:has|no)\\s+(?:tags\\b|(?:${DATE_ALT})\\s+date\\b)|exclude\\s+sub-items\\b)`,
     'i',
 )
 // A comparison, a boolean operator, a property reference or a method call: none of them is
@@ -81,7 +81,8 @@ const EXPRESSION_SYNTAX = /==|!=|[<>]|&&|\|\||\b(?:note|file|formula|this)\.|\.\
 const QUOTED = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g
 
 function isDslLine(line: string): boolean {
-    if (!DSL_OPENERS.test(line.replace(/^\(+\s*/, ''))) return false
+    // What `(` and `NOT (` open decides: `not (resolved)` is an expression, `NOT (done)` is not.
+    if (!DSL_OPENERS.test(line.replace(/^(?:not\s*(?=\()|\(\s*)+/i, ''))) return false
     return tokenize(line).every(
         tok =>
             tok.t !== 'leaf' ||
@@ -106,17 +107,22 @@ export function looksLikeTaskDsl(text: string): boolean {
     })
 }
 
+/** The N of `in N days` or `N days from now`. */
+const daysAhead = (e: string): string | undefined => {
+    const m = /^(?:in (\d+) days?|(\d+) days? from now)$/.exec(e)
+    return m?.[1] ?? m?.[2]
+}
+
 /** Resolve a relative date word (`today`, `in 3 days`, `friday`, …) to an ISO date,
- *  anchored at `today`. Ported unchanged from the old evaluator — it is already tested
- *  and is the one piece of `tasks-query.ts` worth keeping. */
+ *  anchored at `today`. */
 function resolveDateExpr(expr: string, today: string): string | null {
     const e = expr.trim().toLowerCase()
     if (e === 'today') return today
     if (e === 'tomorrow') return addDaysISO(today, 1)
     if (e === 'yesterday') return addDaysISO(today, -1)
     if (/^\d{4}-\d{2}-\d{2}$/.test(e)) return e
-    const inM = e.match(/^in (\d+) days?$/)
-    if (inM) return addDaysISO(today, Number(inM[1]))
+    const ahead = daysAhead(e)
+    if (ahead) return addDaysISO(today, Number(ahead))
     const agoM = e.match(/^(\d+) days? ago$/)
     if (agoM) return addDaysISO(today, -Number(agoM[1]))
     // Day-of-week words: `friday`, `next friday`, `mon`, … → the coming occurrence.
@@ -143,8 +149,8 @@ function resolveDateExprLive(expr: string): string | null {
     if (e === 'tomorrow') return `(today() + "1d")${LIVE_FMT}`
     if (e === 'yesterday') return `(today() - "1d")${LIVE_FMT}`
     if (/^\d{4}-\d{2}-\d{2}$/.test(e)) return `"${e}"` // already absolute — nothing to keep live
-    const inM = e.match(/^in (\d+) days?$/)
-    if (inM) return `(today() + "${inM[1]}d")${LIVE_FMT}`
+    const ahead = daysAhead(e)
+    if (ahead) return `(today() + "${ahead}d")${LIVE_FMT}`
     const agoM = e.match(/^(\d+) days? ago$/)
     if (agoM) return `(today() - "${agoM[1]}d")${LIVE_FMT}`
     return null // weekday words (`friday`, `next monday`, …): no live Bases equivalent

@@ -291,7 +291,7 @@ export function compileTaskLeaves(tf: TaskFilters): string[] {
             leaves.push('due today')
             break
         case 'week':
-            leaves.push('due before in 7 days')
+            leaves.push('due before 7 days from now')
             break
         case 'has':
             // "has a due date" = a date after the dawn of time.
@@ -454,7 +454,7 @@ function applyTaskLeaf(leaf: string, tf: TaskFilters): boolean {
         tf.due = 'today'
         return true
     }
-    if (lc === 'due before in 7 days') {
+    if (lc === 'due before 7 days from now' || lc === 'due before in 7 days') {
         tf.due = 'week'
         return true
     }

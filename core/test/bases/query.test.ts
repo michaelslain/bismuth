@@ -1,6 +1,8 @@
-import { test, expect, spyOn } from 'bun:test'
-import { runView, canonicalId } from '../../src/bases/query'
+import { describe, test, expect, spyOn } from 'bun:test'
+import { runView, canonicalId, shownTaskColumns } from '../../src/bases/query'
 import * as evaluateModule from '../../src/bases/evaluate'
+import { taskToRow } from '../../src/bases/taskRow'
+import type { Task } from '../../src/tasks'
 import type { BaseConfig, Row } from '../../src/bases/types'
 
 function row(name: string, note: Record<string, unknown>): Row {
@@ -627,6 +629,47 @@ test('a row with no derived record contributes every key, as before', () => {
     // Normal-mode rows never carry one, so this path must be untouched.
     const res = runView(NO_ORDER, [syntheticRow({ a: 1, b: 2 })])
     expect(res.columns).toEqual(['note.a', 'note.b'])
+})
+
+describe('checkbox tasks with no columns named', () => {
+    const task = (extra: Partial<Task> = {}): Row =>
+        taskToRow({
+            path: 'Inbox.md', line: 3, raw: '- [ ] a', indent: 0, description: 'a', status: 'todo',
+            statusChar: ' ', priority: 'none', tags: [], ...extra,
+        } as Task)
+    const core = ['note.description', 'note.due', 'note.status', 'note.priority']
+
+    test('show what a person reads, the due date always', () => {
+        expect(runView(NO_ORDER, [task()]).columns).toEqual([...core, 'file.name'])
+    })
+    test('show another field once a task has it', () => {
+        const rows = [task({ due: '2026-09-20' }), task({ scheduled: '2026-09-19', tags: ['home'], recurrence: 'every week' })]
+        expect(runView(NO_ORDER, rows).columns).toEqual([
+            ...core, 'note.scheduled', 'note.recurrence', 'note.tags', 'file.name',
+        ])
+    })
+    test('a named or a hidden column still counts', () => {
+        expect(runView({ view: { type: 'table', order: ['note.line'] } }, [task()]).columns).toEqual(['note.line'])
+        const hidden = { ...NO_ORDER, properties: { priority: { hidden: true } } } as BaseConfig
+        expect(runView(hidden, [task()]).columns).toEqual(['note.description', 'note.due', 'note.status', 'file.name'])
+    })
+    test('the columns a view shows are the ones its settings start from', () => {
+        const rows = [task(), task({ status: 'done', done: '2026-01-01' })].map(r => ({
+            ...r,
+            note: { ...r.note, resolved: r.note.status === 'done' },
+        }))
+        const shown = (base: Partial<BaseConfig>) => shownTaskColumns({ view: { type: 'table' }, ...base }, rows)
+        expect(shown({})).toEqual([...core, 'note.done', 'file.name'])
+        expect(shown({ filters: '!note.resolved' })).toEqual([...core, 'file.name'])
+        expect(shown({ declaredProperties: ['description', 'due'] })).toEqual(['file.name', 'note.description', 'note.due'])
+        expect(shown({ filters: '!note.resolved', properties: { priority: { hidden: true } } as never })).toEqual([
+            'note.description', 'note.due', 'note.status', 'file.name',
+        ])
+        expect(shownTaskColumns(NO_ORDER, [syntheticRow({ a: 1 })])).toBeUndefined()
+    })
+    test('a note that merely holds a line keeps its own columns', () => {
+        expect(runView(NO_ORDER, [syntheticRow({ line: 4, verse: 'b' })]).columns).toEqual(['note.line', 'note.verse'])
+    })
 })
 
 test('tasks mode keeps a SUPPLIED status column, so the board can be ticked', () => {

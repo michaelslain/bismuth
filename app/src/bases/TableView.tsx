@@ -5,6 +5,7 @@ import {
     createMemo,
     createSignal,
     createEffect,
+    onCleanup,
     onMount,
     on,
     type JSX,
@@ -202,6 +203,7 @@ export function TableView(props: {
         ),
     )
 
+    let frameRef: HTMLDivElement | undefined
     const headerEls = () =>
         theadRef
             ? (Array.from(theadRef.querySelectorAll('th')) as HTMLElement[])
@@ -304,17 +306,36 @@ export function TableView(props: {
     // to today's pre-fixed appearance), and it fills in synchronously on mount, before the
     // browser paints, so the default and the natural width are the same pixels. After that
     // the table is fixed forever: opening a cell's editor mounts inside a `<td>` whose column
-    // width is already pinned, so it can never widen the column.
+    // width is already pinned, so it can never widen the column. A font that loads later sets the
+    // same words wider, so the widths are read once more then, unless a cell is being edited.
     const [defaultW, setDefaultW] = createSignal<Record<string, number>>({})
     const [mounted, setMounted] = createSignal(false)
-    onMount(() => {
-        const ths = headerEls()
+    const fitColumns = () => {
+        setMounted(false)
+        const rects = headerRects()
         const seed: Record<string, number> = {}
         cols().forEach((c, i) => {
-            if (w()[c] == null && ths[i]) seed[c] = ths[i].offsetWidth
+            // rounded up: half a pixel short cuts a word off with an ellipsis
+            if (w()[c] == null && rects[i]) seed[c] = Math.ceil(rects[i].width)
         })
         setDefaultW(seed)
         setMounted(true)
+    }
+    const refit = () => {
+        const frame = frameRef
+        if (!frame?.offsetWidth || frame.contains(document.activeElement)) return
+        if (cols().every(c => w()[c] != null)) return
+        // Measuring lays the table out narrower for a moment, which would clamp a scrolled pane.
+        const scrolled: [Element, number, number][] = []
+        for (let el: Element | null = frame; el; el = el.parentElement)
+            if (el.scrollLeft || el.scrollTop) scrolled.push([el, el.scrollLeft, el.scrollTop])
+        fitColumns()
+        for (const [el, left, top] of scrolled) el.scrollTo({ left, top, behavior: 'instant' })
+    }
+    onMount(() => {
+        fitColumns()
+        document.fonts?.addEventListener('loadingdone', refit)
+        onCleanup(() => document.fonts?.removeEventListener('loadingdone', refit))
     })
     const colWidth = (c: string): number | undefined => w()[c] ?? defaultW()[c]
 
@@ -357,6 +378,7 @@ export function TableView(props: {
 
     return (
         <div
+            ref={frameRef}
             classList={{
                 [styles.frame]: true,
                 [styles.linksAuto]: isLinks() && !fixed(),

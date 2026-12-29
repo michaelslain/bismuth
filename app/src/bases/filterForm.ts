@@ -71,7 +71,7 @@ function tryParse(src: string): Expr | null {
 const sameAst = (a: Expr, b: Expr) => JSON.stringify(a) === JSON.stringify(b)
 
 /** The source's token stream, positions dropped. The parser stops at the first token it can't
- *  use and ignores the rest (`not done` parses as the bare ident `not`), so an AST match alone
+ *  use and ignores the rest (`done soon` parses as the bare ident `done`), so an AST match alone
  *  would accept a leaf whose tail the builder silently drops — comparing tokens catches that. */
 function tokenSig(src: string): string | null {
     try {

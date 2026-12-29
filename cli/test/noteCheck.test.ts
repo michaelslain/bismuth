@@ -119,6 +119,13 @@ test('a callout draws its diagrams, and inline fence marks hide nothing under th
     expect((await errors('```ls``` lists files.', '<button>go</button>'))[0]).toStartWith('2 html: ')
 })
 
+test('a filter whose end is dropped is named once, on its own line', async () => {
+    expect(await errors(...block('query', 'source: notes', 'filters:', '  and:', '    - a > 1', '    - b > 1 c'))).toEqual([
+        '6 query: filters.and[1]: "b > 1 c": "c" is dropped: the expression ends before it',
+    ])
+    expect(await errors(...block('query', 'source: notes where n > 1 and n < 2'))).toEqual([])
+})
+
 test('a filter that is no filter is named, not thrown', async () => {
     for (const filters of ['filters: 5', 'filters: {and: a > 1}', 'filters: {and: [{status: done}]}', 'filters: {foo: bar}'])
         expect((await errors(...block('query', 'source: notes', 'view: bar', 'x: nope', filters)))[0]).toContain('is not a filter')

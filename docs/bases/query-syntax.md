@@ -53,8 +53,8 @@ Binary operators are left-associative. Higher precedence binds tighter.
 
 | Precedence | Operators | Meaning |
 |---:|---|---|
-| 1 | `\|\|` | Or; returns an operand |
-| 2 | `&&` | And; returns an operand |
+| 1 | `\|\|` `or` | Or; returns an operand |
+| 2 | `&&` `and` | And; returns an operand |
 | 3 | `==` `!=` | Equality |
 | 4 | `>` `<` `>=` `<=` | Ordered comparison |
 | 5 | `+` `-` | Add or concatenate; subtract |
@@ -64,7 +64,9 @@ Prefix `!` and `-` bind tighter than any binary operator but looser than member 
 
 `&&` and `||` short-circuit and return an operand, not a boolean: `missing || "default"` is `"default"`, and `done && "yes"` is `false` when `done` is false. A filter tests the final value for truthiness, so this does not matter there. In a formula the raw operand is stored, so wrap with `!!( ... )` for a strict boolean column.
 
-There are no `and`, `or` or `not` keyword operators and no assignment: a lone `=` is not valid. `*`, `/` and `%` always convert both sides to numbers; there is no integer division.
+The words `and`, `or` and `not` work in any case. `not` covers the comparison after it, so `not status == "done"` is `!(status == "done")`, while `!status == "done"` negates `status` first. A property with one of these names is read where an operator cannot stand, as in `not == 1`; `note.not` always reads it.
+
+There is no assignment: a lone `=` is not valid. `*`, `/` and `%` always convert both sides to numbers; there is no integer division.
 
 ## How do dates and durations work?
 

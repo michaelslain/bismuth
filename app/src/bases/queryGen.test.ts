@@ -209,7 +209,7 @@ describe('compileTaskLeaves — presets', () => {
         expect(compileTaskLeaves(tf)).toEqual([
             'not done',
             'priority is high',
-            'due before in 7 days',
+            'due before 7 days from now',
             'is not recurring',
         ])
     })
@@ -547,8 +547,14 @@ describe('review fixes — task sort, date_within, builder-representable', () =>
         expect(buildQueryBlockBody(parseQueryBlockBody(once))).toBe(once)
     })
 
+    test('a block that writes the 7 days as `in 7 days` opens as the same choice', () => {
+        const s = parseQueryBlockBody('tasks: not done AND due before in 7 days')
+        expect(s.tasks.due).toBe('week')
+        expect(s.tasks.rawWhere ?? '').toBe('')
+    })
+
     // A hand-edited `due before in N days` with N != 7 must NOT be collapsed to the "week" preset (which
-    // re-emits "due before in 7 days") — only the exact 7-day form maps to `week`; any other N survives
+    // re-emits "due before 7 days from now") — only the exact 7-day form maps to `week`; any other N survives
     // verbatim in rawWhere so the round-trip is lossless.
     test("hand-edited 'due before in 30 days' round-trips unchanged (not collapsed to 7)", () => {
         const s = parseQueryBlockBody(
@@ -558,7 +564,7 @@ describe('review fixes — task sort, date_within, builder-representable', () =>
         expect(s.tasks.rawWhere).toBe('due before in 30 days')
         const back = buildQueryBlockBody(s)
         expect(back).toContain('due before in 30 days')
-        expect(back).not.toContain('due before in 7 days')
+        expect(back).not.toContain('due before 7 days from now')
         // full build->parse->build idempotence
         expect(buildQueryBlockBody(parseQueryBlockBody(back))).toBe(back)
     })
@@ -648,7 +654,7 @@ describe('QueryBuilder story inputs — generated block text is pinned', () => {
                 },
             }),
         ).toBe(
-            'tasks: |-\n  not done AND priority is high AND due before in 7 days\n  sort by due\nview: bullets',
+            'tasks: |-\n  not done AND priority is high AND due before 7 days from now\n  sort by due\nview: bullets',
         )
     })
     test('BaseSource', () => {

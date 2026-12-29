@@ -12,6 +12,9 @@ export function todayISO(d: Date = new Date()): string {
     return `${y}-${m}-${day}`
 }
 
+/** A Date value as a table cell writes it: its local day, or nothing when it is no date. */
+export const dateCellText = (d: Date): string => (Number.isNaN(d.getTime()) ? '' : todayISO(d))
+
 /**
  * Add days to an ISO date string, returning a new ISO date string.
  * Anchors at LOCAL midnight so it stays consistent with todayISO().

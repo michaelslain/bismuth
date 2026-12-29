@@ -39,11 +39,9 @@ test('a chart block names its own axes, and an unreadable aggregate or bin is sa
 
 test('names a filter that is cut short or cannot be read', () => {
     const where = (expr: string) => flat('of: [[Books]]', `where: ${expr}`).map(p => p.message)
-    expect(where('a > 1 and b < 2')).toEqual(['where: "and" ends the filter and what follows is dropped, write &&'])
-    expect(where('a or b')).toEqual(['where: "or" ends the filter and what follows is dropped, write ||'])
+    expect(where('a > 1 and b < 2 or not done')).toEqual([])
     expect(where('pages = 1')).toEqual(['where: "=" compares nothing, write =='])
-    expect(where('not done')).toEqual(['where: "not" is not read in a filter, write !'])
-    expect(where('a > 1 foo')).toEqual(['where: "foo" is dropped: the filter ends before it'])
+    expect(where('a > 1 foo')).toEqual(['where: "foo" is dropped: the expression ends before it'])
     expect(where('name == "x = y and z" && tags.map(t => t.a).contains("b") && /a=b/.test(c)')).toEqual([])
     expect(where('rating / 10 > 0.1 && url != "https://x.com/?q=1"')).toEqual([])
     expect(where('file.size / 1024 < 500 && !file.path.contains("a/b=1")')).toEqual([])
@@ -65,11 +63,6 @@ test('a whole base in a block: bad yaml and flat keys nothing reads', () => {
         expect(configQueryProblems(`source: notes\nfilters: ${filters}`)).toEqual([])
     expect(configQueryProblems('source: notes\ntitle: **Books**')[0]!.message).toStartWith('is not valid yaml')
     expect(configQueryProblems('view: table\nsource: nots')[0]!.message).toStartWith('source: is not one of')
-    const cut = '"and" ends the filter and what follows is dropped, write &&'
-    expect(configQueryProblems('source: notes where a > 1 and b < 2')).toEqual([{ line: 0, message: `source: ${cut}` }])
-    expect(configQueryProblems('source: notes\nfilters:\n  and:\n    - a > 1\n    - b > 1 and c < 2')).toEqual([
-        { line: 4, message: `filters: ${cut}` },
-    ])
     const [bad] = configQueryProblems('source: notes\nview: "table')
     expect(bad!.message).toStartWith('is not valid yaml')
 })

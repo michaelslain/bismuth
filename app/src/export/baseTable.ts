@@ -7,6 +7,7 @@
 // base (filters: + view:, no source:) exports its real rows instead of nothing.
 import { parseBaseFile } from '../../../core/src/bases/parse'
 import { runView, resolveProperty } from '../../../core/src/bases/query'
+import { dateCellText } from '../../../core/src/dates'
 import { isLink, type Link } from '../../../core/src/bases/values'
 import { fileBasename } from '../../../core/src/pathUtils'
 import { readBaseConfigRaw } from '../../../core/src/bases/baseFile'
@@ -40,7 +41,7 @@ export function cellText(v: unknown): string {
     if (v === null || v === undefined) return ''
     if (isLink(v)) return (v as Link).display ?? (v as Link).path
     if (Array.isArray(v)) return v.map(x => String(x)).join(', ')
-    if (v instanceof Date) return v.toISOString().slice(0, 10)
+    if (v instanceof Date) return dateCellText(v)
     return String(v)
 }
 
