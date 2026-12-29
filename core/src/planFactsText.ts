@@ -1,6 +1,7 @@
 // core/src/planFactsText.ts
 // The print of one file's tasks and events for planFacts.ts. Pure.
 import { readBaseConfigRaw } from './bases/baseFile'
+import { keepsTasks, storedTasks } from './bases/storedTasks'
 import { calendarKey, eventsAsDrawn, flatConfig, isForgottenBlock, isUntouchedBlock, shortHash, type PlanState } from './calendarPlan'
 import { isCalendarBase, parseCalendarFile } from './calendar'
 import { todayISO } from './dates'
@@ -10,10 +11,11 @@ import { extractTasks } from './taskParse'
 export const REACT_KINDS = ['tasks', 'events'] as const
 export type AgendaKind = (typeof REACT_KINDS)[number]
 
-/** Open tasks that carry a date, by their words and fields. Where they stand in the note is no part of it. */
+/** Open tasks that carry a date, by their words and fields, from a note's checkbox lines and a base's own rows. Where
+ *  they stand in the file is no part of it. */
 function taskLines(rel: string, text: string): string[] {
-    if (!text.includes('[')) return []
-    return extractTasks(text, rel)
+    const inNote = /\.md$/i.test(rel) && text.includes('[') ? extractTasks(text, rel) : []
+    return [...inNote, ...storedTasks(text, rel)]
         .filter(t => t.status !== 'done' && t.status !== 'cancelled' && (t.due || t.scheduled || t.start))
         .map(t => JSON.stringify(['t', t.description, t.due, t.scheduled, t.start, t.priority, t.recurrence]))
 }
@@ -22,7 +24,7 @@ function taskLines(rel: string, text: string): string[] {
  *  out and one that was deleted is named, so a run's own plan is no change and what the person does to it is. */
 function eventLines(rel: string, text: string, state: PlanState): string[] {
     const config = readBaseConfigRaw(text)
-    if (!config || !isCalendarBase(config) || flatConfig(config).mode === 'tasks') return []
+    if (!config || !isCalendarBase(config) || flatConfig(config).mode === 'tasks' || keepsTasks(text)) return []
     let events
     try {
         events = eventsAsDrawn(config, parseCalendarFile(text).events)
@@ -49,7 +51,7 @@ export function agendaOf(
     state: PlanState,
 ): string | undefined {
     const lines = [
-        ...(kinds.includes('tasks') && /\.md$/i.test(rel) ? taskLines(rel, text) : []),
+        ...(kinds.includes('tasks') ? taskLines(rel, text) : []),
         ...(kinds.includes('events') ? eventLines(rel, text, state) : []),
     ]
     return lines.length ? shortHash(lines.sort().join('\n')) : undefined

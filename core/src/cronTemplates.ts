@@ -56,23 +56,25 @@ How to plan. The user may edit these lines:
 - Days: mon-fri
 - Calendar: the one the command picks
 - At most 4 hours of planned tasks a day
-- Blocks of 30 minutes to 2 hours, with 15 minutes free before and after an event
+- Blocks of 30 minutes to 2 hours
+- Minutes kept free before and after an event: 15
 
-1. Read the calendar: bismuth calendar plan --hours <the hours> --weekdays <the days>. When a calendar is named above, put its path right after plan. When the command says there is no calendar to plan into, file one page: bismuth page create no-calendar-yet --title "No calendar to plan into" --source "cron:plan-my-tasks" --actions '[{"id":"ok","label":"got it","kind":"primary"}]' --body "Make a calendar and your tasks with a due date are planned into it." Then stop. When it says that page already exists, just stop.
-   It prints free (the free time of each day), tasks (what to plan, each with a key in "task"), blocks (what is planned already), overdue (how many tasks are past their due date), takenOff (tasks whose block the user deleted: leave them off) and allDay.
+1. Read the calendar: bismuth calendar plan --hours <the hours> --weekdays <the days> --gap <the minutes>. When a calendar is named above, put its path right after plan. When the command says there is no calendar to plan into, file one page: bismuth page create no-calendar-yet --title "No calendar to plan into" --source "cron:plan-my-tasks" --actions '[{"id":"ok","label":"got it","kind":"primary"}]' --body "Make a calendar and your tasks with a due date are planned into it." Then stop. When it says that page already exists, just stop.
+   It prints free (the free time of each day), tasks (what to plan, each with a key in "task" and the note or base it stands in), blocks (what is planned already), overdue (how many tasks are past their due date), takenOff (tasks whose block the user deleted: leave them off) and allDay.
 2. Decide the plan:
    - A block with "movable": false stays as it is. Its time counts for its task.
-   - Keep every movable block where it is, unless its task is not in tasks any more, it no longer fits in the free time, or it is after the due date.
-   - For a task without enough time, estimate from its text, and from its note when the text does not say, how long it takes. When you cannot tell, take 30 minutes. Split long work over several days.
+   - A movable block with a "problem" cannot stay there: the problem says why. Give it another time, or leave it out when its task is done, gone or in takenOff.
+   - Keep every other movable block where it is, unless an allDay event such as a trip or a day off is on its day now.
+   - For a task without enough time, estimate from its text, and from its note or its row in the base when the text does not say, how long it takes. When you cannot tell, take 30 minutes. Split long work over several days.
    - The soonest due date goes first, then the higher priority. Put a task on its scheduled day when it has one. Finish a day before the due date when there is room.
    - An allDay event such as a trip or a day off: plan nothing on that day.
    - When a task does not fit before its due date, leave it out and say so on the page. Never squeeze it in.
-3. When the blocks already stand as you decided, print one line saying the plan still fits, file no page, and stop.
-4. Write the plan with the same options as in step 1: bismuth calendar plan --hours <the hours> --weekdays <the days> --set '[{"task":"<key>","date":"YYYY-MM-DD","start":"HH:MM","end":"HH:MM"}]'. The list is every movable block, the kept ones too: one that is left out is removed. The command checks the list and writes nothing when a block breaks a rule; fix what it names and try again, at most 3 times. If it still fails, end with one line that says why.
+3. When no block has a "problem" and the blocks already stand as you decided, print one line saying the plan still fits, file no page, and stop.
+4. Write the plan with the same options as in step 1: bismuth calendar plan --hours <the hours> --weekdays <the days> --gap <the minutes> --set '[{"task":"<key>","date":"YYYY-MM-DD","start":"HH:MM","end":"HH:MM"}]'. The list is every movable block, the kept ones too: one that is left out is removed. The command checks the list and writes nothing when a block breaks a rule; fix what it names and try again, at most 3 times. If it still fails, end with one line that says why.
 5. Say what you planned, on one page a day. Run bismuth page list. When day-plan-<today's date> is there and still pending, open .daemon/pages/day-plan-<today's date>.md and replace the text under its frontmatter with the new text. Otherwise file it: bismuth page create day-plan-<today's date> --title "Your plan for the next days" --source "cron:plan-my-tasks" --actions '[{"id":"ok","label":"got it","kind":"primary"}]' --body "<the text>". When a page of today was already answered, add -2 or the next free number to its name.
 
 The page is under 200 words, in short plain bullets:
-- What is planned today and tomorrow: day, time, task, due date, each with a [[link]] to the task's note.
+- What is planned today and tomorrow: day, time, task, due date, each with the task's "link", copied as it is.
 - What moved and why, in a few words each.
 - What did not fit before its due date.
 - How many tasks are overdue, when there are any. Do not plan those.

@@ -254,7 +254,7 @@ Edits a calendar base (`type: base`, `view: calendar`) without hand-editing YAML
 | `calendar get` | `<basePath> <id>` | Prints one event as stored. | no |
 | `calendar search` | `<basePath> <text> [--from … --to …]` | Searches title, description, location and category. With both dates it searches expanded instances. | no |
 | `calendar overlaps` | `<basePath> <date>` | Finds overlapping timed events on a day. | no |
-| `calendar plan` | `[<basePath>] [--days N] [--hours …] [--weekdays …] [--set '[…]'] [--again]` | Prints the free time, the tasks to plan and the planned blocks; `--set` writes the blocks. See [below](#calendar-plan). | no |
+| `calendar plan` | `[<basePath>] [--days N] [--hours …] [--weekdays …] [--gap N] [--set '[…]'] [--again]` | Prints the free time, the tasks to plan and the planned blocks; `--set` writes the blocks. See [below](#calendar-plan). | no |
 | `calendar add` | `<basePath> --date YYYY-MM-DD --title '...' [--start HH:MM --end HH:MM] [--location] [--link] [--description] [--category] [--recurrence '{...}'] [--rrule '...'] [--json '{...}']` | Adds an event. Flags override `--json` fields. | no |
 | `calendar move` | `<basePath> <id> [--date …] [--start …] [--end …] [other event flags]` | Edits an event's fields. Fails when nothing is given. | no |
 | `calendar delete` | `<basePath> <id>` | Deletes an event. | no |
@@ -279,6 +279,7 @@ Every command but `calendar bases`, `calendar create` and `calendar plan` needs 
 | `--days <n>` | `14` | How many days to plan, today included; at most 90 |
 | `--hours <spans>` | `09:00-18:00` | The hours to plan in; several with a comma: `09:00-12:00,13:00-18:00` |
 | `--weekdays <days>` | `mon-fri` | The days to plan, like `mon-fri` or `mon,wed,sat` |
+| `--gap <minutes>` | `0` | Minutes kept free before and after each event; at most 120 |
 | `--set '<json>'` | none | Writes the blocks: a JSON list of `{"task","date","start","end"}` |
 | `--again` | off | Lets tasks whose block you deleted be planned again |
 

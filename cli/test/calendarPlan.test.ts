@@ -50,6 +50,39 @@ test('read, plan, read again, move, and the file keeps every line of the person'
     expect(readFileSync(join(vault, CAL), 'utf-8').split('\n').slice(1).join('\n').trim()).toBe(LUNCH)
 }, 60_000)
 
+test('a task kept as a row of a base is planned like one in a note', async () => {
+    const row = (o: object) => JSON.stringify(o)
+    const jobs = ['{"type":"base","view":"kanban","mode":"tasks","groupBy":"status"}', row({ description: 'Invoice', due: D2, priority: 'high', client: 'Lee' }), row({ description: 'Sent', due: D2, status: 'done' })]
+    const vault = vaultOf({
+        'work/Jobs.base.jsonl': `${jobs.join('\n')}\n`,
+        'Home.md': `---\ntype: base\nview: list\nmode: tasks\n---\n\n- description: Paint\n  due: ${D1}\n  start: ${D1}\n`,
+        // draws the notes' tasks, so none of them is listed twice
+        'All.base.jsonl': '{"type":"base","view":"list","mode":"tasks","source":"tasks"}\n',
+    })
+    const view = (await plan(vault)).json
+    expect(view.tasks.map((t: { text: string }) => t.text).sort()).toEqual(['Call', 'Essay', 'Invoice', 'Paint'])
+    expect(view.tasks.find((t: { text: string }) => t.text === 'Invoice')).toMatchObject({ note: 'work/Jobs.base.jsonl', link: '[[work/Jobs]]', due: D2, priority: 'high' })
+    expect(view.tasks.find((t: { text: string }) => t.text === 'Paint')).toMatchObject({ note: 'Home.md', start: D1 })
+    const invoice = { task: key(view, 'Invoice'), date: D1, start: '09:00', end: '10:00' }
+    expect((await plan(vault, ...set(invoice))).json.added).toHaveLength(1)
+    expect(readFileSync(join(vault, CAL), 'utf-8')).toContain(`Planned from [[work/Jobs]], due ${D2}.`)
+    // done in the base: its block may go
+    writeFileSync(join(vault, 'work/Jobs.base.jsonl'), `${jobs[0]}\n${row({ description: 'Invoice', due: D2, status: 'done' })}\n`)
+    const after = (await plan(vault)).json
+    expect(after.blocks).toMatchObject([{ title: 'Invoice', task: null, movable: true }])
+}, 60_000)
+
+test('a task in a base hidden from an ai is not named to it', async () => {
+    const { vault } = makeLeakVault()
+    writeFileSync(join(vault, 'Plans.base.jsonl'), '{"type":"base","view":"calendar"}\n')
+    writeFileSync(join(vault, 'Jobs.base.jsonl'), `{"type":"base","view":"table","mode":"tasks","visibility":"chat-only"}\n${JSON.stringify({ description: 'Zebrafish', due: D2 })}\n`)
+    const view = (await plan(vault, 'Plans.base.jsonl')).json
+    expect((await plan(vault, 'Plans.base.jsonl', ...set({ task: key(view, 'Zebrafish'), date: D1, start: '09:00', end: '10:00' }))).code).toBe(0)
+    const seen = await runAs(['calendar', 'plan', 'Plans.base.jsonl', ...ALL], { channel: 'daemon', via: 'cli' })
+    expect(JSON.parse(seen.stdout).blocks).toMatchObject([{ title: 'private task', task: null, movable: false }])
+    expect(seen.stdout + readFileSync(join(vault, 'Plans.base.jsonl'), 'utf-8')).not.toMatch(/Zebrafish|Jobs/)
+}, 60_000)
+
 test('anything wrong: one line, a non-zero exit and nothing written', async () => {
     const vault = vaultOf({ 'two.base.jsonl': `${HEAD}\n{"id":"g","title":"Gym","date":"${D1}","startTime":"17:00","endTime":"18:00"}\n` })
     const before = readFileSync(join(vault, CAL), 'utf-8')
@@ -63,6 +96,9 @@ test('anything wrong: one line, a non-zero exit and nothing written', async () =
         [[CAL, '--hour', '08:00-09:00'], '--hour is not a flag'],
         [[CAL, '--hours', '18-9'], '--hours is'],
         [[CAL, '--days', '400'], '--days'],
+        [[CAL, '--gap', '-5'], '--gap'],
+        [[CAL, '--gap'], '--gap needs a value'],
+        [[CAL, '--gap', '15', ...set({ ...essay, start: '11:00', end: '12:00' })], 'less than 15 minutes from "Lunch"'],
         [['nope.base.jsonl'], 'nope.base.jsonl'],
         [['todo.md'], 'todo.md'],
     ]
@@ -77,6 +113,52 @@ test('anything wrong: one line, a non-zero exit and nothing written', async () =
 }, 60_000)
 
 describe('lost data', () => {
+    test('a base that does not read in full keeps the blocks of its tasks', async () => {
+        const head = '{"type":"base","view":"table","mode":"tasks"}'
+        const row = (d: string) => JSON.stringify({ description: d, due: D2 })
+        const md = (title: string, second: string) => `---\ntype: base\nview: list\nmode: tasks\ntitle: ${title}\n---\n\n- description: Paint\n  due: ${D2}\n- description: ${second}\n  due: ${D2}\n`
+        const cases: [string, string, string, number][] = [
+            ['T.base.jsonl', `${head}\n${row('Paint')}\n${row('Glue')}\n`, `${head}\n${row('Paint')}\n${row('Glue').slice(0, 12)}`, 1],
+            ['T.base.jsonl', `${head}\n${row('Paint')}\n${row('Glue')}\n`, '', 2],
+            ['T.md', md('t', 'Glue'), md('t', 'Glue: part 2'), 2],
+            ['T.md', md('t', 'Glue'), md('a: b', 'Glue'), 2],
+            ['T.md', md('t', 'Glue'), md('t', 'Glue').replace('\n---\n', '\n--\n'), 2],
+            ['T.md', md('t', 'Glue'), md('t', 'Glue').slice(4), 2],
+            ['T.md', md('t', 'Glue'), md('t', 'Glue').replace('---\n', '--- \ntags:\n- home\n'), 2],
+        ]
+        await Promise.all(
+            cases.map(async ([file, whole, cut, kept]) => {
+                const vault = vaultOf({ [file]: whole })
+                const view = (await plan(vault)).json
+                const both = ['Paint', 'Glue'].map((t, i) => ({ task: key(view, t), date: D1, start: `1${i + 4}:00`, end: `1${i + 5}:00` }))
+                expect((await plan(vault, ...set(...both))).json.added).toHaveLength(2)
+                writeFileSync(join(vault, file), cut)
+                const now = (await plan(vault)).json
+                expect(now.notRead).toMatchObject([{ base: file }])
+                expect(now.blocks.filter((b: { movable: boolean }) => !b.movable)).toHaveLength(kept)
+                await plan(vault, ...set())
+                writeFileSync(join(vault, file), whole)
+                expect((await plan(vault)).json.blocks).toMatchObject(Array(kept).fill({ movable: true }))
+            }),
+        )
+    }, 60_000)
+
+    test('a block whose row was cut stays, also when a note has a task with the same words', async () => {
+        const vault = vaultOf({ 'T.base.jsonl': `{"type":"base","view":"table","mode":"tasks"}\n{"description":"Paint","due":"${D2}"}\n`, 'p.md': `- [ ] Paint [due ${D2}]\n` })
+        const twins = (await plan(vault)).json.tasks.filter((t: { text: string }) => t.text === 'Paint')
+        const entries = twins.map((t: { task: string }, i: number) => ({ task: t.task, date: D1, start: `1${i + 4}:00`, end: `1${i + 5}:00` }))
+        expect((await plan(vault, ...set(...entries))).json.added).toHaveLength(2)
+        writeFileSync(join(vault, 'T.base.jsonl'), `{"type":"base","view":"table","mode":"tasks"}\n{"descr`)
+        expect((await plan(vault, ...set())).json.removed).toHaveLength(1)
+        // its time counts for no other task
+        expect((await plan(vault)).json.blocks).toMatchObject([{ task: null, movable: false }])
+    }, 30_000)
+
+    test('a note that shows a tasks base is not taken for a broken one', async () => {
+        const vault = vaultOf({ 'n.md': `--\n\n- [ ] Paint [due ${D2}]\n\n\`\`\`query\nmode: tasks\n\`\`\`\n` })
+        expect((await plan(vault)).json.notRead).toBeUndefined()
+    })
+
     test('a calendar with a broken line is not written, nor planned around', async () => {
         const vault = vaultOf()
         const view = (await plan(vault)).json

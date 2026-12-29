@@ -25,6 +25,20 @@ test('a note: its dated open tasks count, its other words do not', () => {
     expect(agendaOf('a.md', '- [ ] A [due 2030-01-08]', ['events'], none)).toBeUndefined()
 })
 
+test('a base that keeps tasks: its dated open rows count, what else a row holds does not', () => {
+    const of = (row: object, config: object = {}) =>
+        agendaOf('t.base.jsonl', [{ type: 'base', view: 'table', mode: 'tasks', ...config }, row].map(r => JSON.stringify(r)).join('\n'), KINDS, none)
+    const row = { description: 'A', due: '2030-01-08' }
+    expect(of(row)).toBe(agendaOf('a.md', '- [ ] A [due 2030-01-08]', KINDS, none)!)
+    expect(of({ ...row, client: 'x', status: 'in-progress' })).toBe(of(row))
+    expect(of({ ...row, due: '2030-01-09' })).not.toBe(of(row))
+    expect(of({ ...row, status: 'done' })).toBeUndefined()
+    expect(of({ description: 'A' })).toBeUndefined()
+    expect(of(row, { view: 'calendar' })).toBe(of(row))
+    expect(of(row, { mode: 'normal' })).toBeUndefined()
+    expect(of(row, { source: 'tasks' })).toBeUndefined()
+})
+
 test('a calendar: when time is taken counts, what an event looks like does not', () => {
     const of = (row: object) => agendaOf('c.base.jsonl', file(row), KINDS, none)
     const lunch = of(LUNCH)

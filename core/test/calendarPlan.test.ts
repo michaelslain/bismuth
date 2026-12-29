@@ -5,6 +5,7 @@ import {
     applyPlan,
     blockPrint,
     calendarKey,
+    doneTimes,
     eventsAsDrawn,
     forgetDeleted,
     hasOwnColumns,
@@ -55,6 +56,45 @@ const planned = (i: PlanInput, entries: ReturnType<typeof at>[]): PlanInput => {
     const r = applyPlan(i, {}, entries)
     return { ...i, events: r.events, state: r.after }
 }
+
+test('a gap keeps minutes free around an event, and not around a block of the plan', () => {
+    const i = input({ events: [ev('Lunch', TUE, '12:00', '13:00'), ev('Late', TUE, '17:50', '18:30')] })
+    const near = { ...i, window: { ...i.window, gap: 15 } }
+    expect(planView(near).free.find(f => f.date === TUE)!.slots).toEqual([
+        { start: '09:00', end: '11:45' },
+        { start: '13:15', end: '17:35' },
+    ])
+    const entries = [at('Essay', TUE, '10:00', '11:45'), at('Call', TUE, '09:00', '10:00')]
+    expect(planProblems(near, entries)).toEqual([])
+    expect(planProblems(i, [at('Essay', TUE, '11:00', '12:00')])).toEqual([])
+    expect(planProblems(near, [at('Essay', TUE, '11:00', '12:00')])[0]).toContain('less than 15 minutes from "Lunch" (12:00-13:00)')
+    expect(planProblems(near, [at('Essay', TUE, '13:10', '14:00')])[0]).toContain('less than 15 minutes from "Lunch"')
+    expect(planProblems(near, [at('Essay', TUE, '11:30', '12:30')])[0]).toContain('covers "Lunch"')
+})
+
+test('a gap is not kept around a planned block that has started', () => {
+    const first = planned(input({ window: { ...input().window, gap: 15 } }), [at('Essay', TUE, '09:00', '10:00'), at('Call', TUE, '10:00', '11:00')])
+    const later = { ...first, window: { ...first.window, today: TUE, minute: 9 * 60 + 5 } }
+    expect(planProblems(later, [at('Call', TUE, '10:00', '11:00')])).toEqual([])
+    expect(planView(later).free[0]!.slots[0]!.start).toBe('10:00')
+})
+
+test('a wide gap around a later event takes the time before a block that stays too', () => {
+    const first = planned(input(), [at('Essay', TUE, '10:30', '10:45')])
+    // the block's note is hidden, so it stays, with no gap of its own
+    const i = { ...first, events: [...first.events, ev('Exam', TUE, '11:00', '12:00')], tasks: [], notes: { seen: [], someHidden: true }, window: { ...first.window, gap: 60 } }
+    expect(planView(i).free.find(f => f.date === TUE)!.slots).toEqual([
+        { start: '09:00', end: '10:00' },
+        { start: '13:00', end: '18:00' },
+    ])
+})
+
+test('the block left of a task that was taken off may stay close to an event', () => {
+    const i = planned(input({ events: [ev('Lunch', TUE, '12:00', '13:00')] }), [at('Essay', TUE, '11:00', '12:00'), at('Essay', TUE, '09:00', '10:00')])
+    const left = { ...i, events: i.events.filter(e => e.startTime !== '09:00'), window: { ...i.window, gap: 15 } }
+    expect(planProblems(left, [at('Essay', TUE, '11:00', '12:00')])).toEqual([])
+    expect(planProblems(left, [at('Essay', TUE, '10:00', '11:00')])).toHaveLength(1)
+})
 
 test('tasks: open ones with a due date, with keys that hold while words and note do', () => {
     expect(tasks.map(t => t.text)).toEqual(['Essay', 'Call', 'Old', 'Far'])
@@ -254,6 +294,28 @@ test('a task hidden from the daemon is not named, and a session that cannot see 
     expect(applyPlan(daemon, {}, []).removed).toEqual([])
 })
 
+test('a movable block that cannot stay says why', () => {
+    const i = planned(input(), [at('Essay', TUE, '09:00', '10:00'), at('Call', TUE, '10:00', '11:00')])
+    const problems = (over: Partial<PlanInput>) => planView({ ...i, ...over }).blocks.map(b => b.problem)
+    expect(problems({})).toEqual([undefined, undefined])
+    const busy = { events: [...i.events, ev('Landlord', TUE, '09:00', '09:45')] }
+    expect(problems(busy)).toEqual(['it covers "Landlord" (09:00-09:45)', undefined])
+    expect(problems({ ...busy, window: { ...i.window, gap: 20 } })[1]).toBe('it is less than 20 minutes from "Landlord" (09:00-09:45)')
+    expect(problems({ tasks: tasks.filter(t => t.text !== 'Call') })).toEqual([undefined, 'no open task with a due date has this key'])
+    // a block of the person's own is theirs to clash
+    expect(planView({ ...i, ...busy, state: { v: 1, blocks: {} } }).blocks.every(b => !b.movable && b.problem === undefined)).toBe(true)
+})
+
+test('a block follows its task to another note, also when a second task then gets its words', () => {
+    const paint = (...notes: string[]) => notes.flatMap(n => planTasks(extractTasks('- [ ] Paint [due 2030-01-10]\n', n)))
+    const start = input({ tasks: paint('a.md') })
+    const r = applyPlan(start, {}, [{ task: start.tasks[0]!.task, date: TUE, start: '09:00', end: '10:00' }])
+    const moved = { ...start, events: r.events, state: r.after, tasks: paint('b.md') }
+    const twin = { ...moved, state: refreshState(moved), tasks: paint('b.md', 'c.md') }
+    expect(planView(twin).blocks).toMatchObject([{ task: twin.tasks[0]!.task, movable: true }])
+    expect(planView(twin).blocks[0]!.problem).toBeUndefined()
+})
+
 test('a private block follows its task to another note, and goes when the task is done', () => {
     const secret = (note: string) => planTasks(extractTasks('- [ ] Essay [due 2030-01-10]\n', note)).map(t => ({ ...t, private: true as const }))
     const start = input({ tasks: secret('a.md') })
@@ -280,6 +342,25 @@ test('the block of a repeating task', () => {
     const entry = { task: start.tasks[0]!.task, date: TUE, start: '09:00', end: '10:00' }
     const r = applyPlan(start, {}, [entry])
     const next = { ...start, events: r.events, state: r.after, tasks: gym('2030-01-15') }
+    // put off: its block may stay. done: its block has nothing left to be for
+    expect(planView({ ...next, state: refreshState(next) }).blocks[0]!.problem).toBeUndefined()
+    const done = doneTimes(extractTasks(`- [x] Gym [due ${TUE}] [every week] [done ${MON}]\n`, 'todo.md'))
+    expect(planView({ ...next, done, state: refreshState(next) }).blocks[0]!.problem).toContain('due again on 2030-01-15')
+    expect(doneTimes(extractTasks(`- [-] Gym [due ${TUE}] [every week]\n`, 'todo.md'))).toEqual(done)
+    expect(planView({ ...next, tasks: start.tasks }).blocks[0]!.problem).toBeUndefined()
+    // put off by a day while a twin of it was done: its block is still for it
+    const late = { ...next, tasks: gym('2030-01-09') }
+    const twins = planTasks(extractTasks('- [ ] Gym [due 2030-01-09] [every week]\n- [ ] Gym [due 2030-01-15] [every week]\n', 'todo.md'))
+    expect(planView({ ...late, tasks: twins, done }).blocks[0]!.problem).toBeUndefined()
+    // done, and the next time then moved closer: deleting the old block does not take that time off
+    const closer = { ...next, tasks: gym('2030-01-14'), done }
+    expect(planView({ ...closer, state: refreshState(closer) }).blocks[0]!.problem).toContain('due again on 2030-01-14')
+    expect(planView({ ...closer, state: refreshState(closer), events: [] }).takenOff).toEqual([])
+    // put off, then done: the date it was put off to is the one that was done
+    const lateDone = doneTimes(extractTasks('- [x] Gym [due 2030-01-09] [every week]\n', 'todo.md'))
+    expect(planView({ ...late, state: refreshState(late), tasks: gym('2030-01-16'), done: lateDone }).blocks[0]!.problem).toContain('due again')
+    // a task that does not repeat has no next time
+    expect(doneTimes(extractTasks(`- [x] Gym [due ${TUE}]\n`, 'todo.md'))).toEqual([])
     // done, then its block deleted: the next time is free to plan
     expect(planView({ ...next, state: refreshState(next), events: [] }).takenOff).toEqual([])
     // kept for the next time, then deleted: that one is off
@@ -364,5 +445,17 @@ describe('a note that moves to another folder', () => {
     test('links to other files, other web addresses and other words are other tasks', () => {
         const keys = ['read [[a]]', 'read [[b]]', '[x](https://a.org/1)', '[x](https://b.org/1)', '[x](a.md)', '[y](a.md)'].map(w => at('t.md', w)[0]!.task)
         expect(new Set(keys).size).toBe(6)
+    })
+    test('a repeating task whose note moved keeps its block when it is put off, and says so when it was done', () => {
+        const words = (path: string, link: string, due: string, box = ' ') => extractTasks(`- [${box}] read [it](${link}) [due ${due}] [every week]\n`, path)
+        const was = planTasks(words('work/todo.md', 'src.md', TUE))
+        const i = planned(input({ tasks: was, notes: { seen: ['work/todo.md'], someHidden: false } }), [entry(was[0]!.task, '10:00', '11:00')])
+        const after = (due: string, done: string[] = []) => {
+            const now = { ...i, tasks: planTasks(words('home/todo.md', '../work/src.md', due)), done, notes: { seen: ['home/todo.md'], someHidden: false } }
+            return planView({ ...now, state: refreshState(now) }).blocks[0]!
+        }
+        expect(after('2030-01-09')).toMatchObject({ movable: true })
+        expect(after('2030-01-09').problem).toBeUndefined()
+        expect(after('2030-01-15', doneTimes(words('home/todo.md', '../work/src.md', TUE, 'x'))).problem).toContain('due again')
     })
 })

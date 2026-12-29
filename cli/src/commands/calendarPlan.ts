@@ -3,10 +3,12 @@
 import type { CommandMap } from '../types'
 import { bool, fail, flag, out, positionals, positive, requireVault } from '../args'
 import { resolveBasePath } from '../baseResolve'
-import { FRONTMATTER_RE, readBaseConfigRaw } from '../../../core/src/bases/baseFile'
+import { FRONTMATTER_RE, readBaseConfigRaw, unreadableRows } from '../../../core/src/bases/baseFile'
+import { keepsTasks, mayKeepTasks, storedTasks } from '../../../core/src/bases/storedTasks'
 import { isCalendarBase, parseCalendarFile, serializeCalendarFile, type ParsedCalendar } from '../../../core/src/calendar'
 import {
     applyPlan,
+    doneTimes,
     eventsAsDrawn,
     flatConfig,
     forgetDeleted,
@@ -37,30 +39,35 @@ import { buildDenyPaths } from '../../../core/src/visibility'
 import { agentDenyEntries, isDeniedPath } from '../../../core/src/visibilityFilter'
 import { TASK_CALENDAR_HINT } from './calendar'
 
-const FLAGS = ['days', 'hours', 'weekdays', 'set', 'again', 'vault', 'memory', 'pretty']
+const FLAGS = ['days', 'hours', 'weekdays', 'gap', 'set', 'again', 'vault', 'memory', 'pretty']
 const DEFAULTS = { days: 14, hours: '09:00-18:00', weekdays: 'mon-fri' }
 
 type Calendar = { path: string; text: string; parsed: ParsedCalendar }
 type VaultRead = {
     calendars: Calendar[]
-    /** Calendars whose events are not in the file, or cannot be read. */
-    notRead: { calendar: string; why: string }[]
+    /** Calendars whose events are not in the file, or cannot be read, and bases with task rows that cannot. */
+    notRead: ({ calendar: string; why: string } | { base: string; why: string })[]
     broken: string[]
     notes: PlanInput['notes']
     tasks: ReturnType<typeof planTasks>
+    done: string[]
 }
 
 function windowFrom(args: string[]): PlanWindow {
     const unknown = args.find(a => /^--[a-z]/.test(a) && !FLAGS.includes(a.slice(2).split('=')[0]))
     if (unknown) fail(`${unknown.split('=')[0]} is not a flag of calendar plan`)
+    for (const name of ['days', 'hours', 'weekdays', 'gap'])
+        if (flag(args, name) === undefined && bool(args, name)) fail(`--${name} needs a value`)
     const days = positive(args, 'days') ?? DEFAULTS.days
     if (days > 90) fail('--days goes up to 90')
     const hours = readHours(flag(args, 'hours') ?? DEFAULTS.hours)
     if (!hours) fail('--hours is HH:MM-HH:MM, or several with a comma: 09:00-12:00,13:00-18:00')
     const weekdays = readWeekdays(flag(args, 'weekdays') ?? DEFAULTS.weekdays)
     if (!weekdays) fail('--weekdays is like mon-fri or mon,wed,sat')
+    const gap = flag(args, 'gap') === '0' ? 0 : positive(args, 'gap')
+    if (gap !== undefined && gap > 120) fail('--gap goes up to 120 minutes')
     const now = new Date()
-    return { today: todayISO(now), minute: now.getHours() * 60 + now.getMinutes(), days, hours, weekdays }
+    return { today: todayISO(now), minute: now.getHours() * 60 + now.getMinutes(), days, hours, weekdays, gap }
 }
 
 /** Whether a base file whose config does not parse may be a calendar, whose events nobody can tell then. */
@@ -73,8 +80,15 @@ async function readVault(vault: string): Promise<VaultRead> {
     const paths = [...(await listMarkdown(vault)), ...(await listBases(vault))]
         .filter(p => !isDeniedPath(deny, p))
         .sort()
-    const read: VaultRead = { calendars: [], notRead: [], broken: [], notes: { seen: paths, someHidden: deny.length > 0 }, tasks: [] }
+    const read: VaultRead = { calendars: [], notRead: [], broken: [], notes: { seen: paths, someHidden: deny.length > 0 }, tasks: [], done: [] }
     const found: Parameters<typeof planTasks>[0] = []
+    // a block whose task may stand in such a base stays where it is
+    const unread: string[] = []
+    const tasksLost = (base: string, why: string) => {
+        unread.push(base)
+        read.notRead.push({ base, why })
+    }
+    read.notes.unread = unread
     const broken = (path: string, why: string) => {
         read.broken.push(path)
         read.notRead.push({ calendar: path, why })
@@ -87,6 +101,13 @@ async function readVault(vault: string): Promise<VaultRead> {
         const config = readBaseConfigRaw(text)
         if (!config || (/\.md$/i.test(path) && Object.keys(config).length === 0)) {
             if (mayBeCalendar(path, text)) broken(path, 'its settings do not parse')
+            else if (/\.base\.jsonl$/i.test(path)) tasksLost(path, 'the file is empty')
+            else if (mayKeepTasks(text)) tasksLost(path, 'its settings do not parse, so its tasks are left out')
+            continue
+        }
+        if (keepsTasks(text)) {
+            found.push(...storedTasks(text, path))
+            if (unreadableRows(text)) tasksLost(path, 'some of its rows cannot be read, so their tasks are left out')
             continue
         }
         if (!isCalendarBase(config) || flatConfig(config).mode === 'tasks') continue
@@ -102,6 +123,7 @@ async function readVault(vault: string): Promise<VaultRead> {
         }
     }
     read.tasks = planTasks(found)
+    read.done = doneTimes(found)
     return read
 }
 
@@ -117,7 +139,7 @@ function pick(vault: string, given: string | undefined, read: VaultRead): Calend
         const found = read.calendars.find(c => c.path === path)
         if (found && !hasOwnColumns(found.parsed.frontmatter)) return found
         if (found) refuse(`${path} keeps its dates in columns of its own, so nothing can be planned into it`)
-        const why = read.notRead.find(c => c.calendar === path)?.why
+        const why = read.notRead.find(c => 'calendar' in c && c.calendar === path)?.why
         refuse(why ? `${path} cannot be planned into: ${why}` : `${path} is no calendar with events: ${TASK_CALENDAR_HINT}`)
     }
     const planned = (c: Calendar) => c.parsed.events.filter(e => e.extra?.[PLANNED_FOR]).length
@@ -133,6 +155,7 @@ function inputFor(window: PlanWindow, read: VaultRead, calendar: Calendar, state
     const input = {
         window,
         tasks: read.tasks,
+        done: read.done,
         calendar: calendar.path,
         events: calendar.parsed.events,
         others: rest.flatMap(c => eventsAsDrawn(c.parsed.frontmatter, c.parsed.events)),
@@ -208,8 +231,8 @@ const forgetTakenOff = (vault: string, path: string, window: PlanWindow): Promis
 export const commands: CommandMap = {
     'calendar plan': {
         summary:
-            'Plan open tasks into the free time of a calendar. Prints the free time, the tasks with a due date and the planned blocks; --set writes the blocks, checked first: nothing in the past, after a due date or over another event. Without <basePath>: the calendar with planned blocks, else the one with the most events',
-        usage: `[<basePath>] [--days ${DEFAULTS.days}] [--hours ${DEFAULTS.hours}] [--weekdays ${DEFAULTS.weekdays}] [--set '[{"task":"<key>","date":"YYYY-MM-DD","start":"HH:MM","end":"HH:MM"}]'] [--again]`,
+            'Plan open tasks into the free time of a calendar. Prints the free time, the tasks with a due date and the planned blocks; --set writes the blocks, checked first: nothing in the past, after a due date, over another event or closer to one than --gap minutes. Without <basePath>: the calendar with planned blocks, else the one with the most events',
+        usage: `[<basePath>] [--days ${DEFAULTS.days}] [--hours ${DEFAULTS.hours}] [--weekdays ${DEFAULTS.weekdays}] [--gap 0] [--set '[{"task":"<key>","date":"YYYY-MM-DD","start":"HH:MM","end":"HH:MM"}]'] [--again]`,
         run: async args => {
             const vault = requireVault(args)
             const window = windowFrom(args)

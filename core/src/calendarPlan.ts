@@ -8,6 +8,7 @@ import { legacyView } from './bases/parse'
 import { readRecurrence } from './bases/recurrence'
 import { addDaysISO } from './dates'
 import { isRecord } from './isRecord'
+import { advanceDateByRecurrence } from './taskFields'
 import type { Task } from './taskParse'
 
 /** The column that marks an event as a planned block; its value is the key of the task it is for. */
@@ -54,12 +55,17 @@ export type PlanWindow = {
     hours: Span[]
     /** 0 = Sunday. */
     weekdays: number[]
+    /** Minutes kept free before and after an event; none when absent. */
+    gap?: number
 }
 
 export type PlanTask = {
     task: string
     text: string
+    /** The file it stands in: a note, or a base that keeps tasks as rows. */
     note: string
+    /** The link that opens that file. */
+    link: string
     due: string
     start?: string
     scheduled?: string
@@ -211,13 +217,22 @@ export function readPlanState(text: string): PlanState {
     return { v: 1, blocks }
 }
 
+const linkTo = (path: string): string => `[[${path.replace(/\.(md|base\.jsonl)$/i, '')}]]`
+
+const keyOf = (t: Task): string => shortHash(`${t.path}\0${t.description}`).slice(0, 10)
+const doneTime = (key: string, due: string): string => `${key.split('-')[0]} ${due}`
+
+/** The due dates of repeating tasks that were done or cancelled, each with its task: what tells one that was done from one put off. */
+export const doneTimes = (tasks: Task[]): string[] =>
+    tasks.flatMap(t => ((t.status === 'done' || t.status === 'cancelled') && t.due && t.recurrence ? [doneTime(keyOf(t), t.due)] : []))
+
 /** Open tasks with a due date, each with a key that stays the same while its note and its words do. */
 export function planTasks(tasks: Task[]): PlanTask[] {
     const seen = new Map<string, number>()
     const out: PlanTask[] = []
     for (const t of tasks) {
         if (!t.due || !t.description.trim() || t.status === 'done' || t.status === 'cancelled') continue
-        const base = shortHash(`${t.path}\0${t.description}`).slice(0, 10)
+        const base = keyOf(t)
         const placed = placedWords(t.description, t.path)
         const nth = (seen.get(base) ?? 0) + 1
         seen.set(base, nth)
@@ -225,6 +240,7 @@ export function planTasks(tasks: Task[]): PlanTask[] {
             task: nth === 1 ? base : `${base}-${nth}`,
             text: t.description.length > MAX_TEXT ? `${[...t.description].slice(0, MAX_TEXT).join('')}…` : t.description,
             note: t.path,
+            link: linkTo(t.path),
             due: t.due,
             ...(placed && { placed }),
             ...(t.start ? { start: t.start } : {}),
@@ -272,7 +288,8 @@ export function eventsAsDrawn(frontmatter: Record<string, unknown>, events: Cale
     })
 }
 
-type Busy = { date: string; from: number; to: number; title: string }
+/** `gap`: the minutes kept free on both sides of it. */
+type Busy = { date: string; from: number; to: number; title: string; gap: number }
 
 /** The minutes an event takes on its day; undefined for an all-day event, which takes no time. An end before the start
  *  is an event that runs past midnight: it takes the rest of its day. */
@@ -284,15 +301,20 @@ function minutesOf(e: CalendarEvent): { from: number; to: number } | undefined {
     return { from, to: to > from ? to : to === from ? from : DAY_MINUTES }
 }
 
-/** The busy times of `events` in the window. The part of an event past midnight is busy on the next day. */
-function busyTimes(events: CalendarEvent[], from: string, to: string): Busy[] {
+/** The busy times of what no plan may move. The gap is kept around events, not around blocks as they were planned: two
+ *  tasks may follow each other, also once the first has started. The part of an event past midnight is busy on the next day. */
+function busyTimes(input: PlanInput): Busy[] {
+    const { window: w, state } = input
+    const from = w.today
+    const to = windowDates(w).at(-1)!
     const out: Busy[] = []
-    for (const e of eventsForRange(events, addDaysISO(from, -1), to)) {
+    for (const e of eventsForRange(fixedEvents(input), addDaysISO(from, -1), to)) {
         const m = minutesOf(e)
         if (!m) continue
-        if (m.to > m.from) out.push({ date: e.date, ...m, title: e.title })
+        const gap = isUntouchedBlock(e, state) ? 0 : (w.gap ?? 0)
+        if (m.to > m.from) out.push({ date: e.date, ...m, title: e.title, gap })
         const end = eventTime(e.endTime)
-        if (end !== undefined && end < m.from) out.push({ date: addDaysISO(e.date, 1), from: 0, to: end, title: e.title })
+        if (end !== undefined && end < m.from) out.push({ date: addDaysISO(e.date, 1), from: 0, to: end, title: e.title, gap })
     }
     return out
 }
@@ -300,6 +322,8 @@ function busyTimes(events: CalendarEvent[], from: string, to: string): Busy[] {
 export type PlanInput = {
     window: PlanWindow
     tasks: PlanTask[]
+    /** What {@link doneTimes} read. */
+    done?: string[]
     /** The calendar that takes the blocks. */
     calendar: string
     events: CalendarEvent[]
@@ -307,8 +331,9 @@ export type PlanInput = {
     others: CalendarEvent[]
     /** The paths of those calendars. */
     otherCalendars: string[]
-    /** The paths of the notes the caller sees, and whether anything in the vault is hidden from it. */
-    notes: { seen: string[]; someHidden: boolean }
+    /** The paths of the notes the caller sees, whether anything in the vault is hidden from it, and the bases whose task
+     *  rows did not all read. */
+    notes: { seen: string[]; someHidden: boolean; unread?: string[] }
     state: PlanState
 }
 
@@ -324,9 +349,15 @@ const started = (e: CalendarEvent, w: PlanWindow): boolean =>
 const mayBeHidden = (note: string, { seen, someHidden }: PlanInput['notes']): boolean =>
     someHidden && !seen.some(p => shortHash(p) === note)
 
+/** Whether the task of a block may stand in a row that did not read. Another task with the same words does not count. */
+function mayBeUnread(e: CalendarEvent, input: PlanInput): boolean {
+    const { note, task } = input.state.blocks[e.id]
+    return !!input.notes.unread?.some(p => shortHash(p) === note) && !input.tasks.some(t => t.task === task)
+}
+
 /** Whether the caller can tell what became of the task of a block that the state holds. */
 const knowsTask = (e: CalendarEvent, input: PlanInput): boolean =>
-    !mayBeHidden(input.state.blocks[e.id].note, input.notes)
+    !mayBeHidden(input.state.blocks[e.id].note, input.notes) && !mayBeUnread(e, input)
 
 /** Whether a plan may move or drop `e`: a block in the window that nobody changed and that has not started. */
 const isMovable = (e: CalendarEvent, input: PlanInput): boolean =>
@@ -335,6 +366,9 @@ const isMovable = (e: CalendarEvent, input: PlanInput): boolean =>
     !started(e, input.window) &&
     e.date <= windowDates(input.window).at(-1)! &&
     knowsTask(e, input)
+
+/** Everything a plan works around. */
+const fixedEvents = (input: PlanInput): CalendarEvent[] => [...input.others, ...input.events.filter(e => !isMovable(e, input))]
 
 /** The task a block is for. A task that was moved to another note has a new key, so its words are asked too. */
 function taskFor(e: CalendarEvent, { tasks, state }: Pick<PlanInput, 'tasks' | 'state'>): PlanTask | undefined {
@@ -345,9 +379,11 @@ function taskFor(e: CalendarEvent, { tasks, state }: Pick<PlanInput, 'tasks' | '
     return tasks.find(t => t.task === key) ?? only(tasks.filter(t => shortHash(t.text) === words))
 }
 
-/** The task with `key`, else the one with links to the same files in the words of `b`, or with those words. */
+/** The task with `key`, else the one `b` was last known to be for, else the one with links to the same files in the words
+ *  of `b`, or with those words. */
 const taskNamed = (key: string, b: PlannedBlock, tasks: PlanTask[]): PlanTask | undefined =>
     tasks.find(t => t.task === key) ??
+    tasks.find(t => t.task === b.task) ??
     (b.placed ? only(tasks.filter(t => t.placed === b.placed)) : undefined) ??
     only(tasks.filter(t => shortHash(t.text) === b.words))
 
@@ -373,11 +409,32 @@ const taskFields = (task: PlanTask) => ({
     placed: task.placed,
 })
 
+/** Whether a repeating task due on `was` is due a whole turn later now, so was not just put off by a day or two. */
+function isNextTurn(was: string, task: PlanTask): boolean {
+    if (!task.recurrence || !isDay(was)) return false
+    try {
+        return task.due >= (advanceDateByRecurrence(was, task.recurrence) ?? addDaysISO(was, 1))
+    } catch {
+        return false // a rule that runs past the last date there is
+    }
+}
+
+const isTwin = (a: PlanTask, b: PlanTask): boolean => a !== b && a.task.split('-')[0] === b.task.split('-')[0]
+
+/** Whether the time a repeating task was due on `was` is done, so its due date of now is another time. A done line does
+ *  not say which of two tasks with the same words it was, so with a twin the date has to be a whole turn on as well. */
+const isDoneTime = (was: string, task: PlanTask, input: PlanInput): boolean =>
+    !!task.recurrence &&
+    task.due > was &&
+    !!input.done?.includes(doneTime(task.task, was)) &&
+    (isNextTurn(was, task) || !input.tasks.some(t => isTwin(t, task)))
+
 const asShown = ({ placed: _, ...task }: PlanTask): PlanTask => task
 
 /** The state brought up to date with what the person did since: a calendar that was renamed keeps its blocks, and a
- *  block that still stands goes by its task's note and due date of now. The due date of a repeating task is left as it
- *  was: a new one is the next time it is due, which the block was not for. The same object when nothing changed. */
+ *  block that still stands goes by its task's note and due date of now. The due date of a repeating task whose
+ *  time was done, or that is due a whole turn later, is left as it was: now is the next time, which the block was not for.
+ *  The same object when nothing changed. */
 export function refreshState(input: PlanInput): PlanState {
     const here = new Map(input.events.map(e => [e.id, e]))
     const key = calendarKey(input.calendar)
@@ -390,7 +447,7 @@ export function refreshState(input: PlanInput): PlanState {
         const event = calendar === key ? here.get(id) : undefined
         const task = event && knowsTask(event, input) ? taskFor(event, input) : undefined
         const now: PlannedBlock = { ...b, calendar }
-        if (task) Object.assign(now, taskFields(task), task.recurrence ? { due: b.due } : {})
+        if (task) Object.assign(now, taskFields(task), isNextTurn(b.due, task) || isDoneTime(b.due, task, input) ? { due: b.due } : {})
         // the calendar was written and the state after it was not
         if (event && isAsWritten(event, b)) delete now.pending
         if (JSON.stringify(now) === JSON.stringify(b)) return [id, b]
@@ -409,6 +466,8 @@ export type PlanBlockView = {
     end: string
     /** False: it started already, or the person changed it. It stays where it is. */
     movable: boolean
+    /** Why a movable block cannot stay where it is. */
+    problem?: string
 }
 export type PlanView = {
     calendar: string
@@ -426,14 +485,22 @@ export type PlanView = {
     dueLater: number
 }
 
+/** A repeating task that was done is due again later: its block was for the time before. `refreshState` keeps that date.
+ *  One that was only put off keeps its block. */
+function timeGoneBy(e: CalendarEvent, input: PlanInput): string[] {
+    const task = taskFor(e, input)
+    const was = input.state.blocks[e.id].due
+    return task && isDoneTime(was, task, input) ? [`it was for the time due ${was}, and the task is due again on ${task.due}`] : []
+}
+
 /** The free time, the tasks to plan and the blocks there are. */
 export function planView(input: PlanInput): PlanView {
     const { window: w, tasks } = input
     const dates = windowDates(w)
     const last = dates[dates.length - 1]
-    const fixed = [...input.others, ...input.events.filter(e => !isMovable(e, input))]
-    const busy = busyTimes(fixed, w.today, last)
+    const busy = busyTimes(input)
     const off = takenOff(input)
+    const check = entryCheck(input)
     const free = dates
         .filter(d => w.weekdays.includes(weekday(d)))
         .map(date => ({ date, slots: freeSlots(date, busy, w) }))
@@ -443,7 +510,7 @@ export function planView(input: PlanInput): PlanView {
         today: w.today,
         now: toTime(w.minute),
         free,
-        allDay: eventsForRange(fixed, w.today, last)
+        allDay: eventsForRange(fixedEvents(input), w.today, last)
             .filter(e => minutesOf(e) === undefined)
             .map(e => ({ date: e.date, title: e.title })),
         tasks: tasks.filter(t => t.due >= w.today && t.due <= last && !off.has(t.task)).map(asShown),
@@ -451,15 +518,15 @@ export function planView(input: PlanInput): PlanView {
         blocks: [
             ...input.events.filter(e => taskOf(e) !== undefined && (e.date >= w.today || taskFor(e, input) !== undefined)),
             ...input.others.filter(e => taskFor(e, input) !== undefined),
-        ].map(e => ({
-            id: e.id,
-            task: taskFor(e, input)?.task ?? null,
-            title: e.title,
-            date: e.date,
-            start: e.startTime ?? '',
-            end: e.endTime ?? '',
-            movable: input.events.includes(e) && isMovable(e, input),
-        })),
+        ].map(e => {
+            // the time of a block whose row did not read counts for no other task with its words
+            const lost = isUntouchedBlock(e, input.state) && mayBeUnread(e, input)
+            const task = lost ? null : (taskFor(e, input)?.task ?? null)
+            const at = { date: e.date, start: e.startTime ?? '', end: e.endTime ?? '' }
+            const movable = input.events.includes(e) && isMovable(e, input)
+            const problem = movable ? [...timeGoneBy(e, input), ...check({ task: task ?? '', ...at })].join('; ') : ''
+            return { id: e.id, task, title: e.title, ...at, movable, ...(problem ? { problem } : {}) }
+        }),
         overdue: tasks.filter(t => t.due < w.today).length,
         takenOff: tasks.filter(t => off.has(t.task)).map(asShown),
         dueLater: tasks.filter(t => t.due > last).length,
@@ -467,7 +534,7 @@ export function planView(input: PlanInput): PlanView {
 }
 
 function freeSlots(date: string, busy: Busy[], w: PlanWindow): Span[] {
-    const taken = busy.filter(b => b.date === date).sort((a, b) => a.from - b.from)
+    const taken = busy.filter(b => b.date === date).sort((a, b) => a.from - a.gap - (b.from - b.gap))
     const out: Span[] = []
     for (const h of w.hours) {
         let at = toMinutes(h.start)
@@ -478,9 +545,9 @@ function freeSlots(date: string, busy: Busy[], w: PlanWindow): Span[] {
             if (to - at >= MIN_BLOCK_MINUTES) out.push({ start: toTime(at), end: toTime(to) })
         }
         for (const b of taken) {
-            if (b.to <= at || b.from >= end) continue
-            add(b.from)
-            at = Math.max(at, b.to)
+            if (b.to + b.gap <= at || b.from - b.gap >= end) continue
+            add(b.from - b.gap)
+            at = Math.max(at, b.to + b.gap)
         }
         add(end)
     }
@@ -508,25 +575,20 @@ export function readEntries(raw: unknown): { entries: PlanEntry[] } | { problems
 
 const isDay = (s: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(s) && addDaysISO(s, 0) === s
 
-/** Every reason `entries` cannot be the plan. Empty: it can. */
-export function planProblems(input: PlanInput, entries: PlanEntry[]): string[] {
+/** What is wrong with one entry on its own, whatever else is planned. Empty: nothing. */
+function entryCheck(input: PlanInput): (e: PlanEntry) => string[] {
     const { window: w, tasks } = input
     const last = windowDates(w).at(-1)!
-    const busy = busyTimes(
-        [...input.others, ...input.events.filter(e => !isMovable(e, input))],
-        w.today,
-        last,
-    )
+    const busy = busyTimes(input)
     const off = takenOff(input)
     // of a task with one block deleted, the other blocks may stay where they are
     const stands = (p: PlanEntry) =>
         input.events.some(
             e => isMovable(e, input) && e.date === p.date && e.startTime === p.start && e.endTime === p.end && taskFor(e, input)?.task === p.task,
         )
-    const problems: string[] = []
-    entries.forEach((e, i) => {
-        const at = `${e.date} ${e.start}-${e.end} for ${e.task}`
-        const say = (why: string) => problems.push(`${at}: ${why}`)
+    return e => {
+        const why: string[] = []
+        const say = (reason: string) => why.push(reason)
         const from = toMinutes(e.start)
         const to = toMinutes(e.end)
         const task = tasks.find(t => t.task === e.task)
@@ -542,15 +604,28 @@ export function planProblems(input: PlanInput, entries: PlanEntry[]): string[] {
         else if (!w.weekdays.includes(weekday(e.date))) say('that weekday is not planned')
         if (!w.hours.some(h => from >= toMinutes(h.start) && to <= toMinutes(h.end)))
             say(`it is outside ${w.hours.map(h => `${h.start}-${h.end}`).join(', ')}`)
-        for (const b of busy)
-            if (b.date === e.date && from < b.to && to > b.from)
-                say(`it covers "${b.title}" (${toTime(b.from)}-${b.to === DAY_MINUTES ? '24:00' : toTime(b.to)})`)
-        entries.slice(0, i).forEach(o => {
-            if (o.date === e.date && from < toMinutes(o.end) && to > toMinutes(o.start))
-                say(`it overlaps the block at ${o.start}-${o.end} for ${o.task}`)
-        })
+        // what the person left of a task they took off may stay where it is, but not move away from an event
+        const mayTouch = off.has(e.task) && stands(e)
+        for (const b of busy) {
+            const gap = mayTouch ? 0 : b.gap
+            if (b.date !== e.date || from >= b.to + gap || to <= b.from - gap) continue
+            const event = `"${b.title}" (${toTime(b.from)}-${toTime(b.to)})`
+            say(from < b.to && to > b.from ? `it covers ${event}` : `it is less than ${gap} minutes from ${event}`)
+        }
+        return why
+    }
+}
+
+/** Every reason `entries` cannot be the plan. Empty: it can. */
+export function planProblems(input: PlanInput, entries: PlanEntry[]): string[] {
+    const check = entryCheck(input)
+    return entries.flatMap((e, i) => {
+        const overlaps = entries
+            .slice(0, i)
+            .filter(o => o.date === e.date && toMinutes(e.start) < toMinutes(o.end) && toMinutes(e.end) > toMinutes(o.start))
+            .map(o => `it overlaps the block at ${o.start}-${o.end} for ${o.task}`)
+        return [...check(e), ...overlaps].map(why => `${e.date} ${e.start}-${e.end} for ${e.task}: ${why}`)
     })
-    return problems
 }
 
 export type PlanResult = {
@@ -612,7 +687,7 @@ export function applyPlan(input: PlanInput, frontmatter: Record<string, unknown>
             endTime: p.end,
             description: task.private
                 ? `Planned, due ${task.due}.`
-                : `Planned from [[${task.note.replace(/\.md$/i, '')}]], due ${task.due}.`,
+                : `Planned from ${task.link}, due ${task.due}.`,
             category: PLANNED_CATEGORY,
             localUpdated: new Date().toISOString(),
             extra: { [PLANNED_FOR]: task.task },

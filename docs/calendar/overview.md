@@ -173,26 +173,27 @@ Without `--set` it changes nothing. It prints:
 
 | Key | Holds |
 |---|---|
-| `free` | The free slots of each day, inside the hours and days asked for |
-| `tasks` | Open tasks due in the window, each with the key that `--set` takes |
-| `blocks` | What is planned already. `movable` is false for a block that started, that you changed, that is after the window or that is in another calendar |
+| `free` | The free slots of each day, inside the hours and days asked for, less the `--gap` minutes around each event |
+| `tasks` | Open tasks due in the window, each with the key that `--set` takes, the file it stands in (`note`) and a `link` to it. They are the checkbox tasks of your notes and the rows of each [base that keeps tasks](../bases/overview.md#three-choices-layout-mode-and-kind) |
+| `blocks` | What is planned already. `movable` is false for a block that started, that you changed, that is after the window or that is in another calendar. A movable block that cannot stay has a `problem` that says why, such as a new event over it |
 | `overdue`, `dueLater` | How many open tasks are past their due date, and how many are due after the window |
 | `takenOff` | Tasks whose block you deleted |
 | `allDay` | Events with no time. They take no free time |
-| `notRead` | Calendars whose events it cannot see, with the reason |
+| `notRead` | Calendars whose events it cannot see, and bases with task rows that do not parse, with the reason |
 
 An event with no end time takes an hour, and one that ends before it starts runs past midnight. Free time counts the events of every calendar in the vault.
 
 `--set` takes the whole list of movable blocks: one that is left out is removed. The list is checked first, and one bad entry means nothing is written. An entry is refused when it:
 
 - covers an event, a block you changed, or another entry;
+- is closer to an event or a block you changed than `--gap` minutes (a block that stands as it was planned needs no gap);
 - is in the past, after the task's due date, or before its `[start]` date;
 - is outside the hours, days or window, or shorter than 15 minutes;
 - names a task you took off the calendar.
 
-A calendar or base file that does not read in full refuses every plan, since a block could cover one of its events. A calendar with column names of its own takes no blocks.
+A calendar that does not read in full refuses every plan, and so does a `.base.jsonl` file whose first line does not parse, since a block could cover one of its events. A base with task rows that do not read does not, but a block whose task may be in one of them stays where it is. A calendar with column names of its own takes no blocks.
 
-A block is an ordinary event with the category `planned`, a description that links the task's note, and a `plannedFor` column with the task's key. A task in a note that is hidden from an ai that may read the calendar gets the title `private task` and no link. While something in the vault is hidden from an ai, it leaves the block of a task whose note it cannot find where it is. Change its title, times, place, link, description or repetition and it is yours: no plan moves or removes it. A change of its category alone does not make it yours.
+A block is an ordinary event with the category `planned`, a description that links the task's note or base, and a `plannedFor` column with the task's key. A task in a note or base that is hidden from an ai that may read the calendar gets the title `private task` and no link. While something in the vault is hidden from an ai, it leaves the block of a task whose note it cannot find where it is. Change its title, times, place, link, description or repetition and it is yours: no plan moves or removes it. A change of its category alone does not make it yours.
 
 ## How do I find one day's events without opening the app?
 
