@@ -256,7 +256,7 @@ paper and sizes. A vault can override any token, or add a theme of its own that 
 - Three ink steps: read (`--fg`), scan (`--text-muted`), structure (`--faint`).
 - One accent per view. The five hues mean *category*, never decoration.
 - Square corners everywhere. The only curve is the round status dot.
-- No blur and no soft shadow. The one depth cue is a hard 2px offset (`--lift`).
+- No blur and no soft shadow, but for transparent mode. The one depth cue is a hard 2px offset (`--lift`).
 
 ## Colors
 
@@ -475,6 +475,13 @@ Flat. Depth comes from the surface mixes and hairline borders. Nothing is blurre
 - **Lift** (`--lift`, `2px 2px 0 var(--shadow-hard)`): a hard offset for a box floating over live
   content, such as a tooltip or an autocomplete info card. `--lift-start` mirrors it for a panel on
   the right edge. Menus take none: one hairline sets them apart.
+- **Transparent mode** (`appearance.transparentMode`, off by default) is the one place that blurs. The page is
+  one veil of `--bg` over the blurred desktop, and nothing page-level paints over it:
+  - a page ground is `var(--clear-ground, var(--paper-layer) var(--bg))`;
+  - a menu or dialog is `var(--clear-menu, …)` with `backdrop-filter: var(--clear-blur, none)`;
+  - a header or button the page scrolls under is `var(--clear-stick, var(--bg))` with the same blur, set only while it shows when it is hidden at rest;
+  - a chosen row is `var(--clear-fill, …)`, a tint of the ink.
+  Cards, chips, pictures and toasts stay solid. Every variable is unset outside the mode.
 - **Glow** (`--glow-accent`, `--glow-text`): a theme decision. Only cathode blooms.
 - **Modals** sit on a scrim (`--overlay-bg`) with no shadow.
 
@@ -609,7 +616,7 @@ and the open file are a tinted row with accent ink.
 - **Don't** write a hex, `rgb()` or named colour in a component stylesheet.
 - **Don't** name a theme in a rule (`if theme === …`).
 - **Don't** put brackets around a button.
-- **Don't** round a corner, blur anything or add a soft shadow.
+- **Don't** round a corner, blur anything (transparent mode aside) or add a soft shadow.
 - **Don't** add a glow, a gradient or gloss to a surface, or texture to letters.
 - **Don't** show a state with opacity. The one exception is `--state-disabled-op` on the sidebar
   toolbar while the switcher is open.

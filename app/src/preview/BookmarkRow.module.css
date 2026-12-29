@@ -54,12 +54,14 @@
     top: 0;
     bottom: 0;
     right: var(--sp-4);
-    background: var(--surface-1);
+    background: var(--clear-stick, var(--surface-1));
     opacity: 0;
     pointer-events: none;
 }
 .bookmark-row:hover .bookmark-actions,
 .bookmark-row:focus-within .bookmark-actions {
     opacity: 1;
+    /* only while they show: a hidden blur is still a layer, one for every row */
+    backdrop-filter: var(--clear-blur, none);
     pointer-events: auto;
 }

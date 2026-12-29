@@ -53,7 +53,7 @@
 .grip {
     position: fixed;
     z-index: calc(var(--z-shell) + 2);
-    background: var(--rail);
+    background: var(--clear-menu, var(--rail));
 }
 /* What it closes, before it is pressed. */
 .waiting:has(.grip:hover) .title {

@@ -20,7 +20,7 @@
     min-height: 0;
     overflow: auto;
     overflow-anchor: none;
-    background: var(--paper-layer) var(--editor);
+    background: var(--clear-ground, var(--paper-layer) var(--editor));
 }
 
 /* Sized to layoutPages' contentH so the scrollbar reflects the whole stack; the positioning

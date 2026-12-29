@@ -27,7 +27,8 @@
 .popover {
     grid-template-columns: max-content minmax(0, 1fr);
     padding: var(--sp-3) var(--sp-5);
-    background: var(--menu-bg);
+    background: var(--clear-menu, var(--menu-bg));
+    backdrop-filter: var(--clear-blur, none);
 }
 
 .gutter {

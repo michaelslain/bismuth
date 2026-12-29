@@ -217,6 +217,25 @@ export const SETTINGS_SCHEMA: Schema = {
             max: 2,
             doc: 'Text cursor blink cycle (seconds), shared by every cursor in the app.',
         },
+        transparentMode: {
+            type: 'boolean',
+            default: false,
+            doc: 'Transparent mode: the desktop shows through the window, blurred, while text, cards and pictures stay solid. macOS only: on Windows, on Linux and in a browser it does nothing yet. Full screen is always solid. Also toggled by the "Toggle transparent mode" command.',
+        },
+        transparency: {
+            type: 'number',
+            default: 15,
+            min: 5,
+            max: 60,
+            doc: 'How much of the desktop transparent mode lets through, in percent. Text is recoloured to stay readable over any desktop at the default; the higher this is, the more a bright desktop under a dark theme, or a dark one under a light theme, costs in contrast.',
+        },
+        transparencyBlur: {
+            type: 'number',
+            default: 20,
+            min: 0,
+            max: 60,
+            doc: 'How blurred the desktop is behind the window in transparent mode (px). 0 leaves it sharp.',
+        },
         pdfDarkMode: {
             type: 'boolean',
             default: false,

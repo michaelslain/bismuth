@@ -53,6 +53,9 @@ export interface Settings {
         cursorWidth: number // px — the one text cursor, everywhere
         cursorGlideMs: number // ms
         cursorBlinkSeconds: number // s
+        transparentMode: boolean // the desktop shows through the window (macOS)
+        transparency: number // percent let through
+        transparencyBlur: number // px
         pdfDarkMode: boolean // default PDF dark mode; each PDF's sidecar `dark` flag wins
     }
     graph: {

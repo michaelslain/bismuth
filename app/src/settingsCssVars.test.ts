@@ -4,7 +4,7 @@ import { linkedSize, textScale } from '../../core/src/theme/textSize'
 import { settingsToCssVars } from './settingsCssVars'
 import { DEFAULTS, FONT_STACKS, DEFAULT_PROSE_SCALE } from './settings'
 import { THEMES } from './themes'
-import { setCssVars, resetAppliedCssVars, rootSwitches } from './settingsCssVars'
+import { readSolid, setCssVars, setCssVarsClear, resetAppliedCssVars, rootSwitches } from './settingsCssVars'
 import snapshot from './settingsCssVars.defaults.snapshot.json'
 import { setCustomThemesFeed } from './customThemes'
 import { buildThemesFeed, parseCustomTheme } from '../../core/src/theme/customTheme'
@@ -370,6 +370,7 @@ describe('setCssVars removal', () => {
             m,
             colorScheme: '',
             setProperty: (k: string, v: string) => void m.set(k, v),
+            getPropertyValue: (k: string) => m.get(k) ?? '',
             removeProperty: (k: string) => void m.delete(k),
             item: (i: number) => [...m.keys()][i] ?? '',
             get length() {
@@ -405,5 +406,22 @@ describe('setCssVars removal', () => {
         expect(st.m.has('--stale')).toBe(false)
         expect(st.m.get('color-scheme')).toBe('dark') // non-`--` keys are never adopted
         expect(st.colorScheme).toBe('light')
+    })
+
+    it('reads the theme under a see-through window, then puts the window back', () => {
+        const st = fakeStyle()
+        install(st)
+        setCssVarsClear({ '--blue': 'solid' }, { '--blue': 'lifted', '--clear-ground': 'none' })
+        expect(readSolid(() => [...st.m])).toEqual([['--blue', 'solid']])
+        expect(st.m.get('--blue')).toBe('lifted')
+        expect(st.m.get('--clear-ground')).toBe('none')
+        expect(() =>
+            readSolid(() => {
+                throw new Error('no')
+            }),
+        ).toThrow()
+        expect(st.m.get('--blue')).toBe('lifted')
+        setCssVars({ '--blue': 'other' })
+        expect(readSolid(() => st.m.get('--blue'))).toBe('other')
     })
 })

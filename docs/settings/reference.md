@@ -55,6 +55,9 @@ Theme, logo mark, fonts, sizes and the text cursor. The theme is the single sour
 | `cursorGlideMs` | number | `70` | 20 to 200 | Cursor glide between positions, in ms. |
 | `cursorBlinkSeconds` | number | `1.2` | 0.6 to 2 | Cursor blink cycle in seconds. |
 | `pdfDarkMode` | boolean | `false` | | Default dark mode for a PDF you have not switched yourself: pages show inverted with their hues kept (`invert(1) hue-rotate(180deg)`), and photos keep their own colours. The moon button in the PDF bar sets one PDF and remembers it in that PDF's sidecar; the `toggle-pdf-dark-mode` command flips this default. See [PDF dark mode](../drawing/overview.md#read-a-pdf-in-dark-mode). |
+| `transparentMode` | boolean | `false` | | The desktop shows through the window, blurred ([transparent mode](themes.md#see-the-desktop-through-the-window)). macOS only: elsewhere it does nothing. |
+| `transparency` | number | `15` | 5 to 60 | How much of the desktop transparent mode lets through, in percent. |
+| `transparencyBlur` | number | `20` | 0 to 60 | How blurred that desktop is, in px. `0` leaves it sharp. |
 | `tokens` | map | `{}` | token name to value | Per-vault design-token overrides, applied over the selected theme. |
 
 `tokens` maps a token key (the CSS variable name without `--`) to a value:

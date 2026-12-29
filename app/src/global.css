@@ -945,7 +945,9 @@ button { font: inherit; }
    one drawn cursor so a plain input doesn't read as a second kind. */
 input, textarea { caret-color: var(--accent); }
 body, html, #root { margin: 0; height: 100%; }
-body { background: var(--bg); color: var(--fg); }
+/* `--window-veil` is set while the window is see-through (transparent mode): the page's colour, partly
+   clear, over the blurred desktop. Every ground above it then paints `--clear-ground`, which is nothing. */
+body { background: var(--window-veil, var(--bg)); color: var(--fg); }
 /* The interface font, on body as well as the shell root (shell/AppFrame.module.css): a popover,
    menu or panel portalled to body sits outside `.app-shell`, and text there that names no family
    would otherwise fall to the browser's default serif. */
@@ -1747,7 +1749,7 @@ html[data-highlight-hover], html[data-highlight-hover] * {
 
 /* ── ASCII register: field ──────────────────────────────────────────────────
    graph/AsciiGraphRenderer.ts writes .asc-field on the graph viewport. */
-.asc-field { position: relative; overflow: hidden; background: var(--paper-layer) var(--graph-bg); }
+.asc-field { position: relative; overflow: hidden; background: var(--clear-ground, var(--paper-layer) var(--graph-bg)); }
 
 
 /* ============================================================================
@@ -2416,7 +2418,7 @@ html[data-highlight-hover], html[data-highlight-hover] * {
   height: 100%;
   position: relative;
   box-sizing: border-box;
-  background: var(--paper-layer) var(--term-bg, #08090e);
+  background: var(--clear-term, var(--paper-layer) var(--term-bg, #08090e));
   color: var(--term-fg, var(--fg));
   font-family: var(--ui-font-stack, ui-monospace, monospace);
   font-size: var(--code-font-size);
@@ -2585,7 +2587,8 @@ html[data-highlight-hover], html[data-highlight-hover] * {
 
 /* chrome */
 .bismuth-popover {
-  background: var(--menu-bg);
+  background: var(--clear-menu, var(--menu-bg));
+  backdrop-filter: var(--clear-blur, none);
   border: var(--rule-soft);
   border-radius: var(--popover-radius);
   /* Block only: rows run edge to edge, so a selected row's fill meets the hairline; the side

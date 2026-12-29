@@ -30,7 +30,7 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  background: var(--paper-layer) var(--editor);
+  background: var(--clear-ground, var(--paper-layer) var(--editor));
   padding: var(--sp-7);
   display: flex;
   align-items: flex-start;
@@ -99,7 +99,7 @@
   --label-col: calc(var(--cell-w) * 12);
   min-height: 0;
   border-left: var(--rule-soft);
-  background: var(--paper-layer) var(--rail);
+  background: var(--clear-ground, var(--paper-layer) var(--rail));
   display: flex;
   flex-direction: column;
   overflow: auto;

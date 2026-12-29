@@ -10,7 +10,7 @@
    row rhythm as a note.
    padding: mirrors `.cm-block-top`'s own `0 0.5em` (livePreview.ts): a fence row is exactly one
    row pitch, with no vertical padding.
-   background: mirrors the block fill `.cm-block-top::after`'s `var(--surface-1)`
+   background: mirrors the block fill `.cm-block-top::after`'s `var(--code-bg)`
    (livePreview.ts ~1820).
    color: mirrors `.cm-fence-syntax`'s dim (livePreview.ts FENCE_TONE,
    `color-mix(in srgb, var(--fg) 30%, transparent)`) — the fence glyphs are structure, not content. */
@@ -23,7 +23,7 @@
        offset from above the row (the field that carried it is hidden), so this margin puts the
        folded row back exactly where the opening fence sat. */
     margin-top: var(--sp-2);
-    background: var(--surface-1);
+    background: var(--code-bg);
     color: color-mix(in srgb, var(--fg) 30%, transparent);
     white-space: nowrap;
     /* one row: the fences keep their width, the preview between them takes the rest and is cut

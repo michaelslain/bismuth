@@ -24,5 +24,5 @@
 .box .head { margin-bottom: var(--sp-4); justify-content: space-between; min-height: var(--h-control); }
 
 .plain { padding-block: var(--sp-3); }
-.tag { position: absolute; right: var(--sp-3); bottom: 100%; margin-bottom: calc(-1 * var(--sp-3)); z-index: var(--z-local); display: flex; align-items: center; gap: var(--sp-3); background: var(--editor); padding-left: var(--sp-4); opacity: 0; }
-.plain:hover .tag, .tag:focus-within { opacity: 1; }
+.tag { position: absolute; right: var(--sp-3); bottom: 100%; margin-bottom: calc(-1 * var(--sp-3)); z-index: var(--z-local); display: flex; align-items: center; gap: var(--sp-3); background: var(--clear-stick, var(--editor)); padding-left: var(--sp-4); opacity: 0; }
+.plain:hover .tag, .tag:focus-within { opacity: 1; backdrop-filter: var(--clear-blur, none); }

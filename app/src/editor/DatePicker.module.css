@@ -20,7 +20,8 @@
    tooltip wherever CM parents it). */
 /* The same box as every menu: the menu fill, one soft hairline, flat. */
 :global(.cm-editor) :global(.cm-tooltip) .root {
-    background: var(--menu-bg);
+    background: var(--clear-menu, var(--menu-bg));
+    backdrop-filter: var(--clear-blur, none);
     color: var(--fg);
     border: var(--rule-soft);
     border-radius: var(--popover-radius);

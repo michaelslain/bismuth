@@ -75,8 +75,9 @@
     position: sticky;
     bottom: 0;
     z-index: 1;
-    background-color: var(--bg);
-    background-image: linear-gradient(var(--pop-bg-strong), var(--pop-bg-strong));
+    background-color: var(--clear-stick, var(--bg));
+    backdrop-filter: var(--clear-blur, none);
+    background-image: var(--clear-ground, linear-gradient(var(--pop-bg-strong), var(--pop-bg-strong)));
 }
 .manager {
     margin-top: var(--sp-2);

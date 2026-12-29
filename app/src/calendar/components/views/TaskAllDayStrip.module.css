@@ -8,7 +8,7 @@
     /* room for the typed grid's outer glyphs (the left/right `|`, the closing bottom `-`), which
        straddle the edge and would print half cut against this scroll container's clip */
     padding: 0 var(--sp-4) calc(var(--cell-h) / 2); }
-.head { position: sticky; top: 0; z-index: 2; background: var(--bg); padding-top: calc(var(--cell-h) / 2); }
+.head { position: sticky; top: 0; z-index: 2; background: var(--clear-stick, var(--bg)); backdrop-filter: var(--clear-blur, none); padding-top: calc(var(--cell-h) / 2); }
 /* Wraps a day's chips + the inline composer inside AllDayRow's own `.cell` (AllDayRow.module.css,
    not ours — it owns the outer cell box). Fills that cell's full height so a click anywhere in
    the empty area of a quiet day still opens the composer, not just a click landing on a chip. */
@@ -23,4 +23,4 @@
    padding-top, the band the header's heavy `=` ring hangs into, so it pins where a first chip sits;
    the --bg keeps it legible over chips that slide under it. */
 .composer { position: sticky; top: calc(var(--strip-head-h, 0px) + var(--ascii-tile-h, var(--cell-h)) / 2 + var(--sp-1));
-    z-index: 1; background: var(--bg); }
+    z-index: 1; background: var(--clear-stick, var(--bg)); backdrop-filter: var(--clear-blur, none); }

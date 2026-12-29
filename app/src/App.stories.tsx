@@ -14,7 +14,7 @@
 // since, unlike most stories, App persists state outside Solid/the fake transport entirely.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
-import { onCleanup } from 'solid-js'
+import { createEffect, onCleanup } from 'solid-js'
 import App from './App'
 import { installFakeChatSocket } from './chat/_fakeChatSocket'
 import { longFrames } from './chat/_transcriptFixtures'
@@ -22,7 +22,10 @@ import { setTransport } from './api'
 import { fakeTransport } from './ui/_fakeTransport'
 import { SAMPLE_ROWS } from './ui/_baseFixtures'
 import { recheckUpdate } from './updateCheck'
-import { DEFAULTS, setSettings, settings, type AppSettings } from './settings'
+import { DEFAULTS, markSettingsHydrated, setSettings, settings, type AppSettings } from './settings'
+import { setWindowClear } from './app/useTransparentWindow'
+import { THEME_NAMES } from '../../core/src/theme/tokens'
+import { DESKTOPS, showDesktop, type Desktop } from './ui/_storyDesktop'
 
 const meta = {
     title: 'App/App',
@@ -59,6 +62,8 @@ function seedVault(
         homePage?: string
         /** Notes beside the sample ones, path to text. */
         notes?: Record<string, string>
+        /** The vault's mods; absent = the transport's fixture. */
+        mods?: []
     } = {},
 ): void {
     localStorage.clear()
@@ -77,6 +82,7 @@ function seedVault(
     setTransport(
         fakeTransport({
             files,
+            mods: opts.mods,
             graph: {
                 nodes: names.map(name => ({
                     id: `${name}.md`,
@@ -857,5 +863,72 @@ export const ChooseTheNewTabPage: Story = {
         open('Start.md')
         await waitFor(() => expect(contents()).toEqual(['Start.md']))
         setSettings('homePage', 'Start.md')
+    },
+}
+
+type TransparentArgs = { theme: string; transparentMode: boolean; transparency: number; transparencyBlur: number; desktop: Desktop }
+
+/** Transparent mode over a drawn desktop, with the three settings and the theme as controls: the whole
+ *  app, a note open beside the file tree. In the Mac app the window server blurs the real desktop. */
+export const TransparentMode: StoryObj<TransparentArgs> = {
+    args: {
+        theme: 'ink',
+        transparentMode: true,
+        transparency: DEFAULTS.appearance.transparency,
+        transparencyBlur: DEFAULTS.appearance.transparencyBlur,
+        desktop: 'hills',
+    },
+    argTypes: {
+        theme: { control: 'select', options: [...THEME_NAMES] },
+        transparency: { control: { type: 'range', min: 5, max: 60 } },
+        transparencyBlur: { control: { type: 'range', min: 0, max: 60 } },
+        desktop: { control: 'select', options: [...DESKTOPS] },
+    },
+    render: args => {
+        seedVault({
+            mods: [],
+            notes: {
+                'Weekly plan.md': [
+                    '# Weekly plan', '',
+                    'Finish the **roadmap** draft, then read [[Draft the roadmap]] once more. #planning', '',
+                    '## Tasks', '', '- [ ] Book the train [due 2027-01-04] [high]', '- [x] Send the invoice', '',
+                    '## Notes', '', '> [!tip] Keep mornings free', '> The best hours go to writing.', '',
+                    '| day | plan |', '| --- | --- |', '| Monday | outline |', '| Tuesday | first draft |', '',
+                    '```ts', 'const days = plan.filter(d => d.free)', '```', '',
+                ].join('\n'),
+            },
+        })
+        const before = { ...settings.appearance }
+        // no server answers here, and the app projects no colours until its settings are read
+        markSettingsHydrated()
+        createEffect(() => {
+            setSettings('appearance', {
+                theme: args.theme,
+                transparentMode: args.transparentMode,
+                transparency: args.transparency,
+                transparencyBlur: args.transparencyBlur,
+            })
+            // the Mac shell clears the window; here the drawn desktop is what lies under it
+            setWindowClear(args.transparentMode)
+            showDesktop(args.desktop, args.transparencyBlur)
+        })
+        onCleanup(() => {
+            setWindowClear(false)
+            showDesktop(null)
+            setSettings('appearance', before)
+        })
+        return (
+            <div style={{ height: '100vh', width: '100%' }}>
+                <App />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const root = getComputedStyle(document.documentElement)
+        await waitFor(() => expect(canvasElement.querySelector('[data-app-shell]')).not.toBeNull())
+        window.dispatchEvent(new CustomEvent('bismuth-open', { detail: 'Weekly plan.md' }))
+        await waitFor(() => expect(canvasElement.querySelector('.cm-content')?.textContent).toContain('Book the train'))
+        await waitFor(() => expect(root.getPropertyValue('--clear-ground').trim()).toBe('none'))
+        expect(getComputedStyle(canvasElement.querySelector('.cm-editor')!).backgroundColor).toBe('rgba(0, 0, 0, 0)')
     },
 }

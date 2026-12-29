@@ -6,7 +6,7 @@
   width: 100%;
   min-width: 0;
   padding: var(--sp-2) var(--sp-4);
-  background: var(--bg);
+  background: var(--clear-ground, var(--bg));
   font-family: var(--ui-font-stack);
   color: var(--fg);
 }

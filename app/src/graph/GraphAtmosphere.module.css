@@ -17,4 +17,4 @@
      (falling back to a literal). See resolveBloomRgb() in GraphAtmosphere.tsx. */
 }
 .graph-vignette { position: absolute; inset: 0; pointer-events: none; z-index: 1;
-  background: radial-gradient(120% 90% at 50% 30%, transparent 42%, var(--vignette-edge, color-mix(in srgb, var(--bg) 70%, #000)) 100%); }
+  background: var(--clear-ground, radial-gradient(120% 90% at 50% 30%, transparent 42%, var(--vignette-edge, color-mix(in srgb, var(--bg) 70%, #000)) 100%)); }

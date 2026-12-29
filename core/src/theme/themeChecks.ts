@@ -64,7 +64,7 @@ function luminance([r, g, b]: Rgba): number {
     return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
 }
 
-const ratioOf = (a: Rgba, b: Rgba): number => {
+export const ratioOf = (a: Rgba, b: Rgba): number => {
     const la = luminance(a)
     const lb = luminance(b)
     return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
@@ -78,7 +78,7 @@ export function contrastRatio(a: string, b: string): number | null {
     return ratioOf(ca, cb)
 }
 
-const hexOf = (c: Rgba): string =>
+export const hexOf = (c: Rgba): string =>
     `#${[0, 1, 2].map(i => Math.round(c[i]!).toString(16).padStart(2, '0')).join('')}`
 
 // ── tokens ──────────────────────────────────────────────────────────────────────────────────
@@ -118,10 +118,10 @@ function splitTop(s: string, sep: ',' | ' '): string[] {
     return out.filter(Boolean)
 }
 
-type Read = (key: string) => string | undefined
+export type Read = (key: string) => string | undefined
 
 /** A colour expression worked out; null when it is not one this can read. */
-function colorOf(expr: string, read: Read, light: boolean, depth = 0): Rgba | null {
+export function colorOf(expr: string, read: Read, light: boolean, depth = 0): Rgba | null {
     if (depth > 12) return null
     const s = expr.trim()
     const next = (e: string) => colorOf(e, read, light, depth + 1)
@@ -227,9 +227,9 @@ export function pixelsOf(expr: string, read: Read, known = new Map<string, numbe
 
 // ── contrast ────────────────────────────────────────────────────────────────────────────────
 
-const TEXT_MIN = 4.5
+export const TEXT_MIN = 4.5
 /** For lines and marks that carry meaning, and for the structure ink where it is never content. */
-const MARK_MIN = 3
+export const MARK_MIN = 3
 
 type Ground = { name: string; layers: string[] }
 type Pair = { ink: string; ground: Ground; min: number }

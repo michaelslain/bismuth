@@ -39,7 +39,7 @@
   height: 320px;
   /* The renderer paints on a transparent canvas; --bg is stamped on this host by
      applyHostVars from the theme's background token. */
-  background: var(--bg);
+  background: var(--clear-ground, var(--bg));
 }
 
 .graph-block-edit {

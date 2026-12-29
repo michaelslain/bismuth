@@ -78,7 +78,8 @@ export const completionTheme = EditorView.theme({
     '.cm-tooltip.cm-tooltip-autocomplete': {
         border: 'var(--rule-soft)',
         borderRadius: 'var(--popover-radius)',
-        backgroundColor: 'var(--menu-bg)',
+        backgroundColor: 'var(--clear-menu, var(--menu-bg))',
+        backdropFilter: 'var(--clear-blur, none)',
         boxShadow: 'var(--popover-shadow)',
         fontFamily: 'var(--popover-font)',
         minWidth: 'var(--popover-min-width)',
@@ -114,7 +115,8 @@ export const completionTheme = EditorView.theme({
     '.cm-tooltip.cm-completionInfo': {
         border: '1px solid var(--border)',
         borderRadius: 'var(--popover-radius)',
-        backgroundColor: 'var(--bg)',
+        backgroundColor: 'var(--clear-menu, var(--bg))',
+        backdropFilter: 'var(--clear-blur, none)',
         color: 'var(--fg)',
         boxShadow: 'var(--popover-shadow)',
         padding: '8px 10px',

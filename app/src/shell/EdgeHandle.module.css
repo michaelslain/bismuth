@@ -115,7 +115,8 @@
    read as a widget from another app; nothing else in the chrome is a raised square. */
 .chip {
     display: flex;
-    background: var(--bg);
+    background: var(--clear-stick, var(--bg));
+    backdrop-filter: var(--clear-blur, none);
 }
 
 @media (prefers-reduced-motion: reduce) {

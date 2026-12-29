@@ -6,7 +6,7 @@
   flex: 1; overflow: auto; padding: var(--sp-7) var(--sp-7) 90px; display: flex; flex-direction: column; align-items: stretch; gap: 20px;
   background:
     radial-gradient(circle at 1px 1px, var(--grid-ink, var(--border-soft)) 1px, transparent 0) 0 0 / var(--grid-pitch, 14px) var(--grid-pitch, 14px),
-    var(--bg);
+    var(--clear-ground, var(--bg));
 }
 /* The page wrappers stretch to fill width; the "Add page" button stays its natural size. */
 .draw-stage > button { align-self: center; }

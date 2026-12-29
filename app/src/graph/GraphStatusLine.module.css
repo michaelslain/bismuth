@@ -21,7 +21,8 @@
   padding: 0 var(--sp-5);
   box-sizing: border-box;
   border-top: var(--rule-soft);
-  background: var(--pop-bg);
+  background: var(--clear-stick, var(--pop-bg));
+  backdrop-filter: var(--clear-blur, none);
   font-family: inherit;
   font-size: var(--fs-ui);
   line-height: var(--lh-ui);

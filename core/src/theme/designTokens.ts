@@ -990,6 +990,8 @@ export const UNREGISTERED_ROOT_VARS: Readonly<Record<string, string>> = {
     '--fs-rel-code': 'constraint formula: 1em times code scale times mono scale; set those instead',
     '--prose-row': 'constraint formula: the row unit times the prose line height; set those instead',
     '--paper-layer': 'runtime: the paper\'s background layer, painted by ui/Paper from --paper-line or --paper-grain',
+    '--window-veil': 'runtime: set only while the window is see-through (theme/seeThrough.ts)',
+    '--clear-*': 'runtime: what a ground, a menu and the terminal paint while the window is see-through (theme/seeThrough.ts)',
     '--sidebar-width': 'layout preference: .settings (appearance.sidebarWidth) owns it, and a theme would fight the drag',
     '--sidebar-graph-height': 'layout preference: .settings (appearance.sidebarGraphHeight) owns it',
     '--tab-rail-width': 'layout preference: .settings (appearance.tabRailWidth) owns it, set by dragging',

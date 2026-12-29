@@ -64,7 +64,7 @@
      --lift (see `.side-left` below). Held in one custom property so the expanded rule reads a single name. */
   --rail-lift: var(--lift-start);
   display: flex; flex-direction: column;
-  background: var(--paper-layer) var(--rail);
+  background: var(--clear-ground, var(--paper-layer) var(--rail));
   border-left: 1px solid var(--border-soft);
 
   overflow: hidden;                  /* clips labels/close-X while collapsed */
@@ -90,7 +90,12 @@
    same-looking pinned rule ((0,4,0) vs (0,3,0)) — a pinned rail under the pointer used to grow the
    lift back. Here the pinned rail simply never matches. */
 .tab-rail:not(.rail-pinned):not(.hover-off):hover .tab-rail-inner,
-.tab-rail:not(.rail-pinned):focus-within .tab-rail-inner { box-shadow: var(--rail-lift); }
+.tab-rail:not(.rail-pinned):focus-within .tab-rail-inner {
+  box-shadow: var(--rail-lift);
+  /* over the note, a see-through rail is as solid as a menu */
+  background: var(--clear-menu, var(--paper-layer) var(--rail));
+  backdrop-filter: var(--clear-blur, none);
+}
 @media (prefers-reduced-motion: reduce) { .tab-rail-inner, .rail-edge { transition: none; } }
 
 /* THE EDGE HANDLE'S SLOT. A 6px band standing just OUTSIDE the surface's left border (on the editor

@@ -273,7 +273,7 @@ const taskFoldTheme = EditorView.baseTheme({
         cursor: 'pointer',
         userSelect: 'none',
         fontSize: '0.82em',
-        opacity: '0.6',
+        opacity: 'var(--clear-dim, 0.6)',
         padding: '0.1em 0',
         color: 'var(--text-muted, #888)',
     },

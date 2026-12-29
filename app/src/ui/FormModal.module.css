@@ -57,7 +57,8 @@
     inset: 0;
     /* OPAQUE, same recipe as Modal.module.css's .asc-modal: the --pop-bg-strong tint laid over a
        solid --bg, so content behind the dialog (a menu, the page) cannot ghost through at 94%. */
-    background: var(--paper-layer), linear-gradient(var(--pop-bg-strong), var(--pop-bg-strong)) var(--bg);
+    background: var(--clear-menu, var(--paper-layer), linear-gradient(var(--pop-bg-strong), var(--pop-bg-strong)) var(--bg));
+    backdrop-filter: var(--clear-blur, none);
 }
 
 /* The frame LINES, separate from the fill above: inset from the top by half a row so the top

@@ -23,13 +23,15 @@
     bottom: 100%;
     right: 0;
     z-index: 5;
-    background: var(--editor);
+    background: var(--clear-stick, var(--editor));
     opacity: 0;
 }
 
 .block:hover > .edit,
 .edit:focus-within {
     opacity: 1;
+    /* only while it shows: a hidden blur is still a layer, one for every block */
+    backdrop-filter: var(--clear-blur, none);
 }
 
 /* A named or framed block has room of its own for it. */
@@ -43,5 +45,6 @@
 @media (hover: none) {
     .edit {
         opacity: 1;
+        backdrop-filter: var(--clear-blur, none);
     }
 }

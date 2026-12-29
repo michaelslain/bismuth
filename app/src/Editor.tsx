@@ -230,7 +230,7 @@ const editorTheme = EditorView.theme({
     // Prose ink, face, size and row come from noteProseTheme (shared with read-only note views).
     '&': {
         // the theme's paper, if it has one, on the editor's ground (ui/Paper)
-        background: 'var(--paper-layer) var(--editor)',
+        background: 'var(--clear-ground, var(--paper-layer) var(--editor))',
         height: '100%',
     },
     // Center the gutter + content TOGETHER (justify-content on the flex scroller) rather

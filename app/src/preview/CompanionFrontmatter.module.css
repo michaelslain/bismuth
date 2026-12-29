@@ -11,7 +11,7 @@
     /* --editor ground + 40px horizontal inset — Editor.tsx:192's own scroller padding (`0 40px`),
        the gutter where the note editor hangs its in-block line numbers at -2.7em. Matching it
        here is what makes the strip's `---` fence text land at the same left edge as a note's. */
-    background: var(--paper-layer) var(--editor);
+    background: var(--clear-ground, var(--paper-layer) var(--editor));
     padding: var(--sp-4) 40px;
 }
 

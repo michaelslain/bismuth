@@ -145,9 +145,10 @@ function cachedExtendedAnsi(baseHex: string[]): string[] {
 function buildTerminalTheme(): ITheme {
     const termBg = cssVar('--term-bg')
     const termFg = cssVar('--term-fg')
-    const ansi = ansiColors(cssVar)
+    const ansi = ansiColors(name => (name === '--term-bg' ? terminalGround() : cssVar(name)))
     return {
-        background: termBg,
+        // the colour stays in it when clear: inverse text is written in it
+        background: terminalClear() ? clearOf(termBg) : termBg,
         foreground: termFg,
         // Native cursor stays fully invisible — .xterm-custom-cursor (global.css's `Terminal.css` section) draws the
         // actual caret, since xterm's native cursor can't CSS-transition between cells.
@@ -168,8 +169,21 @@ function buildTerminalTheme(): ITheme {
     }
 }
 
+/** `color` at no opacity, its channels kept. */
+function clearOf(color: string): string {
+    const { r, g, b } = toRgbTuple(color)
+    return `rgba(${r}, ${g}, ${b}, 0)`
+}
+
+/** The window is see-through and the terminal's ground with it (core/src/theme/seeThrough.ts). */
+const terminalClear = (): boolean => cssVar('--clear-term') !== ''
+
+/** The ground its letters must read on: over a see-through one, the worst the desktop makes of it. */
+const terminalGround = (): string => cssVar('--clear-term-worst') || cssVar('--term-bg')
+
 /** The tokens the terminal is drawn from: its colours, face, letter size and row. */
 const THEME_VARS = [
+    '--clear-term-worst',
     '--term-bg',
     '--term-fg',
     '--danger',
@@ -188,7 +202,7 @@ const THEME_VARS = [
 // The accent as it reads on the terminal's ground: a light theme's is a deep ink, and the terminal is
 // dark. 3:1 is the floor for a mark that is not text.
 function terminalAccent(): string {
-    return ensureContrast(cssVar('--accent'), cssVar('--term-fg'), cssVar('--term-bg'), 3)
+    return ensureContrast(cssVar('--accent'), cssVar('--term-fg'), terminalGround(), 3)
 }
 
 // Resolve the terminal's font family from the UI face in force, the theme's or the person's own
@@ -477,6 +491,13 @@ export function TerminalTab(props: {
         try {
             // read again: a second switch can land while the face loads
             term.options.fontFamily = resolvedFontFamily()
+            if (term.options.allowTransparency !== terminalClear()) {
+                term.options.allowTransparency = terminalClear()
+                // the canvas of a full-screen program is made opaque or not once
+                webgl?.dispose()
+                webgl = undefined
+                syncRenderer()
+            }
             term.options.theme = buildTerminalTheme()
             if (cursorEl) cursorEl.style.background = terminalAccent()
             applyTextMetrics()
@@ -680,7 +701,7 @@ export function TerminalTab(props: {
             cursorBlink: true,
             cursorStyle: 'bar',
             letterSpacing: 0,
-            allowTransparency: false,
+            allowTransparency: terminalClear(),
             fontFamily: resolvedFontFamily(),
             fontSize: parseFloat(getComputedStyle(container).fontSize) || 13,
             lineHeight: 1,

@@ -2454,6 +2454,27 @@
     "max": null,
     "required": false
   },
+  "appearance.transparency": {
+    "type": "number",
+    "default": 15,
+    "min": 5,
+    "max": 60,
+    "required": false
+  },
+  "appearance.transparencyBlur": {
+    "type": "number",
+    "default": 20,
+    "min": 0,
+    "max": 60,
+    "required": false
+  },
+  "appearance.transparentMode": {
+    "type": "boolean",
+    "default": false,
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "appearance.uiFont": {
     "type": {
       "kind": "enum",

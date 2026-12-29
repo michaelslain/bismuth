@@ -14,7 +14,8 @@
   box-sizing: border-box;
   height: var(--h-table-row);
   z-index: 1;
-  background: var(--bg);
+  background: var(--clear-stick, var(--bg));
+  backdrop-filter: var(--clear-blur, none);
   text-align: left;
   font-weight: var(--fw-medium);
   color: var(--text-muted);

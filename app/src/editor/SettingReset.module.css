@@ -19,12 +19,12 @@
 }
 .hang button { height: 1lh; }
 /* over the end of a line that reaches the edge: the text dissolves into the note's ground under the button */
-.over { background: var(--editor); }
+.over { background: var(--clear-stick, var(--editor)); backdrop-filter: var(--clear-blur, none); }
 .over::before {
     content: '';
     position: absolute;
     inset-block: 0;
     right: 100%;
     width: var(--sp-6);
-    background: linear-gradient(to right, transparent, var(--editor));
+    background: var(--clear-ground, linear-gradient(to right, transparent, var(--editor)));
 }

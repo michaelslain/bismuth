@@ -65,12 +65,13 @@
    own box and its background, label and inset cues (a table header's drag accent) stay visible.
    For a cell inside a sticky header: the header's own background covers only its box, so without
    this the body scrolling beneath shows through the glyphs' overhang. Painted BEFORE .edges, so the
-   host's own glyphs sit on top. Not a grid line: it draws no rule, only hides what is beneath. */
+   host's own glyphs sit on top. Not a grid line: it draws no rule, only hides what is beneath.
+   In a see-through window it paints nothing: a blur of its own would cover the host's words. */
 .backdrop {
     position: absolute;
     inset: calc(var(--ascii-tile-h, var(--cell-h)) / -2) calc(var(--ascii-corner-w, 1ch) / -2);
     box-sizing: border-box;
-    border: calc(var(--ascii-tile-h, var(--cell-h)) / 2) solid var(--bg);
+    border: calc(var(--ascii-tile-h, var(--cell-h)) / 2) solid var(--clear-stick, var(--bg));
     border-left-width: calc(var(--ascii-corner-w, 1ch) / 2);
     border-right-width: calc(var(--ascii-corner-w, 1ch) / 2);
     background: transparent;

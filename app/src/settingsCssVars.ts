@@ -322,6 +322,32 @@ export function resetAppliedCssVars(): void {
     applied = null
 }
 
+/** The values under a see-through window's own (core/src/theme/seeThrough.ts): what each key it lays on
+ *  :root was before, null for one the theme does not project. */
+let under: Record<string, string | null> = {}
+
+/** Apply the theme's `vars` with a see-through window's `clear` ones over them. */
+export function setCssVarsClear(vars: Record<string, string>, clear: Record<string, string>): void {
+    setCssVars({ ...vars, ...clear })
+    under = Object.fromEntries(Object.keys(clear).map(k => [k, vars[k] ?? null]))
+}
+
+/** Run `read` while :root holds the theme's own colours. An export is read through this: its page is
+ *  solid, so it takes none of the inks a see-through window lifts. `read` must not wait for anything. */
+export function readSolid<T>(read: () => T): T {
+    const keys = Object.keys(under)
+    if (!keys.length || typeof document === 'undefined') return read()
+    const style = document.documentElement.style
+    const put = (k: string, v: string | null) => (v === null ? style.removeProperty(k) : style.setProperty(k, v))
+    const worn = keys.map(k => [k, style.getPropertyValue(k)] as const)
+    for (const k of keys) put(k, under[k]!)
+    try {
+        return read()
+    } finally {
+        for (const [k, v] of worn) put(k, v || null)
+    }
+}
+
 /** The attributes on the root that stylesheets switch on, read from the projected values:
  *  `data-math="own"` where equations have letters of their own (global.css), and `data-headings`
  *  saying whether headings have their own `face` and their own `sized` ramp (ui/Heading). */
@@ -361,6 +387,7 @@ export function setCssVars(vars: Record<string, string>): void {
     }
     for (const k of applied) if (!(k in vars)) style.removeProperty(k)
     applied = new Set(Object.keys(vars))
+    under = {}
     for (const [k, v] of Object.entries(vars)) style.setProperty(k, v)
     setRootSwitches(vars)
     // color-scheme: native form controls + scrollbars follow the theme's light/dark

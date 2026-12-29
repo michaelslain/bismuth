@@ -73,6 +73,26 @@ Related size keys, all in the [settings reference](reference.md#appearance):
 A theme on 8px cells brings its own sizes for the lines you have not set.
 A serif and a monospace face at the same pixel size do not look the same size. Bismuth corrects for this with a factor per prose face, so changing `proseFont` does not shrink or grow your notes.
 
+## See the desktop through the window
+
+Transparent mode makes the window see-through: the desktop shows behind every pane, bar and panel, blurred and tinted with the theme's page colour. It works in the macOS app, with every theme, and is off by default.
+
+```yaml
+appearance:
+  transparentMode: true
+  transparency: 15
+  transparencyBlur: 20
+```
+
+Turn it on there, or run **Toggle transparent mode** from the command palette. `transparency` is the share of the desktop let through, in percent, and `transparencyBlur` how blurred it is, in px.
+
+- Text, cards, pictures and PDF pages stay solid. Menus and dialogs let only a little through, and are solid on a macOS too old to blur what lies under them.
+- Words that would be hard to read over a bright desktop (under a dark theme) or a dark one (under a light theme) are drawn a little lighter or darker. Above 15 percent the brightest desktops start to cost contrast.
+- A terminal whose letters would not read on the page keeps its panel: a light theme's, which is dark.
+- An export takes the theme's own colours, the same with the mode on or off.
+- A full-screen window is solid: there is no desktop behind it.
+- On Windows, on Linux and in a browser the setting does nothing, and the command says so.
+
 ## Pick the logo mark
 
 `appearance.icon` chooses the app's logo mark, independently of the theme. It shows as the browser tab's icon at once, and as the macOS dock icon from the next time the app opens. The installed app's own icon, which Finder and Windows show, is always `crystal-lit`.
@@ -111,6 +131,10 @@ Resolution is pure and DOM-free:
 An inline script in `index.html` applies the same map from the cached settings before the app mounts, so the right theme shows on the first frame.
 The paper is drawn by `app/src/ui/Paper.tsx`, and typed lines by `app/src/ui/ascii/`.
 
+Transparent mode is three parts. `app/src/app/useTransparentWindow.ts` follows the settings and asks the shell, and `app/src-tauri/src/see_through.rs` clears the native window and blurs the desktop behind it.
+Once the shell says the window is clear, `useSettingsCssVars` lays `seeThroughVars` (`core/src/theme/seeThrough.ts`) over the theme's map: `--window-veil` for the page's one tint, `--clear-*` for grounds, menus and headers, and the inks that need lifting.
+A page-level surface paints `background: var(--clear-ground, var(--paper-layer) var(--bg))`, so it is solid while the variable is unset; `app/src/seeThrough.test.ts` finds one that forgot, and lists the surfaces that are solid on purpose. An export reads its colours through `readSolid` (`app/src/settingsCssVars.ts`), which puts the theme's own back while it reads.
+
 Custom themes: parsing and validation are pure, in `core/src/theme/customTheme.ts` and `themeChecks.ts`; file reads are in `core/src/theme/themeFiles.ts`.
 `GET /themes` returns a `ThemesFeed` of valid themes with their resolved colours, plus the invalid ones with diagnostics ([HTTP reference](../api/http-reference.md#get-themes)).
 `app/src/customThemes.ts` holds a signal fed by that route and refetched when an SSE path matches a theme file, so every caller of `resolveTheme` repaints with no reload.
@@ -137,4 +161,4 @@ The faces themes name are vendored in `app/src/assets/fonts/` and declared by `@
 Add the family to `MONO_FONTS` (extends both `uiFont` and `proseFont`), `PROSE_FONTS` (prose only) or `HEADING_FONTS` in `core/src/theme/fontFamilies.ts`, add its stack to `FONT_STACKS` in `app/src/settings.ts`, and its letter height to `fontMetrics.ts`.
 A prose face also needs `PROSE_SCALES` and `CODE_SCALES` entries, its `@font-face` or `@fontsource` import, and its files in the export embedder so exports can ship it. The schema enum, autocomplete and lint follow.
 
-Source: `core/src/theme/palette.ts`, `core/src/theme/tokens.ts`, `core/src/theme/looks.ts`, `core/src/theme/themeChecks.ts`, `core/src/theme/fontMetrics.ts`, `core/src/theme/fontFamilies.ts`, `core/src/theme/customTheme.ts`, `core/src/theme/themeFiles.ts`, `core/src/schema/settingsSchema.ts`, `app/src/themes.ts`, `app/src/settings.ts`, `app/src/settingsCssVars.ts`, `app/src/customThemes.ts`, `app/src/fonts.ts`, `app/src/export/fontFaceCss.ts`
+Source: `core/src/theme/palette.ts`, `core/src/theme/tokens.ts`, `core/src/theme/looks.ts`, `core/src/theme/themeChecks.ts`, `core/src/theme/seeThrough.ts`, `core/src/theme/fontMetrics.ts`, `core/src/theme/fontFamilies.ts`, `core/src/theme/customTheme.ts`, `core/src/theme/themeFiles.ts`, `core/src/schema/settingsSchema.ts`, `app/src/themes.ts`, `app/src/settings.ts`, `app/src/settingsCssVars.ts`, `app/src/customThemes.ts`, `app/src/fonts.ts`, `app/src/export/fontFaceCss.ts`

@@ -30,6 +30,8 @@ import { settingsToCssVars, setCssVars } from '../src/settingsCssVars'
 import { DEFAULTS } from '../../core/src/schema/settingsSchema'
 import { THEME_NAMES, THEME_LABELS } from '../../core/src/theme/tokens'
 import type { Settings } from '../src/settings'
+import { seeThroughVars } from '../../core/src/theme/seeThrough'
+import { DESKTOPS, showDesktop, type Desktop } from '../src/ui/_storyDesktop'
 import { setCustomThemesFeed } from '../src/customThemes'
 import { STORYBOOK_THEMES_FEED } from '../src/ui/_awkwardTheme'
 
@@ -38,13 +40,14 @@ import { STORYBOOK_THEMES_FEED } from '../src/ui/_awkwardTheme'
 setCustomThemesFeed(STORYBOOK_THEMES_FEED)
 
 /** Project one theme's palette onto :root, exactly as App.tsx does at runtime. */
-const applyTheme = (theme: string, tokens: Record<string, string> = {}) => {
-    setCssVars(
-        settingsToCssVars({
-            ...DEFAULTS,
-            appearance: { ...(DEFAULTS as any).appearance, theme, tokens },
-        } as unknown as Settings),
-    )
+const applyTheme = (theme: string, tokens: Record<string, string> = {}, desktop: Desktop | null = null) => {
+    const vars = settingsToCssVars({
+        ...DEFAULTS,
+        appearance: { ...(DEFAULTS as any).appearance, theme, tokens },
+    } as unknown as Settings)
+    // as useSettingsCssVars does over a cleared window
+    setCssVars(desktop ? { ...vars, ...seeThroughVars(vars, (DEFAULTS as any).appearance.transparency) } : vars)
+    showDesktop(desktop)
 }
 
 applyTheme((DEFAULTS as any).appearance.theme)
@@ -165,6 +168,17 @@ const preview: Preview = {
                 dynamicTitle: true,
             },
         },
+        // Transparent mode: the story over a drawn desktop, as the Mac app shows it.
+        desktop: {
+            description: 'The desktop behind a see-through window',
+            defaultValue: 'none',
+            toolbar: {
+                title: 'Desktop',
+                icon: 'photo',
+                items: [{ value: 'none', title: 'Solid window' }, ...DESKTOPS.map(d => ({ value: d, title: `See-through over ${d}` }))],
+                dynamicTitle: true,
+            },
+        },
     },
     // Re-projects on every render, so switching the toolbar re-tints the story in place. Runs as a
     // side effect and returns the story untouched — a wrapper element would change the DOM every
@@ -173,7 +187,11 @@ const preview: Preview = {
         (Story, context) => {
             // `parameters.tokens` is the story's `appearance.tokens` override (the registry seam);
             // a story without it projects none, so setCssVars removes a previous story's overrides.
-            applyTheme(context.globals.theme, context.parameters.tokens)
+            applyTheme(
+                context.globals.theme,
+                context.parameters.tokens,
+                DESKTOPS.find(d => d === context.globals.desktop) ?? null,
+            )
             setPaper(context.parameters.paper === 'own' ? 'none' : lookOf(context.globals.theme).paper)
             return Story()
         },

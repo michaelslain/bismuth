@@ -18,15 +18,15 @@
   gap: var(--sp-5);
   padding-left: var(--sp-7);
   padding-right: var(--sp-4);
-  background: linear-gradient(to right, transparent, var(--bg) var(--sp-6));
+  background: var(--clear-stick, linear-gradient(to right, transparent, var(--bg) var(--sp-6)));
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--dur-fast) var(--ease);
 }
 [data-row-actions-host][data-selected] > .actions {
-  background:
+  background: var(--clear-stick,
     linear-gradient(to right, transparent, var(--state-selected-bg) var(--sp-6)),
-    linear-gradient(to right, transparent, var(--bg) var(--sp-6));
+    linear-gradient(to right, transparent, var(--bg) var(--sp-6)));
 }
 [data-row-actions-host]:hover > .actions,
 [data-row-actions-host][data-selected] > .actions,
@@ -34,7 +34,9 @@
 .actions[data-pinned] {
   opacity: 1;
   pointer-events: auto;
+  /* only while they show: a hidden blur is still a layer, one for every row */
+  backdrop-filter: var(--clear-blur, none);
 }
 @media (hover: none) {
-  .actions { opacity: 1; pointer-events: auto; }
+  .actions { opacity: 1; pointer-events: auto; backdrop-filter: var(--clear-blur, none); }
 }

@@ -20,7 +20,8 @@
 .asc-popover {
   /* Both tones are one box: the menu fill (darker than the note under it on dark themes) and one
      soft hairline, flat. They differ only in who owns the inside spacing. */
-  background: var(--paper-layer) var(--menu-bg);
+  background: var(--clear-menu, var(--paper-layer) var(--menu-bg));
+  backdrop-filter: var(--clear-blur, none);
   border: var(--rule-soft);
   border-radius: var(--r-0);
   color: var(--fg);

@@ -17,6 +17,7 @@
 //     and paints that as its background instead. The native WebKit printer and a saved .html paint
 //     the `border-image` themselves and never call it.
 // A table in an export does not squeeze to fit (fitTable.ts needs the live frame's width).
+import { readSolid } from '../../settingsCssVars'
 import {
     EDGE_KEYS,
     edgeSelector,
@@ -47,7 +48,7 @@ export async function typeExportTables(
     const edges = host.querySelector('[data-edges]')
     const out = host.innerHTML
     const css =
-        tableCss(edges?.classList[0]) + (await spriteCss(host, inkColor(ink)))
+        readSolid(() => tableCss(edges?.classList[0])) + (await spriteCss(host, readSolid(() => inkColor(ink))))
     typed.forEach(t => t.dispose())
     unbox()
     unrule()

@@ -2,8 +2,14 @@ import { createEffect } from 'solid-js'
 import { writeCache } from '../viewCache'
 import { customThemesLoaded } from '../customThemes'
 import { settings, settingsHydrated } from '../settings'
-import { setCssVars, settingsToCssVars } from '../settingsCssVars'
+import { setCssVars, setCssVarsClear, settingsToCssVars } from '../settingsCssVars'
 import { THEME_VARS_KEY } from '../storageKeys'
+import { seeThroughVars } from '../../../core/src/theme/seeThrough'
+import { windowClear } from './useTransparentWindow'
+
+/** Whether a box can blur what lies under it. An older macOS knows only the prefixed property, which takes
+ *  no `var()`. */
+const CAN_BLUR = typeof CSS !== 'undefined' && CSS.supports('backdrop-filter', 'blur(1px)')
 
 /**
  * Apply settings to the document as CSS custom properties (theme, accent, fonts, and all
@@ -16,11 +22,13 @@ export function useSettingsCssVars(): void {
         // first-paint script's cached vars and flip the theme twice.
         if (!settingsHydrated() || !customThemesLoaded()) return
         const vars = settingsToCssVars(settings)
-        setCssVars(vars)
+        if (windowClear()) setCssVarsClear(vars, seeThroughVars(vars, settings.appearance.transparency, CAN_BLUR))
+        else setCssVars(vars)
         // color-scheme (light/dark, for native controls + scrollbars) rides in the map as
         // --color-scheme and setCssVars applies it.
         // Cache the computed vars so index.html's inline script can paint the theme before
-        // the bundle even loads next launch (no flash of the default fallback theme).
+        // the bundle even loads next launch (no flash of the default fallback theme). Never the
+        // see-through ones: a window is solid until the shell has cleared it.
         writeCache(THEME_VARS_KEY, vars)
     })
 }

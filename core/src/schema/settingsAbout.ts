@@ -24,6 +24,9 @@ export const SETTING_ABOUT: Record<string, string> = {
     'appearance.cursorGlideMs':
         'time the cursor takes to slide, in milliseconds',
     'appearance.cursorBlinkSeconds': 'time for one cursor blink, in seconds',
+    'appearance.transparentMode': 'see your desktop through the window, mac only for now',
+    'appearance.transparency': 'how much of the desktop shows through, in percent',
+    'appearance.transparencyBlur': 'how blurred the desktop behind the window is, in pixels',
     'appearance.pdfDarkMode': 'show pdfs dark unless you set one yourself',
 
     'graph.spin': 'slowly turn the graph when you leave it alone',
@@ -205,6 +208,9 @@ export const SETTING_ALSO: Record<string, string> = {
     'appearance.cursorWidth': 'caret',
     'appearance.cursorGlideMs': 'caret animation smooth',
     'appearance.cursorBlinkSeconds': 'caret flash speed',
+    'appearance.transparentMode': 'translucent opacity glass blur background',
+    'appearance.transparency': 'opacity translucent strength',
+    'appearance.transparencyBlur': 'frosted glass',
     'appearance.pdfDarkMode': 'invert night',
 
     'graph.spin': 'rotate animation',

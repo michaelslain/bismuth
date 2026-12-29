@@ -9,6 +9,6 @@
     min-height: 0;
     overflow: auto;
     padding-block: var(--sp-3);
-    background: var(--paper-layer) var(--bg);
+    background: var(--clear-ground, var(--paper-layer) var(--bg));
     border-left: var(--rule-soft);
 }

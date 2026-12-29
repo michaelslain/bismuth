@@ -32,7 +32,7 @@
    side padding, bottom hairline, button box and glyph size for every bar in the app, not just this
    one. Nothing in this file styles the toolbar row any more. */
 
-.sidebar { background: var(--paper-layer) var(--rail); border-right: 1px solid var(--border-soft); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.sidebar { background: var(--clear-ground, var(--paper-layer) var(--rail)); border-right: 1px solid var(--border-soft); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 /* Children are pinned to the full sidebar width so they don't reflow/squish while
    the column animates to 0 — overflow:hidden on .sidebar clips them as it collapses,
    producing a smooth slide instead of an instant on/off. */

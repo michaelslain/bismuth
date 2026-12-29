@@ -24,7 +24,7 @@
 .cards-bulk-preview { display: flex; flex-direction: column; min-height: 0; }
 .cards-pvhead { display: flex; align-items: baseline; gap: var(--sp-4); margin-bottom: var(--sp-4); }
 .cards-cnt { color: var(--accent); }
-.cards-pvlist { flex: 1; overflow-y: auto; border: 1px solid var(--border-soft); border-radius: var(--r-0); background: var(--bg); padding: var(--sp-3); }
+.cards-pvlist { flex: 1; overflow-y: auto; border: 1px solid var(--border-soft); border-radius: var(--r-0); background: var(--clear-fill, var(--bg)); padding: var(--sp-3); }
 .cards-pvcard { display: grid; grid-template-columns: var(--pv-index-w) 1fr; gap: var(--sp-4); padding: var(--sp-4) var(--sp-5); border-radius: var(--r-0); }
 .cards-pvcard:nth-child(odd) { background: color-mix(in srgb, var(--fg) 2%, transparent); }
 .cards-pi { padding-top: var(--sp-2); text-align: right; }

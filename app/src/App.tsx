@@ -325,6 +325,7 @@ import { useSidebarPages } from './app/useSidebarPages'
 import { useInboxArrivals } from './app/useInboxArrivals'
 import { useDoctorToast } from './app/useDoctorToast'
 import { useSettingsCssVars } from './app/useSettingsCssVars'
+import { canBeSeeThrough, useTransparentWindow } from './app/useTransparentWindow'
 import { useMenuBar } from './menuBar/useMenuBar'
 import { winMinimize, winToggleMaximize, winClose } from './app/windowControls'
 import ChatColorDot from './chat/ChatColorDot'
@@ -791,6 +792,10 @@ export default function App() {
         setSettings('layout', 'tabRailSide', otherSide(tabRailSide()))
     const toggleStatusBar = () =>
         setSettings('layout', 'statusBar', !statusBarVisible())
+    const toggleTransparentMode = () => {
+        if (!canBeSeeThrough()) return void pushToast('transparent mode works in the mac app only for now')
+        setSettings('appearance', 'transparentMode', !settings.appearance.transparentMode)
+    }
     const togglePdfDarkMode = () =>
         setSettings(
             'appearance',
@@ -1686,6 +1691,7 @@ export default function App() {
                 moveSidebarSide,
                 moveTabRailSide,
                 toggleStatusBar,
+                toggleTransparentMode,
                 togglePdfDarkMode,
                 setHomePage,
                 resetHomePage,
@@ -1766,6 +1772,7 @@ export default function App() {
         )
     })
 
+    useTransparentWindow(windowFullscreen)
     useSettingsCssVars()
     // Per-vault app icon → favicon + window/document title. Live: re-runs whenever
     // settings.appearance.icon changes (SSE re-hydrate → reactive store).

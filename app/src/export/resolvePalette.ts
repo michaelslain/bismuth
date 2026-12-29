@@ -13,6 +13,7 @@
 // additionally normalized to rgb()/rgba() via cssColor.normalizeCssColor.
 import { DEFAULT_PALETTE } from './exportTheme'
 import { normalizeCssColor } from './cssColor'
+import { readSolid } from '../settingsCssVars'
 import { MATH_VARS, type MathVars } from './mathCss'
 import { PALETTE_TOKENS } from '../ui/palette'
 import { CALLOUT_TYPES, calloutInk } from '../editor/callout'
@@ -26,6 +27,10 @@ const TOKENS: PaletteToken[] = [...PALETTE_TOKENS]
  * tokens + font but swaps in light "paper" chrome (a print-friendly variant).
  */
 export function readThemePalette(scheme: ExportTheme): ThemePalette {
+    return readSolid(() => readLive(scheme))
+}
+
+function readLive(scheme: ExportTheme): ThemePalette {
     if (
         typeof document === 'undefined' ||
         typeof getComputedStyle === 'undefined'

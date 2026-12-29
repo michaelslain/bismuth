@@ -25,7 +25,8 @@
 //      `box-shadow:` declaration — see `checksCustomProps` on the `Rule` type below for why
 //      custom properties are exempt from checks 1-4).
 //   4. backdrop-filter at all (any value other than literally `none`) — the audit calls for ALL
-//      five sites deleted, not tuned, so there is no "acceptable" blur radius to allow.
+//      five sites deleted, not tuned, so there is no "acceptable" blur radius to allow. The one other
+//      value allowed is `var(--clear-blur, none)`: `none` but in transparent mode (DESIGN.md).
 //   5. literal hex (#abc / #aabbcc / #aabbccdd) or rgb()/rgba() with numeric (not var()) channels,
 //      in ANY declaration's value, standard property or custom property alike — this is the one
 //      check that DOES look inside custom-property definitions, because a component inventing its
@@ -285,7 +286,7 @@ function checkBoxShadow(value: string): string | null {
     return null
 }
 function checkBackdropFilter(value: string): string | null {
-    return /^\s*none\s*$/i.test(value) ? null : value
+    return /^\s*(none|var\(--clear-blur, none\))\s*$/i.test(value) ? null : value
 }
 const HEX_COLOR = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})\b/
 const RGB_FN = /\brgba?\(\s*[0-9.]/

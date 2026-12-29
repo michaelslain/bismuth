@@ -19,7 +19,8 @@
   column-gap: var(--sp-4); row-gap: 0;
   box-sizing: border-box; min-height: var(--h-band); padding: 0 var(--sp-5);
   width: max-content; max-width: calc(100% - 24px);
-  background: var(--bg); border: var(--rule-soft); border-radius: var(--r-0);
+  background: var(--clear-menu, var(--bg));
+  backdrop-filter: var(--clear-blur, none); border: var(--rule-soft); border-radius: var(--r-0);
   color: var(--text-muted);
 }
 /* The dock holds two rows split by meaning: the pen row (tools, colour, size, smoothing) and the page

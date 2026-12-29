@@ -160,6 +160,7 @@ These are the built-in commands, grouped by area. `COMMAND_CATALOG` in `core/src
 | `move-tab-rail-side` | Move tab rail to other side | `Columns2` |  |
 | `toggle-status-bar` | Toggle status bar | `PanelBottom` |  |
 | `toggle-pdf-dark-mode` | Toggle PDF dark mode default | `Moon` |  |
+| `toggle-transparent-mode` | Toggle transparent mode | `Blend` |  |
 | `zoom-in` | Zoom In | `ZoomIn` |  |
 | `zoom-out` | Zoom Out | `ZoomOut` |  |
 | `zoom-reset` | Reset Zoom | `RotateCcw` |  |

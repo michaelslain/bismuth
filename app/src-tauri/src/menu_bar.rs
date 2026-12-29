@@ -743,16 +743,9 @@ mod mac {
         let _ = window.with_webview(move |wv| unsafe {
             let Some(panel) = (wv.ns_window() as *mut NSWindow).as_ref() else { return };
             let Some(webview) = (wv.inner() as *mut AnyObject).as_ref() else { return };
-            // Private, though every browser shell uses it, so asked for before it is used.
-            let known: bool = msg_send![webview, respondsToSelector: sel!(_setDrawsBackground:)];
-            if !known {
+            if !crate::see_through::clear(panel, webview, on) {
                 return;
             }
-            let _: () = msg_send![webview, _setDrawsBackground: !on];
-            let color: *mut AnyObject =
-                if on { msg_send![class!(NSColor), clearColor] } else { msg_send![class!(NSColor), windowBackgroundColor] };
-            let _: () = msg_send![panel, setBackgroundColor: color];
-            panel.setOpaque(!on);
             panel.setHasShadow(!on);
         });
     }

@@ -66,7 +66,7 @@
    row that is both still reads as active; both are 0-2-0 and order is what separates them.
    `:active` (pressed) is declared AFTER both for the same reason: a press has to read through a
    selected or open row too, and all three are 0-2-0. */
-.ft-row.selected { background: var(--surface-3); color: var(--fg); }
+.ft-row.selected { background: var(--clear-fill, var(--surface-3)); color: var(--fg); }
 .ft-row.selected .ft-icon { color: var(--fg); }
 .ft-row.active { background: var(--state-selected-bg); color: var(--accent); text-shadow: var(--glow-text); }
 .ft-row.active .ft-icon { color: var(--accent); }
