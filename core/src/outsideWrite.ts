@@ -14,6 +14,7 @@ import { createError } from './error'
 import { FULL_AUTO_KEY, fullAutoOf, mayWriteOutside } from './fullAuto'
 import { hasHiddenName, isFreePlace } from './freePlace'
 import { allowOnce, commandPrint, takeOnce, touchesOwnFolder, type Command } from './outsideWriteStore'
+import { asSpelled } from './ownName'
 import { toPosix } from './posixPath'
 import { followed, namesProtected, protectedPlaces } from './strayLink'
 import { readRegisteredVaultRoots } from './vaultRegistry'
@@ -83,35 +84,6 @@ function entryAt(path: string): BigIntStats | undefined {
         return lstatSync(path, { bigint: true, throwIfNoEntry: false })
     } catch {
         return undefined
-    }
-}
-
-/** `path`, which holds no link, by its own name, given the real place `real` that the system told. macOS tells the
- *  place of a file that has several names (hard links) by the name that any process looked it up by last, so the answer
- *  can be a file in another folder, and another one at the next look. The folder has one name only, and lists the
- *  spelling of the file. `real` stays where the folder does not show it. */
-function byOwnName(path: string, real: string): string {
-    const file = entryAt(path)
-    if (!file?.isFile() || file.nlink < 2n) return real
-    const [folder, name] = [asSpelled(dirname(path)), basename(path)]
-    const own = join(folder, name)
-    if (real === own) return real
-    try {
-        const names = readdirSync(folder)
-        const spelled = names.includes(name) ? name : names.find(n => isSamePlace(join(folder, n), own))
-        return spelled === undefined ? real : join(folder, spelled)
-    } catch {
-        return real
-    }
-}
-
-/** `path`, which holds no link, as the disk spells it, whether or not all of it is there. */
-function asSpelled(path: string): string {
-    try {
-        return byOwnName(path, realpathSync.native(path))
-    } catch {
-        const above = dirname(path)
-        return above === path ? path : join(asSpelled(above), relative(above, path))
     }
 }
 

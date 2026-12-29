@@ -1,9 +1,9 @@
 // A link inside the vault that an agent's script left where the app keeps something of its own. The app writes there
 // for the person, whom no visibility rule holds back, so following the link would write over a hidden note, over
 // `.settings`, or into `.daemon/processes`, whose definitions the daemon runs.
-import { existsSync, lstatSync, readdirSync, readlinkSync, statSync, type Dirent } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
-import { readFolderVisibilitySync } from './folderVisibility'
+import { readFolderVisibilitySync, type FolderVisibilityResult } from './folderVisibility'
 import { readRegisteredVaultRoots, registeredVaultRoots } from './vaultRegistry'
 import { AGENT_PROTECTED_PATHS, inAgentSandbox, isVisibleToChannel, leadsTo, normalizeForCompare, type Visibility, type VisibilityChannel } from './visibility'
 
@@ -137,8 +137,42 @@ function unlessGone<T>(look: () => T, none: T): T {
     }
 }
 
-/** What the folder at `path` holds; nothing for a file, or one that is not there. */
-const listed = (path: string): Dirent[] => unlessGone(() => readdirSync(path, { withFileTypes: true }), [])
+/** What a name that is no text in UTF-8 has in place of its odd bytes when it is read as one. Such a name finds nothing. */
+const NO_TEXT = '\uFFFD'
+
+/** `bytes` as text; undefined for a path that is none. */
+const textOf = (bytes: Buffer): string | undefined => {
+    const text = bytes.toString()
+    return Buffer.from(text).equals(bytes) ? text : undefined
+}
+
+type OddFound = { onFile: (at: Buffer) => void; onLink: (to: string) => void; onEntry: () => void; onGone: () => void }
+
+/** Looks by its bytes at each entry of the folder `dir` whose name is no text, and at all that is in such a folder. `onLink`
+ *  takes the place that a link leads to, and `onGone` tells of what was there a moment ago. One that is no text either is left out: a path of the vault that goes there
+ *  makes the list refuse. */
+function lookAtOdd(dir: Buffer, found: OddFound, isAll = false): void {
+    const names = unlessGone(() => readdirSync(dir, { encoding: 'buffer' }), undefined)
+    if (!names) found.onGone()
+    for (const name of names ?? []) {
+        if (!isAll && textOf(name) !== undefined) continue
+        found.onEntry()
+        const at = Buffer.concat([dir, Buffer.from(sep), name])
+        const st = unlessGone(() => lstatSync(at), undefined)
+        if (!st) found.onGone()
+        else if (st.isDirectory()) lookAtOdd(at, found, true)
+        else if (st.isFile()) found.onFile(at)
+        if (!st?.isSymbolicLink()) continue
+        const real = unlessGone(() => realpathSync(at, { encoding: 'buffer' }), undefined)
+        // one that leads to nothing yet is followed as any other
+        const held = real ?? unlessGone(() => readlinkSync(at, { encoding: 'buffer' }), undefined)
+        const to = held && textOf(held)
+        if (to === undefined) continue
+        const folder = textOf(dir)
+        if (isAbsolute(to)) found.onLink(to)
+        else if (folder !== undefined) found.onLink(folder + sep + to)
+    }
+}
 
 const isFile = (path: string): boolean => unlessGone(() => statSync(path).isFile(), false)
 
@@ -149,17 +183,21 @@ const KEPT_FOLDERS = ['.daemon', '.daemon/pages', '.daemon/pages/.state', '.daem
 /** As many entries as a walk of the hidden folders looks at. */
 const MAX_ENTRIES = 200_000
 
-/** `folders` and `files` in the form of {@link normalizeForCompare}, `places` both as the disk spells them. */
-type HiddenPlaces = { folders: Set<string>; files: Set<string>; places: Set<string> }
+/** `folders` and `files` in the form of {@link normalizeForCompare}, `places` both as the disk spells them. `missing` are
+ *  those that nothing was at, and `isStill` tells whether all that the walk went through is still as it was then: what is
+ *  moved away and back meanwhile looks gone, or empty, or is told by the name that it had in between. */
+type HiddenPlaces = { folders: Set<string>; files: Set<string>; places: Set<string>; missing: string[]; isStill: () => boolean }
 
 /** What a walk of the hidden folders does besides. */
 type HiddenWalk = {
     /** The vault the walk is for, when that is another one than the vault walked. */
     askedBy?: string
+    /** The folder rules of the vault, when they were read already. */
+    rules?: FolderVisibilityResult
     /** Which levels of a rule count. */
     counts?: (level: Visibility) => boolean
     /** Called for each file in a hidden folder. */
-    onFile?: (path: string) => void
+    onFile?: (path: string | Buffer) => void
     /** A real folder that is passed by. */
     except?: string
     /** Leaves out the rules on the `.daemon` of the vault and on folders in it. */
@@ -182,13 +220,27 @@ function hiddenPlaces(root: string, walk: HiddenWalk = {}): HiddenPlaces | undef
     }
 }
 
-function walkHidden(root: string, { askedBy, counts = () => true, onFile, except, isDaemonLeftOut }: HiddenWalk): HiddenPlaces | undefined {
-    const rules = readFolderVisibilitySync(root)
+function walkHidden(root: string, { askedBy, rules = readFolderVisibilitySync(root), counts = () => true, onFile, except, isDaemonLeftOut }: HiddenWalk): HiddenPlaces | undefined {
     if (!rules.ok) return undefined
-    const top = normalizeForCompare(leadsTo(root))
+    /** Where each path that the walk went by led. */
+    const ends = new Map<string, string>()
+    const endOf = (path: string): string => {
+        const end = leadsTo(path)
+        // two answers of one walk count as a change
+        ends.set(path, ends.has(path) && ends.get(path) !== end ? '' : end)
+        return end
+    }
+    /** What each folder was before it was listed. */
+    const versions = new Map<string, string>()
+    const versionOf = (folder: string) => {
+        const st = unlessGone(() => statSync(folder, { bigint: true }), undefined)
+        return st ? `${st.dev}:${st.ino}:${st.ctimeNs}` : ''
+    }
+    let isShaken = false
+    const top = normalizeForCompare(endOf(root))
     const isInside = (real: string) => isWithin(normalizeForCompare(real), top)
     // the person may keep the whole `.daemon` elsewhere, and what is in it is the vault's still
-    const daemon = normalizeForCompare(leadsTo(join(root, '.daemon')))
+    const daemon = normalizeForCompare(endOf(join(root, '.daemon')))
     const isOfVault = (real: string) => isInside(real) || isWithin(normalizeForCompare(real), daemon)
     const keptIn = (vault: string) => KEPT_FOLDERS.map(k => normalizeForCompare(join(vault, k)))
     const ownKept = keptIn(root)
@@ -206,7 +258,7 @@ function walkHidden(root: string, { askedBy, counts = () => true, onFile, except
         return kept.includes(at) && !(isOfVault(real) && askedBy !== undefined)
     }
     // a vault in a hidden folder of the one around it goes by its own rules
-    const passed = [askedBy, except].flatMap(p => (p === undefined ? [] : [normalizeForCompare(leadsTo(p))]))
+    const passed = [askedBy, except].flatMap(p => (p === undefined ? [] : [normalizeForCompare(endOf(p))]))
     // the sandbox of an agent's own shell shuts what the core that started it found hidden, and what that leads to with it.
     // Only a sandbox answers EPERM. A caller that has to see each file is told that it cannot
     const unlessShut = <T>(look: () => T, shut: T): T => {
@@ -220,15 +272,19 @@ function walkHidden(root: string, { askedBy, counts = () => true, onFile, except
     const folders = new Set<string>()
     const files = new Set<string>()
     const places = new Set<string>()
+    const missing: string[] = []
     const seen = new Set<string>()
     const hidden = Object.entries(rules.map).flatMap(([folder, level]) => (counts(level) && !(isDaemonLeftOut && isDaemonName(folder)) ? [folder] : []))
     const withTrash = hidden.length > 0 && (askedBy !== undefined || onFile !== undefined)
     const queue = hidden.map(folder => ({ path: join(root, folder), isTrash: false }))
     if (withTrash) queue.push({ path: join(root, '.trash'), isTrash: true })
     let entries = 0
+    const count = () => {
+        if (++entries > MAX_ENTRIES) throw new Error('too much to look through')
+    }
     for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
         const { path, isTrash } = next
-        const real = leadsTo(path)
+        const real = endOf(path)
         const isKept = kept.includes(normalizeForCompare(path))
         const isCounted = !isExempt(path, real)
         // a folder reached as the app's own is still a hidden one when a hidden link leads there too
@@ -244,17 +300,44 @@ function walkHidden(root: string, { askedBy, counts = () => true, onFile, except
             }
             folders.add(normalizeForCompare(real))
         }
-        for (const e of unlessShut(() => listed(real), [])) {
-            if (++entries > MAX_ENTRIES) return undefined
+        versions.set(real, unlessShut(() => versionOf(real), ''))
+        const listing = unlessShut(() => unlessGone(() => readdirSync(real, { withFileTypes: true }), undefined), [])
+        // not for what is no folder, such as a device
+        if (!listing && !existsSync(real)) missing.push(real)
+        else if (!listing) isShaken ||= unlessGone(() => statSync(real).isDirectory(), true)
+        const inIt = listing ?? []
+        if (inIt.some(e => e.name.includes(NO_TEXT))) {
+            const onLink = (to: string) => {
+                if (!isTrash && !isInside(endOf(to))) queue.push({ path: to, isTrash })
+            }
+            lookAtOdd(Buffer.from(real), { onFile: at => isCounted && onFile?.(at), onLink, onEntry: count, onGone: () => (isShaken = true) })
+        }
+        for (const e of inIt) {
+            count()
             // the vault itself may be in a folder that one of its own leads to
             const at = join(isKept || isInside(real) ? path : real, e.name)
-            if (e.isFile() && isCounted) onFile?.(at)
+            // one whose name is no text was found by its bytes
+            if (e.isFile() && isCounted && !(e.name.includes(NO_TEXT) && !existsSync(at))) onFile?.(at)
             // a link back into the vault is closed at its own place
-            const isNext = e.isDirectory() ? isKept || isInside(real) || !isInside(at) : e.isSymbolicLink() && !isTrash && !isInside(leadsTo(at))
+            const to = e.isSymbolicLink() && !isTrash ? endOf(at) : undefined
+            if (to !== undefined && !existsSync(to)) missing.push(to)
+            const isNext = e.isDirectory() ? isKept || isInside(real) || !isInside(at) : to !== undefined && !isInside(to)
             if (isNext) queue.push({ path: at, isTrash })
         }
     }
-    return { folders, files, places }
+    const isStill = () => {
+        if (isShaken || missing.some(p => existsSync(p))) return false
+        try {
+            return (
+                Array.from(ends).every(([path, end]) => leadsTo(path) === end) &&
+                Array.from(versions).every(([folder, version]) => unlessShut(() => versionOf(folder), '') === version)
+            )
+        } catch {
+            // shut meanwhile
+            return false
+        }
+    }
+    return { folders, files, places, missing, isStill }
 }
 
 /** The vaults this machine knows besides the one at `root`. Undefined when the list of them, or one of them, cannot be
@@ -277,22 +360,42 @@ export function otherVaults(root: string): string[] | undefined {
 const REMEMBER_MS = 10_000
 const REMEMBER_UNKNOWN_MS = 1_000
 type RememberedWalk = Pick<HiddenWalk, 'askedBy' | 'counts' | 'isDaemonLeftOut'>
-const remembered = new Map<string, { basis: string; until: number; hidden: HiddenPlaces | undefined }>()
+type Remembered<T> = Map<string, { basis: string; until: number; found: T | undefined; missing: string[] }>
+const rememberedPlaces: Remembered<HiddenPlaces> = new Map()
+
+/** How often a walk is made at the most while the folders it goes through move. */
+const WALK_TRIES = 3
+
+/** What `walk` finds, or found last under `key`: a place that was `missing` then is still so, and `basisNow` answers the same.
+ *  One during which either changed is made again and then not remembered: a script can move a folder away for just that moment. */
+function recalled<T>(from: Remembered<T>, key: string, basisNow: () => string, walk: () => { found: T; missing: string[]; isStill: () => boolean } | undefined): T | undefined {
+    const last = from.get(key)
+    if (last && Date.now() < last.until && last.basis === basisNow() && !last.missing.some(p => existsSync(p))) return last.found
+    for (const [k, { until }] of from) if (until <= Date.now()) from.delete(k)
+    for (let i = 1; ; i++) {
+        const basis = basisNow()
+        const { found, missing, isStill } = walk() ?? { found: undefined, missing: [], isStill: () => true }
+        if (isStill() && basis === basisNow()) {
+            from.set(key, { basis, until: Date.now() + (found ? REMEMBER_MS : REMEMBER_UNKNOWN_MS), found, missing })
+            return found
+        }
+        from.delete(key)
+        if (i === WALK_TRIES) return found
+    }
+}
 
 /** {@link hiddenPlaces} of the vault at `of`, remembered. Without the rules on its `.daemon` when `isDaemonLeftOut`. */
 function rememberedHidden(of: string, { askedBy, counts = () => true, isDaemonLeftOut = false }: RememberedWalk = {}): HiddenPlaces | undefined {
     const rules = readFolderVisibilitySync(of)
     if (!rules.ok) return undefined
     const meant = Object.entries(rules.map).filter(([folder, level]) => counts(level) && !(isDaemonLeftOut && isDaemonName(folder)))
-    if (meant.length === 0) return { folders: new Set(), files: new Set(), places: new Set() }
+    if (meant.length === 0) return { folders: new Set(), files: new Set(), places: new Set(), missing: [], isStill: () => true }
     const key = JSON.stringify([askedBy, of, isDaemonLeftOut, meant.map(([folder]) => folder)])
-    const basis = JSON.stringify(meant.map(([folder]) => leadsTo(join(of, folder))))
-    const last = remembered.get(key)
-    if (last && last.basis === basis && Date.now() < last.until) return last.hidden
-    const hidden = hiddenPlaces(of, { askedBy, counts, isDaemonLeftOut })
-    for (const [k, { until }] of remembered) if (until <= Date.now()) remembered.delete(k)
-    remembered.set(key, { basis, until: Date.now() + (hidden ? REMEMBER_MS : REMEMBER_UNKNOWN_MS), hidden })
-    return hidden
+    const basisNow = () => JSON.stringify(meant.map(([folder]) => leadsTo(join(of, folder))))
+    return recalled(rememberedPlaces, key, basisNow, () => {
+        const hidden = hiddenPlaces(of, { askedBy, rules, counts, isDaemonLeftOut })
+        return hidden && { found: hidden, missing: hidden.missing, isStill: hidden.isStill }
+    })
 }
 
 /** Whether the file or folder at `at`, in the form of {@link normalizeForCompare}, is a hidden one or in one. */
@@ -349,32 +452,39 @@ export function otherVaultsCheck(vault: string, counts?: (level: Visibility) => 
     return { isHidden, isHiddenFile, places }
 }
 
-const rememberedFiles = new Map<string, { basis: string; until: number; found: Set<string> | undefined }>()
+const rememberedFiles: Remembered<Set<string>> = new Map()
 
 /** The number on the disk of each file in the hidden folders of the vaults besides the one at `root`, remembered as
  *  {@link rememberedHidden} is. */
 function rememberedIds(root: string, counts: (level: Visibility) => boolean = () => true): Set<string> | undefined {
     const rules = otherVaults(root)?.map(of => ({ of, read: readFolderVisibilitySync(of) }))
     if (!rules?.every(({ read }) => read.ok)) return undefined
-    const meant = rules.flatMap(({ of, read }) => (read.ok ? Object.entries(read.map) : []).filter(([, level]) => counts(level)).map(([folder]) => [of, folder, leadsTo(join(of, folder))]))
+    const meant = rules.flatMap(({ of, read }) => (read.ok ? Object.entries(read.map) : []).filter(([, level]) => counts(level)).map(([folder]) => ({ of, folder })))
     if (meant.length === 0) return new Set()
-    const basis = JSON.stringify(meant)
-    const key = JSON.stringify([root, counts('chat-only')])
-    const last = rememberedFiles.get(key)
-    if (last && last.basis === basis && Date.now() < last.until) return last.found
-    const found = fileIds([...new Set(meant.map(([of]) => of!))].map(of => ({ of, walk: { askedBy: root, counts } })))
-    rememberedFiles.set(key, { basis, until: Date.now() + (found ? REMEMBER_MS : REMEMBER_UNKNOWN_MS), found })
-    return found
+    const basisNow = () => JSON.stringify(meant.map(({ of, folder }) => [of, folder, leadsTo(join(of, folder))]))
+    const vaults = rules.filter(({ of }) => meant.some(m => m.of === of))
+    return recalled(rememberedFiles, JSON.stringify([root, counts('chat-only')]), basisNow, () => fileIds(vaults.map(({ of, read }) => ({ of, walk: { askedBy: root, rules: read, counts } }))))
 }
 
-/** The number on the disk, as `dev:ino`, of each file in the hidden folders of `vaults`. Undefined when one cannot be told. */
-function fileIds(vaults: { of: string; walk: HiddenWalk }[]): Set<string> | undefined {
+/** The number on the disk, as `dev:ino`, of each file in the hidden folders of `vaults`, and what was missing there. Undefined
+ *  when one cannot be told. */
+function fileIds(vaults: { of: string; walk: HiddenWalk }[]): { found: Set<string>; missing: string[]; isStill: () => boolean } | undefined {
     const ids = new Set<string>()
-    const onFile = (path: string) => {
+    const onFile = (path: string | Buffer) => {
         const at = unlessGone(() => lstatSync(path, { bigint: true }), undefined)
         if (at) ids.add(`${at.dev}:${at.ino}`)
+        else isShaken = true
     }
-    return vaults.every(({ of, walk }) => hiddenPlaces(of, { ...walk, onFile }) !== undefined) ? ids : undefined
+    let isShaken = false
+    const missing: string[] = []
+    const stills: (() => boolean)[] = []
+    for (const { of, walk } of vaults) {
+        const hidden = hiddenPlaces(of, { ...walk, onFile })
+        if (!hidden) return undefined
+        missing.push(...hidden.missing)
+        stills.push(hidden.isStill)
+    }
+    return { found: ids, missing, isStill: () => !isShaken && stills.every(isStill => isStill()) }
 }
 
 /** Tells of a folder outside `vault` whether another vault hides it from `channel`. `unsure`: the answer where that cannot be told. */
@@ -393,8 +503,12 @@ export function hiddenOutsideCheck(vault: string, channel: VisibilityChannel): (
 export function hiddenNameCheck(vault: string, inbox: string): (file: { dev: bigint; ino: bigint }) => boolean | undefined {
     const root = resolve(vault)
     const collect = (): Set<string> | undefined => {
-        const others = otherVaults(root)
-        return others && fileIds([root, ...others].map(of => ({ of, walk: { except: inbox, ...(of !== root && { askedBy: root }) } })))
+        for (let i = 0; i < WALK_TRIES; i++) {
+            const others = otherVaults(root)
+            const ids = others && fileIds([root, ...others].map(of => ({ of, walk: { except: inbox, ...(of !== root && { askedBy: root }) } })))
+            if (!ids || ids.isStill()) return ids?.found
+        }
+        return undefined
     }
     let ids: { found: Set<string> | undefined } | undefined
     return file => (ids ??= { found: collect() }).found?.has(`${file.dev}:${file.ino}`)

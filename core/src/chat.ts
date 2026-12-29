@@ -255,7 +255,8 @@ export async function sendMessage(
         await session.respawning?.catch(() => {})
         if (await changedElsewhere(session.deniedEntries)) session.visibilityDirty = true
     })
-    session.lookedElsewhere = looked
+    // one that fails has this message fail, and the next one ask again
+    session.lookedElsewhere = looked.catch(() => {})
     await looked
     while (session.visibilityDirty || session.respawning)
         await respawnSession(session)

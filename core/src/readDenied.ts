@@ -7,6 +7,7 @@ import { lstatSync, realpathSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { foldCase } from './diskNames'
 import { resolveInVault } from './files'
+import { ownPlace } from './ownName'
 import { toPosix } from './posixPath'
 import { isDeniedPath, isNoteEntry, isWorktreeEntry, leadsTo, type DenyEntry } from './visibility'
 import { normalizeVaultRel } from './writeGate'
@@ -52,6 +53,10 @@ export function writeDeniedPath(
     return isDeniedPath(denied, real, platform) || holdsDenied(denied, real)
 }
 
+/** The real place of `path`, for a file with several names by the one asked for. `.native` returns Windows long names, so
+ *  an 8.3 spelling (`PRIVAT~1`) resolves to its own. */
+const realpath = (path: string): string => ownPlace(path, (process.platform === 'win32' ? realpathSync.native : realpathSync)(path))
+
 /** More than any system follows in one name. */
 const MAX_LINKS = 64
 
@@ -69,8 +74,6 @@ function isLink(path: string): boolean {
  *  the way can be resolved. */
 export function vaultRealRel(vault: string, rel: string): string | null {
     try {
-        // `.native` returns Windows long names, so an 8.3 spelling (`PRIVAT~1`) resolves to its own
-        const realpath = process.platform === 'win32' ? realpathSync.native : realpathSync
         const root = realpath(vault)
         let probe = resolveInVault(vault, rel)
         const tail: string[] = []
@@ -108,7 +111,6 @@ export function readDeniedIn(vault: string, denied: DenyEntry[], rel: string): b
     if (denied.length === 0 || real !== null) return false
     // It leads outside the vault, where a hidden folder may be a link too: its entries name that place.
     try {
-        const realpath = process.platform === 'win32' ? realpathSync.native : realpathSync
         return isDeniedPath(denied, realpath(resolveInVault(vault, rel)))
     } catch {
         return false
