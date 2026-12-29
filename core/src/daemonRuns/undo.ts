@@ -41,7 +41,7 @@ import { atChecked, makeFolderFor, openAt, removeChecked } from '../checkedWrite
 import { mapWithConcurrency } from '../concurrency'
 import { pidAlive } from '../daemonState'
 import { AppError } from '../error'
-import { makeHeld } from '../heldFolder'
+import { FileInTheWay, makeHeld } from '../heldFolder'
 import { holdNote } from '../noteWriteLock'
 import { DAEMON_PAGE_RE } from '../daemonPages'
 import { binaryForCompanion } from '../fileKinds'
@@ -852,7 +852,8 @@ async function applyItem(job: Job, it: Item): Promise<'ok' | LeftReason> {
         if (s.kind === 'trash') return await trashItem(job, it)
         if (s.kind === 'move') return await moveItem(job, it, s.to)
     } catch (e) {
-        return s.kind !== 'trash' && e instanceof AppError && e.code === 'EEXIST' ? 'exists' : 'unreadable'
+        const taken = e instanceof AppError && e.code === 'EEXIST' && !(e instanceof FileInTheWay)
+        return s.kind !== 'trash' && taken ? 'exists' : 'unreadable'
     }
     return 'unreadable'
 }

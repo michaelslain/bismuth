@@ -136,6 +136,16 @@ test('a folder the run created is removed once the put back empties it, and only
     expect(read(vault, 'made2/mine.md')).toBe('my own file')
 })
 
+test('a put back that cannot make its folder does not say that something is at the path', async () => {
+    const vault = await vaultWith({ 'gone.md': 'goodbye' })
+    const id = await recorded(vault, () => rmSync(join(vault, 'gone.md')))
+    rmSync(join(vault, '.daemon/locks'), { recursive: true, force: true })
+    put(vault, '.daemon/locks', 'a file of mine')
+    const { left } = await undoRun(vault, id)
+    expect(left.map(l => l.reason)).not.toContain('exists')
+    expect(read(vault, '.daemon/locks')).toBe('a file of mine')
+})
+
 test('a file the run deleted is written back, unless something is at the path now', async () => {
     const vault = await vaultWith({ 'x/gone.md': 'goodbye\r\n', 'y.md': 'why' })
     const id = await recorded(vault, () => {

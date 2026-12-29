@@ -43,7 +43,7 @@ import {
     sandboxFailIfUnavailable,
     visibilityRefusalMessage,
 } from '../src/visibility'
-import { ownerTokenDenyPath } from '../src/ownerToken'
+import { ownerTokenDenyPaths } from '../src/ownerToken'
 import { holds, ruled } from './support/agentRules'
 import { shouldRunLiveTests } from './liveGate'
 import { tempDir } from './helpers'
@@ -618,7 +618,8 @@ describe("buildChatSandboxOption (the value spawnChatQuery's sandbox option is b
         const denyRead =
             (o?.filesystem as { denyRead?: string[] } | undefined)?.denyRead ??
             []
-        expect(holds(denyRead, join(ownerTokenDenyPath(), 'v.json'))).toBe(true)
+        // on Linux the list names the folder's real place alone, the last of its spellings
+        for (const dir of ownerTokenDenyPaths().slice(process.platform === 'darwin' ? 0 : -1)) expect(holds(denyRead, join(dir, 'v.json')), dir).toBe(true)
     })
     // Claude Code's sandbox limits writes to cwd + temp by default, so without this a restricted
     // vault's chat could not save or move a file in ~/Downloads (the app's own export target), while

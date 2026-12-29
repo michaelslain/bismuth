@@ -142,9 +142,9 @@ function locate(page: Page) {
         offset:
             Math.round((annotation.from + annotation.to) / 2) - paragraph.from,
         /** The reading column's own width, MEASURED off the page rather than recomputed from the
-         *  export stylesheet. The probe is the note's LAST text band — a deliberately long
-         *  trailing paragraph that wraps at every width, so `extent`'s min-x0/max-x1 across its
-         *  rows lands on both column edges.
+         *  export stylesheet. The probe is the note's LAST paragraph, deliberately long
+         *  so that it wraps at every width: `extent`'s min-x0/max-x1 across ALL its lines lands on
+         *  both column edges. Its last line alone is as long as the font leaves it.
          *
          *  This used to read the page FOOTER, which sat last and spanned the column exactly. That
          *  footer has been removed from exports (it always read "1 / 1" regardless of the real
@@ -153,7 +153,9 @@ function locate(page: Page) {
          *  test rather than at its instrument. */
         column: (() => {
             const text = bands(page.textRows, 4)
-            const tail = extent(page, page.text, text[text.length - 1])
+            // below the annotated paragraph: the h2, then the tail
+            const first = text.findIndex(b => b.from === paragraph.from) + 2
+            const tail = extent(page, page.text, { from: text[first].from, to: text[text.length - 1].to })
             return tail.x1 - tail.x0
         })(),
     }
@@ -235,10 +237,12 @@ describeOrSkipSlow('note page render, with ink', () => {
 
         // The annotation still lands on its words at the new width — the same containment as
         // above, re-asserted where a uniform scale would actually show.
-        expect(thin.annotation.from).toBeGreaterThanOrEqual(
-            thin.paragraph.from - 6,
-        )
-        expect(thin.annotation.to).toBeLessThanOrEqual(thin.paragraph.to + 6)
+        // Measured against the 22px line (44 pixels at 2x), not the glyphs: how tall those are is
+        // the font's, and the font is the machine's.
+        const { from, to } = thin.paragraph
+        const leading = Math.round((44 - (to - from)) / 2)
+        expect(thin.annotation.from).toBeGreaterThanOrEqual(from - leading)
+        expect(thin.annotation.to).toBeLessThanOrEqual(to + leading)
 
         // x IS scaled by the column: the annotation spans the same FRACTION of a column half
         // the size, so its absolute width shrinks with it. Left in the 680px logical column it

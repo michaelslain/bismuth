@@ -81,6 +81,7 @@ A thrown `AppError` carries its own status. The common codes:
 | `ENOENT`, `*_NOT_FOUND` | 404 |
 | `EACCES` | 403 |
 | `EEXIST`, `*_CONTENT_CHANGED` | 409 |
+| `ENOTDIR`: a file is where a folder has to be made | 409 |
 | `EBUSY` | 409 |
 | `EINVAL`, `PARSE_ERROR`, `SCHEMA_ERROR`, `*_FORMAT_ERROR`, `BASE_CYCLE` | 400 |
 | Any other thrown error | 500 |

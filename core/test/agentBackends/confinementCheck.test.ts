@@ -15,6 +15,12 @@ useTempHome()
 const darwin = process.platform === 'darwin' && existsSync(SANDBOX_EXEC_PATH)
 const onMac = darwin ? test : test.skip
 
+/** Root opens a file whatever its mode, so a stand-in that hides by mode hides nothing from it. */
+const asUser = test.skipIf(process.getuid?.() === 0)
+
+/** Linux takes no single argument over 128 KiB, and codex gets every rule in one. */
+const THOUSANDS = process.platform === 'linux' ? 1200 : 3000
+
 const HIDDEN = '---\nvisibility: hidden\n---\nSENTINEL\n'
 
 /** A vault with `count` notes, each hidden by its own frontmatter, and one visible note. */
@@ -55,9 +61,9 @@ exit $code
 }
 
 describe('the check of hidden paths', () => {
-    test('thousands of hidden files go to one run, on stdin, not on the command line', async () => {
-        const vault = vaultOfHidden(3000)
-        for (let i = 0; i < 3000; i++) chmodSync(join(vault, `n${i}.md`), 0o000)
+    asUser('thousands of hidden files go to one run, on stdin, not on the command line', async () => {
+        const vault = vaultOfHidden(THOUSANDS)
+        for (let i = 0; i < THOUSANDS; i++) chmodSync(join(vault, `n${i}.md`), 0o000)
         const codex = recordingCodex(vault)
         const c = await resolveConfinement('codex', vault, codex.bin)
         expect(c.kind).toBe('codex')
@@ -67,11 +73,11 @@ describe('the check of hidden paths', () => {
         const paths = codex.stdin()
         // the count line, then every hidden file that exists
         expect(Number(paths[0])).toBe(paths.length - 1)
-        expect(paths.filter(p => p.endsWith('.md')).length).toBe(3000)
-        expect(paths).toContain(join(vault, 'n2999.md'))
+        expect(paths.filter(p => p.endsWith('.md')).length).toBe(THOUSANDS)
+        expect(paths).toContain(join(vault, `n${THOUSANDS - 1}.md`))
     })
 
-    test('a hidden path that opens is found among thousands, and so is one with a line break in its name', async () => {
+    asUser('a hidden path that opens is found among thousands, and so is one with a line break in its name', async () => {
         for (const odd of [false, true]) {
             const vault = vaultOfHidden(300)
             for (let i = 0; i < 300; i++) chmodSync(join(vault, `n${i}.md`), 0o000)

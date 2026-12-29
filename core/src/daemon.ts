@@ -48,6 +48,7 @@ import { daemonPlaceKind } from './strayLink'
 import { standIn } from './standIn'
 import { leadsTo } from './visibility'
 import { atChecked, makeFolderFor, writeChecked } from './checkedWrite'
+import { FileInTheWay } from './heldFolder'
 import { noteDefinition, noteEdit } from './definitionNotes'
 import { switched } from './processChange'
 import { askFirst, assertNoHiddenNote, definitionText, existsAlready, processTemplate, resolveDaemonFile, slugOf } from './definitionFiles'
@@ -962,7 +963,7 @@ function createDaemonFile(
             atProcess(home, `${slug}.md`, at => writeChecked(at, text, { ...KEEPS, replaces: true, flag: 'wx' }))
         }
     } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw existsAlready(subdir, slug)
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST' && !(err instanceof FileInTheWay)) throw existsAlready(subdir, slug)
         throw err
     }
     noteChange(home, subdir, slug, text)

@@ -310,13 +310,13 @@ After adding a top-level section to `core/src/schema/settingsSchema.ts`:
 
 ### Import a Solid component without breaking the test
 
-If a test imports a module that pulls in a `.tsx` Solid component, even indirectly, `bun test` can fail with `Cannot find module 'react/jsx-dev-runtime'` instead of running.
-Bun resolves the JSX runtime from the working directory: it reads `app/tsconfig.json` (`jsxImportSource: "solid-js"`) when run inside `app/` and falls back to React when run from the repo root.
-The gate runs from the repo root, so the failure appears there.
+A test may import a module that reaches a `.tsx` Solid component, but the component does not render in it.
+Bun compiles every `.tsx` as React JSX when the run starts at the repo root, and React is not a dependency.
+The test preload answers `react/jsx-dev-runtime` with a stand-in (`core/test/jsxRuntime.ts`), so the import loads and each element is an empty object: a check on what was drawn passes or fails without meaning.
 
-The fix is to keep the code under test in a module with no `.tsx` imports.
+To mount a component, call `installSolidRuntime()` from `app/src/editor/_solidTestRuntime.ts` first, then reach the component with a dynamic `import()`.
+For everything else, keep the code under test in a module with no `.tsx` imports.
 `app/src/pickResult.ts` is separate from `appWindow.ts` for this reason, and `app/src/ui/toastStore.ts` holds the toast state so modules can import it without importing `ui/ToastHost.tsx`.
-Import from `ui/toastStore`, not `ui/ToastHost`, in any module you want to unit test.
 Do not turn a production import into a lazy `await import(...)` only to dodge the problem.
 
 ### Make module-level side effects testable

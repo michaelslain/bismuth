@@ -86,6 +86,8 @@ describe.skipIf(!runs)('an ai turn a command runs for an agent', () => {
             env: {
                 PATH: process.env.PATH,
                 USER: process.env.USER,
+                // claude refuses to run without prompts as root unless the machine is said to be a sandbox
+                ...(process.getuid?.() === 0 ? { IS_SANDBOX: '1' } : {}),
                 HOME: home,
                 TMPDIR: home,
                 CLAUDE_CONFIG_DIR: join(home, '.claude'),

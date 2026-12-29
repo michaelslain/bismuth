@@ -22,7 +22,7 @@ Press the shortcut and the panel opens in the top right corner of the screen you
 - On a Mac you can keep typing in your app and click through it meanwhile, and the shortcut opens the panel for the next jot. On Windows and Linux it is shorter and holds the keys while it shows.
 - Escape, a click elsewhere or the shortcut again closes the panel. Text you have not saved is still there the next time it opens.
 - Right-click an underlined word for its [spelling fixes](../editor/spell-check.md). The whole menu shows, past the edge of the panel.
-- When the jot cannot be saved, the field keeps your text and says `not saved, press enter to try again`.
+- When the jot cannot be saved, the field keeps your text and says `not saved, press enter to try again`, with the reason under it.
 
 The app you were in stays in front on a Mac, and typing goes back to it once a jot is saved or the panel closes.
 
@@ -64,7 +64,7 @@ jot:
   folder: notes/Jots
 ```
 
-The folder is `Jots` unless you set one, is made when missing, and has to be inside the vault. The note is named after the jot's first line. A name that is taken gets a number, as in `ask Sam about the lease 1`, so a jot never replaces a note. A name used anywhere else in the vault counts as taken, so links to that note keep opening it.
+The folder is `Jots` unless you set one, is made when missing, and has to be inside the vault. The note is named after the jot's first line. A name that is taken gets a number, as in `ask Sam about the lease 1`, so a jot never replaces a note. A name used anywhere else in the vault counts as taken, so links to that note keep opening it. When a file has the folder's name, the jot is not saved and the reason names the file: rename or move it, or set another `jot.folder`.
 
 With `jot.dateTime` on, the note carries the date and time as its `created` property:
 

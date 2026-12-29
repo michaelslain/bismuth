@@ -261,9 +261,9 @@ describe.skipIf(isWindows)('folders made on the way to a file', () => {
     test('say that a file is in the way', () => {
         const top = realpathSync(tempDir('held-folder-'))
         writeFileSync(join(top, 'a'), 'x')
-        expect(() => makeHeld(join(top, 'a/b'), moved)).toThrow('is a file')
+        expect(() => makeHeld(join(top, 'a/b'), moved)).toThrow('a folder is needed where the file "a" is.')
         const vault = vaultWith()
-        expect(() => moveEntry(vault, 'Open/n.md', 'Else/x.md/y/n.md')).toThrow('is a file, so no folder can be made there')
+        expect(() => moveEntry(vault, 'Open/n.md', 'Else/x.md/y/n.md')).toThrow('a folder is needed where the file "x.md" is.')
         symlinkSync('loop', join(vault, 'loop'))
         expect(() => moveEntry(vault, 'Open/n.md', 'loop/x/n.md')).toThrow('link to something that is not there')
     })

@@ -677,6 +677,14 @@ test('createProcess rejects empty/invalid slug (400) and a clashing slug (409)',
     )
 })
 
+test('createProcess names the file that is where the processes folder goes', () => {
+    const home = makeHome({})
+    rmSync(join(home, 'processes'), { recursive: true, force: true })
+    writeFileSync(join(home, 'processes'), 'mine')
+    expect(() => createProcess('web', home)).toThrow('where the file "processes" is')
+    expect(readFileSync(join(home, 'processes'), 'utf8')).toBe('mine')
+})
+
 test('deleteCron unlinks the definition file', () => {
     const home = makeHome({})
     writeDef(home, 'crons', 'dream', { schedule: '"0 * * * *"' })

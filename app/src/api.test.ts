@@ -215,3 +215,18 @@ describe('opencodeErrorMessage', () => {
         expect(opencodeErrorMessage(new Error('socket hang up'))).toBe('socket hang up')
     })
 })
+
+test('a checked save tells a conflict from a save that cannot be made', async () => {
+    const answers = [
+        Response.json({ current: 'theirs' }, { status: 409 }),
+        new Response('a folder is needed where the file "locks" is.', { status: 409 }),
+    ]
+    const server = Bun.serve({ port: 0, fetch: () => answers.shift()! })
+    try {
+        const t = httpTransport(`http://127.0.0.1:${server.port}`)
+        expect(await t.writeFileChecked('n.md', 'mine', 'base')).toMatchObject({ conflict: true, current: 'theirs' })
+        await expect(t.writeFileChecked('n.md', 'mine', 'base')).rejects.toThrow('where the file "locks" is')
+    } finally {
+        await server.stop(true)
+    }
+})

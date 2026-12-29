@@ -5,3 +5,8 @@
     font-family: var(--ui-font-stack);
     padding-left: calc(2ch + var(--sp-3));
 }
+
+/* A path in it can be one long word. */
+.reason {
+    overflow-wrap: anywhere;
+}

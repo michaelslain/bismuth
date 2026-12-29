@@ -1,9 +1,9 @@
 // core/src/heldFolder.ts
 // Makes folders where a path was found to lead. `mkdir -p` looks the path up again at each name, so a script that leads
 // one of them elsewhere meanwhile has the rest made there. Here each folder is made standing in the one above it.
-import { existsSync, lstatSync, mkdirSync, type Stats } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, statSync, type Stats } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { createError } from './error'
+import { AppError, createError } from './error'
 import { isSamePlace } from './samePlace'
 import { standIn } from './standIn'
 
@@ -32,6 +32,24 @@ export function refuseLinkToNothing(path: string): void {
     }
 }
 
+/** A folder is needed where a file is. A class of its own, since the code may be the EEXIST that says a note is there. */
+export class FileInTheWay extends AppError {
+    constructor(code: string, file: string) {
+        super(code, `a folder is needed where the file "${basename(file)}" is. rename or move the file, or choose another folder`, 409)
+        Object.setPrototypeOf(this, FileInTheWay.prototype)
+    }
+}
+
+/** Throws when a file is where the folder `dir`, or one above it, would be made, in words the person can act on: they are
+ *  shown as they are by the app and the CLI. `code`: the one the system gave, which callers tell cases apart by. */
+export function refuseFileInTheWay(dir: string, code = 'ENOTDIR'): void {
+    for (let at = dir; dirname(at) !== at; at = dirname(at)) {
+        if (!entryAt(at)) continue
+        if (existsSync(at) && !statSync(at).isDirectory()) throw new FileInTheWay(code, at)
+        return
+    }
+}
+
 /** Makes the folder at the real place `dir`, and those above it that are missing. `moved` gives the error for a folder on
  *  the way that is another by now; nothing is made in that one. */
 export function makeHeld(dir: string, moved: () => Error): void {
@@ -42,7 +60,7 @@ export function makeHeld(dir: string, moved: () => Error): void {
         if (dirname(top) === top) throw moved()
         top = dirname(top)
     }
-    if (entryAt(top)?.isFile()) throw createError('ENOTDIR', `${top} is a file, so no folder can be made there`, 409)
+    refuseFileInTheWay(top)
     /** Makes `names` in the folder stood in, whose place is `above`. */
     const make = (above: string, [name, ...rest]: string[]): boolean => {
         if (name === undefined) return true

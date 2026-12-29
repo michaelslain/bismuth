@@ -471,6 +471,8 @@ export function httpTransport(base: string): Transport {
             )
             const file = r.headers.get('X-Bismuth-File') ?? undefined
             if (r.status === 409) {
+                // a conflict is JSON; any other 409 says in words why the save cannot be made
+                if (!r.headers.get('Content-Type')?.includes('application/json')) throw new Error(await r.text())
                 const { current, movedTo } = (await r.json()) as { current: string; movedTo?: string }
                 return { conflict: true as const, current, movedTo, file }
             }

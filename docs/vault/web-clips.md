@@ -43,7 +43,7 @@ clip:
   folder: reading/web
 ```
 
-An empty `folder` saves at the vault root. The app and the command both use it.
+An empty `folder` saves at the vault root. The app and the command both use it. When a file has the folder's name, nothing is saved and the message names the file.
 
 ## Keep a page's pictures in the vault
 

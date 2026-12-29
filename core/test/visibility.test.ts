@@ -961,11 +961,9 @@ test('buildDenyPaths: a file under a symlinked directory denies BOTH absolute sp
     // pinned here rather than papered over, so a change in de-duplication is visible.
     expect(absDenyPaths(entries).sort()).toEqual(
         [
-            join(canonical, 'linkdir/secret.md'),
             join(canonical, 'realdir/secret.md'),
-            join(canonical, 'realdir/secret.md'),
-            join(vault, 'linkdir/secret.md'),
-            join(vault, 'realdir/secret.md'),
+            // where the temp folder is no link, the two spellings of the root are one
+            ...new Set([canonical, vault].flatMap(root => [join(root, 'linkdir/secret.md'), join(root, 'realdir/secret.md')])),
         ].sort(),
     )
     // The sandbox deny-read list must carry the resolved spelling too — a tool that resolves the

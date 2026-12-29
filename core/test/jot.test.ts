@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { appendJot, jotNotePath, readJotConfig, resolveJotNote, saveJotNote } from '../src/jot'
 import { jotBullet, jotNoteText, jotPlace, jotStamp, jotTitle } from '../src/jotText'
 import { createNewNote } from '../src/newNoteFile'
+import { guardOutsideWrites, unguardOutsideWrites, worksForAgent } from '../src/outsideWrite'
 import { parseFrontmatter } from '../src/frontmatter'
 import { loadSchemaSet, resolveNoteSchema } from '../src/schema/namedSchemas'
 import { parseCards } from '../src/srs/parser'
@@ -126,6 +127,32 @@ test('the jot settings: dates on and one note by default, a wrong value falls ba
         separateNotes: true,
         folder: '',
     })
+})
+
+describe('a file where a jot folder has to go', () => {
+    const files = { Jots: 'mine\n', 'a/b': 'mine too\n' }
+    // the owner's own save, and one for an agent, which makes folders its own way
+    for (const agent of [false, true])
+        test(`${agent ? 'an agent' : 'the owner'}: says which file, and changes nothing`, async () => {
+            const vault = makeVault(files)
+            const jots = async () => {
+                for (const [folder, name] of [['Jots', 'Jots'], ['Jots/new', 'Jots'], ['a/b', 'b'], ['a/b/c/d', 'b']] as const) {
+                    const said = { statusCode: 409, message: expect.stringContaining(`a folder is needed where the file "${name}" is.`) }
+                    await expect(saveJotNote(vault, folder, 'x')).rejects.toMatchObject(said)
+                    expect(() => appendJot(vault, `${folder}/Inbox.md`, 'x')).toThrow(expect.objectContaining(said))
+                }
+            }
+            if (agent) guardOutsideWrites({ vaults: [vault] })
+            try {
+                expect(worksForAgent()).toBe(agent)
+                await jots()
+            } finally {
+                unguardOutsideWrites()
+            }
+            for (const [rel, text] of Object.entries(files)) expect(read(vault, rel)).toBe(text)
+            expect(readdirSync(vault).sort()).toEqual(['Jots', 'a'])
+            expect(readdirSync(join(vault, 'a'))).toEqual(['b'])
+        })
 })
 
 describe('saveJotNote', () => {

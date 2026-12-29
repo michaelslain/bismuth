@@ -1,11 +1,13 @@
 import { expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import { processTree } from '../../../scripts/testHang'
 import { listProcesses, stopProcess } from './openclawGateway'
 
+/** Whether `pid` runs. In a container whose first process collects no orphans, one that ended stays listed as a zombie. */
 const running = (pid: number) => {
     try {
         process.kill(pid, 0)
-        return true
+        return process.platform !== 'linux' || !/\) Z /.test(readFileSync(`/proc/${pid}/stat`, 'utf8'))
     } catch {
         return false
     }

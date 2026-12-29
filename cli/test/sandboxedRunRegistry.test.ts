@@ -11,6 +11,9 @@ const SANDBOXED =
     'this shell is sandboxed because the vault hides notes, so it cannot reach the running app; call the bismuth_cli MCP tool with the same arguments'
 const CLI = join(import.meta.dir, '..', 'src', 'index.ts')
 
+/** Root opens a folder whatever its mode. */
+const asUser = test.skipIf(process.getuid?.() === 0)
+
 const made: string[] = []
 afterEach(() => {
     for (const d of made.splice(0)) {
@@ -38,7 +41,7 @@ async function appTabs(dir: string) {
     return { code, err }
 }
 
-test('an unreadable run registry fails app tabs at once with the sandbox message', async () => {
+asUser('an unreadable run registry fails app tabs at once with the sandbox message', async () => {
     const dir = runDir(0o000)
     const { code, err } = await appTabs(dir)
     expect(code).toBe(1)
@@ -52,7 +55,7 @@ test('a readable empty run registry keeps the could-not-reach message', async ()
     expect(err).toContain('could not reach a running Bismuth app at http://localhost:4321 — open the app')
 }, 30_000)
 
-test('runRegistryBlocked tells a denied folder from an absent or empty one', () => {
+asUser('runRegistryBlocked tells a denied folder from an absent or empty one', () => {
     const saved = process.env.BISMUTH_RUN_DIR
     try {
         process.env.BISMUTH_RUN_DIR = runDir(0o000)

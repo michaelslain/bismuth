@@ -3,6 +3,7 @@
 // what the daemon is doing, which the menu bar icon and the panel's crystal both show.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { Show, createSignal } from 'solid-js'
+import { expect, userEvent, within } from 'storybook/test'
 import type { DaemonMood } from '../daemon/daemonCrystalModel'
 import SegmentedToggle from '../ui/SegmentedToggle'
 import DaemonPanel from './DaemonPanel'
@@ -62,3 +63,19 @@ export const PagesToReview: Story = { args: { mood: 'alert' } }
 export const NothingToReview: Story = {}
 
 export const Asleep: Story = { args: { mood: 'asleep' } }
+
+/** A file is where the jot folder has to go: the words stay in the field, and the panel says why. */
+export const CannotSave: Story = {
+    args: {
+        onFile: () =>
+            Promise.reject(
+                new Error('a folder is needed where the file "Jots" is. rename or move the file, or choose another folder'),
+            ),
+    },
+    play: async ({ canvasElement }) => {
+        const field = within(canvasElement).getByLabelText('Jot a thought')
+        await userEvent.type(field, 'ask Sam about the lease{Enter}')
+        await expect(await within(canvasElement).findByRole('alert')).toHaveTextContent('the file "Jots"')
+        await expect(field).toHaveValue('ask Sam about the lease')
+    },
+}

@@ -15,7 +15,7 @@ import {
 import { DEFAULT_DAEMON_IDENTITY } from '../src/daemon/persona.ts'
 import { buildCodexEnv } from '../src/daemon/codexSession.ts'
 import type { VaultContext } from '../src/lib/config.ts'
-import { ownerTokenDenyPath } from '../../core/src/ownerToken.ts'
+import { ownerTokenDenyPaths } from '../../core/src/ownerToken.ts'
 import { buildDenyPaths, claudeSandboxDenyRead, withOtherVaults } from '../../core/src/visibility.ts'
 import { holds, ruled } from '../../core/test/support/agentRules.ts'
 import { tempDir } from '../../core/test/tempDirs.ts'
@@ -290,7 +290,9 @@ test('buildQueryOptions: sandbox.filesystem.denyRead covers the owner-token run 
     const denyRead =
         (o.sandbox as { filesystem?: { denyRead?: string[] } } | undefined)
             ?.filesystem?.denyRead ?? []
-    for (const path of [join(ownerTokenDenyPath(), 'v.json'), '/vault/secret.md', '/vault/.git/HEAD']) expect(holds(denyRead, path), path).toBe(true)
+    // on Linux the list names the token folder's real place alone, the last of its spellings
+    const tokens = ownerTokenDenyPaths().slice(process.platform === 'darwin' ? 0 : -1)
+    for (const path of [...tokens.map(dir => join(dir, 'v.json')), '/vault/secret.md', '/vault/.git/HEAD']) expect(holds(denyRead, path), path).toBe(true)
     expect(holds(denyRead, '/vault/open.md')).toBe(false)
 })
 

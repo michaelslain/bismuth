@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { readdirSync, realpathSync, renameSync, symlinkSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { withFileLock } from '../src/files'
 import { holdNote } from '../src/noteWriteLock'
@@ -72,6 +72,26 @@ test('a note named in another Unicode form shares its hold', async () => {
     release()
     await Promise.all([first, second])
     expect(order).toEqual(['first starts', 'first ends', 'second'])
+})
+
+test('a write is refused, not made without its lock, when a file or a link to nothing is where the locks go', async () => {
+    for (const block of [(at: string) => writeFileSync(at, 'x'), (at: string) => symlinkSync(`${at}-gone`, at)]) {
+        const vault = tempDir('note-lock-')
+        mkdirSync(join(vault, '.daemon'))
+        writeFileSync(join(vault, 'n.md'), 'one')
+        block(join(vault, '.daemon', 'locks'))
+        await expect(holdNote(vault, 'n.md', async () => writeFileSync(join(vault, 'n.md'), 'two'))).rejects.toMatchObject({ code: 'EEXIST' })
+        expect(readFileSync(join(vault, 'n.md'), 'utf8')).toBe('one')
+    }
+})
+
+test('a write is made without its lock when the locks folder is a link to a place under a file', async () => {
+    const vault = tempDir('note-lock-')
+    mkdirSync(join(vault, '.daemon'))
+    writeFileSync(join(vault, 'n.md'), 'one')
+    symlinkSync(join(vault, 'n.md', 'sub'), join(vault, '.daemon', 'locks'))
+    await holdNote(vault, 'n.md', async () => writeFileSync(join(vault, 'n.md'), 'two'))
+    expect(readFileSync(join(vault, 'n.md'), 'utf8')).toBe('two')
 })
 
 test('a note held by another process is waited for, and no lock file is left behind', async () => {

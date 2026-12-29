@@ -89,3 +89,13 @@ test('POST /jot answers 400 for a jot folder outside the vault', () =>
     withServer({ '.settings': 'jot:\n  separateNotes: true\n  folder: ../out\n' }, async jot => {
         expect((await jot('x')).status).toBe(400)
     }))
+
+test('POST /jot answers in words when a file is where the jot folder has to go, and leaves the file alone', () =>
+    withServer({ '.settings': 'jot:\n  separateNotes: true\n  folder: Jots\n', Jots: 'mine' }, async (jot, vault) => {
+        const res = await jot('x')
+        expect(res.status).toBe(409)
+        expect(await res.text()).toBe(
+            'a folder is needed where the file "Jots" is. rename or move the file, or choose another folder',
+        )
+        expect(readFileSync(join(vault, 'Jots'), 'utf8')).toBe('mine')
+    }))

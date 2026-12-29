@@ -307,7 +307,10 @@ test('a vault that is a git WORKTREE is allowed — the guard checks the work tr
     // foreign is committed. Rejecting it would break anyone keeping a vault as a worktree.
     const host = tempDir('bismuth-host-')
     await $`git -C ${host} init -q`.quiet()
-    await $`git -C ${host} -c user.email=t@t -c user.name=t commit -q --allow-empty -m base`.quiet()
+    // in the repo's own config: a machine may have no git name set
+    await $`git -C ${host} config user.email t@t`.quiet()
+    await $`git -C ${host} config user.name t`.quiet()
+    await $`git -C ${host} commit -q --allow-empty -m base`.quiet()
     const vault = tempDir('bismuth-wt-')
     await $`git -C ${host} worktree add -q ${vault}`.quiet()
 

@@ -6,6 +6,7 @@ import { afterAll, afterEach } from 'bun:test'
 import { appendFileSync } from 'node:fs'
 import { sweepTempDirs, registerTempDir, useRunTmpdir, sweepRunTmpdir } from './tempDirs'
 import { spawnWithCurrentEnv } from '../src/processEnv'
+import { useJsxStandIn } from './jsxRuntime'
 import { usePlainStdio } from './stdioStreams'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -52,6 +53,10 @@ spawnWithCurrentEnv()
 // Without this a finished file's stdio streams can make a later file's spawnSync spin forever on
 // Bun before 1.4.3 (stdioStreams.ts). Guarded by core/test/stdioStreams.test.ts.
 usePlainStdio()
+
+// A test may import a module that reaches a `.tsx`, on a machine with no React (jsxRuntime.ts). Guarded by
+// core/test/jsxRuntime.test.ts.
+useJsxStandIn()
 
 // The run registry, unconditionally private to this run. Every in-process core a test boots
 // drops a record there (runRegistry.ts) naming its throwaway vault and this LIVE worker's pid, and

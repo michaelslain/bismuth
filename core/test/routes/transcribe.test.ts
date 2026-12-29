@@ -432,7 +432,8 @@ test('the math reader setup routes answer the owner only, and a start runs the i
             expect(typeof status.installed).toBe('boolean')
             expect(Array.isArray(status.missing)).toBe(true)
             const started = await (await ownerFetch(`${base}/transcribe/setup`, { method: 'POST', headers: auth })).json()
-            expect(['running', 'done']).toContain(started.state)
+            // off a Mac the job says how to install it by hand instead
+            expect(process.platform === 'darwin' ? ['running', 'done'] : ['failed']).toContain(started.state)
         })
     } finally {
         setMarkerSetupSteps(null)

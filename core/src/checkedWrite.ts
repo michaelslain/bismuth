@@ -6,7 +6,7 @@
 import { closeSync, constants, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync, type BigIntStats } from 'node:fs'
 import { basename, dirname } from 'node:path'
 import { createError } from './error'
-import { makeHeld, refuseLinkToNothing } from './heldFolder'
+import { makeHeld, refuseFileInTheWay, refuseLinkToNothing } from './heldFolder'
 import { checkedLanding, movedMeanwhile, namesInVaults, type CheckOptions } from './outsideWrite'
 import { isSamePlace } from './samePlace'
 import { SETTLED_MS, standIn } from './standIn'
@@ -25,10 +25,32 @@ export function atChecked<T>(abs: string, check: CheckOptions, work: (at: string
     throw movedMeanwhile(abs)
 }
 
+/** `e`, met on the way to the folder `dir`, or an error that names the file in the way. The code stays the system's: a
+ *  save without its lock (noteWriteLock.ts) goes by it. */
+function blocked(dir: string, e: unknown): unknown {
+    const { code } = e as NodeJS.ErrnoException
+    if (code !== 'EEXIST' && code !== 'ENOTDIR') return e
+    try {
+        refuseFileInTheWay(dir, code)
+        return e
+    } catch (named) {
+        return named
+    }
+}
+
+/** `mkdir -p`, which says which file is in the way. */
+function makePath(dir: string): void {
+    try {
+        mkdirSync(dir, { recursive: true })
+    } catch (e) {
+        throw blocked(dir, e)
+    }
+}
+
 /** Makes the folder `dir`, and those above it that are missing, where they are checked to land. */
 export function makeFolder(dir: string, check: CheckOptions = {}): void {
     const landing = checkedLanding(dir, { ...check, replaces: false, ahead: true })
-    if (landing === null) return void mkdirSync(dir, { recursive: true })
+    if (landing === null) return makePath(dir)
     refuseLinkToNothing(dir)
     makeHeld(landing, () => movedMeanwhile(dir))
 }
@@ -36,9 +58,13 @@ export function makeFolder(dir: string, check: CheckOptions = {}): void {
 /** {@link makeFolder} for the folder of `file`, by the check of a write to that. */
 export function makeFolderFor(file: string, check: CheckOptions = {}): void {
     // one that is there needs no check of its own
-    if (statSync(dirname(file), { throwIfNoEntry: false })?.isDirectory()) return
+    try {
+        if (statSync(dirname(file), { throwIfNoEntry: false })?.isDirectory()) return
+    } catch (e) {
+        throw blocked(dirname(file), e)
+    }
     const landing = checkedLanding(file, { ...check, ahead: true })
-    if (landing === null) return void mkdirSync(dirname(file), { recursive: true })
+    if (landing === null) return makePath(dirname(file))
     refuseLinkToNothing(dirname(file))
     makeHeld(dirname(landing), () => movedMeanwhile(file))
 }

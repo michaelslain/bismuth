@@ -15,8 +15,8 @@ const PAGE = `<!doctype html><html><head><title>Sage</title></head><body><articl
 
 type Caller = (url: string, init: RequestInit) => Promise<Response>
 
-async function post(body: unknown, call: Caller = ownerFetch) {
-    const vault = makeVault({ 'a.md': 'a' })
+async function post(body: unknown, call: Caller = ownerFetch, files: Record<string, string> = { 'a.md': 'a' }) {
+    const vault = makeVault(files)
     const server = createServer({ vault, port: 0 })
     try {
         const res = await call(`http://localhost:${server.port}/clip`, {
@@ -37,6 +37,14 @@ test('saves the page as a note and answers its path', async () => {
     const saved = JSON.parse(res.text)
     expect(saved.path).toBe('clippings/Sage.md')
     expect(readFileSync(join(res.vault, saved.path), 'utf8')).toContain('source: https://garden.example/sage')
+})
+
+test('a file where the clip folder has to go is named, and stays as it is', async () => {
+    saveClipDeps.fetchPage = async url => ({ html: PAGE, url })
+    const res = await post({ url: 'https://garden.example/sage' }, ownerFetch, { clippings: 'mine' })
+    expect(res.status).toBe(409)
+    expect(res.text).toContain('a folder is needed where the file "clippings" is.')
+    expect(readFileSync(join(res.vault, 'clippings'), 'utf8')).toBe('mine')
 })
 
 test('refuses a caller with no token, and an agent, before anything is fetched', async () => {

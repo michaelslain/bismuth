@@ -27,7 +27,7 @@ import { readJsonl } from './jsonl'
 import { pool } from './pool'
 import { ask as askClaude, loadSdk, type Msg, type Usage } from './claudeAsk'
 import { spawn } from 'node:child_process'
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { cpus, homedir, totalmem } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -788,6 +788,11 @@ fi
 ${direct}`
 }
 
+/** Copies a folder, the one it leads to when `from` is a link; on a Mac as a clone, which takes no room of its own. */
+function copyFolder(from: string, to: string) {
+    return Bun.spawnSync(['cp', process.platform === 'darwin' ? '-cR' : '-R', realpathSync(from), to])
+}
+
 /** A case's `bismuth`: a wrapper whose CLAUDE_CONFIG_DIR holds links to the logs of `visible` only (what `bismuth history show` reads is
  *  <config>/projects/<encoded cwd>/<id>.jsonl, cli/src/commands/history.ts), and whose BISMUTH_HOME is a private one that shares the
  *  copy's meaning index and holds a clone of the chat vectors (a store prunes what its session set lacks, so cases must not share it).
@@ -811,7 +816,7 @@ export function prepareCase(d: CaseDirs, id: number, visible: string[]): string 
         symlinkSync(join(d.indexHome, 'cache', shared), join(home, 'cache', shared))
     }
     const chats = join(d.indexHome, 'cache', 'chat-vectors')
-    if (existsSync(chats)) Bun.spawnSync(['cp', '-cR', chats, join(home, 'cache', 'chat-vectors')])
+    if (existsSync(chats)) copyFolder(chats, join(home, 'cache', 'chat-vectors'))
     if (d.searchGate) mkdirSync(d.searchGate.dir, { recursive: true })
     const bin = join(d.out, 'bin', `case-${id}`)
     mkdirSync(bin, { recursive: true })
@@ -1085,7 +1090,7 @@ if (import.meta.main) {
     for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => process.exit(130))
     if (!existsSync(copy)) {
         log('cloning the vault')
-        const r = Bun.spawnSync(['cp', '-cR', vault, copy])
+        const r = copyFolder(vault, copy)
         if (r.exitCode !== 0) throw new Error(`clone failed: ${r.stderr.toString()}`)
         rmSync(join(copy, '.git'), { recursive: true, force: true })
     }

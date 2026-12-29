@@ -1,14 +1,15 @@
 // app/src/jot/JotField.tsx
 // The field a thought is typed into: the app's prompt line (ui/PromptInput). Enter files it; a
-// thought that could not be saved stays in the field.
+// thought that could not be saved stays in the field, with the reason under it.
 import { createSignal, onCleanup, onMount, Show, type Component } from 'solid-js'
 import Text from '../ui/Text'
 import PromptInput from '../ui/PromptInput'
 import { isConfirmKey, isDismissKey } from '../ui/widgetKeys'
+import { serverErrorText } from '../serverError'
 import styles from './JotField.module.css'
 
 export type JotFieldProps = {
-    /** Save the text. Rejects when it could not be saved. */
+    /** Save the text. Rejects, with the reason in words, when it could not be saved. */
     onFile: (text: string) => Promise<void>
     /** Called once the text is saved, unless the panel was put away or typed in meanwhile. */
     onFiled?: () => void
@@ -19,6 +20,7 @@ export type JotFieldProps = {
 const JotField: Component<JotFieldProps> = props => {
     const [text, setText] = createSignal('')
     const [state, setState] = createSignal<'typing' | 'saving' | 'failed'>('typing')
+    const [reason, setReason] = createSignal('')
     let input: HTMLInputElement | undefined
     /** Counts the times the window lost focus, so a save that ends after it knows. */
     let blurs = 0
@@ -46,7 +48,8 @@ const JotField: Component<JotFieldProps> = props => {
         const blursBefore = blurs
         try {
             await props.onFile(value)
-        } catch {
+        } catch (e) {
+            setReason(serverErrorText(e))
             setState('failed')
             return
         }
@@ -82,8 +85,13 @@ const JotField: Component<JotFieldProps> = props => {
                 }}
             />
             <Show when={state() === 'failed'}>
-                <Text size="ui" tone="danger" role="alert" class={styles.failed}>
+                <Text as="div" size="ui" tone="danger" role="alert" class={styles.failed}>
                     not saved, press enter to try again
+                    <Show when={reason()}>
+                        <Text size="ui" tone="muted" class={styles.reason}>
+                            {reason()}
+                        </Text>
+                    </Show>
                 </Text>
             </Show>
         </div>
