@@ -97,7 +97,7 @@ export const commands: CommandMap = {
                     moveSynced(vault, from, to, async () => {
                         if (existsSync(fromAbs)) await tellAppMoved(vault, to, from)
                     }),
-                { skip: hidden },
+                { skip: hidden, agent: agentChannel() },
             )
             out({ ok: true, links }, args)
         },

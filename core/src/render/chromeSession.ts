@@ -42,7 +42,7 @@
 //     sampled a transition's start value, 46px instead of 232px, in exactly this way).
 //   * Anything about stories, baselines, ink probes, or output formats.
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { accessSync, constants, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { killProcessTree } from '../shell'
@@ -54,11 +54,30 @@ export const CALL_TIMEOUT_MS = Number(
     process.env.BISMUTH_CDP_TIMEOUT_MS ?? 90_000,
 )
 
-/** Where Chrome lives: the macOS app bundle, or the system-wide install on Windows. */
+/** What Linux packages call the program, Chrome itself first. */
+const LINUX_NAMES = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']
+
+const isProgram = (path: string): boolean => {
+    try {
+        accessSync(path, constants.X_OK)
+        return statSync(path).isFile()
+    } catch {
+        return false
+    }
+}
+
+/** Where Chrome lives: what `BISMUTH_CHROME` names, else the macOS app bundle, the system-wide install on Windows,
+ *  or Chrome or Chromium on `PATH` on Linux, which has no one place for it. */
 export function chromeExecutable(
     platform: NodeJS.Platform = process.platform,
     env: Record<string, string | undefined> = process.env,
 ): string {
+    if (env.BISMUTH_CHROME) return env.BISMUTH_CHROME
+    if (platform === 'linux') {
+        const dirs = (env.PATH ?? '').split(':').filter(d => d.startsWith('/'))
+        const found = LINUX_NAMES.flatMap(name => dirs.map(d => `${d}/${name}`)).find(isProgram)
+        return found ?? '/opt/google/chrome/chrome'
+    }
     if (platform === 'win32')
         return `${env.ProgramFiles ?? 'C:\\Program Files'}\\Google\\Chrome\\Application\\chrome.exe`
     return '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
@@ -139,6 +158,8 @@ export async function launchChrome(
             `--window-size=${width},${height}`,
             '--hide-scrollbars',
             ...flags,
+            // Chrome starts no sandbox for root on Linux, and ends at once unless told to do without
+            ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
             '--no-first-run',
             '--no-default-browser-check',
             '--disable-extensions',

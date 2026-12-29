@@ -61,16 +61,20 @@ To list every link in the vault that finds nothing, with a suggested fix for eac
 
 ## What happens to links when a note moves or is renamed?
 
-Every link that led somewhere before the move leads to the same file after it. A move or a rename in the app, or with `bismuth move`, rewrites the links in other notes, in properties, in the blocks that draw from the vault (` ```query `, ` ```live-graph ` and ` ```vega-lite `) and in the rows of bases:
+Every link that led somewhere before the move leads to the same file after it. A move or a rename in the app, or with `bismuth move`, rewrites the links in other notes, in properties, in the blocks that draw from the vault (` ```query `, ` ```live-graph ` and ` ```vega-lite `) and in the rows and filters of bases:
 
 - A link by path gets the new path. After `research` moves into `archive`, `[[research/My Note]]` reads `[[archive/research/My Note]]`.
 - A link by name keeps the name while it still finds the note, and becomes a path when another note has the same name.
 - A link to a folder whose name a note takes gets a `/`: `[[Work]]` reads `[[Work/]]`.
+- A markdown link or image keeps its own form. One written from the note's folder is written from it again, also when the note itself moves: in `inbox/a.md`, `[plan](../work/plan.md)` reads `[plan](../done/plan.md)` once `plan.md` is in `done`. A space stays `%20` where it was.
+- A folder a base filters by gets its new path, in `file.inFolder("work")`, `file.folder == "work"` and `file.path.startsWith("work/")`. Without the last `/`, a start that other folders share (`work` and `workshop`) stays, and the message names the base.
 - The alias, the heading and an embed's size stay. A link with no alias shows the new name after a rename.
 
-The message about the move says how many notes changed. Its `undo` moves the entry back and puts those notes back as they were; a note edited since keeps the edit, and only its links go back. Where such a note has a link that could mean either file, the link stays and the message names the note.
+The message about the move says how many notes changed. Its `undo` moves the entry back and puts those notes back as they were; a note edited since keeps the edit, and only its links go back. Where such a note has a link that could mean either file, the link stays and the message names the note. This holds after a restart too, and for a move back by hand or with `bismuth move`.
 
-These links stay as they are: one that led nowhere before, one inside code, a markdown link (`[text](folder/note.md)`), and a link to a file name that several images or PDFs share; when a move leaves only one of them with that name, the message names the note. A note that is not plain UTF-8 text is left alone, as is a link whose new name holds a character a link cannot (`#`, `|`, `[` or `]`), or a quote that would end the text of a base's filter; the message names such notes. When an agent moves something, notes that are [hidden from it](visibility.md) keep their links and are not mentioned to it. Restoring from the trash changes no links.
+When an agent moves something, notes that are [hidden from it](visibility.md) are not mentioned to it. The app changes the links in them, at once when it is open on the vault, else the next time you open it.
+
+These links stay as they are: one that led nowhere before, one inside code, a markdown link inside math or an HTML comment, an address in an HTML tag such as `<img src="photo.png">`, and a link to a file name that several images or PDFs share; when a move leaves only one of them with that name, the message names the note. A note that is not plain UTF-8 text is left alone, as is a link whose new name holds a character a link cannot (`#`, `|`, `[` or `]`), or a quote that would end the text of a base's filter; the message names such notes. Restoring from the trash changes no links.
 
 ## Why does `![[file]]` not count as a link?
 
@@ -145,7 +149,7 @@ The 2nd brain graph shows both note and tag nodes. Memory notes are separate; se
 ### Extraction
 
 `core/src/wikilinks.ts` exports `stripCode(md)` and `extractWikilinks(md)`.
-`stripCode` replaces fenced and inline code with spaces of the same length, keeping newlines, so offsets and the whitespace test for tags stay correct.
+`stripCode` (`blankCode` in `core/src/noteFences.ts`) replaces fenced and inline code with spaces of the same length, keeping newlines, so offsets and the whitespace test for tags stay correct. A fence in a list item or a quote ends with that item or quote.
 `extractWikilinks` returns the distinct targets, matching `/(?<!!)\[\[([^\]]+?)\]\]/g` against the masked text and cutting each match at the first `|` and then the first `#`.
 It skips the work entirely when the note has no `[[`.
 
@@ -173,6 +177,10 @@ The completion sources are wired in `app/src/editor/autocomplete.ts`; heading co
 
 `SECOND_BRAIN_KINDS` in `core/src/graph.ts` is `note` and `tag`. A tag node has no `folder` field.
 
-A move goes through `moveWithLinks` (`core/src/linkFix/moveLinks.ts`), above `moveEntrySynced`: it lists the files before and after the move, which say where each link leads (`linkPlaces` in `core/src/linkFollow.ts`), and rewrites each note under its own hold with `followMove.ts`. `changeBinary` (`core/src/files.ts`) writes only the file that was read: not through a link, and not over what another program saved meanwhile. A property is written only when every other value still parses the same. The server keeps the texts of recent moves in memory, which is what a move back restores; without them, a move back follows the same rule as any move. `app/src/editor/missingLink.ts` asks the same `linkPlaces` over the file tree whether a link leads anywhere.
+A move goes through `moveWithLinks` (`core/src/linkFix/moveLinks.ts`), above `moveEntrySynced`: it lists the files before and after the move, which say where each link leads (`linkPlaces` in `core/src/linkFollow.ts`), and rewrites each note under its own hold with `followMove.ts`. `changeBinary` (`core/src/files.ts`) writes only the file that was read: not through a link, and not over what another program saved meanwhile. A property is written only when every other value still parses the same. `refsOf` finds the three forms: wikilinks, markdown addresses (`mdLinks.ts`) and folders in filters (`folderRefs.ts`).
 
-Source: `core/src/wikilinks.ts`, `core/src/tags.ts`, `core/src/vault.ts`, `core/src/graphBuilder.ts`, `core/src/linkTarget.ts`, `core/src/graph.ts`, `core/src/schema/coerce.ts`, `app/src/editor/wikilink.ts`, `app/src/editor/lineAnchor.ts`, `app/src/editor/livePreview/links.ts`, `app/src/editor/livePreview/patterns.ts`, `app/src/editor/tag.ts`, `app/src/editor/autocomplete.ts`, `app/src/editor/wikilinkOptions.ts`, `app/src/noteCache.ts`, `app/src/Editor.tsx`, `app/src/FileTree.tsx`, `app/src/ui/openNote.ts`, `core/src/linkFollow.ts`, `core/src/linkFix/moveLinks.ts`, `core/src/linkFix/followMove.ts`, `core/src/linkFix/fences.ts`, `app/src/editor/missingLink.ts`
+`moveStore.ts` keeps what recent moves changed in `~/.bismuth/moves`, which is what a move back restores: the edits that undo each file and a hash of the text they fit. Without a fitting record, a move back follows the same rule as any move.
+
+An agent's `bismuth move` in a vault that hides something writes the two paths to a small file in `.daemon/state/moves-owed` (`owedMoves.ts`), whether or not a hidden note links to them. Core watches that folder; `finishOwed` changes the notes hidden from that agent and takes the file away. A move of something hidden from the agent is not believed, and nothing goes through a link in that folder. Each move is taken off that folder before its links are changed, so none is done twice; a hidden note that cannot be written keeps its links. A daemon run that is put back writes such a file for each file it moves. `app/src/editor/missingLink.ts` asks the same `linkPlaces` over the file tree whether a link leads anywhere.
+
+Source: `core/src/wikilinks.ts`, `core/src/tags.ts`, `core/src/vault.ts`, `core/src/graphBuilder.ts`, `core/src/linkTarget.ts`, `core/src/graph.ts`, `core/src/schema/coerce.ts`, `app/src/editor/wikilink.ts`, `app/src/editor/lineAnchor.ts`, `app/src/editor/livePreview/links.ts`, `app/src/editor/livePreview/patterns.ts`, `app/src/editor/tag.ts`, `app/src/editor/autocomplete.ts`, `app/src/editor/wikilinkOptions.ts`, `app/src/noteCache.ts`, `app/src/Editor.tsx`, `app/src/FileTree.tsx`, `app/src/ui/openNote.ts`, `core/src/linkFollow.ts`, `core/src/linkFix/moveLinks.ts`, `core/src/linkFix/followMove.ts`, `core/src/linkFix/mdLinks.ts`, `core/src/linkFix/folderRefs.ts`, `core/src/linkFix/moveStore.ts`, `core/src/linkFix/owedMoves.ts`, `core/src/noteFences.ts`, `app/src/editor/missingLink.ts`

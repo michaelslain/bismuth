@@ -2681,8 +2681,8 @@ export function claudeSandboxDenyRead(
  * by path or name), the ai cluster names (written from note titles), the graph layouts (their node ids
  * name tags), the calendar sync state (event titles and descriptions), the cron and process
  * definitions that a running cron found, the doctor's backups of the
- * files it rewrites, the error log (an error can quote the line it failed on) and the places outside a vault the
- * person let agents write to. The app reads them; no
+ * files it rewrites, the error log (an error can quote the line it failed on), what the last moves changed in the
+ * notes that link to them (names out of hidden notes) and the places outside a vault the person let agents write to. The app reads them; no
  * command in the sandboxed shell needs one.
  */
 export function machineDenyPaths(): string[] {
@@ -2697,6 +2697,7 @@ export function machineDenyPaths(): string[] {
             join(process.env.BISMUTH_DAEMON_DIR || bismuthHome('daemon'), 'held-definitions'),
             bismuthHome('doctor-backups'),
             bismuthHome('logs', 'app-errors.jsonl'),
+            bismuthHome('moves'),
             outsideWritesFile(),
             `${outsideWritesFile()}.broken`,
         ].flatMap(p => bothSpellings(p)),

@@ -4,6 +4,7 @@ import type { CalendarEvent } from '../src/calendar'
 import {
     applyPlan,
     blockPrint,
+    calendarKey,
     eventsAsDrawn,
     forgetDeleted,
     hasOwnColumns,
@@ -16,6 +17,7 @@ import {
     readWeekdays,
     refreshState,
     savePlan,
+    shortHash,
     type PlanInput,
 } from '../src/calendarPlan'
 import { extractTasks } from '../src/taskParse'
@@ -296,4 +298,71 @@ test('a calendar that cannot be written leaves the state as it was', async () =>
     const io = { state: async (s: PlanInput['state']) => void saved.push(s), calendar: () => Promise.reject(new Error('disk full')) }
     await expect(savePlan(applyPlan(i, {}, []), i.state, io)).rejects.toThrow('disk full')
     expect(saved.at(-1)).toBe(i.state)
+})
+
+describe('a note that moves to another folder', () => {
+    const at = (path: string, words: string) => planTasks(extractTasks(`- [ ] ${words} [due 2030-01-10]\n`, path))
+    const entry = (task: string, start: string, end: string) => ({ task, date: TUE, start, end })
+    test('its block may still be moved, and its task is not planned twice', () => {
+        const was = at('work/todo.md', 'read [the source](src.md) and [[notes|n]]')
+        const i = planned(input({ tasks: was, notes: { seen: ['work/todo.md'], someHidden: false } }), [entry(was[0]!.task, '10:00', '11:00')])
+        const tasks = at('home/todo.md', 'read [the source](../work/src.md) and [[notes|n]]')
+        const events = i.events.map(e => ({ ...e, description: e.description!.replace('work/todo', 'home/todo') }))
+        const now = { ...i, tasks, events, notes: { seen: ['home/todo.md'], someHidden: false } }
+        const view = planView({ ...now, state: refreshState(now) })
+        expect(view.blocks).toMatchObject([{ task: tasks[0]!.task, movable: true }])
+    })
+    test('a block printed with its links whole is still as it was written', () => {
+        const e = { ...ev('b', TUE, '10:00', '11:00'), title: 'Essay', description: 'Planned from [[work/todo]], due 2030-01-10.', extra: { plannedFor: key('Essay') } }
+        const print = shortHash(JSON.stringify([e.title, e.date, '10:00', '11:00', '', '', e.description, 0]))
+        expect(print).not.toBe(blockPrint(e))
+        const block = { calendar: calendarKey('cal.base.jsonl'), task: key('Essay'), due: '2030-01-10', words: shortHash('Essay'), note: shortHash('todo.md'), print }
+        expect(planView(input({ events: [e], state: { v: 1, blocks: { b: block } } })).blocks[0]!.movable).toBe(true)
+    })
+    test('a task done in a note that is still there leaves its block to no other task', () => {
+        const [math, bio] = [at('t.md', 'review [[math/README]]')[0]!, at('t.md', 'review [[bio/README]]')[0]!]
+        const seen = { seen: ['t.md'], someHidden: false }
+        const i = planned(input({ tasks: [math, bio], notes: seen }), [entry(math.task, '10:00', '11:00'), entry(bio.task, '11:00', '12:00')])
+        expect(planView({ ...i, tasks: [bio] }).blocks.map(b => b.task)).toEqual([null, bio.task])
+        // nor where the note is gone and one of another folder has a task that reads like it
+        const other = at('bio/t.md', 'review [[bio/README]] [x](a.md)')
+        const was = planned(input({ tasks: at('math/t.md', 'review [[math/README]] [x](a.md)') }), [entry(at('math/t.md', 'review [[math/README]] [x](a.md)')[0]!.task, '10:00', '11:00')])
+        expect(planView({ ...was, tasks: other, notes: { seen: ['bio/t.md'], someHidden: false } }).blocks.map(b => b.task)).toEqual([null])
+        const deleted = { ...i, tasks: [bio], events: i.events.slice(1) }
+        expect(planView(deleted).takenOff).toEqual([])
+    })
+    test('a state that says nothing of where links lead still knows its tasks', () => {
+        const [task] = at('todo.md', 'read [[work/notes]]')
+        const block = { calendar: calendarKey('cal.base.jsonl'), task: task!.task, due: task!.due, words: shortHash(task!.text), note: shortHash('todo.md'), print: 'x' }
+        const i = input({ tasks: [task!], state: { v: 1, blocks: { b: block } } })
+        expect(planView(i).takenOff.map(t => t.task)).toEqual([task!.task])
+        const event = { ...ev('b', TUE, '10:00', '11:00'), title: task!.text, extra: { plannedFor: task!.task } }
+        expect(planView({ ...i, events: [event] }).blocks[0]!.task).toBe(task!.task)
+    })
+    test('a long task done leaves its block to none that begins like it', () => {
+        const start = 'Prepare the slides of the talk '.repeat(6)
+        const [one, two] = ['and then book the room', 'and then invoice the client'].map(end => at('todo.md', `${start}${end}`)[0]!)
+        const i = planned(input({ tasks: [one!, two!] }), [entry(one!.task, '10:00', '11:00')])
+        expect(planView({ ...i, tasks: [two!] }).blocks[0]!.task).toBeNull()
+    })
+    test('a note that moved keeps its block, also beside one of another folder that reads the same', () => {
+        const words = 'read [the readme](README.md)'
+        const [math, bio] = [at('math/todo.md', words)[0]!, at('bio/todo.md', words)[0]!]
+        const i = planned(input({ tasks: [math, bio] }), [entry(math.task, '10:00', '11:00')])
+        const moved = at('old/todo.md', 'read [the readme](../math/README.md)')[0]!
+        const view = planView({ ...i, tasks: [moved, bio] })
+        expect(view.blocks[0]!.task).toBe(moved.task)
+        expect(JSON.stringify(view)).not.toContain('placed')
+    })
+    test('a long task is known after its note moved', () => {
+        const long = 'words '.repeat(40)
+        const was = at('work/todo.md', `[s](src.md) ${long}`)
+        const i = planned(input({ tasks: was, notes: { seen: ['work/todo.md'], someHidden: false } }), [entry(was[0]!.task, '10:00', '11:00')])
+        const tasks = at('home/todo.md', `[s](../work/src.md) ${long}`)
+        expect(planView({ ...i, tasks, notes: { seen: ['home/todo.md'], someHidden: false } }).blocks[0]!.task).toBe(tasks[0]!.task)
+    })
+    test('links to other files, other web addresses and other words are other tasks', () => {
+        const keys = ['read [[a]]', 'read [[b]]', '[x](https://a.org/1)', '[x](https://b.org/1)', '[x](a.md)', '[y](a.md)'].map(w => at('t.md', w)[0]!.task)
+        expect(new Set(keys).size).toBe(6)
+    })
 })

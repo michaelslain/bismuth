@@ -52,6 +52,7 @@ function noopHandlers(): { handlers: CommandHandlers; calls: string[] } {
         togglePdfDarkMode: () => {},
         setHomePage: () => {},
         resetHomePage: () => {},
+        resetSetting: () => {},
         newTab: () => {},
         closeActiveTab: () => {},
         reopenClosedTab: () => {},

@@ -1,10 +1,12 @@
 import { afterAll, describe, expect, spyOn, test } from 'bun:test'
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { replaceFileAtomic } from '../src/atomicWrite'
 import { getFileAccess } from '../src/fileAccess'
 import { moveEntry } from '../src/files'
 import { moveWithLinks, type MoveLinksOpts } from '../src/linkFix/moveLinks'
+import { movesDir } from '../src/linkFix/moveStore'
+import { machineDenyPaths } from '../src/visibility'
 import { holdNote } from '../src/noteWriteLock'
 import { makeVault } from './helpers'
 import { sweepTempDirs } from './tempDirs'
@@ -53,6 +55,14 @@ describe('a move that the links follow', () => {
         expect(read(vault, 'n.md')).toBe('[[x/Same]] [[Omega]] [[Same]]')
         await move(vault, 'Same.md', 'Alpha.md')
         expect(read(vault, 'n.md')).toBe('[[Same]] [[Omega]] [[Alpha]]')
+    })
+
+    test('a link in a base row that a name does not fit stays, and the way back leaves it', async () => {
+        const text = "---\ntype: base\n---\n- t: |\n    he said 'see [[Alpha]]'\n- t: '[[Alpha]]'\n"
+        const vault = makeVault({ 'Alpha.md': '', 'z/Alpha.md': '', 'b.md': text })
+        expect(await move(vault, 'Alpha.md', "Bob's.md")).toEqual({ notes: ['b.md'], left: ['b.md'] })
+        await move(vault, "Bob's.md", 'Alpha.md')
+        expect(read(vault, 'b.md')).toBe(text)
     })
 
     test('taking it back keeps what was written since, and its links follow too', async () => {
@@ -232,9 +242,75 @@ describe('a move that the links follow', () => {
         expect(read(vault, 'n.md')).toBe('new words [[Omega]]')
     })
 
+    test('addresses and folder filters follow, and moving back puts every byte back', async () => {
+        const files = {
+            'research/Plan.md': '[t](Tokens.md) ![](../img/cat.png) [h](https://a.b/Tokens.md)',
+            'research/Tokens.md': '',
+            'img/cat.png': 'x',
+            'Index.md': '[p](research/Plan.md#One) ![c](img/cat.png)',
+            'Books.base.jsonl': '{"view":"table","filters":{"and":["file.inFolder(\\"research\\")"]}}\n',
+        }
+        const vault = makeVault(files)
+        expect(await move(vault, 'research', 'lab/deep')).toEqual({ notes: ['Books.base.jsonl', 'Index.md', 'lab/deep/Plan.md'], left: [] })
+        expect(read(vault, 'lab/deep/Plan.md')).toBe('[t](Tokens.md) ![](../../img/cat.png) [h](https://a.b/Tokens.md)')
+        expect(read(vault, 'Index.md')).toBe('[p](lab/deep/Plan.md#One) ![c](img/cat.png)')
+        expect(read(vault, 'Books.base.jsonl')).toBe(files['Books.base.jsonl'].replace('research', 'lab/deep'))
+        await move(vault, 'lab/deep', 'research')
+        for (const [path, text] of Object.entries(files)) expect(read(vault, path)).toBe(text)
+    })
+
+    test('what a move back needs is on disk, for the person alone, and holds no words of a note', async () => {
+        const vault = makeVault({ 'Alpha.md': '', 'n.md': 'my words [[Omega]] [[Alpha]]' })
+        await move(vault, 'Alpha.md', 'Omega.md')
+        const files = readdirSync(movesDir()).map(f => join(movesDir(), f))
+        const mine = files.filter(f => readFileSync(f, 'utf8').includes('"Alpha.md"'))
+        expect(mine.length).toBeGreaterThan(0)
+        for (const f of mine) {
+            expect(readFileSync(f, 'utf8')).not.toContain('my words')
+            if (process.platform !== 'win32') expect(statSync(f).mode & 0o777).toBe(0o600)
+        }
+        expect(machineDenyPaths()).toContain(movesDir())
+        // another process: nothing is kept in memory
+        const run = Bun.spawnSync([process.execPath, '-e', `
+            const { moveWithLinks } = await import(${JSON.stringify(join(import.meta.dir, '../src/linkFix/moveLinks.ts'))})
+            const { moveEntry } = await import(${JSON.stringify(join(import.meta.dir, '../src/files.ts'))})
+            const v = ${JSON.stringify(vault)}
+            await moveWithLinks(v, 'Omega.md', 'Alpha.md', async () => moveEntry(v, 'Omega.md', 'Alpha.md'))
+        `], { env: process.env })
+        expect(run.exitCode, run.stderr.toString()).toBe(0)
+        expect(read(vault, 'n.md')).toBe('my words [[Omega]] [[Alpha]]')
+    })
+
+    test('a damaged store loses no move and no link', async () => {
+        const vault = makeVault({ 'Alpha.md': '', 'n.md': '[[Alpha]]' })
+        await move(vault, 'Alpha.md', 'Omega.md')
+        for (const f of readdirSync(movesDir())) writeFileSync(join(movesDir(), f), '[{"from":1},{"from":"Alpha.md","to":"Omega.md","texts":{"n.md":{}},"names":{}}')
+        await move(vault, 'Omega.md', 'Alpha.md')
+        expect(read(vault, 'n.md')).toBe('[[Alpha]]')
+    })
+
     test('two moves at once each have their links followed', async () => {
         const vault = makeVault({ 'Alpha.md': '', 'Beta.md': '', 'n.md': '[[Alpha]] [[Beta]]' })
         await Promise.all([move(vault, 'Alpha.md', 'A2.md'), move(vault, 'Beta.md', 'B2.md')])
         expect(read(vault, 'n.md')).toBe('[[A2]] [[B2]]')
     })
+})
+
+test('links in code do not keep a way back from the very text of before', async () => {
+    const text = '[[Plan]] `[[Plan]]` [x](P.md) `[[Same]]` [[Same]]'
+    const vault = makeVault({ 'a/Plan.md': '', 'archive/old/Plan.md': '', 'P.md': '', 'x/Same.md': '', 'n.md': text })
+    await move(vault, 'a/Plan.md', 'a/Plan #2.md')
+    await move(vault, 'a/Plan #2.md', 'a/Plan.md')
+    expect(read(vault, 'n.md')).toBe(text)
+    await move(vault, 'x/Same.md', 'Q.md')
+    await move(vault, 'Q.md', 'x/Same.md')
+    expect(read(vault, 'n.md')).toBe(text)
+})
+
+test('a filter follows a folder with nothing in it', async () => {
+    const filter = (f: string) => `---\ntype: base\nview: table\nfilters: file.inFolder("${f}")\n---\n`
+    const vault = makeVault({ 'b.md': filter('inbox') })
+    mkdirSync(join(vault, 'inbox'))
+    await move(vault, 'inbox', 'box')
+    expect(read(vault, 'b.md')).toBe(filter('box'))
 })

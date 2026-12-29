@@ -170,6 +170,7 @@ These are the built-in commands, grouped by area. `COMMAND_CATALOG` in `core/src
 | id | label | default icon | dialog |
 |---|---|---|---|
 | `settings` | Open Settings | `Settings` |  |
+| `reset-setting` | Reset setting to its default | `RotateCcw` |  |
 | `daemon-owner` | Set daemon owner device… | `Server` | yes |
 | `daemon-setup` | Set up daemon… | `Download` | yes |
 | `daemon-update` | Update daemon… | `RefreshCw` |  |
@@ -206,6 +207,7 @@ Notes on individual commands:
 - `emoji-library`. It opens the emoji picker and inserts your pick at the cursor of the focused note.
 - `save-web-page`. It asks for a link, saves the page as a note and opens it. See [Save web pages](../vault/web-clips.md#save-a-link-from-the-app).
 - `edit-dictionary`. It opens the list of words you added to the spellcheck dictionary, so you can remove them.
+- `reset-setting`. It takes the setting at the caret out of `.settings`, as the [back arrow](overview.md#how-defaults-work) on its line does. App control refuses it, because `.settings` holds what agents may read.
 - `add-comment`. It opens a [comment](../editor/comments.md) card on the focused note's selection, or at its caret, and you write the comment. Its default shortcut is `Mod+Alt+M`.
 - `dictate`. It starts [dictation](../editor/dictation.md) at the focused note's caret, and a second run stops it. Its default shortcut is `Alt+D`. App control refuses it, because it turns on the microphone.
 - Graph modes. `graph-2nd` shows the vault, `graph-3rd` the memory graph, `graph-both` both with their cross-links, and `graph-local` turns on or off the lens that narrows the graph to the open note's neighbourhood. See [graph overview](../graph/overview.md).
@@ -222,8 +224,8 @@ Notes on individual commands:
 `bismuth app run <id>` (and the matching MCP tool) runs a command in an open window. `bismuth app commands` lists the ids it accepts. [App control](../mcp/app-control.md) covers the routes and tools.
 
 - Dialog commands stay runnable. An agent can open the Google Calendar connect dialog to show you how. The reply says `interactive: true` with a note that a person needs to finish it, instead of implying the task is done.
-- Some commands are refused. `new-window`, `open-folder`, `update-app`, `switch-to-release`, `cancel-update`, `daemon-update`, `new-chat`, `quick-ask` and `dictate` return `command "<id>" is not allowed via app control`.
-  They are heavyweight, open a live agent session or a quick ask, or turn on the microphone, and an unattended caller should not trigger them blindly. Everything else in the catalog is allowed.
+- Some commands are refused. `new-window`, `open-folder`, `update-app`, `switch-to-release`, `cancel-update`, `daemon-update`, `new-chat`, `quick-ask`, `dictate` and `reset-setting` return `command "<id>" is not allowed via app control`.
+  They are heavyweight, open a live agent session or a quick ask, turn on the microphone or edit your settings, and an unattended caller should not trigger them blindly. Everything else in the catalog is allowed.
 
 ## How it works
 

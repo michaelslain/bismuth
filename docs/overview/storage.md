@@ -132,6 +132,7 @@ The `BISMUTH_HOME` environment variable puts the home in another folder, and [in
 | `chat/models.json` | The model last used in each chat session | Yes; sessions fall back to their default model |
 | `tmp/` | Pasted files staged for chat | Yes; entries older than 24 hours are pruned at boot |
 | `outside-writes.json` | Where you let agents [write outside a vault](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault), per vault, and the questions that wait (mode `0600`) | Yes; agents ask again |
+| `moves/` | What recent moves and renames changed in the notes that link to them, one file per vault (mode `0600`), so that [moving back](../vault/wikilinks-tags.md#what-happens-to-links-when-a-note-moves-or-is-renamed) restores those links | Yes; a move back then follows links like any move |
 | `trusted-commands.json` | Approved `run:` status-bar commands per vault | Yes; each command asks for approval again |
 | `models/`, `cache/recall/` | The embedding, relevance and speech models and the memory vectors for recall | Yes; they download or recompute |
 | `cache/pdf-text/` | The text read from each vault PDF, one file per PDF in a folder per vault, so semantic search does not read every PDF again at boot | Yes; PDFs are read again |
@@ -196,6 +197,7 @@ The app caches view state in `localStorage` so the next launch paints instantly.
 | `bismuth-closed-sessions-v1` | The tab layouts of closed second windows, for Reopen closed tab once a window's own list is empty |
 | `bismuth-sidebar-visible-v1`, `bismuth-tab-rail-pinned-v1` | Sidebar and tab-rail visibility |
 | `bismuth-tree-cache-v1::<api base>`, `bismuth-graph-cache-v2::<api base>` | The last sidebar tree and graph, scoped to one backend so vaults do not mix |
+| `bismuth-tree-undo-v1::<vault>` | The last deletes, moves and renames in the sidebar, at most a day old, so the undo key takes them back after a restart; scoped to one vault as `bismuth-preview-view` is. Other windows use `bismuth-tree-undo-v1::<window id>::<vault>` |
 | `bismuth-settings-cache-v1` | The last settings, so theme and fonts paint on the first frame |
 | `bismuth-theme-vars-v1` | The active theme's CSS variables, applied by an inline script before the bundle loads |
 | `bismuth:graph:viewMode`, `bismuth:graph:clusters` | The graph's 2D/3D flag and cluster toggle |

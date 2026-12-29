@@ -48,7 +48,7 @@ After the colon, the list holds the values the setting takes, with the default m
 
 ## How defaults work
 
-An absent key is its default. Writing a key at its default value is allowed and is kept. To restore a default, press the back arrow at the end of the setting's line, which shows on the line of the caret or the pointer and names the default. It takes the line out, and its section when nothing is left in it; undo puts both back. Deleting the key by hand does the same.
+An absent key is its default. Writing a key at its default value is allowed and is kept. To restore a default, press the back arrow at the end of the setting's line, which shows on the line of the caret or the pointer and names the default. It takes the line out, and its section when nothing is left in it; undo puts both back. From the keyboard, run the command `Reset setting to its default` with the caret on the setting. Deleting the key by hand does the same.
 
 The file is per vault: there is no global settings file, and two vaults can differ. A value you set applies only to the vault that holds the file.
 

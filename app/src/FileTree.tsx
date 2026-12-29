@@ -6,6 +6,7 @@ import {
     createSignal,
     For,
     Show,
+    on,
     onCleanup,
 } from 'solid-js'
 import { api, cacheScope } from './api'
@@ -26,6 +27,8 @@ import {
     undoTarget,
     type TreeUndo,
 } from './treeUndo'
+import { keepUndos, keptUndos } from './treeUndoKept'
+import { MAIN_WINDOW_ID, resolveWindowId } from './windowId'
 import { RENAMED, type Renamed } from './renameUndo'
 import { moveTargets } from './moveTargets'
 import { mountModal } from './ui/mountModal'
@@ -494,8 +497,12 @@ export function FileTree(props: {
     const optimisticAdd = (path: string, kind: 'file' | 'dir') =>
         applyOptimistic(cur => addEntry(cur, path, kind))
 
-    // LIFO stack of undoable deletes and moves (most-recent first).
-    const [undoStack, setUndoStack] = createSignal<TreeUndo[]>([])
+    // LIFO stack of undoable deletes and moves (most-recent first). A second window has its own.
+    const undoScope = resolveWindowId() === MAIN_WINDOW_ID ? cacheScope() : `${resolveWindowId()}::${cacheScope()}`
+    const [undoStack, setUndoStack] = createSignal<TreeUndo[]>(keptUndos(undoScope))
+    // The ones of an earlier launch. What became of their items since is not known, so one whose item is not
+    // where it was left is passed over.
+    const earlier = new Set(undoStack().map(u => u.id))
     // A move's toast can stay up until it is dismissed, so taking the move back takes it down.
     const moveToasts = new Map<number, number>()
     // Moves still on their way to the disk: taking one back waits for it to land.
@@ -503,6 +510,14 @@ export function FileTree(props: {
     // Undos that were refused, and whether the tree shows what is in the way: the key goes past them
     // while it is there, and for good when only the disk knows why. The toast can always try again.
     const blocked = new Map<number, boolean>()
+
+    /** Write the stack down for the next launch, without the moves that may still be refused. */
+    const keepUndoStack = () => keepUndos(undoScope, undoStack().filter(u => !landings.has(u.id)))
+    createEffect(on(undoStack, keepUndoStack, { defer: true }))
+    // a later move takes the paths of earlier entries along. After the trail (editor/moveTrail.ts) heard of it
+    const onPathsMoved = () => queueMicrotask(keepUndoStack)
+    window.addEventListener('bismuth-moved', onPathsMoved)
+    onCleanup(() => window.removeEventListener('bismuth-moved', onPathsMoved))
 
     /** Say where a move went, with the undo that takes it back. */
     function announceMove(id: number, message: string, stays: boolean) {
@@ -561,7 +576,9 @@ export function FileTree(props: {
     }
 
     function undoLast() {
-        const open = undoStack().filter(u => u.kind === 'delete' || landings.has(u.id) || undoTarget(u) !== u.to)
+        const open = undoStack().filter(
+            u => u.kind === 'delete' || landings.has(u.id) || (undoTarget(u) !== u.to && !(earlier.has(u.id) && !findNode(u.to))),
+        )
         const stuck = (u: TreeUndo) =>
             u.kind === 'move' && blocked.has(u.id) && (!blocked.get(u.id) || !!findNode(undoTarget(u)))
         const last = open.find(u => !stuck(u)) ?? open[0]
@@ -1056,6 +1073,7 @@ export function FileTree(props: {
         landings.set(undo, landing)
         const landed = await landing
         landings.delete(undo)
+        keepUndoStack()
         if (!landed) {
             setUndoStack(s => s.filter(u => u.id !== undo))
             return

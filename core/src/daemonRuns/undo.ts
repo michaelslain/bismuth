@@ -46,6 +46,9 @@ import { holdNote } from '../noteWriteLock'
 import { DAEMON_PAGE_RE } from '../daemonPages'
 import { binaryForCompanion } from '../fileKinds'
 import { renameInVault, sidecarPairs, trashName } from '../files'
+import { finishOwed } from '../linkFix/moveLinks'
+import { wasMoved } from '../linkFix/moveStore'
+import { owe } from '../linkFix/owedMoves'
 import { checkOutsideWrite } from '../outsideWrite'
 import { manifestKey, movedSyncPairs, readManifest } from '../gcal/manifest'
 import { deleteEntrySynced, deleteHeldEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
@@ -206,6 +209,8 @@ type Item = {
     edited?: RunFile
     /** The other end of a file the run moved: its old path for the new one, and back. */
     mate?: Item
+    /** Where the file at this path was before the run moved and changed it, for one that a put back takes away. */
+    was?: Item
     step: Step
     /** Sidecars of the person's that travelled with a move, both ends. */
     carried?: string[]
@@ -429,11 +434,21 @@ async function pairRenames(vault: string, ok: Item[], blob: Blobs): Promise<Set<
     return decided
 }
 
+/** Whether `y` began as the text `x` ended with, but for the links in it, which a move writes anew. */
+async function sameButLinks(x: Item, y: Item, blob: Blobs): Promise<boolean> {
+    const textOf = async (it: Item, sha: string | null) => {
+        const bytes = await blob(it.file, sha).catch(() => null)
+        return bytes && Buffer.from(bytes).toString('utf8').replace(/\[\[[^\]\n]*\]\]|\]\([^)\n]*\)/g, '')
+    }
+    const last = await textOf(x, x.file.edits[x.file.edits.length - 1]!.before)
+    return !!last?.trim() && last === (await textOf(y, y.file.edits[0]!.after))
+}
+
 /** The files the run moved AND changed, or that someone edited in the middle of it: the two ends
  *  hold different bytes. The old text goes back at the old path only together with the delete at the
  *  new one, so whatever keeps the one end keeps the other. Which two belong together is read from
  *  the record: a try that was cut short and the next one must agree on it. */
-async function tieChangedMoves(ok: Item[], decided: Set<Item>, blob: Blobs): Promise<void> {
+async function tieChangedMoves(vault: string, ok: Item[], decided: Set<Item>, blob: Blobs): Promise<void> {
     const open = ok.filter(it => !decided.has(it) && it.file.edits.length > 0)
     const lastEdit = (it: Item) => it.file.edits[it.file.edits.length - 1]!
     const gone = open.filter(it => lastEdit(it).after === null && lastEdit(it).before !== null)
@@ -447,7 +462,7 @@ async function tieChangedMoves(ok: Item[], decided: Set<Item>, blob: Blobs): Pro
     const taken = new Set<Item>()
     for (const y of added) {
         const first = y.file.edits[0]!.after
-        let best: { x: Item; score: number } | null = null
+        let best: { x: Item; score: number; named: boolean } | null = null
         for (const x of gone) {
             if (taken.has(x) || x.file.area !== y.file.area || (x.id !== null && x.id === y.id)) continue
             const named = lastOf(x) === lastOf(y)
@@ -464,13 +479,15 @@ async function tieChangedMoves(ok: Item[], decided: Set<Item>, blob: Blobs): Pro
                     if (named ? !(s.ofA || s.ofB) : !(s.ofA && s.ofB)) continue
                 }
             }
-            if (!best || score > best.score) best = { x, score }
+            if (!best || score > best.score) best = { x, score, named }
         }
         if (!best) continue
         const { x } = best
         taken.add(x)
         if (x.cur === null && y.cur === null) stay(x, y, 'moved')
         else if (y.step.kind === 'trash') {
+            // two files that only share words, as from one template, are no move, and a link to one is none to the other
+            if (best.named || wasMoved(vault, x.rel, y.rel) || (await sameButLinks(x, y, blob))) y.was = x
             if (x.step.kind === 'left') y.step = { kind: 'left', reason: x.step.reason }
             else if (x.step.kind === 'write' && x.cur === null) {
                 x.mate = y
@@ -602,7 +619,7 @@ async function planFiles(vault: string, files: RunFile[], blob: Blobs): Promise<
         if (it.step.kind === 'trash' && ok.some(o => o !== it && o.id === it.id))
             it.step = { kind: 'left', reason: 'exists' }
     keepSyncedBases(vault, items)
-    await tieChangedMoves(ok, decided, blob)
+    await tieChangedMoves(vault, ok, decided, blob)
     keepWithOwner(items)
     return items
 }
@@ -912,8 +929,29 @@ async function applyAll(job: Job, items: Item[], asUser: boolean): Promise<Map<I
         }
     } finally {
         end?.()
+        const movedTo = (it: Item) => (it.step.kind === 'move' ? it.step.to : it.was)
+        await followMoved(job.vault, steps.flatMap(({ it }) => (it.done && movedTo(it) ? [{ from: it.rel, to: movedTo(it)!.rel }] : [])), asUser)
     }
     return failed
+}
+
+/** The run's record puts back the links in the notes it could read. Those in notes hidden from it, which the app
+ *  had follow the run's move, follow the way back too: here for the person, else by the app. */
+async function followMoved(vault: string, moves: { from: string; to: string }[], asUser: boolean): Promise<void> {
+    try {
+        owe(vault, moves.map(m => ({ ...m, channel: 'daemon' as const })))
+        if (moves.length && asUser)
+            await finishOwed(vault, async (paths, write) => {
+                const end = beginUserWrite(vault, paths)
+                try {
+                    return await write()
+                } finally {
+                    end?.()
+                }
+            }, true)
+    } catch (e) {
+        console.error('[undo] the links in hidden notes did not follow', e)
+    }
 }
 
 /** Remove the temp files a killed put back of this run left beside the files it was writing. */

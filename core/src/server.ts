@@ -78,6 +78,8 @@ import { createMutatingHandler } from './server/mutatingHandler'
 import { beginUserWrite } from './daemonRuns/userWrites'
 import clipRoutes from './routes/clip'
 import { startWatchers } from './server/watchers'
+import { finishOwed } from './linkFix/moveLinks'
+import { writingLinks } from './routes/writingLinks'
 import { startGcalTicker } from './server/gcalTicker'
 import { handleUpgrade, createWebsocketHandlers, type WsData, type WsDeps } from './server/websocket'
 import { dispatchRoute } from './server/dispatch'
@@ -276,6 +278,7 @@ export function createServer(cfg: CoreConfig) {
     // more. The layout worker is ONE per process, fed FIFO, so a stopped server's leftover graph build +
     // view warm-up would otherwise run ahead of every later server's jobs.
     let stopped = false
+    let moveRetry: ReturnType<typeof setTimeout> | undefined
     const graphLayoutCache = createAsyncCache<GraphData>(async signal => {
         // The rename epoch is captured BEFORE the vault walk: a POST /move landing while buildGraph reads
         // the old tree must void this build's seed write even when the build is a full settle, which
@@ -543,6 +546,7 @@ export function createServer(cfg: CoreConfig) {
         consumeSelfWritten,
         scheduleVault,
         scheduleMemory,
+        movesOwed: () => void finishMoves(),
     })
 
     const ctx: RouteContext = {
@@ -617,6 +621,16 @@ export function createServer(cfg: CoreConfig) {
         ...tasksMutatingRoutes(ctx),
         ...vaultMutatingRoutes(ctx),
     }
+
+    // What an agent's moves left in the notes hidden from it: now, and whenever one writes such a move down.
+    // The next move of the same file may still be missing: then it looks again.
+    const finishMoves = async () => {
+        clearTimeout(moveRetry)
+        const isWaiting = await finishOwed(cfg.vault, writingLinks(ctx, true))
+        clearTimeout(moveRetry)
+        if (isWaiting && !stopped) moveRetry = setTimeout(finishMoves, 11_000)
+    }
+    void finishMoves()
 
     // Warm the graph + tree caches off the critical path so the first webview request
     // finds them ready (or already building, and deduped) instead of paying the build
@@ -824,6 +838,7 @@ export function createServer(cfg: CoreConfig) {
         // Aborts an in-flight graph build and the boot view warm-up, freeing the shared layout worker.
         graphCache.invalidate()
         clearInterval(gcalTicker)
+        clearTimeout(moveRetry)
         for (const w of watchers.splice(0)) w.close()
         if (typeof server.port === 'number') unregisterAgentAppAccess(cfg.vault, server.port)
         return stopHttp(closeActiveConnections)

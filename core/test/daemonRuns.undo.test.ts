@@ -25,6 +25,8 @@ import { redoRun, undoHooks, undoRun } from '../src/daemonRuns/undo'
 import { clearRecordings, recordingEnded } from '../src/daemonRuns/userWrites'
 import { runWritePaths } from '../src/daemonRuns/writePaths'
 import { moveEntry, trashName } from '../src/files'
+import { finishOwed } from '../src/linkFix/moveLinks'
+import { owe } from '../src/linkFix/owedMoves'
 import { guardOutsideWrites, unguardOutsideWrites } from '../src/outsideWrite'
 import { manifestKey, readManifest, writeManifest } from '../src/gcal/manifest'
 import { moveEntrySynced } from '../src/gcal/moveSynced'
@@ -1413,4 +1415,73 @@ test.skipIf(process.platform === 'win32')('a record in a .daemon kept elsewhere 
     })
     expect(readdirSync(out)).toEqual([])
     expect(readdirSync(`${runs}-was`)).toEqual(['r.json'])
+})
+
+test('a file the run moved goes back, and so do the links in a note hidden from it', async () => {
+    const secret = '---\nvisibility: hidden\n---\n[[Omega]] [[Alpha]] [a](Alpha.md)'
+    const vault = await vaultWith({ 'Alpha.md': 'words of the note, long enough to be told as moved', 'secret.md': secret })
+    const id = await recorded(vault, () => moveEntry(vault, 'Alpha.md', 'Omega.md'))
+    await owe(vault, [{ from: 'Alpha.md', to: 'Omega.md', channel: 'daemon' }])
+    await finishOwed(vault)
+    expect(read(vault, 'secret.md')).toBe('---\nvisibility: hidden\n---\n[[Omega]] [[Omega]] [a](Omega.md)')
+    await undoRun(vault, id)
+    expect(existsSync(join(vault, 'Alpha.md'))).toBe(true)
+    expect(read(vault, 'secret.md')).toBe(secret)
+    await redoRun(vault, id)
+    expect(read(vault, 'secret.md')).toBe('---\nvisibility: hidden\n---\n[[Omega]] [[Omega]] [a](Omega.md)')
+})
+
+test.each(['home/a.md', 'home/other.md'])('a file the run moved to %s and changed goes back, and so do the links in a note hidden from it', async to => {
+    const words = 'words of the note, long enough to be told as moved\n'.repeat(5)
+    const secret = '---\nvisibility: hidden\n---\n[[work/a]]'
+    const vault = await vaultWith({ 'work/a.md': `${words}[s](src.md)`, 'work/src.md': 'source', 'secret.md': secret })
+    const id = await recorded(vault, () => {
+        mv(vault, 'work/a.md', to)
+        put(vault, to, `${words}[s](../work/src.md)`)
+    })
+    await owe(vault, [{ from: 'work/a.md', to, channel: 'daemon' }])
+    await finishOwed(vault)
+    const followed = secret.replace('work/a', to.slice(0, -3))
+    expect(read(vault, 'secret.md')).toBe(followed)
+    // stopped between writing the old path and taking the new one away, it goes on at the next try
+    undoHooks.afterFile = () => Promise.reject(new Error('killed'))
+    await undoRun(vault, id).catch(() => {})
+    undoHooks.afterFile = undefined
+    expect((await undoRun(vault, id)).left).toEqual([])
+    expect(read(vault, 'work/a.md')).toBe(`${words}[s](src.md)`)
+    expect(read(vault, 'secret.md')).toBe(secret)
+    expect((await redoRun(vault, id)).left).toEqual([])
+    expect(read(vault, 'secret.md')).toBe(followed)
+})
+
+test('a note made from the template of one the run deleted is no move of it', async () => {
+    const day = (n: number) => `# day ${n}\n${'the same words of a template\n'.repeat(5)}`
+    const secret = '---\nvisibility: hidden\n---\n[[27]] [[28]]'
+    const vault = await vaultWith({ 'daily/27.md': day(27), 'secret.md': secret })
+    const id = await recorded(vault, () => {
+        rmSync(join(vault, 'daily/27.md'))
+        put(vault, 'daily/28.md', day(28))
+    })
+    await undoRun(vault, id)
+    expect(read(vault, 'secret.md')).toBe(secret)
+    await redoRun(vault, id)
+    expect(read(vault, 'secret.md')).toBe(secret)
+})
+
+test('a file the run renamed and then edited goes back with the links in a hidden note', async () => {
+    const words = 'words of the note, long enough to be told as moved\n'.repeat(5)
+    const secret = '---\nvisibility: hidden\n---\n[[Plan]]'
+    const vault = await vaultWith({ 'Plan.md': `# Plan\n${words}`, 'secret.md': secret })
+    const id = await recorded(vault, () => {
+        mv(vault, 'Plan.md', 'Roadmap.md')
+        put(vault, 'Roadmap.md', `# Roadmap\n${words}`)
+    })
+    await owe(vault, [{ from: 'Plan.md', to: 'Roadmap.md', channel: 'daemon' }])
+    await finishOwed(vault)
+    const followed = secret.replace('Plan', 'Roadmap')
+    expect(read(vault, 'secret.md')).toBe(followed)
+    await undoRun(vault, id)
+    expect(read(vault, 'secret.md')).toBe(secret)
+    await redoRun(vault, id)
+    expect(read(vault, 'secret.md')).toBe(followed)
 })

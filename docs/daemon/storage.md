@@ -70,6 +70,7 @@ At start the daemon also deletes `<vault>/.daemon/codex/auth.json` from every re
 | `memory/<name>.md`, `memory/<folder>/<name>.md` | markdown | The memory graph. See [memory](memory.md) |
 | `logs/activity-YYYY-MM-DD.jsonl` | JSON lines | The activity log, below |
 | `logs/runs/<id>.json` | JSON | The files one cron, page or button run changed. See [run changes](run-changes.md#how-it-works) |
+| `state/moves-owed/` | JSON | One small file per move an agent made whose links in [notes hidden from it](../vault/visibility.md) the app is still to change: the two paths and the kind of agent. The app takes it away once done |
 | `state/recording/`, `state/user-writes-<pid>-<id>.jsonl` | marker files, JSON lines | Which runs are recording, and what you saved from the app or a `bismuth` command meanwhile, in one file per process that saved, and all of it once more in `state/user-writes.jsonl` for a daemon of an earlier version; empty or absent when no run is going |
 | `state/cron-seen.json` | JSON keyed by cron file | The tasks and events, as hashes per file, that each [`reactTo` cron](crons-and-processes.md#run-a-cron-when-a-task-or-an-event-changes) last started from |
 | `logs/<process>.{stdout,stderr}.log` | text | A background process's output, appended |

@@ -380,7 +380,7 @@ These tools measure rather than judge. Each takes its own flags; read the header
 
 ## How it works
 
-**One Chrome, many targets.** `bench/chromeSession.ts` re-exports `core/src/render/chromeSession.ts`, the only place that launches headless Chrome and tears it down; the export pipeline uses the same launcher.
+**One Chrome, many targets.** `bench/chromeSession.ts` re-exports `core/src/render/chromeSession.ts`, the only place that launches headless Chrome and tears it down; the export pipeline uses the same launcher. It finds Chrome or Chromium [where the export does](../export/overview.md), and `BISMUTH_CHROME` names another copy.
 Each tool launches its own browser instead of driving your tab because `GraphView` pauses its animation loop when `document.visibilityState` is `hidden`, and an automation tab that is not in the foreground reports exactly that, so the canvas samples as blank.
 The launcher passes the three `--disable-*background*` flags and calls `Emulation.setFocusEmulationEnabled` on every concurrent target, which keeps `requestAnimationFrame` running on all of them.
 

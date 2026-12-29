@@ -29,6 +29,7 @@ import {
 } from './cron.ts'
 import { startReacting, stopReacting } from './reactCron.ts'
 import { isPagesPath } from './pageNotices.ts'
+import { shownPaths } from '../lib/corePlanFacts.js'
 import type { VaultContext } from '../lib/config.ts'
 import { invalidateBrain } from '../lib/coreBrain.js'
 
@@ -131,11 +132,24 @@ export function createFileWatcher(
 
 const watchers = new Map<string, FileWatcher>() // keyed by ctx.root, mirrors process.ts's procKey scoping
 
+/** `paths` without those hidden from the daemon: a cron's prompt names what changed. None when that cannot be told. */
+export async function shownTo(ctx: VaultContext, paths: string[]): Promise<string[]> {
+    try {
+        return await shownPaths(ctx.root, 'daemon', paths)
+    } catch (e) {
+        console.error('[watch] cannot tell what is hidden, so no cron starts on this change', e)
+        return []
+    }
+}
+
 async function flush(ctx: VaultContext, paths: string[]): Promise<void> {
     const jobs = await loadCronJobs(ctx)
+    let shown: string[] | undefined
     for (const job of jobs) {
         if (job.on !== 'file-change' || !job.enabled) continue
-        const matches = paths.filter(p => matchesWatch(job.watch, p))
+        if (!paths.some(p => matchesWatch(job.watch, p))) continue
+        shown ??= await shownTo(ctx, paths)
+        const matches = shown.filter(p => matchesWatch(job.watch, p))
         if (matches.length === 0) continue
         await fireFileChangeCron(ctx, job, matches)
     }

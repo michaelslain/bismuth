@@ -157,7 +157,7 @@ Sunday is 0 and `7` never matches. Names (`MON`, `JAN`), macros (`@hourly`) and 
 
 ## Run a cron when a file changes
 
-A cron with `on: file-change` and a `watch` pattern fires when a matching vault file changes. `watch` is a Bun glob matched against each changed path relative to the vault: `inbox.md` matches one file, `journal/**` matches everything under `journal/`, `*.md` matches notes in the vault root.
+A cron with `on: file-change` and a `watch` pattern fires when a matching vault file changes. `watch` is a Bun glob matched against each changed path relative to the vault: `inbox.md` matches one file, `journal/**` matches everything under `journal/`, `*.md` matches notes in the vault root. A change to a note [hidden from the daemon](../vault/visibility.md) starts none, and its name is not in the prompt.
 
 ```markdown
 ---
@@ -334,7 +334,7 @@ In-memory state is keyed `<vault root>::<file slug>`, so two vaults can each hav
 
 ### The file watcher
 
-Each vault has one recursive `fs.watch` (`daemon/src/daemon/fileWatch.ts`), never one per cron. It debounces raw events for 2 seconds, drops any path under `.daemon/`, re-reads the cron files, and fires each enabled file-change cron whose `watch` matches a path in the batch. It then shows the batch to the `reactTo` crons.
+Each vault has one recursive `fs.watch` (`daemon/src/daemon/fileWatch.ts`), never one per cron. It debounces raw events for 2 seconds, drops any path under `.daemon/`, re-reads the cron files, drops what is hidden from the daemon (`shownTo`, which drops all of it when that cannot be told), and fires each enabled file-change cron whose `watch` matches a path in the batch. It then shows the batch to the `reactTo` crons.
 
 ### Task and event changes
 

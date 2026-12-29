@@ -294,7 +294,20 @@ describe('shells and process trees per platform', () => {
 
     test('Chrome is found in Program Files on Windows', () => {
         expect(chromeExecutable('win32', { ProgramFiles: 'C:\\Program Files' })).toBe('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe')
-        expect(chromeExecutable('darwin')).toContain('/Applications/Google Chrome.app')
+        expect(chromeExecutable('darwin', {})).toContain('/Applications/Google Chrome.app')
+    })
+
+    test.skipIf(process.platform === 'win32')('Chrome is found on PATH on Linux, and BISMUTH_CHROME names another', () => {
+        const [a, b] = [tempDir('chrome-a-'), tempDir('chrome-b-')]
+        const program = (path: string, mode = 0o755) => writeFileSync(path, '', { mode })
+        program(join(a, 'chromium'))
+        program(join(a, 'google-chrome'), 0o644)
+        const env = { PATH: `${a}:relative::${b}` }
+        expect(chromeExecutable('linux', env)).toBe(join(a, 'chromium'))
+        program(join(b, 'google-chrome-stable'))
+        expect(chromeExecutable('linux', env)).toBe(join(b, 'google-chrome-stable'))
+        expect(chromeExecutable('linux', {})).toBe('/opt/google/chrome/chrome')
+        expect(chromeExecutable('linux', { ...env, BISMUTH_CHROME: '/x/chrome' })).toBe('/x/chrome')
     })
 
     test('PATH entries are joined with ; on Windows and no POSIX dir is added', () => {

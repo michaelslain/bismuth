@@ -224,12 +224,31 @@ const keptOf = (root: string): Kept => {
 const linksOn = (path: string, replaces: boolean): string[] =>
     followed(replaces ? dirname(path) : path).links.map(l => join(asSpelled(dirname(l)), basename(l)))
 
+/** How long one look at what the vaults keep answers for the writes that {@link sharingKeptPlaces} holds together. */
+const SHARED_MS = 100
+
+let shared: { depth: number; at: number; kept?: Kept[] } | undefined
+
+/** Runs `work`, which writes many files one after another, with what the vaults keep looked up every {@link SHARED_MS}
+ *  and not for each check of each file. Where a write lands is still looked up every time. */
+export async function sharingKeptPlaces<T>(work: () => Promise<T>): Promise<T> {
+    shared ??= { depth: 0, at: 0 }
+    shared.depth++
+    try {
+        return await work()
+    } finally {
+        if (--shared.depth === 0) shared = undefined
+    }
+}
+
 /** What the vaults of this process and the others this machine knows keep, looked up once for the paths of one check.
  *  Throws when that cannot be told: another vault may keep its files in this one, which only that vault shows. */
 function keptPlaces(): () => Kept[] {
     let kept: Kept[] | undefined
     return () => {
         if (kept) return kept
+        const at = performance.now()
+        if (shared?.kept && at - shared.at < SHARED_MS) return (kept = shared.kept)
         const refuse = (why: string) => createError('EINVAL', `refused: cannot tell which files the vaults on this computer keep from agents, since ${why}`, 409)
         let listed: string[]
         try {
@@ -238,7 +257,9 @@ function keptPlaces(): () => Kept[] {
             throw refuse('the list of vaults cannot be read. The person can bring it back by opening a vault in Bismuth. If that does not help, they delete vaults.json in the daemon folder of Bismuth and open each of their vaults')
         }
         try {
-            return (kept = [...new Set([...guard!.roots, ...listed.map(v => resolve(v))])].map(keptOf))
+            kept = [...new Set([...guard!.roots, ...listed.map(v => resolve(v))])].map(keptOf)
+            if (shared) Object.assign(shared, { at, kept })
+            return kept
         } catch {
             throw refuse('one of them cannot be opened from here')
         }

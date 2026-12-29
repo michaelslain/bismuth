@@ -13,6 +13,7 @@ import {
 import { isSettingsPath } from '../changeClassifier'
 import { SETTINGS_FILE } from '../settings'
 import type { CoreConfig } from '../server'
+import { OWED_DIR } from '../linkFix/owedMoves'
 import { isDaemonRuntimeNoise } from './daemonNoise'
 
 /** Starts the vault watcher (and the 3rd-brain memory watcher when `cfg.memory` is set); returns them so stop() can close them. */
@@ -22,6 +23,8 @@ export function startWatchers(
         consumeSelfWritten(path: string): boolean
         scheduleVault(path?: string): void
         scheduleMemory(): void
+        /** An agent wrote down a move whose links in notes hidden from it are still to follow. */
+        movesOwed(): void
     },
     /** Test seam for the vault's watch: defaults to node:fs watch. */
     watchFn?: LiveWatchOptions['watchFn'],
@@ -83,6 +86,7 @@ export function startWatchers(
                     // heartbeat — none feed the graph or tree. A null filename means "something changed,
                     // extent unknown". System folders (.settings/.daemon) are dot-hidden but meaningful,
                     // so they bypass the hidden-drop (classifyVault routes them to tree/graph).
+                    if (filename?.startsWith(OWED_DIR)) on.movesOwed()
                     if (filename && isDaemonRuntimeNoise(filename)) return // drop daemon runtime churn early
                     if (
                         filename &&

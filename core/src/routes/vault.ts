@@ -21,6 +21,7 @@ import { toPosix } from '../posixPath'
 import { readDeniedIn } from '../readDenied'
 import { deleteEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
 import { moveWithLinks, type MoveLinksOpts } from '../linkFix/moveLinks'
+import { writingLinks } from './writingLinks'
 import type { MovedLinks } from '../linkFollow'
 import { SyncLocked } from '../gcal/lock'
 import { fetchRemoteAsset, extForContentType } from '../assetFetch'
@@ -900,20 +901,14 @@ export function vaultMutatingRoutes(
     }
     /** How a move writes the links that follow it: as this route's own writes, and the person's at the app.
      *  A note the caller may not change keeps its links, and the answer does not name it. */
-    const linkWrites = async (req: Request): Promise<MoveLinksOpts> => ({
-        skip: await writeRefusedFor(req, ctx.denyEntriesAfterRead),
-        around: async (paths, write) => {
-            const end = requestChannel(req) === 'owner' ? beginLongUserWrite(cfg.vault, paths) : undefined
-            ctx.markSelfWritten(paths)
-            try {
-                return await write()
-            } finally {
-                ctx.rearmSelfWritten(paths)
-                end?.()
-                await ctx.invalidate(...paths)
-            }
-        },
-    })
+    const linkWrites = async (req: Request): Promise<MoveLinksOpts> => {
+        const channel = requestChannel(req)
+        return {
+            skip: await writeRefusedFor(req, ctx.denyEntriesAfterRead),
+            around: writingLinks(ctx, channel === 'owner'),
+            agent: channel === 'owner' ? null : channel,
+        }
+    }
     return {
         // Vault-wide find-and-replace. Takes a git snapshot FIRST (the undo path),
         // then rewrites matched files. pathOf returns the scope path for a single-file

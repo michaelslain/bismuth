@@ -250,7 +250,7 @@ A `.base.jsonl` calendar is read and written through `parseBaseJsonl` and `seria
 
 `core/src/calendarPlan.ts` holds the rules of `calendar plan` as pure functions: `planView` for what it prints, `planProblems` for why a list is refused, `applyPlan` for the new events. `cli/src/commands/calendarPlan.ts` reads and writes around them, under the calendar's write lock.
 
-`.daemon/calendar-plan.json` remembers each block by event id with `blockPrint`, a hash of what a person can change on it. A block whose print differs, or that the file does not name, is not movable. A block that the file names and the calendar lacks is one the person deleted.
+`.daemon/calendar-plan.json` remembers each block by event id with `blockPrint`, a hash of what a person can change on it. A link in the block counts by the name of its file, without the folder, so the block stays movable when its note moves. The task of a moved note is found by its words, with each address in them read from the vault's top (`placedWords`). A block whose print differs, or that the file does not name, is not movable. A block that the file names and the calendar lacks is one the person deleted.
 
 The file is written before the calendar, with the blocks marked `pending`, and again after it. A write cut short in between leaves blocks that count as the person's. `refreshState` keeps the entries with a calendar that was renamed, and with a task whose note or due date changed. A file that does not read counts as empty.
 

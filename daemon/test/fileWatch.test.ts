@@ -10,6 +10,7 @@ import {
     createFileWatcher,
     isDaemonInternalPath,
     matchesWatch,
+    shownTo,
     startFileWatch,
     stopFileWatch,
     type FileWatcher,
@@ -300,3 +301,23 @@ test(
     },
     TEST_MS,
 )
+
+test('a cron is not told of a hidden note that changed, nor of any when that cannot be told', async () => {
+    root = mkdtempSync(join(tmpdir(), 'bismuth-filewatch-'))
+    const ctx = { root } as VaultContext
+    mkdirSync(join(root, 'private'))
+    writeFileSync(join(root, 'private/a.md'), 'x')
+    writeFileSync(join(root, 'secret.md'), '---\nvisibility: hidden\n---\nx')
+    writeFileSync(join(root, 'open.md'), 'x')
+    for (const name of ['_private.md', '#idea.md']) writeFileSync(join(root, name), '---\nvisibility: hidden\n---\nx')
+    writeFileSync(join(root, '.settings'), 'folderVisibility:\n  private: hidden\n')
+    // `private/gone.md` was deleted or renamed, and the `.tmp` files are what a save writes first
+    const hidden = ['secret.md', 'private/a.md', 'private/gone.md', 'private', '.trash/1-private', 'private/.a1.2.3.tmp', '.a1.2.3.tmp']
+    hidden.push('.secret.md.swp', 'secret.md~', '#secret.md#', '.#secret.md', '._secret.md', '.~lock.secret.md#', '._private.md.swp', '.#idea.md.swp', '##idea.md#', 'secret.md.draw')
+    // `open.md/gone.md`: a file stands where its folder was
+    const shown = ['open.md', 'gone.md', 'open.md/gone.md', 'open.md.draw', 'secret-not.md', 'secret.v2.md', '_secret.md']
+    const paths = [...shown, ...hidden]
+    expect(await shownTo(ctx, paths)).toEqual(shown)
+    writeFileSync(join(root, '.settings'), 'folderVisibility: [\n')
+    expect(await shownTo(ctx, paths)).toEqual([])
+})

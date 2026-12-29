@@ -15,6 +15,12 @@ export type TreeUndo = { readonly id: number; readonly name: string } & (
     | { readonly kind: 'move'; readonly from: string; readonly to: string; readonly rename: boolean }
 )
 
+/** How `u` is written down for the next launch (treeUndoKept.ts): the paths are plain ones then. */
+export type KeptUndo = { name: string } & (
+    | { kind: 'delete'; trashPath: string; to: string }
+    | { kind: 'move'; from: string; to: string; rename: boolean }
+)
+
 let lastId = 0
 /** An id no other undo entry has, whoever makes it. */
 export const newUndoId = (): number => ++lastId
@@ -56,6 +62,26 @@ export function moveUndo(id: number, path: string, rename = false): TreeUndo & {
         },
         get to() {
             return followMoves(path, mark)
+        },
+    }
+}
+
+/** An undo of an earlier launch, whose paths are the ones of now. */
+export function undoOf(id: number, kept: KeptUndo): TreeUndo {
+    if (kept.kind === 'delete') return deleteUndo(id, kept.name, kept.trashPath, kept.to)
+    const place = placeOf(kept.from)
+    const { name, rename, to } = kept
+    const mark = moveMark()
+    return {
+        id,
+        name,
+        kind: 'move',
+        rename,
+        get from() {
+            return place()
+        },
+        get to() {
+            return followMoves(to, mark)
         },
     }
 }

@@ -3,7 +3,7 @@
 // it finds shows in the file where it belongs, with arrows or a dropdown that change it, and the rest fades.
 // A query no setting answers falls through to the bar's plain text search.
 // Outside a search, the line under the caret or the pointer that sets a setting offers its default.
-import { createSignal, untrack } from 'solid-js'
+import { createEffect, createRoot, createSignal, on, untrack } from 'solid-js'
 import { isolateHistory } from '@codemirror/commands'
 import { closeSearchPanel, searchPanelOpen } from '@codemirror/search'
 import { EditorState, StateEffect, StateField, type Extension, type Range } from '@codemirror/state'
@@ -16,6 +16,7 @@ import UnsetSettings from './UnsetSettings'
 import type { FindGuide } from './findPanel'
 import { disposeSolid, mountSolid } from './solidWidget'
 import { planFind, type FindPlan } from './settingsFindPlan'
+import { customThemeOverrides, customThemes } from '../customThemes'
 import { themeTokenValue } from './themeTokenValue'
 import { lineReset, settingReset } from './settingsReset'
 import { chooseEdit, isChoice, isLinked, isOwn, nudgeEdit, settingValue, toggleLinkEdit, writeEdit } from './settingsNudge'
@@ -101,6 +102,26 @@ function resetSetting(view: EditorView, s: Setting): void {
     if (!reset) return
     view.dispatch({ changes: reset.edit, userEvent: 'delete.setting', annotations: isolateHistory.of('full') })
 }
+
+/** The `.settings` editor that last held focus, which the palette has while a command is picked, and what
+ *  takes its setting back: the one the find bar is on, else the one the caret's line sets. */
+let lastEditor: { view: EditorView; reset: () => boolean } | null = null
+
+/** The palette's `Reset setting to its default`. False when there is no such setting. */
+export const resetSettingInLastEditor = (): boolean => (lastEditor?.view.dom.isConnected ? lastEditor.reset() : false)
+
+/** The theme files changed, and with them what a token goes back to. */
+const themesChanged = StateEffect.define<null>()
+const themesSeen = StateField.define<number>({
+    create: () => 0,
+    update: (n, tr) => (tr.effects.some(e => e.is(themesChanged)) ? n + 1 : n),
+})
+const followThemes = ViewPlugin.define(view => ({
+    destroy: createRoot(dispose => {
+        createEffect(on([customThemes, customThemeOverrides], () => view.dispatch({ effects: themesChanged.of(null) }), { defer: true }))
+        return dispose
+    }),
+}))
 
 /** Where the line under the pointer starts; null when the pointer is on none. */
 const setPointed = StateEffect.define<number | null>()
@@ -368,7 +389,7 @@ export function settingsFind(getSchema: () => Schema): {
     /** The button at the end of the caret's line and of the pointed one. A found line has it among its
      *  controls already. */
     const resets = EditorView.decorations.compute(
-        ['doc', 'selection', pointed, field, EditorView.editable, EditorState.readOnly],
+        ['doc', 'selection', pointed, field, themesSeen, EditorView.editable, EditorState.readOnly],
         state => {
             if (locked(state)) return Decoration.none
             const doc = state.doc
@@ -391,5 +412,31 @@ export function settingsFind(getSchema: () => Schema): {
             return Decoration.set(marks, true)
         },
     )
-    return { extension: [field, follow, watch, theme, pointed, followPointer, resets], guide, searching }
+    const resetHere = (view: EditorView): boolean => {
+        if (locked(view.state)) return false
+        const { doc, selection } = view.state
+        const line = doc.lineAt(selection.main.head).number - 1
+        const s = (searchPanelOpen(view.state) && picked(view)) || lineReset(doc.toString(), line, byId())?.setting
+        if (!s || !settingReset(doc.toString(), s)) return false
+        resetSetting(view, s)
+        view.focus()
+        return true
+    }
+    // the find bar's field is in the editor, and is not its text: `focus` of a dom handler does not tell of it
+    const remember = ViewPlugin.define(view => {
+        const mine = { view, reset: () => resetHere(view) }
+        const take = () => void (lastEditor = mine)
+        view.dom.addEventListener('focusin', take)
+        return {
+            destroy: () => {
+                view.dom.removeEventListener('focusin', take)
+                if (lastEditor === mine) lastEditor = null
+            },
+        }
+    })
+    return {
+        extension: [field, follow, watch, theme, pointed, followPointer, themesSeen, followThemes, remember, resets],
+        guide,
+        searching,
+    }
 }

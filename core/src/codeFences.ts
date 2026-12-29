@@ -1,8 +1,8 @@
 // Which lines of a note sit in a fenced code block. Pure and import-free, so the WebView bundle
 // can use it as well as core. It reads fences the way the editor draws them (CommonMark): a fence
 // may open after a list marker or a quote's `>`, and then ends with that list item or quote.
-// `stripCode` (wikilinks.ts), which the tag, link and comment readers use, also ends a fence at a
-// closer followed by other text; CommonMark and this mask do not.
+// `stripCode` (wikilinks.ts), which the tag, link and comment readers use, reads fences the same way
+// (`noteFences.ts`).
 
 // Quote markers and list markers, then the fence run and the rest of the line.
 const OPENER = /^((?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*)(`{3,}|~{3,})(.*)$/

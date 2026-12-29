@@ -14,7 +14,8 @@
 // FAIL CLOSED: `agentDenyEntries` THROWS when visibility cannot be determined (an unparseable
 // `.settings`, an unreadable subtree). Callers let it propagate; nobody catches it to print
 // unfiltered output.
-import { join } from 'node:path'
+import { lstatSync } from 'node:fs'
+import { join, posix } from 'node:path'
 import { stampCommunities } from './engine'
 import type { GraphData, GraphNode } from './graph'
 import {
@@ -271,4 +272,41 @@ export async function folderRestricted(
         if (real !== null && real !== dirRel && hidden(real)) return true
         return isOutsideHidden(leadsTo(join(vault, dirRel)))
     }
+}
+
+/** A file that is written beside the one it is to replace (tmpFile.ts): its folder may be all that hides the other. */
+const isTemp = (rel: string) => /^\..*\.tmp$/.test(posix.basename(rel))
+
+/** Those of `paths`, vault files that changed, that `channel` may be told of. What is gone is judged by its folder, as
+ *  no list names it, and the trash is left out where anything is hidden. Throws when what is hidden cannot be told. */
+export async function shownPaths(vault: string, channel: VisibilityChannel, paths: string[]): Promise<string[]> {
+    const deny = await buildDenyPaths(vault, channel)
+    const isRestricted = await folderRestricted(vault, channel)
+    const rules = await readFolderVisibilityResult(vault)
+    const hidesAny = deny.length > 0 || !rules.ok || Object.keys(rules.map).length > 0
+    // `.secret.md.swp`, `secret.md~`, `.#secret.md` and `secret.md.draw` name the note they stand beside
+    const isBeside = (p: string) => {
+        const [dir, base] = [posix.dirname(p), posix.basename(p)]
+        // the sign in front may be the note's own, as in `_private.md`, so each way to read it is asked about
+        const signs = /^(?:\.~lock\.)?(?:\._|[.#~])*/.exec(base)![0].length
+        const names = Array.from({ length: signs + 1 }, (_, n) => `${base.slice(n)}.`)
+        if (base.startsWith('.~lock.')) names.push(`${base.slice('.~lock.'.length)}.`)
+        return names.some(name =>
+            Array.from(name.matchAll(/[.~#]/g)).some(at => at.index > 0 && isDeniedPath(deny, posix.join(dir, name.slice(0, at.index)))),
+        )
+    }
+    const isFile = (p: string) => {
+        try {
+            return lstatSync(join(vault, p)).isFile()
+        } catch {
+            return false // gone, or a file stands where its folder was
+        }
+    }
+    return paths.filter(p => {
+        if (isTemp(p) || isDeniedPath(deny, p) || (deny.length > 0 && isBeside(p))) return false
+        if (p === '.trash' || p.startsWith('.trash/')) return !hidesAny
+        if (isFile(p)) return true
+        const dir = posix.dirname(p)
+        return !isRestricted(p) && (dir === '.' || !isRestricted(dir))
+    })
 }

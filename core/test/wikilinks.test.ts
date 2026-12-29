@@ -117,7 +117,8 @@ test('unterminated fenced block hides links to end of document', () => {
 })
 
 // Oracle: the pre-optimisation stripCode, kept verbatim so the linear-time blanking
-// is proven byte-identical.
+// is proven byte-identical where a fence stands on lines of its own. `stripCode` reads more than it did: a fence
+// behind a list's or a quote's mark, and a closing line with words after it, which closes nothing.
 function oldStripCode(md: string): string {
     if (md.indexOf('`') === -1 && md.indexOf('~~~') === -1) return md
     const blank = (s: string): string => s.replace(/[^\n]/g, ' ')
@@ -144,8 +145,6 @@ const stripCases: Record<string, string> = {
     crlf: 'a\r\n```\r\n[[In]]\r\n```\r\nb `c`\r\n',
     indentedFence: '  ```\n  x\n  ```\ny',
     emptyFence: '```\n```\n',
-    fenceAtEnd: 'x\n```',
-    onlyBackticks: '```',
     trailingNewlines: '```\nx\n\n\n',
     twoBlocks: '```\na\n```\nmid\n~~~\nb\n~~~\nend',
     bigFence: 'before\n```json\n' + big(2_000_000) + '\n```\nafter [[X]]',
@@ -166,7 +165,7 @@ for (const [name, md] of Object.entries(stripCases)) {
 }
 
 test('stripCode matches the old implementation on generated mixes', () => {
-    const pieces = ['`', '``', '```', '~~~', '\n', '\r\n', ' ', 'a', '[[L]]', '#t', '  ', '\t']
+    const pieces = ['```\nz\n', '~~~\nz\n', '````\nz\n', '\n', 'a\n', '[[L]] `[[C]]` #t\n', '  ```\nz\n', 'a ``b ` c`` `\n', '\t#t\n']
     let seed = 12345
     const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
     for (let i = 0; i < 400; i++) {
@@ -176,6 +175,25 @@ test('stripCode matches the old implementation on generated mixes', () => {
         expect(stripCode(md) === oldStripCode(md)).toBe(true)
     }
 })
+
+const blanked = (md: string) => stripCode(md).replace(/ +/g, ' ').trim()
+
+for (const [name, md, left] of [
+    ['a list', '- ```\n  [[In]]\n  ```\n- [[Out]]', '[[Out]]'],
+    ['a numbered list', '1. ~~~\n   #in\n   ~~~\n2. [[Out]]', '[[Out]]'],
+    ['a quote', '> ```\n> [[In]]\n> ```\n> [[Out]]', '[[Out]]'],
+    ['a quote that ends', '> ```\n> [[In]]\n[[Out]]', '[[Out]]'],
+    ['a list item that ends', '- ```\n  [[In]]\n- [[Out]]', '[[Out]]'],
+    ['a list in a quote', '> - ```\n>   [[In]]\n>   ```\n> [[Out]]', '[[Out]]'],
+    ['a fence shown in a fence', '```\n```js\n[[In]]\n```\n[[Out]]', '[[Out]]'],
+] as const)
+    test(`a fence in ${name} is code, and nothing after it`, () => {
+        expect(stripCode(md)).toHaveLength(md.length)
+        expect(extractWikilinks(md)).toEqual(['Out'])
+        expect(blanked(md).endsWith(left)).toBe(true)
+    })
+
+test('a fence that opens on the last line is code', () => expect(stripCode('x\n```')).toBe('x\n   '))
 
 test('stripCode blanks a 2.7 MB fenced block in under 30ms', () => {
     const md = 'x\n```json\n' + big(2_700_000) + '\n```\ny'

@@ -7,9 +7,9 @@
 // Code keeps its text; math keeps what LaTeX reads. What a reader still finds afterwards, in code
 // or where it pairs marks differently, is `quietNote.ts`'s job.
 //
-// A fenced block in a clip never has anything but spaces before its fence: Bismuth's code
-// stripper only sees such a fence, so a fence inside a quote, first in a list item or first in a
-// footnote would let the tags, links and tasks in its code through. `liftFences` moves those out.
+// A fenced block in a clip never has anything but spaces before its fence: not every reader sees
+// one inside a quote, first in a list item or first in a footnote, and such a reader would let the
+// tags, links and tasks in its code through. `liftFences` moves those out.
 
 /** Fence languages whose body Bismuth runs or draws from vault data. `mermaid` is left alone:
  *  it draws only the text it holds. */

@@ -103,6 +103,8 @@ import type { AnkiSource } from './ankiImportModel'
 import StatusTrustDialog from './shell/StatusTrustDialog'
 import { EditDictionaryModal } from './EditDictionaryModal'
 import SaveWebPage from './clip/SaveWebPage'
+import { isSettingsBuffer } from './editor/settingsBuffer'
+import { resetSettingInLastEditor } from './editor/settingsFind'
 import { UpdateBanner } from './UpdateBanner'
 import {
     refreshDaemonPages,
@@ -1148,6 +1150,10 @@ export default function App() {
     }
     const setHomePage = () => setHome(focusedContent())
     const resetHomePage = () => setHome(GRAPH_TAB)
+    const resetSetting = () => {
+        const isDone = isSettingsBuffer(focusedContent()) && resetSettingInLastEditor()
+        if (!isDone) pushToast('Put the caret on a setting in .settings first')
+    }
     const openSettings = () => openTool(SETTINGS_FILE)
     // `start` names an ai provider the new shell runs at once.
     const openTerminal = (start?: string) => {
@@ -1695,6 +1701,7 @@ export default function App() {
                 togglePdfDarkMode,
                 setHomePage,
                 resetHomePage,
+                resetSetting,
                 openFolder,
                 newWindow,
                 exportActive,

@@ -210,11 +210,7 @@ describe('fences inside a quote or first in a list item', () => {
         '- - ```\n    ' + code.replace(/\n/g, '\n    ') + '\n    ```',
         '```\n' + code + '\n```',
     ]
-    test('the readers act on the raw forms and on nothing after', () => {
-        for (const md of forms.slice(0, 7)) {
-            const before = acts(md)
-            expect(before.tags.length + before.links.length + before.tasks, md).toBeGreaterThan(0)
-        }
+    test('the readers act on nothing in it, however its fence stood', () => {
         for (const md of forms) {
             const out = clean(md)
             expect(acts(out), `${md}\n=>\n${out}`).toEqual(nothing)

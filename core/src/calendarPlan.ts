@@ -34,6 +34,8 @@ export type PlannedBlock = {
     due: string
     /** Hash of the task's words, which find it again in another note. */
     words: string
+    /** {@link placedWords} of the task: a note that moves writes its addresses anew. */
+    placed?: string
     /** Hash of its note's path, by which a session tells a task that is hidden from it from one that is done. */
     note: string
     /** {@link blockPrint} of the event as it was written. A block that prints otherwise was changed by the person. */
@@ -65,6 +67,8 @@ export type PlanTask = {
     recurrence?: string
     /** Its note is hidden from an ai that may read the calendar, so its block names neither. */
     private?: true
+    /** {@link placedWords} of all its words. Not shown. */
+    placed?: string
 }
 
 /** One line of a proposed plan. */
@@ -128,9 +132,36 @@ export function shortHash(s: string): string {
  *  open the state. */
 export const calendarKey = (path: string): string => shortHash(path)
 
+/** `text` with each link by the name of its file alone, which stays the same when the file, or the note the link is in,
+ *  moves to another folder. A web address stays whole. */
+const linksByName = (text: string): string =>
+    text.replace(/(\[\[)[^\[\]|#\n]*\//g, '$1').replace(/(\]\(<?)(?![a-z][a-z0-9+.-]*:|\/\/)[^()<>#\n]*\//gi, '$1')
+
+/** The path from the vault's top that `address`, written in the note `note`, reads as. */
+function fromTop(address: string, note: string): string {
+    const out = note.split('/').slice(0, -1)
+    for (const part of address.split('/')) {
+        if (part === '..') out.pop()
+        else if (part !== '.') out.push(part)
+    }
+    return out.join('/')
+}
+
+/** Hash of a task's words with its addresses from the vault's top, as they read whichever folder its note is in.
+ *  Undefined for one that has none in another folder's terms. */
+function placedWords(words: string, note: string): string | undefined {
+    const placed = words.replace(
+        /(\]\(<?)(?![a-z][a-z0-9+.-]*:|[/#])([^()<>#\n]+)/gi,
+        (_, open: string, address: string) => open + fromTop(address, note),
+    )
+    return placed === words && !/\]\(/.test(words) ? undefined : shortHash(placed)
+}
+
 /** What a block looked like when it was written: everything the person can change on it but its
- *  category and columns of their own. */
-export const blockPrint = (e: CalendarEvent): string =>
+ *  category and columns of their own. The folder of a link in it is not theirs: it follows a move. */
+export const blockPrint = (e: CalendarEvent): string => printOf({ ...e, title: linksByName(e.title), description: linksByName(e.description ?? '') })
+
+const printOf = (e: CalendarEvent): string =>
     shortHash(
         JSON.stringify([
             e.title,
@@ -144,6 +175,9 @@ export const blockPrint = (e: CalendarEvent): string =>
         ]),
     )
 
+/** Whether `e` stands as `b` says it was written. A print of before links went by name holds the text as it was. */
+const isAsWritten = (e: CalendarEvent, b: PlannedBlock): boolean => b.print === blockPrint(e) || b.print === printOf(e)
+
 const taskOf = (e: CalendarEvent): string | undefined => {
     const key = e.extra?.[PLANNED_FOR]
     return typeof key === 'string' && key ? key : undefined
@@ -151,7 +185,7 @@ const taskOf = (e: CalendarEvent): string | undefined => {
 
 /** Whether `e` is a block that stands exactly as it was planned. */
 export const isUntouchedBlock = (e: CalendarEvent, state: PlanState): boolean =>
-    taskOf(e) !== undefined && Object.hasOwn(state.blocks, e.id) && state.blocks[e.id].print === blockPrint(e)
+    taskOf(e) !== undefined && Object.hasOwn(state.blocks, e.id) && isAsWritten(e, state.blocks[e.id])
 
 const isLongPast = (date: string, today: string): boolean => date < addDaysISO(today, -FORGET_DAYS)
 
@@ -184,6 +218,7 @@ export function planTasks(tasks: Task[]): PlanTask[] {
     for (const t of tasks) {
         if (!t.due || !t.description.trim() || t.status === 'done' || t.status === 'cancelled') continue
         const base = shortHash(`${t.path}\0${t.description}`).slice(0, 10)
+        const placed = placedWords(t.description, t.path)
         const nth = (seen.get(base) ?? 0) + 1
         seen.set(base, nth)
         out.push({
@@ -191,6 +226,7 @@ export function planTasks(tasks: Task[]): PlanTask[] {
             text: t.description.length > MAX_TEXT ? `${[...t.description].slice(0, MAX_TEXT).join('')}…` : t.description,
             note: t.path,
             due: t.due,
+            ...(placed && { placed }),
             ...(t.start ? { start: t.start } : {}),
             ...(t.scheduled ? { scheduled: t.scheduled } : {}),
             ...(t.priority !== 'none' ? { priority: t.priority } : {}),
@@ -304,9 +340,16 @@ const isMovable = (e: CalendarEvent, input: PlanInput): boolean =>
 function taskFor(e: CalendarEvent, { tasks, state }: Pick<PlanInput, 'tasks' | 'state'>): PlanTask | undefined {
     const key = taskOf(e)
     if (key === undefined) return undefined
-    const words = Object.hasOwn(state.blocks, e.id) ? state.blocks[e.id].words : shortHash(e.title)
+    if (Object.hasOwn(state.blocks, e.id)) return taskNamed(key, state.blocks[e.id], tasks)
+    const words = shortHash(e.title)
     return tasks.find(t => t.task === key) ?? only(tasks.filter(t => shortHash(t.text) === words))
 }
+
+/** The task with `key`, else the one with links to the same files in the words of `b`, or with those words. */
+const taskNamed = (key: string, b: PlannedBlock, tasks: PlanTask[]): PlanTask | undefined =>
+    tasks.find(t => t.task === key) ??
+    (b.placed ? only(tasks.filter(t => t.placed === b.placed)) : undefined) ??
+    only(tasks.filter(t => shortHash(t.text) === b.words))
 
 /** Tasks the person took off the calendar by deleting a block of theirs, until the due date changes. */
 function takenOff(input: PlanInput): Set<string> {
@@ -314,8 +357,7 @@ function takenOff(input: PlanInput): Set<string> {
     const out = new Set<string>()
     for (const [id, b] of Object.entries(input.state.blocks)) {
         if (b.pending || b.calendar !== calendarKey(input.calendar) || here.has(id)) continue
-        const task =
-            input.tasks.find(t => t.task === b.task) ?? only(input.tasks.filter(t => shortHash(t.text) === b.words))
+        const task = taskNamed(b.task, b, input.tasks)
         if (task?.due === b.due) out.add(task.task)
     }
     return out
@@ -328,7 +370,10 @@ const taskFields = (task: PlanTask) => ({
     due: task.due,
     words: shortHash(task.text),
     note: shortHash(task.note),
+    placed: task.placed,
 })
+
+const asShown = ({ placed: _, ...task }: PlanTask): PlanTask => task
 
 /** The state brought up to date with what the person did since: a calendar that was renamed keeps its blocks, and a
  *  block that still stands goes by its task's note and due date of now. The due date of a repeating task is left as it
@@ -347,7 +392,7 @@ export function refreshState(input: PlanInput): PlanState {
         const now: PlannedBlock = { ...b, calendar }
         if (task) Object.assign(now, taskFields(task), task.recurrence ? { due: b.due } : {})
         // the calendar was written and the state after it was not
-        if (event && b.print === blockPrint(event)) delete now.pending
+        if (event && isAsWritten(event, b)) delete now.pending
         if (JSON.stringify(now) === JSON.stringify(b)) return [id, b]
         changed = true
         return [id, now]
@@ -401,7 +446,7 @@ export function planView(input: PlanInput): PlanView {
         allDay: eventsForRange(fixed, w.today, last)
             .filter(e => minutesOf(e) === undefined)
             .map(e => ({ date: e.date, title: e.title })),
-        tasks: tasks.filter(t => t.due >= w.today && t.due <= last && !off.has(t.task)),
+        tasks: tasks.filter(t => t.due >= w.today && t.due <= last && !off.has(t.task)).map(asShown),
         // a block in another calendar gives its task time too, and is not this plan's to move
         blocks: [
             ...input.events.filter(e => taskOf(e) !== undefined && (e.date >= w.today || taskFor(e, input) !== undefined)),
@@ -416,7 +461,7 @@ export function planView(input: PlanInput): PlanView {
             movable: input.events.includes(e) && isMovable(e, input),
         })),
         overdue: tasks.filter(t => t.due < w.today).length,
-        takenOff: tasks.filter(t => off.has(t.task)),
+        takenOff: tasks.filter(t => off.has(t.task)).map(asShown),
         dueLater: tasks.filter(t => t.due > last).length,
     }
 }

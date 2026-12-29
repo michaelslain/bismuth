@@ -464,13 +464,28 @@ export async function writeNote(
  *  matching wikilink semantics (name, not path). An exact vault-relative path wins;
  *  otherwise the first file anywhere in the vault whose basename matches. Strips a
  *  trailing `#fragment` (e.g. PDF `#page=3`) and `|size` defensively. Returns null when
- *  nothing matches. Walks the tree on each miss — fine for normal vaults; the browser
+ *  nothing matches. `my%20cat.png` finds `my cat.png` when no file has the name as written. Walks the tree on each miss — fine for normal vaults; the browser
  *  caches the served bytes by URL, so repeat views don't re-resolve. */
 export async function resolveAsset(
     root: string,
     target: string,
 ): Promise<string | null> {
-    const clean = target.split('#')[0].split('|')[0].trim()
+    const literal = target.split('#')[0].split('|')[0].trim()
+    if (!literal) return null
+    return (await assetAt(root, literal)) ?? (await assetAt(root, spacesRead(literal)))
+}
+
+/** `target` with its `%20`s read, as a markdown picture's address writes a name with a space; '' without any. */
+function spacesRead(target: string): string {
+    if (!/%[0-9a-f]{2}/i.test(target)) return ''
+    try {
+        return decodeURIComponent(target)
+    } catch {
+        return ''
+    }
+}
+
+async function assetAt(root: string, clean: string): Promise<string | null> {
     if (!clean) return null
     // 1. exact vault-relative path (handles `attachments/foo.png` and a root-level file)
     try {

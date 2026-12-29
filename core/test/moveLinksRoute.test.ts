@@ -1,7 +1,8 @@
 // `POST /move` and `bismuth move`: the links in other notes follow, and an agent learns nothing of hidden ones.
 import { afterAll, expect, test } from 'bun:test'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { OWED_DIR, owe, owedMoves } from '../src/linkFix/owedMoves'
 import { createServer } from '../src/server'
 import { makeVault, tempDir } from './helpers'
 import { agentFetch, ownerFetch } from './support/ownerFetch'
@@ -42,7 +43,7 @@ test('a move by the person rewrites every link, and moving back puts every byte 
     })
 })
 
-test('a move by an agent leaves a hidden note as it is and does not name it', async () => {
+test('a move by an agent does not name a hidden note, and the app has its links follow', async () => {
     const vault = vaultOf()
     await on(vault, async move => {
         const r = await move(agentFetch as typeof ownerFetch, 'research/Plan.md', 'research/Scheme.md')
@@ -51,7 +52,25 @@ test('a move by an agent leaves a hidden note as it is and does not name it', as
         expect(JSON.parse(text)).toEqual({ links: { notes: ['n.md'], left: [] } })
         expect(text).not.toContain('secret')
         expect(read(vault, 'n.md')).toBe('see [[research/Scheme]]\n')
-        expect(read(vault, 'secret.md')).toBe(SECRET)
+        const followed = SECRET.replace('Plan', 'Scheme')
+        for (let i = 0; i < 200 && read(vault, 'secret.md') !== followed; i++) await Bun.sleep(25)
+        expect(read(vault, 'secret.md')).toBe(followed)
+        for (let i = 0; i < 200 && owedMoves(vault).length; i++) await Bun.sleep(25)
+        expect(readdirSync(join(vault, OWED_DIR))).toEqual([])
+    })
+})
+
+test('a move an agent made while the app was closed is finished when it opens', async () => {
+    const vault = vaultOf()
+    writeFileSync(join(vault, 'research/Scheme.md'), 'plan')
+    rmSync(join(vault, 'research/Plan.md'))
+    await owe(vault, [{ from: 'research/Plan.md', to: 'research/Scheme.md', channel: 'chat' }])
+    const followed = SECRET.replace('Plan', 'Scheme')
+    await on(vault, async () => {
+        for (let i = 0; i < 200 && read(vault, 'secret.md') !== followed; i++) await Bun.sleep(25)
+        expect(read(vault, 'secret.md')).toBe(followed)
+        // a note the agent could read is its own to do
+        expect(read(vault, 'n.md')).toBe('see [[research/Plan]]\n')
     })
 })
 

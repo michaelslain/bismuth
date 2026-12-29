@@ -69,10 +69,10 @@ describe('the links of a note follow a move', () => {
     })
     test('a link to nothing that the new name would answer stays, and is named', () => {
         const f = followNote('[[Omega]]', move(VAULT, 'Alpha.md', 'Omega.md'))
-        expect(f).toEqual({ text: '[[Omega]]', links: 0, left: 0, kept: ['Omega'], written: [] })
+        expect(f).toEqual({ text: '[[Omega]]', edits: [], links: 0, left: 0, kept: ['Omega'], written: [] })
     })
     test('a name that no link can hold is left and counted', () => {
-        expect(followNote('[[Alpha]]', move(VAULT, 'Alpha.md', 'C# notes.md'))).toEqual({ text: '[[Alpha]]', links: 0, left: 1, kept: ['Alpha'], written: [] })
+        expect(followNote('[[Alpha]]', move(VAULT, 'Alpha.md', 'C# notes.md'))).toEqual({ text: '[[Alpha]]', edits: [], links: 0, left: 1, kept: ['Alpha'], written: [] })
     })
 })
 

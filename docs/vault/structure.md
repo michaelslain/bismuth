@@ -82,7 +82,7 @@ Right-clicking a tab that shows a file opens the same menu as that file's sideba
 |---|---|
 | Rename | Right-click, **Rename**. The hidden extension is added back for you. A name that is taken is refused with a message. The undo key in the tree takes a rename back |
 | Delete | Right-click, **Delete**, or select rows and press Delete or Backspace. The entry moves to `.trash/<timestamp>-<name>` inside the vault |
-| Undo a delete | Press `Mod+Z` when no text field has focus, or click **Undo** in the toast |
+| Undo a delete | Press `Mod+Z` when no text field has focus, or click **Undo** in the toast. The key also takes back deletes, moves and renames of the last day after a restart |
 | Select several | `Mod`-click toggles a row, Shift-click extends a range |
 | Move | Right-click, **Move to…**, and pick a folder; or drag a row onto a folder, or onto the tree's empty space for the vault root. [Links to it follow](wikilinks-tags.md#what-happens-to-links-when-a-note-moves-or-is-renamed). See [Draggables](../overview/draggables.md) for dropping a row onto a pane or a tab |
 | Add files from outside | Drop files from Finder or a browser onto a folder row. Unsupported file types are skipped, and one toast names them |
@@ -188,7 +188,7 @@ Every function in `files.ts` that takes a relative path first runs it through `r
 `app/src/FileTree.tsx` renders the flat entries as a nested tree and applies edits optimistically: it updates the list first, then calls the API, and reloads on failure.
 `app/src/fileTreeOps.ts` holds the pure list transforms (`renameEntries`, `removeEntries`, `addEntry`, `uniqueChildName`), and `fileTreeRefresh.ts` decides when a server snapshot may replace local state.
 A counter of in-flight edits holds back refetches so a stale snapshot cannot overwrite an optimistic change.
-Deleted entries go on a last-in-first-out undo stack that `api.restore` replays.
+Deletes, moves and renames go on a last-in-first-out undo stack (`treeUndo.ts`), which `treeUndoKept.ts` keeps in `localStorage`. An entry of an earlier launch is passed over when its file is not there.
 Drags use the pointer-drag controller in `app/src/dnd/viewDrag.ts`, and dropped OS files are planned by `planTreeUploads` in `app/src/fileTreeDrop.ts`.
 
-Source: `core/src/vault.ts`, `core/src/files.ts`, `core/src/fileKinds.ts`, `core/src/graphBuilder.ts`, `core/src/linkTarget.ts`, `core/src/pathUtils.ts`, `core/src/graph.ts`, `app/src/FileTree.tsx`, `app/src/fileTreeOps.ts`, `app/src/fileTreeDrop.ts`
+Source: `core/src/vault.ts`, `core/src/files.ts`, `core/src/fileKinds.ts`, `core/src/graphBuilder.ts`, `core/src/linkTarget.ts`, `core/src/pathUtils.ts`, `core/src/graph.ts`, `app/src/FileTree.tsx`, `app/src/fileTreeOps.ts`, `app/src/fileTreeDrop.ts`, `app/src/treeUndo.ts`, `app/src/treeUndoKept.ts`

@@ -83,6 +83,8 @@ export interface CommandHandlers {
     setHomePage: () => void
     /** Clear `homePage`: a new tab opens the graph. */
     resetHomePage: () => void
+    /** Take the setting under the caret of the focused `.settings` pane out of the file. */
+    resetSetting: () => void
     closeActiveTab: () => void
     reopenClosedTab: () => void
     historyBack: () => void
@@ -174,6 +176,7 @@ export function bindCommands(
         'new-tab': h.newTab,
         'set-home-page': h.setHomePage,
         'reset-home-page': h.resetHomePage,
+        'reset-setting': h.resetSetting,
         'close-tab': h.closeActiveTab,
         'reopen-tab': h.reopenClosedTab,
         'history-back': h.historyBack,

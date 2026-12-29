@@ -21,6 +21,7 @@ test('a `.settings` edit reaches the server though the watcher never reports it'
             consumeSelfWritten: () => false,
             scheduleVault: p => scheduled.push(p),
             scheduleMemory: () => {},
+            movesOwed: () => {},
         },
         watchFn,
     )

@@ -1,8 +1,6 @@
-// core/src/linkFix/fences.ts
-// The code of a note as a page draws it, for changing links outside it. `stripCode` reads code for tags and the
-// graph and takes only a line that starts with a fence for one, so a fence behind a list's or a quote's mark
-// would have its links written, and the text below it taken for code. Pure.
-import { blankInlineCode, blankKeepingNewlines } from '../wikilinks'
+// core/src/noteFences.ts
+// The code of a note as a page draws it: fences, also behind a list's or a quote's mark, and code spans. Every
+// reader of links, embeds and tags goes by it (`stripCode` in wikilinks.ts). Pure.
 
 /** A fenced block: its info string, where the text inside starts and ends, and where the whole block does. */
 export type Fence = { info: string; start: number; end: number; from: number; to: number }
@@ -83,6 +81,31 @@ export function fencesOf(md: string): Fence[] {
     }
     close(md.length, md.length)
     return out
+}
+
+/** Same length as `s`, newlines kept, every other char a space. Walks newlines with
+ *  indexOf and repeats spaces per line instead of a per-character regex callback. */
+export function blankKeepingNewlines(s: string): string {
+    if (s.indexOf('\n') === -1) return ' '.repeat(s.length)
+    const parts: string[] = []
+    let from = 0
+    for (;;) {
+        const nl = s.indexOf('\n', from)
+        if (nl === -1) {
+            if (from < s.length) parts.push(' '.repeat(s.length - from))
+            break
+        }
+        if (nl > from) parts.push(' '.repeat(nl - from))
+        parts.push('\n')
+        from = nl + 1
+    }
+    return parts.join('')
+}
+
+/** Inline code spans blanked: one or more backticks, then the shortest run up to a matching
+ *  backtick run on the same line. */
+export function blankInlineCode(md: string): string {
+    return md.replace(/(`+)(?:(?!\1)[^\n])*?\1/g, m => blankKeepingNewlines(m))
 }
 
 /** `md` with its code as spaces, and every offset kept. */
