@@ -14,7 +14,7 @@ import { checkedMove, holdNote, vaultRelative } from '../../../core/src/noteWrit
 import { moveWithLinks } from '../../../core/src/linkFix/moveLinks'
 import { moveEntrySynced } from '../../../core/src/gcal/moveSynced'
 import { tellAppMoved } from '../tellAppMoved'
-import { noteOwn } from '../noteOwn'
+import { noteOwn, notingOwn } from '../noteOwn'
 import { normaliseBasePath } from '../../../core/src/gcal/manifest'
 import { existsSync } from 'node:fs'
 import { claimsLegacySyncKey } from '../../../core/src/gcal/sync'
@@ -91,18 +91,18 @@ export const commands: CommandMap = {
             // the file left `from` points them back.
             if (!(await tellAppMoved(vault, from, to)))
                 process.stderr.write(`warning: the app did not confirm it saved ${from}; check it for unsaved edits\n`)
-            const { links } = await moveWithLinks(
-                vault,
-                normaliseBasePath(vaultRelative(vault, from)),
-                normaliseBasePath(vaultRelative(vault, to)),
-                () =>
-                    moveSynced(vault, from, to, async () => {
-                        if (existsSync(fromAbs)) await tellAppMoved(vault, to, from)
-                    }),
-                { skip: hidden, agent: agentChannel() },
+            const ends = [from, to].map(p => normaliseBasePath(vaultRelative(vault, p))) as [string, string]
+            const { links } = await notingOwn(vault, ends, () =>
+                moveWithLinks(
+                    vault,
+                    ...ends,
+                    () =>
+                        moveSynced(vault, from, to, async () => {
+                            if (existsSync(fromAbs)) await tellAppMoved(vault, to, from)
+                        }),
+                    { skip: hidden, agent: agentChannel() },
+                ),
             )
-            noteOwn(vault, from, null)
-            noteOwn(vault, to)
             out({ ok: true, links }, args)
         },
     },

@@ -30,7 +30,7 @@ The daemon keeps its state in two places: one machine directory shared by every 
 | `codex/<id>/` | Codex's own state and sessions | `CODEX_HOME` for one vault's daemon on the Codex backend; `<id>` is derived from the vault path |
 | `held-definitions/<vault hash>/<time>-<id>.json` | JSON | The cron and process definitions as they were when a running cron began, so a run that is cut off [is undone at the next start](crons-and-processes.md#what-a-cron-session-cannot-change). Deleted when the run ends, or kept as `.kept` when it holds a text that is nowhere else |
 | `started-processes/<hash>` | the text of a pid file | Each background process the daemon started, so that it stops only its own |
-| `definition-notes/<vault hash>/<hash>.json` | `{ path, changes }`: the last whole text and the later changes of a setting or a part, each with its time | The cron and process files you last saved, switched or deleted, so the [end of a cron run](crons-and-processes.md#what-a-cron-session-cannot-change) leaves them |
+| `definition-notes/<vault hash>/<hash>.json` | `{ path, changes }`: the last whole text and the later changes of a setting or a part, each with its time | The cron and process files you last saved, switched, renamed or deleted, so the [end of a cron run](crons-and-processes.md#what-a-cron-session-cannot-change) leaves them |
 | `logs/bismuth-daemon.{stdout,stderr}.log` | text | The service's output |
 | `logs/vault-registry.log` | text | A line each time a vault is dropped from `vaults.json`, or the list is found damaged |
 | `.claude-bot-migrated` | vault path | The vault that received a copy of a standalone `~/.claude-bot` brain; see [migrating](../overview/migrating.md) |

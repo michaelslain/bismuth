@@ -13,7 +13,7 @@ import { pidAlive, readDaemonPid } from '../lib/platform'
 import { consumeTrigger, listTriggers } from '../lib/drainTriggers'
 import { logActivity, type ActivityEvent } from '../lib/activityLog'
 import { inOwnFolder, isOwnFolder, writeOwn } from '../lib/ownFolder'
-import { putBackLeftovers, readPutBack } from './leftovers'
+import { putBackProcesses, readPutBack } from './leftovers'
 import { forgetStarted, isStarted, noteStarted } from '../lib/startedProcesses'
 import {
     RESTART_BACKOFF_RESET_MS,
@@ -147,7 +147,7 @@ function parseProcessFrontmatter(
 export async function loadProcessDefs(
     ctx: VaultContext,
 ): Promise<ProcessDef[]> {
-    putBackLeftovers(ctx.root)
+    putBackProcesses(ctx.root)
     let files: string[]
     try {
         files = await readdir(ctx.processesDir)
@@ -159,7 +159,7 @@ export async function loadProcessDefs(
     for (const file of files) {
         if (!file.endsWith('.md')) continue
         try {
-            const content = readPutBack(ctx.root, () => readPlainSync(join(ctx.processesDir, file)))
+            const content = readPutBack(ctx.root, () => readPlainSync(join(ctx.processesDir, file)), putBackProcesses)
             const { frontmatter } = parseFrontmatter(content)
             const def = parseProcessFrontmatter(
                 file.replace(/\.md$/, ''),
@@ -985,7 +985,7 @@ async function loadProcessDef(
     const filePath = join(ctx.processesDir, `${name}.md`)
     let content: string
     try {
-        content = readPutBack(ctx.root, () => readPlainSync(filePath))
+        content = readPutBack(ctx.root, () => readPlainSync(filePath), putBackProcesses)
     } catch (e) {
         if ((e as NodeJS.ErrnoException).code === undefined) return { ok: false, error: `Process "${name}" was not read: ${e}`, isUnread: true }
         return {

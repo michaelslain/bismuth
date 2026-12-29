@@ -297,7 +297,7 @@ With `agents.fullAuto` off, an agent asks you before a `bismuth` command of its 
 - **What stays closed:** notes hidden from AI, the settings and process files that only their own commands may write, and the folder Bismuth keeps its own files in (`~/.bismuth`). An agent is refused there without a question to you.
 - **What it leaves alone:** the [permission mode](../chat/overview.md) of a chat. A chat starts in Bypass, and one you switch to Default still shows a prompt for each tool.
 - **Who can turn it on:** only you. Save it in Bismuth, or run `bismuth settings set agents.fullAuto true` in your own terminal. An agent can turn it off.
-- **Where it counts:** on the computer where you turned it on. An agent that writes it into the file changes nothing. After an edit in another editor agents still ask too, and the question says so: turn it off and on again in Bismuth.
+- **Where it counts:** on the computer where you turned it on. An agent that writes it into the file changes nothing. After an edit in another editor agents still ask too, and the question says so: turn it off and on again in Bismuth. A `.settings` that is missing for more than a few seconds counts as off, so one that an agent writes later does not bring your yes back.
 
 ---
 

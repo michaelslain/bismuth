@@ -22,7 +22,7 @@ import { access, open, readdir, stat } from 'node:fs/promises'
 import type { BigIntStats, Dirent } from 'node:fs'
 import { parseFrontmatter } from './frontmatter'
 import { createError } from './error'
-import { writingDefinition } from './definitionNotes'
+import { movingDefinition, writingDefinition } from './definitionNotes'
 import { themeProperty } from './fileThemes'
 import { checkPlain, NO_WAIT, openPlain } from '@bismuth/memory'
 import type { TreeEntry } from './graph'
@@ -1283,6 +1283,7 @@ export function moveEntry(root: string, from: string, to: string, beforeRename?:
     // asked before it moves: once it has, something else may move or delete it
     const wasDir = statSync(fromAbs).isDirectory()
     const moved = entryAt(fromAbs)
+    const noteMove = movingDefinition(fromAbs, toAbs)
     renameInVault(root, from, to, places, beforeRename)
     // Ink that a file gone earlier left at the new name must not become this one's: where it cannot go to
     // the trash, the move is put back, unless something else has the file by now.
@@ -1295,6 +1296,7 @@ export function moveEntry(root: string, from: string, to: string, beforeRename?:
         }
         console.error(`[files] the ink left at ${to} could not go to the trash`, e)
     }
+    noteMove()
     // Image-markup sidecars follow their file (and restores carry them back — see
     // carrySidecars). Co-located .draw sidecars inside a moved directory moved with it already.
     carrySidecars(root, from, to, wasDir, places, beforeRename)

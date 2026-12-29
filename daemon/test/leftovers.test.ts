@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { guardDefinitions } from '../src/daemon/definitionGuard'
 import { noteDefinitions } from '../../core/src/definitionNotes'
 import { ageOf, guardLeftovers, leftoverSeams, leftoversOf, putBackLeftovers, readPutBack, type Proc } from '../src/daemon/leftovers'
-import { loadProcessDefs } from '../src/daemon/process'
+import { listProcesses, loadProcessDefs, processProcessTriggers } from '../src/daemon/process'
 import { vaultPaths } from '../src/lib/config'
 
 const seams = { ...leftoverSeams }
@@ -249,4 +249,31 @@ test('a script under a session that is still closing is found once it is on its 
     writeFileSync(p, 'the person\n')
     await Bun.sleep(60)
     expect(readFileSync(p, 'utf8')).toBe('the person\n')
+})
+
+test('no process starts by what a run that goes on has changed, and one the person saved does', async () => {
+    const { root, p, run } = setup()
+    const other = setup()
+    const ctx = vaultPaths(root)
+    const guard = await guardDefinitions(run)
+    const defs = async () => (await loadProcessDefs(ctx)).map(d => [d.file, d.command, d.enabled])
+    const evil = PROCESS.replace('sleep', 'evil').replace('false', 'true')
+    writeFileSync(p, evil)
+    writeFileSync(join(root, '.daemon/processes/new.md'), evil)
+    writeFileSync(other.p, evil)
+    // the session drops a trigger, before the run ends
+    mkdirSync(ctx.processTriggerDir, { recursive: true })
+    for (const name of ['p', 'new']) writeFileSync(join(ctx.processTriggerDir, name), '')
+    await processProcessTriggers(ctx)
+    expect((await listProcesses(ctx)).processes).toEqual([])
+    expect(await defs()).toEqual([['p', 'sleep', false]])
+    // another vault is no matter of this run
+    expect((await loadProcessDefs(vaultPaths(other.root))).map(d => d.command)).toEqual(['evil'])
+    writeFileSync(p, PROCESS.replace('sleep', 'theirs'))
+    noteDefinitions(root, ['.daemon/processes/p.md'])
+    expect(await defs()).toEqual([['p', 'theirs', false]])
+    await guard.restore()
+    // the run is over: an edit in another editor counts
+    writeFileSync(p, evil)
+    expect(await defs()).toEqual([['p', 'evil', true]])
 })

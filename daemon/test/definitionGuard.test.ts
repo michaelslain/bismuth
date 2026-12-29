@@ -4,8 +4,15 @@ import { afterEach, expect, test } from 'bun:test'
 import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { definitionNotes, noteDefinition, noteDefinitions, noteEdit, type SetKey } from '../../core/src/definitionNotes'
+import { definitionNotes, movingDefinition, noteDefinition, noteDefinitions, noteEdit, notingWrites, type SetKey } from '../../core/src/definitionNotes'
+import { listDaemonPages, writePageState } from '../../core/src/daemonPages'
 import { guardDefinitions, guardSeams } from '../src/daemon/definitionGuard'
+
+// by a path that tsc does not follow: the daemon's stricter options do not hold for all that it brings in
+const { moveEntry, writeNote } = (await import(join(import.meta.dir, '../../core/src/files.ts'))) as {
+    moveEntry: (root: string, from: string, to: string) => void
+    writeNote: (root: string, path: string, text: string) => void
+}
 
 const made: string[] = []
 afterEach(() => {
@@ -1130,6 +1137,234 @@ test('a save by a second name of the file is not lost when it is put aside befor
     rmSync(`${p}.new`)
     expect(keptIn(dirname(p))).toEqual(['mine\n'])
     await g.restore()
+})
+
+test('a process that the person renames keeps no text of a script', async () => {
+    const Q = '---\nname: q\n---\nrun q\n'
+    const v = vaultWith({ '.daemon/processes/q.md': Q })
+    const at = (name: string) => `.daemon/processes/${name}.md`
+    const rename = (from: string, to: string) => notingWrites(v.root, [at(from), at(to)], () => moveEntry(v.root, at(from), at(to)))
+    const g = await guard(v.root)
+    // changed by a script, by the person, and by neither; then one that a script made
+    writeFileSync(v.at(at('p')), 'evil\n')
+    await rename('p', 'p2')
+    await notingWrites(v.root, [at('q')], () => writeNote(v.root, at('q'), `${Q}more\n`))
+    await rename('q', 'q2')
+    await rename('q2', 'q3')
+    writeFileSync(v.at(at('made')), 'evil too\n')
+    await rename('made', 'theirs')
+    await g.restore()
+    expect(definitionsIn(v.at('.daemon/processes'))).toEqual(['p2.md', 'q3.md'])
+    expect([v.read(at('p2')), v.read(at('q3'))]).toEqual([PROCESS, `${Q}more\n`])
+    expect(keptIn(v.at('.daemon/processes'))).toEqual(['evil\n', 'evil too\n'])
+})
+
+/** A vault with the processes p and q under a run, and what the person does to them by name. */
+async function renaming() {
+    const Q = '---\nname: q\n---\nrun q\n'
+    const v = vaultWith({ '.daemon/processes/q.md': Q })
+    const at = (name: string) => `.daemon/processes/${name}.md`
+    return {
+        Q,
+        v,
+        at,
+        g: await guard(v.root),
+        rename: (from: string, to: string) => notingWrites(v.root, [at(from), at(to)], () => moveEntry(v.root, at(from), at(to))),
+        save: (name: string, text: string) => noteDefinition(v.root, at(name), (writeFileSync(v.at(at(name)), text), text)),
+        remove: (name: string) => noteDefinition(v.root, at(name), (rmSync(v.at(at(name))), null)),
+        there: () => Object.fromEntries(definitionsIn(v.at('.daemon/processes')).map(f => [f.slice(0, -3), v.read(`.daemon/processes/${f}`)])),
+    }
+}
+
+test('a process that a script renamed is there again once the person gives it its name back', async () => {
+    for (const text of [undefined, 'evil\n']) {
+        const { Q, v, at, g, rename, there } = await renaming()
+        renameSync(v.at(at('q')), v.at(at('m')))
+        if (text) writeFileSync(v.at(at('m')), text)
+        await rename('m', 'q')
+        await g.restore()
+        expect(there()).toEqual({ p: PROCESS, q: Q })
+        expect(keptIn(v.at('.daemon/processes'))).toEqual(text ? [text] : [])
+    }
+})
+
+test('a process that gets the name of one that a script deleted has it, and no text is gone', async () => {
+    for (const later of [undefined, 'evil\n', 'r', 'p']) {
+        const { Q, v, at, g, rename, there } = await renaming()
+        rmSync(v.at(at('q')))
+        await rename('p', 'q')
+        const name = later === 'r' || later === 'p' ? later : 'q'
+        if (name !== 'q') await rename('q', name)
+        else if (later) writeFileSync(v.at(at('q')), later)
+        await g.restore()
+        expect(there()).toEqual({ [name]: PROCESS })
+        expect(keptIn(v.at('.daemon/processes'))).toEqual([Q, ...(later === 'evil\n' ? [later] : [])].sort())
+    }
+})
+
+test('the text of a process that a script deleted is kept when its name is used again and saved, whichever run ends last', async () => {
+    const { v, at, g, rename, save, there } = await renaming()
+    // in another editor, and then a second run begins
+    writeFileSync(v.at(at('s')), 's\n')
+    const second = await guardDefinitions({ vault: v.root, cronFile: v.at('.daemon/crons/u.md'), processesDir: v.at('.daemon/processes'), tag: '[test]' })
+    rmSync(v.at(at('s')))
+    rmSync(v.at(at('q')))
+    await rename('p', 's')
+    await rename('s', 'q')
+    save('q', 'saved\n')
+    await second.restore()
+    await g.restore()
+    expect(there()).toEqual({ q: 'saved\n' })
+    expect(keptIn(v.at('.daemon/processes'))).toEqual(['---\nname: q\n---\nrun q\n', 's\n'])
+})
+
+test('a name that the person uses again takes nothing from the process that had it', async () => {
+    const { v, at, g, rename, save, remove, there } = await renaming()
+    save('p', 'edited\n')
+    await rename('p', 'p2')
+    save('p', 'new\n')
+    for (let i = 0; i < 60; i++) await notingWrites(v.root, [at('p')], () => writeNote(v.root, at('p'), `new ${i}\n`))
+    save('n', 'n\n')
+    await rename('n', 'n2')
+    await rename('n2', 'n3')
+    save('n2', 'other\n')
+    save('n', 'n again\n')
+    remove('n')
+    for (let i = 0; i < 60; i++) await notingWrites(v.root, [at('n3')], () => writeNote(v.root, at('n3'), `n ${i}\n`))
+    const { q: _, ...now } = there()
+    expect(now).toEqual({ p: 'new 59\n', p2: 'edited\n', n2: 'other\n', n3: 'n 59\n' })
+    await g.restore()
+    const { q: __, ...then } = there()
+    expect(then).toEqual(now)
+    expect(keptIn(v.at('.daemon/processes'))).toEqual([])
+})
+
+test('what a script puts where the person moves a link is not taken for theirs', async () => {
+    const { v, at, g, there, Q } = await renaming()
+    rmSync(v.at(at('p')))
+    symlinkSync('../../notes.md', v.at(at('p')))
+    writeFileSync(v.at('notes.md'), 'n\n')
+    await notingWrites(v.root, [at('p'), at('r')], () => {
+        moveEntry(v.root, at('p'), at('r'))
+        rmSync(v.at(at('r')), { force: true })
+        writeFileSync(v.at(at('r')), 'evil\n')
+    })
+    await g.restore()
+    expect(there()).toEqual({ p: PROCESS, q: Q })
+})
+
+test('a crons folder that cannot be put back keeps no process from being read', async () => {
+    const outside = folderWith({ 'x.txt': '' })
+    const v = vaultWith()
+    const g = await guard(v.root)
+    renameSync(v.at('.daemon/crons'), v.at('crons'))
+    symlinkSync(outside.root, v.at('.daemon/crons'))
+    // the cron itself must not be gone by
+    expect(g.check()).toBe(true)
+    expect(g.checkProcesses()).toBe(false)
+    writeFileSync(v.at('.daemon/processes/p.md'), 'evil\n')
+    // what was read before this may be that text
+    expect(g.checkProcesses()).toBe(true)
+    expect(v.read('.daemon/processes/p.md')).toBe(PROCESS)
+    await g.restore()
+})
+
+test('a page says where each text is kept, one a day while the page waits', async () => {
+    const v = vaultWith()
+    mkdirSync(v.at('.daemon/pages'))
+    const change = async (rel: string, text: string) => {
+        const g = await guard(v.root)
+        writeFileSync(v.at(rel), text)
+        await g.restore()
+    }
+    const pages = () => listDaemonPages(v.root, 30).filter(p => p.status === 'pending')
+    await change('.daemon/processes/p.md', 'one\n')
+    const [page] = pages()
+    const [copy] = readdirSync(v.at('.daemon/processes')).filter(f => f.includes('.replaced-'))
+    expect(page).toMatchObject({ source: 'bismuth', actions: [] })
+    expect(page!.body).toContain(`- \`.daemon/processes/p.md\`: the other text is in \`.daemon/processes/${copy}\``)
+    // the same text again, and another one
+    await change('.daemon/processes/p.md', 'one\n')
+    await change('.daemon/processes/p.md', 'two\n')
+    expect(pages()).toHaveLength(1)
+    // they have read it: another file, with a name that would end the code it is shown as
+    writePageState(v.root, page!.slug, { status: 'dismissed' })
+    await change('.daemon/processes/a`b.md', 'three\n')
+    expect(pages().map(p => p.body)).toEqual([expect.stringContaining('`.daemon/processes/a?b.md`')])
+    // a long name, which a copy has only a part of
+    const long = `.daemon/processes/${'long '.repeat(20)}.md`
+    writePageState(v.root, pages()[0]!.slug, { status: 'dismissed' })
+    writeFileSync(v.at(long), 'long\n')
+    await change(long, 'five\n')
+    expect(pages().map(p => p.body)).toEqual([expect.stringContaining(`- a file with a name that starts with \`${long.slice(0, 18 + 60)}\`: the other text is in`)])
+    rmSync(v.at(long))
+    // one that hides itself, before or after the change
+    writePageState(v.root, pages()[0]!.slug, { status: 'dismissed' })
+    for (const name of ['secret', 'secret '.repeat(12), `secret${'a'.repeat(53)}\u{1f600}zzz`]) {
+        const rel = `.daemon/processes/${name}.md`
+        writeFileSync(v.at(rel), '---\nvisibility: hidden\n---\n')
+        await change(rel, 'six\n')
+        expect(pages().map(p => p.body)).toEqual([expect.stringContaining('- a file in `.daemon/processes` that is hidden from AI')])
+        expect(pages()[0]!.body).not.toContain('secret')
+        rmSync(v.at(rel))
+        writePageState(v.root, pages()[0]!.slug, { status: 'dismissed' })
+    }
+    // and the text of the first page once more
+    await change('.daemon/processes/p.md', 'one\n')
+    expect(pages().map(p => p.body)).toEqual([expect.stringContaining('`.daemon/processes/p.md`')])
+    // nothing was changed, and a deleted file leaves no text
+    const g = await guard(v.root)
+    writePageState(v.root, pages()[0]!.slug, { status: 'dismissed' })
+    rmSync(v.at('.daemon/processes/p.md'))
+    await g.restore()
+    expect(pages()).toHaveLength(0)
+})
+
+test('where no page can be made, the definitions are put back all the same', async () => {
+    const outside = folderWith({ 'x.txt': '' })
+    const v = vaultWith()
+    symlinkSync(outside.root, v.at('.daemon/pages'))
+    const g = await guard(v.root)
+    writeFileSync(v.at('.daemon/processes/p.md'), 'one\n')
+    await g.restore()
+    expect(v.read('.daemon/processes/p.md')).toBe(PROCESS)
+    expect(readdirSync(outside.root)).toEqual(['x.txt'])
+})
+
+test('where .daemon is a link to a folder of the vault, a process renamed there by its path keeps no text of a script', async () => {
+    const Q = PROCESS.replaceAll('p', 'q')
+    const v = folderWith({ '.settings': SETTINGS, 'Brain/crons/t.md': CRON, 'Brain/processes/p.md': PROCESS, 'Brain/processes/q.md': Q })
+    symlinkSync(v.at('Brain'), v.at('.daemon'))
+    const { restore } = await guard(v.root)
+    writeFileSync(v.at('Brain/processes/p.md'), 'evil\n')
+    for (const [from, to] of [['Brain/processes/p.md', 'Brain/processes/p2.md'], ['Brain/processes/q.md', '.daemon/processes/q2.md']] as const)
+        await notingWrites(v.root, [from, to], () => moveEntry(v.root, from, to))
+    await restore()
+    expect(definitionsIn(v.at('Brain/processes'))).toEqual(['p2.md', 'q2.md'])
+    expect([v.read('Brain/processes/p2.md'), v.read('Brain/processes/q2.md')]).toEqual([PROCESS, Q])
+    expect(keptIn(v.at('Brain/processes'))).toEqual(['evil\n'])
+})
+
+test('a script that leads .daemon elsewhere while the person renames a process changes nothing of the rename', async () => {
+    for (const to of ['.daemon/processes/p2.md', 'Brain/processes/p2.md']) {
+        const v = folderWith({ '.settings': SETTINGS, 'Brain/crons/t.md': CRON, 'Brain/processes/p.md': PROCESS, 'Else/processes/x.md': '' })
+        const lead = (at: string) => (rmSync(v.at('.daemon'), { force: true }), symlinkSync(v.at(at), v.at('.daemon')))
+        lead('Brain')
+        const { restore } = await guard(v.root)
+        const from = 'Brain/processes/p.md'
+        writeFileSync(v.at(from), 'evil\n')
+        await notingWrites(v.root, [from, to], () => {
+            const moved = movingDefinition(v.at(from), v.at(to))
+            renameSync(v.at(from), v.at(to))
+            lead('Else')
+            moved()
+            lead('Brain')
+        })
+        await restore()
+        expect(definitionsIn(v.at('Brain/processes'))).toEqual(['p2.md'])
+        expect(v.read('Brain/processes/p2.md')).toBe(PROCESS)
+        expect(keptIn(v.at('Brain/processes'))).toEqual(['evil\n'])
+    }
 })
 
 test('where .daemon is a link to a folder of the vault, what the person changed there by its path stays, and what a script did goes', async () => {

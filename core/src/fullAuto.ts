@@ -3,6 +3,7 @@
 // ask goes by it, so that one switch turns every question off. An agent can change `.settings` with its own file tools, so the
 // setting counts only once the person has turned it on in Bismuth, which is noted on this computer (outsideWriteStore.ts) and
 // not in the vault. It never shows a hidden note: what is off-limits is refused, not asked about.
+import { lstatSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { readPlainSync } from '@bismuth/memory'
 import { parse } from 'yaml'
@@ -31,13 +32,44 @@ function settingsText(vault: string): string | null {
     }
 }
 
+/** An editor or a sync that saves the settings can take the file away for a moment. */
+const MOMENT_MS = 3_000
+
+/** When the settings of a vault were first seen missing. */
+const missingSince = new Map<string, number>()
+
+/** Whether `vault` is there and has had no settings for more than a moment: the time of a folder is that of the last file to
+ *  come or go. Before that, it is looked at again by itself. One on a drive that is away has them, as far as anybody knows. */
+function hasNoSettings(vault: string): boolean {
+    try {
+        if (lstatSync(join(vault, SETTINGS_FILE), { throwIfNoEntry: false }) !== undefined || readdirSync(vault).length === 0) {
+            missingSince.delete(vault)
+            return false
+        }
+        const now = Date.now()
+        const since = missingSince.get(vault)
+        if (Math.min(since ?? now, statSync(vault).mtimeMs) < now - MOMENT_MS) {
+            missingSince.delete(vault)
+            return true
+        }
+        if (since === undefined) {
+            missingSince.set(vault, now)
+            setTimeout(() => fullAutoOf(vault), MOMENT_MS + 100).unref?.()
+        }
+        return false
+    } catch {
+        return false
+    }
+}
+
 /** `on`: agents ask nothing. `unconfirmed`: the setting is on, but the person did not turn it on in Bismuth. */
 export function fullAutoOf(vault: string): 'on' | 'off' | 'unconfirmed' {
     const isOn = isFullAutoIn(settingsText(vault))
     const isNoted = hasFullAuto(vault)
+    if (isOn !== undefined) missingSince.delete(vault)
     if (isOn) return isNoted ? 'on' : 'unconfirmed'
-    // turned off in another editor or by an agent: an agent must not turn it on again by itself
-    if (isNoted && isOn === false) note(vault, false)
+    // turned off in another editor or by an agent, or deleted with the file: an agent must not turn it on again by itself
+    if (isNoted && (isOn === false || hasNoSettings(vault))) note(vault, false)
     return 'off'
 }
 

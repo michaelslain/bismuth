@@ -138,6 +138,43 @@ test('a setting that is saved with others stays noted when one of those cannot b
     }
 })
 
+test('a move is noted before the links to the file have followed, and says where a process came from', async () => {
+    const [vault, top] = [vaultWith('one'), tempDir('notes-')]
+    const [to, from] = ['.daemon/processes/q.md', '.daemon/crons/c.md']
+    const [moved, copied] = ['.daemon/processes/r.md', '.daemon/processes/s.md']
+    const notes = () => Object.fromEntries(definitionNotes(vault, 0, top).map(n => [n.path, n.changes.map(({ id: _, at: __, ...c }) => c)]))
+    await notingWrites(vault, [PATH], () => writeNote(vault, PATH, 'two'), { top })
+    await notingWrites(
+        vault,
+        [PATH, to],
+        async () => {
+            moveEntry(vault, PATH, to)
+            // the run can end here
+            expect(notes()).toEqual({
+                [PATH]: [{ text: 'two', from: [textHash('one')] }, { text: null, isMovedAway: true }],
+                [to]: [{ text: 'two', from: [textHash('two'), 'none'], movedFrom: PATH }],
+            })
+            writeFileSync(join(vault, to), 'evil')
+        },
+        { top },
+    )
+    expect(notes()[to]).toHaveLength(1)
+    const [gone, came] = [PATH, to].map(p => definitionNotes(vault, 0, top).find(n => n.path === p)!.changes.at(-1)!.at)
+    expect(came).toBeLessThan(gone!)
+    // from anywhere but the processes it is a new one
+    writeFileSync(join(vault, from), 'cron')
+    await notingWrites(vault, [from, moved], () => moveEntry(vault, from, moved), { top })
+    await notingWrites(vault, ['n.md', copied], () => moveEntry(vault, 'n.md', copied), { top })
+    expect([notes()[moved], notes()[copied]]).toEqual([[{ text: 'cron', from: ['none'] }], [{ text: 'n', from: ['none'] }]])
+    // one that fails moves nothing
+    writeFileSync(join(vault, PATH), 'again')
+    await expect(notingWrites(vault, [PATH, to], () => moveEntry(vault, PATH, to), { top })).rejects.toThrow()
+    expect(notes()[to]).toHaveLength(1)
+    // many changes later it still says so
+    for (let i = 0; i < 60; i++) await notingWrites(vault, [to], () => writeNote(vault, to, `text ${i}`), { top })
+    expect(notes()[to]![0]).toMatchObject({ movedFrom: PATH })
+})
+
 test.skipIf(process.platform === 'win32')('a definition saved by the path of the folder that .daemon leads to is noted by its own', async () => {
     const [vault, top] = [makeVault({ 'Brain/crons/c.md': 'one', 'Brain/processes/p.md': 'one', 'Brain/n.md': 'n', 'Other/crons/c.md': 'x' }), tempDir('notes-')]
     symlinkSync('Brain', join(vault, '.daemon'))

@@ -7,12 +7,13 @@ import { chmodSync, closeSync, constants, fstatSync, linkSync, lstatSync, mkdirS
 import { basename, dirname, join, relative } from 'node:path'
 import { renameWithRetrySync } from '../../../core/src/atomicWrite.ts'
 import { beginUserWrite } from '../../../core/src/daemonRuns/userWrites.ts'
-import { definitionNotes, textHash, type SetKey } from '../../../core/src/definitionNotes.ts'
+import { definitionNotes, textHash, type DefinitionChange, type SetKey } from '../../../core/src/definitionNotes.ts'
 import { deleteFrontmatterKey, setFrontmatterKey } from '../../../core/src/frontmatter.ts'
 import { enabledLine, withEnabled } from '../../../core/src/seededCronSwitch.ts'
 import { leadsToProtected } from '../../../core/src/strayLink.ts'
 import { leadsTo, normalizeForCompare } from '../../../core/src/visibility.ts'
-import { putBackLeftovers } from './leftovers.ts'
+import { tellKept } from './keptNotice.ts'
+import { guardProcesses, putBackLeftovers } from './leftovers.ts'
 import { interruptedRuns, rememberHeld, type Remembered } from './heldDefinitions.ts'
 
 /** What was at a path: `link` is what it held when it was a link, `real` where it led. */
@@ -23,7 +24,8 @@ type Place = { path: string; kind: 'none' | 'link' | 'folder' | 'file'; link?: s
 type Definition = Place & { text?: string; mode?: number; targetIn?: number }
 
 /** `definitions`, by file name, is absent when the folder could not be listed or is a link that {@link isAstray}. */
-type Processes = { folder: Place; definitions?: Record<string, Definition>; taken?: string[] }
+/** `displaced`: what was found under a name that the person gave to another definition. */
+type Processes = { folder: Place; definitions?: Record<string, Definition>; taken?: string[]; displaced?: Definition[] }
 
 type Run = { vault: string; cronFile: string; processesDir: string; tag: string }
 
@@ -63,6 +65,8 @@ export type DefinitionGuard = {
     /** Puts back what is not as the run found it, and goes on guarding. Returns whether there was anything. Never throws,
      *  and waits for nothing. */
     check: () => boolean
+    /** {@link check}, and whether a process file was, or still is, not as it should be. */
+    checkProcesses: () => boolean
     /** The same as `restore`, but goes on guarding by what the run found. */
     putRight: (beforeChange?: () => Promise<void>) => Promise<void>
     /** Never throws: what cannot be put back is logged. `beforeChange` is awaited once, ahead of the changes, when
@@ -412,35 +416,53 @@ function takeSaved(runs: Held[], machineDir?: string): void {
     const sinces = new Map<Processes, number>()
     for (const run of runs)
         for (const [processes, at] of [[run.first, firstSinceOf(run)], [run.processes, sinceOf(run)]] as const) sinces.set(processes, Math.min(at, sinces.get(processes) ?? Infinity))
-    for (const { path: rel, changes } of definitionNotes(vault, since, machineDir)) {
-        const path = join(vault, rel)
-        /** What `was` is with those of the changes that came after `from`; undefined for none at all. */
-        const changed = (was: Definition | undefined, folder: Place, from: number, found: { taken?: string[] }): Definition | undefined => {
-            const at = { path, real: join(folder.real, basename(path)) }
-            // each once: a later change can have changed the same setting again
-            const left = changes.filter(c => c.at >= from && !found.taken?.includes(c.id))
-            found.taken = [...(found.taken ?? []), ...left.map(c => c.id)]
-            return left.reduce((now, c) => {
-                if (c.from === undefined || c.from.includes(textHash(now?.text))) return withText(now, c.text, at)
-                // made of a text that a script had changed: the person may not have seen that
-                return now?.text === undefined || !c.keys ? now : { ...now, text: c.keys.reduce(withKey, now.text) }
-            }, was)
-        }
-        for (const run of runs) {
-            if (path !== run.cronFile) continue
-            const cron = changed(run.cron, run.crons, sinceOf(run), run) ?? run.cron
-            if (cron !== run.cron && cron.kind !== 'none') run.isCronUnknown = false
-            run.cron = cron
-        }
-        if (dirname(path) !== processesDir) continue
-        for (const [found, from] of sinces) {
-            const { folder, definitions } = found
-            if (!definitions) continue
-            const now = changed(definitions[basename(path)], folder, from, found)
-            if (now === undefined || now.kind === 'none') delete definitions[basename(path)]
-            else definitions[basename(path)] = now
+    const made = definitionNotes(vault, since, machineDir)
+        .flatMap(({ path, changes }) => changes.map(change => ({ path: join(vault, path), change })))
+        .sort((a, b) => a.change.at - b.change.at)
+    /** Those that came after `from`, each once: a later change can have changed the same setting again. */
+    const newTo = (found: { taken?: string[] }, from: number, isIts: (path: string) => boolean) => {
+        const left = made.filter(({ path, change }) => isIts(path) && change.at >= from && !found.taken?.includes(change.id))
+        found.taken = [...(found.taken ?? []), ...left.map(l => l.change.id)]
+        return left
+    }
+    for (const run of runs) {
+        const at = { path: run.cronFile, real: join(run.crons.real, basename(run.cronFile)) }
+        const cron = newTo(run, sinceOf(run), p => p === run.cronFile).reduce((now: Definition, { change }) => changed(now, change, at) ?? now, run.cron)
+        if (cron !== run.cron && cron.kind !== 'none') run.isCronUnknown = false
+        run.cron = cron
+    }
+    for (const [found, from] of sinces) {
+        const { folder, definitions } = found
+        if (!definitions) continue
+        // in the order they were made, over all files: one that was renamed is made of what the other name held
+        for (const { path, change } of newTo(found, from, p => dirname(p) === processesDir)) {
+            const name = basename(path)
+            const at = { path, real: join(folder.real, name) }
+            const was = change.movedFrom === undefined ? undefined : definitions[basename(change.movedFrom)]
+            // a script made what got this name, or gave it another one before: this one is as it was
+            if (change.movedFrom !== undefined && was?.text === undefined) continue
+            const there = definitions[name]
+            // the name was free, so a script had taken that one away: its text is kept beside the one that has the name now
+            if (was && there?.text !== undefined) found.displaced = [...(found.displaced ?? []), there]
+            const now = was ? renamed(was, change, at) : changed(there, change, at)
+            if (now === undefined || now.kind === 'none') delete definitions[name]
+            else definitions[name] = now
         }
     }
+}
+
+type At = { path: string; real: string }
+
+/** What `now` is with the person's `change`; undefined for none at all. */
+function changed(now: Definition | undefined, { text, from, keys }: DefinitionChange, at: At): Definition | undefined {
+    if (from === undefined || from.includes(textHash(now?.text))) return withText(now, text, at)
+    // made of a text that a script had changed: the person may not have seen that
+    return now?.text === undefined || !keys ? now : { ...now, text: keys.reduce(withKey, now.text) }
+}
+
+/** What has the new name after the person's rename of `was`. What a script had written there does not come along. */
+function renamed(was: Definition, { text, from }: DefinitionChange, at: At): Definition {
+    return { ...at, kind: 'file', mode: was.mode, text: text !== null && from?.includes(textHash(was.text)) ? text : was.text }
 }
 
 /** `text`, of {@link textOf}, with `key` of its settings set to `value`, or taken away with undefined; as it is where its
@@ -501,11 +523,13 @@ export async function guardDefinitions(run: GuardedRun): Promise<DefinitionGuard
         if (held.processes.definitions === undefined) console.warn(`${run.tag} the definitions in ${run.processesDir} are not guarded: it cannot be listed, or is a link to an empty folder or to another place of the vault`)
         const others = [...(underWay.get(run.processesDir) ?? [])]
         underWay.set(run.processesDir, new Set([...others, held]))
-        const { restore, putRight, check } = holding(held, others, { chmod: run.chmod, machineDir: run.machineDir, remembered: remember(held, run.machineDir) })
-        return { restore, putRight, check }
+        const { restore, putRight, check, checkProcesses } = holding(held, others, { chmod: run.chmod, machineDir: run.machineDir, remembered: remember(held, run.machineDir) })
+        // what the run changed is nothing to start a process by while it goes on, either
+        const free = guardProcesses(run.vault, checkProcesses)
+        return { restore: before => restore(before).finally(free), putRight, check, checkProcesses }
     } catch (e) {
         console.error(`${run.tag} its definition and the process definitions are not guarded: ${message(e)}`)
-        return { restore: async () => {}, putRight: async () => {}, check: () => false }
+        return { restore: async () => {}, putRight: async () => {}, check: () => false, checkProcesses: () => false }
     }
 }
 
@@ -635,6 +659,10 @@ function holding(held: Held, others: Held[], { chmod = chmodSync, machineDir, re
 
     const isAsFound = () => {
         if (!theirs.has(cronFile) && !isCronAsFound()) return false
+        return areProcessesAsFound()
+    }
+
+    const areProcessesAsFound = () => {
         const { folder } = folderFound()
         if (isTheirFolder(folder)) return true
         if (!isSamePlace(folder, placeOf(processesDir))) return false
@@ -783,7 +811,7 @@ function holding(held: Held, others: Held[], { chmod = chmodSync, machineDir, re
     /** Those of `runs` whose text is nowhere. A copy can be beside the folder, where it could be in none. */
     const lostOf = (runs: Processes[]): Definition[] => {
         const texts = new Set([...textsIn(processesDir), ...textsIn(dirname(processesDir))])
-        return runs.flatMap(r => Object.values(r.definitions ?? {})).filter(d => d.text !== undefined && !texts.has(d.text))
+        return runs.flatMap(r => [...Object.values(r.definitions ?? {}), ...(r.displaced ?? [])]).filter(d => d.text !== undefined && !texts.has(d.text))
     }
 
     /** Whether one of `runs`, which are kept for longer, found the very same processes. */
@@ -822,12 +850,14 @@ function holding(held: Held, others: Held[], { chmod = chmodSync, machineDir, re
         console.error(`${tag} Guard: the definitions were not put back: ${message(e)}`)
     }
 
-    /** Notes the copies kept since `before` as no write of the run's: putting the run back must not take them away. */
+    /** Notes the copies kept since `before` as no write of the run's: putting the run back must not take them away. Tells
+     *  the person of them. */
     const noteCopies = (before: string[]) => {
         try {
             const now = asides()
             const kept = [...now.filter(p => !before.includes(p)), ...before.filter(p => !now.includes(p))]
             if (kept.length > 0) beginUserWrite(vault, kept.map(p => relative(vault, p)))?.()
+            tellKept(vault, now.filter(p => !before.includes(p)))
         } catch (e) {
             console.error(`${tag} Guard: what it kept may be listed as changed by the run: ${message(e)}`)
         }
@@ -836,6 +866,7 @@ function holding(held: Held, others: Held[], { chmod = chmodSync, machineDir, re
     const finish = (before: string[]) => {
         const over = overBefore.get(processesDir) ?? []
         if (!isLate && isLastRun()) attempt(processesDir, () => keepLost([found, first, ...over.map(o => o.held.processes)]))
+        else if (isLate) attempt(processesDir, () => keepLost([found, first].map(({ folder, displaced }) => ({ folder, displaced }))))
         noteCopies(before)
         const end = { isRight, isCronRight, isLost: tryLook(hasLost, true) }
         const left = underWay.get(processesDir)
@@ -847,7 +878,7 @@ function holding(held: Held, others: Held[], { chmod = chmodSync, machineDir, re
         }
         if (!left?.size || !isRight) return ended?.(end)
         // short runs beside a long one do not pile up
-        if (isFoundBy([...left, ...over.map(o => o.held)])) return ended?.({ ...end, isLost: tryLook(isCronLost, true) })
+        if (!found.displaced && isFoundBy([...left, ...over.map(o => o.held)])) return ended?.({ ...end, isLost: tryLook(isCronLost, true) })
         remembered?.goesOn()
         overBefore.set(processesDir, [...over, { held, remembered }])
     }
@@ -908,5 +939,13 @@ function holding(held: Held, others: Held[], { chmod = chmodSync, machineDir, re
         return true
     }
 
-    return { restore, restoreNow, putRight: before => putRight(before), check }
+    /** What cannot be put back of the cron alone keeps no process from being gone by. */
+    const checkProcesses = () => {
+        takeSavedNow()
+        const wasRight = tryLook(areProcessesAsFound, false)
+        check()
+        return !wasRight || !tryLook(areProcessesAsFound, false)
+    }
+
+    return { restore, restoreNow, putRight: before => putRight(before), check, checkProcesses }
 }

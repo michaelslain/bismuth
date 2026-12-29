@@ -7,6 +7,7 @@ import { sendMessage, composeBackendRefusalNote } from './session'
 import { beginRun, runFields } from './runHooks'
 import { guardDefinitions, restoreInterrupted } from './definitionGuard'
 import { guardLeftovers, putBackLeftovers, readPutBack } from './leftovers'
+import { watchSession } from './sessionWatch'
 import { dropOldCopies } from './oldCopies'
 import { parseJsonObj } from '../../../core/src/daemonState.ts'
 import { fullAutoOf } from '../../../core/src/fullAuto.ts'
@@ -53,6 +54,7 @@ export const cronSeams = {
     awakeTimeout: startAwakeTimeout,
     processRunning: hasMatchingProcesses,
     guardLeftovers,
+    watchSession,
     waitPollMs: 5000,
 }
 
@@ -1378,6 +1380,7 @@ async function startJob(
     const ownCronFile = join(ctx.cronsDir, `${job.file}.md`)
     const guarded = { vault: ctx.root, cronFile: ownCronFile, processesDir: ctx.processesDir, tag }
     const guard = await guardDefinitions(guarded)
+    const watch = cronSeams.watchSession(ctx.root)
     // The recorder sees what the guard puts back as a tool call of the run's own, so it cancels the
     // edits it undoes and the files it restored are not listed. Opened lazily: a run that touched
     // no definition pays for no snapshot.
@@ -1391,7 +1394,7 @@ async function startJob(
     }
     const restoreGuards = async () => {
         await guard.putRight(beforeGuardChange)
-        await cronSeams.guardLeftovers(guarded, startedAt, guard, beforeGuardChange)
+        await cronSeams.guardLeftovers(guarded, startedAt, guard, beforeGuardChange, watch)
         if (guardOpen) await run.recorder?.toolFinished('guard')
     }
     // The end of the run, once, on every path: the guards put things back first, then the record is

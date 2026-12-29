@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { existsSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { bismuthHome } from '../src/bismuthHome'
 import { outsideWritesFile } from '../src/outsideWriteStore'
@@ -14,7 +14,7 @@ const OFF = 'agents:\n  fullAuto: false\n'
 afterEach(() => rmSync(outsideWritesFile(), { force: true }))
 
 function withSettings(text: string) {
-    const vault = makeVault({ '.settings': text })
+    const vault = makeVault({ '.settings': text, 'n.md': 'n' })
     const write = (to: string) => writeFileSync(join(vault, '.settings'), to)
     const save = (to: string) => {
         const before = existsSync(join(vault, '.settings')) ? readFileSync(join(vault, '.settings'), 'utf8') : undefined
@@ -54,17 +54,41 @@ describe('whose hand turned it on', () => {
         expect(fullAutoOf(vault)).toBe('on')
     })
 
-    test('once seen off, by whatever hand, it takes the person again, and a file that is gone for a moment is not off', () => {
+    test('once seen off, by whatever hand, or gone with the file, it takes the person again', async () => {
         const { vault, write, save } = withSettings(OFF)
         save(ON)
         unlinkSync(join(vault, '.settings'))
+        // an editor may be saving it
         expect(fullAutoOf(vault)).toBe('off')
         write(ON)
+        expect(fullAutoOf(vault)).toBe('on')
+        unlinkSync(join(vault, '.settings'))
+        // asked once, right away, and nobody asks again
+        expect(fullAutoOf(vault)).toBe('off')
+        await Bun.sleep(3_300)
+        write(ON)
+        expect(fullAutoOf(vault)).toBe('unconfirmed')
+        save(OFF)
+        save(ON)
         expect(fullAutoOf(vault)).toBe('on')
         write(OFF)
         expect(fullAutoOf(vault)).toBe('off')
         write(ON)
         expect(fullAutoOf(vault)).toBe('unconfirmed')
+    })
+
+    test('a vault whose drive is away keeps the yes', () => {
+        const { vault, save } = withSettings(OFF)
+        save(ON)
+        const away = `${vault}-away`
+        renameSync(vault, away)
+        expect(fullAutoOf(vault)).toBe('off')
+        // the empty folder that waits for a drive
+        mkdirSync(vault)
+        expect(fullAutoOf(vault)).toBe('off')
+        rmSync(vault, { recursive: true })
+        renameSync(away, vault)
+        expect(fullAutoOf(vault)).toBe('on')
     })
 
     test('a save over a file nobody could read, or a change of another setting, does not count', () => {

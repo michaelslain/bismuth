@@ -135,6 +135,10 @@ Only the buttons count, for a no as much as a yes: a reply in your own words, he
 
 A page titled `Allow an agent to turn on a background process?`, or to add, turn off or delete one, comes from Bismuth itself too. It shows the process, its settings with the command it runs, and the command of the agent. **allow once** runs that command again, and **don't allow** does not. A yes counts only while the process reads as the page shows it. Only the buttons count here too. [Background processes](crons-and-processes.md#when-an-agent-changes-a-background-process) has the rest. [`agents.fullAuto`](../settings/reference.md#agents) stops both kinds of question.
 
+## When a change to a cron or process file was set aside
+
+A page titled `A change to a cron or process file was set aside` comes from Bismuth itself. While a cron ran, a cron or process file changed outside Bismuth, and the daemon [took the change out](crons-and-processes.md#what-a-cron-session-cannot-change). The page names each file and the copy beside it that keeps the other text. A file whose own `visibility` hides it is not named. If the text you want is the kept one, copy it to the name of the file. If all is as it should be, there is nothing to do. While the page waits, a change later that day is kept in the same way and gets no page of its own.
+
 ## Answer a page in your own words
 
 A pending page's reply box takes your answer in your own words. Type what you want, as you would say it: "yes, but tell Jane Q3 is fine", "no", "make it shorter first". Enter (the `ui-confirm` binding) or the send button sends it, and Shift+Enter starts a new line. Your reply joins the thread as the newest message, the conversation so far with each reply marked `by email` when it came by mail, and the status line shows `reading your reply…` while the daemon reads it. Then one of these happens:

@@ -1,6 +1,7 @@
 // A cron, an approved page and a pressed button are runs: each logs started/finished carrying its
 // run and the files it changed. The real recorder over scratch git vaults; the session is a fake
 // `send` that does what the SDK's hooks would (the real session needs the Agent SDK).
+import { listDaemonPages } from '../../core/src/daemonPages'
 import { test, expect, beforeEach, afterEach } from 'bun:test'
 import {
     existsSync,
@@ -221,7 +222,11 @@ test('the own-file and processes restore still works, and what it reverted is no
     expect(kept.map(f => [f.split('.replaced-')[0], readFileSync(join(ctx.processesDir, f), 'utf-8')])).toEqual([['new.md', 'created\n'], ['p.md', 'also rewritten\n']])
     const keptCron = readdirSync(ctx.cronsDir).filter(f => f.startsWith('t.md.replaced-'))
     expect(keptCron.map(f => readFileSync(join(ctx.cronsDir, f), 'utf-8'))).toEqual(['rewritten by the session\n'])
-    expect(r!.others.map(f => f.path).sort()).toEqual([`.daemon/crons/${keptCron[0]}`, ...kept.map(f => `.daemon/processes/${f}`)])
+    // nor is the page that says where they are
+    const pages = listDaemonPages(ctx.root, 30)
+    expect(pages.map(p => p.title)).toEqual(['A change to a cron or process file was set aside'])
+    for (const f of [`crons/${keptCron[0]}`, ...kept.map(f => `processes/${f}`)]) expect(pages[0]!.body).toContain(`is in \`.daemon/${f}\``)
+    expect(r!.others.map(f => f.path).sort()).toEqual([`.daemon/crons/${keptCron[0]}`, pages[0]!.path, ...kept.map(f => `.daemon/processes/${f}`)])
     expect(fin.files).toBe(1)
 })
 

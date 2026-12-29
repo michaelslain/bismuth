@@ -235,7 +235,7 @@ test('a new process whose name has a space at its end is made once it is allowed
 test('what the person writes, moves and deletes by command is noted for a run that goes on', async () => {
     const { vault, person, daemon } = vaultWith()
     const notes = () => Object.fromEntries(definitionNotes(vault, 0).map(n => [n.path.slice(18), n.changes]))
-    const texts = () => Object.fromEntries(Object.entries(notes()).map(([f, [c]]) => [f, c?.text]))
+    const texts = () => Object.fromEntries(Object.entries(notes()).map(([f, changes]) => [f, changes.at(-1)?.text]))
     expect((await person('write', '.daemon/processes/new.md', '--content', MIRROR)).code).toBe(0)
     expect((await person('move', '.daemon/processes/new.md', '.daemon/processes/moved.md')).code).toBe(0)
     expect((await person('delete', '.daemon/processes/mirror.md')).code).toBe(0)

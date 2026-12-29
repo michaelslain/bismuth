@@ -89,6 +89,24 @@ test('an edited, an added and a deleted definition are put back at the next star
     expect(v.read('processes/p.md')).toBe('the person\n')
 })
 
+test('the text of a process that a script deleted is kept beside the one that the person gave its name', () => {
+    const v = setup()
+    writeFileSync(v.at('processes/q.md'), 'q\n')
+    const core = (name: string) => JSON.stringify(join(import.meta.dir, '../../core/src', name))
+    const [p, q] = ['.daemon/processes/p.md', '.daemon/processes/q.md']
+    dies(v, [
+        `const { notingWrites } = await import(${core('definitionNotes.ts')})
+        const { moveEntry } = await import(${core('files.ts')})
+        fs.rmSync(at('processes/q.md'))
+        await notingWrites(${JSON.stringify(v.vault)}, ['${p}', '${q}'], () => moveEntry(${JSON.stringify(v.vault)}, '${p}', '${q}'), { top: ${JSON.stringify(v.top)} })`,
+    ])
+    starts(v)
+    expect(definitionsIn(v)).toEqual(['q.md'])
+    expect(v.read('processes/q.md')).toBe(PROCESS)
+    expect(copiesIn(v, 'processes')).toEqual(['q\n'])
+    expect(kept(v)).toEqual([])
+})
+
 test('a run that ended leaves nothing for the next start', () => {
     const v = setup()
     dies(v, [`${EDITS}\nawait guards[0].restore()\nfs.writeFileSync(at('processes/p.md'), 'the person\\n')`])
