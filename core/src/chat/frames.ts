@@ -70,6 +70,8 @@ export type ProcessAsk = {
 export type ChatFrame =
     /** A fresh manifest from each `system`/`init` (emitted every turn; the manifest self-updates). */
     | { type: 'manifest'; manifest: ChatManifest }
+    /** The MCP servers' statuses alone, sent as one that was `pending` in a manifest settles. */
+    | { type: 'mcp-status'; mcpServers: ChatManifest['mcpServers'] }
     /** A past USER turn, emitted ONLY when replaying history (live user messages come from the client,
      *  not the wire). The frontend renders it as a user bubble — same as a freshly-sent user item.
      *  `images` carries any persisted image attachments as data: URLs so an image(-only) turn

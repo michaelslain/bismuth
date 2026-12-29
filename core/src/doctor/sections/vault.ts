@@ -4,12 +4,13 @@
 // re-implements a migration, it only decides whether one is pending.
 import {
     existsSync,
+    lstatSync,
     readdirSync,
-    rmSync,
+    rmdirSync,
     statSync,
     unlinkSync,
 } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { isLink, lostSettingsLink, readPlainSync } from '@bismuth/memory'
 import { baseFormatOf, readBaseConfigRaw } from '../../bases/baseFile'
 import { writeChecked } from '../../checkedWrite'
@@ -325,23 +326,59 @@ function filesUnder(dir: string): Array<{ path: string; size: number }> {
     return out
 }
 
+/** The whole of an ink sidecar with no strokes, as Bismuth wrote it. Compared as text: a parse would
+ *  accept a file that names `strokes` twice and keep only the last. */
+const EMPTY_INK = '{"v":1,"kind":"ink","strokes":[]}'
+
+/** Whether an ink sidecar holds nothing: a plain file with no bytes, or an ink document with no
+ *  strokes. Anything else counts as data, since the repair deletes what this calls empty. */
+function holdsNothing(path: string): boolean {
+    try {
+        const info = lstatSync(path)
+        if (!info.isFile()) return false
+        if (info.size === 0) return true
+        // never read something large to learn it is not an empty document
+        if (!path.endsWith('.ink') || info.size > 2 * EMPTY_INK.length) return false
+        return readPlainSync(path).trim() === EMPTY_INK
+    } catch {
+        return false
+    }
+}
+
+/** The files under `.ink`, Finder's own `.DS_Store` aside, and those of them that hold something. */
+function inkFiles(dir: string) {
+    const files = filesUnder(dir).filter(f => basename(f.path) !== '.DS_Store')
+    return { files, full: files.filter(f => !holdsNothing(f.path)) }
+}
+
+/** Deletes the empty sidecars one by one and then their folders, never the tree at once: a drawing
+ *  saved meanwhile stays, and the folder that holds it refuses to go. */
+function removeEmptyInk(dir: string): void {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name)
+        if (e.isDirectory()) removeEmptyInk(p)
+        else if (e.name === '.DS_Store' || holdsNothing(p)) unlinkSync(p)
+    }
+    rmdirSync(dir)
+}
+
 function checkInkDir(vault: string): Finding[] {
     const dir = join(vault, '.ink')
     if (!existsSync(dir)) return []
-    let files: Array<{ path: string; size: number }>
+    let found: ReturnType<typeof inkFiles>
     try {
-        files = filesUnder(dir)
+        found = inkFiles(dir)
     } catch {
         return []
     }
-    const nonEmpty = files.filter(f => f.size > 0)
-    if (nonEmpty.length > 0)
+    const { files, full } = found
+    if (full.length > 0)
         return [
             {
                 id: 'vault.ink-dir',
                 severity: 'info',
                 title: '.ink/ is a retired folder that still holds data',
-                detail: `${nonEmpty.length} of ${files.length} sidecar files are not empty, so it is left alone — ink now lives in fenced blocks inside notes`,
+                detail: `${full.length} of ${files.length} sidecar files are not empty, so it is left alone — ink now lives in fenced blocks inside notes`,
             },
         ]
     return [
@@ -358,10 +395,12 @@ function checkInkDir(vault: string): Finding[] {
                     guarded(() => {
                         // Re-verify at apply time: only ever delete a folder that is still all empty.
                         if (!existsSync(dir)) return []
-                        if (filesUnder(dir).some(f => f.size > 0))
+                        if (inkFiles(dir).full.length > 0)
                             return ['.ink now holds data, left in place']
                         checkOutsideWrite(dir, { replaces: true })
-                        rmSync(dir, { recursive: true, force: true })
+                        // a linked `.ink` loses the link alone: what it leads to is not ours to delete
+                        if (lstatSync(dir).isSymbolicLink()) unlinkSync(dir)
+                        else removeEmptyInk(dir)
                         return []
                     }),
             },

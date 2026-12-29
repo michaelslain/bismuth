@@ -280,6 +280,41 @@ describe('vaultSection', () => {
         expect(find(await run(vault), 'vault.ink-dir')).toBeUndefined()
     })
 
+    test('ink documents with no strokes and a .DS_Store are not data', async () => {
+        const vault = vaultWith({
+            '.ink/a.ink': '',
+            '.ink/sub/b.ink': '{"v":1,"kind":"ink","strokes":[]}',
+            '.ink/.DS_Store': 'Bud1',
+        })
+        const f = find(await run(vault), 'vault.ink-dir')!
+        expect(f.title).toContain('empty')
+        expect(f.detail).toStartWith('2 empty files')
+        await f.repair!.apply()
+        expect(existsSync(join(vault, '.ink'))).toBe(false)
+    })
+
+    test('a drawing, or anything that is not an empty ink document, keeps the folder', async () => {
+        for (const [name, text] of [
+            ['a.ink', '{"v":1,"kind":"ink","strokes":[{"c":"#000","pts":[1,2]}]}'],
+            ['a.ink', '{"v":1,"kind":"ink","strokes":[],"extra":1}'],
+            ['a.ink', '{"strokes":[]}'],
+            ['a.ink', '{"v":1,"kind":"ink","strokes":[1],"strokes":[]}'],
+            ['a.ink', 'not json'],
+            ['a.txt', '{"v":1,"kind":"ink","strokes":[]}'],
+        ] as const) {
+            const vault = vaultWith({ [`.ink/${name}`]: text, '.ink/.DS_Store': 'x' })
+            const f = find(await run(vault), 'vault.ink-dir')!
+            expect(f.repair, text).toBeUndefined()
+            expect(f.detail).toStartWith('1 of 1 sidecar')
+        }
+    })
+
+    test('a linked sidecar is data', async () => {
+        const vault = vaultWith({ 'empty.txt': '', '.ink/.DS_Store': 'x' })
+        symlinkSync(join(vault, 'empty.txt'), join(vault, '.ink', 'a.ink'))
+        expect(find(await run(vault), 'vault.ink-dir')!.repair).toBeUndefined()
+    })
+
     test('non-empty .ink content: info and no repair', async () => {
         const vault = vaultWith({ '.ink/a.ink': '', '.ink/b.ink': '{"strokes":[1]}' })
         const f = find(await run(vault), 'vault.ink-dir')!

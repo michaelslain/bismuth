@@ -313,6 +313,7 @@ import { editorOfNote, insertTextAtCoords, insertIntoFocusedEditor } from './edi
 import { noteDropAt } from './editor/noteDrop'
 import { putNote } from './editor/noteMenu'
 import { ContextMenu, type MenuItem, type QuickAction } from './ui/ContextMenu'
+import { revealFile } from './ui/openNote'
 import { withPaneItems } from './paneMenuExtras'
 import { isTauri } from './platform'
 import { plural } from './plural'
@@ -1632,6 +1633,7 @@ export default function App() {
         try {
             const { path } = await api.dailyNote(id)
             openFile(path)
+            revealFile(path)
         } catch (e) {
             pushFailureToast(`Daily note failed: ${(e as Error).message}`, e)
         }

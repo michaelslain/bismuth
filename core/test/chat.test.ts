@@ -472,6 +472,12 @@ describe('visibilityRefusalMessage (never names a restricted note, only counts t
 // The SDK's full command list carries each skill's description + argument-hint; the per-turn init
 // message carries names only, so chat.ts keeps this projection and attaches it to every manifest.
 describe('commandMetaFrom', () => {
+    test('drops the /mcp argument hint: none of those arguments work here', () => {
+        const meta = commandMetaFrom([{ name: 'mcp', argumentHint: '[reconnect|enable|disable]' }])
+        expect(meta.names).toEqual(['mcp'])
+        expect(meta.hints).toEqual({})
+    })
+
     test('keys descriptions and argument hints by command name, in list order', () => {
         expect(
             commandMetaFrom([

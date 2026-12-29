@@ -1046,16 +1046,49 @@ export function FileTree(props: {
         setOpen(prev => new Set(prev).add(path))
         setSelected(new Set([path]))
         setAnchor(path)
-        requestAnimationFrame(() =>
-            rows()
-                .find(el => el.dataset.ftPath === path)
-                ?.scrollIntoView({ block: 'nearest' }),
-        )
+        scrollToRow(path)
     }
     window.addEventListener('bismuth-reveal-folder', onRevealFolder)
     onCleanup(() =>
         window.removeEventListener('bismuth-reveal-folder', onRevealFolder),
     )
+
+    // A file to show (ui/openNote's revealFile, e.g. a daily note): open its folders now, and
+    // scroll to the row once the tree holds it, which for a file just made is after a refetch.
+    const [revealing, setRevealing] = createSignal<string | null>(null)
+    const onRevealFile = (ev: Event) => {
+        const path = (ev as CustomEvent<string>).detail
+        revealAncestors(path)
+        setRevealing(path)
+    }
+    window.addEventListener('bismuth-reveal-file', onRevealFile)
+    onCleanup(() =>
+        window.removeEventListener('bismuth-reveal-file', onRevealFile),
+    )
+    createEffect(() => {
+        const path = revealing()
+        if (!path || !findNode(path)) return
+        setRevealing(null)
+        scrollToRow(path)
+    })
+
+    /** Scroll to a row once the folders above it have slid open: until then it is clipped inside
+     *  a box still growing from nothing, and there is nowhere to scroll to. */
+    function scrollToRow(path: string) {
+        // two frames: a folder (ui/Collapsible) starts to open on the frame after it is told to
+        requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+                const sliding = (rootEl?.getAnimations({ subtree: true }) ?? []).filter(
+                    a => a instanceof CSSTransition,
+                )
+                void Promise.allSettled(sliding.map(a => a.finished)).then(() =>
+                    rows()
+                        .find(el => el.dataset.ftPath === path)
+                        ?.scrollIntoView({ block: 'nearest' }),
+                )
+            }),
+        )
+    }
 
     function revealAncestors(path: string) {
         const segs = path.split('/').slice(0, -1)

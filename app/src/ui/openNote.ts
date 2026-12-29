@@ -13,3 +13,9 @@ export function revealFolder(path: string): void {
         new CustomEvent('bismuth-reveal-folder', { detail: path.replace(/\/+$/, '') }),
     )
 }
+
+/** Ask the sidebar's file tree to expand down to a file and scroll to its row. A hidden sidebar
+ *  stays hidden. */
+export function revealFile(path: string): void {
+    window.dispatchEvent(new CustomEvent('bismuth-reveal-file', { detail: path }))
+}

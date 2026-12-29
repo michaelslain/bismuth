@@ -15,6 +15,14 @@ describe('mcpWarning', () => {
         expect(isMcpConnected('pending')).toBe(false)
     })
 
+    it('does not count a server still connecting', () => {
+        const list = [
+            { name: 'slow', status: 'pending' },
+            { name: 'broken', status: 'failed' },
+        ]
+        expect(downMcpServers(list, []).map(s => s.name)).toEqual(['broken'])
+    })
+
     it('lists servers that are not connected, minus muted ones', () => {
         expect(downMcpServers(servers, []).map(s => s.name)).toEqual(['railway', 'linear'])
         expect(downMcpServers(servers, ['railway']).map(s => s.name)).toEqual(['linear'])

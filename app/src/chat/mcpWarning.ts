@@ -1,8 +1,8 @@
 // app/src/chat/mcpWarning.ts — which MCP servers the chat header's `N mcp servers down` warning
 // is about, and when it shows. Pure: no framework imports, so it is unit-tested directly.
 //
-// A server is DOWN when the session's manifest reports it with a status that is not a connected
-// one. Two lists silence the warning, both by server name:
+// A server is DOWN when the session's manifest reports it with a status that is neither a connected
+// one nor `pending` (still connecting; core sends the outcome as it settles). Two lists silence the warning, both by server name:
 //   - `muted`  — `chat.mutedMcpServers` in `.settings`, written by the panel's `never show again`;
 //   - `hidden` — the panel's `hide`, kept for the window's life only.
 // A muted server never counts. A hidden one still counts, but on its own never raises the
@@ -15,12 +15,14 @@ export function isMcpConnected(status: string): boolean {
     return /connect|ready|ok/i.test(status)
 }
 
-/** Servers not connected and not muted, in manifest order. */
+/** Servers neither connected, connecting nor muted, in manifest order. */
 export function downMcpServers(
     servers: readonly McpServerState[],
     muted: readonly string[],
 ): McpServerState[] {
-    return servers.filter(s => !isMcpConnected(s.status) && !muted.includes(s.name))
+    return servers.filter(
+        s => !isMcpConnected(s.status) && s.status !== 'pending' && !muted.includes(s.name),
+    )
 }
 
 /** Whether the warning shows: some down server is not hidden. */

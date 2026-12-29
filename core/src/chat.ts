@@ -818,6 +818,47 @@ function emitManifest(session: ChatSession, manifest: ChatManifest): void {
         : manifest
     session.lastManifest = full
     emit(session, { type: 'manifest', manifest: full })
+    if (full.mcpServers.some(m => m.status === 'pending')) void watchPendingMcp(session)
+}
+
+/** The waits between reads while a server is still connecting; the last one repeats. */
+const MCP_PENDING_DELAYS_MS = [500, 1000, 2000, 5000]
+/** Long past any connect timeout: the CLI has settled a server as connected or failed by then. */
+const MCP_PENDING_GIVE_UP_MS = 10 * 60_000
+
+/**
+ * A manifest can name a server as `pending`, and nothing tells us when it settles (the next `init`
+ * comes with the next turn). Read the status until none is pending, sending each change as an
+ * `mcp-status` frame. Not a `manifest` frame: the client reconciles the mode and model on those,
+ * and the ones kept here can be older than the session's. Reads `session.q` each time, so a
+ * respawn is followed.
+ */
+async function watchPendingMcp(session: ChatSession): Promise<void> {
+    if (session.watchingMcp) return
+    session.watchingMcp = true
+    const started = Date.now()
+    try {
+        for (let i = 0; Date.now() - started < MCP_PENDING_GIVE_UP_MS; i++) {
+            const ms = MCP_PENDING_DELAYS_MS[Math.min(i, MCP_PENDING_DELAYS_MS.length - 1)]!
+            await new Promise<void>(done => setTimeout(done, ms).unref())
+            if (sessions.get(session.id) !== session) return
+            const q = session.q
+            const servers = await q.mcpServerStatus().catch(() => null)
+            const last = session.lastManifest
+            if (!servers || !last || q !== session.q) continue
+            const mcpServers = servers.map(m => ({ name: m.name, status: m.status }))
+            if (JSON.stringify(mcpServers) !== JSON.stringify(last.mcpServers)) {
+                const manifest = { ...last, mcpServers }
+                session.lastManifest = manifest
+                // a reloaded window reads its header from the kept manifest
+                session.header?.set('manifest', { type: 'manifest', manifest })
+                emit(session, { type: 'mcp-status', mcpServers })
+            }
+            if (!mcpServers.some(m => m.status === 'pending')) return
+        }
+    } finally {
+        session.watchingMcp = false
+    }
 }
 
 /** Fetch the session's conversation summary once and emit it as a `title` frame. Latches ONLY on

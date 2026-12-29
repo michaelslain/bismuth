@@ -388,7 +388,8 @@ export function commandMetaFrom(
         const detail = unescapeEntities(c.description ?? '').trim()
         const hint = unescapeEntities(c.argumentHint ?? '').trim()
         if (detail) meta.details[c.name] = detail
-        if (hint) meta.hints[c.name] = hint
+        // "/mcp" is answered here (isMcpCommand) and none of the CLI's arguments for it work headless.
+        if (hint && c.name !== 'mcp') meta.hints[c.name] = hint
     }
     return meta
 }

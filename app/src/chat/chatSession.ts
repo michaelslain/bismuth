@@ -926,6 +926,9 @@ export function createChatSession(
                 }
                 break
             }
+            case 'mcp-status':
+                setManifest(m => m && { ...m, mcpServers: frame.mcpServers })
+                break
             case 'retry':
                 setRetryNote(retryLabel(frame))
                 break

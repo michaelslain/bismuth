@@ -51,7 +51,7 @@ Use `command` or `commands`, not both. If both are present and `commands` is non
 
 ## Daily-note commands
 
-Each entry in [`dailyNotes`](reference.md#dailynotes) registers a command `daily-note:<id>`. It appears in the palette as `Create Daily Note: <label>` and opens today's note of that type, creating it from the entry's template the first time.
+Each entry in [`dailyNotes`](reference.md#dailynotes) registers a command `daily-note:<id>`. It appears in the palette as `Create Daily Note: <label>` and opens today's note of that type, creating it from the entry's template the first time. The file tree expands to the note's folder, so its row shows.
 Put the id in a button's `command` to get a button for it. Autocomplete offers the ids of your configured daily notes.
 
 ## The create menu

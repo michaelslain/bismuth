@@ -346,6 +346,7 @@ export function applyChatFrame(
         // Listed explicitly (never a bare `default`) so the exhaustiveness guard below stays live.
         // Each drives session/header state ChatView owns — see the SCOPE note in this file's header.
         case 'manifest': // → header model / permission mode / effort, and set_* pushes back down the socket
+        case 'mcp-status': // → header mcp warning
         case 'done': // → streaming flag + queued-turn dispatch
         case 'models': // → header model picker
         case 'auth': // → header auth pill (opencode credentials)

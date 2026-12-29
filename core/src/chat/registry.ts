@@ -197,6 +197,8 @@ export interface ChatSession {
     log: ChatFrame[]
     /** Unanswered permission/question frames (sessionSink.ts). */
     prompts?: Map<string, ChatFrame>
+    /** The kept header frames (sessionSink.ts), which a reloaded window opens from. */
+    header?: Map<ChatFrame['type'], ChatFrame>
     /** Once-per-session latches: the supported-models list is static per login (fetched EAGERLY on
      *  spawn, so the picker is usable before the first turn — see emitSupportedModels); the title
      *  latches only when a NON-EMPTY summary exists (a brand-new session has none on turn 1, so the
@@ -215,6 +217,8 @@ export interface ChatSession {
     /** The last manifest sent, so a late command list (or a `commands_changed`) re-sends it with the
      *  new descriptions and hints instead of waiting for the next turn. */
     lastManifest?: ChatManifest
+    /** True while chat.ts reads the status of an MCP server that is still connecting. */
+    watchingMcp?: boolean
     /** The vault's 3rd-brain dir when the daemon is enabled — a finished chat's conversation is
      *  captured there as an auto note (like the relay SessionEnd hook does for terminals), so
      *  the dream cron consolidates in-app chats too. Undefined = daemon off = no capture. */
