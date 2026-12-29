@@ -801,6 +801,18 @@ Reads the in-process registry of Claude Code sessions and subagents running in t
 
 From an owner shell with the token attached, the snapshot includes each subagent's `lastMessage`. Without a token, and always for an agent, `lastMessage` is dropped and only bookkeeping fields remain (ids, types, timestamps, `cwd`, `backend`).
 
+## sample
+
+`sample` makes the [sample vault](../overview/getting-started.md#step-1-choose-your-vault) that the first-run intro offers: linked notes on the night sky with a board, a calendar, a marked-up PDF, flashcards and tasks, dated around today.
+
+| Command | Arguments | What it does | Server |
+|---|---|---|---|
+| `sample` | `<folder> [--theme <name>] [--pretty]` | Makes the vault in a folder that is empty or not there yet, and prints `{vault, result}`: `made`, or `kept` when the folder is a vault already. Fails when the folder holds other files. Refused to an agent. | no |
+
+```bash
+bismuth sample ~/sky --theme paper
+```
+
 ## search and replace
 
 Full-text search and vault-wide find-and-replace. Both share three booleans: `--regex`, `--case` (case-sensitive) and `--word` (whole word).

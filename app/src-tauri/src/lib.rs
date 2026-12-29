@@ -362,6 +362,7 @@ async fn choose_first_vault(
     theme: String,
     handoff: Option<String>,
     convert_from: Option<String>,
+    sample: Option<bool>,
 ) -> Result<bool, String> {
     use tauri_plugin_dialog::DialogExt;
     // The intro's choices for the first launch after this one (localStorage key → value). Written
@@ -384,12 +385,13 @@ async fn choose_first_vault(
         write_first_run(&app, &entries);
         return Ok(open_first_vault(&app, target, &theme));
     }
+    let sample = sample.unwrap_or(false);
     // Use a channel so we can await the async pick_folder callback without blocking the main thread
     // (blocking_pick_folder can be suppressed on macOS when called from a non-main thread).
     let (tx, rx) = std::sync::mpsc::channel();
     app.dialog()
         .file()
-        .set_title("Open or create your Bismuth vault")
+        .set_title(if sample { "Pick a folder for the sample vault" } else { "Open or create your Bismuth vault" })
         .pick_folder(move |fp| {
             let _ = tx.send(fp.and_then(|f| f.into_path().ok()));
         });
@@ -397,8 +399,89 @@ async fn choose_first_vault(
     let Some(path) = picked else {
         return Ok(false);
     };
+    let path = if sample { sample_vault_in(&path)? } else { path };
+    let vault = path.to_string_lossy().to_string();
+    if sample {
+        write_sample_vault(&app, &vault, &theme).await?;
+    }
     write_first_run(&app, &entries);
-    Ok(open_first_vault(&app, path.to_string_lossy().to_string(), &theme))
+    Ok(open_first_vault(&app, vault, &theme))
+}
+
+/// The folder the sample vault gets inside a picked folder that holds other files.
+const SAMPLE_VAULT: &str = "Bismuth sample vault";
+
+/// Where the sample vault goes for a picked folder: that folder when it is empty or is the sample vault from an
+/// earlier try, else a folder of its own inside it. Err for a folder of notes, which it would mix with.
+fn sample_vault_in(picked: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    if picked.file_name().is_some_and(|n| n == SAMPLE_VAULT) {
+        return Ok(picked.to_path_buf());
+    }
+    if SETTINGS_PATHS.iter().chain(&[".obsidian"]).any(|name| picked.join(name).exists()) {
+        return Err(format!("{} is a vault already. Pick another folder for the sample", picked.display()));
+    }
+    // what the system puts in a folder by itself (core/src/sampleVault/write.ts NOT_THEIRS)
+    let empty = std::fs::read_dir(picked)
+        .is_ok_and(|entries| entries.flatten().all(|e| e.file_name() == ".DS_Store" || e.file_name() == "desktop.ini"));
+    Ok(if empty { picked.to_path_buf() } else { picked.join(SAMPLE_VAULT) })
+}
+
+/// Have the bundled core make the sample vault (core/src/sampleVault/write.ts) and wait for it. A vault that is
+/// there already is kept as it is. Err: why it could not be made, in words the intro shows.
+async fn write_sample_vault(app: &tauri::AppHandle, vault: &str, theme: &str) -> Result<(), String> {
+    let core = app.shell().sidecar("bismuth-core").map_err(|e| e.to_string())?;
+    let done = core
+        .args(["--write-sample", vault, "--theme", theme])
+        .output()
+        .await
+        .map_err(|e| e.to_string())?;
+    if done.status.success() {
+        return Ok(());
+    }
+    Err(last_line(&done.stderr).unwrap_or_else(|| format!("could not make {vault}")))
+}
+
+/// The last line of a process's output that says anything.
+fn last_line(output: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(output);
+    text.lines().map(str::trim).filter(|l| !l.is_empty()).last().map(str::to_string)
+}
+
+#[cfg(test)]
+mod sample_tests {
+    use super::{last_line, sample_vault_in, SAMPLE_VAULT};
+
+    #[test]
+    fn the_sample_fills_an_empty_folder_and_gets_its_own_beside_other_files() {
+        let root = std::env::temp_dir().join(format!("bismuth-sample-in-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let folder = |name: &str, file: Option<&str>| {
+            let dir = root.join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            if let Some(file) = file {
+                std::fs::write(dir.join(file), "").unwrap();
+            }
+            dir
+        };
+        let empty = folder("empty", None);
+        assert_eq!(sample_vault_in(&empty), Ok(empty));
+        let finder = folder("finder", Some(".DS_Store"));
+        assert_eq!(sample_vault_in(&finder), Ok(finder));
+        let documents = folder("documents", Some("letter.txt"));
+        assert_eq!(sample_vault_in(&documents), Ok(documents.join(SAMPLE_VAULT)));
+        let again = folder(SAMPLE_VAULT, Some(".settings"));
+        assert_eq!(sample_vault_in(&again), Ok(again));
+        for file in [".settings", "settings.yaml", ".obsidian"] {
+            assert!(sample_vault_in(&folder(&format!("notes{file}"), Some(file))).unwrap_err().contains("is a vault already"));
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_reason_is_the_last_line_that_says_anything() {
+        assert_eq!(last_line(b"a warning\r\nthat folder is taken\r\n\n").as_deref(), Some("that folder is taken"));
+        assert_eq!(last_line(b" \n"), None);
+    }
 }
 
 /// The localStorage key the app reads an Obsidian conversion from (app/src/storageKeys.ts

@@ -7,7 +7,22 @@ import { bootDoctor } from '../doctor/routes'
 import { startOwnerWatchdog } from '../ownerWatch'
 import { takeOwnerTokenFromEnv } from '../ownerToken'
 import type { CoreConfig } from '../server'
+import { isBuiltinTheme } from '../theme/tokens'
+import { writeSampleVault } from '../sampleVault/write'
 import { cliArg } from './cliArg'
+
+/** `--write-sample <folder>`: the setup's sample vault, asked for by the desktop app before any vault is open. Makes
+ *  it and ends the process: 0 when it is there, else 1 with the reason as the last line on stderr. */
+async function writeSampleAndExit(folder: string): Promise<never> {
+    const theme = cliArg('theme') ?? ''
+    try {
+        await writeSampleVault(folder, { theme: isBuiltinTheme(theme) ? theme : undefined })
+        process.exit(0)
+    } catch (e) {
+        console.error((e as Error).message)
+        process.exit(1)
+    }
+}
 
 /** The standalone entry (`bun core/src/server.ts --vault ...`): boots one server and its owner/installer watchers. */
 export function runStandalone(
@@ -15,6 +30,8 @@ export function runStandalone(
 ): void {
     // First, before anything is spawned: the token must not reach a shell, agent or tool that core starts.
     const ownerToken = takeOwnerTokenFromEnv()
+    const sample = cliArg('write-sample')
+    if (sample) return void writeSampleAndExit(resolve(sample))
     const vault = cliArg('vault') ?? process.env.BISMUTH_VAULT
     const memory = cliArg('memory') ?? process.env.BISMUTH_MEMORY
     if (!vault || !memory) {

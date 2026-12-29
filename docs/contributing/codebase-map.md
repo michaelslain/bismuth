@@ -170,6 +170,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 | `core/src/schema/` | The settings schema, validation, coercion, completion suggestions | `settingsSchema.ts` |
 | `core/src/theme/` | Theme tokens, the design-token registry, custom themes, font families | `tokens.ts`, `designTokens.ts` |
 | `core/src/mods/` | Personal mods: the manifest format and protocol types, manifest validation, the store over `.mods/` and its fault record, the network proxy | `types.ts`, `modStore.ts` |
+| `core/src/sampleVault/` | The [sample vault](../overview/getting-started.md#step-1-choose-your-vault) of the first-run intro and `bismuth sample`: its notes and bases from the day's date, its marked-up PDF, and the write | `content.ts`, `write.ts` |
 | `core/src/srs/` | Flashcards: the FSRS scheduler, markdown card parser, row cards | `scheduler.ts` |
 | `core/src/drawing/` | The `.draw` document model, geometry, 2D rendering, export, ink codec | `model.ts` |
 | `core/src/gcal/` | Google Calendar sync: OAuth, client, mapping, sync loop | `sync.ts` |

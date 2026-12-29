@@ -6,17 +6,17 @@ In this tutorial, `Mod` means Cmd on macOS and Ctrl elsewhere. A vault is a plai
 
 ## Step 1: Choose your vault
 
-The first launch shows a short intro, then asks you to pick a folder. That folder becomes your vault.
+The first launch shows a short intro, then asks you to pick a folder. That folder becomes your vault. To look around in a finished one first, pick the sample vault.
 
 1. Page through the intro with the Right and Left arrow keys. Press Escape to jump to the last slide.
 2. On the theme slide, pick a palette. The choice is saved to the new vault and changeable later.
 3. On the power-ups slide, `cli + mcp` starts checked and `daemon` unchecked; check or clear either. Both can be set up later from the command palette. The slides after it depend on this choice: the Obsidian and chat slides show only with `cli + mcp` checked.
 4. On the privacy slide, `ask from find` starts on: a find with no match can ask your agent about the note. Every other switch starts off: no memory is added to agent prompts, no session is saved, and the daemon does nothing on its own. With `daemon` checked, the slide shows those switches under a slider from `private` to `full`; move it, or flip single switches, to let agents and the daemon do more. Without `daemon`, it shows only `ask from find`. The choices are written to the new vault's `.settings`, except dream, which turns the `dream` cron on on the daemon's crons page; each one can be changed later.
 5. On the Obsidian slide, keep **new vault** to start fresh, or pick **from obsidian** to bring an Obsidian vault and type or browse to it. The line under the field names the converted vault, a new folder beside the original called `<name>-bismuth`.
-6. On the last slide, click **enter your vault**, or **convert and open** when **from obsidian** is picked. Then there is no folder dialog: the app opens `<name>-bismuth`, and a chat tab converts the Obsidian vault into it through the Bismuth MCP. The original is never changed. With **from obsidian** picked and no vault set, **convert and open** stays disabled until you set one or switch back to **new vault**.
-7. With **new vault**, **enter your vault** opens the folder dialog. In it, pick an empty folder, create one, or choose an existing folder of markdown notes, and confirm.
+6. On the last slide, keep **your folder** and click **enter your vault**. To try a vault that is filled in, pick **sample vault** and click **open the sample vault**. Pick a folder for it in the dialog, and the app makes the vault there and opens it. An empty folder becomes the sample vault; in a folder that holds other files, it gets its own folder, `Bismuth sample vault`. A folder that is a vault already is refused. When **from obsidian** is picked, the slide has no choice and the button is **convert and open**. Then there is no folder dialog: the app opens `<name>-bismuth`, and a chat tab converts the Obsidian vault into it through the Bismuth MCP. The original is never changed. With **from obsidian** picked and no vault set, **convert and open** stays disabled until you set one or switch back to **new vault**.
+7. With **your folder**, **enter your vault** opens the folder dialog. In it, pick an empty folder, create one, or choose an existing folder of markdown notes, and confirm.
 
-The app relaunches into the vault and opens a graph tab. For an empty folder the graph is empty. The intro appears once per machine; later launches reopen your last vault.
+The app relaunches into the vault and opens a graph tab, or the sample vault's `Start here` page. For an empty folder the graph is empty. The intro appears once per machine; later launches reopen your last vault.
 
 ## Step 2: Create a note
 

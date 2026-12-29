@@ -54,6 +54,21 @@
   overflow-x: hidden;
 }
 
+/* The last slide's art: the wordmark with the choice of vault under it. */
+.begin-room {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  padding-bottom: var(--sp-4);
+}
+/* Its copy keeps the height the sample vault's three lines take, so the choice stays under the pointer when a
+   press on it swaps the text. */
+.begin-copy {
+  min-height: calc(7 * var(--row-h));
+}
+
 /* The morph: while the overlay flies, the slide body is laid out but invisible (the snapshot reads
    its layout, not its opacity); as the overlay's last chars land it fades in under it while the overlay blurs out. Only what changes per
    slide fades: the backdrop, art and text slots and the footer's readout (VaultIntro.tsx's

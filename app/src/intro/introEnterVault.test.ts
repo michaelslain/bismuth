@@ -145,6 +145,32 @@ describe('enterVault', () => {
         ])
     })
 
+    it('prod: the sample vault is asked for by name only, with the same hand-off', async () => {
+        const { calls, deps } = rig()
+        expect(await enterVault({ ...choice, sample: true }, deps)).toBe('opened')
+        const args = argsOf(calls)
+        expect(args.sample).toBe(true)
+        expect(args.theme).toBe('paper')
+        expect(handoffOf(args)[FIRST_RUN_AGENT_KEY]).toBe('free-agent')
+        const own = rig()
+        await enterVault({ ...choice, sample: false }, own.deps)
+        expect(argsOf(own.calls)).not.toHaveProperty('sample')
+    })
+
+    it('prod: a conversion wins over the sample vault', async () => {
+        const { calls, deps } = rig()
+        await enterVault({ ...choice, obsidianSource: '/v/Notes', sample: true }, deps)
+        expect(argsOf(calls).convertFrom).toBe('/v/Notes')
+        expect(argsOf(calls)).not.toHaveProperty('sample')
+    })
+
+    it('dev: the sample vault opens no picker and makes no folder', async () => {
+        const { calls, deps } = rig({ dev: true })
+        expect(await enterVault({ ...choice, sample: true }, deps)).toBe('opened')
+        expect(calls.invoke).toEqual([])
+        expect(calls.nav).toEqual(['/'])
+    })
+
     it('prod + picker dismissed: cancelled', async () => {
         const { deps } = rig({ ok: false })
         expect(await enterVault(choice, deps)).toBe('cancelled')

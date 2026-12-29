@@ -9,7 +9,7 @@
    table in ./introSlides; the pager arithmetic, key mapping, theme painting and the CTA's
    effects are the pure modules ./introPager, ./introKeys, ./introTheme and ./introEnterVault;
    everything it draws is a component (IntroWindow, IntroFooter, IntroGraph, IntroHero, IntroCopy,
-   ThemePicker, PowerUpList, SettingsSamples). Nothing here asks which slide is showing — a
+   FirstVaultChoice, ThemePicker, PowerUpList, SettingsSamples). Nothing here asks which slide is showing — a
    slide's table row says which pieces it wants.
 
    The graph slide draws a real 3D knowledge graph inside its art box (dummy unlabeled nodes, the
@@ -40,6 +40,7 @@ import {
 import { DEFAULT_THEME, type ThemeName } from '../themes'
 import { isTauri } from '../platform'
 import { pickFolder } from '../appWindow'
+import FirstVaultChoice from './FirstVaultChoice'
 import IntroCopy from './IntroCopy'
 import IntroGraph, { type IntroGraphStage } from './IntroGraph'
 import IntroFooter from './IntroFooter'
@@ -66,6 +67,7 @@ import {
     type EnterVaultResult,
 } from './introEnterVault'
 import { introKeyAction } from './introKeys'
+import { SAMPLE_BODY, type FirstVault } from './introSample'
 import { step, startIndex, type PagerMove } from './introPager'
 import {
     DEFAULT_POWERUPS,
@@ -116,6 +118,8 @@ export type VaultIntroProps = {
     /** Seeds the new vault / from obsidian choice (default: `from obsidian` when a source is
      *  seeded, else `new vault`). Lets a story show `from obsidian` with nothing picked. */
     initialVaultStart?: VaultStart
+    /** Seeds the last slide's choice (default: the person's own folder). */
+    initialFirstVault?: FirstVault
     /** Seeds the privacy switches (real first run: DEFAULT_PRIVACY, only ask from find on). */
     initialPrivacy?: PrivacyValues
     /** Whether a slide move runs the morph (default true). False cuts instantly (stories whose
@@ -222,6 +226,12 @@ const VaultIntro: Component<VaultIntroProps> = props => {
     // picker, which would read as a second, different pick.
     const sourceMissing = () =>
         convertSourceMissing(powerups(), vaultStart(), obsidianSource())
+    const [firstVault, setFirstVault] = createSignal<FirstVault>(
+        props.initialFirstVault ?? 'own',
+    )
+    // An Obsidian conversion already says which vault opens, so the last slide does not ask.
+    const asksFirstVault = () => !converting() && !sourceMissing()
+    const sample = () => asksFirstVault() && firstVault() === 'sample'
     const [theme, setTheme] = createSignal<ThemeName>(
         props.initialTheme ?? DEFAULT_THEME,
     )
@@ -263,6 +273,7 @@ const VaultIntro: Component<VaultIntroProps> = props => {
                     powerups: powerups(),
                     agent: agent(),
                     obsidianSource: convertSource(),
+                    sample: sample(),
                     privacy: privacy(),
                 },
                 setEnterError,
@@ -448,7 +459,7 @@ const VaultIntro: Component<VaultIntroProps> = props => {
                     <Show when={slide()} keyed>
                         {s => (
                             <>
-                                <Show when={s.hero}>
+                                <Show when={s.extra !== 'cta' && s.hero}>
                                     {hero => (
                                         <IntroHero
                                             hero={hero()}
@@ -459,6 +470,24 @@ const VaultIntro: Component<VaultIntroProps> = props => {
                                                     : undefined
                                             }
                                         />
+                                    )}
+                                </Show>
+                                <Show when={s.extra === 'cta' && s.hero}>
+                                    {hero => (
+                                        <div class={styles['begin-room']}>
+                                            <IntroHero hero={hero()} />
+                                            <Show when={asksFirstVault()}>
+                                                <FirstVaultChoice
+                                                    value={firstVault()}
+                                                    onChange={v => {
+                                                        // the vault being opened was named when the button was pressed
+                                                        if (busy()) return
+                                                        setFirstVault(v)
+                                                        setEnterError('')
+                                                    }}
+                                                />
+                                            </Show>
+                                        </div>
                                     )}
                                 </Show>
                                 <Show when={graphStage()}>
@@ -526,6 +555,7 @@ const VaultIntro: Component<VaultIntroProps> = props => {
                             <IntroCopy
                                 type={!arrived()}
                                 title={s.title}
+                                class={s.extra === 'cta' ? styles['begin-copy'] : undefined}
                                 body={
                                     s.extra !== 'cta'
                                         ? slideBody(s, noneFound())
@@ -533,7 +563,9 @@ const VaultIntro: Component<VaultIntroProps> = props => {
                                           ? 'Pick the Obsidian vault to convert on the obsidian slide, or switch it to new vault.'
                                           : enterError()
                                             ? `Couldn't open the vault: ${enterError()}`
-                                            : slideBody(s, noneFound())
+                                            : sample()
+                                              ? SAMPLE_BODY
+                                              : slideBody(s, noneFound())
                                 }
                             />
                         )}
@@ -546,6 +578,7 @@ const VaultIntro: Component<VaultIntroProps> = props => {
                         label={slide().label}
                         busy={busy()}
                         convert={converting() || sourceMissing()}
+                        sample={sample()}
                         blocked={sourceMissing()}
                         onPrev={() => move('prev')}
                         onNext={() => move('next')}

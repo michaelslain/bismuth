@@ -53,6 +53,7 @@ import * as links from './commands/links'
 import * as linkWrites from './commands/linkWrites'
 import * as render from './commands/render'
 import * as plot from './commands/plot'
+import * as sample from './commands/sample'
 
 /** Merge order is load-bearing: a later group's key overwrites an earlier one. */
 const GROUPS: { commands: CommandMap }[] = [
@@ -106,6 +107,7 @@ const GROUPS: { commands: CommandMap }[] = [
     linkWrites,
     render,
     plot,
+    sample,
 ]
 
 export const registry: CommandMap = Object.assign(

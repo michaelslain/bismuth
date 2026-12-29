@@ -16,6 +16,7 @@ import type { JSX } from 'solid-js'
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import VaultIntro from './VaultIntro'
+import type { EnterVaultChoice } from './introEnterVault'
 import { SLIDES } from './introSlides'
 import { applyLevel } from './introPrivacy'
 
@@ -198,6 +199,8 @@ export const BeginConvert: Story = {
         await expect(
             within(canvasElement).getByRole('button', { name: /convert and open/ }),
         ).toBeTruthy()
+        // the conversion says which vault opens, so the slide does not ask
+        await expect(within(canvasElement).queryByRole('button', { name: /sample vault/ })).toBeNull()
     },
 }
 
@@ -221,9 +224,32 @@ export const PowerUpsNoneSkips: Story = {
     },
 }
 
-/** Slide 12 — the hero wordmark over the copy; the footer's primary, `[enter your vault]`, is the
- *  slide's one call to action. */
+/** Slide 12 — the hero wordmark over the choice of vault and the copy; the footer's primary,
+ *  `[enter your vault]`, is the slide's one call to action. */
 export const Begin: Story = { args: { startAt: 'begin' } }
+
+/** The last slide with the sample vault picked: the copy says what is in it and that they pick its folder. */
+export const BeginSample: Story = {
+    args: { startAt: 'begin', initialFirstVault: 'sample' },
+}
+
+/** Picking the sample vault changes the copy and the button, and enters with it; a refusal shows its reason, and
+ *  the other choice clears it. */
+export const BeginSampleRefused: Story = {
+    args: {
+        startAt: 'begin',
+        onEnter: async (choice: EnterVaultChoice, onError: (message: string) => void) => {
+            onError(choice.sample ? '/Users/ada/Notes is a vault already. Pick another folder for the sample' : 'not the sample')
+            return 'failed'
+        },
+    },
+    play: async ({ canvasElement }) => {
+        const c = within(canvasElement)
+        await userEvent.click(c.getByRole('button', { name: /^\W*sample vault/ }))
+        await userEvent.click(await c.findByRole('button', { name: /open the sample vault/ }))
+        await waitFor(() => expect(canvasElement.textContent).toContain('is a vault already'))
+    },
+}
 
 /** Slide 2 with the paper theme picked: the selection ring and the whole window in the light palette. */
 export const ThemePaperPicked: Story = {
@@ -262,6 +288,10 @@ export const BeginBusy: Story = {
         )
         const cta = await canvas.findByRole('button', { name: /opening…/ })
         await expect((cta as HTMLButtonElement).disabled).toBe(true)
+        // the choice stays as it was when the button was pressed
+        const sample = canvas.getByRole('button', { name: /sample vault/ })
+        await userEvent.click(sample)
+        await expect(sample.getAttribute('aria-pressed')).toBe('false')
     },
 }
 

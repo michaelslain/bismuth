@@ -21,4 +21,10 @@ describe('nextLabel', () => {
         expect(nextLabel(6, 7, true, true)).toBe('opening…')
         expect(nextLabel(5, 7, false, true)).toBe('next')
     })
+    test('the sample vault names itself on the button; a conversion wins over it', () => {
+        expect(nextLabel(6, 7, false, false, true)).toBe('open the sample vault')
+        expect(nextLabel(6, 7, true, false, true)).toBe('opening…')
+        expect(nextLabel(6, 7, false, true, true)).toBe('convert and open')
+        expect(nextLabel(5, 7, false, false, true)).toBe('next')
+    })
 })

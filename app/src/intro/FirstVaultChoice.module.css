@@ -1,0 +1,6 @@
+/* FirstVaultChoice.module.css: the choice of vault, centred in the art box under the wordmark. */
+.root {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}

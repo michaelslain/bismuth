@@ -15,6 +15,8 @@ export type IntroFooterProps = {
     busy?: boolean
     /** Last slide only: an Obsidian vault is set to convert, so the enter action converts it. */
     convert?: boolean
+    /** Last slide only: the enter action opens the sample vault. */
+    sample?: boolean
     /** Last slide only: the enter action is waiting on a choice (an Obsidian vault to convert). */
     blocked?: boolean
     onPrev: () => void
@@ -48,6 +50,7 @@ const IntroFooter: Component<IntroFooterProps> = props => {
                         props.count,
                         !!props.busy,
                         !!props.convert,
+                        !!props.sample,
                     )}
                 </TextButton>
             </div>

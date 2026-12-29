@@ -69,6 +69,16 @@ export const LastConvert: Story = {
     },
 }
 
+/** The last slide with the sample vault picked. */
+export const LastSample: Story = {
+    args: { index: 6, label: 'open vault', sample: true },
+    play: async ({ canvasElement }) => {
+        await expect(
+            within(canvasElement).getByRole('button', { name: /open the sample vault/ }),
+        ).toBeEnabled()
+    },
+}
+
 /** `from obsidian` with no vault picked yet: the primary waits instead of opening a folder picker. */
 export const LastConvertBlocked: Story = {
     args: { index: 6, label: 'open vault', convert: true, blocked: true },

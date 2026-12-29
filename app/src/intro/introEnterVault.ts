@@ -1,6 +1,6 @@
 // app/src/intro/introEnterVault.ts
 // The intro's CTA, with every effect injected so each branch is testable: open the native folder
-// picker, write the vault with the chosen theme, relaunch into it. The Rust command does the work
+// picker (or make the sample vault), write the vault with the chosen theme, relaunch into it. The Rust command does the work
 // and app.restart().
 import type { ThemeName } from '../themes'
 import {
@@ -25,6 +25,8 @@ export type EnterVaultChoice = {
     /** The Obsidian vault picked on the obsidian slide; kept only when the cli + mcp power-up is
      *  on. Set, the CTA opens `<source>-bismuth` instead of the folder picker. */
     obsidianSource?: string
+    /** Open the sample vault, made in the folder they pick, instead of a vault of their own. A conversion wins over it. */
+    sample?: boolean
     /** The privacy slide's switches; the daemon's are handed over only when its power-up is on. */
     privacy?: PrivacyValues
 }
@@ -59,6 +61,8 @@ export type EnterVaultDeps = {
             handoff?: string
             /** The Obsidian vault to convert; Rust resolves it and opens `<source>-bismuth`. */
             convertFrom?: string
+            /** Rust makes the sample vault in the picked folder and opens it. */
+            sample?: true
         },
     ) => Promise<boolean>
     storage?: Pick<Storage, 'setItem' | 'removeItem'>
@@ -79,6 +83,7 @@ export async function enterVault(
     const { theme, powerups, agent } = choice
     const { dev, tauri, invoke, storage, navigate, log } = deps
     const job = convertJob(choice)
+    const sample = !job && !!choice.sample
     if (!tauri) {
         // Browser preview (?intro=1): no native picker / backend.
         log.info(
@@ -92,6 +97,11 @@ export async function enterVault(
     // so a conversion target would never be the vault that opens.
     if (dev) {
         if (job) log.info('[intro] dev build: the Obsidian conversion runs in release only.')
+        if (sample) {
+            log.info('[intro] dev build: the sample vault is made in release only.')
+            navigate('/')
+            return 'opened'
+        }
         return choose(invoke, { theme }, deps, navigate)
     }
     // The first launch after the relaunch reads these (firstRunHandoff.ts): the chosen agent and
@@ -129,6 +139,7 @@ export async function enterVault(
             theme,
             handoff: JSON.stringify(handoff),
             ...(job ? { convertFrom: job.source } : {}),
+            ...(sample ? { sample: true as const } : {}),
         },
         deps,
         navigate,
