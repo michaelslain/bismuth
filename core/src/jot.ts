@@ -20,6 +20,7 @@ import {
     safeFileName,
 } from './newNoteFile'
 import { checkOutsideWrite } from './outsideWrite'
+import type { WriteMarks } from './selfWriteMarks'
 import { loadAppConfig } from './settings'
 import { resolveTaskFilePath } from './taskCreate'
 import { agentDenyEntries, filterByPath } from './visibilityFilter'
@@ -83,7 +84,7 @@ function refuseEmpty(text: unknown): void {
  * does the name of a note anywhere else in the vault, whose links would open the jot instead. With `at`
  * the note carries it as `created`. An agent is refused a folder it cannot see.
  */
-export async function saveJotNote(root: string, folder: string, text: string, at?: Date): Promise<string> {
+export async function saveJotNote(root: string, folder: string, text: string, at?: Date, marks?: WriteMarks): Promise<string> {
     refuseEmpty(text)
     const inVault = cleanFolder(folder)
     await refuseHiddenFolder(root, inVault)
@@ -91,7 +92,7 @@ export async function saveJotNote(root: string, folder: string, text: string, at
     // Only notes the caller may see count: a number would tell an agent that a hidden one exists.
     const seen = filterByPath(await listMarkdown(root), await agentDenyEntries(root), rel => rel)
     const taken = new Set(seen.map(rel => nameKey(rel.slice(rel.lastIndexOf('/') + 1))))
-    return createNewNote(root, inVault, safeFileName(jotTitle(text)) || 'jot', jotNoteText(text, at), taken)
+    return createNewNote(root, inVault, safeFileName(jotTitle(text)) || 'jot', jotNoteText(text, at), taken, undefined, marks)
 }
 
 /** Append `text` as a bullet to `rel`, creating the note and its folders when missing. With `at` the

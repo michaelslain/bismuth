@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { ASSET_BASE, decideRequest, PAGE_POLICY, renderHtmlToPdf, renderPdfDeps } from '../../src/render/renderPdf'
 import { extractPdfPageTextsInProcess } from '../../src/pdfText'
 import { shouldRunSlowTests } from '../slowGate'
+import { hasChrome } from '../support/machine'
 
 const real = { ...renderPdfDeps }
 afterEach(() => Object.assign(renderPdfDeps, real))
@@ -42,7 +43,7 @@ describe('what a rendered page may load', () => {
 })
 
 // Launches a real headless Chrome (slowGate.ts).
-const describeOrSkipSlow = shouldRunSlowTests(process.env) ? describe : describe.skip
+const describeOrSkipSlow = shouldRunSlowTests(process.env) && hasChrome ? describe : describe.skip
 
 describeOrSkipSlow('renderHtmlToPdf', () => {
     test('prints the page with the files it was sent, and reaches nothing local', async () => {

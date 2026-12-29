@@ -164,7 +164,7 @@ describe('runOpencode refusals', () => {
         expect(r.status).toBe('error')
         expect(r.answer).toContain('refused')
     })
-    test('a cwd inside the home folder refuses with the reason instead of a bare 500', async () => {
+    test.skipIf(process.platform !== 'darwin')('a cwd inside the home folder refuses with the reason instead of a bare 500', async () => {
         const r = await runOpencode({ model: 'm', message: 'x', system: '', cwd: join(homedir(), '.cache'), home: tmpdir(), denyPaths: ['/nowhere'], binDir: tmpdir(), timeoutMs: 1000 })
         expect(r.status).toBe('error')
         expect(r.answer).toContain('inside the home folder')

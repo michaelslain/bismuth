@@ -62,6 +62,7 @@ import {
 } from '../support/acpFakeAgentProcess'
 import { useTempHome } from '../support/tempHome'
 import { shouldRunSlowTests } from '../slowGate'
+import { hasSandbox } from '../support/machine'
 
 const FAKE_AGENT_SCRIPT = join(
     import.meta.dir,
@@ -540,6 +541,8 @@ describeOrSkipSlow(
 // A confined agent writes only in its vault and its own state, so the stand-in records there: its pid file,
 // `modes`, echo and read log all sit at the root of the test's vault.
 describeOrSkipSlow('the ACP driver keeps its agent confined to the hidden files', () => {
+    // Where nothing can hold an agent, a vault that hides files refuses it before it starts.
+    const onHeld = test.skipIf(!hasSandbox)
     useTempHome()
     const HIDDEN = '---\nvisibility: hidden\n---\nSECRET-BODY\n'
     let savedPath: string | undefined
@@ -642,7 +645,7 @@ describeOrSkipSlow('the ACP driver keeps its agent confined to the hidden files'
     const doneCount = (c: { frames: { type: string }[] }) =>
         c.frames.filter(f => f.type === 'done').length
 
-    test('a hidden-set change replaces the process and loads the same session before the prompt', async () => {
+    onHeld('a hidden-set change replaces the process and loads the same session before the prompt', async () => {
         const root = vault()
         const echo = join(root, 'echo.jsonl')
         process.env.FAKE_ACP_ECHO_FILE = echo
@@ -692,7 +695,7 @@ describeOrSkipSlow('the ACP driver keeps its agent confined to the hidden files'
         expect(seen).toEqual(['hello', 'again'])
     }, 60_000)
 
-    test('a session the new process cannot load ends the turn and sends it nothing', async () => {
+    onHeld('a session the new process cannot load ends the turn and sends it nothing', async () => {
         const root = vault()
         const echo = join(root, 'echo.jsonl')
         process.env.FAKE_ACP_ECHO_FILE = echo
@@ -741,7 +744,7 @@ describeOrSkipSlow('the ACP driver keeps its agent confined to the hidden files'
             .filter(l => l.method === 'session/prompt')
             .map(l => JSON.stringify(l.params))
 
-    test('Stop while the process is replaced ends the turn unsent, and the chat stays open', async () => {
+    onHeld('Stop while the process is replaced ends the turn unsent, and the chat stays open', async () => {
         const id = 'acp-conf-stop-' + Date.now()
         const { col, echo, send } = await changeHiddenSet(id, 'slow')
         CHAT_BACKENDS.cline.abortTurn?.(id)
@@ -758,7 +761,7 @@ describeOrSkipSlow('the ACP driver keeps its agent confined to the hidden files'
         expect(col.frames.some(f => f.type === 'error')).toBe(false)
     }, 60_000)
 
-    test('a model picked while the process is replaced is set on the new one', async () => {
+    onHeld('a model picked while the process is replaced is set on the new one', async () => {
         const id = 'acp-conf-pick-' + Date.now()
         const { col, echo } = await changeHiddenSet(id, 'slow')
         CHAT_BACKENDS.cline.setModel(id, 'fake-model-y')
@@ -793,7 +796,7 @@ describeOrSkipSlow('the ACP driver keeps its agent confined to the hidden files'
         expect(col.frames.filter(f => f.type === 'error').length).toBe(1)
     }, 30_000)
 
-    test('a sandbox that cannot start during a replacement refuses the turn, and the next one tries again', async () => {
+    onHeld('a sandbox that cannot start during a replacement refuses the turn, and the next one tries again', async () => {
         const id = 'acp-conf-swap71-' + Date.now()
         const { col, echo, send, unmark } = await changeHiddenSet(id, 'exit71')
         await waitForCondition(() => doneCount(col) >= 2, 20_000, 'a second done')
@@ -808,7 +811,7 @@ describeOrSkipSlow('the ACP driver keeps its agent confined to the hidden files'
         expect(prompts(echo)[1]).toContain('third')
     }, 60_000)
 
-    test('cline runs its tools in its own process whatever the user set in a vault that hides files, and keeps the user\'s setting in an open one', async () => {
+    onHeld('cline runs its tools in its own process whatever the user set in a vault that hides files, and keeps the user\'s setting in an open one', async () => {
         process.env.CLINE_SESSION_BACKEND_MODE = 'hub'
         for (const open of [false, true]) {
             const root = vault(open)
@@ -820,7 +823,7 @@ describeOrSkipSlow('the ACP driver keeps its agent confined to the hidden files'
         }
     }, 60_000)
 
-    test('a chat whose vault gains a hidden file mid-chat gets the local mode on its swapped process', async () => {
+    onHeld('a chat whose vault gains a hidden file mid-chat gets the local mode on its swapped process', async () => {
         delete process.env.CLINE_SESSION_BACKEND_MODE
         const root = vault(true)
         const bin = stub('cline')
@@ -836,7 +839,7 @@ describeOrSkipSlow('the ACP driver keeps its agent confined to the hidden files'
         expect(readFileSync(join(root, 'modes'), 'utf8')).toBe('\nlocal\n')
     }, 60_000)
 
-    test('a cline older than the one tested is refused in a vault that hides files, and never spawned', async () => {
+    onHeld('a cline older than the one tested is refused in a vault that hides files, and never spawned', async () => {
         const root = vault()
         const bin = stub('cline')
         process.env.CLINE_DIR = join(bin, 'cline-home')
@@ -879,7 +882,7 @@ describeOrSkipSlow('the ACP driver keeps its agent confined to the hidden files'
         return { reads, launched }
     }
 
-    test('a launch whose first arguments fail runs under the confinement with the fallback ones, and leaves no process behind', async () => {
+    onHeld('a launch whose first arguments fail runs under the confinement with the fallback ones, and leaves no process behind', async () => {
         const root = vault()
         const { reads, launched } = geminiStub(root)
         const id = 'acp-conf-retry-' + Date.now()
@@ -904,7 +907,7 @@ describeOrSkipSlow('the ACP driver keeps its agent confined to the hidden files'
         expect(await waitProcessesGone([first!, second!])).toEqual([])
     }, 40_000)
 
-    test('a launch whose both argument sets fail ends the message with one error and no result, with no process left', async () => {
+    onHeld('a launch whose both argument sets fail ends the message with one error and no result, with no process left', async () => {
         const root = vault()
         const { launched } = geminiStub(root, true)
         const id = 'acp-conf-bothfail-' + Date.now()
@@ -922,7 +925,7 @@ describeOrSkipSlow('the ACP driver keeps its agent confined to the hidden files'
         expect(await waitProcessesGone(launched())).toEqual([])
     }, 40_000)
 
-    test('Stop while the retry starts ends the message once and leaves no process', async () => {
+    onHeld('Stop while the retry starts ends the message once and leaves no process', async () => {
         const root = vault()
         const { launched } = geminiStub(root)
         const dir = dirs[dirs.length - 1]!

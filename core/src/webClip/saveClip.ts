@@ -17,6 +17,7 @@ import {
 import { mayWriteAt } from '../outsideWrite'
 import { fetchPage } from './fetchPage'
 import { pageToNote } from './pageToNote'
+import type { WriteMarks } from '../selfWriteMarks'
 import { quietNote } from './quietNote'
 import { keepImages } from './clipImages'
 
@@ -43,6 +44,8 @@ export type SaveClipOptions = {
     folder?: string
     /** Absent: the vault's `clip.images` setting. */
     images?: ClipImages
+    /** The server's, so its watcher does not report the note and pictures as someone else's change. */
+    marks?: WriteMarks
 }
 
 /** The two steps that touch a page. Tests replace them with fixtures. */
@@ -81,6 +84,7 @@ export async function saveClip(
                   pageUrl: source,
                   folder: cfg.attachments === '.' ? folder : cfg.attachments,
                   name,
+                  marks: opts.marks,
               })
             : null
 
@@ -97,7 +101,7 @@ export async function saveClip(
             },
             kept?.markdown ?? page.markdown,
         )
-        created = await createNewNote(vault, folder, name, note, undefined, stays)
+        created = await createNewNote(vault, folder, name, note, undefined, stays, opts.marks)
     } catch (e) {
         await kept?.undo()
         throw e
@@ -114,7 +118,7 @@ async function keepPictures(
     vault: string,
     root: string,
     markdown: string,
-    opts: { pageUrl: string; folder: string; name: string },
+    opts: { pageUrl: string; folder: string; name: string; marks?: WriteMarks },
 ) {
     let folder: string
     try {
@@ -132,6 +136,7 @@ async function keepPictures(
         pageUrl: opts.pageUrl,
         folder,
         name: opts.name,
+        marks: opts.marks,
         writable: rel => !channel || !isDeniedPath(entries, rel),
         checkFolder: async () => {
             await refuseDotFolder(root, folder)

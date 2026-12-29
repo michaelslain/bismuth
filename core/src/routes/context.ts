@@ -12,6 +12,7 @@ import type { normalizeStatusBar } from '../statusBarItems'
 import type { MutatingOptions } from '../server/mutatingHandler'
 import type { RequestChannel } from '../ownerToken'
 import type { DenyEntry, ReadAlready } from '../visibility'
+import type { WriteMarks } from '../selfWriteMarks'
 
 /** Request handler type. */
 export type Handler = (
@@ -66,6 +67,17 @@ export type RouteContext = {
         opts?: MutatingOptions,
     ) => Handler
 }
+
+/** The marks as code outside the routes takes them. A path whose write came to nothing is refreshed: when
+ *  someone else took the name meanwhile, the watcher's word of their file went to the mark. */
+export const writeMarks = (ctx: RouteContext): WriteMarks => ({
+    mark: ctx.markSelfWritten,
+    rearm: ctx.rearmSelfWritten,
+    unmark: paths => {
+        ctx.unmarkSelfWritten(paths)
+        void ctx.invalidate(...paths).catch(() => {})
+    },
+})
 
 // Access-Control-Allow-Headers must name every custom request header a real client actually
 // attaches, or the browser's preflight refuses the follow-up request outright (the request never

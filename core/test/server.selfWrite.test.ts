@@ -286,3 +286,27 @@ t('POST /clip produces exactly one SSE event', async () => {
         server.stop(true)
     }
 }, 30_000)
+
+t('POST /jot that makes a note of its own produces exactly one SSE event', async () => {
+    const vault = makeVault({ 'jots/Old.md': '# old\n', '.settings': 'jot:\n  separateNotes: true\n  folder: jots\n' })
+    await initializeSettings(vault)
+    const server = createServer({ vault, port: 0 })
+    const base = `http://localhost:${server.port}`
+    try {
+        await waitForMigration(base)
+        const { events, stop } = collectEvents(base)
+        await Bun.sleep(BOOT_WATCH_SETTLE_MS)
+        events.length = 0
+        const res = await ownerFetch(`${base}/jot`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ text: 'water the sage' }),
+        })
+        expect(res.status).toBe(200)
+        await Bun.sleep(2000)
+        stop()
+        expect(events.filter(e => e.paths.some(x => x.startsWith('jots')))).toHaveLength(1)
+    } finally {
+        server.stop(true)
+    }
+}, 30_000)

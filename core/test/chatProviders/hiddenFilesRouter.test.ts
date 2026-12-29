@@ -206,7 +206,8 @@ describe('openclaw through the router', () => {
         expect(CHAT_BACKENDS.openclaw.hasSession(chatId)).toBe(false)
     })
 
-    test('runHeadlessTurn on openclaw fails in a vault that hides files', async () => {
+    // Without the program the turn ends before its vault is looked at.
+    test.skipIf(!whichBinary('openclaw'))('runHeadlessTurn on openclaw fails in a vault that hides files', async () => {
         const { vault } = makeHiddenVault('bismuth-headless-openclaw-')
         const err = await runHeadlessTurn({
             backend: 'openclaw',

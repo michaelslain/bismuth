@@ -4,14 +4,14 @@
 // of what it may reach: the vault, a temp and a cache folder of its own, the state it must keep (sessions,
 // logs, sign-in), the web, and the model and MCP addresses it is configured with. sandboxWrapper.ts turns
 // the result into a Seatbelt profile; docs/vault/visibility.md lists it for people.
-import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
-import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { agentAskAccess } from '../agentAppAccess'
 import { readRunRecords } from '../runRegistry'
 import { bothSpellings, clineDirs, envPath, hermesHomes, openclawDirs, realOr, type AgentEnv } from '../visibility'
+import { ownFolders, sweepAgentTempHourly } from './agentTemp'
 import type { BackendId } from './catalog'
 
 export interface AgentReach {
@@ -37,8 +37,6 @@ export interface AgentReach {
 }
 
 const inside = (p: string, root: string) => p === root || p.startsWith(root === '/' ? root : `${root}/`)
-
-const shortHash = (...parts: string[]) => createHash('sha256').update(parts.join('\0')).digest('hex').slice(0, 8)
 
 /** The state `id` writes while it runs, for the env it runs with, and the files that name the servers it
  *  talks to. Config files, plugins, hooks, schedules, downloaded binaries and git folders are not state:
@@ -172,20 +170,6 @@ function filesIn(dir: string): string[] {
     } catch {
         return []
     }
-}
-
-/** The agent's own temp and cache. The temp belongs to one profile, so a server an agent left in it under
- *  an older hidden set is out of reach of the next one. Nothing outside a profile uses either. The names
- *  are short because a unix socket's path may hold only 104 characters. */
-function ownFolders(vaultRoot: string, id: string, hidden: string, env: AgentEnv): { temp: string; cache: string } {
-    const root = realOr(envPath(env, 'TMPDIR') ?? tmpdir())
-    const temp = join(root, `bh-${shortHash(vaultRoot, id, hidden)}`)
-    const cache = join(root, `bh-${shortHash(vaultRoot, id)}-c`)
-    for (const d of [temp, cache]) {
-        mkdirSync(d, { recursive: true, mode: 0o700 })
-        if (!lstatSync(d).isDirectory()) throw new Error(`${d} is not a folder`)
-    }
-    return { temp, cache }
 }
 
 /** Where a tool the agent runs keeps temp files and downloads. The usual package caches hold programs the
@@ -435,6 +419,7 @@ export async function resolveReach(
 ): Promise<{ reach: AgentReach; env: Record<string, string> }> {
     const vault = realOr(vaultRoot)
     const own = ownFolders(vault, id ?? '', hidden, env)
+    void sweepAgentTempHourly(env)
     const s = agentState(id, home, env, vaultRoot)
     for (const p of [...s.state, ...s.stateFiles, ...s.once]) mkdirSync(dirname(p), { recursive: true, mode: 0o700 })
     for (const p of [...s.modeOnly, ...s.needs]) mkdirSync(p, { recursive: true, mode: 0o700 })

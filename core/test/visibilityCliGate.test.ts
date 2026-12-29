@@ -1,6 +1,6 @@
 import { tempDir } from './helpers'
 import { test, expect, describe } from 'bun:test'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import {
     commandTier,
@@ -14,6 +14,7 @@ import {
     cliIsAgentHand,
     type DecideOpts,
 } from '../src/visibilityCliGate'
+import { foldsNames } from './support/machine'
 import { doctorAgentOptions } from '../../cli/src/commands/doctor'
 
 // The hole this gate closes, restated so a future reader knows what not to "simplify" away:
@@ -1126,8 +1127,8 @@ describe('second-pass bypasses (pure decideCliGate)', () => {
             `../${base}/Vault Hidden`,
             `/${root}/Vault Hidden`,
             `//${root}/Vault Hidden`,
-            // the same folder only on a disk that folds case
-            ...(existsSync(join(root, 'vault hidden')) ? ['vault hidden'] : []),
+            // another folder where the disk tells case apart
+            ...(foldsNames() ? ['vault hidden'] : []),
         ])
             expect(decideCliGate(['move', tok, 'Pub'], [], opts).allowed, tok).toBe(false)
         expect(decideCliGate(['move', 'open.md', `//${root}/Vault Hidden/o.md`], [], opts).allowed).toBe(false)

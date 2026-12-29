@@ -111,7 +111,9 @@ export function clearRun(runTmp: string): Found[] {
 export function guardRun(runTmp: string): () => void {
     if (process.platform === 'win32') return () => {}
     // out of reach of what ends this process: a signal to its group, or a gate that kills its children
-    const guard = Bun.spawn(['/bin/sh', '-c', 'read -r _ || exec "$@"', 'sh', process.execPath, import.meta.path, runTmp], {
+    // The waiting is done by a child of the shell: `bun test --parallel` kills the processes that a test file started
+    // when the file ends, and then the child goes on to clear.
+    const guard = Bun.spawn(['/bin/sh', '-c', 'exec 3<&0; (read -r _ <&3 || exec "$@") & exec 3<&-; wait', 'sh', process.execPath, import.meta.path, runTmp], {
         stdin: 'pipe',
         stdout: 'ignore',
         stderr: 'ignore',

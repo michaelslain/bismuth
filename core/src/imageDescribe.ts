@@ -20,6 +20,7 @@ import { companionPathFor, extOfPath, isImagePath } from './fileKinds'
 import { readDescribeImagesSync, readEmbeddingsEnabledSync } from './embeddingsSetting'
 import { resolveInVault, walkDir, writeNote } from './files'
 import { holdNote } from './noteWriteLock'
+import type { WriteMarks } from './selfWriteMarks'
 import { findDeniedEntry, resolveDenyPlan } from './visibility'
 
 export type DescribeResult = {
@@ -55,17 +56,10 @@ export type Describer = (input: {
     signal?: AbortSignal
 }) => Promise<string>
 
-/** Writes to a vault file are marked so the watcher drops its own echo. The server installs its
- *  selfWriteMarks here; the CLI has no watcher and leaves it unset. */
-export type WriteMarks = {
-    mark(paths: string[]): void
-    rearm(paths: string[]): void
-    unmark(paths: string[]): void
-}
-
 export const imageDescribeDeps: {
     describe: Describer
     whichClaude: () => Promise<string | null> | string | null
+    /** The server installs its selfWriteMarks here; the CLI has no watcher and leaves it unset. */
     marks: WriteMarks | null
     /** Called with the companion path after it is written; the server wires it to `invalidate`. */
     written: ((paths: string[]) => void | Promise<void>) | null

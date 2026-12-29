@@ -2,10 +2,9 @@
 // Makes a new note under a name taken from its text, in a folder the person picked in `.settings`:
 // a saved web page, a jot that is its own note. Never overwrites a file, and never writes where the
 // calling agent cannot see. A folder may be a link to one the person keeps outside the vault.
-import { closeSync, openSync, rmSync, writeFileSync } from 'node:fs'
 import { lstat, realpath, rmdir } from 'node:fs/promises'
 import { basename, dirname, posix, resolve, sep } from 'node:path'
-import { createFileAtomic } from './atomicWrite'
+import { createFileAtomic, createHere } from './atomicWrite'
 import { makeFolderFor } from './checkedWrite'
 import { AppError } from './error'
 import { isCompanionable } from './fileKinds'
@@ -13,6 +12,7 @@ import { standAt } from './heldFolder'
 import { holdNote } from './noteWriteLock'
 import { checkOutsideWrite, worksForAgent } from './outsideWrite'
 import { realpathLoose } from './realPath'
+import { markedCreate, type WriteMarks } from './selfWriteMarks'
 import { agentChannel, agentDenyEntries, folderRestricted, isDeniedPath } from './visibilityFilter'
 
 const MAX_NAME_CHARS = 120
@@ -130,34 +130,17 @@ export function safeFileName(title: string): string {
     return name
 }
 
-/** Writes a file that must not exist yet, in the folder whose real place is `real`; false when one does. A write that
- *  fails halfway leaves no file behind, so trying again does not leave a cut-off note beside the whole one. */
+/** Writes a file that must not exist yet, whole or not at all, in the folder whose real place is `real`; false when one does. */
 async function writeNew(abs: string, real: string, text: string): Promise<boolean> {
     if (worksForAgent()) return createFileAtomic(abs, text, { check: { replaces: true } })
-    const name = basename(abs)
-    const done = standAt(real, () => {
-        let fd: number
-        try {
-            fd = openSync(name, 'wx')
-        } catch (e) {
-            if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false
-            throw e
-        }
-        try {
-            writeFileSync(fd, text)
-        } catch (e) {
-            closeSync(fd)
-            rmSync(name, { force: true })
-            throw e
-        }
-        closeSync(fd)
-        return true
-    })
+    const done = standAt(real, () => createHere(basename(abs), text))
     if (!done) throw ledElsewhere(basename(dirname(abs)))
     return done.result
 }
 
 const numbered = (name: string, i: number) => (i === 0 ? `${name}.md` : `${name} ${i}.md`)
+
+const exists = (abs: string) => lstat(abs).then(() => true, () => false)
 
 /** The path a new note `name` in `folder` gets, as things stand. */
 async function firstFree(folder: string, name: string, taken: ReadonlySet<string>): Promise<string> {
@@ -165,8 +148,7 @@ async function firstFree(folder: string, name: string, taken: ReadonlySet<string
         const file = numbered(name, i)
         if (taken.has(nameKey(file))) continue
         const abs = resolve(folder, file)
-        const isThere = await lstat(abs).then(() => true, () => false)
-        if (!isThere) return abs
+        if (!(await exists(abs))) return abs
     }
 }
 
@@ -183,6 +165,8 @@ export async function createNewNote(
     taken: ReadonlySet<string> = new Set(),
     /** Throws when `folder` is not where it was when the work for this note began. */
     stays: () => void = folderStays(vault, folder),
+    /** The server's, so its watcher does not report the note as someone else's change. */
+    marks?: WriteMarks,
 ): Promise<string> {
     const channel = agentChannel()
     const entries = channel ? await agentDenyEntries(vault) : []
@@ -204,7 +188,11 @@ export async function createNewNote(
             if (channel && isDeniedPath(entries, rel))
                 throw new AppError('NOTE_NOT_VISIBLE', NOT_VISIBLE, 403)
             // Under the note's hold: whoever looks for this path and then makes it waits, and finds it.
-            if (await holdNote(vault, rel, () => writeNew(resolve(absFolder, file), real, text))) return rel
+            const abs = resolve(absFolder, file)
+            const made = await holdNote(vault, rel, async () =>
+                (await exists(abs)) ? false : markedCreate(marks, rel, () => writeNew(abs, real, text)),
+            )
+            if (made) return rel
         }
         throw new AppError(
             'NOTE_NAME_TAKEN',

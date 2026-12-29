@@ -208,10 +208,11 @@ test('a card an older app rewrote (FSRS comment before the SR one) reads clean a
         'm.md': '#flashcards\n\nq::a <!--FSRS:8.2956,1--> <!--SR:!2026-06-16,20,250-->',
         'n.md': '#flashcards\n\nq\n?\na\n<!--SR:!2026-05-09,8,250--><!--FSRS:8.2956,1-->',
     })
-    const cards = await collectCards(vault)
+    // by due date: the disk lists the two notes in an order of its own
+    const cards = (await collectCards(vault)).sort((a, b) => a.due!.localeCompare(b.due!))
     expect(cards.map(c => [c.question, c.answer, c.due, c.interval])).toEqual([
-        ['q', 'a', '2026-06-16', 20],
         ['q', 'a', '2026-05-09', 8],
+        ['q', 'a', '2026-06-16', 20],
     ])
 })
 

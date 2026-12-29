@@ -228,6 +228,10 @@ export async function createFileAtomic(
             try {
                 await fh.writeFile(data)
                 await fh.sync()
+            } catch (e) {
+                // a full disk leaves part of it, under a name that is there only since this call
+                await unlink(file).catch(() => {})
+                throw e
             } finally {
                 await fh.close()
             }

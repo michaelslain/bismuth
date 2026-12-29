@@ -193,6 +193,9 @@ describe('#44a — table-cell edits anchor the selection at the table, not where
     })
 })
 
+// `Mod` is Cmd on a Mac and Ctrl elsewhere.
+const isMac = process.platform === 'darwin'
+
 describe('#44b — Mod-Shift-z (redo) re-applies the undone change', () => {
     test('redo() re-applies a plain edit after undo', () => {
         const doc = 'hello world'
@@ -240,8 +243,8 @@ describe('#44b — Mod-Shift-z (redo) re-applies the undone change', () => {
             code: 'KeyZ',
             keyCode: 90,
             which: 90,
-            metaKey: true,
-            ctrlKey: false,
+            metaKey: isMac,
+            ctrlKey: !isMac,
             shiftKey: false,
             bubbles: true,
             cancelable: true,
@@ -259,8 +262,8 @@ describe('#44b — Mod-Shift-z (redo) re-applies the undone change', () => {
             code: 'KeyZ',
             keyCode: 90,
             which: 90,
-            metaKey: true,
-            ctrlKey: false,
+            metaKey: isMac,
+            ctrlKey: !isMac,
             shiftKey: true,
             bubbles: true,
             cancelable: true,

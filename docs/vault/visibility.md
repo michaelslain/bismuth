@@ -697,6 +697,7 @@ The profile:
 - denies the Spotlight index service (`com.apple.metadata.mds`), which answers `mdfind` queries by file name or by word without opening a file.
 
 `core/src/agentBackends/agentReach.ts` holds the allowed folders, files, ports and sockets for each agent. Package managers are pointed at the agent's own cache folder, so a cache it writes is not used by programs you run later.
+`core/src/agentBackends/agentTemp.ts` makes the temp and cache folders (`bh-…` in the system's temp folder) and marks them as used at every turn, and every hour while an agent stays open between turns. The app removes those that no turn has used for three days, when it starts and at most once an hour while agents run.
 
 ### The Codex permission profile
 

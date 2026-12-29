@@ -26,6 +26,7 @@
 // A report can also arrive from inside the write with the file still as it was at mark(): on macOS a save
 // clones the note into its temp file (atomicWrite.ts), and FSEvents reports the clone's source. Such a
 // report says nothing about what the write leaves behind, so it is swallowed and not recorded.
+import { posix } from 'node:path'
 
 export interface SelfWriteMarksOptions {
     now: () => number
@@ -53,6 +54,30 @@ export interface SelfWriteMarks {
      *  Returns the paths that changed on disk and were reported while marked: that change was
      *  someone else's, consume() swallowed its report, and the caller has to pass it on. */
     unmark(paths: string[]): string[]
+}
+
+/** What code that writes vault files needs of the marks, so the watcher drops the echo of its write. */
+export type WriteMarks = Pick<SelfWriteMarks, 'mark' | 'rearm'> & {
+    /** Passes on what the mark swallowed itself: see {@link SelfWriteMarks.unmark}. */
+    unmark(paths: string[]): void
+}
+
+/** Runs `write`, which makes a new file at `rel` and says whether it did, with the path marked. Without
+ *  `marks` it only writes. The caller has looked that nothing is at `rel`: a mark on a file that is there
+ *  would hide a change someone makes to it. Its folder is marked too: a new file that is whole at once is a
+ *  second name of a temp file, and macOS reports the folder for that. */
+export async function markedCreate(marks: WriteMarks | undefined, rel: string, write: () => Promise<boolean>): Promise<boolean> {
+    const folder = posix.dirname(rel)
+    const paths = folder === '.' ? [rel] : [rel, folder]
+    marks?.mark(paths)
+    let isWritten = false
+    try {
+        isWritten = await write()
+        return isWritten
+    } finally {
+        if (isWritten) marks?.rearm(paths)
+        else marks?.unmark(paths)
+    }
 }
 
 type Mark = {

@@ -1,12 +1,14 @@
 // Saves the pictures a clipped page shows into the vault, so the note keeps them when the site
 // removes them. A picture that does not download stays linked to the web, as it would be without
 // this step: a save never fails because of a picture.
+import { lstat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { createFileAtomic } from '../atomicWrite'
 import { makeFolderFor, removeChecked } from '../checkedWrite'
 import { stripCode } from '../wikilinks'
 import { fetchImage, IMAGE_TYPES, type FetchedImage } from './fetchPage'
 import { firstMissing, removeMade } from '../newNoteFile'
+import { markedCreate, type WriteMarks } from '../selfWriteMarks'
 
 /** The download step and its time limit. Tests replace them. */
 export const clipImagesDeps = { fetchImage, imagesMs: 60_000 }
@@ -37,6 +39,8 @@ export type KeepImagesOptions = {
     /** Throws when the folder, once made, is not one a save may write to: it can turn into a link
      *  out of the vault while the pictures download. */
     checkFolder?: () => Promise<void>
+    /** Told of each picture before and after it is written. */
+    marks?: WriteMarks
 }
 
 export type KeptImages = {
@@ -155,7 +159,10 @@ export async function keepImages(
                 const file = `${stem}-${n}.${ext}`
                 const rel = opts.folder ? `${opts.folder}/${file}` : file
                 if (!opts.writable(rel)) break
-                if (!(await createFileAtomic(resolve(absFolder, file), image.bytes, { check: { replaces: true } }))) continue
+                const abs = resolve(absFolder, file)
+                if (await lstat(abs).then(() => true, () => false)) continue
+                const made = await markedCreate(opts.marks, rel, () => createFileAtomic(abs, image.bytes, { check: { replaces: true } }))
+                if (!made) continue
                 written.push(rel)
                 // An address with a space would end the markdown image early; the app also finds a
                 // picture by its file name alone.

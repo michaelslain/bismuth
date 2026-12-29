@@ -12,6 +12,7 @@ import { makeChatFrameCollector } from '../support/chatFrameCollector'
 import { makeAcpFakeAgentStubDir, waitForPidFile, waitProcessesGone } from '../support/acpFakeAgentProcess'
 import { useTempHome } from '../support/tempHome'
 import { shouldRunSlowTests } from '../slowGate'
+import { hasSandbox } from '../support/machine'
 import { tempDir } from '../tempDirs'
 
 const AGENT = `
@@ -135,7 +136,7 @@ describeOrSkip('Stop while the agent hangs in a phase before the prompt', () => 
         await c.waitFor(f => f.type === 'done' && dones(c.frames) === 3)
     }, 20_000)
 
-    test('a Stop during the hidden-file check ends the turn before a reload that would hang', async () => {
+    test.skipIf(!hasSandbox)('a Stop during the hidden-file check ends the turn before a reload that would hang', async () => {
         process.env.FAKE_HANG = 'session/load'
         const vault = realpathSync(tempDir('bismuth-acp-phase-held-'))
         // A confined agent writes only in its vault, so its pid is recorded there.

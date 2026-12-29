@@ -1,5 +1,6 @@
 // core/test/visibility.test.ts
 import { ruled } from './support/agentRules'
+import { foldsNames } from './support/machine'
 import { test, expect, describe } from 'bun:test'
 import { join, basename, dirname } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
@@ -905,7 +906,7 @@ test('isDeniedPath: a `..` that does NOT resolve back to a restricted file stays
     expect(isDeniedPath(entries, 'public.md')).toBe(false)
 })
 
-test('isDeniedPath: an NFC spelling of an NFD filename is denied (both open the same file)', async () => {
+test.skipIf(!foldsNames())('isDeniedPath: an NFC spelling of an NFD filename is denied (both open the same file)', async () => {
     const nfd = 'Private/cafe\u0301.md' // e + combining acute
     const nfc = 'Private/caf\u00e9.md' // precomposed e-acute
     expect(nfd).not.toBe(nfc)

@@ -273,7 +273,14 @@ A test stops every process it starts, in `onTestFinished` or `afterAll`, so a fa
 As a net under that, `test:fast` and the gates stop whatever still runs in the run's own temp folder or
 with its `BISMUTH_RUN_TMPDIR`, when the run ends, is interrupted or is killed, and print
 `[test run] stopped … the tests left running` with each command (`scripts/testLeftovers.ts`). A plain
-`bun test <file>` has no such net.
+`bun test <file>` stops them too, a moment after it ends, and prints nothing.
+
+### A test that needs something of the machine
+
+A test that cannot run on some machines is skipped there with `test.skipIf`, so a failure always means
+a fault. `core/test/support/machine.ts` says what this one has: `hasSandbox` (macOS's `sandbox-exec`,
+which holds an agent to a vault's hidden files), `hasChrome` (true on every Mac, so a missing Chrome fails there)
+and `foldsNames()` (a disk that takes `A` and `a` for one file).
 
 A test never binds a fixed port. Pass `port: 0` to `Bun.serve` or `createServer` and read
 `server.port`; use `freePort()` for a port handed to a subprocess (`core/src/server.ts --port`) or
@@ -330,11 +337,12 @@ Allocate every temporary directory with `tempDir(prefix)` from `core/test/tempDi
 `tempDir` records the path, and the root `bunfig.toml` preloads `core/test/setup.ts`, which removes every recorded directory after the run.
 `core/test/noRawMkdtemp.test.ts` fails if a test file in `core`, `relay`, `memory` or `mcp` calls `mkdtemp` directly.
 Use `registerTempDir(dir)` for a directory a subsystem creates itself.
-The preload first points `TMPDIR` at one fresh directory per run (one per file under `--parallel`; under `test:fast` and the gates, the runner's own directory for the whole run) and records it, so every temporary directory a test, a spawned CLI, a shell's `mktemp` or a browser makes lands inside it and goes with it after the run. A run leaves nothing in the machine's `$TMPDIR`; `core/test/testTmpdir.test.ts` fails when it does.
+The preload first points `TMPDIR` at one fresh directory per run (one per file under `--parallel`; under `test:fast` and the gates, the runner's own directory for the whole run), so every temporary directory a test, a spawned CLI, a shell's `mktemp` or a browser makes lands inside it. It is removed when the tests end, and a small shell outside the process removes it when the run is interrupted or killed, or when a job wrote to it late (`guardRun` in `scripts/testLeftovers.ts`). A run leaves nothing in the machine's `$TMPDIR`; `core/test/testTmpdir.test.ts` fails when it does.
+Each workspace, `bench/` and `scripts/` has a `bunfig.toml` that loads the same preload, because Bun reads only the one in the folder a run starts in.
 
 The preload also points `BISMUTH_LAYOUT_CACHE_DIR` at a temp directory, so the suite never writes to the real layout cache under `~/.bismuth`.
 It points `BISMUTH_RUN_DIR` at a fresh temp directory (one per file under `--parallel`), so a core a test boots never registers in the real `~/.bismuth/run`, and a CLI a test spawns never sees another worker's cores.
-It also points `BISMUTH_HOME` at a fresh temp directory, which replaces `~/.bismuth` for everything that resolves the machine-wide home through `bismuthHome()` (the daemon's `vaults.json`, the run registry, gcal credentials, the notifier pointer, scratch files). Under `bun test` (`NODE_ENV=test`) `bismuthHome()` throws when `BISMUTH_HOME` is unset, so run `bun test` from the repo root, where `bunfig.toml` loads the preload. The preload also makes `Bun.spawn` and `Bun.spawnSync` pass the current `process.env` to a child that gets no `env` of its own, because Bun's default is the environment the process started with and would drop every override above. `core/test/testHomeGuard.test.ts` fails when a machine-wide path resolves into the real `~/.bismuth` or a temp vault can reach the real registry.
+It also points `BISMUTH_HOME` at a fresh temp directory, which replaces `~/.bismuth` for everything that resolves the machine-wide home through `bismuthHome()` (the daemon's `vaults.json`, the run registry, gcal credentials, the notifier pointer, scratch files). Under `bun test` (`NODE_ENV=test`) `bismuthHome()` throws when `BISMUTH_HOME` is unset, so run `bun test` from the repo root or a workspace folder, whose `bunfig.toml` loads the preload. The preload also makes `Bun.spawn` and `Bun.spawnSync` pass the current `process.env` to a child that gets no `env` of its own, because Bun's default is the environment the process started with and would drop every override above. `core/test/testHomeGuard.test.ts` fails when a machine-wide path resolves into the real `~/.bismuth` or a temp vault can reach the real registry.
 
 The preload gives the test process plain, synchronous `process.stdout` and `process.stderr` streams (`usePlainStdio` in `core/test/stdioStreams.ts`).
 Bun before 1.4.3 can spin forever inside `Bun.spawnSync` when it garbage-collects one of its own stdio streams during the call, and a parallel worker holds the streams of every file it has finished.

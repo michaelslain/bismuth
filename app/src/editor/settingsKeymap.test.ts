@@ -96,14 +96,16 @@ function mountView(doc: string, extensions: Extension[]): EditorView {
     })
 }
 
-// Dispatches a real KeyboardEvent for `Mod+<key>` (metaKey, matching the "Mod-x"
+// Dispatches a real KeyboardEvent for `Mod+<key>` (Cmd on a Mac, Ctrl elsewhere, matching the "Mod-x"
 // combos undoRedoScroll.test.ts already proves resolve correctly in this exact
 // happy-dom harness) and returns whether it was handled.
+const isMac = process.platform === 'darwin'
+
 function pressMod(view: EditorView, key: string): boolean {
     const e = new KeyboardEvent('keydown', {
         key,
-        metaKey: true,
-        ctrlKey: false,
+        metaKey: isMac,
+        ctrlKey: !isMac,
         shiftKey: false,
         bubbles: true,
         cancelable: true,

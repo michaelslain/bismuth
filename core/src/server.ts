@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { existsSync, statSync } from 'node:fs'
 import { createSseRegistry } from './sse'
 import { createAsyncCache, type AsyncCache } from './asyncCache'
+import { sweepAgentTempHourly } from './agentBackends/agentTemp'
 import { createSelfWriteMarks } from './selfWriteMarks'
 import { buildGraph } from './engine'
 import { createClusterNamesJob } from './server/clusterNamesJob'
@@ -819,6 +820,8 @@ export function createServer(cfg: CoreConfig) {
     // run left behind is the behaviour that matters. Best-effort — a fire-and-forget promise so a
     // slow/unreadable scratch dir never delays boot.
     void pruneTmpFiles().catch(() => {})
+    // And the folders of agents in vaults that hide files, which are made only while such a vault is in use.
+    void sweepAgentTempHourly()
 
     // Pre-warm one login shell so the first terminal tab paints its prompt instantly
     // (cwd = vault, reporting to this server's port). Guarded so a spawn failure here can

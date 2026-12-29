@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto'
 // (sweepRunTmpdir, which only this preload calls). A
 // test's raw mkdtempSync, a spawned CLI's, a shell's `mktemp -d` and Chrome's profile all follow
 // $TMPDIR (os.tmpdir() reads it on every call, and spawnWithCurrentEnv hands it to children), so
-// none of them can leave a dir in the machine's $TMPDIR; a crashed run leaves at most this one.
+// none of them can leave a dir in the machine's $TMPDIR, also when the run is killed.
 // Assigned first, so every dir below lands inside it. The name is short because a unix socket's
 // path may hold only 104 characters. Guarded by core/test/testTmpdir.test.ts.
 useRunTmpdir()

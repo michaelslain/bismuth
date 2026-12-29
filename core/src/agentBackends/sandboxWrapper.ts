@@ -39,6 +39,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { helperSecretPaths, homeWriteProtectedPaths, realOr, vaultWriteProtectedPaths, type AgentEnv } from '../visibility'
 import { homeLinksInto, resolveReach, type AgentReach } from './agentReach'
+import { keepWhileRunning } from './agentTemp'
 import type { BackendId } from './catalog'
 
 /** Where `sandbox-exec` lives on every Mac — a normal, Apple-signed, stock part of the OS (no
@@ -270,6 +271,15 @@ export function buildSeatbeltProfile(denyPaths: string[], profileFolder?: string
  *  so it goes wherever the profile does. */
 const profileEnv = new Map<string, string[]>()
 
+/** Keep the temp and cache folders of the process started under the profile at `path` until it has ended. */
+export function keepProfileFolders(path: string, exited: Promise<unknown>): void {
+    const own = profileFolders.get(path)
+    if (own) keepWhileRunning(own, exited)
+}
+
+/** The temp and cache folder each profile opens, by profile path. */
+const profileFolders = new Map<string, string[]>()
+
 /** What each profile stands for, by profile path: its text without what is open only for a first run. */
 const profileKeys = new Map<string, string>()
 
@@ -337,6 +347,7 @@ export async function materializeSandboxProfile(
         join(dir, `visibility-${createHash('sha256').update(text).digest('hex').slice(0, 16)}.sb`)
     const path = pathOf(profile)
     profileKeys.set(path, reach.once.length > 0 ? pathOf(build({ ...reach, once: [] })) : path)
+    profileFolders.set(path, reach.folders.slice(1))
     profileEnv.set(path, Object.entries(own).map(([k, v]) => `${k}=${v}`))
     // The vault is writable by every agent, so the file is trusted only if its text is this profile.
     if ((await readFile(path, 'utf8').catch(() => null)) === profile) return path

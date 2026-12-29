@@ -50,7 +50,7 @@ import {
     resolveConfinement,
     type Confinement,
 } from '../../agentBackends/confinement'
-import { isSandboxApplyFailure } from '../../agentBackends/sandboxWrapper'
+import { keepProfileFolders, isSandboxApplyFailure } from '../../agentBackends/sandboxWrapper'
 import { clineHubEnv, holdClineTools } from './clineHub'
 import { mcpBin } from '../../installedTools'
 import type { ChatFrame, ChatImage, ChatSink } from '../../chat'
@@ -564,7 +564,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         try {
             const started = agentSpawn(bin, args)
             // A refused confinement throws here: nothing is spawned without the hidden-file set held.
-            return Bun.spawn(confineArgv(started.cmd, confinement), {
+            const proc = Bun.spawn(confineArgv(started.cmd, confinement), {
                 ...started.options,
                 cwd,
                 stdin: 'pipe',
@@ -577,6 +577,9 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                 // server above) is gated by core/src/visibilityCliGate.ts.
                 env: spawnEnv,
             })
+            // It runs on between turns, for as long as the chat is open.
+            if (confinement.kind === 'wrapped') keepProfileFolders(confinement.profilePath, proc.exited)
+            return proc
         } catch {
             return null
         }

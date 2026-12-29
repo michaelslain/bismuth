@@ -90,7 +90,7 @@ test('workspaceDirs expands a trailing "/*" glob into that directory\'s subdirec
     mkdirSync(join(root, 'packages'), { recursive: true })
     mkdirSync(join(root, 'packages', 'foo'))
     mkdirSync(join(root, 'packages', 'bar'))
-    expect(workspaceDirs(root)).toEqual(['packages/foo', 'packages/bar'])
+    expect(workspaceDirs(root).sort()).toEqual(['packages/bar', 'packages/foo'])
 })
 
 test('a script defined only in a workspace package.json counts as defined', () => {

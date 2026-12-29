@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { guardRun } from '../../scripts/testLeftovers'
 
 /**
  * The one registry of throwaway dirs the test suite creates, and the sweep that removes them.
@@ -31,9 +32,11 @@ export function tempDir(prefix: string): string {
  *  ends, and the files after it still need the folder. Only the preload removes it (sweepRunTmpdir). */
 let RUN_TMPDIR: { dir: string; original: string | undefined } | undefined
 
-/** Point TMPDIR at one fresh folder for this run, so every temp dir made by a test, a child process
- *  or a shell lands inside it and goes with sweepRunTmpdir (core/test/setup.ts). Under the gate's
- *  runner, TMPDIR already is the runner's own folder (BISMUTH_RUN_TMPDIR), removed when the run
+/** Point TMPDIR at one fresh folder for this run (for this file under `--parallel`), so every temp dir made
+ *  by a test, a child process or a shell lands inside it and goes with sweepRunTmpdir (core/test/setup.ts).
+ *  A guard outside the process removes the folder, and stops what still runs in it, once the run is over
+ *  however it ended, so a killed run and a job that writes late leave nothing (scripts/testLeftovers.ts).
+ *  Under the gate's runner, TMPDIR already is the runner's own folder (BISMUTH_RUN_TMPDIR), removed when the run
  *  ends: nesting another folder inside it would push unix socket paths past their 104-character
  *  limit, so the run uses the runner's folder as it is. */
 export function useRunTmpdir(): string {
@@ -41,8 +44,9 @@ export function useRunTmpdir(): string {
     const current = process.env.TMPDIR
     if (current && process.env.BISMUTH_RUN_TMPDIR === current) return current
     const dir = mkdtempSync(join(tmpdir(), 'bt-'))
+    guardRun(dir)
     RUN_TMPDIR = { dir, original: current }
-    process.env.TMPDIR = dir
+    process.env.TMPDIR = process.env.BISMUTH_RUN_TMPDIR = dir
     return dir
 }
 
@@ -53,6 +57,7 @@ export function sweepRunTmpdir(): void {
     if (!RUN_TMPDIR) return
     const { dir, original } = RUN_TMPDIR
     RUN_TMPDIR = undefined
+    delete process.env.BISMUTH_RUN_TMPDIR
     if (original === undefined) delete process.env.TMPDIR
     else process.env.TMPDIR = original
     sweepList([dir])

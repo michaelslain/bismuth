@@ -1,7 +1,7 @@
 import { appendJot, readJotConfig, resolveJotNote, saveJotNote } from '../jot'
 import { jotPlace } from '../jotText'
 import { holdNote } from '../noteWriteLock'
-import { ok, type Handler, type RouteContext } from './context'
+import { ok, writeMarks, type Handler, type RouteContext } from './context'
 import { ownerOnly } from './ownerOnly'
 import { ownerWrite } from './ownerWrite'
 
@@ -18,11 +18,8 @@ export function jotMutatingRoutes(ctx: RouteContext): Record<string, Handler> {
             const jot = await readJotConfig(cfg.vault)
             const at = jot.dateTime ? new Date() : undefined
             if (jot.separateNotes) {
-                // The note's name is known only once it is made, so the write is noted as its folder
-                // and marked after.
-                const path = await ownerWrite(cfg.vault, [jot.folder], () => saveJotNote(cfg.vault, jot.folder, text, at))
-                markSelfWritten([path])
-                rearmSelfWritten([path])
+                // The note's name is known only once it is made, so the write is noted as its folder.
+                const path = await ownerWrite(cfg.vault, [jot.folder], () => saveJotNote(cfg.vault, jot.folder, text, at, writeMarks(ctx)))
                 await invalidate(path)
                 return ok({ path, place: jotPlace(path, true) })
             }

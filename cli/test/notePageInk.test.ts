@@ -17,6 +17,7 @@
 // (core/test/slowGate.ts) exactly like htmlRaster.test.ts, since it launches a real Chrome.
 import { describe, expect, test } from 'bun:test'
 import { shouldRunSlowTests } from '../../core/test/slowGate'
+import { hasChrome } from '../../core/test/support/machine'
 import {
     bands,
     extent,
@@ -114,7 +115,7 @@ const deps: ExportDeps = {
 
 // Launches a real headless Chrome, so this is gated as a SLOW suite (see core/test/slowGate.ts):
 // the pre-commit gate skips it for latency; pre-push and CI run it in full.
-const describeOrSkipSlow = shouldRunSlowTests(process.env)
+const describeOrSkipSlow = shouldRunSlowTests(process.env) && hasChrome
     ? describe
     : describe.skip
 

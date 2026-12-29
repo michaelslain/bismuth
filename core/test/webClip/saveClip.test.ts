@@ -319,3 +319,16 @@ test('a title too long for a file name is cut after a whole word', () => {
     expect(name).toBe(`${'Oil on canvas, '.repeat(7)}and an`)
     expect(safeFileName(`${'word, '.repeat(30)}`)).toMatch(/word$/)
 })
+
+test('each file is marked before it is there and settled once it is whole; a taken name never is', async () => {
+    const v = vaultWith({ 'clippings/A page.md': 'old' })
+    const seen: string[] = []
+    const say = (what: string) => (paths: string[]) => {
+        for (const p of paths) seen.push(`${what} ${p} ${existsSync(join(v, p)) ? 'there' : 'not there'}`)
+    }
+    const marks = { mark: say('mark'), rearm: say('rearm'), unmark: say('unmark') }
+    await saveClip(v, { url: 'https://e.com/', marks })
+    expect(seen.filter(s => s.includes('.md'))).toEqual(['mark clippings/A page 1.md not there', 'rearm clippings/A page 1.md there'])
+    // its folder too, which macOS reports for a new file
+    expect(seen.filter(s => !s.includes('.md'))).toEqual(['mark clippings there', 'rearm clippings there'])
+})

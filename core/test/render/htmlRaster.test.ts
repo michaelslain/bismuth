@@ -5,12 +5,13 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { samplePdfPixels } from './pdfPixels'
 import { shouldRunSlowTests } from '../slowGate'
+import { hasChrome } from '../support/machine'
 
 const html = '<html><body><h1>Hello</h1><table><tr><td>a</td><td>b</td></tr></table></body></html>'
 
 // Launches a real headless Chrome, so this is gated as a SLOW suite (see slowGate.ts): the
 // pre-commit gate skips it for latency; pre-push and CI still run it in full.
-const describeOrSkipSlow = shouldRunSlowTests(process.env) ? describe : describe.skip
+const describeOrSkipSlow = shouldRunSlowTests(process.env) && hasChrome ? describe : describe.skip
 
 describeOrSkipSlow('htmlRaster', () => {
     test('produces a real PDF', async () => {
