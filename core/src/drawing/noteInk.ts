@@ -113,6 +113,54 @@ export function openItemCode(text: string, line: number, lead: string): Closed |
     return closedUnder(text, codeEnds(text)(open + 1), ' '.repeat(indent) + run)
 }
 
+/** `openItemCode`, for a line that may be in a column: that column's own text says what code is open there. */
+export function openItemCodeAt(text: string, line: number, lead: string): Closed | null {
+    const all = text.split('\n')
+    for (const block of findColumns(all)) {
+        const marks = [block.open, ...block.breaks, block.close]
+        const index = marks.findLastIndex(n => n < line - 1)
+        if (index < 0 || line - 1 >= block.close) continue
+        const { from } = block.columns[index]!
+        const own = openItemCodeAt(columnText(all, block.columns[index]!), line - from, lead)
+        if (!own) return null
+        return {
+            closed: editColumn(text, block, index, () => own.closed),
+            lineOf: n => (n > from ? from + own.lineOf(n - from) : n),
+        }
+    }
+    return openItemCode(text, line, lead)
+}
+
+/** How `text` reads outside its drawings, its columns' own text included: the lines of words (not blank, not
+ *  code and not a bare run of backticks or tildes), and how many fences nothing closes. */
+function reading(text: string): { words: string[]; open: number } {
+    const all = text.split('\n').map(l => l.replace(/\r$/, ''))
+    const { lines, drawings, code, closer } = ownFences(all.join('\n'))
+    const columns = findColumns(all)
+    const skip = new Set<number>()
+    for (const b of drawings) for (let n = b.fromLine - 1; n < b.toLine; n++) skip.add(n)
+    for (const b of columns) for (let n = b.open; n <= b.close; n++) skip.add(n)
+    const words = lines.filter((line, n) => line.trim() && !/^\s*(`+|~+)\s*$/.test(line) && !code[n] && !skip.has(n))
+    let open = [...closer.values()].filter(end => end === -1).length
+    for (const c of columns.flatMap(b => b.columns)) {
+        const own = reading(columnText(all, c))
+        words.push(...own.words)
+        open += own.open
+    }
+    return { words, open }
+}
+
+/** Whether `text` reads with every line of words that `than` has, and no more fences left open. */
+export function readsNoWorse(text: string, than: string): boolean {
+    const [mine, theirs] = [reading(text), reading(than)]
+    const has = theirs.words.every(line => {
+        const at = mine.words.indexOf(line)
+        if (at !== -1) mine.words.splice(at, 1)
+        return at !== -1
+    })
+    return has && mine.open <= theirs.open
+}
+
 /** The marker lines of a note's columns, 1-based, nested blocks included. */
 export type ColumnEdges = {
     markers: Set<number>

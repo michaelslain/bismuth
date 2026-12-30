@@ -2142,6 +2142,51 @@ describe('ink on code', () => {
         expect(owners(out)).toEqual([[F, [[5, 7]]], ['own', [[30, 32]]]])
     })
 
+    test('dragging off a drawing that ended the code of a list item loses no drawing', () => {
+        const d = (y: number, lead = '') => [`${F}draw block`, encodeStrokes([ink(y)]), F].map(l => lead + l).join('\n')
+        const item = `- a\n  ${F}\n  code\n${d(5)}\n  words\n\n${d(30, '  ')}\n\nend`
+        for (const note of [item, item.replaceAll('\n', '\r\n'), `${writeColumns([item, 'right'])}\n\nend`])
+            for (const to of [0, note.split('\n').length]) {
+                const out = planReorder(note, scanNoteInk(note)[0]!, to)
+                expect(scanNoteInk(out).flatMap(b => b.strokes.map(ys)).sort()).toEqual([[30, 32], [5, 7]])
+                expect(out.replaceAll('\r', '')).toContain(`  code\n  ${F}\n  words`)
+            }
+    })
+
+    test('a closing line that would hide a drawing is not written', () => {
+        const d = (y: number, lead = '') => [`${F}draw block`, encodeStrokes([ink(y)]), F].map(l => lead + l).join('\n')
+        const above = `- a\n\n    ${F}\n    code\n${d(5)}\n\n    words\n\nend\n\n${d(30)}`
+        const closedBelow = `- a\n\n    ${F}\n    code\n${d(5)}\n    more\n    ${F}\n\n    text\n\n${d(30, '    ')}\n\nend`
+        for (const [note, to] of [[above, 1], [closedBelow, 0], [closedBelow, closedBelow.split('\n').length]] as const) {
+            const out = planReorder(note, scanNoteInk(note)[0]!, to)
+            expect(scanNoteInk(out)).toHaveLength(2)
+        }
+    })
+
+    test('a closing line that would trade some words or a drawing for others is not written', () => {
+        const d = (y: number, lead = '') => [`${F}draw block`, encodeStrokes([ink(y)]), F].map(l => lead + l).join('\n')
+        const fewer = `- a\n\n    ${F}\n    code\n${d(5)}\n    w1\n    w2\n    w3\n    ${F}\n\n    w4\n\n    w5\n\nend`
+        const traded = `- a\n\n    ~~~\n    code\n${d(5)}\n${d(30, '    ')}\n    ~~~\n\n    w1\n\nend`
+        const stray = `- a\n  - b\n    ${F}\n    code\n${d(5)}\n\n    more\n\nend`
+        for (const [note, to] of [[fewer, 0], [traded, 0], [stray, 2]] as const) {
+            const out = planReorder(note, scanNoteInk(note)[0]!, to)
+            expect(out.split('\n').length).toBeLessThanOrEqual(note.split('\n').length + 2)
+            expect(out.split('\n').filter(l => l.trim() === F || l.trim() === '~~~').length).toBe(
+                note.split('\n').filter(l => l.trim() === F || l.trim() === '~~~').length,
+            )
+        }
+    })
+
+    test('code with its own closing line further down is left to it', () => {
+        const note = `- a\n  ${F}\n  one\n${F}draw block\n${encodeStrokes([ink(5)])}\n${F}\n  two\n  ${F}\n`
+        expect(planReorder(note, scanNoteInk(note)[0]!, 0)).toContain(`  one\n  two\n  ${F}`)
+    })
+
+    test('a drawing dropped where it already is changes nothing', () => {
+        const note = `- a\n  ${F}\n  code\n\n${F}draw block\n${encodeStrokes([ink(5)])}\n${F}\n\n  words\n\nend`
+        expect(planReorder(note, scanNoteInk(note)[0]!, 3)).toBe(note)
+    })
+
     test('ink in code of a list item goes under that code', () => {
         const text = `- a\n  ${F}\n  b\n\n  c\n\nend`
         const table: Seam[] = [3, 5, 7].map((afterLine, i) => ({ y: 100 * (i + 1), afterLine, origin: 0, scale: 1 }))

@@ -116,7 +116,7 @@ import {
     writeDrawBlock,
     type DrawBlock,
 } from '../../../core/src/drawing/drawBlocks'
-import { closeDrawings, codeEnds, columnsClosingAt, editColumn, openCode, openItemCode, scanNoteInk } from '../../../core/src/drawing/noteInk'
+import { closeDrawings, codeEnds, columnsClosingAt, editColumn, openCode, openItemCode, openItemCodeAt, readsNoWorse, scanNoteInk } from '../../../core/src/drawing/noteInk'
 import { readFences } from '../../../core/src/codeFences'
 import { columnText, type ColumnsBlock } from '../../../core/src/noteColumns'
 import { roundStrokes, type Stroke } from '../../../core/src/drawing/model'
@@ -914,12 +914,29 @@ export function planReorder(
         return planReorder(text, block, ink ? ink.toLine : end)
     }
     // A drawing from a list item stands as far to the right as the code of one, and that code goes on under it.
-    const item = openItemCode(text, afterLine, /^[ \t]*/.exec(lines[from]!)![0])
-    if (item) {
-        const by = item.lineOf(block.fromLine) - block.fromLine
-        return planReorder(item.closed, { ...block, fromLine: block.fromLine + by, toLine: block.toLine + by }, item.lineOf(afterLine))
+    const closedFirst = ({ closed, lineOf }: NonNullable<ReturnType<typeof openItemCode>>): string => {
+        const by = lineOf(block.fromLine) - block.fromLine
+        return planReorder(closed, { ...block, fromLine: block.fromLine + by, toLine: block.toLine + by }, lineOf(afterLine))
     }
+    const item = openItemCode(text, afterLine, /^[ \t]*/.exec(lines[from]!)![0])
+    if (item) return closedFirst(item)
 
+    const moved = moveFence(text, from, to, afterLine)
+    // A drawing that ended a list item's code leaves that code open over what was under it, a drawing included.
+    // A closing line can itself open code (where the move takes the list item away, or the code has one further
+    // down), so it is written only when a drawing would be lost without it, and only where it saves them all.
+    const drawings = scanNoteInk(text).length
+    const next = lines.slice(to).find(l => !isBlank(l))
+    if (next === undefined || scanNoteInk(moved).length === drawings) return moved
+    const lifted = openItemCodeAt(text, from, /^[ \t]*/.exec(next)![0])
+    if (!lifted) return moved
+    const tried = closedFirst(lifted)
+    return scanNoteInk(tried).length === drawings && readsNoWorse(tried, moved) ? tried : moved
+}
+
+/** `text` with the fence on its lines `from` to `to` (0-based, `to` not included) moved under line `afterLine`. */
+function moveFence(text: string, from: number, to: number, afterLine: number): string {
+    const lines = text.split('\n')
     const fence = lines.slice(from, to)
     const rest = [...lines.slice(0, from), ...lines.slice(to)]
     // A landing spot BELOW the fence loses the fence's own lines from its line count.
