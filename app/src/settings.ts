@@ -79,6 +79,7 @@ export interface Settings {
         lineWrapping: boolean
         spellcheck: boolean // spell check notes and prose fields (Harper)
         grammarCheck: boolean // grammar + style check in the same places (Harper); off by default
+        aiLines: boolean // underline the lines ai wrote
         findAsksAi: boolean // Enter on a find with no match asks ai a question about the note or previewed file; off by default
 
         noteEmbed: 'heading' | 'line' | 'box' | 'plain' // how a note shown inside another one is set off

@@ -22,6 +22,7 @@
    Centered in the same 620px reading column as the editor body, baseline-aligned. */
 .note-title {
   display: flex;
+  position: relative;
   /* flex-start (not baseline): a multi-line <textarea> reports its baseline at
      the bottom in some browsers, which would drop the `#` glyph below the title.
      Top-align so the `#` sits beside the first line. */
@@ -53,6 +54,32 @@
    (the gap disappears with it since it's no longer a flex item). */
 .note-title:not(.focused) .note-title-hash {
   display: none;
+}
+
+/* The line under the title of a note that ai wrote whole: the attribute is the editor's (editor/aiLines.ts).
+   The words are laid out as the field lays them out, under it, so the line is as wide as each of them. */
+.note-title-ai {
+  display: none;
+}
+
+:global([data-ai-whole]) .note-title-ai {
+  display: block;
+  position: absolute;
+  inset: var(--sp-7) var(--sp-1) auto var(--sp-3);
+  color: transparent;
+  font-family: var(--heading-font);
+  font-size: var(--fs-h1);
+  font-weight: var(--fw-h1);
+  line-height: var(--lh-h1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  user-select: none;
+}
+
+:global([data-ai-whole]) .note-title-ai > * {
+  background: var(--grad) 0 100% / 360px 2px repeat-x;
+  padding-bottom: var(--sp-1);
 }
 
 /* Editable title text — set as a level 1 heading of the note is.

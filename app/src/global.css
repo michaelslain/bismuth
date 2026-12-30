@@ -2025,6 +2025,28 @@ html[data-highlight-hover], html[data-highlight-hover] * {
   border-radius: var(--r-0);
 }
 
+/* ── What ai wrote in a note (editor/aiLines.ts) ──────────────────────────────
+   One round of the rainbow is 360px, so a short line shows it too. */
+.cm-editor .cm-ai-line {
+  background: var(--grad) 0 100% / 360px 2px repeat-x;
+  padding-bottom: var(--sp-1);
+}
+/* A part drawn as one element (a callout, a diagram) has the line under it, a table under each row. */
+.cm-editor .cm-content > [data-ai-part] {
+  position: relative;
+}
+.cm-editor .cm-content > [data-ai-part]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--grad) 0 0 / 360px 100% repeat-x;
+  pointer-events: none;
+}
+.cm-editor tr[data-ai-part] {
+  background: var(--grad) 0 100% / 360px 2px repeat-x;
+}
+
 /* ── A page that is only shown ─────────────────────────────────────────────────
    Its text is not editable, so a click on a table or beside the text focuses CodeMirror's scroller
    (tabindex -1), and the next key makes that `:focus-visible`: the engine's own ring around the

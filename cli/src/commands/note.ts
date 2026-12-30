@@ -31,6 +31,10 @@ import {
     folderRestricted,
     isDeniedPath,
 } from '../../../core/src/visibilityFilter'
+import { aiLinesOf } from '../../../core/src/aiLines/spans'
+import { clearAiLines, isMarkable, readLedger } from '../../../core/src/aiLines/store'
+import { worksForAgent } from '../../../core/src/outsideWrite'
+import { normalizeVaultRel } from '../../../core/src/writeGate'
 import { noteOwn } from '../noteOwn'
 import { requireVisibleFile } from '../requireVisibleFile'
 import { dirname } from 'node:path'
@@ -75,6 +79,27 @@ export const commands: CommandMap = {
             const { parts, errors, warnings } = await checkPage(vault, path, await readNote(vault, path))
             out({ ok: errors.length === 0, path, parts, errors, warnings }, args)
             if (errors.length) process.exitCode = 1
+        },
+    },
+    'note ai-lines': {
+        summary: 'List the lines of a note that ai wrote, with who and when; --clear takes the marks away (the person only)',
+        usage: '<note> [--clear [--line <n>]] [--vault <dir>] [--pretty]',
+        async run(args) {
+            const vault = requireVault(args)
+            const [given] = positionals(args)
+            if (!given) fail(`usage: note ai-lines ${commands['note ai-lines'].usage}`)
+            const path = normalizeVaultRel(/\.md$/i.test(given) ? given : `${given}.md`)
+            requireVisibleFile(vault, await agentDenyEntries(vault), path, 'note ai-lines')
+            const text = await readNote(vault, path)
+            if (bool(args, 'clear')) {
+                if (worksForAgent()) fail('refused: only the person takes the marks of ai lines away')
+                const line = flag(args, 'line')
+                const n = Number(line)
+                if ((line === undefined && args.includes('--line')) || (line !== undefined && !(Number.isInteger(n) && n > 0))) fail('note ai-lines: --line is a line number, counted from 1')
+                clearAiLines(vault, path, text, line === undefined ? undefined : [n])
+            }
+            const lines = isMarkable(path) ? aiLinesOf(readLedger(vault, path), text) : []
+            out({ path, lines: lines.map(({ line, source }) => ({ line, ...source })) }, args)
         },
     },
     'note new': {

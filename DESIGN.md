@@ -298,8 +298,9 @@ terminal is dark in every theme: a light theme paints it in its `text` colour.
 
 ### The rainbow
 The iridescence of a bismuth crystal is `--grad`, always at 90 degrees so the end of one round meets
-the start of the next. It belongs to the mark (the wordmark, the word "bismuth" in text) and to a few
-big moments, never to a surface or a control.
+the start of the next. It belongs to the mark (the wordmark, the word "bismuth" in text), to a few big
+moments and to what ai wrote in a note: a 2px line under each such line, one round every 360px. It
+never belongs to a surface or a control.
 
 | themes | stops |
 |---|---|

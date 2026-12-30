@@ -84,6 +84,8 @@ What the guard of a cron [puts back](crons-and-processes.md#whose-change-it-was)
 
 Recording never fails a run. Each git call of a snapshot has a time limit, and after two failed snapshots in a row the area is dropped for that run and the record says `unrecorded: "failed"`. An area whose [`.git` is refused](../overview/storage.md#when-is-a-folders-git-refused), or a memory folder that leads outside the vault, is not recorded, and a run in that vault says the same. A file whose filter is [not run](../overview/storage.md#which-programs-run-during-a-snapshot) is recorded, and putting it back leaves it as unreadable. A daemon killed in the middle of a run leaves a usable record, because it is rewritten after every change; the next boot adds the run's closing line to the log (`closeInterruptedRuns`).
 
+The recorder also hands the notes a run changed to `markRunChanges` (`core/src/aiLines/runLines.ts`), which goes on after the run has ended and marks the [lines ai wrote](../editor/ai-lines.md).
+
 ### Records
 
 A record is `.daemon/logs/runs/<id>.json` (`RunRecord` in `types.ts`): the run's kind and name, its `files` and `others`, each with the git blob before and after every edit, and `undone` after a put back. One ref per run, `refs/bismuth/run-<id>`, keeps those blobs from `git gc`. `pruneRuns` drops both.

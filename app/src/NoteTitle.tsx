@@ -159,6 +159,13 @@ export function NoteTitle(props: {
             >
                 #
             </Text>
+            {/* The title once more, unseen, as wide as its words: it carries the line under the title of a
+          note that ai wrote whole (editor/aiLines.ts). */}
+            <Text as="span" inherit class={styles['note-title-ai']} aria-hidden="true">
+                <Text as="span" inherit>
+                    {draft()}
+                </Text>
+            </Text>
             <TextInput
                 ref={el => (inputRef = el)}
                 multiline

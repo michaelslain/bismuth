@@ -97,7 +97,6 @@ export function isUnpairedMathOpener(state: EditorState, n: number): boolean {
 
 class MathBlockWidget extends WidgetType {
     private readonly expr: string
-    private _unsub?: () => void
 
     constructor(expr: string) {
         super()
@@ -123,17 +122,13 @@ class MathBlockWidget extends WidgetType {
         div.dataset.mathBlock = ''
         div.innerHTML = renderMath(this.expr, true)
         // If KaTeX wasn't loaded yet, renderMath returned "" and kicked off the lazy
-        // load — fill the node in once the library is ready (same final output). Keep the
-        // unsubscribe so a widget destroyed before KaTeX loads drops its pending callback.
+        // load — fill the node in once the library is ready (same final output). The callback is
+        // never dropped, since one widget can draw more than one element.
         if (!div.innerHTML)
-            this._unsub = onMathReady(() => {
+            onMathReady(() => {
                 div.innerHTML = renderMath(this.expr, true)
             })
         return div
-    }
-
-    destroy(): void {
-        this._unsub?.()
     }
 
     ignoreEvent(): boolean {
@@ -180,7 +175,6 @@ const results = new WeakMap<HTMLElement, MathResult>()
  *  identical to one on a single line (KaTeX ignores the interior whitespace once rendered). */
 class InlineMathWidget extends WidgetType {
     private readonly expr: string
-    private _unsub?: () => void
 
     constructor(expr: string) {
         super()
@@ -201,14 +195,10 @@ class InlineMathWidget extends WidgetType {
         span.dataset.mathInline = ''
         span.innerHTML = this.render()
         if (!span.innerHTML)
-            this._unsub = onMathReady(() => {
+            onMathReady(() => {
                 span.innerHTML = this.render()
             })
         return span
-    }
-
-    destroy(): void {
-        this._unsub?.()
     }
 
     ignoreEvent(): boolean {

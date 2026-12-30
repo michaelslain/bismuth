@@ -3,8 +3,10 @@
 // the chat's edit back. Each chat tool call that can write is noted as a user write from its
 // `tool-use` frame until its `tool-result`, the turn's `done` or `error`, or the session's close
 // (core/src/daemonRuns/userWrites.ts). A file tool names its file; any other tool that can write (a
-// shell, an MCP tool) names none, so anything. A note never outlives MAX_NOTE_MS.
+// shell, an MCP tool) names none, so anything. A note never outlives MAX_NOTE_MS. The same span says which
+// lines the chat wrote (core/src/aiLines/chatLines.ts).
 import { resolve } from 'node:path'
+import { watchChatWrites } from '../aiLines/chatLines'
 import type { ChatFrame } from '../chat'
 import { beginLongUserWrite, vaultSpellings } from '../daemonRuns/userWrites'
 
@@ -31,7 +33,7 @@ const READ_ONLY = new Set([
 /** The longest a chat tool call stays noted: a call whose end never arrives stops covering runs. */
 const MAX_NOTE_MS = 15 * 60_000
 
-const open = new WeakMap<object, Map<string, () => void>>()
+const open = new WeakMap<object, Map<string, (isOk?: boolean) => void>>()
 
 /** The vault-relative file a tool call names: '' when it names none, null when it is outside the vault. */
 function fileOf(vault: string, input: unknown): string | null {
@@ -65,15 +67,17 @@ export function noteChatToolWrite(session: object, vault: string | undefined, fr
         if (!calls) open.set(session, (calls = new Map()))
         calls.get(frame.id)?.()
         const end = beginLongUserWrite(vault, file === '' ? [] : [file])
+        const mark = watchChatWrites(vault, file, frame.input)
         const cap = setTimeout(end, MAX_NOTE_MS)
         cap.unref?.()
-        calls.set(frame.id, () => {
+        calls.set(frame.id, (isOk = false) => {
             clearTimeout(cap)
             end()
+            void mark(isOk)
         })
     } else if (frame.type === 'tool-result') {
         const calls = open.get(session)
-        calls?.get(frame.id)?.()
+        calls?.get(frame.id)?.(!frame.isError)
         calls?.delete(frame.id)
     } else if (frame.type === 'done' || frame.type === 'error') {
         endChatToolWrites(session)

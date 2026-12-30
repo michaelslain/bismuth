@@ -18,6 +18,7 @@
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
+import { markRunChanges, type RunChange } from '../aiLines/runLines'
 import { openTreeSnapshots, snapshotsLeaveFolder, type TreeSnapshots } from '../backup'
 import { isProbe } from '../liveWatch'
 import { PLAN_STATE_FILE } from '../planStateFile'
@@ -39,6 +40,8 @@ import type { FileEdit, RunArea, RunFile, RunKind, RunRecord } from './types'
  *  it). Absent: anything. */
 export type ToolTouch = {
     paths?: string[]
+    /** Its shell command brings in text that others wrote (aiLines/othersText.ts), so what changes is not marked as ai's. */
+    isOthersText?: boolean
     /** The call is the guard's, which puts back what the run changed. */
     putsBack?: boolean
 }
@@ -51,6 +54,8 @@ export type RunRecorder = {
     toolFinished(key: string, t?: ToolTouch): Promise<void>
     /** Writes the final record. Undefined when it could not be written. */
     finish(): Promise<{ run: string; files: number } | undefined>
+    /** Resolves once what the run wrote so far is marked as the AI's; never rejects. */
+    marked?(): Promise<void>
 }
 
 const AREAS: RunArea[] = ['vault', 'memory']
@@ -72,7 +77,7 @@ const KEPT_BY_DAEMON = new RegExp(
     `^\\.daemon/(${[
         String.raw`(crons|processes|pages|buttons)/\..*`,
         String.raw`logs/(activity-[\d-]+\.jsonl|\.errored-chats\.jsonl|[^/]+\.(stdout|stderr)\.log|runs/([^/]+\.json|[^/]+\.lock|\.[^/]+\.tmp)|sessions/.+\.jsonl?)`,
-        String.raw`state/(cron-seen\.json|user-writes[^/]*\.jsonl|recording/[0-9a-z]{9}-[0-9a-z]{10}|moves-owed/[^/]+\.json)`,
+        String.raw`state/(cron-seen\.json|user-writes[^/]*\.jsonl|recording/[0-9a-z]{9}-[0-9a-z]{10}|moves-owed/[^/]+\.json|ai-lines/[0-9a-f]{32}\.json)`,
         String.raw`(logs|state)/(.*/)?\.[0-9a-f]{16}\.\d+\.\d+\.tmp`,
         String.raw`locks/(\.[0-9a-f]{16}|\.?large-move)\.lock(\.[^/]+)?`,
         String.raw`tmp/sandbox/[^/]+\.sb`,
@@ -195,13 +200,15 @@ function foldsCase(vault: string): boolean {
 
 /** An open tool call: the files it can touch in every spelling (null = anything), and what closes
  *  its note to other runs. */
-type OpenTool = { paths: string[] | null; putsBack?: boolean; close: () => void }
+type OpenTool = { paths: string[] | null; isOthersText?: boolean; putsBack?: boolean; close: () => void }
 
 type AreaState = {
     area: RunArea
     root: string
     snaps: TreeSnapshots
     prev: { tree: string; at: number }
+    /** The tree the run began at. */
+    first: string
     /** Tool calls open at any point since `prev`. */
     tools: Set<OpenTool>
     /** What git could not take when the run started: not this run's doing. */
@@ -216,6 +223,7 @@ class Recording {
     readonly record: RunRecord
     private chain: Promise<unknown> = Promise.resolve()
     private saving: Promise<void> = Promise.resolve()
+    private marking: Promise<void> = Promise.resolve()
     private readonly open = new Map<string, OpenTool>()
     private areas: AreaState[] = []
     private foldCase = false
@@ -260,6 +268,7 @@ class Recording {
                 root,
                 snaps,
                 prev: { tree: first.tree, at },
+                first: first.tree,
                 tools: new Set(),
                 skippedAtStart: new Set(first.skipped),
                 missing: false,
@@ -303,6 +312,10 @@ class Recording {
         }).then(() => undefined)
     }
 
+    marked(): Promise<void> {
+        return this.marking
+    }
+
     finish(): Promise<{ run: string; files: number } | undefined> {
         this.done ??= this.enqueue(async () => {
             await this.advance([], true)
@@ -329,6 +342,7 @@ class Recording {
     private merge(a: OpenTool, b: OpenTool): OpenTool {
         return {
             paths: a.paths && b.paths ? [...a.paths, ...b.paths] : null,
+            isOthersText: a.isOthersText || b.isOthersText,
             putsBack: a.putsBack && b.putsBack,
             close: () => {
                 a.close()
@@ -345,7 +359,7 @@ class Recording {
 
     /** Resolve what a tool call can touch, before it runs, and tell the other runs about it. */
     private openTool(t: ToolTouch, fromMs?: number): OpenTool {
-        if (!t.paths) return { paths: null, close: () => {} }
+        if (!t.paths) return { paths: null, isOthersText: t.isOthersText, close: () => {} }
         const paths = t.paths.flatMap(p =>
             vaultSpellings(
                 this.vault,
@@ -401,6 +415,7 @@ class Recording {
                     ? []
                     : await diffTrees(st.root, st.prev.tree, snap.tree, this.limitMs)
             let changed = false
+            const ours: RunChange[] = []
             if (changes.length > 0) {
                 const { id } = this.record
                 const { isOthers, isPutBack } = otherWritesBetween(this.vault, id, st.prev.at, Date.now(), this.isOfSession)
@@ -413,9 +428,11 @@ class Recording {
                     const isBack = rel.endsWith('.md') && (isPutBack(rel) || tools.some(t => t.putsBack))
                     if (isBack && dropEdits([this.record.files, this.record.others], st.area, c)) continue
                     const claimed = !link && !isBack && !isOthers(rel) && tools.some(t => !t.putsBack)
+                    if (claimed && st.area === 'vault') ours.push(c)
                     addEdit(claimed ? this.record.files : this.record.others, st.area, c.path, c)
                 }
             }
+            if (ours.length > 0 && ![...st.tools].some(t => t.isOthersText)) this.mark(ours, [st.prev.tree, st.first])
             st.prev = { tree: snap.tree, at }
             st.missing = snap.skipped.some(l => !st.skippedAtStart.has(l))
             st.tools.clear()
@@ -426,6 +443,13 @@ class Recording {
             st.fails++
             return { ok: false, changed: false }
         }
+    }
+
+    /** Marks what the run wrote in notes as the AI's, after the marks before it. Neither a tool call nor the end of the
+     *  run waits for it. */
+    private mark(changes: RunChange[], trees: string[]): void {
+        const { name } = this.record
+        this.marking = this.marking.then(() => markRunChanges(this.vault, name, changes, trees)).catch(e => log('ai lines', e))
     }
 
     /** Bring every area up to now, and save when that changed the record. `extra` are tool calls
@@ -533,5 +557,6 @@ export async function startRunRecorder(
         toolStarted: (key, t) => rec.toolStarted(key, t),
         toolFinished: (key, t) => rec.toolFinished(key, t),
         finish: () => rec.finish(),
+        marked: () => rec.marked(),
     }
 }

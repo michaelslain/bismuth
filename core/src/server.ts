@@ -8,6 +8,7 @@ import { createAsyncCache, type AsyncCache } from './asyncCache'
 import { sweepAgentTempHourly } from './agentBackends/agentTemp'
 import { createSelfWriteMarks } from './selfWriteMarks'
 import { buildGraph } from './engine'
+import { writingAs } from './aiLines/store'
 import { createClusterNamesJob } from './server/clusterNamesJob'
 import { attachLayout, computeViewLayouts, layoutEpoch } from './layout-cache'
 import { listTree, readNote } from './files'
@@ -54,6 +55,7 @@ import { fileRestrictedNow, hasSecondName, inTrash, isInInnerVault, textRestrict
 import { folderRestricted } from './visibilityFilter'
 import { isOwnerWriteArea, normalizeVaultRel } from './writeGate'
 import { default as agentsRoutes } from './routes/agents'
+import aiLinesRoutes from './routes/aiLines'
 import { default as agentProviderRoutes } from './routes/agentProvider'
 import { default as basesRoutes, basesMutatingRoutes } from './routes/bases'
 import ankiImportRoutes from './routes/ankiImport'
@@ -599,6 +601,7 @@ export function createServer(cfg: CoreConfig) {
     }
     const routes: Record<string, Handler> = {
         ...agentsRoutes(ctx),
+        ...aiLinesRoutes(ctx),
         ...agentProviderRoutes(ctx),
         ...ankiImportRoutes(ctx),
         ...basesRoutes(ctx),
@@ -796,8 +799,10 @@ export function createServer(cfg: CoreConfig) {
             const upgrade = handleUpgrade(req, url, server, wsDeps)
             if (upgrade) return upgrade
 
-            const writer = requestChannel(req) === 'owner' ? req.headers.get(WRITER_HEADER) : null
-            return forWriter(writer, () => dispatchRoute(req, url, cfg, routes, mutatingRoutes))
+            const channel = requestChannel(req)
+            const answer = () => dispatchRoute(req, url, cfg, routes, mutatingRoutes)
+            if (channel !== 'owner') return writingAs({ by: channel === 'daemon' ? 'daemon' : 'chat' }, answer)
+            return forWriter(req.headers.get(WRITER_HEADER), answer)
         },
 
         websocket: createWebsocketHandlers(wsDeps),

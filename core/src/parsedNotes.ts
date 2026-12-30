@@ -248,3 +248,11 @@ export function configureParsedNotes(
     racyMs = o.racyMs ?? RACY_MS
     nowMs = o.now ?? Date.now
 }
+
+/** The text of every note under `root` as last parsed, by its vault-relative path. The strings are shared, not copied. */
+export function parsedTexts(root: string): Map<string, string> {
+    const prefix = `${rootOf(root)}/`
+    const out = new Map<string, string>()
+    for (const [key, { note }] of entries) if (note.raw !== null && key.startsWith(prefix)) out.set(note.rel, note.raw)
+    return out
+}

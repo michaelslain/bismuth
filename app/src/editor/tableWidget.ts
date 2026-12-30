@@ -6,6 +6,7 @@
 // The widget root is contenteditable=false so CodeMirror treats it as atomic and
 // leaves its inner selection alone, while ignoreEvent() keeps CM from acting on
 // clicks/keys inside it.
+import { aiLineMenuItems } from './aiLines'
 import { isShown, shownPart } from './showPart'
 import {
     EditorView,
@@ -1601,6 +1602,14 @@ export class TableWidget extends WidgetType {
                 },
             })
 
+        /** Clearing the mark of what ai wrote, for the row's line in the note. */
+        const aiRowItems = (r: number) => {
+            const range = currentRange(view, root)
+            if (!range) return []
+            const { from } = view.state.doc.line(view.state.doc.lineAt(range.from).number + (r > 0 ? r + 1 : 0))
+            return aiLineMenuItems(view, { from, to: from })
+        }
+
         // Right-click a cell → a table-specific menu (insert/delete row & column, merge/unmerge, edit
         // source), dispatched to App's shared <ContextMenu> via the `bismuth-context-menu` event.
         table.addEventListener('contextmenu', e => {
@@ -1633,6 +1642,7 @@ export class TableWidget extends WidgetType {
                               },
                           ]
                         : []),
+                    ...aiRowItems(r),
                 ],
                 [cellEmojiAction(td, r, c)],
             )

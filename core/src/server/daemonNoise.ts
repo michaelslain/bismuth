@@ -1,5 +1,6 @@
 // core/src/server/daemonNoise.ts
 
+import { isAiLinesPath } from '../aiLines/place'
 import { isDaemonMemoryPath, isDaemonMemoryNoise } from '../watchSkip'
 import { DAEMON_PAGE_RE } from '../daemonPages'
 
@@ -22,6 +23,7 @@ export const isDaemonRuntimeNoise = (p: string) =>
     isDaemonMemoryNoise(p) ||
     (p.startsWith('.daemon/') &&
         !isDaemonMemoryPath(p) &&
+        !isAiLinesPath(p) && // which lines an ai wrote: an open note draws them again
         p !== '.daemon/identity.md' && // the user-editable personality file — show it in the sidebar
         p !== '.daemon/PAGES.md' && // the seeded page-format guide — show it in the sidebar (explicit allowlist, not "any root .md", so future runtime files stay noise)
         !DAEMON_DEF_RE.test(p) &&

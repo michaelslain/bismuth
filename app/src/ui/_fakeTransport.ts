@@ -36,6 +36,7 @@ import type { ChatFrame } from '../../../core/src/chat'
 import { resolveVisibility } from '../chat/chatVisibility'
 import { jotBullet, jotNoteText, jotPlace, jotTitle } from '../../../core/src/jotText'
 import { settings } from '../settings'
+import type { Ledger } from '../../../core/src/aiLines/spans'
 import type { TreeEntry } from '../../../core/src/graph'
 import type { Row, SourceSpec } from '../../../core/src/bases/types'
 import { parseFrontmatter } from '../../../core/src/frontmatter'
@@ -136,6 +137,8 @@ export interface FakeTransportSeed {
     opencodeMode?: 'loading' | 'missing'
     /** Vault-relative path -> file contents. Drives GET/PUT /file and the default /tree. */
     files?: Record<string, string>
+    /** Which lines of a note ai wrote, by its path. */
+    aiLines?: Record<string, Ledger>
     /** Vault-relative path -> raw bytes (a PDF). POST /pdf/highlights and /pdf/highlights/migrate
      *  rewrite these with the core functions, so a story's PDF gains the annotation it adds. */
     binaries?: Record<string, Uint8Array>
@@ -885,6 +888,7 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
                 if (!read) throw new Error('pdf not found')
                 return read as unknown as T
             }
+            if (pathname === '/ai-lines') return { ledger: seed.aiLines?.[params.get('path') ?? ''] ?? null } as T
             const provider = providers.get(pathname, params)
             if (provider) return provider as unknown as T
             // Deliberately THROWS rather than returning empty: a silent {} lets a component render a

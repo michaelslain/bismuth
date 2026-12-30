@@ -2,6 +2,8 @@
 
 import { lstatSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { isAiLinesPath } from '../aiLines/place'
+import { isOwnLedgerSave } from '../aiLines/store'
 import { watchLive, type LiveWatcher, type LiveWatchOptions } from '../liveWatch'
 import { isThemePath } from '../theme/customTheme'
 import {
@@ -114,6 +116,7 @@ export function startWatchers(
                     // extent unknown". System folders (.settings/.daemon) are dot-hidden but meaningful,
                     // so they bypass the hidden-drop (classifyVault routes them to tree/graph).
                     if (filename?.startsWith(OWED_DIR)) on.movesOwed()
+                    if (filename && isAiLinesPath(filename) && isOwnLedgerSave(cfg.vault, filename)) return
                     if (filename && isDaemonRuntimeNoise(filename)) return // drop daemon runtime churn early
                     if (
                         filename &&

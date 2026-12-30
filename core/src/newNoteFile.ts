@@ -4,6 +4,7 @@
 // calling agent cannot see. A folder may be a link to one the person keeps outside the vault.
 import { lstat, realpath, rmdir } from 'node:fs/promises'
 import { basename, dirname, posix, resolve, sep } from 'node:path'
+import { beforeWrite, noteWrote } from './aiLines/store'
 import { createFileAtomic, createHere } from './atomicWrite'
 import { makeFolderFor } from './checkedWrite'
 import { AppError } from './error'
@@ -189,10 +190,14 @@ export async function createNewNote(
                 throw new AppError('NOTE_NOT_VISIBLE', NOT_VISIBLE, 403)
             // Under the note's hold: whoever looks for this path and then makes it waits, and finds it.
             const abs = resolve(absFolder, file)
+            let was: string | undefined
             const made = await holdNote(vault, rel, async () =>
-                (await exists(abs)) ? false : markedCreate(marks, rel, () => writeNew(abs, real, text)),
+                (await exists(abs)) ? false : markedCreate(marks, rel, () => ((was = beforeWrite(vault, rel)), writeNew(abs, real, text))),
             )
-            if (made) return rel
+            if (made) {
+                noteWrote(vault, rel, was, text)
+                return rel
+            }
         }
         throw new AppError(
             'NOTE_NAME_TAKEN',

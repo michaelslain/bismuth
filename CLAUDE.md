@@ -261,6 +261,7 @@ They override framework habits, and most violations compile, render and pass tes
 | ` ```button ` fences in notes and chat replies, `bismuth button`, `.daemon/buttons/` | `docs/editor/buttons.md` |
 | saving a web page as a note (**Save web page…** in the palette, `bismuth clip <url>`), the `clip` setting | `docs/vault/web-clips.md` |
 | comments in notes (`%%…%%`, `==words==%%…%%`), the margin cards, what chat turns carry of them, `bismuth comment` | `docs/editor/comments.md` |
+| the line under what ai wrote in a note (`editor.aiLines`, `core/src/aiLines/`), `bismuth note ai-lines` | `docs/editor/ai-lines.md` |
 | spell check (which fields have it, the red line, its menu, the dictionary) | `docs/editor/spell-check.md` |
 | dictation (talking into a note, the microphone, the on-device speech model, `voice.language`) | `docs/editor/dictation.md` |
 | importing an Obsidian vault (`bismuth import obsidian`, its report, the app's first-run Obsidian import) | `docs/guides/converting-obsidian-to-bismuth.md` |

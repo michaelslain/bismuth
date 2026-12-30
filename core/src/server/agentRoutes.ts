@@ -18,6 +18,7 @@ export const AGENT_GET_ROUTES: Readonly<Record<string, AgentRouteClass>> = {
     '/agents/provider': 'owner',
     '/agents/provider/config': 'owner',
     '/agents/provider/schema': 'owner',
+    '/ai-lines': 'owner',
     '/asset': 'filtered',
     '/base': 'filtered',
     '/bismuth/install': 'open',

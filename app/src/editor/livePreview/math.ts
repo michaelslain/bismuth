@@ -14,7 +14,6 @@ import { BLOCK_MATH_RE } from './patterns'
 class MathWidget extends WidgetType {
     private readonly expr: string
     private readonly displayMode: boolean
-    private _unsub?: () => void
 
     constructor(expr: string, displayMode: boolean) {
         super()
@@ -38,17 +37,14 @@ class MathWidget extends WidgetType {
             : 'cm-math'
         span.dataset.mathInline = ''
         span.innerHTML = renderMath(this.expr, this.displayMode)
-        // KaTeX not loaded yet → fill in once the lazy chunk lands (same output). Keep the
-        // unsubscribe so a widget destroyed before KaTeX loads drops its pending callback.
+        // KaTeX not loaded yet → fill in once the lazy chunk lands (same output). The callback is
+        // never dropped: one widget can draw twice (a mark laid around it), and the end of its first
+        // element would take the second one's callback away.
         if (!span.innerHTML)
-            this._unsub = onMathReady(() => {
+            onMathReady(() => {
                 span.innerHTML = renderMath(this.expr, this.displayMode)
             })
         return span
-    }
-
-    destroy(): void {
-        this._unsub?.()
     }
 
     ignoreEvent(): boolean {

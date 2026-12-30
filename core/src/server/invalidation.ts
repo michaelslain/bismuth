@@ -3,6 +3,7 @@
 import { dirname, join, resolve } from 'node:path'
 import { statSync, readdirSync } from 'node:fs'
 import { isBasePath } from '../bases/baseFile'
+import { isAiLinesPath } from '../aiLines/place'
 import { forgetParsedNotes, getParsedNote } from '../parsedNotes'
 import { walkDir } from '../files'
 import { isTreeListedName } from '../fileKinds'
@@ -236,7 +237,7 @@ export function createInvalidation(deps: InvalidationDeps) {
         if (dirty.tree) treeCache.invalidate()
         // A write under `.mods/` rides the SSE `paths` and nothing else: a mod's files are not notes,
         // so they never reach the search index, the rows feeds or the embeddings.
-        const ofNotes = paths.filter(p => !isModPath(p))
+        const ofNotes = paths.filter(p => !isModPath(p) && !isAiLinesPath(p))
         if (paths.length > 0 && ofNotes.length === 0) vaultTouched = false
         // The notes an index can patch one by one; empty when the extent is unknown, which makes
         // each of them rebuild.
@@ -349,7 +350,7 @@ export function createInvalidation(deps: InvalidationDeps) {
             }
             // .mods/ holds personal mods: dot-hidden but meaningful. The path rides the SSE `paths`
             // so the app refetches GET /mods itself; it never feeds the tree or the graph.
-            if (isModPath(p)) continue
+            if (isModPath(p) || isAiLinesPath(p)) continue
             // .daemon/memory is the 3rd brain (feeds the graph) AND shows in the sidebar
             // tree, so a memory-file/subfolder change must dirty both — a new/deleted
             // sub-note or sub-folder is structural to the tree the same way an ordinary

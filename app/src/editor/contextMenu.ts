@@ -18,6 +18,7 @@ import { suppressRightClickWordSelect } from './rightClickSelect'
 import { markFieldMenu } from './fieldMenu'
 import { isMenuKey } from '../ui/menuKeys'
 import { emojiQuickAction, type EmojiInsert, type QuickActionSpec } from './emojiQuickAction'
+import { aiLineMenuItems } from './aiLines'
 import { addCommentCommand, commentsField } from './comments'
 import { columnMenuItems } from './columnsMenu'
 import { spotInCallout } from './drawnComments'
@@ -262,6 +263,9 @@ export function editorContextMenu(options: EditorMenuOptions = {}): Extension {
                     keybinding: 'dictate',
                     onSelect: () => void toggleDictation(view),
                 })
+
+            // 6) The marks of what ai wrote, to be cleared.
+            items.push(...aiLineMenuItems(view))
 
             const insert: EmojiInsert | undefined =
                 insertEmoji && (char => insertEmoji(view, char))

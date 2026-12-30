@@ -14,6 +14,7 @@
 
 import { join } from 'node:path'
 import type { Options as SdkOptions } from '@anthropic-ai/claude-agent-sdk'
+import { bringsOthersText } from '../../../core/src/aiLines/othersText.ts'
 import {
     startRunRecorder,
     type RunRecorder,
@@ -70,7 +71,7 @@ const ONE_FILE: Record<string, string> = {
 /**
  * What a tool call can touch, from its name and input. `null` = it cannot write (nothing to
  * snapshot around). A file tool names its one path; Bash and every MCP tool (and any tool not
- * known) can touch anything, so they give no paths. Commands are never parsed.
+ * known) can touch anything, so they give no paths.
  */
 export function touchOf(toolName: string, input: unknown): ToolTouch | null {
     if (CANNOT_WRITE.has(toolName)) return null
@@ -82,8 +83,11 @@ export function touchOf(toolName: string, input: unknown): ToolTouch | null {
                 : undefined
         return typeof path === 'string' && path !== '' ? { paths: [path] } : {}
     }
-    return {}
+    return shellTouch((input as { command?: unknown } | null)?.command)
 }
+
+/** A shell can touch anything. Its command says only whether the text it brings in is someone else's. */
+const shellTouch = (command: unknown): ToolTouch => (bringsOthersText(command) ? { isOthersText: true } : {})
 
 /** A Bash call started with `run_in_background` returns at once and goes on writing. */
 function isBackground(toolName: string, input: unknown): boolean {
@@ -151,7 +155,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 /** What a `codex exec --json` item can touch; null for the ones that cannot write. */
 export function codexTouchOf(item: Record<string, unknown>): ToolTouch | null {
-    if (item.type === 'command_execution') return {}
+    if (item.type === 'command_execution') return shellTouch(item.command)
     if (item.type === 'mcp_tool_call')
         return item.server === 'bismuth' && item.tool === 'recall' ? null : {}
     if (item.type === 'file_change') {

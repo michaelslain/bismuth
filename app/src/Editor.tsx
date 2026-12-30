@@ -92,6 +92,9 @@ import { completionTheme } from './editor/completionDisplay'
 import { datePropertyPicker } from './editor/datePickerExtension'
 import { completionIconNames } from './icons/iconLibrary'
 import { settingsCompletion, type VaultPath } from './editor/settingsComplete'
+import { aiLines, aiLinesInColumn } from './editor/aiLines'
+import { headingRepeatsTitle } from './editor/titleHeading'
+import { deriveTitle } from './noteTitleOps'
 import { editorContextMenu } from './editor/contextMenu'
 import { addCommentCommand, noteComments } from './editor/comments'
 import CommentMargin from './editor/CommentMargin'
@@ -2119,6 +2122,7 @@ export function Editor(props: {
             tableSelectionGuard,
             editorContextMenu(),
             noteComments(),
+            aiLinesInColumn(),
             ...noteBlocks(),
             ...pointerExtensions(),
             EditorView.domEventHandlers({
@@ -2364,6 +2368,17 @@ export function Editor(props: {
                       mountLayer: (host, controller) =>
                           render(() => <CommentMargin {...{ controller }} />, host),
                   }),
+                  // The iridescent line under what ai wrote, for a note that is a file of its own.
+                  ...(path.endsWith('.md') && !props.draft
+                      ? [
+                            aiLines({
+                                path,
+                                isPart: props.within?.section !== undefined,
+                                titled: state =>
+                                    !props.hideTitle && !headingRepeatsTitle(state.doc.sliceString(0, 20_000), props.title?.() || deriveTitle(path)),
+                            }),
+                        ]
+                      : []),
                   ...noteBlocks(),
                   // A note that is not on disk says so in its empty body.
                   ...(props.readOnly || props.fitContent || props.draft ? [] : [absentNoteLine(path)]),

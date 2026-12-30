@@ -147,6 +147,7 @@ import { buildAssetUrl } from './preview/assetUrl'
 import { signUrl } from './signedUrl'
 import type { UiWindowInfo } from '../../core/src/uiControl'
 import type { SpeechState } from '../../core/src/voice/voiceTypes'
+import type { Ledger } from '../../core/src/aiLines/spans'
 import type { LinkFix, LinkUndo } from '../../core/src/linkFix/types'
 import type { ModFault, ModFetchRequest, ModFetchResponse, ModListEntry } from '../../core/src/mods/types'
 import type { PageText, TranscribeEngine, TranscriptCheck, TranscriptEngine } from '../../core/src/transcript'
@@ -977,6 +978,12 @@ export const api = {
             '/transcript/lines',
             { file, pages },
         ),
+
+    /** Which lines of the note at `path` ai wrote, null when it wrote none. */
+    aiLines: async (path: string): Promise<Ledger | null> =>
+        (await getJson<{ ledger: Ledger | null }>(`/ai-lines?path=${encodeURIComponent(path)}`)).ledger,
+    /** Marks the lines `lines` of the note, which reads `text`, as ai's no more, or all of them. */
+    clearAiLines: (path: string, text: string, lines?: number[]) => postJson<{ ok: true }>('/ai-lines/clear', { path, text, lines }),
 
     /** Answers the other notes whose links the server rewrote to follow, and those it could not. */
     move: async (from: string, to: string): Promise<MovedLinks> => {

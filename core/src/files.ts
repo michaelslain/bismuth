@@ -30,6 +30,7 @@ import { mapWithConcurrency } from './concurrency'
 import { BASE_EXT, isBasePath, readBaseConfigRaw } from './bases/baseFile'
 import { createFileAtomic, replaceFileAtomic, renameWithRetrySync } from './atomicWrite'
 import { atChecked, makeFolder, makeFolderFor, openAt, writeChecked } from './checkedWrite'
+import { beforeWrite, moveLedgers, noteLinksFollowed, noteWrote } from './aiLines/store'
 import { checkedPlaces, checkOutsideWrite, movedMeanwhile, tellWrite, worksForAgent } from './outsideWrite'
 import { makeHeld, refuseLinkToNothing } from './heldFolder'
 import { canHoldBoth, renameHeld, type Places } from './heldRename'
@@ -474,12 +475,14 @@ export async function writeNote(
         if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
     })
     const before = fileKey(full)
+    const was = beforeWrite(root, rel)
     const bom = !contents.startsWith('\uFEFF') && startsWithBom(full) ? '\uFEFF' : ''
     const wrote = writingDefinition(full)
     checkHoldKept(root, rel)
     await replaceFileAtomic(full, bom + contents, { ...opts, check: {} })
     wrote(bom + contents)
     noteWritten(full, before)
+    noteWrote(root, rel, was, contents)
 }
 
 /** Resolve an EMBED target (`![[target]]`) to an absolute file path, FILENAME-FIRST —
@@ -549,7 +552,8 @@ export async function writeBinaryAtomic(
     noteWritten(full, before)
 }
 
-/** Has `change` make the new bytes of a file out of its old ones, and writes them; null writes nothing. Only for a
+/** Has `change` make the new bytes of a file out of its old ones, and writes them; null writes nothing. For links that
+ *  follow a rename: a note's lines keep their author. Only for a
  *  file in the vault itself: fails when `rel` goes through a link, also one that a script puts there meanwhile, and when
  *  someone else writes the file in between. Nothing is written then. */
 export async function changeBinary(root: string, rel: string, change: (bytes: Uint8Array) => Uint8Array | null): Promise<void> {
@@ -576,6 +580,7 @@ export async function changeBinary(root: string, rel: string, change: (bytes: Ui
     const before = fileKey(full)
     await keepingFileId(root, rel, () => replaceFileAtomic(full, next, { mustExist: true, isStill, check: {} }))
     noteWritten(full, before)
+    if (/\.md$/i.test(rel)) noteLinksFollowed(root, rel, new TextDecoder().decode(bytes), new TextDecoder().decode(next))
 }
 
 const LOCK_STALE_MS = 10_000
@@ -1129,6 +1134,11 @@ function carrySidecars(
  *  `places`. One that is not among those is looked up, and checked, here. */
 export function renameInVault(root: string, from: string, to: string, places?: Places, beforeRename?: BeforeRename): void {
     tellWrite(join(root, from), join(root, to))
+    renamePlain(root, from, to, places, beforeRename)
+    moveLedgers(root, from, to)
+}
+
+function renamePlain(root: string, from: string, to: string, places?: Places, beforeRename?: BeforeRename): void {
     if (canHoldBoth()) {
         const missing = [from, to].filter(p => !places?.has(dirname(p)))
         const found = missing.length > 0 ? checkedPlaces(missing.map(p => join(root, p)), { replaces: true, ahead: true, moves: true }) : []

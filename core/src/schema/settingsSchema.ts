@@ -332,6 +332,11 @@ export const SETTINGS_SCHEMA: Schema = {
             default: true,
             doc: 'Spell check notes and the other fields that hold prose (Harper). A note\'s own `spellcheck:` frontmatter key overrides this for that note.',
         },
+        aiLines: {
+            type: 'boolean',
+            default: true,
+            doc: 'Underline the lines of a note that ai wrote, in the iridescent colours of bismuth. Right-click a line to clear it, or the whole note. Off hides the underlines and still remembers which lines are ai\'s.',
+        },
         findAsksAi: {
             type: 'boolean',
             default: false,
