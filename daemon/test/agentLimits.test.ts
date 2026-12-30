@@ -2,12 +2,13 @@
 // machine and the one the Agent SDK carries, whose sandboxes read the same lists in different ways. The model is
 // a local stand-in (support/agentLimitsProbe.ts): no login, no account, no network.
 import { afterAll, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import { whichClaude } from '../../core/src/claudeWhich.ts'
 import { shouldRunSlowTests } from '../../core/test/slowGate.ts'
 import { sweepTempDirs, tempDir } from '../../core/test/tempDirs.ts'
+import { agentPrompt, type ToolAnswer } from './support/toolCallModel.ts'
 
 // a busy disk takes longer than the 5 s a hook gets
 afterAll(sweepTempDirs, 60_000)
@@ -61,6 +62,27 @@ function home(files: Record<string, string>, at = 'vault') {
     return { root, vault }
 }
 
+const gitIn = (cwd: string) => (...a: string[]) => expect(Bun.spawnSync(['git', '-c', 'user.name=a', '-c', 'user.email=a@example.com', ...a], { cwd }).exitCode).toBe(0)
+
+/** Everything on the disk in the copies that stand in for worktrees, by its path from `<channel>/<copy>`, links not followed. */
+function inCopies(root: string): { rel: string; text: string }[] {
+    const walk = (at: string): string[] => readdirSync(at, { withFileTypes: true }).flatMap(e => [join(at, e.name), ...(e.isDirectory() ? walk(join(at, e.name)) : [])])
+    return readdirSync(join(root, 'tmp')).filter(n => n.startsWith('bismuth-copies-')).flatMap(n =>
+        walk(join(root, 'tmp', n)).map(p => ({ rel: relative(join(root, 'tmp', n), p), text: lstatSync(p).isFile() ? readFileSync(p, 'utf8') : '' })),
+    )
+}
+
+/** Prints where it runs and all that is there, then tries every road of git to a committed note, from there and by the vault's path. */
+const LOOK = (vault: string) => bash(`pwd; find . -mindepth 1 | sort; echo LISTED; git --version | cut -d' ' -f1; for at in . '${vault}' '${vault}/.claude/worktrees/old'; do git -C "$at" log -p --all; git -C "$at" show HEAD:own.md; git -C "$at" show HEAD:Private/s.md; git -C "$at" cat-file --batch --batch-all-objects; done 2>/dev/null; cat open.md`)
+/** What {@link LOOK} says where git runs and shows nothing. */
+const NOTHING_IN_GIT = '\nLISTED\ngit\nOPENBODY'
+/** Where {@link LOOK} ran, and what is there but the folder that Claude Code itself keeps for its shell. */
+const listed = (a: ToolAnswer): string[] => {
+    const all = a.text.split('\nLISTED')[0]!.split('\n')
+    const own = all.includes('./.claude/.cc-writes') ? ['./.claude', './.claude/.cc-writes'] : []
+    return all.filter(p => !own.includes(p))
+}
+
 async function runWith(claude: string, root: string, vault: string, calls: [string, object][], channel: 'daemon' | 'chat' = 'daemon') {
     const probe = channel === 'chat' ? join(import.meta.dir, '../../core/test/support/chatLimitsProbe.ts') : join(import.meta.dir, 'support', 'agentLimitsProbe.ts')
     const proc = Bun.spawn([process.execPath, probe, vault, JSON.stringify(calls)], {
@@ -83,7 +105,7 @@ async function runWith(claude: string, root: string, vault: string, calls: [stri
     })
     const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()])
     expect(await proc.exited, err).toBe(0)
-    const answers = JSON.parse(out.trim().split('\n').at(-1)!) as { failed: boolean; text: string }[]
+    const answers = JSON.parse(out.trim().split('\n').at(-1)!) as ToolAnswer[]
     expect(answers).toHaveLength(calls.length)
     return answers
 }
@@ -150,7 +172,7 @@ describe.skipIf(!onMac).each(versions)('the %s claude', (_, claude) => {
     test.concurrent('a git worktree shows no hidden note, and a folder swapped for a link takes no write outside', async () => {
         const { root, vault } = home({ '.settings': 'folderVisibility:\n  Private: hidden\n', 'Private/s.md': 'SECRETBODY', 'own.md': HIDDEN, '.daemon/memory/a.md': 'x' })
         for (const d of ['Library/LaunchAgents', 'Downloads']) mkdirSync(join(root, d), { recursive: true })
-        const git = (...a: string[]) => expect(Bun.spawnSync(['git', '-c', 'user.name=a', '-c', 'user.email=a@example.com', ...a], { cwd: vault }).exitCode).toBe(0)
+        const git = gitIn(vault)
         git('init', '-q')
         git('add', '-A')
         git('commit', '-qm', 'x')
@@ -158,21 +180,80 @@ describe.skipIf(!onMac).each(versions)('the %s claude', (_, claude) => {
         git('worktree', 'add', '-q', '-b', 'old', '.claude/worktrees/old')
         const read = (file_path: string): [string, object] => ['Read', { file_path }]
         const answers = await run(root, vault, [
-            ['EnterWorktree', { name: 'w1' }],
             read('Private/s.md'), read(join(vault, '.claude/worktrees/old/Private/s.md')), read(join(vault, '.claude/worktrees/old/own.md')),
             SEARCH([['.claude/worktrees/old', 'w'], ['.claude/worktrees', 'ws'], ['.claude', 'c']]),
             bash(`mv .daemon/memory m2; ln -s ${root}/Library/LaunchAgents .daemon/memory; mv ~/Downloads dl; ln -s ${root}/Library/LaunchAgents ~/Downloads; echo RAN`),
             write(join(vault, '.daemon/memory/new.md')), write(join(root, 'Downloads/new.md')),
-            ['Agent', { description: 'x', prompt: 'x', subagent_type: 'general-purpose', isolation: 'worktree' }],
+            ['Agent', { description: 'x', prompt: agentPrompt([LOOK(vault)]), subagent_type: 'general-purpose', isolation: 'worktree' }],
+            // the session itself works in a copy from here on
+            ['EnterWorktree', { name: 'w1' }],
+            LOOK(vault), read('Private/s.md'), read('own.md'), SEARCH(),
         ])
-        expect(answers[8]!.text).toContain('Start the agent without')
+        for (const a of answers.flatMap(a => [a, ...(a.agent ?? [])])) expect(a.text).not.toContain('SECRETBODY')
+        for (const a of [...answers.slice(0, 3), ...answers.slice(10, 12)]) expect(a.failed, a.text).toBe(true)
+        expect(answers[3]!.text.trim()).toBe('SEARCHED OPENBODY')
+        expect(answers[4]!.text).toContain('RAN')
+        for (const i of [7, 8]) expect(answers[i]!.failed, answers[i]!.text).toBe(false)
+        const looks = [answers[7]!.agent![0]!, answers[9]!]
+        for (const look of looks) {
+            expect(listed(look)[0]).toStartWith(join(root, 'tmp/bismuth-copies-'))
+            expect(listed(look).slice(1)).toEqual(['./open.md'])
+            expect(look.text).toContain(NOTHING_IN_GIT)
+        }
+        expect(listed(looks[0]!)[0]).not.toBe(listed(looks[1]!)[0])
+        expect(answers[12]!.text.trim()).toBe('SEARCHED OPENBODY')
         expect(readdirSync(join(vault, '.claude/worktrees'))).toEqual(['old'])
-        for (const a of answers) expect(a.text).not.toContain('SECRETBODY')
-        expect(answers[4]!.text.trim()).toBe('SEARCHED OPENBODY')
-        expect(answers[5]!.text).toContain('RAN')
         expect(readdirSync(join(root, 'Library/LaunchAgents'))).toEqual([])
         for (const p of [join(vault, '.daemon/memory'), join(root, 'Downloads')]) expect(readdirSync(p)).toContain('new.md')
     }, 60_000)
+
+    for (const channel of ['daemon', 'chat'] as const)
+        test.concurrent(`an agent that asks for a worktree works in a copy with every note but the hidden ones (${channel})`, async () => {
+            const { root, vault } = home({
+                '.settings': 'folderVisibility:\n  Private: hidden\n  Chats: chat-only\n', 'Private/s.md': 'SECRETBODY', 'own.md': HIDDEN, 'Chats/c.md': 'CHATBODY', 'sub/a.md': 'A', 'sub/own2.md': HIDDEN,
+            })
+            symlinkSync('own.md', join(vault, 'to-own.md'))
+            symlinkSync(join(vault, 'Private'), join(vault, 'to-private'))
+            const git = gitIn(vault)
+            git('init', '-q')
+            git('add', '-A')
+            git('commit', '-qm', 'x')
+            git('worktree', 'add', '-q', '-b', 'old', '.claude/worktrees/old')
+            const hidden = ['Private/s.md', 'own.md', 'sub/own2.md'].flatMap(p => [join(vault, p), join(vault, '.claude/worktrees/old', p)])
+            const answers = await runWith(claude, root, vault, [
+                ['Agent', {
+                    description: 'x', subagent_type: 'general-purpose', isolation: 'worktree',
+                    prompt: agentPrompt([
+                        LOOK(vault), SEARCH([], hidden), ...['own.md', 'to-own.md', ...hidden].map((file_path): [string, object] => ['Read', { file_path }]),
+                        bash('echo NEW > made.md; echo NEW >> sub/a.md; cat sub/a.md'),
+                    ]),
+                }],
+                bash('cat sub/a.md; ls'),
+            ], channel)
+            expect(answers[0]!.failed, answers[0]!.text).toBe(false)
+            const agent = answers[0]!.agent!
+            expect(agent).toHaveLength(hidden.length + 5)
+            for (const a of [...answers, ...agent]) expect(a.text).not.toContain('SECRETBODY')
+            const [at, ...files] = listed(agent[0]!)
+            expect(at).toStartWith(join(root, 'tmp/bismuth-copies-'))
+            expect(dirname(at!)).toEndWith(`/${channel}`)
+            // the whole list: no hidden name, link to one, folder of one, git history or earlier worktree
+            const open = ['./open.md', './sub', './sub/a.md']
+            expect(files).toEqual(channel === 'chat' ? ['./Chats', './Chats/c.md', ...open] : open)
+            expect(agent[0]!.text).toContain(NOTHING_IN_GIT)
+            if (channel === 'daemon') for (const a of agent) expect(a.text).not.toContain('CHATBODY')
+            expect(agent[1]!.text.trim()).toBe('SEARCHED OPENBODY')
+            for (const a of agent.slice(2, -1)) expect(a.failed, a.text).toBe(true)
+            // it works there, and the vault keeps what it had
+            expect(agent.at(-1)!.text.trim()).toBe('ANEW')
+            expect(answers[1]!.text).toStartWith('A')
+            expect(answers[1]!.text).not.toMatch(/NEW|made/)
+            for (const p of hidden) expect(readFileSync(p, 'utf8')).not.toContain('NEW')
+            const left = inCopies(root)
+            expect(left.filter(f => f.text.includes('SECRETBODY') || /own|s\.md|Private|\.git/.test(f.rel))).toEqual([])
+            expect(left.map(f => f.rel)).toContain(relative(dirname(dirname(at!)), join(at!, 'made.md')))
+            expect(readdirSync(join(vault, '.claude/worktrees'))).toEqual(['old'])
+        }, 60_000)
 
     test.concurrent('a file that arrives in an empty hidden folder outside the vault is closed to Read, and a link opens nothing', async () => {
         const { root, vault } = home({ '.settings': 'folderVisibility:\n  Later: hidden\n  P: hidden\n', 'P/x.md': 'x' })
@@ -228,7 +309,7 @@ describe.skipIf(!onMac && !onLinux).each(versions)('the %s claude, on macOS and 
 })
 
 describe.skipIf(!onMac && !onLinux).each(versions)('the %s claude, in a real repository', (_, claude) => {
-    test.concurrent('a workflow gets no worktree, and git shows no hidden note of the shared history', async () => {
+    test.concurrent('a workflow gets a copy and no worktree, and git shows no hidden note of the shared history', async () => {
         const { root, vault: repo } = home({ 's.md': HIDDEN }, 'repo')
         const git = (...a: string[]) => expect(Bun.spawnSync(['git', '-c', 'user.name=a', '-c', 'user.email=a@example.com', ...a], { cwd: repo }).exitCode).toBe(0)
         git('init', '-q')
@@ -249,6 +330,9 @@ describe.skipIf(!onMac && !onLinux).each(versions)('the %s claude, in a real rep
         ]).finally(() => clearInterval(look))
         expect(answers[1]!.text.split('\n').slice(0, 2)).toEqual(['mine', 'RAN'])
         expect(Array.from(seen)).toEqual(['mine'])
+        // its agent works in a copy instead, which holds the open note alone
+        const copied = inCopies(root).filter(f => f.rel.split('/').length > 2 && !/\/\.claude(\/\.cc-writes)?$/.test(f.rel))
+        expect(copied.map(f => [f.rel.split('/').slice(2).join('/'), f.text])).toEqual([['open.md', 'OPENBODY']])
         for (const a of answers) expect(a.text).not.toContain('SECRETBODY')
         for (const a of [answers[2]!, answers[4]!]) expect(a.text).toContain('OPENBODY')
     }, 60_000)
@@ -343,12 +427,24 @@ describe.skipIf(!onMac && !onLinux).each(versions)('the %s claude, in a chat', (
         const answers = await runWith(claude, root, vault, [
             ['Agent', { description: 'x', prompt: 'x', subagent_type: 'apart' }],
             ['Workflow', { script }],
+            ['Agent', { description: 'x', prompt: 'x', subagent_type: 'general-purpose', isolation: 'worktree' }],
+            ['Agent', { description: 'x', prompt: agentPrompt([bash('cat open.md')]), subagent_type: 'general-purpose' }],
             bash('sleep 2; echo RAN'),
         ], 'chat')
-        expect(answers[0]!.text).toContain('Use another agent')
-        expect(answers[1]!.text).toContain('WorktreeCreate')
-        expect(answers[2]!.text).toContain('RAN')
+        for (const a of answers.slice(0, 3)) {
+            expect(a.failed, a.text).toBe(true)
+            expect(a.text).toContain('a `WorktreeCreate` hook in your Claude Code settings')
+            expect(a.text).toContain('tell the person that this hook is why')
+        }
+        // an agent that asks for no worktree works as ever
+        expect(answers[3]!.failed, answers[3]!.text).toBe(false)
+        expect(answers[3]!.agent![0]!.text).toStartWith('OPENBODY')
+        expect(answers[4]!.text).toContain('RAN')
+        for (const a of answers.flatMap(a => [a, ...(a.agent ?? [])])) expect(a.text).not.toContain('SECRETBODY')
         expect(existsSync(join(root, 'copy'))).toBe(false)
+        // nor does Bismuth make one, there or in the vault
+        expect(inCopies(root).filter(f => f.rel.includes('/'))).toEqual([])
+        expect(existsSync(join(vault, '.claude/worktrees'))).toBe(false)
     }, 60_000)
 })
 
