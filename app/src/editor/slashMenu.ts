@@ -4,7 +4,7 @@
 // browser — mirroring wikilink.ts / tag.ts. The CodeMirror wiring lives in slashComplete.ts.
 
 import { writeColumns } from '../../../core/src/noteColumns'
-import { fenceReader, opensFence, type FenceLine } from './fences'
+import { columnOf, fenceReader, opensFence, type FenceLine } from './fences'
 
 /** One insertable thing offered by the `/` menu. `snippet` is the literal text to insert,
  *  with a single `$0` marking where the caret lands (see parseSnippet); `keywords` widen
@@ -32,14 +32,17 @@ export interface SlashItem {
     /** Not a part, but a block or embed only a note editor draws: offered, like a part, only where
      *  `takesParts` is set. */
     noteDrawn?: true
+    /** Where it goes when picked on a task line, whose checkbox makes words of what follows it: in those
+     *  words, or under the task and in its item. By default under the task at the margin, where a note draws it. */
+    onTask?: 'words' | 'item'
 }
 
-// The trigger: ignoring leading indentation and an optional list/number marker, the `/`
+// The trigger: ignoring leading indentation, an optional list/number marker and a task's checkbox, the `/`
 // must be the FIRST content character on the line (Notion-style). This is what keeps the
 // menu from firing on mid-text slashes — `and/or`, file paths, `TODO: 6/9` — while still
-// working after a `- ` bullet or `1. ` number. The query after the `/` is word chars only,
+// working after a `- ` bullet, a `1. ` number or a `- [ ] `. The query after the `/` is word chars only,
 // so a space (or any non-word char) closes the menu.
-const SLASH = /^(\s*(?:[-*+]\s+|\d+[.)]\s+)?)\/(\w*)$/
+const SLASH = /^(\s*(?:(?:[-*+]|\d+[.)])\s+(?:\[.\]\s+)?)?)\/(\w*)$/
 
 /** Match the text before the caret against the slash trigger. `from` is the column of the
  *  `/` itself (so the replaced range covers `/query`); `query` is the word typed after it. */
@@ -76,6 +79,35 @@ export function underItem(snippet: { text: string; caret: number }, before: stri
     const pad = '\n' + lead.replace(/[^\t]/g, ' ')
     const upTo = snippet.text.slice(0, snippet.caret)
     return { text: snippet.text.replaceAll('\n', pad), caret: upTo.replaceAll('\n', pad).length }
+}
+
+/** What stands before the `/` on a task line: its item's marker, then its checkbox. */
+const TASK_LEAD = /^(\s*(?:[-*+]|\d+[.)])\s+)\[.\]\s+$/
+
+export const onTaskLine = (before: string): boolean => TASK_LEAD.test(before)
+
+/** The last line (1-based) of the task on line `n`: its subtasks and the words under it are indented more. */
+export function taskEnd(line: (n: number) => string, lines: number, n: number): number {
+    const indent = (text: string) => columnOf(/^[ \t]*/.exec(text)![0])
+    const own = indent(line(n))
+    let last = n
+    for (let k = n + 1; k <= lines; k++) {
+        if (!line(k).trim()) continue
+        if (indent(line(k)) <= own) break
+        last = k
+    }
+    return last
+}
+
+/** A snippet for the line under the task that `before` starts: at the margin, or `inItem` under its text. */
+export function underTask(
+    snippet: { text: string; caret: number },
+    before: string,
+    inItem: boolean,
+): { text: string; caret: number } {
+    const pad = '\n' + (inItem ? TASK_LEAD.exec(before)![1]!.replace(/[^\t]/g, ' ') : '')
+    const at = (text: string) => pad + text.replaceAll('\n', pad)
+    return { text: at(snippet.text), caret: at(snippet.text.slice(0, snippet.caret)).length }
 }
 
 // Is `needle` a subsequence of `hay` (chars in order, gaps allowed)? Both lowercased by the
@@ -159,6 +191,7 @@ export const SLASH_ITEMS: SlashItem[] = [
         info: 'Unordered list item.',
         keywords: ['bullet', 'list', 'unordered', 'ul'],
         snippet: '- $0',
+        onTask: 'item',
     },
     {
         id: 'ol',
@@ -167,6 +200,7 @@ export const SLASH_ITEMS: SlashItem[] = [
         info: 'Ordered list item.',
         keywords: ['numbered', 'list', 'ordered', 'ol'],
         snippet: '1. $0',
+        onTask: 'item',
     },
     {
         id: 'task',
@@ -175,6 +209,7 @@ export const SLASH_ITEMS: SlashItem[] = [
         info: 'Checkbox task.',
         keywords: ['task', 'todo', 'checkbox', 'check'],
         snippet: '- [ ] $0',
+        onTask: 'item',
     },
     {
         id: 'quote',
@@ -207,6 +242,7 @@ export const SLASH_ITEMS: SlashItem[] = [
         info: 'Markdown table.',
         keywords: ['table', 'grid', 'tbl'],
         snippet: '| $0 |  |\n| --- | --- |\n|  |  |',
+        onTask: 'item',
     },
     ...[2, 3, 4].map(
         (n): SlashItem => ({
@@ -226,6 +262,7 @@ export const SLASH_ITEMS: SlashItem[] = [
         info: 'Fenced code block.',
         keywords: ['code', 'fence', 'codeblock', 'snippet'],
         snippet: '```\n$0\n```',
+        onTask: 'item',
     },
     {
         id: 'query',
@@ -282,6 +319,7 @@ export const SLASH_ITEMS: SlashItem[] = [
         info: 'Block LaTeX equation.',
         keywords: ['math', 'latex', 'equation', 'tex', 'formula'],
         snippet: '$$\n$0\n$$',
+        onTask: 'item',
     },
     // Leading "\n" so the rule is preceded by a blank line — a "---" directly under a non-blank
     // paragraph is a SETEXT H2 underline in CommonMark/GFM (it would turn that paragraph into a
@@ -313,6 +351,7 @@ export const SLASH_ITEMS: SlashItem[] = [
         keywords: ['link', 'wikilink', 'internal', 'ref', 'note'],
         snippet: '[[$0]]',
         reTrigger: true,
+        onTask: 'words',
     },
     {
         id: 'note',
@@ -323,6 +362,7 @@ export const SLASH_ITEMS: SlashItem[] = [
         snippet: '![[$0]]',
         reTrigger: true,
         noteDrawn: true,
+        onTask: 'words',
     },
     {
         id: 'embed',
@@ -333,6 +373,7 @@ export const SLASH_ITEMS: SlashItem[] = [
         snippet: '![[$0]]',
         reTrigger: true,
         noteDrawn: true,
+        onTask: 'words',
     },
     {
         id: 'properties',

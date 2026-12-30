@@ -11,6 +11,7 @@ import {
     type CompletionResult,
 } from '@codemirror/autocomplete'
 import { takesColumns, takesParts } from './columnHost'
+import { openSource } from './fencedWidgetBlock'
 import { slashSource } from './slashComplete'
 import { SLASH_ITEMS } from './slashMenu'
 
@@ -107,6 +108,7 @@ test("today's date snippet is the LOCAL calendar date, not UTC", () => {
     )!
     let tr: { changes?: unknown; selection?: unknown } | null = null
     const fakeView = {
+        state: EditorState.create({ doc: '/date' }),
         dispatch: (t: unknown) => {
             tr = t as typeof tr
         },
@@ -124,6 +126,7 @@ test('apply inserts the snippet text and places the caret at $0', () => {
     const h1 = run('/', 1)!.options.find(o => o.label === 'Heading 1')!
     let tr: { changes?: unknown; selection?: unknown } | null = null
     const fakeView = {
+        state: EditorState.create({ doc: '/' }),
         dispatch: (t: unknown) => {
             tr = t as typeof tr
         },
@@ -185,6 +188,7 @@ test('apply for a re-trigger item inserts the [[]] skeleton with caret inside', 
     // startCompletion (fired because reTrigger) may need a real view; the insert dispatch
     // happens first, so capture it before any throw.
     const fakeView = {
+        state: EditorState.create({ doc: '/' }),
         dispatch: (t: unknown) => {
             calls.push(t as { changes?: unknown })
         },
@@ -230,8 +234,11 @@ function pick(doc: string, pos: number, label: string) {
         },
     } as unknown as EditorView
     ;(option.apply as (v: EditorView, c: Completion, from: number, to: number) => void)(view, option, res.from, pos)
+    at = state.selection.main.head
     return state.doc.toString()
 }
+// Where the last pick left the caret.
+let at = 0
 
 const TWO = writeColumns(['', ''])
 
@@ -249,6 +256,44 @@ test('the block that replaces a marker stands apart from the lines around it', (
 test('a page part picked on a list line replaces the marker', () => {
     const doc = '- /calendar'
     expect(pick(doc, doc.length, 'Calendar days')).toBe('```query\ndays: 3\n```\n')
+})
+
+test('a block picked on a task line goes under the task, which keeps its box and its words', () => {
+    const on = (label: string, lead = '- [ ] ', tail = '', next = '') => {
+        const out = pick(`${lead}/${tail}${next}`, lead.length + 1, label)
+        return `${out.slice(0, at)}|${out.slice(at)}`
+    }
+    expect(on('Query block')).toBe('- [ ] \n```query\n|\n```')
+    expect(on('Query block', '- [ ] ', 'milk', '\n- [ ] b')).toBe('- [ ] milk\n```query\n|\n```\n- [ ] b')
+    expect(on('Code block', '  - [x] ')).toBe('  - [x] \n    ```\n    |\n    ```')
+    expect(on('Table')).toBe('- [ ] \n  | | |  |\n  | --- | --- |\n  |  |  |')
+    expect(on('To-do')).toBe('- [ ] \n  - [ ] |')
+    expect(on('Heading 1')).toBe('- [ ] \n# |')
+    expect(on('Calendar days', '- [ ] ', 'a', '\nb')).toBe('- [ ] a\n\n```query\ndays: 3\n```\n|\nb')
+    expect(on('Calendar days')).toBe('- [ ] \n\n```query\ndays: 3\n```\n|')
+    expect(on('Query block', '- [ ] ', '', '\n\t- [ ] sub\n\n  words\n- [ ] b')).toBe(
+        '- [ ] \n\t- [ ] sub\n\n  words\n```query\n|\n```\n- [ ] b',
+    )
+    expect(on('To-do', '- [ ] ', '', '\n  - [ ] sub')).toBe('- [ ] \n  - [ ] |\n  - [ ] sub')
+    expect(on('2 columns', '- [ ] ', '', '\nb').replace('|', '')).toBe(`- [ ] \n\n${TWO}\n\nb`)
+})
+
+test('a block still to be filled in opens as its source', () => {
+    for (const [doc, label, opens] of [['- [ ] /', 'Query block', 1], ['/', 'Query block', 1], ['/', 'Graph block', 1], ['/', 'Code block', 0], ['/', 'Calendar days', 0]] as const) {
+        const state = EditorState.create({ doc, extensions: [takesColumns.of(true), takesParts.of(true)] })
+        const res = sync(slashSource(NOT_FM)(new CompletionContext(state, doc.length, false)))!
+        const option = res.options.find(o => o.label === label)!
+        let tr = state.update({})
+        const view = { state, dispatch: (spec: TransactionSpec) => { tr = state.update(spec) } }
+        ;(option.apply as Function)(view, option, res.from, doc.length)
+        const at = tr.effects.filter(e => e.is(openSource)).map(e => e.value)
+        expect(at).toEqual(opens ? [tr.newSelection.main.head] : [])
+    }
+})
+
+test('a link picked on a task line goes in its words', () => {
+    expect(pick('- [ ] /', 7, 'Link to note')).toBe('- [ ] [[]]')
+    expect(pick('- [ ] /', 7, "Today's date")).toMatch(/^- \[ \] \d{4}-\d\d-\d\d$/)
 })
 
 test('other items keep the marker', () => {

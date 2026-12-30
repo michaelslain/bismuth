@@ -29,6 +29,13 @@ test('matches after a numbered marker', () => {
     expect(matchSlashPrefix('2) /')).toEqual({ from: 3, query: '' })
 })
 
+test("matches after a task's checkbox", () => {
+    expect(matchSlashPrefix('- [ ] /query')).toEqual({ from: 6, query: 'query' })
+    expect(matchSlashPrefix('\t* [x] /')).toEqual({ from: 7, query: '' })
+    expect(matchSlashPrefix('- [ ] buy /milk')).toBeNull()
+    expect(matchSlashPrefix('[ ] /x')).toBeNull()
+})
+
 test('matches after leading indentation', () => {
     expect(matchSlashPrefix('  /q')).toEqual({ from: 2, query: 'q' })
 })

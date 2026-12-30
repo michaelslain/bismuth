@@ -217,6 +217,11 @@ describe('a draw fence in a list item', () => {
         expect(writeDrawBlock(text, b, strokes)).toBe(`- a\n  ${F}draw\n  ${payload}\n  ${F}\n- b`)
     })
 
+    test('ink left of the item opens no code over the drawings under it', () => {
+        const text = `- a\n  ${F}draw\n${payload}\n  ${F}\nmore\n~~~\ncode\n~~~\n${F}draw\n${payload}\n${F}`
+        expect(scanDrawBlocks(text).map(b => [b.fromLine, b.toLine])).toEqual([[2, 4], [9, 11]])
+    })
+
     test('a drawing with nothing left in it is still a drawing', () => {
         expect(scanDrawBlocks(`- a\n  ${F}draw\n${encodeStrokes([])}\n  ${F}\n- b`).length).toBe(1)
     })
@@ -322,6 +327,41 @@ describe('a draw fence nothing closes', () => {
         const [b] = scanDrawBlocks(text)
         expect(b.strokes).toEqual(strokes)
         expect(writeDrawBlock(text, b, strokes)).toBe(`x\n${F}draw\n${payload}\n${F}\nThanks\nend`)
+    })
+    test('a write keeps what a closed fence holds that is not ink', () => {
+        const pts = Array.from({ length: 90 }, (_, i) => (i * 137) % 500)
+        const long = encodeStrokes([{ t: 'pen', c: '#000', w: 2, pts }])
+        const rows = `${long.slice(0, 40)}\n${long.slice(40)}`
+        for (const nl of ['\n', '\r\n'])
+            for (const [held, kept, n] of [
+                ['some words\n\nmore', 'some words\n\nmore', 0],
+                ['Thanks', 'Thanks', 0],
+                [`words first\n${payload}`, `words first\n${payload}`, 0],
+                [`${payload.slice(0, 12)}\nThanks`, `${payload.slice(0, 12)}\nThanks`, 0],
+                [`${rows}\nThanks`, 'Thanks', 1],
+                [rows, '', 1],
+                [rows.replace('\n', '\n\n'), '', 1],
+                ['~~~\nfoo', '~~~\nfoo\n~~~', 0],
+                ['', '', 0],
+            ] as const) {
+                const text = `x\n${F}draw\n${held}\n${F}\nend`.replaceAll('\n', nl)
+                const [b] = scanDrawBlocks(text)
+                expect(b.strokes.length).toBe(n)
+                const out = writeDrawBlock(text, b, strokes)
+                expect(out).toBe(`x\n${F}draw\n${payload}\n${F}\n${kept ? `${kept}\n` : ''}end`.replaceAll('\n', nl))
+                expect(writeDrawBlock(out, scanDrawBlocks(out)[0], strokes)).toBe(out)
+            }
+    })
+    test('words in a fence nothing closes do not take the backticks of code under them', () => {
+        const text = `x\n${F}draw\nThanks\n\n${F}\ncode\n${F}\n\nend\n${F}draw\n${payload}\n${F}`
+        const [b] = scanDrawBlocks(text)
+        expect([b.fromLine, b.toLine]).toEqual([2, 2])
+        expect(writeDrawBlock(text, b, strokes)).toBe(text.replace('Thanks', `${payload}\n${F}\nThanks`))
+    })
+    test('words in a closed fence say nothing of code the note ends in', () => {
+        const text = `x\n${F}draw\nwords\n${F}\n\ntext\n\n${F}\ncode`
+        expect(scanDrawBlocks(text)).toMatchObject([{ fromLine: 2, toLine: 4 }])
+        expect(closeDrawings(text).text).toBe(text)
     })
     test('takes nothing of the note around its column', () => {
         const plain = encodeStrokes([{ t: 'pen', c: '#000', w: 2, pts: [1, 2, 3, 4, 5, 6] }])

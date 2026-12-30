@@ -116,7 +116,7 @@ import {
     writeDrawBlock,
     type DrawBlock,
 } from '../../../core/src/drawing/drawBlocks'
-import { closeDrawings, columnsClosingAt, editColumn, scanNoteInk } from '../../../core/src/drawing/noteInk'
+import { closeDrawings, codeEnds, columnsClosingAt, editColumn, openCode, scanNoteInk } from '../../../core/src/drawing/noteInk'
 import { readFences } from '../../../core/src/codeFences'
 import { columnText, type ColumnsBlock } from '../../../core/src/noteColumns'
 import { roundStrokes, type Stroke } from '../../../core/src/drawing/model'
@@ -148,6 +148,9 @@ export interface Seam {
     standalone?: boolean
     scale?: number
     origin?: number
+    /** The height of one line of code, in the units of `y`, on a band of text: what the closing line takes when
+     *  the band is code nobody closed. */
+    row?: number
     /** Only on the band of a side by side columns block (`afterLine` is its closing marker). */
     columns?: SeamColumn[]
 }
@@ -696,7 +699,7 @@ export function planCommitStrokes(
 
     if (!byBand.size) return note
     const { text, lineOf } = closeDrawings(note)
-    const seams = text === note ? table : moveSeams(table, lineOf)
+    let seams = text === note ? table : moveSeams(table, lineOf)
 
     // A drawing with text under it may not grow — see `undisplacingBand` for the measurement.
     // Unconditional, not "only when the box would actually grow": a stroke that straddles the
@@ -713,6 +716,32 @@ export function planCommitStrokes(
     }
 
     let out = text
+    // Code with an empty line in it is several bands. A fence can only go under the last, so their ink joins it.
+    const endOf = codeEnds(text)
+    for (let band = 0; band < seams.length; band++) {
+        const list = byBand.get(band)
+        const seam = seams[band]!
+        const end = endOf(seam.afterLine)
+        if (!list || end === seam.afterLine) continue
+        const to = seams.findIndex((s, i) => i > band && s.afterLine >= end)
+        if (to === -1 || seams[to]!.standalone || seams[to]!.columns) {
+            // The table is older than the note.
+            seams = seams.map((s, i) => (i === band ? { ...s, afterLine: end } : s))
+            continue
+        }
+        byBand.set(to, [...(byBand.get(to) ?? []), ...list])
+        byBand.delete(band)
+    }
+    // Ink written under code nobody closed would be that code, so the code gets its closing line first. That
+    // takes a line's height, so the strokes are cut again where the code then ends.
+    const code = openCode(text)
+    if (code && [...byBand.keys()].some(band => (seams[band]?.afterLine ?? Infinity) >= code.from)) {
+        const under = moveSeams(seams, code.lineOf).map((s, i, all) =>
+            i === all.length - 1 && !s.standalone ? { ...s, y: s.y + (s.row ?? 0) } : s,
+        )
+        return planCommitStrokes(code.closed, strokes, under, pad, inColumn)
+    }
+
     // BOTTOM-UP over bands. Inserting a fence adds three lines, which invalidates the `afterLine`
     // of every seam BELOW it — so the lowest band is written first and no line number above it
     // ever moves. Within a band, draw order is preserved by construction.
@@ -874,6 +903,15 @@ export function planReorder(
         const fromLine = block.fromLine === 1 ? 1 : lineOf(block.fromLine - 1) + 1
         const again = scanNoteInk(closed).find(b => b.fromLine === fromLine)
         return again ? planReorder(closed, again, lineOf(afterLine)) : text
+    }
+    // Inside code it would be that code.
+    const code = openCode(text)
+    if (code && afterLine >= code.from) return planReorder(code.closed, block, code.lineOf(afterLine))
+    const end = codeEnds(text)(afterLine)
+    if (end !== afterLine) {
+        // The ink on that code stays with it.
+        const ink = scanNoteInk(text).find(b => b.attachedToLine === end)
+        return planReorder(text, block, ink ? ink.toLine : end)
     }
 
     const fence = lines.slice(from, to)

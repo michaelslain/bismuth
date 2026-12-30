@@ -91,7 +91,9 @@ A `date` property closes the popover once you pick. A `datetime` property stays 
 
 ## Insert blocks with the slash menu
 
-Typing `/` as the first character of a line, ignoring indentation and a leading `- ` or `1. ` list marker, opens a menu of blocks. It stays quiet for a slash mid-text (`and/or`, a path, `6/9`) and inside frontmatter and fenced code. Keep typing to narrow the list; the match works on exact label or keyword, then prefix, then subsequence, a label before a keyword at each step, so `tbl` finds Table and `h1` finds Heading 1. A space or any non-word character closes the menu.
+Typing `/` as the first character of a line, ignoring indentation, a leading `- ` or `1. ` list marker and a task's `[ ]`, opens a menu of blocks. It stays quiet for a slash mid-text (`and/or`, a path, `6/9`) and inside frontmatter and fenced code. Keep typing to narrow the list; the match works on exact label or keyword, then prefix, then subsequence, a label before a keyword at each step, so `tbl` finds Table and `h1` finds Heading 1. A space or any non-word character closes the menu.
+
+On a task line a block goes on the lines under the task, which keeps its checkbox and any words after the `/`. A list, table, code block or math block goes in under the task's text, and every other block starts at the left edge, where the note draws it, below the task's subtasks. A link, an embed and today's date go in the task's words.
 
 | Item | Inserts |
 |---|---|

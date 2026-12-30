@@ -1,6 +1,7 @@
 // The draw fences of a whole note, side by side columns included. A column is a page of its own to
 // its ink: a fence in it decorates the block above it in that column, and one written after the
 // closing marker decorates the whole columns block.
+import { readFences } from '../codeFences'
 import { columnText, findColumns, type ColumnsBlock } from '../noteColumns'
 import { blockFirstLine, closeDrawBlock, isClosed, scanDrawBlocks, type DrawBlock } from './drawBlocks'
 
@@ -44,6 +45,55 @@ export function closeDrawings(text: string): { text: string; lineOf: (line: numb
     // A second one in the same list item is seen once the first is closed.
     const again = closeDrawings(out)
     return { text: again.text, lineOf: line => again.lineOf(lineOf(line)) }
+}
+
+/** The fences of a note's own text, not those in its columns. */
+function ownFences(text: string) {
+    const lines = text.split('\n').map(l => l.replace(/\r$/, ''))
+    for (const b of findColumns(lines)) lines.fill('x', b.open, b.close + 1)
+    // Drawings are read by their own rules, and what is left of one must open no code here.
+    const drawings = scanDrawBlocks(lines.join('\n'))
+    for (const b of drawings)
+        lines.fill(`${/^[ \t]*/.exec(lines[b.fromLine - 1]!)![0]}x`, b.fromLine - 1, b.toLine)
+    return { lines, drawings, ...readFences(lines) }
+}
+
+/** Where a fence can be written under line `line` (1-based) of `text`: the last line of the code that line is in,
+ *  since a fence written inside would be its code, or the last line of its drawing. Any other line is its own. */
+export function codeEnds(text: string): (line: number) => number {
+    const { lines, drawings, code, closer } = ownFences(text)
+    const ends = new Map<number, number>()
+    for (const b of drawings) for (let n = b.fromLine; n < b.toLine; n++) ends.set(n, b.toLine)
+    for (const [open, close] of closer) {
+        let last = close
+        if (close === -1) {
+            last = open
+            for (let n = open + 1; code[n] && !closer.has(n); n++) if (lines[n].trim()) last = n
+        }
+        for (let n = open; n < last; n++) ends.set(n + 1, last + 1)
+    }
+    return line => ends.get(line) ?? line
+}
+
+/** The code at the end of `text` that nothing closes, which every line written under it joins: its opening line
+ *  (1-based), and `text` with a closing line for it. `lineOf` says where a line of `text` is then. Null when there
+ *  is none. A list item's or a quote's code ends with it, so a fence at the margin is not in it. */
+export function openCode(text: string): { from: number; closed: string; lineOf: (line: number) => number } | null {
+    const { lines, closer, held } = ownFences(text)
+    const open = [...closer].find(([at, close]) => close === -1 && !held.get(at)!.indent && !held.get(at)!.quotes)?.[0]
+    if (open === undefined) return null
+    const last = codeEnds(text)(open + 1)
+    const own = text.split('\n')
+    const cr = text.includes('\r\n') ? '\r' : ''
+    const under = own.slice(last)
+    const closing = /^[ \t]*(?:`+|~+)/.exec(lines[open]!)![0] + (under.length ? cr : '')
+    const above = own.slice(0, last)
+    if (!under.length) above[last - 1] += cr
+    return {
+        from: open + 1,
+        closed: [...above, closing, ...under].join('\n'),
+        lineOf: line => (line >= last ? line + 1 : line),
+    }
 }
 
 /** The marker lines of a note's columns, 1-based, nested blocks included. */

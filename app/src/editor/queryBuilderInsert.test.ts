@@ -136,6 +136,13 @@ describe('insertViaQueryBuilder', () => {
         view.destroy()
     })
 
+    test('on a task line the block goes under the task, whose words stay', () => {
+        const view = mountView('- [ ] /query milk\nafter')
+        insertViaQueryBuilder(view, 6, 12, b => b.onConfirm('of: notes'))
+        expect(view.state.doc.toString()).toBe(`- [ ]  milk\n${queryFenceText('of: notes')}\nafter`)
+        view.destroy()
+    })
+
     test('cancel (onClose) inserts nothing and tears the update listener down', () => {
         const view = mountView('/query')
         const before = view.state.facet(EditorView.updateListener).length

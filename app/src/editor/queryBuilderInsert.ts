@@ -17,7 +17,7 @@ import type { TransactionSpec } from '@codemirror/state'
 import { Compartment, StateEffect } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { queryFenceText } from './queryBuilderEdit'
-import { underItem } from './slashMenu'
+import { onTaskLine, taskEnd, underItem, underTask } from './slashMenu'
 import { pushToast } from '../ui/toastStore'
 
 // Shared with QueryBlockWidget.editQuery in queryBlock.ts, which hits the same "the view is gone
@@ -73,10 +73,17 @@ export function insertViaQueryBuilder(
                 notifyLost(QUERY_BLOCK_LOST_MESSAGE)
                 return
             }
-            const line = view.state.doc.lineAt(pos)
-            const { text } = underItem({ text: queryFenceText(body), caret: 0 }, line.text.slice(0, pos - line.from))
+            const { doc } = view.state
+            const line = doc.lineAt(pos)
+            const before = line.text.slice(0, pos - line.from)
+            const block = { text: queryFenceText(body), caret: 0 }
+            const under = onTaskLine(before)
+            const { text } = under ? underTask(block, before, false) : underItem(block, before)
             view.dispatch({
-                changes: { from: pos, to: pos, insert: text },
+                changes: {
+                    from: under ? doc.line(taskEnd(n => doc.line(n).text, doc.lines, line.number)).to : pos,
+                    insert: text,
+                },
                 effects: tracker.reconfigure([]),
             })
         },

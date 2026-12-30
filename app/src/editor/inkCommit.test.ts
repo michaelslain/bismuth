@@ -2022,3 +2022,119 @@ describe('ink in a note with a drawing nothing closes', () => {
         expect(closeDrawings(closed).text).toBe(closed)
     })
 })
+
+// A fence written among the lines of code is that code, and its ink is never found again.
+describe('ink on code', () => {
+    const F = '```'
+    const ink = (y: number): Stroke => pen([10, y, 180, 30, y + 2, 180])
+    const owners = (t: string) => {
+        const lines = t.split('\n')
+        return scanNoteInk(t).map(b => [b.standalone ? 'own' : lines[b.attachedToLine! - 1], b.strokes.map(ys)])
+    }
+    const prose = (t: string) => t.replace(/```draw[^\n]*\r?\n[^\n]*\n```\r?\n?/g, '')
+    // A row is 20 high.
+    const seams: Seam[] = [
+        { y: 20, afterLine: 1, origin: 0, scale: 1 },
+        { y: 80, afterLine: 4, origin: 40, scale: 1, row: 20 },
+    ]
+    const open = `x\n\n${F}js\ncode`
+
+    test('code nobody closed gets its closing line, and the ink goes under it', () => {
+        for (const [end, nl] of [['', '\n'], ['\n', '\n'], ['\n\n', '\n'], ['\n', '\r\n']]) {
+            const text = (open + end).replaceAll('\n', nl!)
+            const closed = `${open}\n${F}${end}`.replaceAll('\n', nl!)
+            const on = planCommitStrokes(text, [ink(50)], seams)
+            expect(owners(on).map(([o, s]) => [String(o).trim(), s])).toEqual([[F, [[10, 12]]]])
+            expect(prose(on).trimEnd()).toBe(closed.trimEnd())
+            // Under it, the ink is measured from below the closing line.
+            const under = planCommitStrokes(text, [ink(150)], seams)
+            expect(owners(under)).toEqual([['own', [[50, 52]]]])
+            // Ink on the row the closing line takes is on the code: a drawing starts no higher than its own top.
+            const across = planCommitStrokes(text, [pen([10, 85, 180, 10, 120, 180])], seams)
+            expect(owners(across).map(([o, s]) => [String(o).trim(), s])).toEqual([[F, [[45, 60]]], ['own', [[0, 20]]]])
+            expect(prose(under).trimEnd()).toBe(closed.trimEnd())
+        }
+    })
+
+    test('the code stays as it is for ink above it', () => {
+        const out = planCommitStrokes(open, [ink(5)], seams)
+        expect(owners(out)).toEqual([['x', [[5, 7]]]])
+        expect(prose(out)).toBe(open)
+    })
+
+    test('a longer or tilde fence is closed by its own run', () => {
+        for (const run of ['````', '~~~']) {
+            const out = planCommitStrokes(`x\n\n${run}\n${F}`, [ink(150)], seams)
+            expect(out).toStartWith(`x\n\n${run}\n${F}\n${run}\n`)
+            expect(owners(out)).toEqual([['own', [[50, 52]]]])
+        }
+    })
+
+    test('ink between the lines of code goes under the code, where it was drawn', () => {
+        const table: Seam[] = [
+            { y: 40, afterLine: 2, origin: 0, scale: 1, row: 20 },
+            { y: 80, afterLine: 4, origin: 60, scale: 1, row: 20 },
+        ]
+        for (const close of [`\n${F}`, '']) {
+            const seams = close ? [table[0]!, { ...table[1]!, y: 100, afterLine: 5 }] : table
+            const out = planCommitStrokes(`${F}js\na\n\nb${close}`, [ink(10), ink(70)], seams)
+            expect(owners(out)).toEqual([[F, [[10, 12], [-50, -48]]]])
+            expect(prose(out).trimEnd()).toBe(`${F}js\na\n\nb\n${F}`)
+        }
+    })
+
+    test('ink in one code that ends where another starts leaves both', () => {
+        const text = `${F}\na\n\nb\n${F}\n${F}\nc\n\nd\n${F}`
+        const table: Seam[] = [2, 7, 10].map((afterLine, i) => ({ y: 100 * (i + 1), afterLine, origin: 0, scale: 1 }))
+        const out = planCommitStrokes(text, [ink(10), ink(110)], table)
+        expect(owners(out)).toEqual([[F, [[110, 112], [10, 12]]]])
+        expect(prose(out).trimEnd()).toBe(text)
+    })
+
+    test('ink in code right above code nobody closed is in neither', () => {
+        for (const run of ['~~~', F]) {
+            const text = `${F}js\na\n\nb\n${F}\n${run}\nc`
+            const table: Seam[] = [2, 7].map((afterLine, i) => ({ y: 100 * (i + 1), afterLine, origin: 0, scale: 1 }))
+            const out = planCommitStrokes(text, [ink(10)], table)
+            expect(owners(out)).toEqual([[run, [[10, 12]]]])
+            expect(prose(out).trimEnd()).toBe(`${text}\n${run}`)
+        }
+    })
+
+    test('a drawing in a list item with its ink at the margin is no open code', () => {
+        const text = `- a\n  ${F}draw\n${encodeStrokes([ink(5)])}\n  ${F}\n\nmore\n\nlast`
+        const out = planCommitStrokes(text, [ink(10)], [{ y: 100, afterLine: 6, origin: 0, scale: 1 }])
+        expect(owners(out).map(o => o[0])).toEqual(['- a', 'more'])
+        expect(out).toEndWith(`${F}\n\nlast`)
+    })
+
+    test('a drawing dropped inside code leaves the ink of that code on it', () => {
+        const code = insertDrawBlock(`x\n\n${F}js\na\n\nb\n${F}\n\nend`, 7, [ink(5)])
+        const text = insertDrawBlock(code, 1, [ink(30)], true)
+        const out = planReorder(text, scanDrawBlocks(text)[0]!, text.split('\n').indexOf('a') + 1)
+        expect(owners(out)).toEqual([[F, [[5, 7]]], ['own', [[30, 32]]]])
+    })
+
+    test('ink in code of a list item goes under that code', () => {
+        const text = `- a\n  ${F}\n  b\n\n  c\n\nend`
+        const table: Seam[] = [3, 5, 7].map((afterLine, i) => ({ y: 100 * (i + 1), afterLine, origin: 0, scale: 1 }))
+        const out = planCommitStrokes(text, [ink(10)], table)
+        expect(owners(out)).toEqual([['  c', [[10, 12]]]])
+        expect(prose(out)).toBe(text)
+    })
+
+    test('a table older than the note still leaves the ink outside the code', () => {
+        const out = planCommitStrokes(`${F}js\na\n\nb\n${F}`, [ink(10)], [{ y: 40, afterLine: 2, origin: 0, scale: 1 }])
+        expect(owners(out)).toEqual([[F, [[10, 12]]]])
+    })
+
+    test('a drawing dropped on code goes under it', () => {
+        const drawn = insertDrawBlock(`x\n\n${F}js\na\n\nb`, 1, [ink(30)], true)
+        for (const text of [drawn, `${drawn}\n${F}\n\nend`])
+            for (const word of ['a', 'b']) {
+                const out = planReorder(text, scanDrawBlocks(text)[0]!, text.split('\n').indexOf(word) + 1)
+                expect(owners(out)).toEqual([['own', [[30, 32]]]])
+                expect(out).toContain(`${F}js\na\n\nb\n${F}\n\n${F}draw block`)
+            }
+    })
+})

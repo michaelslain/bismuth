@@ -22,7 +22,10 @@ import {
     filterSlashItems,
     parseSnippet,
     inCodeFence,
+    onTaskLine,
+    taskEnd,
     underItem,
+    underTask,
     type SlashItem,
 } from './slashMenu'
 import { extractFrontmatterBoundary } from './frontmatterUtils'
@@ -43,6 +46,7 @@ function dateItem(): SlashItem {
         info: "Insert today's date (YYYY-MM-DD).",
         keywords: ['today', 'date', 'now'],
         snippet: today,
+        onTask: 'words',
     }
 }
 
@@ -116,34 +120,46 @@ export function slashSource(
                     )
                     return
                 }
+                const before = textBefore.slice(0, match.from)
+                // The checkbox stays with the words after it, and the block goes on lines of its own under them:
+                // under its subtasks too, unless it goes in the task's own item.
+                const under = item.onTask !== 'words' && onTaskLine(before)
+                const { doc } = view.state
+                const own = doc.lineAt(applyTo)
+                const line =
+                    under && item.onTask !== 'item' ? doc.line(taskEnd(n => doc.line(n).text, doc.lines, own.number)) : own
                 if (item.action === 'template') {
                     view.dispatch({
-                        changes: { from: applyFrom, to: applyTo },
+                        changes: under
+                            ? [{ from: applyFrom, to: applyTo }, { from: line.to, insert: '\n' }]
+                            : { from: applyFrom, to: applyTo },
+                        ...(under ? { selection: { anchor: line.to + 1 - (applyTo - applyFrom) } } : {}),
                         annotations: pickedCompletion.of(completion),
                     })
                     // App owns the picker, which inserts at this caret (registerFileEvents.ts).
                     window.dispatchEvent(new Event('bismuth-insert-template'))
                     return
                 }
-                const before = textBefore.slice(0, match.from)
                 const block = item.part || item.id.startsWith('columns-')
                 // Columns and parts are blocks, which a list marker in front would undo.
                 const unmarked = block && LIST_MARKER.test(before)
                 const parsed = parseSnippet(item.snippet)
-                const snippet = unmarked ? parsed : underItem(parsed, before)
+                const snippet = under
+                    ? underTask(parsed, before, item.onTask === 'item')
+                    : unmarked
+                      ? parsed
+                      : underItem(parsed, before)
                 let { text, caret } = snippet
-                let start = applyFrom
+                let start = under ? line.to : applyFrom
                 if (block) {
-                    const { doc } = view.state
-                    const line = doc.lineAt(applyTo)
                     const drawnPart = item.part && !item.reTrigger
-                    let above = ''
+                    let above = under ? '\n' : ''
                     if (unmarked) {
                         start = line.from
                         if (line.number > 1 && doc.line(line.number - 1).text.trim()) above = '\n'
                     }
-                    if (drawnPart || unmarked) {
-                        if (doc.sliceString(applyTo, line.to).trim()) text += '\n\n'
+                    if (drawnPart || unmarked || under) {
+                        if (!under && doc.sliceString(applyTo, line.to).trim()) text += '\n\n'
                         else if (line.number === doc.lines) text += drawnPart ? '\n' : ''
                         else if (doc.line(line.number + 1).text.trim()) text += '\n'
                     }
@@ -152,11 +168,18 @@ export function slashSource(
                     text = above + text
                     caret += above.length
                 }
+                const anchor = start + caret - (under ? applyTo - applyFrom : 0)
                 view.dispatch({
-                    changes: { from: start, to: applyTo, insert: text },
-                    selection: { anchor: start + caret },
+                    changes: under
+                        ? [
+                              { from: applyFrom, to: applyTo },
+                              { from: start, insert: text },
+                          ]
+                        : { from: start, to: applyTo, insert: text },
+                    selection: { anchor },
                     annotations: pickedCompletion.of(completion),
-                    effects: item.part && item.reTrigger ? openSource.of(start + caret) : [],
+                    // A block with something still to fill in stays open: drawn, it would push the caret out.
+                    effects: (item.part ? item.reTrigger : item.noteDrawn) ? openSource.of(anchor) : [],
                 })
                 if (item.reTrigger) startCompletion(view)
             },

@@ -337,6 +337,7 @@ export function computeSeams(cg: ContentGeom | null): Seam[] {
                 origin: padTop + v.lineBlockAt(doc.line(first).from).top,
                 scale: s,
                 standalone: false,
+                row: v.defaultLineHeight / s,
             }
         }
         if (blk.to >= doc.length) break

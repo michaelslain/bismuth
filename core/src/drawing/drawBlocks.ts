@@ -112,8 +112,10 @@ export function scanDrawBlocks(text: string): DrawBlock[] {
         // Its list item or quote ends before anything closes it, or nothing does: then the ink is its first
         // line alone, and what follows is the note's own. Ink at the margin is still ink.
         const inkAt = inkLine(lines, i + 1)
-        if (!endsWithItem && closeIdx !== -1 && inkAt !== -1 && firstText(lines, inkAt + 1) !== closeIdx) {
-            if (closesOther(lines, i, inkAt, closeIdx)) closeIdx = -1
+        const first = firstText(lines, i + 1)
+        const heldTo = inkAt !== -1 ? inkAt : first === -1 ? i : (unreadEnd(lines, first) ?? i)
+        if (!endsWithItem && closeIdx !== -1 && firstText(lines, heldTo + 1) !== closeIdx) {
+            if (closesOther(lines, i, heldTo, closeIdx, inkAt !== -1)) closeIdx = -1
         }
         const closes =
             closeIdx !== -1 &&
@@ -125,13 +127,7 @@ export function scanDrawBlocks(text: string): DrawBlock[] {
             i = itemEnd
             continue
         }
-        // Ink stored over several lines reads only as a whole.
-        const strokes =
-            inkAt !== -1 && (!closes || inkAt < closeIdx)
-                ? strokesOf(lines[inkAt])!
-                : closes
-                  ? (strokesOf(lines.slice(i + 1, closeIdx).map(stripCr).join('\n')) ?? [])
-                  : []
+        const strokes = closes ? (storedInk(lines, i + 1, closeIdx)?.strokes ?? []) : inkAt !== -1 ? strokesOf(lines[inkAt])! : []
 
         // The nearest non-blank line above, skipping blanks. A fence marker line counts: a
         // fence sitting under a closing ``` decorates that code block.
@@ -145,10 +141,8 @@ export function scanDrawBlocks(text: string): DrawBlock[] {
         }
 
         // A payload cut short holds no strokes and is still not words.
-        const first = firstText(lines, i + 1)
-        const last = inkAt !== -1 ? inkAt : first === -1 ? i : (unreadEnd(lines, first) ?? i)
-        const runsOut = firstText(lines, last + 1) === -1
-        const toLine = closes ? closeIdx + 1 : runsOut ? lines.length : last + 1
+        const runsOut = firstText(lines, heldTo + 1) === -1
+        const toLine = closes ? closeIdx + 1 : runsOut ? lines.length : heldTo + 1
 
         blocks.push({
             fromLine: i + 1,
@@ -159,6 +153,12 @@ export function scanDrawBlocks(text: string): DrawBlock[] {
         })
 
         if (closes || endsWithItem) {
+            // Read as a list item's, a drawing with its ink left of the item ends at that ink, and its closing
+            // line would open code.
+            if (closes && closer !== closeIdx) {
+                lines.fill(`${leadOf(line)}x`, i, toLine)
+                fences = undefined
+            }
             // What is still the fence's code opens no other one.
             i = closes ? toLine : Math.max(toLine, itemEnd)
             continue
@@ -188,7 +188,6 @@ const ITEM_OPENER = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+(?:`{3,}[^`]*|~{3,}.
  *  stored over several. */
 const PAYLOAD = /^\s*AQAA[A-Za-z0-9+/=]*\s*$/
 const PAYLOAD_REST = /^\s*[A-Za-z0-9+/=]{32,}\s*$/
-const BASE64 = /^\s*[A-Za-z0-9+/=]+\s*$/
 
 /** The 0-based last line of the payload that starts on `first`, or null when that line starts none. */
 function unreadEnd(lines: string[], first: number): number | null {
@@ -200,10 +199,12 @@ function unreadEnd(lines: string[], first: number): number | null {
     return last
 }
 
-/** Whether the bare backticks on `closeIdx`, with words between them and the ink, are part of other code:
+/** Whether the bare backticks on `closeIdx`, with words between them and the ink (or the fence's opening line,
+ *  when it holds none), are part of other code:
  *  they are when taking them for the drawing pairs the note's later fences wrongly, and leaving them to the
- *  note does not. */
-function closesOther(lines: string[], openIdx: number, inkAt: number, closeIdx: number): boolean {
+ *  note does not. Without ink (`hasInk`) code left open at the end of the note says nothing: the fence is closed
+ *  as it stands, and the note may just end in code. */
+function closesOther(lines: string[], openIdx: number, inkAt: number, closeIdx: number, hasInk: boolean): boolean {
     // Backticks with nothing in them are no block of the note's.
     const next = firstText(lines, closeIdx + 1)
     const run = lines[closeIdx].trim()
@@ -220,7 +221,7 @@ function closesOther(lines: string[], openIdx: number, inkAt: number, closeIdx: 
             if (BARE.test(rest[at]) && end !== -1 && !shows && rest.slice(at + 1, end).some(l => NAMED_OPENER.test(l))) return true
             // So is code open to the end of the note, unless it is a drawing, which ends at its own ink.
             const named = FENCE_MARKER_RE.exec(rest[at])?.[3] ?? ''
-            if (end === -1 && !drawFenceKind(named) && code.slice(at).every(Boolean)) return true
+            if (hasInk && end === -1 && !drawFenceKind(named) && code.slice(at).every(Boolean)) return true
         }
         return false
     }
@@ -229,9 +230,9 @@ function closesOther(lines: string[], openIdx: number, inkAt: number, closeIdx: 
 
 /** The 1-based last line of what `block` stores its ink on: words can stand between it and the closing line. */
 export function payloadEnd(lines: string[], block: DrawBlock): number {
-    const inkAt = inkLine(lines, block.fromLine)
-    if (inkAt !== -1 && inkAt < block.toLine) return inkAt + 1
-    return isClosed(lines, block) ? block.toLine - 1 : block.toLine
+    const closed = isClosed(lines, block)
+    const ink = storedInk(lines, block.fromLine, closed ? block.toLine - 1 : block.toLine)
+    return ink ? ink.last + 1 : closed ? block.toLine - 1 : block.toLine
 }
 
 /** Whether `block` has a closing line of its own. */
@@ -261,7 +262,8 @@ const firstText = (lines: string[], from: number): number => {
 function wrappedEnd(lines: string[], first: number): number | null {
     let payload = lines[first].trim()
     if (!PAYLOAD.test(payload) || isWholePayload(payload)) return null
-    for (let n = first + 1; n < lines.length && BASE64.test(stripCr(lines[n])); n++) {
+    for (let n = first + 1; n < lines.length && /^\s*[A-Za-z0-9+/=]*\s*$/.test(lines[n]); n++) {
+        if (!lines[n].trim()) continue
         payload += lines[n].trim()
         if (isWholePayload(payload)) return n
     }
@@ -272,6 +274,23 @@ function wrappedEnd(lines: string[], first: number): number | null {
 const inkLine = (lines: string[], from: number): number => {
     const n = firstText(lines, from)
     return n !== -1 && strokesOf(stripCr(lines[n])) && wrappedEnd(lines, n) === null ? n : -1
+}
+
+/** Words of a fence with a closing line for code they leave open, which would take in the note under them. */
+function closedWords(words: string[], eol: string): string[] {
+    const { closer, held } = readFences(words.map(stripCr))
+    const open = [...closer].find(([at, end]) => end === -1 && !held.get(at)!.indent && !held.get(at)!.quotes)?.[0]
+    return open === undefined ? words : [...words, /^[ \t]*(?:`+|~+)/.exec(words[open])![0] + eol]
+}
+
+/** The ink stored on the 0-based lines from `from` up to `to`, and its last line, or null when they hold none
+ *  that reads. Ink stored over several lines reads only as a whole. */
+function storedInk(lines: string[], from: number, to: number): { last: number; strokes: Stroke[] } | null {
+    const first = firstText(lines, from)
+    if (first === -1 || first >= to) return null
+    const last = inkLine(lines, first) !== -1 ? first : unreadEnd(lines, first)
+    const strokes = last === null ? null : strokesOf(lines.slice(first, last + 1).map(stripCr).join('\n'))
+    return strokes && { last: last!, strokes }
 }
 
 export function writeDrawBlock(text: string, block: DrawBlock, strokes: Stroke[]): string {
@@ -297,9 +316,9 @@ export function writeDrawBlock(text: string, block: DrawBlock, strokes: Stroke[]
     const before = lines.slice(0, openIdx + 1)
     const inkAt = inkLine(lines, openIdx + 1)
     if (isClosed(lines, block)) {
-        // Words between the ink and the closing line go under it.
-        const words = inkAt === -1 ? [] : lines.slice(inkAt + 1, closeIdx)
-        const kept = words.some(l => l.trim()) ? words : []
+        // What is not its ink goes under the closing line.
+        const words = lines.slice((storedInk(lines, openIdx + 1, closeIdx)?.last ?? openIdx) + 1, closeIdx)
+        const kept = words.some(l => l.trim()) ? closedWords(words, eol) : []
         const closing = kept.length && closeIdx === lines.length - 1 ? lines[closeIdx] + eol : lines[closeIdx]
         return [...before, payload, closing, ...kept, ...lines.slice(closeIdx + 1)].join('\n')
     }
